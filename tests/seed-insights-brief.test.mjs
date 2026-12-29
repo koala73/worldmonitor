@@ -1477,3 +1477,226 @@ describe('status-qualifier gate on the World Brief (#8441)', () => {
     assert.match(note, /former|acting|interim/i);
   });
 });
+
+// #11274: a single low-credibility source was published as plain fact. On
+// 2026-11-25 the live lead read "Four Palestinians were killed in an Israeli
+// airstrike [2]" where [2] was one WAFA English item with credibilityScore 29.
+describe('low-credibility single-source attribution (#11274)', () => {
+  const topStories = [
+    {
+      primaryTitle: 'Four Palestinians killed in Israeli airstrike on Gaza City apartment',
+      primarySource: 'WAFA English',
+      primaryLink: 'http://wafa',
+      sources: ['WAFA English'],
+      uniquePublisherCount: 1,
+      credibilityScore: 29,
+    },
+    {
+      primaryTitle: 'Israeli opposition advances coalition deal to replace Netanyahu',
+      primarySource: 'Reuters',
+      primaryLink: 'http://reuters',
+      sources: ['Reuters', 'AP News'],
+      uniquePublisherCount: 2,
+      credibilityScore: 93,
+    },
+  ];
+  const lines = [
+    { n: 1, text: 'Four Palestinians were killed in an Israeli airstrike on Gaza City [1]' },
+    { n: 2, text: 'Israeli opposition advances a coalition deal to replace Netanyahu [2]' },
+  ];
+  const compose = (lead, storyLines = lines) => composeSynthesizedBriefResult(
+    JSON.stringify({ lead, lines: storyLines }),
+    topStories,
+    { validatorMode: 'enforce' },
+  );
+
+  it('shows the model each story credibility and flags a single low-credibility source', () => {
+    const prompt = synthesisUserPrompt(topStories);
+    assert.match(
+      prompt,
+      /1\. Four Palestinians killed in Israeli airstrike on Gaza City apartment \(WAFA English, 1 source, credibility 29\/100, single low-credibility source\)/,
+    );
+    assert.match(
+      prompt,
+      /2\. Israeli opposition advances coalition deal to replace Netanyahu \(Reuters, 2 sources, credibility 93\/100\)\n/,
+    );
+    assert.match(synthesisSystemPrompt('2026-11-25'), /single low-credibility source/);
+  });
+
+  it('does not flag a low score that other publishers corroborate', () => {
+    const prompt = synthesisUserPrompt([{ ...topStories[0], sources: ['WAFA English', 'AFP'], uniquePublisherCount: 2 }]);
+    assert.doesNotMatch(prompt, /single low-credibility source/);
+  });
+
+  it('drops a lead sentence that states the low-credibility claim as fact', () => {
+    const out = compose(
+      'Four Palestinians were killed in an Israeli airstrike [1]. Israeli opposition advanced a coalition deal to replace Netanyahu [2].',
+    );
+    assert.ok(out.brief);
+    assert.doesNotMatch(out.brief.lead, /Four Palestinians/);
+    assert.match(out.brief.lead, /Netanyahu \[2\]/);
+    assert.equal(out.brief.droppedLeadRejection, BRIEF_REJECTIONS.LEAD_UNATTRIBUTED);
+  });
+
+  it('drops an unattributed low-credibility clause even when the sentence also cites a credible story', () => {
+    const out = compose(
+      'Israeli opposition advanced a coalition deal to replace Netanyahu [2]. Four Palestinians were killed in an Israeli airstrike [1], and the opposition advanced a coalition deal [2].',
+    );
+    assert.ok(out.brief);
+    assert.doesNotMatch(out.brief.lead, /Four Palestinians/);
+  });
+
+  it('drops a sentence whose outlet credit sits on a different clause than the claim', () => {
+    const out = compose(
+      'Israeli opposition advanced a coalition deal to replace Netanyahu [2]. Four Palestinians were killed in an Israeli airstrike [1], while WAFA English reported the opposition advanced a coalition deal [2].',
+    );
+    assert.ok(out.brief);
+    assert.equal(out.brief.lead, 'Israeli opposition advanced a coalition deal to replace Netanyahu [2].');
+  });
+
+  it('drops a sentence whose only outlet credit follows the last citation', () => {
+    const out = compose(
+      'Israeli opposition advanced a coalition deal to replace Netanyahu [2]. Four Palestinians were killed in an Israeli airstrike [1], and WAFA English reported the opposition advanced a coalition deal.',
+    );
+    assert.ok(out.brief);
+    assert.equal(out.brief.lead, 'Israeli opposition advanced a coalition deal to replace Netanyahu [2].');
+  });
+
+  it('publishes the claim when the lead names its outlet', () => {
+    const out = compose(
+      'WAFA English reported four Palestinians were killed in an Israeli airstrike [1], while Israeli opposition advanced a coalition deal to replace Netanyahu [2].',
+    );
+    assert.equal(out.rejection, null);
+    assert.match(out.brief.lead, /^WAFA English reported four Palestinians/);
+    assert.equal(out.brief.droppedLeadSentences, 0);
+  });
+
+  it('rejects with a correction the resample can follow when no lead sentence survives', () => {
+    const out = compose('Four Palestinians were killed in an Israeli airstrike [1].');
+    assert.equal(out.brief, null);
+    assert.equal(out.rejection, BRIEF_REJECTIONS.LEAD_UNATTRIBUTED);
+    const feedback = synthesisRejectionFeedback({ code: out.rejection, detail: out.rejectionDetail });
+    assert.match(feedback, /WAFA English reported/);
+  });
+
+  it('attributes the story line of a low-credibility story and leaves credible lines alone', () => {
+    const out = compose(
+      'WAFA English reported four Palestinians were killed in an Israeli airstrike [1], while Israeli opposition advanced a coalition deal to replace Netanyahu [2].',
+    );
+    assert.equal(out.brief.lines[0].text, 'WAFA English reports: Four Palestinians were killed in an Israeli airstrike on Gaza City [1]');
+    assert.equal(out.brief.lines[1].text, 'Israeli opposition advances a coalition deal to replace Netanyahu [2]');
+  });
+
+  it('keeps a story line that already names its outlet unchanged', () => {
+    const out = compose(
+      'WAFA English reported four Palestinians were killed in an Israeli airstrike [1], while Israeli opposition advanced a coalition deal to replace Netanyahu [2].',
+      [{ n: 1, text: 'According to WAFA English, four Palestinians were killed in Gaza City [1]' }, lines[1]],
+    );
+    assert.equal(out.brief.lines[0].text, 'According to WAFA English, four Palestinians were killed in Gaza City [1]');
+  });
+});
+
+// #13101: when the repair drops the lead's opening sentence, the survivor that
+// now opens the brief can begin with a connective that pointed back at it.
+// Production 2026-12-28 published "Meanwhile, the US sought direct talks…".
+describe('lead repair does not open the brief on an orphaned connective (#13101)', () => {
+  const stories = [
+    { primaryTitle: 'Russia rejected a permanent ceasefire in Ukraine', primarySource: 'Reuters', sources: ['Reuters', 'AP News'] },
+    { primaryTitle: 'US sought direct talks with Iran in a letter Tehran ignored', primarySource: 'BBC', sources: ['BBC', 'Reuters'] },
+  ];
+  const compose = (lead) => composeSynthesizedBriefResult(
+    JSON.stringify({ lead, lines: stories.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })) }),
+    stories,
+    { validatorMode: 'enforce' },
+  );
+
+  for (const connective of ['Meanwhile,', 'However,', 'Moreover,', 'Simultaneously,', 'In addition,', 'At the same time,', 'By contrast,', 'Still,', 'In the meantime,', 'Meanwhile ,', 'At  the same time,', 'In\u00a0addition,']) {
+    it(`strips "${connective}" from the new opening sentence after a drop`, () => {
+      // Sentence 1 is uncited, so the repair drops it.
+      const result = compose(`Russia rejected a permanent ceasefire. ${connective} the US sought direct talks with Iran [2].`);
+      assert.equal(result.brief.droppedLeadSentences, 1);
+      assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
+    });
+  }
+
+  it('keeps a mixed-case name as written when it becomes the opener', () => {
+    const named = [stories[0], { primaryTitle: 'eBay expanded sales in Iran despite US sanctions', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile, eBay expanded sales in Iran [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.lead, 'eBay expanded sales in Iran [2].');
+  });
+
+  it('keeps a connective that still has an accepted sentence before it', () => {
+    const result = compose('Russia rejected a permanent ceasefire in Ukraine [1]. Analysts expect escalation. Meanwhile, the US sought direct talks with Iran [2].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Russia rejected a permanent ceasefire in Ukraine [1]. Meanwhile, the US sought direct talks with Iran [2].');
+  });
+
+  it('leaves an intact lead byte-identical, even when it opens on a connective', () => {
+    const lead = 'Meanwhile, Russia rejected a permanent ceasefire in Ukraine [1] and the US sought direct talks with Iran [2].';
+    const result = compose(lead);
+    assert.equal(result.brief.droppedLeadSentences, 0);
+    assert.equal(result.brief.lead, lead);
+  });
+
+  it('keeps a comma-less "Meanwhile" that is the subject, not a connective', () => {
+    // Meanwhile is also a company name; without a comma it can be the subject.
+    const named = [stories[0], { primaryTitle: 'Meanwhile expands insurance sales in Canada', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile expands insurance sales in Canada [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Meanwhile expands insurance sales in Canada [2].');
+  });
+
+  it('keeps "Meanwhile," when the cited headline names a company Meanwhile', () => {
+    const named = [stories[0], { primaryTitle: 'Meanwhile expands insurance sales in Canada', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Meanwhile, an insurer, expands insurance sales in Canada [2].',
+        lines: named.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      named,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'Meanwhile, an insurer, expands insurance sales in Canada [2].');
+  });
+
+  it('still strips a connective that a Title Case headline happens to contain', () => {
+    const titled = [stories[0], { primaryTitle: 'US Still Seeks Direct Talks With Iran', primarySource: 'BBC', sources: ['BBC', 'Reuters'] }];
+    const result = composeSynthesizedBriefResult(
+      JSON.stringify({
+        lead: 'Russia rejected a permanent ceasefire. Still, the US sought direct talks with Iran [2].',
+        lines: titled.map((story, i) => ({ n: i + 1, text: `${story.primaryTitle} [${i + 1}]` })),
+      }),
+      titled,
+      { validatorMode: 'enforce' },
+    );
+    assert.equal(result.brief.lead, 'The US sought direct talks with Iran [2].');
+  });
+
+  it('never leaves a bare citation as the opener', () => {
+    const result = compose('Analysts expect escalation. Meanwhile, [2]. Russia rejected a permanent ceasefire in Ukraine [1].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.doesNotMatch(result.brief.lead, /^\[/);
+  });
+
+  it('does not strip "However" when it opens a clause rather than linking back', () => {
+    // No comma: "However the US responds" means "in whatever way", not "but".
+    const result = compose('Russia rejected a permanent ceasefire. However the US responds, Iran ignored its letter [2].');
+    assert.equal(result.brief.droppedLeadSentences, 1);
+    assert.equal(result.brief.lead, 'However the US responds, Iran ignored its letter [2].');
+  });
+});

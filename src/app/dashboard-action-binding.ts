@@ -21,7 +21,9 @@ const VIEWPORT_AUTHORITY_ACTION_TYPES = new Set([
   'focus_country',
 ]);
 
-export function dashboardActionNeedsMapReady(type: string | undefined): boolean {
+export function dashboardActionNeedsMapReady(
+  type: string | undefined,
+): type is 'set_view' | 'set_layers' | 'set_time_range' | 'focus_country' | 'set_map_mode' {
   return typeof type === 'string' && MAP_READY_ACTION_TYPES.has(type);
 }
 
@@ -69,7 +71,20 @@ export async function runDashboardActionBinding(
   throwIfWebMcpAborted(options.signal);
   const parsed = parseAgentBusAction(action);
   if (parsed.ok && dashboardActionNeedsMapReady(parsed.action.type)) {
-    await options.waitForMapReady();
+    try {
+      await options.waitForMapReady();
+    } catch (error) {
+      throwIfWebMcpAborted(options.signal);
+      if (!ctx.map?.hasRendererFailed?.()) throw error;
+      return {
+        ok: false,
+        status: 'denied',
+        actionType: parsed.action.type,
+        reason: 'map_unavailable',
+        message: 'The map renderer could not load.',
+        targets: [],
+      };
+    }
     throwIfWebMcpAborted(options.signal);
     if (parsed.action.type === 'focus_country') {
       await (options.preloadCountryGeometry ?? preloadCountryGeometry)();

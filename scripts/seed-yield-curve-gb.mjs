@@ -4,12 +4,12 @@
 // full history as one workbook per era. Refresh the archive on cold start and
 // month rollover so missed month-end observations can be recovered.
 //
-// BoE publishes no API; both zips are public downloads. exceljs and jszip are
-// already seed-runtime dependencies.
+// BoE publishes no API; both zips are public downloads. fflate and @e965/xlsx
+// are seed-runtime dependencies.
 
-import ExcelJS from 'exceljs';
-import JSZip from 'jszip';
+import { unzipSync } from 'fflate';
 import { CHROME_UA, loadEnvFile, readCanonicalValue, runSeed } from './_seed-utils.mjs';
+import { readXlsxWorkbook } from './_xlsx-utils.mjs';
 import { countCurves, mergeCurveHistory } from './lib/yield-curves/model.mjs';
 import { BOE_NOMINAL_ENTRY_MATCHER, parseBoeNominalWorkbook } from './lib/yield-curves/boe.mjs';
 import { YIELD_CURVE_MAX_CONTENT_AGE_MIN, YIELD_CURVE_MAX_STALE_MIN, YIELD_CURVE_TTL_SECONDS, canonicalKey, latestExtraKeyEntry, makeValidate, markYieldCurveActivated, contentMeta, seedResource, yearExtraKeyEntry } from './seed-yield-curves-shared.mjs';
@@ -29,13 +29,14 @@ async function fetchZip(url, timeoutMs) {
 }
 
 async function parseZipCurves(buffer) {
-  const zip = await JSZip.loadAsync(buffer);
-  const entries = Object.keys(zip.files).filter((name) => BOE_NOMINAL_ENTRY_MATCHER.test(name));
+  const files = unzipSync(new Uint8Array(buffer), {
+    filter: (file) => BOE_NOMINAL_ENTRY_MATCHER.test(file.name),
+  });
+  const entries = Object.keys(files);
   if (entries.length === 0) throw new Error('BoE zip contains no nominal workbook');
   const points = [];
   for (const name of entries) {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(await zip.file(name).async('nodebuffer'));
+    const workbook = readXlsxWorkbook(files[name]);
     const parsed = parseBoeNominalWorkbook(workbook);
     console.log(`  BoE ${name}: ${parsed.length} business days`);
     points.push(...parsed);

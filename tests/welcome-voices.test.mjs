@@ -48,7 +48,7 @@ describe('homepage and /pro voices', () => {
     // The quotes are English on every locale, so screen readers must not voice them as the page language.
     // ...and RTL pages (ar, fa) must not reorder their punctuation.
     assert.match(cards, /<blockquote lang="en" dir="ltr"/);
-    assert.match(cards, /<span lang="en" dir="ltr">\s*<span className="font-bold text-wm-text">\{voice\.name\}/);
+    assert.match(cards, /<span lang="en" dir="ltr">\s*<span className="font-medium text-wm-text">\{voice\.name\}/);
     assert.doesNotMatch(cards, /columns-\d/);
   });
 

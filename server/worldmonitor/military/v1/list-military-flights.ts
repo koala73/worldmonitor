@@ -12,6 +12,7 @@ import { hasFiniteRequestBounds, normalizeBounds, type RequestBounds } from './_
 import { MILITARY_FLIGHTS_SEED_KEY, MILITARY_FLIGHTS_STALE_KEY } from './_tracked-aircraft';
 import { cachedFetchJson, getRawJson, readCachedJson, setCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
+import { SeedUnavailableError } from '../../../_shared/required-seed';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 import {
   hasRedistributableProviderAttribution,
@@ -236,9 +237,10 @@ function seedToProto(f: SeedFlight): ListMilitaryFlightsResponse['flights'][numb
   if (f.lat == null || f.lon == null) return null;
   const icao = (f.hexCode || f.id || '').toUpperCase();
   if (!icao) return null;
+  const rawCallsign = (f.callsign || '').trim();
   return {
     id: (f.id || icao).trim(),
-    callsign: (f.callsign || '').trim(),
+    callsign: /[A-Za-z0-9]/.test(rawCallsign) ? rawCallsign : '',
     hexCode: icao,
     registration: f.registration || '',
     aircraftType: (AIRCRAFT_TYPE_MAP[f.aircraftType || ''] || 'MILITARY_AIRCRAFT_TYPE_UNKNOWN') as MilitaryAircraftType,
@@ -621,9 +623,10 @@ export async function readMilitaryFlights(
           // every hex lookup silently.
           const hex = icao24.toUpperCase();
 
+          const trimmedCallsign = (callsign || '').trim();
           flights.push({
             id: hex,
-            callsign: (callsign || '').trim(),
+            callsign: /[A-Za-z0-9]/.test(trimmedCallsign) ? trimmedCallsign : '',
             hexCode: hex,
             registration: '',
             aircraftType: (AIRCRAFT_TYPE_MAP[aircraftType] || 'MILITARY_AIRCRAFT_TYPE_UNKNOWN') as MilitaryAircraftType,
@@ -685,7 +688,7 @@ export async function readMilitaryFlights(
     if (staleResult) {
       return paginateResponseForCaller(redistributableOnly, staleResult.flights, staleResult.clusters, requestBounds, req);
     }
-    if (!policy.allowProviderFetch) throw new Error('Country military snapshot unavailable');
+    if (!policy.allowProviderFetch) throw new SeedUnavailableError(MILITARY_FLIGHTS_SEED_KEY);
     markNoCacheResponse(ctx.request);
     return emptyResponse();
   }

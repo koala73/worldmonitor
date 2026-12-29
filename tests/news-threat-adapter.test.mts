@@ -37,3 +37,41 @@ it('preserves the existing digest defaults, unknown decoding and whole-item fiel
   const unknown = { ...item.threat!, level: 'FUTURE_WIRE_LEVEL' } as unknown as ThreatClassification;
   assert.equal(protoItemToNewsItem({ ...item, threat: unknown }).threat?.level, 'info');
 });
+
+it('decodes residual HTML entities in wire titles once without double-decoding escaped entities', () => {
+  const item: NewsItem = {
+    source: 'Euronews',
+    title: 'EU summit &#8211; talks &amp;lt;draft&amp;gt; resume',
+    link: 'https://example.org/eu',
+    publishedAt: 1_790_000_000_000,
+    isAlert: false,
+    locationName: '',
+    importanceScore: 0,
+    corroborationCount: 1,
+    credibilityScore: 0,
+    snippet: '',
+    tickers: [],
+  };
+  const converted = protoItemToNewsItem(item);
+  assert.equal(converted.title, 'EU summit \u2013 talks &lt;draft&gt; resume');
+});
+
+it('strips trailing publisher suffix when publisherName is provided on aggregated items', () => {
+  const item: NewsItem = {
+    source: 'AI News',
+    publisherName: 'TechCrunch',
+    title: 'OpenAI launches new coding model - TechCrunch',
+    link: 'https://example.org/ai',
+    publishedAt: 1_790_000_000_000,
+    isAlert: false,
+    locationName: '',
+    importanceScore: 0,
+    corroborationCount: 1,
+    credibilityScore: 0,
+    snippet: '',
+    tickers: [],
+  };
+  const converted = protoItemToNewsItem(item);
+  assert.equal(converted.publisher, 'TechCrunch');
+  assert.equal(converted.title, 'OpenAI launches new coding model');
+});

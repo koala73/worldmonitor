@@ -137,6 +137,15 @@ describe('AI routing policy on Railway jobs', () => {
       assert.ok(body.max_tokens > 200);
     });
 
+    it('sends a JSON schema to anthropic as structured output, and not to openrouter', async () => {
+      const { llmHosts, llmBodies } = stubFetch({ anthropicStatus: 529, text: '{"same": 1}' });
+      const schema = { type: 'object', properties: { same: { type: 'integer' } }, required: ['same'], additionalProperties: false };
+      await callLLM('sys', 'user', { allowedProviders: ['anthropic', 'openrouter'], jsonSchema: schema });
+      assert.deepEqual(llmHosts, ['api.anthropic.com', 'openrouter.ai']);
+      assert.deepEqual(llmBodies[0].output_config, { effort: 'low', format: { type: 'json_schema', schema } });
+      assert.equal('output_config' in llmBodies[1], false);
+    });
+
     it('reaches no provider for an empty or unknown allowlist', async () => {
       const { llmHosts } = stubFetch();
       assert.equal(await callLLM('sys', 'user', { allowedProviders: [] }), null);
@@ -222,6 +231,17 @@ describe('AI routing policy on Railway jobs', () => {
       await generateEventImpact(EVENT, { userId: 'user-open', variant: 'full' });
       assert.deepEqual(llmHosts, ['openrouter.ai']);
       assert.ok(redisPaths.filter((p) => p.includes('impact:ai:')).every((p) => !p.includes(':ai=')));
+    });
+
+    it('makes one call when users with the same profile are served at once', async () => {
+      const { llmHosts } = stubFetch();
+      const impacts = await Promise.all(['a', 'b', 'c'].map((id) => (
+        generateEventImpact(EVENT, { userId: `user-same-${id}`, variant: 'full' }))));
+      assert.deepEqual(impacts, Array(3).fill('Direct impact on your NVDA position.'));
+      assert.deepEqual(llmHosts, ['openrouter.ai']);
+      // Nothing is kept once it settles: the next event asks the cache again.
+      await generateEventImpact(EVENT, { userId: 'user-same-a', variant: 'full' });
+      assert.equal(llmHosts.length, 2);
     });
 
     it('sends nothing when the policy cannot be verified', async () => {

@@ -8,7 +8,7 @@
 // browser view serves differently (null removes the field). Each placement
 // carries its order per view, which drives fetch scheduling and panel order.
 
-import catalogJson from './news-catalog.json';
+import catalogJson from '../scripts/shared/news-catalog.json';
 import {
   INTEL_EDITION,
   browserCategoryFeeds,
@@ -17,6 +17,7 @@ import {
   type BrowserCatalogFeed,
   type CatalogUrl,
 } from './news-catalog-browser';
+import { isServerFeedReachableForLanguage } from './news-feed-reach';
 
 export { INTEL_EDITION };
 export type { BrowserCatalog, BrowserCatalogFeed, CatalogUrl };
@@ -34,6 +35,8 @@ export interface CatalogFeed {
   name: string;
   url: CatalogUrl;
   lang?: string;
+  /** The language the headlines are written in, when `lang` (routing) does not say. */
+  headlineLang?: string;
   fetchInAllLanguages?: boolean;
   strategicDefault?: boolean;
   type?: string;
@@ -41,6 +44,7 @@ export interface CatalogFeed {
   depthUrl?: string;
   channelDated?: boolean;
   linkHosts?: string[];
+  excludePathSegments?: string[];
   browser?: {
     url?: CatalogUrl;
     lang?: string | null;
@@ -79,12 +83,14 @@ export interface ServerCatalogFeed {
   name: string;
   url: string;
   lang?: string;
+  headlineLang?: string;
   fetchInAllLanguages?: boolean;
   strategicDefault?: boolean;
   deadlinePriority?: number;
   depthUrl?: string;
   channelDated?: boolean;
   linkHosts?: string[];
+  excludePathSegments?: string[];
 }
 
 function indexServerPlacements(catalog: NewsCatalog): Map<string, CatalogFeed[]> {
@@ -120,12 +126,14 @@ function toServerFeed(feed: CatalogFeed): ServerCatalogFeed {
   }
   const entry: ServerCatalogFeed = { name: feed.name, url: feed.url };
   if (feed.lang !== undefined) entry.lang = feed.lang;
+  if (feed.headlineLang !== undefined) entry.headlineLang = feed.headlineLang;
   if (feed.fetchInAllLanguages !== undefined) entry.fetchInAllLanguages = feed.fetchInAllLanguages;
   if (feed.strategicDefault !== undefined) entry.strategicDefault = feed.strategicDefault;
   if (feed.deadlinePriority !== undefined) entry.deadlinePriority = feed.deadlinePriority;
   if (feed.depthUrl !== undefined) entry.depthUrl = feed.depthUrl;
   if (feed.channelDated !== undefined) entry.channelDated = feed.channelDated;
   if (feed.linkHosts !== undefined) entry.linkHosts = feed.linkHosts;
+  if (feed.excludePathSegments !== undefined) entry.excludePathSegments = feed.excludePathSegments;
   return entry;
 }
 
@@ -192,6 +200,49 @@ export function buildServerVariantFeeds(): Record<string, Record<string, ServerC
 
 export function buildServerIntelSources(): ServerCatalogFeed[] {
   return serverPlacedFeeds(INTEL_EDITION, INTEL_EDITION).map(toServerFeed);
+}
+
+/** Everything the server feed registry reads, in catalog order. */
+export interface ServerNewsCatalog {
+  variantFeeds: Record<string, Record<string, ServerCatalogFeed[]>>;
+  intelSources: ServerCatalogFeed[];
+  editions: string[];
+  gateExempt: Record<string, string[]>;
+}
+
+/**
+ * The server's slice. Generated into shared/news-catalog.server.generated.ts
+ * so the digest bundles ship only server fetch metadata, not the catalog's
+ * browser URLs, placements and notes. Claim search reads its own smaller
+ * slice (buildClaimSearchFeeds) so the MCP bundle carries neither.
+ */
+export function buildServerCatalog(): ServerNewsCatalog {
+  return {
+    variantFeeds: buildServerVariantFeeds(),
+    intelSources: buildServerIntelSources(),
+    editions: Object.keys(NEWS_CATALOG.layout.server),
+    gateExempt: NEWS_CATALOG.gateExempt,
+  };
+}
+
+/** A feed claim search reads: its cache URL, source name and optional depth feed. */
+export type ClaimSearchFeed = Pick<ServerCatalogFeed, 'name' | 'url' | 'depthUrl'>;
+
+/**
+ * The feeds claim search (/verify, verify_claim) reads: every full-edition
+ * server feed and intel source an English digest fetches, one per URL (at its
+ * first position, with its last placement's fields), in server order. Generated into
+ * shared/news-catalog.claim-search.generated.ts so the MCP bundle carries
+ * these three fields instead of the whole server catalog.
+ */
+export function buildClaimSearchFeeds(): ClaimSearchFeed[] {
+  const feeds = [...Object.values(buildServerVariantFeeds().full ?? {}).flat(), ...buildServerIntelSources()]
+    .filter((feed) => isServerFeedReachableForLanguage(feed, 'en'));
+  const byUrl = new Map<string, ClaimSearchFeed>();
+  for (const { name, url, depthUrl } of feeds) {
+    byUrl.set(url, depthUrl === undefined ? { name, url } : { name, url, depthUrl });
+  }
+  return [...byUrl.values()];
 }
 
 export interface DigestWarmCell {

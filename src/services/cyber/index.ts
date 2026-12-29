@@ -8,6 +8,7 @@ import type {
   CyberThreatIndicatorType,
 } from '@/types';
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { ensureHydrated } from '@/services/bootstrap';
 import { CyberServiceClient } from '@/services/generated-rpc-clients';
 import { isCyberThreatSnapshot } from '../../../shared/cyber-threat-snapshot';
@@ -55,14 +56,17 @@ const SEVERITY_REVERSE: Record<string, CyberThreatSeverity> = {
 function toCyberThreat(proto: ProtoCyberThreat): CyberThreat {
   // Older URLhaus snapshots stored r.threat (a classification) as a family.
   const legacyClassification = proto.source === 'CYBER_THREAT_SOURCE_URLHAUS' ? proto.malwareFamily : '';
+  const rawLat = proto.location?.latitude;
+  const rawLon = proto.location?.longitude;
+  const located = hasPlottableCoords(rawLat, rawLon);
   return {
     id: proto.id,
     type: THREAT_TYPE_REVERSE[proto.type] || 'malicious_url',
     source: SOURCE_REVERSE[proto.source] || 'feodo',
     indicator: proto.indicator,
     indicatorType: INDICATOR_TYPE_REVERSE[proto.indicatorType] || 'ip',
-    lat: proto.location?.latitude ?? 0,
-    lon: proto.location?.longitude ?? 0,
+    lat: located ? rawLat : undefined,
+    lon: located ? rawLon : undefined,
     country: proto.country || undefined,
     severity: SEVERITY_REVERSE[proto.severity] || 'low',
     malwareFamily: legacyClassification ? undefined : proto.malwareFamily || undefined,

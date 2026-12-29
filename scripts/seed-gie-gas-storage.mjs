@@ -36,6 +36,13 @@ function parseFillEntry(entry) {
   return { fill, gwh, date };
 }
 
+// True when `earlier` (YYYY-MM-DD) is exactly the UTC calendar day before `later`.
+function isPreviousDay(earlier, later) {
+  const a = Date.parse(`${String(earlier).slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(later).slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(a) && Number.isFinite(b) && b - a === 86_400_000;
+}
+
 // Pure payload builder — exported for unit tests. Takes the raw entry array
 // returned by GIE AGSI+ and produces the canonical payload shape (or throws
 // on invalid fillPct).
@@ -61,11 +68,17 @@ export function buildEuGasStoragePayload(entries) {
     throw new Error(`GIE AGSI+: invalid fillPct=${fillPct} (expected 0–100)`);
   }
 
-  const fillPctChange1d = previous !== null ? +(fillPct - previous.fill).toFixed(2) : 0;
+  // A 1-day change needs the previous calendar day's reading. GIE can skip
+  // days, and the response may hold only one entry; in both cases the change
+  // and the trend derived from it are unknown, not zero.
+  const fillPctChange1d = previous !== null && isPreviousDay(previous.date, current.date)
+    ? +(fillPct - previous.fill).toFixed(2)
+    : null;
 
   // Derive trend from 1d change
   let trend = 'stable';
-  if (fillPctChange1d > 0.05) trend = 'injecting';
+  if (fillPctChange1d === null) trend = 'unknown';
+  else if (fillPctChange1d > 0.05) trend = 'injecting';
   else if (fillPctChange1d < -0.05) trend = 'withdrawing';
 
   // Approximate days of consumption — standard EU working gas volume ~1100 TWh

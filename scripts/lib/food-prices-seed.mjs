@@ -10,12 +10,19 @@ import { isMainModule } from './main-module.mjs';
 export const FOOD_FETCH_MARGIN_MS = 15_000;
 
 /** Merge validated reports without erasing last-good prices or regressing country context dates. */
-export function mergeFoodSnapshot(previous, incoming) {
-  if (!incoming.observations.length && previous?.observations?.length) {
+export function mergeFoodSnapshot(previous, incoming, source = undefined) {
+  const latestDate = snapshot => {
+    if (snapshot?.observations?.length) return snapshot.observations.map(row => row.date).sort().at(-1);
+    // A complete INSEE report can explicitly mark all prices missing for its reference month.
+    const report = snapshot?.refreshedReports?.[0];
+    return source?.id === 'insee' && report?.allPricesMissing === true ? report.date : '';
+  };
+  const previousDate = latestDate(previous);
+  const incomingDate = latestDate(incoming);
+  if (!incomingDate && (previousDate || previous?.observations?.length)) {
     throw new Error('food observations missing; retain last-good prices');
   }
-  const latestDate = rows => (rows ?? []).map(row => row.date).sort().at(-1) ?? '';
-  if (incoming.observations.length && latestDate(previous?.observations) > latestDate(incoming.observations)) {
+  if (incomingDate && previousDate > incomingDate) {
     throw new Error('food report regressed; retain last-good prices');
   }
   const oldContexts = new Map((previous?.contexts ?? []).map(context => [context.countryCode, context]));
@@ -25,7 +32,8 @@ export function mergeFoodSnapshot(previous, incoming) {
   }
   return {
     ...incoming,
-    observations: incoming.observations.length ? mergeHistory(previous?.observations ?? [], incoming.observations, incoming.refreshedReports) : [],
+    observations: incoming.observations.length ? mergeHistory(previous?.observations ?? [], incoming.observations, incoming.refreshedReports,
+      { keepIncoming: Array.isArray(source?.surveyItems) && source.surveyItems.length > 0 }) : [],
     contexts: incoming.contexts.map(context => (context.fetchFailed || regressed.has(context.countryCode)) && oldContexts.get(context.countryCode)?.referenceDate
       ? { ...oldContexts.get(context.countryCode), fetchFailed: true } : context),
   };
@@ -44,7 +52,7 @@ export function runFoodPriceSource(id, moduleUrl) {
   return runSeed('economic', resource, key, async () => {
     // A failed read must not erase history needed for the exact-week baseline.
     const previous = await readSeedSnapshot(key, { strict: true });
-    return mergeFoodSnapshot(previous, await collectFoodSource(id, { budgetMs: source.fetchBudgetMs, proxyAuth: resolveProxyForConnect() }));
+    return mergeFoodSnapshot(previous, await collectFoodSource(id, { budgetMs: source.fetchBudgetMs, proxyAuth: resolveProxyForConnect() }), source);
   }, {
     validateFn: data => count(data) > 0,
     recordInitialFetchFailure: true,

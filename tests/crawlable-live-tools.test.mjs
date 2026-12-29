@@ -31,8 +31,9 @@ import {
   formatPortwatchDay,
   formatPortwatchRange,
 } from '../scripts/crawlable-live-tools.mjs';
-import { chokepointPulseRecord, renderChokepointLiveSection } from '../scripts/crawlable-chokepoint-live.mjs';
-import { pizzaIndexReading, renderPizzaIndexSection } from '../scripts/live-pages/pentagon-pizza-index.mjs';
+import { chokepointAnswerHead, chokepointPulseRecord, renderChokepointLiveSection } from '../scripts/crawlable-chokepoint-live.mjs';
+import { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS, pizzaIndexReading, renderPizzaIndexSection } from '../scripts/live-pages/pentagon-pizza-index.mjs';
+import { assertPulseChokepointRecord } from './helpers/crawlable-live-pulse-shape.mjs';
 
 const NOW = Date.UTC(2026, 6, 24, 12);
 
@@ -282,9 +283,12 @@ describe('crawlable live intelligence view models', () => {
     assert.equal('todayTransits' in pulse, false);
     assert.equal('todayCountsAvailable' in pulse, false);
 
+    // The pinned reading time (Jul 24) precedes the PortWatch day, so the age
+    // cannot be computed and the attribution carries none.
     const expectedPassage = 'Severely restricted: traffic through the Strait of Hormuz was 4% of its year-earlier level in the seven published'
       + ' days to Oct 18, 2026 (IMF PortWatch).'
-      + ' As of Jul 24, 2026, 11:59 AM UTC, IMF PortWatch counted 4 transits through the Strait of Hormuz'
+      + ' As of Jul 24, 2026, 11:59 AM UTC, no navigational warnings and no AIS disruption events are reported for the Strait of Hormuz.'
+      + ' IMF PortWatch counted 4 transits through the Strait of Hormuz'
       + ' on Oct 18, 2026 (latest published day). The 7-day average is 3.7 a day, 4% of the 87.4-a-day average'
       + ' for Oct 2024–Oct 2025. The Red disruption score is a risk signal; it does not verify unrestricted'
       + ' passage or operational closure.';
@@ -330,8 +334,11 @@ describe('crawlable live intelligence view models', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+    // The answer sits just above the tool (under the H1), and the hydrate
+    // still refreshes it.
+    assert.equal(tool.querySelector('[data-chokepoint-open-status]'), null);
     assert.match(
-      tool.querySelector('[data-chokepoint-open-status]').textContent,
+      document.querySelector('[data-chokepoint-open-status]').textContent,
       /IMF PortWatch counted 4 transits through the Strait of Hormuz on Oct 18, 2026 \(latest published day\)\. The 7-day average is 3\.7 a day, 4% of the 87\.4-a-day average for Oct 2024–Oct 2025\./,
     );
     assert.equal(tool.querySelector('[data-chokepoint-official-transits]').textContent, '4');
@@ -340,6 +347,174 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(tool.querySelector('[data-chokepoint-movement]').textContent, '-10.3% vs prior week');
     assert.doesNotMatch(tool.outerHTML, /\b38\b/);
     assert.equal(tool.dataset.state, 'ready');
+  });
+
+  it('refreshes the tool note PortWatch age with each live reading', async (t) => {
+    // Pinned after the Oct 18 PortWatch day, so the age is defined.
+    const readingAt = Date.parse('2026-11-02T12:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+    const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/' });
+    document.body.innerHTML = renderChokepointLiveSection({
+      chokepoint: { id: 'hormuz_strait', displayName: 'Strait of Hormuz' },
+      pulse: null,
+    });
+    const tool = document.querySelector('[data-live-chokepoint]');
+    assert.equal(tool.querySelector('[data-chokepoint-lag-note]')?.textContent, 'published with a lag of several days');
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
+      ? { ok: true, status: 200, json: async () => ({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(readingAt - 60_000).toISOString() }) }
+      : anonymousSessionResponse());
+    try {
+      await loadChokepoint(tool);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    // Nov 2 reading, Oct 18 PortWatch day: the note and the answer agree.
+    assert.equal(
+      tool.querySelector('[data-chokepoint-lag-note]')?.textContent,
+      'published with a lag; the latest published day is 15 days before this snapshot',
+    );
+    assert.match(document.querySelector('[data-chokepoint-open-status]').textContent, /\(IMF PortWatch, latest day 15 days old\)/);
+  });
+
+  // Review on #11521: the refresh rewrote the answer under the H1 but left
+  // the numeric title, so a rendering crawler read two different readings.
+  describe('answer-head refresh', () => {
+    const readingAt = Date.parse('2026-11-02T12:00:00Z');
+    const BUILT_TITLE = 'Strait of Hormuz (Oct 4): Restricted, Ships 40% of Normal';
+    const BUILT_DESCRIPTION = 'Built description from the weekly pulse.';
+
+    // The reading the built page was served with: the same PortWatch week,
+    // taken a day earlier.
+    function publishedPulse() {
+      const servedAt = readingAt - 24 * 60 * 60 * 1_000;
+      return chokepointPulseRecord(chokepointStatusViewModel({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(servedAt).toISOString() }, 'hormuz_strait', servedAt));
+    }
+
+    function answerHeadPage({ withOgTitle = true, answerHead = true, pulse = null } = {}) {
+      const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/' });
+      document.head.innerHTML = [
+        `<title>${BUILT_TITLE}</title>`,
+        `<meta name="description" content="${BUILT_DESCRIPTION}">`,
+        withOgTitle ? `<meta property="og:title" content="${BUILT_TITLE}">` : '',
+        `<meta property="og:description" content="${BUILT_DESCRIPTION}">`,
+        `<meta name="twitter:title" content="${BUILT_TITLE}">`,
+        `<meta name="twitter:description" content="${BUILT_DESCRIPTION}">`,
+        `<script type="application/ld+json">${JSON.stringify({ '@type': 'WebPage', '@id': 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/#webpage', dateModified: '2026-10-05', description: BUILT_DESCRIPTION })}</script>`,
+        `<script type="application/ld+json">${JSON.stringify({ '@type': 'Dataset', dateModified: '2026-09-01' })}</script>`,
+      ].join('');
+      document.body.innerHTML = renderChokepointLiveSection({
+        chokepoint: { id: 'hormuz_strait', displayName: 'Strait of Hormuz' },
+        pulse,
+        answerHead,
+      });
+      return document;
+    }
+
+    async function refresh(document, payload = HORMUZ_PORTWATCH_PAYLOAD) {
+      const tool = document.querySelector('[data-live-chokepoint]');
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
+        ? { ok: true, status: 200, json: async () => ({ ...payload, fetchedAt: new Date(readingAt - 60_000).toISOString() }) }
+        : anonymousSessionResponse());
+      try {
+        await loadChokepoint(tool);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      return tool;
+    }
+
+    function headState(document) {
+      const meta = (selector) => document.head.querySelector(selector)?.getAttribute('content') ?? null;
+      const ld = [...document.head.querySelectorAll('script[type="application/ld+json"]')].map((node) => JSON.parse(node.textContent));
+      return {
+        title: document.title,
+        description: meta('meta[name="description"]'),
+        ogTitle: meta('meta[property="og:title"]'),
+        ogDescription: meta('meta[property="og:description"]'),
+        twitterTitle: meta('meta[name="twitter:title"]'),
+        twitterDescription: meta('meta[name="twitter:description"]'),
+        ld,
+      };
+    }
+
+    it('restates the head from the reading the refresh shows', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage();
+      const tool = await refresh(document);
+      assert.equal(tool.dataset.state, 'ready');
+      const view = chokepointStatusViewModel({ ...HORMUZ_PORTWATCH_PAYLOAD, fetchedAt: new Date(readingAt - 60_000).toISOString() }, 'hormuz_strait', readingAt);
+      const expected = chokepointAnswerHead({ displayName: 'Strait of Hormuz', pulse: chokepointPulseRecord(view) });
+      assert.ok(expected, 'the fixture reading can be stated');
+      const head = headState(document);
+      assert.equal(head.title, expected.title);
+      assert.match(head.title, /^Strait of Hormuz \(Oct 18\): Severely Restricted, Ships 4% of Normal$/);
+      for (const key of ['description', 'ogDescription', 'twitterDescription']) assert.equal(head[key], expected.description, key);
+      for (const key of ['ogTitle', 'twitterTitle']) assert.equal(head[key], expected.title, key);
+      assert.deepEqual(head.ld[0], {
+        '@type': 'WebPage',
+        '@id': 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/#webpage',
+        dateModified: '2026-11-02',
+        description: expected.description,
+      });
+      assert.deepEqual(head.ld[1], { '@type': 'Dataset', dateModified: '2026-09-01' }, 'only the WebPage node moves');
+    });
+
+    it('leaves the whole head alone when one head tag is missing', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ withOgTitle: false });
+      const before = headState(document);
+      await refresh(document);
+      assert.deepEqual(headState(document), before);
+    });
+
+    function answerState(document) {
+      return {
+        answer: document.querySelector('[data-chokepoint-open-status]')?.textContent ?? null,
+        score: document.querySelector('[data-chokepoint-score]')?.textContent ?? null,
+        updated: document.querySelector('[data-live-updated]')?.outerHTML ?? null,
+      };
+    }
+
+    it('keeps the published answer and head together when the new reading cannot fill the head', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ pulse: publishedPulse() });
+      const before = { head: headState(document), answer: answerState(document) };
+      const noBaseline = structuredClone(HORMUZ_PORTWATCH_PAYLOAD);
+      Object.assign(noBaseline.chokepoints[0].transitSummary, { baselineAvgDaily: 0, baselineFrom: '', baselineTo: '' });
+      const tool = await refresh(document, noBaseline);
+      assert.deepEqual({ head: headState(document), answer: answerState(document) }, before);
+      assert.equal(tool.dataset.state, 'error');
+    });
+
+    it('keeps the published answer and head together when a head tag is missing', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ withOgTitle: false, pulse: publishedPulse() });
+      const before = { head: headState(document), answer: answerState(document) };
+      const tool = await refresh(document);
+      assert.deepEqual({ head: headState(document), answer: answerState(document) }, before);
+      assert.equal(tool.dataset.state, 'error');
+    });
+
+    it('updates the answer and head together over a published reading', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ pulse: publishedPulse() });
+      const before = answerState(document);
+      const tool = await refresh(document);
+      assert.equal(tool.dataset.state, 'ready');
+      assert.notEqual(answerState(document).updated, before.updated, 'the refresh shows the newer reading');
+      assert.match(headState(document).title, /^Strait of Hormuz \(Oct 18\): Severely Restricted, Ships 4% of Normal$/);
+      assert.equal(headState(document).ld[0].dateModified, '2026-11-02');
+    });
+
+    it('leaves the head alone on a page without the answer head', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: readingAt });
+      const document = answerHeadPage({ answerHead: false });
+      const before = headState(document);
+      await refresh(document);
+      assert.deepEqual(headState(document), before);
+    });
   });
 
   it('omits the year-earlier comparison when the PortWatch baseline is missing', () => {
@@ -381,7 +556,7 @@ describe('crawlable live intelligence view models', () => {
     const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/strait-of-hormuz/' });
     document.body.innerHTML = html;
     const passage = document.querySelector('[data-chokepoint-open-status]').textContent;
-    assert.match(passage, /source coverage for the Strait of Hormuz is partial\. No IMF PortWatch daily transit count is published for this snapshot\. World Monitor cannot verify operational passage status from this snapshot\./);
+    assert.match(passage, /Source coverage for the Strait of Hormuz is partial\. No IMF PortWatch daily transit count is published for this snapshot\. World Monitor cannot verify operational passage status from this snapshot\./);
     assert.equal(document.querySelector('[data-chokepoint-official-transits]').textContent, '—');
     assert.equal(document.querySelector('[data-chokepoint-official-date]').textContent, '');
     assert.equal(document.querySelector('[data-chokepoint-official-average]').textContent, '—');
@@ -412,10 +587,146 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(document.querySelector('[data-chokepoint-movement]').textContent, '-14.3% vs prior week');
     assert.match(
       document.querySelector('[data-chokepoint-open-status]').textContent,
-      /^As of Oct 12, 2026, 5:02 AM UTC, source coverage for the Strait of Hormuz is partial\. No IMF PortWatch daily transit count is published for this snapshot\./,
+      /^As of Oct 12, 2026, 5:02 AM UTC, no navigational warnings and no AIS disruption events are reported for the Strait of Hormuz\. Source coverage for the Strait of Hormuz is partial\. No IMF PortWatch daily transit count is published for this snapshot\./,
     );
     assert.equal(document.querySelector('[data-live-chokepoint]').dataset.state, 'partial');
     assert.equal(document.querySelector('[data-chokepoint-score]').textContent, '70');
+  });
+
+  it('renders and hydrates 30-minute live AIS monitor metrics for Hormuz and Bab el-Mandeb', async () => {
+    const babPayload = {
+      fetchedAt: new Date(Date.now() - 60_000).toISOString(),
+      upstreamUnavailable: false,
+      chokepoints: [
+        {
+          id: 'bab_el_mandeb',
+          disruptionScore: 48,
+          status: 'yellow',
+          congestionLevel: 'moderate',
+          activeWarnings: 1,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 0,
+          aisSnapshotAvailable: true,
+          description: 'Red Sea security advisories active.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 42,
+            officialAvg7d: 40.5,
+            baselineAvgDaily: 68.0,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: 1.5,
+          },
+          liveMonitor: {
+            in24h: 30,
+            out24h: 36,
+            oil7d: 9.59,
+            bypass7d: 0,
+            darkOut: 0,
+          },
+        },
+        {
+          id: 'hormuz_strait',
+          disruptionScore: 82,
+          status: 'red',
+          congestionLevel: 'high',
+          activeWarnings: 2,
+          navigationalWarningsAvailable: true,
+          aisDisruptions: 1,
+          aisSnapshotAvailable: true,
+          description: 'Active maritime advisories.',
+          transitSummary: {
+            dataAvailable: true,
+            officialLatestDate: '2026-10-18',
+            officialLatestTotal: 4,
+            officialAvg7d: 3.7,
+            baselineAvgDaily: 87.4,
+            baselineFrom: '2024-10-19',
+            baselineTo: '2025-10-18',
+            wowChangePct: -10.3,
+          },
+          liveMonitor: {
+            in24h: 13,
+            out24h: 11,
+            oil7d: 0.5,
+            bypass7d: 4.66,
+            darkOut: 10,
+          },
+        },
+      ],
+    };
+
+    const babView = chokepointStatusViewModel(babPayload, 'bab_el_mandeb', Date.now());
+    assert.deepEqual(babView.liveMonitor, { in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 });
+    const babRecord = chokepointPulseRecord(babView);
+    assertPulseChokepointRecord(babRecord, 'bab_el_mandeb');
+    const hormuzView = chokepointStatusViewModel(babPayload, 'hormuz_strait', Date.now());
+    assertPulseChokepointRecord(chokepointPulseRecord(hormuzView), 'hormuz_strait');
+    const html = renderChokepointLiveSection({
+      chokepoint: { id: 'bab_el_mandeb', displayName: 'Bab el-Mandeb Strait' },
+      pulse: babRecord,
+      live: true,
+    });
+    const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/bab-el-mandeb/' });
+    document.body.innerHTML = html;
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').textContent, '66 (30 N / 36 S)');
+    assert.equal(document.querySelector('[data-chokepoint-live-oil]').textContent, '9.59 mb/d');
+    assert.equal(document.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+    assert.equal(document.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+    assert.match(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /30 northbound, 36 southbound.*9\.59 mb\/d/,
+    );
+    assert.doesNotMatch(
+      document.querySelector('[data-chokepoint-live-monitor-note]').textContent,
+      /Fujairah|dark-gap/,
+      'Bab el-Mandeb must not emit Hormuz-only bypass or dark-gap wording',
+    );
+
+    // Exercise client-side loadChokepoint() hydration for both waterways, then a
+    // subsequent refresh without liveMonitor to confirm metrics and note hide cleanly.
+    const originalFetch = globalThis.fetch;
+    let currentPayload = babPayload;
+    globalThis.fetch = async (url) => (String(url).includes('get-chokepoint-status')
+      ? { ok: true, status: 200, json: async () => ({ ...currentPayload, fetchedAt: new Date(Date.now() - 30_000).toISOString() }) }
+      : anonymousSessionResponse());
+    try {
+      for (const [id, displayName, expectedCrossings, expectedOil, expectedNoteRe] of [
+        ['hormuz_strait', 'Strait of Hormuz', '24 (13 in / 11 out · 10 dark)', '0.50 mb/d strait + 4.66 mb/d bypass', /Fujairah pipeline.*5\.16 mb\/d/],
+        ['bab_el_mandeb', 'Bab el-Mandeb Strait', '66 (30 N / 36 S)', '9.59 mb/d', /30 northbound, 36 southbound/],
+      ]) {
+        const win = new Window({ url: `https://www.worldmonitor.app/chokepoints/${id}/` });
+        win.document.body.innerHTML = renderChokepointLiveSection({
+          chokepoint: { id, displayName },
+          pulse: null,
+        });
+        const tool = win.document.querySelector('[data-live-chokepoint]');
+        currentPayload = babPayload;
+        await loadChokepoint(tool);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').textContent, expectedCrossings);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, false);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').textContent, expectedOil);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').closest('.metric').hidden, false);
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').hidden, false);
+        assert.match(tool.querySelector('[data-chokepoint-live-monitor-note]').textContent, expectedNoteRe);
+
+        // Second refresh drops liveMonitor — both metrics and the note must clear and hide.
+        currentPayload = {
+          ...babPayload,
+          chokepoints: babPayload.chokepoints.map(({ liveMonitor: _omitted, ...rest }) => rest),
+        };
+        await loadChokepoint(tool);
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-crossings]').closest('.metric').hidden, true);
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-oil]').closest('.metric').hidden, true);
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').textContent, '');
+        assert.equal(tool.querySelector('[data-chokepoint-live-monitor-note]').hidden, true);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('normalizes and ranks a complete current CII response', () => {
@@ -905,7 +1216,7 @@ describe('crawlable live intelligence view models', () => {
     }
 
     const passage = tool.querySelector('[data-chokepoint-open-status]').textContent;
-    assert.match(passage, /source coverage for the Taiwan Strait is partial/);
+    assert.match(passage, /, 1 AIS disruption event is reported for the Taiwan Strait\. Source coverage for the Taiwan Strait is partial/);
     assert.match(passage, /IMF PortWatch counted 12 transits on Aug 26, 2026 \(latest published day\)\. The 7-day average is 12 a day\./);
     assert.match(passage, /cannot verify operational passage status/);
     assert.doesNotMatch(passage, / is (?:open|restricted|effectively closed) /);
@@ -1032,6 +1343,7 @@ describe('crawlable live intelligence view models', () => {
       bandLabel: 'Yellow',
       description: 'JWC Listed Area',
       asOfText: 'Sep 3, 2026, 6:25 AM UTC',
+      asOf: '2026-09-03T06:25:00.000Z',
       partial: false,
       warningsLabel: '1 warning',
       congestionLabel: 'High',
@@ -1044,8 +1356,9 @@ describe('crawlable live intelligence view models', () => {
       baselineTo: '2025-09-02',
     });
     assert.deepEqual(narrative, {
-      passage: 'Steady: traffic through the Suez Canal was 98% of its year-earlier level in the seven published days to Aug 30, 2026 (IMF PortWatch).'
-        + ' As of Sep 3, 2026, 6:25 AM UTC, IMF PortWatch counted 1 transit through the Suez Canal on Aug 30, 2026 (latest published day).'
+      passage: 'Steady: traffic through the Suez Canal was 98% of its year-earlier level in the seven published days to Aug 30, 2026 (IMF PortWatch, latest day 4 days old).'
+        + ' As of Sep 3, 2026, 6:25 AM UTC, 1 navigational warning and 7 AIS disruption events are reported for the Suez Canal.'
+        + ' IMF PortWatch counted 1 transit through the Suez Canal on Aug 30, 2026 (latest published day).'
         + ' The 7-day average is 36.9 a day, 98% of the 37.5-a-day average for Sep 2024–Sep 2025.'
         + ' The Yellow disruption score is a risk signal; it does not verify unrestricted passage or operational closure.',
       scoreDriver: 'The score of 35 (Yellow) has this evidence basis.'
@@ -1067,6 +1380,7 @@ describe('crawlable live intelligence view models', () => {
       bandLabel: 'Red',
       description: 'Active conflict',
       asOfText: 'Nov 5, 2026, 3:07 AM UTC',
+      asOf: '2026-11-05T03:07:00.000Z',
       partial: true,
       warningsLabel: null,
       congestionLabel: 'Normal',
@@ -1081,8 +1395,9 @@ describe('crawlable live intelligence view models', () => {
     const partial = chokepointEvidenceNarrative(hormuz).passage;
     assert.equal(
       partial,
-      'Severely restricted: traffic through the Strait of Hormuz was 4% of its year-earlier level in the seven published days to Oct 25, 2026 (IMF PortWatch).'
-        + ' As of Nov 5, 2026, 3:07 AM UTC, source coverage for the Strait of Hormuz is partial.'
+      'Severely restricted: traffic through the Strait of Hormuz was 4% of its year-earlier level in the seven published days to Oct 25, 2026 (IMF PortWatch, latest day 11 days old).'
+        + ' As of Nov 5, 2026, 3:07 AM UTC, no AIS disruption events are reported for the Strait of Hormuz.'
+        + ' Source coverage for the Strait of Hormuz is partial.'
         + ' IMF PortWatch counted 2 transits on Oct 25, 2026 (latest published day).'
         + ' The 7-day average is 3.3 a day, 4% of the 87.9-a-day average for Nov 2024–Nov 2025.'
         + ' The status compares traffic with its year-earlier level; it is not an official open or closed declaration.',
@@ -1091,7 +1406,22 @@ describe('crawlable live intelligence view models', () => {
     assert.doesNotMatch(partial, /\b(?:is|remains|was)\s+(?:open|closed|reopened)\b/i);
 
     const full = chokepointEvidenceNarrative({ ...hormuz, partial: false }).passage;
-    assert.match(full, /^Severely restricted: traffic through the Strait of Hormuz was 4% of its year-earlier level in the seven published days to Oct 25, 2026 \(IMF PortWatch\)\. As of Nov 5, 2026, 3:07 AM UTC, IMF PortWatch counted 2 transits through/);
+    assert.match(full, /^Severely restricted: traffic through the Strait of Hormuz was 4% of its year-earlier level in the seven published days to Oct 25, 2026 \(IMF PortWatch, latest day 11 days old\)\. As of Nov 5, 2026, 3:07 AM UTC, no AIS disruption events are reported for the Strait of Hormuz\. IMF PortWatch counted 2 transits through/);
+    assert.equal(full.match(/As of /g).length, 1, 'the reading time is stated once');
+
+    // The age needs both the PortWatch day and the reading time; without
+    // either, or with a day after the reading, the attribution carries none.
+    for (const asOf of [null, undefined, 'not a time', '2026-10-24T23:59:00.000Z']) {
+      assert.match(
+        chokepointEvidenceNarrative({ ...hormuz, asOf }).passage,
+        /to Oct 25, 2026 \(IMF PortWatch\)\. As of /,
+        String(asOf),
+      );
+    }
+    const ageAt = (asOf) => chokepointEvidenceNarrative({ ...hormuz, asOf }).passage.match(/^[^(]+\(([^)]+)\)/)[1];
+    assert.equal(ageAt('2026-10-25T18:00:00.000Z'), 'IMF PortWatch', 'a same-day figure needs no age');
+    assert.equal(ageAt('2026-10-26T00:30:00.000Z'), 'IMF PortWatch, latest day 1 day old');
+    assert.equal(ageAt(Date.parse('2026-11-03T23:59:00.000Z')), 'IMF PortWatch, latest day 9 days old', 'epoch milliseconds from the live view');
     assert.match(full, /The Red disruption score is a risk signal; it does not verify unrestricted passage or operational closure\.$/);
 
     // The band is read from the share the sentence prints, so rounding can
@@ -1141,7 +1471,7 @@ describe('crawlable live intelligence view models', () => {
       officialLatestDate: '2026-08-30',
       officialLatestTotal: 12,
     });
-    assert.match(narrative.passage, /source coverage for the Taiwan Strait is partial/);
+    assert.match(narrative.passage, /Source coverage for the Taiwan Strait is partial/);
     assert.match(narrative.passage, /IMF PortWatch counted 12 transits on Aug 30, 2026 \(latest published day\)\. World Monitor cannot verify/);
     assert.match(narrative.passage, /cannot verify operational passage status/);
     assert.doesNotMatch(narrative.passage, / is (?:open|restricted|effectively closed) /);
@@ -1171,6 +1501,65 @@ describe('crawlable live intelligence view models', () => {
     assert.match(narrative.scoreDriver, /AIS event count unavailable; IMF PortWatch latest daily count unavailable/);
   });
 
+  it('follows the traffic status with the live warnings and AIS disruption events, never called transits', () => {
+    const base = {
+      displayName: 'Strait of Hormuz',
+      score: 90,
+      bandLabel: 'Red',
+      description: 'Active conflict',
+      asOfText: 'Nov 9, 2026, 4:43 AM UTC',
+      asOf: '2026-11-09T04:43:24.118Z',
+      partial: false,
+      warningsLabel: '5 warnings',
+      congestionLabel: 'Low',
+      aisEventCountLabel: '1',
+      officialLatestDate: '2026-11-01',
+      officialLatestTotal: 1,
+      officialAvg7d: 4.4,
+      baselineAvgDaily: 87.5,
+      baselineFrom: '2024-11-09',
+      baselineTo: '2025-11-08',
+    };
+    const { passage, scoreDriver } = chokepointEvidenceNarrative(base);
+    const sentences = passage.split(/(?<=\.) (?=[A-Z])/);
+    assert.equal(
+      sentences[0],
+      'Severely restricted: traffic through the Strait of Hormuz was 5% of its year-earlier level in the seven published days to Nov 1, 2026 (IMF PortWatch, latest day 8 days old).',
+    );
+    assert.equal(
+      sentences[1],
+      'As of Nov 9, 2026, 4:43 AM UTC, 5 navigational warnings and 1 AIS disruption event are reported for the Strait of Hormuz.',
+    );
+    assert.equal(passage.match(/As of /g).length, 1, 'the reading time is stated once');
+    // "transit" appears only in the IMF PortWatch sentences.
+    for (const sentence of sentences) {
+      if (/transit/i.test(sentence)) assert.match(sentence, /IMF PortWatch/, sentence);
+    }
+    assert.doesNotMatch(sentences[1], /transit/i);
+    assert.match(scoreDriver, /Observed score inputs: 5 warnings; maximum AIS congestion severity Low\./);
+
+    const signals = (fields) => chokepointEvidenceNarrative({ ...base, ...fields }).passage
+      .split(/(?<=\.) (?=[A-Z])/)[1];
+    assert.equal(signals({ warningsLabel: '1 warning', aisEventCountLabel: null, partial: true }),
+      'As of Nov 9, 2026, 4:43 AM UTC, 1 navigational warning is reported for the Strait of Hormuz.');
+    assert.equal(signals({ warningsLabel: null, aisEventCountLabel: '3 AIS disruptions', partial: true }),
+      'As of Nov 9, 2026, 4:43 AM UTC, 3 AIS disruption events are reported for the Strait of Hormuz.');
+    assert.equal(signals({ warningsLabel: '0 warnings', aisEventCountLabel: '0 AIS disruptions' }),
+      'As of Nov 9, 2026, 4:43 AM UTC, no navigational warnings and no AIS disruption events are reported for the Strait of Hormuz.');
+    assert.equal(signals({ displayName: 'Suez Canal' }),
+      'As of Nov 9, 2026, 4:43 AM UTC, 5 navigational warnings and 1 AIS disruption event are reported for the Suez Canal.');
+    // Neither signal (or a label without a count): the sentence is dropped and
+    // the reading time leads the PortWatch sentence as before.
+    for (const fields of [
+      { warningsLabel: null, aisEventCountLabel: null, partial: true },
+      { warningsLabel: 'reported', aisEventCountLabel: '', partial: true },
+    ]) {
+      const passageWithout = chokepointEvidenceNarrative({ ...base, ...fields }).passage;
+      assert.doesNotMatch(passageWithout, /navigational warning|AIS disruption/, JSON.stringify(fields));
+      assert.match(passageWithout, /\. As of Nov 9, 2026, 4:43 AM UTC, source coverage for the Strait of Hormuz is partial\./);
+    }
+  });
+
   it('keeps the traffic anomaly as a score input and filters coverage notes from the baseline', () => {
     for (const description of [
       'No active disruptions',
@@ -1189,7 +1578,7 @@ describe('crawlable live intelligence view models', () => {
       });
       assert.match(narrative.scoreDriver, /Configured geopolitical baseline: no additional threat weight\./);
       assert.doesNotMatch(narrative.scoreDriver, new RegExp(`baseline: ${description}`));
-      assert.match(narrative.passage, /no IMF PortWatch daily transit count is published for the Panama Canal\. The Green disruption score/);
+      assert.match(narrative.passage, /^In the latest published snapshot, no navigational warnings and no AIS disruption events are reported for the Panama Canal\. No IMF PortWatch daily transit count is published for the Panama Canal\. The Green disruption score/);
     }
     const anomaly = chokepointEvidenceNarrative({
       displayName: 'Strait of Hormuz',
@@ -1511,6 +1900,7 @@ describe('crawlable live intelligence view models', () => {
     assert.equal(view.interesting, '1');
     assert.equal(view.latestSeenAt, NOW - 30_000);
     assert.equal(view.flights[0].aircraftType, 'Reconnaissance');
+    assert.equal(view.flights[0].operator, 'USAF');
   });
 
   it('mints an anonymous session before a session-gated live request', async () => {
@@ -1862,6 +2252,102 @@ describe('crawlable live intelligence view models', () => {
     const stamp = tool.querySelector('[data-live-updated]').textContent;
     assert.match(stamp, /^Computed .+ UTC · methodology v8$/);
     assert.doesNotMatch(stamp, /GMT/);
+  });
+
+  it('relabels the lede score as the previous reading when a partial refresh drops the combined score', async () => {
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/egypt/' });
+    const { document } = window;
+    document.body.innerHTML = `
+      <p class="lede" data-cii-answer>Egypt's Country Instability Index is <strong>27/100 · Low</strong>, down 2 points over approximately 24 hours, as of <time datetime="2026-08-30T12:00:00.000Z">Aug 30, 2026, 12:00 PM UTC</time>.</p>
+      <section class="live-tool" data-live-country-risk data-country-code="EG" data-country-name="Egypt" data-state="ready" data-published-pulse>
+        <span class="live-status" data-live-status>Published pulse</span>
+        <div class="grid" data-live-grid aria-busy="false">
+          <div class="metric"><strong><span data-live-score>27</span><small data-live-band>Low</small></strong></div>
+          <div class="metric"><strong data-live-trend>Falling -2</strong></div>
+          <div class="metric"><strong data-live-advisory>Level 2</strong></div>
+          <div class="metric"><strong data-live-sanctions>None in feed</strong></div>
+        </div>
+        <time data-live-updated datetime="2026-08-30T12:00:00.000Z">Published pulse Aug 30, 2026</time>
+      </section>
+    `;
+    const tool = document.querySelector('[data-live-country-risk]');
+    const lede = () => document.querySelector('[data-cii-answer]').textContent;
+    const computedAt = Date.now() - 60_000;
+    let combinedScore = 24;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (!String(url).includes('get-country-risk')) return anonymousSessionResponse();
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          advisoryLevel: 'caution',
+          sanctionsCount: 0,
+          fetchedAt: computedAt,
+          cii: { combinedScore, dynamicScore: 1, trend: 'TREND_DIRECTION_RISING', computedAt, methodologyVersion: 'v8' },
+        }),
+      };
+    };
+    try {
+      await loadCountryRisk(tool);
+      assert.match(lede(), /^Egypt's Country Instability Index is 24\/100 · Low, up 1 point over approximately 24 hours, as of /);
+      const liveTime = document.querySelector('[data-cii-answer] time').getAttribute('datetime');
+      combinedScore = undefined;
+      await loadCountryRisk(tool);
+      assert.equal(tool.querySelector('[data-live-band]').textContent, 'No current score');
+      assert.match(lede(), /^Egypt's previous Country Instability Index reading was 24\/100 · Low, as of .+ UTC\. No current combined score is available\.$/);
+      assert.equal(document.querySelector('[data-cii-answer] time').getAttribute('datetime'), liveTime);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('labels a failed refresh after a live reading as the last live reading, not the published pulse', async () => {
+    const window = new Window({ url: 'https://www.worldmonitor.app/countries/egypt/' });
+    const { document } = window;
+    document.body.innerHTML = `
+      <section class="live-tool" data-live-country-risk data-country-code="EG" data-state="ready" data-published-pulse>
+        <span class="live-status" data-live-status>Published pulse</span>
+        <div class="grid" data-live-grid aria-busy="false">
+          <div class="metric"><strong><span data-live-score>27</span><small data-live-band>Low</small></strong></div>
+          <div class="metric"><strong data-live-trend>Falling -2</strong></div>
+          <div class="metric"><strong data-live-advisory>Level 2</strong></div>
+          <div class="metric"><strong data-live-sanctions>None in feed</strong></div>
+        </div>
+        <time data-live-updated datetime="2026-08-30T12:00:00.000Z">Published pulse Aug 30, 2026</time>
+      </section>
+    `;
+    const tool = document.querySelector('[data-live-country-risk]');
+    const computedAt = Date.now() - 60_000;
+    let liveUp = true;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (!String(url).includes('get-country-risk')) return anonymousSessionResponse();
+      if (!liveUp) return { ok: false, status: 503, json: async () => ({}) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          advisoryLevel: 'caution',
+          sanctionsCount: 0,
+          fetchedAt: computedAt,
+          cii: { combinedScore: 24, dynamicScore: 1, trend: 'TREND_DIRECTION_RISING', computedAt, methodologyVersion: 'v8' },
+        }),
+      };
+    };
+    try {
+      await loadCountryRisk(tool);
+      liveUp = false;
+      await loadCountryRisk(tool);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    assert.equal(tool.querySelector('[data-live-score]').textContent, '24');
+    assert.equal(
+      tool.querySelector('[data-live-status]').textContent,
+      'Live refresh unavailable — showing last live reading',
+    );
   });
 
   it('preserves SSR country and chokepoint pulse values when live refresh fails', async () => {
@@ -2679,5 +3165,72 @@ describe('Pentagon Pizza Index live reading', () => {
     const failing = renderedPizzaTool(renderPizzaIndexSection(pizzaIndexReading(payload(), NOW)));
     await withFetch(async () => { throw new Error('offline'); }, () => loadPizzInt(failing));
     assert.equal(failing.querySelector('[data-live-answer]').hidden, true);
+  });
+
+  // Relative to the real clock: loadPizzInt ages the reading against Date.now().
+  const PUBLISHED = Object.freeze({
+    updatedAt: new Date(Math.floor((Date.now() - 2 * 86_400_000) / 60_000) * 60_000).toISOString(),
+    level: '4',
+    label: 'Above Normal',
+    venues: [{ name: 'Venue A', status: 'Busier than usual' }],
+  });
+
+  it('keeps the dated published level when the feed has no current one or fails', async () => {
+    for (const respond of [
+      async (url) => (String(url).includes('get-pizzint-status')
+        ? { ok: true, status: 200, json: async () => ({ tensionPairs: [] }) }
+        : anonymousSessionResponse()),
+      async () => { throw new Error('offline'); },
+    ]) {
+      const tool = renderedPizzaTool(renderPizzaIndexSection(PUBLISHED, { live: false }));
+      await withFetch(respond, () => loadPizzInt(tool));
+      assert.equal(tool.dataset.state, 'ready');
+      assert.equal(tool.querySelector('[data-live-status]').textContent, 'Last published reading');
+      assert.equal(tool.querySelector('[data-pizzint-level]').textContent, '4');
+      assert.equal(tool.querySelector('[data-live-grid]').hidden, false);
+      assert.equal(tool.querySelector('[data-live-fallback]').hidden, true);
+      const answer = tool.querySelector('[data-live-answer]');
+      assert.equal(answer.hidden, false);
+      assert.match(answer.textContent, /^As of .+ UTC, the last published reading/);
+      assert.equal(tool.querySelector('[data-live-updated]').getAttribute('datetime'), PUBLISHED.updatedAt);
+      cancelPizzIntRefresh(tool);
+    }
+  });
+
+  it('drops a published level once it passes the age limit a fresh build enforces', async () => {
+    const aged = { ...PUBLISHED, updatedAt: new Date(Date.now() - MAX_PUBLISHED_PIZZA_INDEX_AGE_MS - 60_000).toISOString() };
+    const empty = renderedPizzaTool(renderPizzaIndexSection(aged, { live: false }));
+    await withFetch(async (url) => (String(url).includes('get-pizzint-status')
+      ? { ok: true, status: 200, json: async () => ({ tensionPairs: [] }) }
+      : anonymousSessionResponse()), () => loadPizzInt(empty));
+    assert.equal(empty.dataset.state, 'empty');
+    assert.equal(empty.hasAttribute('data-published-reading'), false);
+    assert.equal(empty.querySelector('[data-live-answer]').hidden, true);
+    cancelPizzIntRefresh(empty);
+
+    const failing = renderedPizzaTool(renderPizzaIndexSection(aged, { live: false }));
+    await withFetch(async () => { throw new Error('offline'); }, () => loadPizzInt(failing));
+    assert.notEqual(failing.querySelector('[data-live-status]').textContent, 'Last published reading');
+    assert.equal(failing.hasAttribute('data-published-reading'), false);
+    assert.equal(failing.querySelector('[data-pizzint-level]').textContent, '—');
+    cancelPizzIntRefresh(failing);
+  });
+
+  it('replaces the published level with a current one, which then behaves as live', async () => {
+    const tool = renderedPizzaTool(renderPizzaIndexSection(PUBLISHED, { live: false }));
+    const current = payload({ defconLevel: 2, updatedAt: Date.now() - 60_000 });
+    await withFetch(async (url) => (String(url).includes('get-pizzint-status')
+      ? { ok: true, status: 200, json: async () => current }
+      : anonymousSessionResponse()), () => loadPizzInt(tool));
+    assert.equal(tool.dataset.state, 'ready');
+    assert.equal(tool.querySelector('[data-pizzint-level]').textContent, '2');
+    assert.match(tool.querySelector('[data-live-answer]').textContent, /is at level 2, High Activity\.$/);
+    assert.equal(tool.hasAttribute('data-published-reading'), false);
+
+    await withFetch(async (url) => (String(url).includes('get-pizzint-status')
+      ? { ok: true, status: 200, json: async () => ({ tensionPairs: [] }) }
+      : anonymousSessionResponse()), () => loadPizzInt(tool));
+    assert.equal(tool.dataset.state, 'empty', 'a lapsed live level is not kept as a published one');
+    cancelPizzIntRefresh(tool);
   });
 });

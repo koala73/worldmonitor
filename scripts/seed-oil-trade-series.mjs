@@ -38,7 +38,7 @@
 // not cover is null, never zero, and every source carries its newest observed
 // month and a status (ok, stale, not_reported, unavailable).
 
-import { loadEnvFile, CHROME_UA, runSeed, withRetry, resolveProxyForConnect, httpsProxyFetchRaw, readSeedSnapshot } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, EIA_USER_AGENT, runSeed, withRetry, resolveProxyForConnect, httpsProxyFetchRaw, readSeedSnapshot } from './_seed-utils.mjs';
 import { DAY_MIN } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import { fetchYearCsv, parseObsValue } from './seed-jodi-oil.mjs';
@@ -184,7 +184,7 @@ async function fetchEiaRows(nowMs) {
   });
   for (const c of OIL_TRADE_COUNTRIES) params.append('facets[seriesId][]', `PAPR_${c.eia}`);
   const resp = await fetch(`https://api.eia.gov/v2/steo/data/?${params}`, {
-    headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
+    headers: { 'User-Agent': EIA_USER_AGENT, Accept: 'application/json' },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!resp.ok) throw new Error(`EIA STEO HTTP ${resp.status}`);

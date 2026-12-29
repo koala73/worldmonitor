@@ -8,7 +8,7 @@ import {
   getEmbedPanelFreeTier,
   type EmbedPanelId,
 } from '../../shared/embed-panels';
-import { hasAccountEmbedAccess, hasEmbedAccess } from '../../shared/embed-access';
+import { hasAccountEmbedAccess, hasEmbedAccess, isEmbedOriginAllowed } from '../../shared/embed-access';
 import type { ClerkPlanLookupResult } from '../auth-session';
 import type { CachedEntitlements } from './entitlement-check';
 import { isUserApiKeyUnavailableError } from './user-api-key';
@@ -41,7 +41,7 @@ export interface EmbedEntitlementDeps {
   getValidEnterpriseKeys: () => string[];
   timingSafeIncludes: (candidate: string, keys: readonly string[]) => Promise<boolean>;
   validateUserApiKey: (key: string) => Promise<{ userId: string } | null>;
-  validateEmbedKey: (key: string) => Promise<{ userId: string } | null>;
+  validateEmbedKey: (key: string) => Promise<{ userId: string; allowedOrigins?: string[] } | null>;
   getEntitlements: (userId: string) => Promise<CachedEntitlements | null>;
   getAccountPlan: (userId: string) => Promise<ClerkPlanLookupResult>;
   isEntitlementBackendConfigured: () => boolean;
@@ -55,6 +55,8 @@ export async function evaluateEmbedEntitlement(
   panelParam: string | null,
   apiKey: string | null,
   deps: EmbedEntitlementDeps,
+  /** The embedding site as the frame reports it. Only `wme_` keys check it. */
+  parentOrigin: string | null = null,
 ): Promise<EmbedEntitlementResult> {
   const panel = parseEmbedPanelId(panelParam);
   if (!panel) {
@@ -87,6 +89,9 @@ export async function evaluateEmbedEntitlement(
       const embedKey = await deps.validateEmbedKey(apiKey);
       if (!embedKey) {
         return { status: 401, body: { allowed: false, error: 'invalid_embedding_api_key' } };
+      }
+      if (!isEmbedOriginAllowed(embedKey.allowedOrigins, parentOrigin)) {
+        return { status: 403, body: { allowed: false, panel, error: 'origin_not_allowed' } };
       }
       return await answerForAccount(panel, embedKey.userId, deps);
     } catch (error) {

@@ -6,18 +6,18 @@ canonical: "https://www.worldmonitor.app/mcp-server.md"
 
 # World Monitor MCP Server
 
-Last updated: August 19, 2026
+Last updated: December 12, 2026
 
 The World Monitor MCP Server exposes World Monitor's real-time global-intelligence stack over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP-compatible client — Claude Desktop, Claude web, Cursor, MCP Inspector, or a custom agent — can pull live data directly into a model's context across the domains listed under [Tools](#tools). It is the recommended way for AI agents to consume World Monitor data.
 
-This persistent hosted server is distinct from [WorldMonitor WebMCP](https://www.worldmonitor.app/docs/webmcp), an experimental, page-local Chrome interface that operates the visible website. WebMCP does not replace the hosted MCP server; remote, background, headless, and direct-data agents should use the endpoint below.
+This persistent hosted server is distinct from [WorldMonitor WebMCP](https://www.worldmonitor.app/docs/webmcp), an experimental, page-local Chrome interface that operates the visible website. WebMCP does not replace the hosted MCP server; remote, background, headless, and direct-data agents should use the hosted endpoint `https://worldmonitor.app/mcp`.
 
 ## Endpoint
 
 - **Server URL:** `https://worldmonitor.app/mcp` — Streamable HTTP transport, JSON-RPC 2.0 (JSON responses by default, SSE when the client advertises `text/event-stream`; `initialize` defaults to protocol `2025-03-26`). This is the only advertised product MCP server.
 - **Aliases:** `www`, `api`, `tech`, `finance`, `commodity`, `happy`, and `energy` under `worldmonitor.app` are a client-migration surface, not extra installations. Ordinary GET/HEAD `/mcp` and `/api/mcp` redirect (308) to `https://worldmonitor.app/mcp`; ordinary GET/HEAD `/.well-known/mcp` and `/.well-known/mcp.json` redirect (308) to `https://worldmonitor.app/.well-known/mcp` and `https://worldmonitor.app/.well-known/mcp.json`. Query is not forwarded. Transport POST, SSE, and replay answer HTTP 410 with JSON-RPC `-32000` `Use https://worldmonitor.app/mcp`.
 - **Server card:** https://worldmonitor.app/.well-known/mcp/server-card.json
-- **Docs MCP server:** `https://www.worldmonitor.app/docs/mcp` — a second, public (no-auth) MCP server with search-and-retrieval tools over the documentation. Route "how do I…" questions there; route live-data calls to the product server above.
+- **Docs MCP server:** `https://www.worldmonitor.app/docs/mcp` — a second, public (no-auth) MCP server with search-and-retrieval tools over the documentation. Route "how do I…" questions there; route live-data calls to the product server at `https://worldmonitor.app/mcp`.
 
 Use the apex server URL for all product MCP clients. Product-host aliases return a canonical migration response; they do not provide a second MCP transport.
 
@@ -27,7 +27,7 @@ The server ships tools in these domains: <!-- mcp-domains:start -->markets, comm
 
 Call `get_mcp_allowance({})` to read the current verified account allowance when the host cannot read `worldmonitor://account/mcp-allowance`. It requires user-bound OAuth or `wm_…` credentials, accepts only optional `jmespath`, and rejects account selectors and `panel_request`. Status spends no daily allowance, remains available at the daily cap, and uses the shared 192/minute protocol bucket. Unreadable counters return an error rather than a zero snapshot. Check `sharedWithRestApi` before interpreting `used`; account totals may include REST traffic and do not identify individual callers.
 
-When a denial's `error.data` carries `checkoutTool: "start_upgrade"`, call `start_upgrade({plan})` with its `recommendedPlan` to get a personal checkout link for the signed-in account. The user pays in a browser; the tool never charges and spends no daily allowance. After payment, `get_mcp_allowance` reports the paid limit without re-authorization.
+No MCP tool creates a checkout. On most connections, a denial that a paid plan would answer includes `upgradeUrl`, a pricing page the user opens in a browser to pay, and names the next plan in `recommendedPlan`. After payment, `get_mcp_allowance` reports the paid limit without re-authorization. The Claude Directory connection (`/mcp/claude`) and ChatGPT omit upgrade links and `recommendedPlan`.
 
 Webcam discovery is available through `find_webcams` (bounded viewport metadata and clusters) followed by `get_webcam_media` (one camera's recent media). Capture timestamps, catalog freshness and URL resolution times are separate. Media is recent visual context without guaranteed live conditions. Preserve Windy's courtesy and link every displayed image to the returned Windy detail or player URL; see the [webcam tool reference](https://www.worldmonitor.app/docs/mcp-tools-reference#get_webcam_media).
 
@@ -47,8 +47,8 @@ World Monitor supports MCP Apps (`io.modelcontextprotocol/ui`) with interactive 
 - `ui://worldmonitor/natural-disasters-v3.html`
 - `ui://worldmonitor/prediction-markets-v3.html`
 - `ui://worldmonitor/forecasts-v4.html`
-- `ui://worldmonitor/news-dashboard-v3.html`
-- `ui://worldmonitor/country-view-v3.html`
+- `ui://worldmonitor/news-dashboard-v5.html`
+- `ui://worldmonitor/country-view-v5.html`
 
 Hosts discover the links through `_meta.ui.resourceUri` in `tools/list`, enumerate the shells through `resources/list`, and fetch each template with `resources/read`. `ui://` reads are public and quota-exempt because they return static, data-free HTML; live data still arrives through a normal authenticated `tools/call`. Full contract: [MCP Apps](https://www.worldmonitor.app/docs/mcp-apps).
 
@@ -59,7 +59,7 @@ Hosts discover the links through `_meta.ui.resourceUri` in `tools/list`, enumera
 - **Connecting an MCP client:** an `initialize` with no credentials gets `401` with a `WWW-Authenticate` challenge, which starts your client's OAuth sign-in. A free account is enough. A script that sends a default HTTP-library `User-Agent` (`python-httpx`, `node`, `undici`, `Go-http-client` and similar) completes the handshake anonymously and gets the `401` at its first gated tool call.
 - **`tools/list` and other stateless discovery calls:** anonymous, no key.
 - **`get_sources` via `tools/call`:** no credentials and no daily quota; separate fail-closed limit of 10 anonymous calls/minute/IP. Its `tools/list` and server-card entries carry `_meta["worldmonitor/access"]: "free"`.
-- **All other data-bearing `tools/call` and `resources/read`:** need subscription access through an API key or OAuth.
+- **Data-bearing `tools/call` and `resources/read` beyond `get_sources`:** `get_sources` needs no account. A free World Monitor account can call the cached-data tools (marked `free-account` in the server card) within a daily allowance; the remaining tools need a paid plan. Sign in with OAuth — no API key needed. A paid plan raises the allowance and unlocks the remaining tools; connect with OAuth or, on paid plans, an API key.
   - **API key:** header `X-WorldMonitor-Key: wm_<40-hex>` — issue one at https://www.worldmonitor.app/pro. Per-minute burst is plan-resolved and shared per user across all of an account's keys and OAuth tokens: 60/minute on Pro, Pro Business and API Starter, 300 on API Business and Enterprise. Members of an Enterprise contract account instead share one account bucket, set by the contract, across all members' keys, OAuth tokens and REST requests. Legacy operator-issued keys stay at a flat 60/minute/key and 10,000 calls/day/key.
   - **OAuth 2.1 (`scope=mcp`):** Pro and API tiers can both connect via OAuth with no API key. Dynamic Client Registration (RFC 7591) at `https://worldmonitor.app/oauth/register`, or a listed Client ID Metadata Document URL as `client_id` (see https://www.worldmonitor.app/docs/mcp-overview#client-id-metadata-documents); authorization and token endpoints follow OAuth 2.1 with PKCE. The daily allowance is plan-resolved and identical on both doors, so a dashboard-issued `wm_…` key gets the same budget as an OAuth token for the same account. Pro has 50 units per UTC day and Pro Business has 250 on a dedicated MCP counter. A standalone data call costs one unit. Country, news, curated market, prediction and Conflict Events panels each cost one unit including authorized internal reads. Prediction and Conflict Events filters and repeated opens share their respective admissions within five minutes. A new refresh UUID costs one new allocation, and the same UUID retries it. An explicit authorized prediction or Conflict Events receipt read queries current usage without another allocation. Unknown usage omits the numeric notice. API and free-account calls reject paid prediction and Conflict Events receipt/refresh controls. Optional `conflict_source.ucdp` preserves correctly typed observations from already-read UCDP metadata; missing fields remain absent. Known partial, missing, malformed, stale or incompatible source observations do not replay as successful conflict snapshots. This metadata does not prove atomic publication or completeness of every unrest provider. API Starter is 1,000 units/day and API Business is 10,000, drawn from the same allowance as their REST requests and charged at a per-tool weight of 1 for a cache read, 2 for a live downstream fetch, 3 for `get_country_brief` and `get_airspace`. Enterprise shares its REST budget the same way, 10,000 units/day by default and more by contract. Quota-free metadata methods and `get_sources` do not reserve a daily slot.
 
@@ -72,11 +72,14 @@ Full agent walkthrough: [auth.md](https://www.worldmonitor.app/auth.md). Authori
 npx worldmonitor tools
 ```
 
-Add the server to Claude Desktop / Cursor via their MCP settings using the URL `https://worldmonitor.app/mcp`, or follow the [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) for a five-minute path to a real tool call.
+In Claude, choose the [World Monitor MCP connector](https://claude.ai/directory/world-monitor) for live tools and prompts on `/mcp/claude`, or the [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) for the standard `/mcp` connection with skills for tasks like country briefings and market snapshots. You only need one.
+
+For manual setup in Claude Desktop or Cursor, use `https://worldmonitor.app/mcp`. The [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) walks you through sign-in and your first tool call.
 
 ## Learn more
 
 - [MCP Overview](https://www.worldmonitor.app/docs/mcp-overview) — auth modes, plans, OAuth setup, full tool catalog
+- [Enterprise Managed Auth](https://www.worldmonitor.app/docs/enterprise-managed-auth) — auto-connect for Claude Team and Enterprise organizations
 - [WebMCP](https://www.worldmonitor.app/docs/webmcp) — experimental visible-tab browser tools and their security/debugging contract
 - [MCP Apps](https://www.worldmonitor.app/docs/mcp-apps) — interactive `ui://` resources, host flow, view security, and drift checks
 - [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) · [Tool reference](https://www.worldmonitor.app/docs/mcp-tools-reference) · [JMESPath projection](https://www.worldmonitor.app/docs/mcp-jmespath) · [Error catalog](https://www.worldmonitor.app/docs/mcp-error-catalog)

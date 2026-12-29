@@ -1,0 +1,1998 @@
+{
+  "schemaVersion": 1,
+  "snapshotId": "aio-2026-12-22",
+  "observedAt": "2026-12-22T06:28:15.120Z",
+  "source": "openseo-dataforseo-labs",
+  "target": "worldmonitor.app",
+  "locationCode": 2840,
+  "languageCode": "en",
+  "availability": "available",
+  "reason": null,
+  "totalCitations": 234,
+  "reportedTotalCount": 234,
+  "uniqueUrls": 30,
+  "byUrl": [
+    {
+      "url": "/",
+      "citations": 48,
+      "totalSearchVolume": 73140
+    },
+    {
+      "url": "/blog/glossary/pentagon-pizza-index/",
+      "citations": 39,
+      "totalSearchVolume": 79080
+    },
+    {
+      "url": "/crises/",
+      "citations": 36,
+      "totalSearchVolume": 12330
+    },
+    {
+      "url": "/tools/fear-and-greed-index/",
+      "citations": 28,
+      "totalSearchVolume": 10480
+    },
+    {
+      "url": "/tools/national-debt-clock/",
+      "citations": 25,
+      "totalSearchVolume": 25480
+    },
+    {
+      "url": "/tools/internet-outages/",
+      "citations": 15,
+      "totalSearchVolume": 12270
+    },
+    {
+      "url": "/docs/natural-disasters",
+      "citations": 5,
+      "totalSearchVolume": 720
+    },
+    {
+      "url": "/chokepoints/panama-canal/",
+      "citations": 4,
+      "totalSearchVolume": 680
+    },
+    {
+      "url": "/crises/india-pakistan-conflict/",
+      "citations": 3,
+      "totalSearchVolume": 920
+    },
+    {
+      "url": "/crises/myanmar-civil-war/",
+      "citations": 3,
+      "totalSearchVolume": 510
+    },
+    {
+      "url": "/crises/sudan-conflict/",
+      "citations": 3,
+      "totalSearchVolume": 600
+    },
+    {
+      "url": "/crises/syria-conflict/",
+      "citations": 3,
+      "totalSearchVolume": 1030
+    },
+    {
+      "url": "/blog/posts/real-time-radiation-monitoring-radnet-safecast/",
+      "citations": 2,
+      "totalSearchVolume": 500
+    },
+    {
+      "url": "/chokepoints/kerch-strait/",
+      "citations": 2,
+      "totalSearchVolume": 1880
+    },
+    {
+      "url": "/crises/iran-israel-escalation/",
+      "citations": 2,
+      "totalSearchVolume": 220
+    },
+    {
+      "url": "/dashboard",
+      "citations": 2,
+      "totalSearchVolume": 2950
+    },
+    {
+      "url": "/blog/authors/elie-habib/",
+      "citations": 1,
+      "totalSearchVolume": 140
+    },
+    {
+      "url": "/blog/best/conflict-monitoring-tools-for-humanitarian-teams/",
+      "citations": 1,
+      "totalSearchVolume": 260
+    },
+    {
+      "url": "/blog/glossary/prediction-market/",
+      "citations": 1,
+      "totalSearchVolume": 90
+    },
+    {
+      "url": "/blog/glossary/strait-of-malacca/",
+      "citations": 1,
+      "totalSearchVolume": 70
+    },
+    {
+      "url": "/blog/posts/cyber-threat-intelligence-for-security-teams/",
+      "citations": 1,
+      "totalSearchVolume": 30
+    },
+    {
+      "url": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/",
+      "citations": 1,
+      "totalSearchVolume": 50
+    },
+    {
+      "url": "/crises/drc-eastern-conflict/",
+      "citations": 1,
+      "totalSearchVolume": 320
+    },
+    {
+      "url": "/crises/lebanon-israel-escalation/",
+      "citations": 1,
+      "totalSearchVolume": 320
+    },
+    {
+      "url": "/docs/about",
+      "citations": 1,
+      "totalSearchVolume": 40
+    },
+    {
+      "url": "/docs/country-instability-index",
+      "citations": 1,
+      "totalSearchVolume": 40
+    },
+    {
+      "url": "/docs/military-tracking",
+      "citations": 1,
+      "totalSearchVolume": 480
+    },
+    {
+      "url": "/pro",
+      "citations": 1,
+      "totalSearchVolume": 70
+    },
+    {
+      "url": "/tools/travel-advisory-map/",
+      "citations": 1,
+      "totalSearchVolume": 70
+    },
+    {
+      "url": "/tools/treasury-yield-curve/",
+      "citations": 1,
+      "totalSearchVolume": 110
+    }
+  ],
+  "keywords": [
+    {
+      "keyword": "pentagon pizza index",
+      "rankGroup": 3,
+      "searchVolume": 40500,
+      "etv": 1180.4,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza index",
+      "rankGroup": 1,
+      "searchVolume": 18100,
+      "etv": 314.37,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world monitor",
+      "rankGroup": 1,
+      "searchVolume": 14800,
+      "etv": 6.72,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitoring",
+      "rankGroup": 1,
+      "searchVolume": 14800,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "warmonitor",
+      "rankGroup": 2,
+      "searchVolume": 9900,
+      "etv": 5.87,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "websites that are down",
+      "rankGroup": 1,
+      "searchVolume": 9900,
+      "etv": 3.42,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "monitor the situation",
+      "rankGroup": 1,
+      "searchVolume": 6600,
+      "etv": 11.91,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitoring the situation",
+      "rankGroup": 6,
+      "searchVolume": 6600,
+      "etv": 175.21,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app",
+      "rankGroup": 1,
+      "searchVolume": 6600,
+      "etv": 43.17,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pentagon pizza tracker",
+      "rankGroup": 3,
+      "searchVolume": 5400,
+      "etv": 90.52,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "debt clock of the world",
+      "rankGroup": 3,
+      "searchVolume": 4400,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "debt clock world",
+      "rankGroup": 1,
+      "searchVolume": 4400,
+      "etv": 4.35,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world clock debt",
+      "rankGroup": 1,
+      "searchVolume": 4400,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world debt clock",
+      "rankGroup": 4,
+      "searchVolume": 4400,
+      "etv": 389.78,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "worldwide debt clock",
+      "rankGroup": 4,
+      "searchVolume": 4400,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "ww3 monitor",
+      "rankGroup": 1,
+      "searchVolume": 4400,
+      "etv": 262.45,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "fear index",
+      "rankGroup": 1,
+      "searchVolume": 3600,
+      "etv": 184.37,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "pizza index pentagon",
+      "rankGroup": 3,
+      "searchVolume": 3600,
+      "etv": 127.77,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "warmonitors",
+      "rankGroup": 8,
+      "searchVolume": 2900,
+      "etv": 2.07,
+      "relativeUrl": "/dashboard"
+    },
+    {
+      "keyword": "fear and greed index today",
+      "rankGroup": 6,
+      "searchVolume": 2400,
+      "etv": 89.47,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "global conflict tracker",
+      "rankGroup": 3,
+      "searchVolume": 2400,
+      "etv": 4.99,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "pizza tracker pentagon",
+      "rankGroup": 3,
+      "searchVolume": 2400,
+      "etv": 1.5,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world conflict tracker",
+      "rankGroup": 3,
+      "searchVolume": 2400,
+      "etv": 0.55,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "world tracker",
+      "rankGroup": 1,
+      "searchVolume": 2400,
+      "etv": 0.61,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pizza pentagon index",
+      "rankGroup": 2,
+      "searchVolume": 1600,
+      "etv": 2.46,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "worldmonitor app",
+      "rankGroup": 1,
+      "searchVolume": 1300,
+      "etv": 1.08,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "strait of kerch",
+      "rankGroup": 5,
+      "searchVolume": 1000,
+      "etv": 0,
+      "relativeUrl": "/chokepoints/kerch-strait/"
+    },
+    {
+      "keyword": "who's at war right now",
+      "rankGroup": 3,
+      "searchVolume": 1000,
+      "etv": 46.16,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "global war news map",
+      "rankGroup": 2,
+      "searchVolume": 880,
+      "etv": 2.44,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "kerch strait",
+      "rankGroup": 4,
+      "searchVolume": 880,
+      "etv": 36.36,
+      "relativeUrl": "/chokepoints/kerch-strait/"
+    },
+    {
+      "keyword": "dc pizza index",
+      "rankGroup": 3,
+      "searchVolume": 720,
+      "etv": 0.45,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "debt clock live",
+      "rankGroup": 4,
+      "searchVolume": 720,
+      "etv": 46.06,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "outages right now",
+      "rankGroup": 1,
+      "searchVolume": 720,
+      "etv": 7.99,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "situation monitor",
+      "rankGroup": 1,
+      "searchVolume": 720,
+      "etv": 0.4,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "what wars are currently happening",
+      "rankGroup": 11,
+      "searchVolume": 720,
+      "etv": 0.1,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "what wars are going on now",
+      "rankGroup": 11,
+      "searchVolume": 720,
+      "etv": 23.7,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "cnn greed fear index",
+      "rankGroup": 2,
+      "searchVolume": 590,
+      "etv": 15.19,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "pentagon pizza watch",
+      "rankGroup": 3,
+      "searchVolume": 590,
+      "etv": 12.36,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza index right now",
+      "rankGroup": 1,
+      "searchVolume": 590,
+      "etv": 35.19,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "where is war happening right now",
+      "rankGroup": 1,
+      "searchVolume": 590,
+      "etv": 21.79,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "dc pizza tracker",
+      "rankGroup": 1,
+      "searchVolume": 480,
+      "etv": 13.41,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "military tracker",
+      "rankGroup": 3,
+      "searchVolume": 480,
+      "etv": 3.18,
+      "relativeUrl": "/docs/military-tracking"
+    },
+    {
+      "keyword": "real-time radiation world map",
+      "rankGroup": 3,
+      "searchVolume": 480,
+      "etv": 5.11,
+      "relativeUrl": "/blog/posts/real-time-radiation-monitoring-radnet-safecast/"
+    },
+    {
+      "keyword": "the pizza index",
+      "rankGroup": 4,
+      "searchVolume": 480,
+      "etv": 15.97,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "who is at war",
+      "rankGroup": 2,
+      "searchVolume": 480,
+      "etv": 22.16,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "current stock market sentiment",
+      "rankGroup": 1,
+      "searchVolume": 390,
+      "etv": 0.22,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "is india at war with pakistan",
+      "rankGroup": 2,
+      "searchVolume": 390,
+      "etv": 3.49,
+      "relativeUrl": "/crises/india-pakistan-conflict/"
+    },
+    {
+      "keyword": "map natural disasters",
+      "rankGroup": 2,
+      "searchVolume": 390,
+      "etv": 0,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "monitors online",
+      "rankGroup": 2,
+      "searchVolume": 390,
+      "etv": 0.2,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pizza index tracker",
+      "rankGroup": 3,
+      "searchVolume": 390,
+      "etv": 18,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "stock market sentiment today",
+      "rankGroup": 1,
+      "searchVolume": 390,
+      "etv": 9.49,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "syrian war live map",
+      "rankGroup": 2,
+      "searchVolume": 390,
+      "etv": 0.55,
+      "relativeUrl": "/crises/syria-conflict/"
+    },
+    {
+      "keyword": "wars rn",
+      "rankGroup": 6,
+      "searchVolume": 390,
+      "etv": 6,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "what wars are happening right now",
+      "rankGroup": 2,
+      "searchVolume": 390,
+      "etv": 12,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "darfur region of sudan",
+      "rankGroup": 13,
+      "searchVolume": 320,
+      "etv": 0.51,
+      "relativeUrl": "/crises/sudan-conflict/"
+    },
+    {
+      "keyword": "difference between pakistan and india",
+      "rankGroup": 21,
+      "searchVolume": 320,
+      "etv": 0,
+      "relativeUrl": "/crises/india-pakistan-conflict/"
+    },
+    {
+      "keyword": "is war still going on",
+      "rankGroup": 2,
+      "searchVolume": 320,
+      "etv": 14.77,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "live map of syria war",
+      "rankGroup": 2,
+      "searchVolume": 320,
+      "etv": 0,
+      "relativeUrl": "/crises/syria-conflict/"
+    },
+    {
+      "keyword": "pentagon pizza index today",
+      "rankGroup": 1,
+      "searchVolume": 320,
+      "etv": 15.91,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pentagon pizza meter",
+      "rankGroup": 2,
+      "searchVolume": 320,
+      "etv": 18.07,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza watch pentagon",
+      "rankGroup": 3,
+      "searchVolume": 320,
+      "etv": 2.51,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "tutsis in congo",
+      "rankGroup": 25,
+      "searchVolume": 320,
+      "etv": 0.1,
+      "relativeUrl": "/crises/drc-eastern-conflict/"
+    },
+    {
+      "keyword": "war in syria live map",
+      "rankGroup": 2,
+      "searchVolume": 320,
+      "etv": 0.29,
+      "relativeUrl": "/crises/syria-conflict/"
+    },
+    {
+      "keyword": "war monitor lebanon",
+      "rankGroup": 1,
+      "searchVolume": 320,
+      "etv": 11.93,
+      "relativeUrl": "/crises/lebanon-israel-escalation/"
+    },
+    {
+      "keyword": "white house pizza index",
+      "rankGroup": 4,
+      "searchVolume": 320,
+      "etv": 8.68,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "conflict app",
+      "rankGroup": 6,
+      "searchVolume": 260,
+      "etv": 0.19,
+      "relativeUrl": "/blog/best/conflict-monitoring-tools-for-humanitarian-teams/"
+    },
+    {
+      "keyword": "current debt clock",
+      "rankGroup": 3,
+      "searchVolume": 260,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "deficit clock",
+      "rankGroup": 3,
+      "searchVolume": 260,
+      "etv": 0.59,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "github world monitor",
+      "rankGroup": 3,
+      "searchVolume": 260,
+      "etv": 0.19,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "kutum",
+      "rankGroup": 18,
+      "searchVolume": 260,
+      "etv": 7.82,
+      "relativeUrl": "/crises/sudan-conflict/"
+    },
+    {
+      "keyword": "pizza meter dc",
+      "rankGroup": 2,
+      "searchVolume": 260,
+      "etv": 0.14,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "the pentagon pizza index",
+      "rankGroup": 1,
+      "searchVolume": 260,
+      "etv": 14.34,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "what are concerns facing the panama canal today",
+      "rankGroup": 6,
+      "searchVolume": 260,
+      "etv": 8.73,
+      "relativeUrl": "/chokepoints/panama-canal/"
+    },
+    {
+      "keyword": "what is the pentagon pizza index",
+      "rankGroup": 2,
+      "searchVolume": 260,
+      "etv": 12.33,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world monitor v2",
+      "rankGroup": 1,
+      "searchVolume": 260,
+      "etv": 0.26,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "5g outage",
+      "rankGroup": 1,
+      "searchVolume": 210,
+      "etv": 3.48,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "cnn index",
+      "rankGroup": 3,
+      "searchVolume": 210,
+      "etv": 0.58,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "currently ongoing wars",
+      "rankGroup": 16,
+      "searchVolume": 210,
+      "etv": 5.69,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "fear and greed index stocks",
+      "rankGroup": 1,
+      "searchVolume": 210,
+      "etv": 6.26,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "fear gauge",
+      "rankGroup": 6,
+      "searchVolume": 210,
+      "etv": 10.29,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "global war map live",
+      "rankGroup": 1,
+      "searchVolume": 210,
+      "etv": 0.21,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "how many countries are currently at war",
+      "rankGroup": 6,
+      "searchVolume": 210,
+      "etv": 4.47,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "india pakistan war 2026",
+      "rankGroup": 2,
+      "searchVolume": 210,
+      "etv": 3.88,
+      "relativeUrl": "/crises/india-pakistan-conflict/"
+    },
+    {
+      "keyword": "live us national debt clock",
+      "rankGroup": 3,
+      "searchVolume": 210,
+      "etv": 11.08,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "pentagon pizza index live",
+      "rankGroup": 4,
+      "searchVolume": 210,
+      "etv": 7.83,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "scanner world",
+      "rankGroup": 8,
+      "searchVolume": 210,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "united states national debt clock live",
+      "rankGroup": 3,
+      "searchVolume": 210,
+      "etv": 10.66,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "us live debt clock",
+      "rankGroup": 3,
+      "searchVolume": 210,
+      "etv": 8.95,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "what is the pizza index",
+      "rankGroup": 2,
+      "searchVolume": 210,
+      "etv": 8.62,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "what war are we in right now",
+      "rankGroup": 10,
+      "searchVolume": 210,
+      "etv": 7.83,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "world monitor dashboard",
+      "rankGroup": 1,
+      "searchVolume": 210,
+      "etv": 0.15,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "fear and greed index live",
+      "rankGroup": 1,
+      "searchVolume": 170,
+      "etv": 5.07,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "fear greed index today",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 6.34,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "fear or greed index",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 4.05,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "internet servers down",
+      "rankGroup": 1,
+      "searchVolume": 170,
+      "etv": 8.3,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "is myanmar still at war",
+      "rankGroup": 6,
+      "searchVolume": 170,
+      "etv": 7.85,
+      "relativeUrl": "/crises/myanmar-civil-war/"
+    },
+    {
+      "keyword": "is there a global outage right now",
+      "rankGroup": 1,
+      "searchVolume": 170,
+      "etv": 4.61,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "market fear greed index",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 10.37,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "myanmar crisis",
+      "rankGroup": 4,
+      "searchVolume": 170,
+      "etv": 3.78,
+      "relativeUrl": "/crises/myanmar-civil-war/"
+    },
+    {
+      "keyword": "natural disasters websites",
+      "rankGroup": 9,
+      "searchVolume": 170,
+      "etv": 0,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "panama canal blocked",
+      "rankGroup": 12,
+      "searchVolume": 170,
+      "etv": 4.64,
+      "relativeUrl": "/chokepoints/panama-canal/"
+    },
+    {
+      "keyword": "pentagon pizza report today",
+      "rankGroup": 1,
+      "searchVolume": 170,
+      "etv": 12.68,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "us debt calculator live",
+      "rankGroup": 4,
+      "searchVolume": 170,
+      "etv": 8.17,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "us world debt clock",
+      "rankGroup": 3,
+      "searchVolume": 170,
+      "etv": 4.48,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "voa myanmar",
+      "rankGroup": 11,
+      "searchVolume": 170,
+      "etv": 0.29,
+      "relativeUrl": "/crises/myanmar-civil-war/"
+    },
+    {
+      "keyword": "wars happening",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 5.63,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "washington dc pizza index",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 0.21,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "washington pizza index",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 0.24,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "what is the us debt clock",
+      "rankGroup": 8,
+      "searchVolume": 170,
+      "etv": 7.7,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "where are there wars right now",
+      "rankGroup": 2,
+      "searchVolume": 170,
+      "etv": 2.85,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "worldwide internet issues",
+      "rankGroup": 3,
+      "searchVolume": 170,
+      "etv": 2.74,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "cnn market sentiment",
+      "rankGroup": 3,
+      "searchVolume": 140,
+      "etv": 5.74,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "current fear and greed index",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 6.96,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "elie habib",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 4.66,
+      "relativeUrl": "/blog/authors/elie-habib/"
+    },
+    {
+      "keyword": "fear in the market",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 6.96,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "fear to greed index",
+      "rankGroup": 3,
+      "searchVolume": 140,
+      "etv": 4.7,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "global debt clock",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 10.27,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "global monitor",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 13.92,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global monitoring",
+      "rankGroup": 7,
+      "searchVolume": 140,
+      "etv": 5.74,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "greed index stock",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 5.7,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "intelligence map",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "is there an outage today",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 4.64,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "map intelligence",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitor situation",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "national debt worldwide",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0.92,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "pentagon pizza index website",
+      "rankGroup": 9,
+      "searchVolume": 140,
+      "etv": 1.83,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza indicator",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 3.15,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "situational monitoring",
+      "rankGroup": 4,
+      "searchVolume": 140,
+      "etv": 4.7,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "stock market fear",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 5.36,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "the war right now",
+      "rankGroup": 4,
+      "searchVolume": 140,
+      "etv": 7.39,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "washington dc pizza tracker",
+      "rankGroup": 4,
+      "searchVolume": 140,
+      "etv": 0.92,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "what concerns are facing the panama canal today",
+      "rankGroup": 3,
+      "searchVolume": 140,
+      "etv": 4.64,
+      "relativeUrl": "/chokepoints/panama-canal/"
+    },
+    {
+      "keyword": "white house pizza tracker",
+      "rankGroup": 4,
+      "searchVolume": 140,
+      "etv": 0,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "who is currently at war",
+      "rankGroup": 13,
+      "searchVolume": 140,
+      "etv": 4.54,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "why are so many websites down",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 4.57,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "world dashboard",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world national debt",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0.92,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world news map",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 0.18,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "current active wars",
+      "rankGroup": 11,
+      "searchVolume": 110,
+      "etv": 3.69,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "fear greed index stock market",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 3.65,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "global network outage",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 1.58,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "how long have iran and israel been at war",
+      "rankGroup": 14,
+      "searchVolume": 110,
+      "etv": 2.9,
+      "relativeUrl": "/crises/iran-israel-escalation/"
+    },
+    {
+      "keyword": "iran israel war map",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 5.8,
+      "relativeUrl": "/crises/iran-israel-escalation/"
+    },
+    {
+      "keyword": "is a war going on right now",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 3.69,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "monitor word",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 1.71,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "news dashboard",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 1.2,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "panama canal delays",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 4.37,
+      "relativeUrl": "/chokepoints/panama-canal/"
+    },
+    {
+      "keyword": "par bond yield curve",
+      "rankGroup": 2,
+      "searchVolume": 110,
+      "etv": 3.18,
+      "relativeUrl": "/tools/treasury-yield-curve/"
+    },
+    {
+      "keyword": "pentagon pizza index right now",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 4.1,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "situation monitoring",
+      "rankGroup": 7,
+      "searchVolume": 110,
+      "etv": 6.77,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "stock greed index",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 7.94,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "stock market fear and greed",
+      "rankGroup": 3,
+      "searchVolume": 110,
+      "etv": 4.61,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "stock market greed and fear index",
+      "rankGroup": 3,
+      "searchVolume": 110,
+      "etv": 3.05,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "stock market greed index",
+      "rankGroup": 2,
+      "searchVolume": 110,
+      "etv": 4.69,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "tracker world",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 8.12,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "wars still going on",
+      "rankGroup": 2,
+      "searchVolume": 110,
+      "etv": 3.69,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "what is the market sentiment today",
+      "rankGroup": 2,
+      "searchVolume": 110,
+      "etv": 6.56,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "where is war now",
+      "rankGroup": 3,
+      "searchVolume": 110,
+      "etv": 5.8,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "who we at war with",
+      "rankGroup": 12,
+      "searchVolume": 110,
+      "etv": 4.51,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "wifi outage today",
+      "rankGroup": 3,
+      "searchVolume": 110,
+      "etv": 2.62,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "world debt calculator",
+      "rankGroup": 2,
+      "searchVolume": 110,
+      "etv": 6.5,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world debt clock live",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 0.25,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "current national debt clock",
+      "rankGroup": 6,
+      "searchVolume": 90,
+      "etv": 5.54,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "doughcon 1",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 0,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "fear and greed index stock market today",
+      "rankGroup": 14,
+      "searchVolume": 90,
+      "etv": 2.06,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "free world monitor",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 5.76,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global intelligence dashboard",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "how many major wars are going on right now",
+      "rankGroup": 5,
+      "searchVolume": 90,
+      "etv": 4.47,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "how many wars are going on in the world today",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 3.36,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "is at war",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 3.32,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "is pentagon pizza index real",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 2.24,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "is the world at war right now",
+      "rankGroup": 3,
+      "searchVolume": 90,
+      "etv": 4.15,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "is there a global internet outage",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 10.28,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "is there a war going on now",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 3.69,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "is there an active war right now",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 2.98,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "pizza intelligence",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 1.68,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza meter pentagon today",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 0,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "prediction market meaning",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 3.74,
+      "relativeUrl": "/blog/glossary/prediction-market/"
+    },
+    {
+      "keyword": "que pasa con el internet hoy",
+      "rankGroup": 2,
+      "searchVolume": 90,
+      "etv": 1.79,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "us national debt live counter",
+      "rankGroup": 4,
+      "searchVolume": 90,
+      "etv": 4.94,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "us world debt",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 2.68,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "what's wrong with the internet right now",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 4.57,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "who at war right now",
+      "rankGroup": 11,
+      "searchVolume": 90,
+      "etv": 3.36,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "who is down",
+      "rankGroup": 4,
+      "searchVolume": 90,
+      "etv": 4.15,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "intelligent dashboards",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 1.59,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitor pro",
+      "rankGroup": 5,
+      "searchVolume": 70,
+      "etv": 2.97,
+      "relativeUrl": "/pro"
+    },
+    {
+      "keyword": "monitor the situation website",
+      "rankGroup": 6,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitor world",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 3.76,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "natural disaster tracker",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 1.5,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "natural disasters tracker",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 0.81,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "singapore malacca strait",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 1.08,
+      "relativeUrl": "/blog/glossary/strait-of-malacca/"
+    },
+    {
+      "keyword": "stock greed and fear index",
+      "rankGroup": 3,
+      "searchVolume": 70,
+      "etv": 2.17,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "stock market fear greed index",
+      "rankGroup": 4,
+      "searchVolume": 70,
+      "etv": 3.32,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "t mobile global outage",
+      "rankGroup": 3,
+      "searchVolume": 70,
+      "etv": 1.9,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "united states national debt live",
+      "rankGroup": 3,
+      "searchVolume": 70,
+      "etv": 3.48,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "us global debt",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 1.9,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "vix fear and greed index",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 2.61,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "war issues",
+      "rankGroup": 3,
+      "searchVolume": 70,
+      "etv": 0.51,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "what countries have travel advisory",
+      "rankGroup": 7,
+      "searchVolume": 70,
+      "etv": 2.32,
+      "relativeUrl": "/tools/travel-advisory-map/"
+    },
+    {
+      "keyword": "what is pentagon pizza index",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 3.56,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "what war is going on today",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 2.58,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "what wars are going on today",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 2.98,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "where is the current war",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 2.58,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "where is war going on right now",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 2.58,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "which war is going on right now",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 2.58,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "why is there a war right now",
+      "rankGroup": 10,
+      "searchVolume": 70,
+      "etv": 2.87,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "world monitor map",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor real time",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor real-time",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 5.01,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor: real-time",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "finance monitor",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 3.69,
+      "relativeUrl": "/dashboard"
+    },
+    {
+      "keyword": "monitor war",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 2.83,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "open source intelligence dashboard",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 1.87,
+      "relativeUrl": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
+    },
+    {
+      "keyword": "the world debt clock",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 3.64,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world monitor ai",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 4.27,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "instability index",
+      "rankGroup": 24,
+      "searchVolume": 40,
+      "etv": 0.66,
+      "relativeUrl": "/docs/country-instability-index"
+    },
+    {
+      "keyword": "monitor the",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 2.46,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pentagon pizza monitor",
+      "rankGroup": 2,
+      "searchVolume": 40,
+      "etv": 0.29,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "war monitor app",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 0.35,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app android",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 0.63,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "worldmonitor app review",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 5.4,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "worldview osint",
+      "rankGroup": 2,
+      "searchVolume": 40,
+      "etv": 1.61,
+      "relativeUrl": "/docs/about"
+    },
+    {
+      "keyword": "live war tracker",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "malware tracker",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0.22,
+      "relativeUrl": "/blog/posts/cyber-threat-intelligence-for-security-teams/"
+    },
+    {
+      "keyword": "map of current events",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pentagon pizza track",
+      "rankGroup": 3,
+      "searchVolume": 30,
+      "etv": 0.5,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "the pizza index pentagon",
+      "rankGroup": 3,
+      "searchVolume": 30,
+      "etv": 1.16,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world monitoring app",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "natural disaster risk map world",
+      "rankGroup": 8,
+      "searchVolume": 20,
+      "etv": 1.06,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "pentagon pizza index meaning",
+      "rankGroup": 7,
+      "searchVolume": 20,
+      "etv": 0.66,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza index meaning",
+      "rankGroup": 11,
+      "searchVolume": 20,
+      "etv": 0.6,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "war news map",
+      "rankGroup": 8,
+      "searchVolume": 20,
+      "etv": 0.81,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "where in sudan is the war happening",
+      "rankGroup": 3,
+      "searchVolume": 20,
+      "etv": 0.82,
+      "relativeUrl": "/crises/sudan-conflict/"
+    },
+    {
+      "keyword": "world radiation map real time satellite",
+      "rankGroup": 2,
+      "searchVolume": 20,
+      "etv": 0.62,
+      "relativeUrl": "/blog/posts/real-time-radiation-monitoring-radnet-safecast/"
+    }
+  ],
+  "comparison": {
+    "previousDate": "2026-12-15",
+    "previousCitations": 125,
+    "previousUniqueUrls": 24,
+    "complete": true,
+    "citationsChange": 109,
+    "newlyCitedCount": 124,
+    "noLongerCitedCount": 15,
+    "newlyCited": [
+      {
+        "keyword": "outages right now",
+        "searchVolume": 720,
+        "relativeUrl": "/tools/internet-outages/"
+      },
+      {
+        "keyword": "current debt clock",
+        "searchVolume": 260,
+        "relativeUrl": "/tools/national-debt-clock/"
+      },
+      {
+        "keyword": "deficit clock",
+        "searchVolume": 260,
+        "relativeUrl": "/tools/national-debt-clock/"
+      },
+      {
+        "keyword": "the pentagon pizza index",
+        "searchVolume": 260,
+        "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+      },
+      {
+        "keyword": "what are concerns facing the panama canal today",
+        "searchVolume": 260,
+        "relativeUrl": "/chokepoints/panama-canal/"
+      },
+      {
+        "keyword": "what is the pentagon pizza index",
+        "searchVolume": 260,
+        "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+      },
+      {
+        "keyword": "5g outage",
+        "searchVolume": 210,
+        "relativeUrl": "/tools/internet-outages/"
+      },
+      {
+        "keyword": "cnn index",
+        "searchVolume": 210,
+        "relativeUrl": "/tools/fear-and-greed-index/"
+      },
+      {
+        "keyword": "currently ongoing wars",
+        "searchVolume": 210,
+        "relativeUrl": "/crises/"
+      },
+      {
+        "keyword": "fear and greed index stocks",
+        "searchVolume": 210,
+        "relativeUrl": "/tools/fear-and-greed-index/"
+      },
+      {
+        "keyword": "fear gauge",
+        "searchVolume": 210,
+        "relativeUrl": "/tools/fear-and-greed-index/"
+      },
+      {
+        "keyword": "global war map live",
+        "searchVolume": 210,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "how many countries are currently at war",
+        "searchVolume": 210,
+        "relativeUrl": "/crises/"
+      },
+      {
+        "keyword": "india pakistan war 2026",
+        "searchVolume": 210,
+        "relativeUrl": "/crises/india-pakistan-conflict/"
+      },
+      {
+        "keyword": "scanner world",
+        "searchVolume": 210,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "united states national debt clock live",
+        "searchVolume": 210,
+        "relativeUrl": "/tools/national-debt-clock/"
+      },
+      {
+        "keyword": "us live debt clock",
+        "searchVolume": 210,
+        "relativeUrl": "/tools/national-debt-clock/"
+      },
+      {
+        "keyword": "what is the pizza index",
+        "searchVolume": 210,
+        "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+      },
+      {
+        "keyword": "what war are we in right now",
+        "searchVolume": 210,
+        "relativeUrl": "/crises/"
+      },
+      {
+        "keyword": "world monitor dashboard",
+        "searchVolume": 210,
+        "relativeUrl": "/"
+      }
+    ],
+    "noLongerCited": [
+      {
+        "keyword": "osint dashboard",
+        "searchVolume": 210,
+        "relativeUrl": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
+      },
+      {
+        "keyword": "global war news map live",
+        "searchVolume": 110,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "global war news map live google",
+        "searchVolume": 110,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "status world",
+        "searchVolume": 110,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "world monitor dot app",
+        "searchVolume": 70,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "current events map",
+        "searchVolume": 30,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "global war map live google maps",
+        "searchVolume": 30,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "index pizza",
+        "searchVolume": 30,
+        "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+      },
+      {
+        "keyword": "international war monitor",
+        "searchVolume": 30,
+        "relativeUrl": "/blog/posts/track-global-conflicts-in-real-time/"
+      },
+      {
+        "keyword": "global news map",
+        "searchVolume": 20,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "world monitor app download",
+        "searchVolume": 20,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "world monitor app real-time",
+        "searchVolume": 20,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "world monitor app review",
+        "searchVolume": 20,
+        "relativeUrl": "/"
+      },
+      {
+        "keyword": "world monitor app safe",
+        "searchVolume": 20,
+        "relativeUrl": "/blog/posts/what-is-worldmonitor-real-time-global-intelligence/"
+      },
+      {
+        "keyword": "world monitor open source",
+        "searchVolume": 20,
+        "relativeUrl": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
+      }
+    ]
+  },
+  "guardrails": [
+    "Counts US Google AI Overview citations reported by DataForSEO Labs through OpenSEO (modeled SERP index, not Google Search Console).",
+    "Credentials stay in operator configuration and never reach this file."
+  ]
+}

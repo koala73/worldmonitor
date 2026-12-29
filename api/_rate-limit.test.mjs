@@ -307,6 +307,41 @@ describe('api/_rate-limit checkRateLimit EVALSHA-unsupported fallback (mirrors t
     assert.equal(failClosed.headers.get('X-RateLimit-Mode'), 'degraded');
   });
 
+  it('logs the underlying fallback cause on API rate-limit degradation (#12452)', async () => {
+    const logged = [];
+    console.error = (...args) => {
+      logged.push(args.map((a) => String(a)).join(' '));
+    };
+
+    try {
+      const pipelineHandler = makeProxyPipelineHandler({ expireNxUnsupported: true });
+      globalThis.fetch = async (_url, init) => {
+        const commands = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify(pipelineHandler(commands)), { status: 200 });
+      };
+
+      const mod = await importFreshRateLimitModule();
+      const req = makeRequest({ 'x-real-ip': '203.0.113.18' });
+
+      const failClosed = await mod.checkRateLimit(
+        req,
+        {},
+        { scope: 'fallback-cause', limit: 1, window: '60 s', failClosed: true },
+      );
+      assert.equal(failClosed?.status, 503);
+      assert.ok(
+        logged.some((line) =>
+          line.includes('[rate-limit] redis-error stage=checkRateLimit')
+          && line.includes('msg=rate-limit fallback: Redis unavailable')
+          && line.includes('cause=rate-limit fallback: EXPIRE failed: ERR syntax error'),
+        ),
+        `expected fallback cause in api/_rate-limit log, got:\n${logged.join('\n')}`,
+      );
+    } finally {
+      console.error = originalConsoleError;
+    }
+  });
+
   it('detects "Command not allowed: EVALSHA", falls back to INCR+EXPIRE without retrying Lua, and enforces 429s', async () => {
     const pipelineHandler = makeProxyPipelineHandler();
     let luaAttempts = 0;

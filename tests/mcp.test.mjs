@@ -12,9 +12,11 @@ import {
   callBody,
 } from './helpers/mcp-pro-deps.mjs';
 import { buildOfficialChinaMacroFixture } from './helpers/china-macro-fixture.mjs';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { executeTool } from '../api/mcp/dispatch.ts';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -130,7 +132,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(Array.isArray(body.result?.tools), 'must expose the tool catalog anonymously');
     assert.deepEqual(
       body.result.tools.map((tool) => tool.name).sort(),
-      TOOL_REGISTRY.map((tool) => tool.name).sort(),
+      LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort(),
       'anonymous discovery must expose the complete tool registry',
     );
   });
@@ -653,8 +655,8 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(Array.isArray(body.result?.tools), 'result.tools must be an array');
     assert.equal(
       body.result.tools.length,
-      TOOL_REGISTRY.length,
-      `Expected ${TOOL_REGISTRY.length} tools, got ${body.result.tools.length}`,
+      LISTED_TOOL_REGISTRY.length,
+      `Expected ${LISTED_TOOL_REGISTRY.length} tools, got ${body.result.tools.length}`,
     );
     for (const tool of body.result.tools) {
       assert.ok(tool.name, 'tool.name must be present');
@@ -673,7 +675,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(toolNames.includes('get_health_signals'), 'get_health_signals must be registered (U2)');
     assert.ok(toolNames.includes('get_energy_intelligence'), 'get_energy_intelligence must be registered (U3)');
     assert.ok(toolNames.includes('get_consumer_prices'), 'get_consumer_prices must be registered (U4)');
-    assert.ok(toolNames.includes('get_price_and_debt_indicators'), 'get_price_and_debt_indicators must be registered (U5)');
+    assert.ok(body.result.tools.find(t => t.name === 'get_economic_data').inputSchema.properties.dataset.items.enum.includes('national-debt'));
     assert.ok(toolNames.includes('get_chokepoint_status'), 'get_chokepoint_status must be registered (U6)');
     assert.ok(toolNames.includes('get_procurement_opportunities'), 'get_procurement_opportunities must be registered (#5301)');
     assert.ok(toolNames.includes('describe_tool'), 'describe_tool must be registered (v1.5.0 schema compression)');
@@ -979,7 +981,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     // map, multi-key bundle) must now declare ≥1 filter property.
     for (const name of [
       'get_market_data', 'get_country_macro', 'get_conflict_events',
-      'get_economic_data', 'get_chokepoint_status', 'get_eu_housing_cycle',
+      'get_economic_data', 'get_chokepoint_status', 'get_energy_intelligence',
       'get_sanctions_data', 'get_forecast_predictions',
     ]) {
       const props = byName[name]?.inputSchema?.properties ?? {};
@@ -1220,7 +1222,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
   it('telemetry: initialize emits mcp.tools_list_emitted with tools_array_bytes, tool_count, client_user_agent', async () => {
     process.env.MCP_TELEMETRY = 'true';
     const mod = await import(`../api/mcp.ts?t=${Date.now()}`);
-    const expectedToolCount = mod.__testing__.TOOL_REGISTRY.length;
+    const expectedToolCount = LISTED_TOOL_REGISTRY.length;
     const captured = [];
     const origLog = console.log;
     console.log = (line) => captured.push(line);
@@ -1485,6 +1487,93 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(!('stocks-bootstrap' in out.data), 'asset_class crypto → stocks slice dropped');
   });
 
+  it('get_market_data: Friday crude closes stay fresh on Saturday and undated quotes stay stale', async (t) => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-11-07T15:00:00Z'));
+    const priceAt = Date.parse('2026-11-06T21:59:00Z');
+    const brent = { symbol: 'BZ=F', price: 91.60, priceBasis: 'futures', priceSource: 'Yahoo Finance', priceAt };
+    const wti = { symbol: 'CL=F', price: 85 };
+    mockCacheKeys({ 'market:commodities-bootstrap:v1': { quotes: [brent, wti] } });
+    const out = await callTool('get_market_data', { asset_class: ['commodity'] });
+    assert.deepEqual(out.data['commodities-bootstrap'].quotes, [
+      { ...brent, stale: false },
+      { ...wti, stale: true },
+    ]);
+  });
+
+  it('get_market_data: passes the captured clock to oilTapeMaxAgeMs when Date.now advances', (t) => {
+    const captured = Date.parse('2026-12-26T12:00:00Z');
+    const ambient = Date.parse('2026-12-29T16:00:00Z');
+    let clock = captured;
+    t.mock.method(Date, 'now', () => clock);
+    const quote = {
+      symbol: 'CL=F', priceAt: Date.parse('2026-12-24T18:44Z'),
+      // Advance only once the quote is read, after the filter captures its clock.
+      get priceBasis() { clock = ambient; return 'futures'; },
+    };
+    const tool = TOOL_REGISTRY.find(t => t.name === 'get_market_data');
+    const out = tool._postFilter({ 'commodities-bootstrap': { quotes: [quote] } }, {});
+    assert.deepEqual(out['commodities-bootstrap'].quotes, [{ ...quote, stale: false }]);
+    assert.equal(Date.now(), ambient, 'ambient clock differs from the captured clock');
+  });
+
+  it('get_market_data: Christmas closing quotes stay fresh until the holiday weekend ends', async (t) => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-26T12:00:00Z'));
+    const quote = { symbol: 'CL=F', price: 85, priceBasis: 'futures', priceAt: Date.parse('2026-12-24T18:44Z') };
+    mockCacheKeys({ 'market:commodities-bootstrap:v1': { quotes: [quote] } });
+    const out = await callTool('get_market_data', { asset_class: ['commodity'] });
+    assert.deepEqual(out.data['commodities-bootstrap'].quotes, [{ ...quote, stale: false }]);
+  });
+
+  it('get_energy_intelligence: observation freshness follows the next EIA release', async (t) => {
+    for (const [date, now, stale] of [
+      ['2025-12-12', '2025-12-29T21:59Z', false],
+      ['2025-12-12', '2025-12-30T22:01Z', true],
+      ['2026-11-06', '2026-11-19T23:59Z', true],
+      ['2026-11-13', '2026-11-19T23:59Z', false],
+    ]) {
+      t.mock.method(Date, 'now', () => Date.parse(now));
+      mockCacheKeys({ 'energy:eia-petroleum:v1': { brent: { date, current: 85 } } }, {
+        'seed-meta:energy:eia-petroleum': { fetchedAt: Date.parse(now) - 60_000, recordCount: 1 },
+      });
+      const out = await callTool('get_energy_intelligence', { dataset: ['eia-petroleum'] });
+      assert.equal(out.data['eia-petroleum'].brent.stale, stale, now);
+      t.mock.restoreAll();
+    }
+  });
+
+  it('get_economic_data serves only publication-confirmed GDP actuals', async () => {
+    const tool = TOOL_REGISTRY.find(({ name }) => name === 'get_economic_data');
+    const releaseAt = Date.parse('2026-12-23T13:30:00Z');
+    const gdp = {
+      event: 'GDP', country: 'US', date: '2026-12-23', releaseAt,
+      actual: '4.6', previous: '2.4', estimate: '', unit: '%', impact: 'high',
+    };
+    const cpi = { ...gdp, event: 'CPI' };
+    const recentPrints = [{ event: 'GDP', actual: '4.3' }];
+    const calendar = { events: [gdp, cpi], recentPrints };
+    process.env.UPSTASH_REDIS_REST_URL = 'https://calendar-redis.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'calendar-fixture';
+
+    for (const [sourceVersion, now, confirmed, state = 'OK'] of [
+      ['fred-v1', releaseAt - 1, false],
+      ['fred-v1', releaseAt, false],
+      ['fred-bea-gdp-v1', releaseAt - 1, false],
+      ['fred-bea-gdp-v1', releaseAt, true],
+      // A failed tick's envelope cannot confirm the release it was written after.
+      ['fred-bea-gdp-v1', releaseAt, false, 'ERROR'],
+    ]) {
+      const seed = buildEnvelope({
+        sourceVersion, data: calendar, fetchedAt: releaseAt, state, schemaVersion: 1, recordCount: 2,
+      });
+      mockCacheKeys({ 'economic:econ-calendar:v1': seed });
+      const result = await executeTool(tool, { dataset: ['econ-calendar'] }, now);
+      assert.deepEqual(result.data['econ-calendar'], {
+        events: [confirmed ? gdp : { ...gdp, actual: '', previous: '' }, cpi],
+        recentPrints,
+      }, sourceVersion + ' ' + state + ' at ' + now);
+    }
+  });
+
   it('get_economic_data: China v2 aliases, dataset filter, country filter, and schema stay aligned', async () => {
     // Live clock: this test asserts on the MCP projection, which re-derives
     // transport freshness against Date.now(). A pinned fixture time expires
@@ -1551,7 +1640,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.match(economic.description, /no proxies/i);
     assert.match(economic.description, /launchReady/i);
     assert.doesNotMatch(economic.description, /NBS\/SAFE live/i);
-    const chinaSchema = documentedOutputSchema(economic).properties.data.properties['china-macro'];
+    const chinaSchema = documentedOutputSchema(describedPublicTool('get_economic_data')).properties.data.properties['china-macro'];
     assert.ok(chinaSchema.properties.indicators);
     assert.ok(!chinaSchema.properties.observations);
     const indicatorSchema = chinaSchema.properties.indicators.items.properties;
@@ -1958,11 +2047,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
 
   // --- limit on country/EU/displacement tools ---
   //
-  // Five tools — get_country_macro, get_eu_housing_cycle,
-  // get_eu_quarterly_gov_debt, get_eu_industrial_production,
-  // get_displacement_data — return per-country payloads that can exceed the
-  // per-tool output budget on default args. The IMF/Eurostat tools cap their
-  // keyed-object country maps via `capNestedMap`; displacement caps arrays.
+  // get_country_macro (IMF and Eurostat datasets) and get_displacement_data
+  // return per-country payloads that can exceed the per-tool output budget on
+  // default args. get_country_macro caps its keyed-object country maps via
+  // `capNestedMap`; displacement caps arrays.
   // `limit: 0` is the customer-facing opt-out and always returns the full
   // payload.
 
@@ -2028,43 +2116,47 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       'limit: 0 is the customer-facing opt-out and returns the full payload');
   });
 
-  it('limit: get_eu_housing_cycle default args → cap to 30, limit:0 → full', async () => {
-    const hp = { countries: makeCountryMap('EU', 40) };
-    const meta = { 'seed-meta:economic:eurostat-house-prices': { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
+  for (const [dataset, key, metaKey] of [
+    ['house-prices', 'economic:eurostat:house-prices:v1', 'seed-meta:economic:eurostat-house-prices'],
+    ['gov-debt-q', 'economic:eurostat:gov-debt-q:v1', 'seed-meta:economic:eurostat-gov-debt-q'],
+    ['industrial-production', 'economic:eurostat:industrial-production:v1', 'seed-meta:economic:eurostat-industrial-production'],
+  ]) {
+    it(`limit: get_country_macro dataset ${dataset} default args → cap to 30, limit:0 → full`, async () => {
+      const map = { countries: makeCountryMap('EU', 40) };
+      const meta = { [metaKey]: { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
 
-    mockCacheKeys({ 'economic:eurostat:house-prices:v1': hp }, meta);
-    const capped = await callTool('get_eu_housing_cycle', {});
-    assert.equal(Object.keys(capped.data['house-prices'].countries).length, 30, 'default args → cap to 30');
+      mockCacheKeys({ [key]: map }, meta);
+      const capped = await callTool('get_country_macro', { dataset: [dataset] });
+      assert.equal(Object.keys(capped.data[dataset].countries).length, 30, 'default args → cap to 30');
 
-    mockCacheKeys({ 'economic:eurostat:house-prices:v1': hp }, meta);
-    const optOut = await callTool('get_eu_housing_cycle', { limit: 0 });
-    assert.equal(Object.keys(optOut.data['house-prices'].countries).length, 40, 'limit: 0 → full payload');
+      mockCacheKeys({ [key]: map }, meta);
+      const optOut = await callTool('get_country_macro', { dataset: [dataset], limit: 0 });
+      assert.equal(Object.keys(optOut.data[dataset].countries).length, 40, 'limit: 0 → full payload');
+    });
+  }
+
+  it('get_country_macro reads and judges staleness on only the selected datasets', async () => {
+    // Only the Eurostat house-price seed exists. Reading the IMF keys too would
+    // judge the response on four seed-meta keys that are absent, so stale.
+    const meta = { 'seed-meta:economic:eurostat-house-prices': { fetchedAt: Date.now() - 60_000, recordCount: 2 } };
+    mockCacheKeys({ 'economic:eurostat:house-prices:v1': { countries: { DE: { latest: 1 }, EL: { latest: 2 } } } }, meta);
+    const scoped = await callTool('get_country_macro', { dataset: ['house-prices'] });
+    assert.deepEqual(Object.keys(scoped.data), ['house-prices']);
+    assert.equal(scoped.stale, false);
+
+    mockCacheKeys({ 'economic:eurostat:house-prices:v1': { countries: { DE: { latest: 1 } } } }, meta);
+    const everything = await callTool('get_country_macro', {});
+    assert.equal(everything.stale, true, 'the full bundle is judged on every dataset');
   });
 
-  it('limit: get_eu_quarterly_gov_debt default args → cap to 30, limit:0 → full', async () => {
-    const gd = { countries: makeCountryMap('EU', 40) };
-    const meta = { 'seed-meta:economic:eurostat-gov-debt-q': { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
-
-    mockCacheKeys({ 'economic:eurostat:gov-debt-q:v1': gd }, meta);
-    const capped = await callTool('get_eu_quarterly_gov_debt', {});
-    assert.equal(Object.keys(capped.data['gov-debt-q'].countries).length, 30, 'default args → cap to 30');
-
-    mockCacheKeys({ 'economic:eurostat:gov-debt-q:v1': gd }, meta);
-    const optOut = await callTool('get_eu_quarterly_gov_debt', { limit: 0 });
-    assert.equal(Object.keys(optOut.data['gov-debt-q'].countries).length, 40, 'limit: 0 → full payload');
-  });
-
-  it('limit: get_eu_industrial_production default args → cap to 30, limit:0 → full', async () => {
-    const ip = { countries: makeCountryMap('EU', 40) };
-    const meta = { 'seed-meta:economic:eurostat-industrial-production': { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
-
-    mockCacheKeys({ 'economic:eurostat:industrial-production:v1': ip }, meta);
-    const capped = await callTool('get_eu_industrial_production', {});
-    assert.equal(Object.keys(capped.data['industrial-production'].countries).length, 30, 'default args → cap to 30');
-
-    mockCacheKeys({ 'economic:eurostat:industrial-production:v1': ip }, meta);
-    const optOut = await callTool('get_eu_industrial_production', { limit: 0 });
-    assert.equal(Object.keys(optOut.data['industrial-production'].countries).length, 40, 'limit: 0 → full payload');
+  it('the retired get_eu_* names call get_country_macro for their own dataset', async () => {
+    const meta = { 'seed-meta:economic:eurostat-gov-debt-q': { fetchedAt: Date.now() - 60_000, recordCount: 1 } };
+    mockCacheKeys({ 'economic:eurostat:gov-debt-q:v1': { countries: { DE: { latest: 63.2 } } } }, meta);
+    const out = await callTool('get_eu_quarterly_gov_debt', { countries: ['Germany'] });
+    assert.deepEqual(Object.keys(out.data), ['gov-debt-q']);
+    assert.deepEqual(out.data['gov-debt-q'].countries, { DE: { latest: 63.2 } });
+    assert.equal(out.stale, false);
+    assert.equal(out.deprecation.replacement, 'get_country_macro');
   });
 
   it('limit: get_displacement_data default args → ≤30 items, limit:0 → full payload', async () => {
@@ -2149,10 +2241,9 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(cappedFlow.refugees, 1_000_000, 'flows expose the seeder refugees count');
     assert.equal(Object.hasOwn(cappedFlow, 'value'), false, 'flows do not use a value field');
     assert.ok(Buffer.byteLength(JSON.stringify(plain.text)) <= 131072, 'default payload must fit the 128 KiB budget');
-    const publicTool = plain.mod.TOOL_LIST_RESPONSE.find((tool) => tool.name === 'get_displacement_data');
     const validateDocumented = new Ajv2020({
       allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
-    }).compile(documentedOutputSchema(publicTool));
+    }).compile(documentedOutputSchema(describedPublicTool('get_displacement_data')));
     assert.equal(validateDocumented(plain.structuredContent), true,
       `structuredContent must match the documented outputSchema: ${JSON.stringify(validateDocumented.errors)}`);
 
@@ -2956,8 +3047,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(body.result?.content, 'result.content must be present');
     const payload = JSON.parse(body.result.content[0].text);
     assert.equal(payload.stale, false, 'all 6 metas within their per-key budgets must yield stale=false');
-    // chokepoint-baselines is the oldest valid fetchedAt (60d) → anchors cached_at
-    assert.equal(payload.cached_at, new Date(chokepointBaselinesFetchedAt).toISOString(), 'cached_at reflects oldest valid fetchedAt (chokepoint-baselines)');
+    // chokepoint-baselines (60d) and the PortWatch ref (7d) are reference
+    // tables: they count toward stale but do not set cached_at. The oldest
+    // live seed, portwatch-ports (12h), anchors it.
+    assert.equal(payload.cached_at, new Date(portwatchPortsFetchedAt).toISOString(), 'cached_at reflects the oldest live fetchedAt (portwatch-ports), not the reference tables');
     // Label-walk: trailing non-(v\d+|\d+|stale|sebuf) segment.
     // supply_chain:transit-summaries:v1 → "transit-summaries"
     // supply_chain:chokepoint_transits:v1 → "chokepoint_transits"
@@ -3085,7 +3178,12 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
 
-    const eiaPayload = { weeklySeries: [{ week: '2026-W18', stocks: 832.1 }] };
+    const latestFriday = new Date();
+    latestFriday.setUTCDate(latestFriday.getUTCDate() - ((latestFriday.getUTCDay() + 2) % 7));
+    const eiaPayload = {
+      brent: { date: latestFriday.toISOString().slice(0, 10), current: 121.17 },
+      stocks: { current: 832.1 },
+    };
     const electricityPayload = { countries: [{ iso: 'DE', priceEurMwh: 88 }] };
     const emberPayload = { regions: [{ id: 'EU', cleanShare: 0.62 }] };
     const gasStoragePayload = { countries: [{ iso: 'DE', fillPct: 71 }] };
@@ -3166,7 +3264,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(payload.stale, false, 'all 12 metas within their per-key budgets must yield stale=false');
     assert.equal(payload.cached_at, new Date(crisisPolicyFetchedAt).toISOString(), 'cached_at reflects oldest valid fetchedAt (crisis-policies, 30d old, within ~400d budget)');
     // Label-walk slice names per NON_LABEL=/^(v\d+|\d+|stale|sebuf)$/:
-    assert.deepEqual(payload.data['eia-petroleum'], eiaPayload);
+    assert.deepEqual(payload.data['eia-petroleum'], {
+      ...eiaPayload,
+      brent: { ...eiaPayload.brent, priceBasis: 'spot', priceSource: 'EIA', frequency: 'weekly', stale: false },
+    });
     assert.deepEqual(payload.data['index'], electricityPayload, 'energy:electricity:v1:index → "index"');
     assert.deepEqual(payload.data['_all'], emberPayload, 'energy:ember:v1:_all → "_all"');
     assert.deepEqual(payload.data['_countries'], gasStoragePayload, 'energy:gas-storage:v1:_countries → "_countries"');
@@ -3289,9 +3390,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['shipping_stress'], shippingStressPayload, 'get_supply_chain_data._cacheKeys must still include supply_chain:shipping_stress:v1');
     assert.deepEqual(payload.data['customs-revenue'], customsRevenuePayload, 'get_supply_chain_data._cacheKeys must still include trade:customs-revenue:v1');
     assert.deepEqual(payload.data['flows'], comtradeFlowsPayload, 'get_supply_chain_data._cacheKeys must still include comtrade:flows:v1');
-    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'shipping_stress']);
+    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor', 'shipping_stress']);
     assert.equal(payload.data['freight-rates'], null, 'missing freight seed remains null');
     assert.equal(payload.data.gscpi, null, 'missing GSCPI seed remains null');
+    assert.equal(payload.data.hormuz_monitor, null, 'missing hormuz_monitor seed remains null');
   });
 
   // --- get_airspace ---
@@ -3585,6 +3687,39 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     const body = await res.json();
     assert.equal(body.error?.code, -32002);
     assert.equal(body.error?.data?.code, 'subscription_lapsed');
+  });
+
+  it('a payment failure during a Pro tool call keeps its terminal code and names the billing portal', async () => {
+    globalThis.fetch = async (url) => {
+      const u = url.toString();
+      if (u.includes('/api/aviation/v1/track-aircraft')) {
+        return new Response(
+          JSON.stringify({ error: 'Payment failed. Update your payment method at https://www.worldmonitor.app/dashboard?billing=portal to restore access.', code: 'payment_failed' }),
+          {
+            status: 403,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+              'X-Billing-Verification': 'payment_failed',
+            },
+          },
+        );
+      }
+      return originalFetch(url);
+    };
+
+    const res = await handler(makeReq('POST', {
+      jsonrpc: '2.0', id: 17, method: 'tools/call',
+      params: { name: 'get_airspace', arguments: { country_code: 'DE', type: 'civilian' } },
+    }));
+
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('X-Billing-Verification'), 'payment_failed');
+    const body = await res.json();
+    assert.equal(body.error?.code, -32002);
+    assert.equal(body.error?.data?.code, 'payment_failed');
+    assert.equal(body.error?.data?.reason, 'payment-failed');
+    assert.equal(body.error?.data?.upgradeUrl, 'https://www.worldmonitor.app/dashboard?billing=portal');
   });
 
   it('get_airspace type=civilian skips military fetch', async () => {
@@ -4088,6 +4223,25 @@ describe('api/mcp.ts — U7 Pro-path', () => {
     assert.equal(Object.hasOwn(payload.data, 'physical-divergence'), false);
     assert.deepEqual(payload.locked, ['physical-premium', 'physical-divergence']);
     assert.match(payload.upgradeUrl, /^https:\/\//);
+  });
+
+  it('error: ChatGPT gets the locked list without the plans link', async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({ planKey: 'free', features: { tier: 0, mcpAccess: false }, validUntil: Date.now() + 86_400_000 }),
+    });
+    process.env.UPSTASH_REDIS_REST_URL = 'https://stub.upstash';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'stub';
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ result: JSON.stringify({ ok: 1 }) }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+    const res = await mcpHandler(proReq('POST', callBody('get_market_data'), { 'User-Agent': 'openai-mcp/1.0.0' }), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    const payload = JSON.parse(body.result.content[0].text);
+    assert.deepEqual(payload.locked, ['physical-premium', 'physical-divergence']);
+    assert.equal(Object.hasOwn(payload, 'upgradeUrl'), false);
+    assert.equal(Object.hasOwn(body.result.structuredContent, 'upgradeUrl'), false);
   });
 
   it('happy: a Pro caller still reads the physical-metals datasets through get_market_data', async () => {
@@ -4809,6 +4963,44 @@ describe('get_sanctions_data screening contract', () => {
       assert.ok(tool._freshnessChecks.some(check => check.key === key));
     }
   });
+  it('separates legacy unattributed counts before applying country filters', () => {
+    const unattributed = { entryCount: 8, vesselCount: 3, aircraftCount: 1 };
+    const countries = [{ countryCode: 'RU', entryCount: 4 }];
+    const legacy = { entries: [], countries: [{ countryCode: 'XX', ...unattributed }, ...countries] };
+    const current = { entries: [], countries, unattributed };
+    for (const pressure of [legacy, current]) {
+      const result = tool._postFilter(structuredClone({ pressure }), { country: 'RU' });
+      assert.deepEqual(result.pressure, { ...current, regulationTargets: [] });
+    }
+  });
+  it('fills aircraft counts on flag registries from snapshots that predate them', () => {
+    const pressure = { entries: [], countries: [], flagRegistries: [{ countryCode: 'PA', countryName: 'Panama', vesselCount: 3, newVesselCount: 1 }] };
+    const result = tool._postFilter(structuredClone({ pressure }), {});
+    assert.deepEqual(result.pressure.flagRegistries, [
+      { countryCode: 'PA', countryName: 'Panama', vesselCount: 3, newVesselCount: 1, aircraftCount: 0, newAircraftCount: 0 },
+    ]);
+  });
+  it('narrows registry rows with the country filter even when no direct country rows match', () => {
+    const flagRegistries = ['PA', 'IR', 'RU'].map(countryCode => ({ countryCode, vesselCount: 2, aircraftCount: 1 }));
+    for (const [country, expected] of [['PA', ['PA']], [['PA', 'IR'], ['PA', 'IR']], ['GB', []]]) {
+      const result = tool._postFilter({ pressure: { entries: [], countries: [], flagRegistries } }, { country });
+      assert.deepEqual(result.pressure.flagRegistries.map(row => row.countryCode), expected);
+      assert.deepEqual(result.pressure.countries, []);
+    }
+  });
+  it('exposes regulation targets separately without treating a country filter as target attribution', () => {
+    const regulationTargets = [{ countryCode: 'IR', countryName: 'Iran', entryCount: 500, newEntryCount: 0, vesselCount: 0, aircraftCount: 0 }];
+    const result = tool._postFilter({ pressure: { entries: [], countries: [], regulationTargets } }, { country: 'IR' });
+    assert.deepEqual(result.pressure.regulationTargets, regulationTargets);
+    assert.deepEqual(result.pressure.countries, []);
+    assert.ok(tool.outputSchema.properties.data.properties.pressure.properties.regulationTargets);
+  });
+  it('defaults regulation targets for older snapshots and preserves cache misses', () => {
+    for (const pressure of [{ entries: [], countries: [] }, {}]) {
+      assert.deepEqual(tool._postFilter({ pressure }, {}).pressure.regulationTargets, []);
+    }
+    assert.equal(tool._postFilter({ pressure: null }, {}).pressure, null);
+  });
   it('screens aliases before limiting and composes country, type and primary-name filters', () => {
     const data = { entities: index, pressure: { entries: [], countries: [] } };
     const result = tool._postFilter(structuredClone(data), { screen: 'Northern Star', min_score: 100, country: 'RU', entity_type: 'vessel', limit: 1 });
@@ -4817,7 +5009,13 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(result.entities[0].matched_text, 'Northern Star');
     assert.equal(tool._postFilter(structuredClone(data), { screen: 'IMO 1234567' }).entities[0].score, 100);
     assert.deepEqual(tool._postFilter(structuredClone(data), { query: 'Northern Star', country: 'RU' }).entities, []);
-    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, index);
+    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, [
+      { ...index[0], authorities: ['US'] },
+      { ...index[1], authorities: ['CA'] },
+    ]);
+    assert.deepEqual(tool._postFilter(structuredClone(data), { authority: 'CA' }).entities, [
+      { ...index[1], authorities: ['CA'] },
+    ]);
   });
   it('serves scored aliases through the subscribed MCP transport using only seeded reads', async t => {
     const previousEnv = { ...process.env };
@@ -4857,7 +5055,24 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(envelope.data.entities[0].score, 100);
     assert.equal(envelope.stale, false);
     assert.ok(requests.length >= 4);
-    const invalid = await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
+    Object.assign(cache['seed-meta:sanctions:entities'], {
+      sourceState: 'error', errorCode: 'URP_INGEST_FAILED', failedSources: ['US-FCC'],
+    });
+    const partial = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', min_score: 100,
+    }, 100)), deps);
+    const partialBody = await partial.json();
+    assert.equal(partialBody.error, undefined, JSON.stringify(partialBody));
+    const partialEnvelope = JSON.parse(partialBody.result.content[0].text);
+    assert.equal(partialEnvelope.stale, true);
+    assert.equal(partialEnvelope.data.entities[0].matched_on, 'alias');
+    // A miss served from retained rows is degraded, not an error, and still stale here.
+    cache['seed-meta:sanctions:entities'].sourceState = 'degraded';
+    const retained = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', min_score: 100,
+    }, 102)), deps);
+    assert.equal(JSON.parse((await retained.json()).result.content[0].text).stale, true);
+    const invalid =await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
     assert.equal((await invalid.json()).error.code, -32602);
   });
   it('screens US Consolidated Screening List rows and filters them by the unspecified type', () => {
@@ -4898,7 +5113,7 @@ describe('get_sanctions_data change feed contract', () => {
   });
   it('filters events before the cap, sorts newest first and preserves coverage gaps', () => {
     const result = tool._postFilter(data(), { changes_since_days: 7, country: 'RU', entity_type: 'vessel', query: 'Northern', limit: 1 });
-    assert.deepEqual(result.changes.events, [event]);
+    assert.deepEqual(result.changes.events, [{ ...event, authority: 'US' }]);
     assert.deepEqual(result.changes.gaps, log.gaps);
     assert.equal(result.changes.truncatedBefore, log.truncatedBefore);
     assert.equal(result.changes.sourceFetchedAt, undefined);
@@ -4935,7 +5150,7 @@ describe('get_sanctions_data change feed contract', () => {
     const csl = { ...event, list: 'CSL-EL', id: 'CSL-EL:ab12', name: 'Acme Electronics', et: 'unspecified', cc: ['CN'], pr: [],
       notice: '90 FR 14032', url: 'https://www.bis.gov/regulations/ear/744' };
     const result = tool._postFilter({ changes: { ...log, events: [...log.events, csl] } }, { changes_since_days: 7, entity_type: 'unspecified' });
-    assert.deepEqual(result.changes.events, [csl]);
+    assert.deepEqual(result.changes.events, [{ ...csl, authority: 'US' }]);
     const props = tool.outputSchema.properties.data.properties.changes.properties.events.items.properties;
     assert.equal(props.notice.type, 'string');
     assert.equal(props.url.type, 'string');
@@ -4944,7 +5159,7 @@ describe('get_sanctions_data change feed contract', () => {
     const cachedAt = now - 6 * 3600000;
     const older = { ...event, at: now - 7 * 86400000 - 3600000 };
     const result = tool._postFilter({ changes: { ...log, fetchedAt: cachedAt, events: [older] } }, { changes_since_days: 7 });
-    assert.deepEqual(result.changes.events, [older]);
+    assert.deepEqual(result.changes.events, [{ ...older, authority: 'US' }]);
   });
   it('serves changes and validates arguments through the subscribed MCP transport', async t => {
     const previousEnv = { ...process.env };

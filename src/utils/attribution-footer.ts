@@ -1,4 +1,5 @@
 import { escapeHtml } from './sanitize';
+import { getLocale } from '@/utils/ui-locale';
 
 /**
  * Attribution footer for energy-atlas panels.
@@ -20,6 +21,7 @@ export type AttributionSourceType =
   | 'ais'             // AIS-relay / Portwatch DWT calibration
   | 'satellite'       // Sentinel / Landsat / commercial EO
   | 'press'           // wire / outlet coverage
+  | 'curated'         // hand-curated registry
   | 'classifier'      // internal LLM/heuristic classifier
   | 'derived';        // computed from other sources
 
@@ -38,6 +40,8 @@ export interface AttributionFooterInput {
   /** Optional URL / credit for the data source (e.g. OWID, GEM). */
   creditName?: string;
   creditUrl?: string;
+  /** Further credits after the primary one, e.g. an ODbL notice for derived coordinates. */
+  extraCredits?: ReadonlyArray<{ name: string; url?: string }>;
   /** Optional classifier version string for evidence-derived badges. */
   classifierVersion?: string;
 }
@@ -73,6 +77,7 @@ const SOURCE_LABEL: Record<AttributionSourceType, string> = {
   ais: 'AIS calibration',
   satellite: 'satellite imagery',
   press: 'press / wire',
+  curated: 'curated registry',
   classifier: 'evidence classifier',
   derived: 'derived metric',
 };
@@ -87,7 +92,7 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
 
   if (typeof input.sampleSize === 'number' && Number.isFinite(input.sampleSize)) {
     const label = input.sampleLabel || 'obs';
-    parts.push(`${input.sampleSize.toLocaleString()} ${escapeHtml(label)}`);
+    parts.push(`${input.sampleSize.toLocaleString(getLocale())} ${escapeHtml(label)}`);
   }
 
   const when = formatWhen(input.updatedAt);
@@ -98,11 +103,13 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
 
   if (input.classifierVersion) parts.push(`classifier ${escapeHtml(input.classifierVersion)}`);
 
-  const creditHtml = input.creditName
-    ? (input.creditUrl
-      ? ` · <a href="${escapeHtml(input.creditUrl)}" target="_blank" rel="noopener" class="attr-credit">${escapeHtml(input.creditName)}</a>`
-      : ` · <span class="attr-credit">${escapeHtml(input.creditName)}</span>`)
-    : '';
+  const credit = (name: string, url?: string) => (url
+    ? ` · <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="attr-credit">${escapeHtml(name)}</a>`
+    : ` · <span class="attr-credit">${escapeHtml(name)}</span>`);
+  const creditHtml = [
+    input.creditName ? credit(input.creditName, input.creditUrl) : '',
+    ...(input.extraCredits ?? []).map((c) => credit(c.name, c.url)),
+  ].join('');
 
   const dataAttrs = [
     `data-attr-source="${escapeHtml(input.sourceType)}"`,
@@ -121,13 +128,13 @@ export const ATTRIBUTION_FOOTER_CSS = `
   .panel-attribution-footer {
     margin-top: 8px;
     padding-top: 6px;
-    border-top: 1px solid rgba(255,255,255,0.05);
-    font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-    color: var(--text-dim, #888);
+    border-top: 1px solid var(--border-subtle);
+    font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+    color: var(--text-dim);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--tracking-caps);
   }
-  .panel-attribution-footer .attr-credit { color: var(--text-dim, #888); text-decoration: none; }
+  .panel-attribution-footer .attr-credit { color: var(--text-dim); text-decoration: none; }
   .panel-attribution-footer .attr-credit:hover { text-decoration: underline; }
 </style>
 `;

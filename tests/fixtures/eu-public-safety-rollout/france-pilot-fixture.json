@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "1.0.0",
+  "evidenceMode": "synthetic_fixture",
+  "country": "FR",
+  "observationWindows": {
+    "FR": { "observedHours": 168 }
+  },
+  "evidenceSlots": {
+    "deploymentVersion": {
+      "status": "pending_post_deploy",
+      "releaseSha": null,
+      "deployedAtUtc": null
+    },
+    "scheduledRuns": {
+      "status": "pending_post_deploy",
+      "completedRuns": 0,
+      "windowUtc": null
+    },
+    "consumerOutput": {
+      "status": "pending_post_deploy",
+      "apiVerified": false,
+      "webhookVerified": false,
+      "mapRenderVerified": false
+    }
+  },
+  "sourceHealth": {
+    "totalSources": 10,
+    "healthySources": 10,
+    "degradedSources": 0,
+    "availabilityRate": 1
+  },
+  "costMetrics": {
+    "estimatedDailyFetchCalls": 864,
+    "estimatedMonthlyUsd": 12.5,
+    "budgetCapUsd": 50
+  },
+  "recoveryScenarios": [
+    {
+      "id": "fr-provider-outage-recovery",
+      "type": "provider_outage",
+      "provider": "fr-cert-fr",
+      "duringOutage": {
+        "readStatus": "failed_or_unavailable",
+        "distinguishedFromEmpty": true
+      },
+      "afterRecovery": {
+        "readStatus": "ok",
+        "servedIncidentIds": ["cand-fr-01-fr", "cand-fr-02", "cand-fr-06"]
+      },
+      "expectedRecoveredIncidentIds": ["cand-fr-01-fr", "cand-fr-06"]
+    },
+    {
+      "id": "fr-client-disconnect-recovery",
+      "type": "client_disconnect",
+      "syncCursorUsed": "2026-12-10T00:00:00.000Z:seq-104",
+      "publishedDuringDisconnectIds": ["cand-fr-07", "cand-fr-08", "cand-fr-09"],
+      "replayedIncidentIds": ["cand-fr-07", "cand-fr-08", "cand-fr-09"]
+    }
+  ],
+  "holdoutReferenceSet": {
+    "schemaVersion": "1.0.0",
+    "split": "holdout",
+    "frozenWindowUtc": {
+      "startUtc": "2026-12-07T00:00:00.000Z",
+      "endUtc": "2026-12-14T00:00:00.000Z"
+    },
+    "events": [
+      { "id": "pilot-hold-fr-01", "country": "FR", "locality": { "name": "Rouen", "latitude": 49.4432, "longitude": 1.0999, "precision": "city" }, "category": "official_safety_notice", "eligible": true, "occurredAt": "2026-12-07T08:00:00.000Z", "publishedAt": "2026-12-07T08:10:00.000Z", "impact": "Warehouse fire shelter advisory in Rouen", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-02", "country": "FR", "locality": { "name": "Grenoble", "latitude": 45.1885, "longitude": 5.7245, "precision": "city" }, "category": "transport_closure", "eligible": true, "occurredAt": "2026-12-07T14:00:00.000Z", "publishedAt": "2026-12-07T14:10:00.000Z", "impact": "Rockslide closes RN85 south of Grenoble", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-03", "country": "FR", "locality": { "name": "Nantes", "latitude": 47.2184, "longitude": -1.5536, "precision": "city" }, "category": "evacuation", "eligible": true, "occurredAt": "2026-12-08T06:00:00.000Z", "publishedAt": "2026-12-08T06:12:00.000Z", "impact": "Gas main leak triggers evacuation in central Nantes", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-04", "country": "FR", "locality": { "name": "Toulouse", "latitude": 43.6047, "longitude": 1.4442, "precision": "city" }, "category": "infrastructure_interruption", "eligible": true, "occurredAt": "2026-12-08T12:00:00.000Z", "publishedAt": "2026-12-08T12:15:00.000Z", "impact": "Substation fault interrupts Toulouse metro line A", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-05", "country": "FR", "locality": { "name": "Nice", "latitude": 43.7102, "longitude": 7.262, "precision": "city" }, "category": "official_safety_notice", "eligible": true, "occurredAt": "2026-12-08T18:00:00.000Z", "publishedAt": "2026-12-08T18:10:00.000Z", "impact": "Flash flood vigilance warning in Nice coastal sector", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-06", "country": "FR", "locality": { "name": "Strasbourg", "latitude": 48.5734, "longitude": 7.7521, "precision": "city" }, "category": "transport_closure", "eligible": true, "occurredAt": "2026-12-09T07:00:00.000Z", "publishedAt": "2026-12-09T07:10:00.000Z", "impact": "Rhine bridge cross-border closure at Strasbourg-Kehl", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-07", "country": "FR", "locality": { "name": "Montpellier", "latitude": 43.6108, "longitude": 3.8767, "precision": "city" }, "category": "evacuation", "eligible": true, "occurredAt": "2026-12-09T15:00:00.000Z", "publishedAt": "2026-12-09T15:10:00.000Z", "impact": "Wildland brushfire triggers perimeter evacuation near Montpellier", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-08", "country": "FR", "locality": { "name": "Rennes", "latitude": 48.1173, "longitude": -1.6778, "precision": "city" }, "category": "infrastructure_interruption", "eligible": true, "occurredAt": "2026-12-10T09:00:00.000Z", "publishedAt": "2026-12-10T09:15:00.000Z", "impact": "Water main burst cuts supply to 18,000 residents in Rennes", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-09", "country": "FR", "locality": { "name": "Reims", "latitude": 49.2583, "longitude": 4.0317, "precision": "city" }, "category": "major_public_disturbance", "eligible": true, "occurredAt": "2026-12-10T16:00:00.000Z", "publishedAt": "2026-12-10T16:10:00.000Z", "impact": "Agricultural blockade halts A4 interchange near Reims", "corroboration": "corroborated", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-10", "country": "FR", "locality": { "name": "Le Havre", "latitude": 49.4944, "longitude": 0.1079, "precision": "city" }, "category": "official_safety_notice", "eligible": true, "occurredAt": "2026-12-11T05:00:00.000Z", "publishedAt": "2026-12-11T05:10:00.000Z", "impact": "Port chemical storage precautionary advisory in Le Havre", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-11", "country": "FR", "locality": { "name": "Dijon", "latitude": 47.322, "longitude": 5.0415, "precision": "city" }, "category": "transport_closure", "eligible": true, "occurredAt": "2026-12-11T13:00:00.000Z", "publishedAt": "2026-12-11T13:12:00.000Z", "impact": "Freight derailment closes Dijon-Lyon rail corridor", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-12", "country": "FR", "locality": { "name": "Brest", "latitude": 48.3904, "longitude": -4.4861, "precision": "city" }, "category": "official_safety_notice", "eligible": true, "occurredAt": "2026-12-12T04:00:00.000Z", "publishedAt": "2026-12-12T04:10:00.000Z", "impact": "Coastal storm surge red advisory in Brest harbor", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-13", "country": "FR", "locality": { "name": "Clermont-Ferrand", "latitude": 45.7772, "longitude": 3.087, "precision": "city" }, "category": "evacuation", "eligible": true, "occurredAt": "2026-12-12T11:00:00.000Z", "publishedAt": "2026-12-12T11:10:00.000Z", "impact": "Industrial site smoke alert triggers evacuation in Clermont-Ferrand", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-14", "country": "FR", "locality": { "name": "Metz", "latitude": 49.1193, "longitude": 6.1757, "precision": "city" }, "category": "transport_closure", "eligible": true, "occurredAt": "2026-12-13T07:00:00.000Z", "publishedAt": "2026-12-13T07:10:00.000Z", "impact": "A31 motorway closed north of Metz toward Luxembourg border", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-15", "country": "FR", "locality": { "name": "Perpignan", "latitude": 42.6887, "longitude": 2.8948, "precision": "city" }, "category": "infrastructure_interruption", "eligible": true, "occurredAt": "2026-12-13T15:00:00.000Z", "publishedAt": "2026-12-13T15:10:00.000Z", "impact": "High-voltage line trip interrupts power in Perpignan", "corroboration": "official", "adjudicatedMatchIds": [] },
+      { "id": "pilot-hold-fr-neg-01", "country": "FR", "locality": { "name": "Paris", "latitude": 48.8566, "longitude": 2.3522, "precision": "city" }, "category": "sports_entertainment_traffic", "eligible": false, "occurredAt": "2026-12-12T19:00:00.000Z", "publishedAt": "2026-12-12T12:00:00.000Z", "impact": "Routine stadium crowd control", "corroboration": "single", "adjudicatedMatchIds": [] }
+    ]
+  },
+  "candidateDevCandidates": [
+    { "id": "cand-fr-01-fr", "incidentId": "inc-fr-01", "country": "FR", "localityName": "Paris", "location": { "latitude": 48.8809, "longitude": 2.3553 }, "locationPrecision": "point", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-07T07:15:00.000Z", "publishedAt": "2026-12-07T07:25:00.000Z", "servedAt": "2026-12-07T07:35:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-01" },
+    { "id": "cand-fr-02", "incidentId": "inc-fr-02", "country": "FR", "localityName": "Lyon", "location": { "latitude": 45.764, "longitude": 4.8357 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-07T14:00:00.000Z", "publishedAt": "2026-12-07T14:10:00.000Z", "servedAt": "2026-12-07T14:22:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-02" },
+    { "id": "cand-fr-03", "incidentId": "inc-fr-03", "country": "FR", "localityName": "Marseille", "location": { "latitude": 43.2965, "longitude": 5.3698 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-08T05:30:00.000Z", "publishedAt": "2026-12-08T05:45:00.000Z", "servedAt": "2026-12-08T05:58:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-03" },
+    { "id": "cand-fr-04", "incidentId": "inc-fr-04", "country": "FR", "localityName": "Bordeaux", "location": { "latitude": 44.8378, "longitude": -0.5792 }, "locationPrecision": "city", "category": "infrastructure_interruption", "language": "fr", "occurredAt": "2026-12-08T18:00:00.000Z", "publishedAt": "2026-12-08T18:20:00.000Z", "servedAt": "2026-12-08T18:35:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-04" },
+    { "id": "cand-fr-05", "incidentId": "inc-fr-05", "country": "FR", "localityName": "Lille", "location": { "latitude": 50.6292, "longitude": 3.0573 }, "locationPrecision": "city", "category": "major_public_disturbance", "language": "fr", "occurredAt": "2026-12-09T11:00:00.000Z", "publishedAt": "2026-12-09T11:15:00.000Z", "servedAt": "2026-12-09T11:28:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-05" },
+    { "id": "cand-fr-06", "incidentId": "inc-fr-06", "country": "FR", "localityName": "Toulouse", "location": { "latitude": 43.6047, "longitude": 1.4442 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-09T16:30:00.000Z", "publishedAt": "2026-12-09T16:40:00.000Z", "servedAt": "2026-12-09T16:52:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-06" },
+    { "id": "cand-fr-07", "incidentId": "inc-fr-07", "country": "FR", "localityName": "Nantes", "location": { "latitude": 47.2184, "longitude": -1.5536 }, "locationPrecision": "city", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-10T08:00:00.000Z", "publishedAt": "2026-12-10T08:15:00.000Z", "servedAt": "2026-12-10T08:25:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-07" },
+    { "id": "cand-fr-08", "incidentId": "inc-fr-08", "country": "FR", "localityName": "Strasbourg", "location": { "latitude": 48.5734, "longitude": 7.7521 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-10T15:00:00.000Z", "publishedAt": "2026-12-10T15:05:00.000Z", "servedAt": "2026-12-10T15:18:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-08" },
+    { "id": "cand-fr-09", "incidentId": "inc-fr-09", "country": "FR", "localityName": "Nice", "location": { "latitude": 43.7102, "longitude": 7.262 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-11T09:10:00.000Z", "publishedAt": "2026-12-11T09:20:00.000Z", "servedAt": "2026-12-11T09:32:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-09" },
+    { "id": "cand-fr-10", "incidentId": "inc-fr-10", "country": "FR", "localityName": "Rennes", "location": { "latitude": 48.1173, "longitude": -1.6778 }, "locationPrecision": "city", "category": "infrastructure_interruption", "language": "fr", "occurredAt": "2026-12-11T19:00:00.000Z", "publishedAt": "2026-12-11T19:30:00.000Z", "servedAt": "2026-12-11T19:42:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-10" },
+    { "id": "cand-fr-11", "incidentId": "inc-fr-11", "country": "FR", "localityName": "Dijon", "location": { "latitude": 47.322, "longitude": 5.0415 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-12T06:20:00.000Z", "publishedAt": "2026-12-12T06:30:00.000Z", "servedAt": "2026-12-12T06:42:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-11" },
+    { "id": "cand-fr-12", "incidentId": "inc-fr-12", "country": "FR", "localityName": "Le Havre", "location": { "latitude": 49.4944, "longitude": 0.1079 }, "locationPrecision": "city", "category": "major_public_disturbance", "language": "fr", "occurredAt": "2026-12-12T13:00:00.000Z", "publishedAt": "2026-12-12T13:15:00.000Z", "servedAt": "2026-12-12T13:28:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-12" },
+    { "id": "cand-fr-15", "incidentId": "inc-fr-15", "country": "FR", "localityName": "Paris", "location": { "latitude": 48.8443, "longitude": 2.3744 }, "locationPrecision": "point", "category": "major_public_disturbance", "language": "fr", "occurredAt": "2026-12-13T11:00:00.000Z", "publishedAt": "2026-12-13T11:10:00.000Z", "servedAt": "2026-12-13T11:22:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH", "adjudicatedRefId": "ref-fr-15" }
+  ],
+  "baselineHoldoutCandidates": [
+    { "id": "base-hold-fr-01", "incidentId": "base-inc-01", "country": "FR", "localityName": "Rouen", "location": { "latitude": 49.4432, "longitude": 1.0999 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-07T08:00:00.000Z", "publishedAt": "2026-12-07T08:10:00.000Z", "servedAt": "2026-12-07T08:45:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-02", "incidentId": "base-inc-02", "country": "FR", "localityName": "Grenoble", "location": { "latitude": 45.1885, "longitude": 5.7245 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-07T14:00:00.000Z", "publishedAt": "2026-12-07T14:10:00.000Z", "servedAt": "2026-12-07T14:40:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-03", "incidentId": "base-inc-03", "country": "FR", "localityName": "Nantes", "location": { "latitude": 47.2184, "longitude": -1.5536 }, "locationPrecision": "city", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-08T06:00:00.000Z", "publishedAt": "2026-12-08T06:12:00.000Z", "servedAt": "2026-12-08T06:42:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-04", "incidentId": "base-inc-04", "country": "FR", "localityName": "Toulouse", "location": { "latitude": 43.6047, "longitude": 1.4442 }, "locationPrecision": "city", "category": "infrastructure_interruption", "language": "fr", "occurredAt": "2026-12-08T12:00:00.000Z", "publishedAt": "2026-12-08T12:15:00.000Z", "servedAt": "2026-12-08T12:45:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-05", "incidentId": "base-inc-05", "country": "FR", "localityName": "Nice", "location": { "latitude": 43.7102, "longitude": 7.262 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-08T18:00:00.000Z", "publishedAt": "2026-12-08T18:10:00.000Z", "servedAt": "2026-12-08T18:40:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-06", "incidentId": "base-inc-06", "country": "FR", "localityName": "Strasbourg", "location": { "latitude": 48.5734, "longitude": 7.7521 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-09T07:00:00.000Z", "publishedAt": "2026-12-09T07:10:00.000Z", "servedAt": "2026-12-09T07:40:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-07", "incidentId": "base-inc-07", "country": "FR", "localityName": "Montpellier", "location": { "latitude": 43.6108, "longitude": 3.8767 }, "locationPrecision": "city", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-09T15:00:00.000Z", "publishedAt": "2026-12-09T15:10:00.000Z", "servedAt": "2026-12-09T15:40:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-08", "incidentId": "base-inc-08", "country": "FR", "localityName": "Rennes", "location": { "latitude": 48.1173, "longitude": -1.6778 }, "locationPrecision": "city", "category": "infrastructure_interruption", "language": "fr", "occurredAt": "2026-12-10T09:00:00.000Z", "publishedAt": "2026-12-10T09:15:00.000Z", "servedAt": "2026-12-10T09:45:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-09", "incidentId": "base-inc-09", "country": "FR", "localityName": "Reims", "location": { "latitude": 49.2583, "longitude": 4.0317 }, "locationPrecision": "city", "category": "major_public_disturbance", "language": "fr", "occurredAt": "2026-12-10T16:00:00.000Z", "publishedAt": "2026-12-10T16:10:00.000Z", "servedAt": "2026-12-10T16:40:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "base-hold-fr-10", "incidentId": "base-inc-10", "country": "FR", "localityName": "Le Havre", "location": { "latitude": 49.4944, "longitude": 0.1079 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-11T05:00:00.000Z", "publishedAt": "2026-12-11T05:10:00.000Z", "servedAt": "2026-12-11T05:40:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" }
+  ],
+  "candidateHoldoutCandidates": [
+    { "id": "cand-hold-fr-01", "incidentId": "inc-hold-01", "country": "FR", "localityName": "Rouen", "location": { "latitude": 49.4432, "longitude": 1.0999 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-07T08:00:00.000Z", "publishedAt": "2026-12-07T08:10:00.000Z", "servedAt": "2026-12-07T08:22:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-02", "incidentId": "inc-hold-02", "country": "FR", "localityName": "Grenoble", "location": { "latitude": 45.1885, "longitude": 5.7245 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-07T14:00:00.000Z", "publishedAt": "2026-12-07T14:10:00.000Z", "servedAt": "2026-12-07T14:25:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-03", "incidentId": "inc-hold-03", "country": "FR", "localityName": "Nantes", "location": { "latitude": 47.2184, "longitude": -1.5536 }, "locationPrecision": "city", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-08T06:00:00.000Z", "publishedAt": "2026-12-08T06:12:00.000Z", "servedAt": "2026-12-08T06:24:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-04", "incidentId": "inc-hold-04", "country": "FR", "localityName": "Toulouse", "location": { "latitude": 43.6047, "longitude": 1.4442 }, "locationPrecision": "city", "category": "infrastructure_interruption", "language": "fr", "occurredAt": "2026-12-08T12:00:00.000Z", "publishedAt": "2026-12-08T12:15:00.000Z", "servedAt": "2026-12-08T12:28:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-05", "incidentId": "inc-hold-05", "country": "FR", "localityName": "Nice", "location": { "latitude": 43.7102, "longitude": 7.262 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-08T18:00:00.000Z", "publishedAt": "2026-12-08T18:10:00.000Z", "servedAt": "2026-12-08T18:20:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-06", "incidentId": "inc-hold-06", "country": "FR", "localityName": "Strasbourg", "location": { "latitude": 48.5734, "longitude": 7.7521 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-09T07:00:00.000Z", "publishedAt": "2026-12-09T07:10:00.000Z", "servedAt": "2026-12-09T07:22:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-07", "incidentId": "inc-hold-07", "country": "FR", "localityName": "Montpellier", "location": { "latitude": 43.6108, "longitude": 3.8767 }, "locationPrecision": "city", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-09T15:00:00.000Z", "publishedAt": "2026-12-09T15:10:00.000Z", "servedAt": "2026-12-09T15:25:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-08", "incidentId": "inc-hold-08", "country": "FR", "localityName": "Rennes", "location": { "latitude": 48.1173, "longitude": -1.6778 }, "locationPrecision": "city", "category": "infrastructure_interruption", "language": "fr", "occurredAt": "2026-12-10T09:00:00.000Z", "publishedAt": "2026-12-10T09:15:00.000Z", "servedAt": "2026-12-10T09:30:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-09", "incidentId": "inc-hold-09", "country": "FR", "localityName": "Reims", "location": { "latitude": 49.2583, "longitude": 4.0317 }, "locationPrecision": "city", "category": "major_public_disturbance", "language": "fr", "occurredAt": "2026-12-10T16:00:00.000Z", "publishedAt": "2026-12-10T16:10:00.000Z", "servedAt": "2026-12-10T16:22:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-10", "incidentId": "inc-hold-10", "country": "FR", "localityName": "Le Havre", "location": { "latitude": 49.4944, "longitude": 0.1079 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-11T05:00:00.000Z", "publishedAt": "2026-12-11T05:10:00.000Z", "servedAt": "2026-12-11T05:24:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-11", "incidentId": "inc-hold-11", "country": "FR", "localityName": "Dijon", "location": { "latitude": 47.322, "longitude": 5.0415 }, "locationPrecision": "city", "category": "transport_closure", "language": "fr", "occurredAt": "2026-12-11T13:00:00.000Z", "publishedAt": "2026-12-11T13:12:00.000Z", "servedAt": "2026-12-11T13:25:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-12", "incidentId": "inc-hold-12", "country": "FR", "localityName": "Brest", "location": { "latitude": 48.3904, "longitude": -4.4861 }, "locationPrecision": "city", "category": "official_safety_notice", "language": "fr", "occurredAt": "2026-12-12T04:00:00.000Z", "publishedAt": "2026-12-12T04:10:00.000Z", "servedAt": "2026-12-12T04:20:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" },
+    { "id": "cand-hold-fr-13", "incidentId": "inc-hold-13", "country": "FR", "localityName": "Clermont-Ferrand", "location": { "latitude": 45.7772, "longitude": 3.087 }, "locationPrecision": "city", "category": "evacuation", "language": "fr", "occurredAt": "2026-12-12T11:00:00.000Z", "publishedAt": "2026-12-12T11:10:00.000Z", "servedAt": "2026-12-12T11:25:00.000Z", "stage": "mapped", "confidence": "CONFIDENCE_LEVEL_HIGH" }
+  ]
+}

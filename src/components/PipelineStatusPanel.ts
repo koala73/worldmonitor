@@ -1,5 +1,8 @@
 import { CountrySectionError } from '@/services/country-brief-error';
+import { getLocale, t } from '@/services/i18n';
+import { pipelineEndpointImageryTargets, pipelineStationImageryTargets } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
+import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { iso2ToCountryName } from '@/utils/country-codes';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -18,6 +21,7 @@ import {
   pickNewerClassifierVersion,
   pickNewerIsoTimestamp,
 } from '@/shared/pipeline-evidence';
+import { excludeWholePipelineDuplicates } from '@/shared/pipeline-duplicates';
 import {
   ensurePipelineRegistriesHydrated,
   getCachedPipelineRegistries,
@@ -44,11 +48,14 @@ const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient
 // first, forcing the other off its hydration path.
 type RawBootstrapRegistry = RawPipelineRegistry;
 
-const BADGE_COLOR: Record<string, string> = {
-  flowing:  '#1e8449',
-  reduced:  '#af601a',
-  offline:  '#c0392b',
-  disputed: '#9b59b6',
+// .wm-badge tone per public badge.
+const BADGE_TONE: Record<string, string> = {
+  flowing:  'positive',
+  reduced:  'caution',
+  offline:  'critical',
+  disputed: 'neutral',
+  cancelled: 'neutral',
+  closed:   'neutral',
 };
 
 function badgeLabel(badge: string): string {
@@ -66,9 +73,8 @@ function capacityLabel(p: PipelineEntry): string {
 }
 
 function badgeChip(badge: string | undefined): string {
-  const safe = badge && BADGE_COLOR[badge] ? badge : 'disputed';
-  const color = BADGE_COLOR[safe] ?? '#5d6d7e';
-  return `<span class="pp-badge" style="background:${color}">${escapeHtml(badgeLabel(safe))}</span>`;
+  const safe = badge && BADGE_TONE[badge] ? badge : 'disputed';
+  return `<span class="wm-badge wm-badge--${BADGE_TONE[safe]} pp-badge">${escapeHtml(badgeLabel(safe))}</span>`;
 }
 
 // Project one raw bootstrap entry into the wire-format PipelineEntry the
@@ -119,6 +125,7 @@ function projectRawPipeline(raw: unknown): PipelineEntry | null {
         lastEvidenceUpdate: str(evRaw.lastEvidenceUpdate),
         classifierVersion: str(evRaw.classifierVersion, 'v1'),
         classifierConfidence: num(evRaw.classifierConfidence, 0),
+        lifecycleState: str(evRaw.lifecycleState),
       }
     : undefined;
 
@@ -156,10 +163,12 @@ function buildBootstrapResponse(
   const pipelines: PipelineEntry[] = [];
   for (const reg of [gas, oil]) {
     if (!reg?.pipelines) continue;
+    const projected: PipelineEntry[] = [];
     for (const raw of Object.values(reg.pipelines)) {
-      const projected = projectRawPipeline(raw);
-      if (projected) pipelines.push(projected);
+      const p = projectRawPipeline(raw);
+      if (p) projected.push(p);
     }
+    pipelines.push(...excludeWholePipelineDuplicates(projected));
   }
   if (pipelines.length === 0) return null;
   // Gas + oil seeders cron independently now — mixed-version / mixed-
@@ -176,6 +185,8 @@ function buildBootstrapResponse(
 export class PipelineStatusPanel extends Panel {
   private data: ListPipelinesResponse | null = null;
   private selectedId: string | null = null;
+  private selectedClickPoint: { lat: number; lon: number } | null = null;
+  private detailRequestSeq = 0;
   private detail: GetPipelineDetailResponse | null = null;
   private detailLoading = false;
   private detailError: string | null = null;
@@ -183,18 +194,22 @@ export class PipelineStatusPanel extends Panel {
   // alongside getPipelineDetail. undefined = not yet fetched;
   // empty array = fetched and no events on file.
   private detailEvents: EnergyDisruptionEntry[] | null | undefined = undefined;
+  private imageryMount: DrawerImageryMount | null = null;
   private usedHydrationPaint = false;
   private openDetailHandler = (ev: Event): void => {
-    const id = (ev as CustomEvent<{ pipelineId?: string }>).detail?.pipelineId;
+    const detail = (ev as CustomEvent<{ pipelineId?: string; clickPoint?: { lat: number; lon: number } }>).detail;
+    const id = detail?.pipelineId;
     if (!id || !this.element?.isConnected) return;
-    void this.loadDetail(id);
+    const pt = detail?.clickPoint;
+    const clickPoint = pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lon) ? { lat: pt.lat, lon: pt.lon } : null;
+    if (clickPoint) void this.loadDetail(id, clickPoint);
+    else void this.loadDetail(id);
   };
 
   constructor(private readonly detailSource?: Pick<ReturnType<typeof getSupplyChainClient>, 'getPipelineDetail' | 'listEnergyDisruptions'>) {
     super({
       id: 'pipeline-status',
       title: 'Oil & Gas Pipeline Status',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated registry of critical oil and gas pipelines. Public badge is derived from ' +
         'evidence (operator statements, sanction refs, commercial state, physical signals) — ' +
@@ -225,6 +240,8 @@ export class PipelineStatusPanel extends Panel {
   };
 
   public destroy(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     if (!this.detailSource && typeof window !== 'undefined') {
       window.removeEventListener('energy:open-pipeline-detail', this.openDetailHandler);
     }
@@ -256,6 +273,7 @@ export class PipelineStatusPanel extends Panel {
       const hydrated = gas && oil ? buildBootstrapResponse(gas, oil) : null;
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -280,10 +298,13 @@ export class PipelineStatusPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         // upstreamUnavailable with rows means partial coverage (one of gas/oil
         // missing). Match ChokepointStripPanel: keep useful data and warn in
         // render(). Still refuse to cache a one-sided response above.
         if (shouldErrorOnPipelineLiveResponse(live)) {
+          this.imageryMount?.dispose();
+          this.imageryMount = null;
           this.showError('Pipeline registry unavailable', () => void this.fetchData());
           return;
         }
@@ -298,6 +319,9 @@ export class PipelineStatusPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
+        this.imageryMount?.dispose();
+        this.imageryMount = null;
         this.showError('Pipeline registry error', () => void this.fetchData());
       };
       if (!this.element?.isConnected) {
@@ -321,32 +345,34 @@ export class PipelineStatusPanel extends Panel {
     await this.presentDetail({ ...data, pipelines }, id);
   }
 
-  private async loadDetail(pipelineId: string): Promise<void> {
+  private async loadDetail(pipelineId: string, clickPoint: { lat: number; lon: number } | null = null): Promise<void> {
+    const seq = ++this.detailRequestSeq;
     this.selectedId = pipelineId;
+    this.selectedClickPoint = clickPoint;
     this.detailLoading = true;
     this.detailError = null;
     this.detailEvents = undefined;
+    this.content.scrollTop = 0;
     this.render();
     try {
       const timeline = (this.detailSource ?? getSupplyChainClient()).listEnergyDisruptions({ assetId: pipelineId, assetType: 'pipeline', ongoingOnly: false }).catch(() => undefined);
       const d = await (this.detailSource ?? getSupplyChainClient()).getPipelineDetail({ pipelineId });
-      if (!this.element?.isConnected || this.selectedId !== pipelineId) return;
+      if (this.signal.aborted || !this.element?.isConnected || this.detailRequestSeq !== seq) return;
       this.detail = d;
       this.detailLoading = false;
       this.render();
       void timeline.then(events => {
-        if (!this.element?.isConnected || this.selectedId !== pipelineId) return;
+        if (this.signal.aborted || !this.element?.isConnected || this.detailRequestSeq !== seq) return;
         this.detailEvents = events && !events.upstreamUnavailable ? events.events : null;
         this.render();
       });
     } catch (error) {
-      if (!this.element?.isConnected) return;
+      if (this.signal.aborted || !this.element?.isConnected) return;
       // Mirror the same stale-response guard the success path uses: if the
-      // user has already clicked a different pipeline while this one was
-      // in flight, the newer request owns detailLoading / detail state.
-      // Without this guard, a failed A + in-flight B briefly shows
-      // "unavailable" for B's drawer even though B is still loading.
-      if (this.selectedId !== pipelineId) return;
+      // user has already clicked a different pipeline (or another point on
+      // the same pipeline) while this request was in flight, the newer
+      // request owns detailLoading / detail state.
+      if (this.detailRequestSeq !== seq) return;
       this.detailLoading = false;
       this.detail = null;
       this.detailError = error instanceof CountrySectionError ? error.message : null;
@@ -355,10 +381,45 @@ export class PipelineStatusPanel extends Panel {
   }
 
   private closeDetail(): void {
+    this.detailRequestSeq++;
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     this.selectedId = null;
+    this.selectedClickPoint = null;
     this.detail = null;
     this.detailEvents = undefined;
     this.render();
+  }
+
+  private syncEndpointImagery(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
+    const p = !this.detailLoading ? this.detail?.pipeline : null;
+    const endpoints = p ? pipelineEndpointImageryTargets(p) : [];
+    const stations = p ? pipelineStationImageryTargets(p.id, this.selectedClickPoint) : [];
+    const slot = this.content.querySelector<HTMLElement>('[data-orbital-endpoints-slot]');
+    const keyParts = [
+      ...endpoints.map((e) => `${e.role}@${e.target.point.lat},${e.target.point.lon}`),
+      ...stations.map((s) => `station:${s.id}@${s.target.point.lat},${s.target.point.lon}`),
+    ];
+    const key = p && keyParts.length > 0 ? `${p.id}:${keyParts.join('|')}` : null;
+    const items = [
+      ...endpoints.map((endpoint) => {
+        const roleLabel = t(endpoint.role === 'start' ? 'orbitalWatch.popup.startTerminal' : 'orbitalWatch.popup.endTerminal');
+        const place = endpoint.country ? iso2ToCountryName(endpoint.country) : '';
+        const subtitle = [roleLabel, place].filter(Boolean).join(' · ');
+        return { target: endpoint.target, subtitle };
+      }),
+      ...stations.map((station) => {
+        const place = station.country ? iso2ToCountryName(station.country) : '';
+        const subtitle = [station.name, place].filter(Boolean).join(' · ');
+        return { target: station.target, subtitle };
+      }),
+    ];
+    this.imageryMount = syncDrawerImageryRows(this.imageryMount, slot, key, items);
   }
 
   private renderDisruptionTimeline(): string {
@@ -413,6 +474,7 @@ export class PipelineStatusPanel extends Panel {
       classifierVersion: this.data.classifierVersion,
       creditName: 'Global Energy Monitor (CC-BY 4.0)',
       creditUrl: 'https://globalenergymonitor.org/',
+      extraCredits: [{ name: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }],
     });
 
     const drawer = this.selectedId ? this.renderDrawer() : '';
@@ -442,12 +504,12 @@ export class PipelineStatusPanel extends Panel {
       </div>
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
-        .pp-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); container: pp-wrap / inline-size; }
+        .pp-wrap { position: relative; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); container: pp-wrap / inline-size; }
         .pp-table tr.pp-row { cursor: pointer; }
-        .pp-table tr.pp-row:hover td { background: rgba(255,255,255,0.03); }
-        .pp-name { font-weight: 600; color: var(--text, #eee); overflow-wrap: break-word; }
+        .pp-table tr.pp-row:hover td { background: var(--overlay-subtle); }
+        .pp-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
         .pp-table .pp-val { white-space: nowrap; }
-        .pp-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; overflow-wrap: anywhere; }
+        .pp-sub  { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
         /* Four columns cannot fit a narrow column without splitting values, so each
            row stacks: the name takes the full width, the values share one line below.
            The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
@@ -459,23 +521,23 @@ export class PipelineStatusPanel extends Panel {
           .pp-table tr.pp-row td { padding: 0; border: 0; }
           .pp-table tr.pp-row td:first-child { flex: 1 0 100%; }
           .pp-table tr.pp-row td:last-child { margin-left: auto; }
-          .pp-table tr.pp-row:hover { background: rgba(255,255,255,0.03); }
+          .pp-table tr.pp-row:hover { background: var(--overlay-subtle); }
           .pp-table tr.pp-row:hover td { background: none; }
         }
-        .pp-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.04em; }
-        .pp-drawer { position: absolute; inset: 0; background: var(--panel-bg, #0f1218); padding: 12px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
-        .pp-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim, #888); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .pp-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); }
-        .pp-drawer .pp-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .pp-drawer .pp-kv-key { color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
-        .pp-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
-        .pp-ev-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); margin-bottom: 6px; }
-        .pp-ev-item a { color: #4ade80; text-decoration: none; }
+        .pp-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: var(--radius-sm); }
+        .pp-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1)); }
+        .pp-drawer h3 { margin: 0 0 6px 0; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .pp-drawer .pp-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
+        .pp-drawer .pp-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .pp-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
+        .pp-ev-item { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
+        .pp-ev-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
         .pp-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');
-    if (this.detailSource) this.setSafeContentImmediate(html);
-    else this.setSafeContent(html);
+    const afterUpdate = () => this.syncEndpointImagery();
+    if (this.detailSource) this.setSafeContentImmediate(html, afterUpdate);
+    else this.setSafeContent(html, afterUpdate);
   }
 
   private renderRow(p: PipelineEntry): string {
@@ -533,6 +595,15 @@ export class PipelineStatusPanel extends Panel {
     const transit = p.transitCountries.length > 0
       ? ` via ${p.transitCountries.map(c => escapeHtml(iso2ToCountryName(c))).join(', ')}`
       : '';
+    const stationTargets = pipelineStationImageryTargets(p.id);
+    const hasImagery = pipelineEndpointImageryTargets(p).length > 0 || stationTargets.length > 0;
+    const hasOsmStations = stationTargets.some((s) => s.locationSource === 'openstreetmap');
+    const stationAttribution = hasOsmStations
+      ? '<div class="pp-ev-item pp-sub" data-station-osm-credit>Station coordinates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0)</div>'
+      : '';
+    const imagerySlot = hasImagery
+      ? `<div data-orbital-endpoints-slot></div>${stationAttribution}`
+      : '';
 
     return `
       <div class="pp-drawer">
@@ -543,9 +614,10 @@ export class PipelineStatusPanel extends Panel {
           <div class="pp-kv-key">Commodity</div>  <div>${escapeHtml(p.commodityType)}</div>
           <div class="pp-kv-key">Route</div>      <div>${escapeHtml(iso2ToCountryName(p.fromCountry))} → ${escapeHtml(iso2ToCountryName(p.toCountry))}${transit}</div>
           <div class="pp-kv-key">Capacity</div>   <div>${escapeHtml(capacityLabel(p))}</div>
-          <div class="pp-kv-key">Length</div>     <div>${p.lengthKm > 0 ? `${p.lengthKm.toLocaleString()} km` : '—'}</div>
+          <div class="pp-kv-key">Length</div>     <div>${p.lengthKm > 0 ? `${p.lengthKm.toLocaleString(getLocale())} km` : '—'}</div>
           <div class="pp-kv-key">In service</div> <div>${p.inService > 0 ? escapeHtml(String(p.inService)) : '—'}</div>
         </div>
+        ${imagerySlot}
         <div class="pp-evidence">
           <div class="pp-sub" style="margin-bottom:6px">Evidence</div>
           <div class="pp-ev-item">

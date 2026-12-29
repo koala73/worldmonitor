@@ -8,6 +8,9 @@ const originalFetch = globalThis.fetch;
 const originalUrl = process.env.UPSTASH_REDIS_REST_URL;
 const originalToken = process.env.UPSTASH_REDIS_REST_TOKEN;
 const preview = 'https://worldmonitor-git-review-eliewm.vercel.app';
+// Previews are trusted only as their own deployment (api/_cors.js), so run as one.
+process.env.VERCEL_ENV = 'preview';
+process.env.VERCEL_BRANCH_URL = new URL(preview).host;
 const stateToken = 's'.repeat(27);
 
 // The route now admits by IP before touching the launch key. The limiter uses
@@ -38,7 +41,11 @@ async function setup(provider, destination) {
   const req = new Request(`https://api.worldmonitor.app/api/${provider}/oauth/start`, { headers: { origin: preview } });
   const binding = await createChannelOAuthState(provider, req, 'user-test');
   const record = JSON.parse(binding.record);
-  const oauthUrl = provider === 'slack' ? 'https://slack.com/oauth/v2/authorize' : 'https://discord.com/oauth2/authorize';
+  const oauthUrl = provider === 'slack'
+    ? 'https://slack.com/oauth/v2/authorize'
+    : provider === 'discord'
+      ? 'https://discord.com/oauth2/authorize'
+      : 'https://api.notion.com/v1/oauth/authorize';
   let raw = JSON.stringify({ ...record, oauthUrl: destination ?? `${oauthUrl}?state=${stateToken}` });
   let consumes = 0;
   globalThis.fetch = withLimiter(async (url, init) => {
@@ -69,7 +76,7 @@ afterEach(() => {
   else process.env.UPSTASH_REDIS_REST_TOKEN = originalToken;
 });
 
-for (const provider of ['slack', 'discord']) {
+for (const provider of ['slack', 'discord', 'notion']) {
   test(`${provider} binds the preview popup and consumes its launch only once`, async () => {
     const flow = await setup(provider);
     assert.equal(flow.record.openerOrigin, preview);

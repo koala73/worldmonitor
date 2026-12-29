@@ -1,7 +1,7 @@
 /**
  * First-touch acquisition source: where a browser first came from (UTM tags,
- * referrer host, landing page family), kept so a later checkout can stamp it
- * onto the payment-provider subscription as `wm_acq_*` metadata. With billing
+ * referrer host, landing page family and path), kept so a later checkout can
+ * stamp it onto the payment-provider subscription as `wm_acq_*` metadata. With billing
  * country already on every Dodo subscription, that is enough to read
  * conversion and revenue by channel and country from the payment records
  * alone, without the client-side analytics that drop events.
@@ -21,17 +21,36 @@ export const ACQUISITION_COOKIE_NAME = 'wm-acq';
 export const ACQUISITION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const ACQUISITION_COOKIE_DOMAIN = 'worldmonitor.app';
 const MAX_TOKEN_LENGTH = 64;
+const MAX_PATH_LENGTH = 120;
+const PATH_PATTERN = /^\/[A-Za-z0-9/._~%-]*$/;
 const DIRECT = 'direct';
 const HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const LANDING_FAMILIES = new Set([
-  'homepage',
-  'dashboard',
-  'pricing',
-  'documentation',
-  'developer_mcp',
-  'use-cases',
-]);
+const LOCALIZED_HOME_PATHS = new Set(['/es', '/pt', '/ru', '/fr', '/de', '/ar', '/id', '/ja']);
+const LANDING_PREFIXES: readonly (readonly [prefix: string, family: string])[] = [
+  ['/dashboard', 'dashboard'],
+  ['/pro', 'pricing'],
+  ['/mcp', 'developer_mcp'],
+  ['/api', 'developer_mcp'],
+  ['/reference', 'developer_mcp'],
+  ['/docs/zh', 'docs_zh'],
+  ['/docs', 'documentation'],
+  ['/use-cases', 'use-cases'],
+  ['/chokepoints', 'chokepoints'],
+  ['/countries', 'countries'],
+  ['/country-instability-index', 'countries'],
+  ['/crises', 'crises'],
+  ['/monitor-the-situation', 'crises'],
+  ['/compare', 'compare'],
+  ['/tools', 'tools'],
+  ['/research', 'research'],
+  ['/accuracy', 'research'],
+  ['/trust', 'research'],
+  ['/agent', 'agent'],
+  ['/blog', 'blog'],
+  ['/sources', 'sources'],
+];
+const LANDING_FAMILIES = new Set(['homepage', ...LANDING_PREFIXES.map(([, family]) => family)]);
 
 export interface AcquisitionSource {
   source?: string;
@@ -40,6 +59,8 @@ export interface AcquisitionSource {
   /** Referrer hostname without `www.`, or `direct`. */
   referrer?: string;
   landing?: string;
+  /** Exact landing pathname, only for a page in a listed family. Never the query or hash. */
+  path?: string;
   /** UTC day of the first visit, YYYY-MM-DD. */
   firstSeen?: string;
 }
@@ -70,23 +91,24 @@ function normalizeToken(value: unknown): string | undefined {
   return token || undefined;
 }
 
-/** Page family of the landing path, matching content-attribution's buckets. */
+/** Page family of the landing path, or undefined for an unlisted page. */
 function landingFamily(pathname: string): string | undefined {
   const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  const under = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
-  if (path === '/') return 'homepage';
-  if (under('/dashboard')) return 'dashboard';
-  if (under('/pro')) return 'pricing';
-  if (under('/mcp') || under('/api')) return 'developer_mcp';
-  if (under('/docs')) return 'documentation';
-  if (under('/use-cases')) return 'use-cases';
-  return undefined;
+  if (path === '/' || LOCALIZED_HOME_PATHS.has(path)) return 'homepage';
+  return LANDING_PREFIXES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1];
 }
 
 function normalizeReferrer(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const host = value.trim().toLowerCase().replace(/^www\./, '');
   return host === DIRECT || HOST_PATTERN.test(host) ? host : undefined;
+}
+
+/** A path kept only when its family is listed and agrees with the recorded landing, if any. */
+function normalizePath(value: unknown, landing: string | undefined): string | undefined {
+  if (typeof value !== 'string' || value.length > MAX_PATH_LENGTH || !PATH_PATTERN.test(value)) return undefined;
+  const family = landingFamily(value);
+  return family && (!landing || family === landing) ? value : undefined;
 }
 
 function normalizeDay(value: unknown): string | undefined {
@@ -109,6 +131,7 @@ export function normalizeAcquisitionSource(input: unknown): AcquisitionSource | 
     campaign: normalizeToken(raw.campaign),
     referrer: normalizeReferrer(raw.referrer),
     landing,
+    path: normalizePath(raw.path, landing),
     firstSeen: normalizeDay(raw.firstSeen),
   };
   const result: AcquisitionSource = {};
@@ -142,15 +165,17 @@ export function parseAcquisitionSource(visit: AcquisitionVisit): AcquisitionSour
     campaign: params.get('utm_campaign'),
     referrer: referrerHost(visit.referrer),
     landing: landingFamily(visit.pathname),
+    path: visit.pathname,
     firstSeen: new Date(visit.now).toISOString().slice(0, 10),
   }) ?? { referrer: DIRECT };
 }
 
-/** Read the stored first-touch record, clearing it when stale or malformed. */
-export function loadFirstTouchAcquisition(
+/** The stored first-touch record and its capture time, cleared when stale or malformed. */
+function readFirstTouchRecord(
   storage: AcquisitionStorage | null | undefined,
-  now = Date.now(),
-): AcquisitionSource | null {
+  now: number,
+  clockSkewMs = 60_000,
+): { source: AcquisitionSource; capturedAt: number } | null {
   if (!storage) return null;
   try {
     const raw = storage.getItem(ACQUISITION_COOKIE_NAME);
@@ -158,15 +183,23 @@ export function loadFirstTouchAcquisition(
     const parsed = JSON.parse(raw) as { capturedAt?: unknown };
     const capturedAt = parsed?.capturedAt;
     const source = normalizeAcquisitionSource(parsed);
-    if (!source || typeof capturedAt !== 'number' || now - capturedAt > ACQUISITION_TTL_MS || capturedAt > now + 60_000) {
+    if (!source || typeof capturedAt !== 'number' || now - capturedAt > ACQUISITION_TTL_MS || capturedAt > now + clockSkewMs) {
       storage.removeItem(ACQUISITION_COOKIE_NAME);
       return null;
     }
-    return source;
+    return { source, capturedAt };
   } catch {
     try { storage.removeItem(ACQUISITION_COOKIE_NAME); } catch { /* storage unavailable */ }
     return null;
   }
+}
+
+/** Read the stored first-touch record, clearing it when stale or malformed. */
+export function loadFirstTouchAcquisition(
+  storage: AcquisitionStorage | null | undefined,
+  now = Date.now(),
+): AcquisitionSource | null {
+  return readFirstTouchRecord(storage, now)?.source ?? null;
 }
 
 /**
@@ -190,6 +223,11 @@ export function captureFirstTouchAcquisition(
   return loadFirstTouchAcquisition(storage, visit.now);
 }
 
+function isAcquisitionCookieHost(value: unknown): boolean {
+  const hostname = typeof value === 'string' ? value.toLowerCase() : '';
+  return hostname === ACQUISITION_COOKIE_DOMAIN || hostname.endsWith(`.${ACQUISITION_COOKIE_DOMAIN}`);
+}
+
 /**
  * Cookie-backed storage holding only the acquisition record. A cookie on the
  * parent domain rather than localStorage, because the first visit and the
@@ -198,12 +236,11 @@ export function captureFirstTouchAcquisition(
 export function acquisitionCookieStorage(
   doc: { cookie: string },
   loc: { hostname: string; protocol: string },
+  lifetimeMs = ACQUISITION_TTL_MS,
 ): AcquisitionStorage {
-  const hostname = typeof loc?.hostname === 'string' ? loc.hostname.toLowerCase() : '';
-  const shared = hostname === ACQUISITION_COOKIE_DOMAIN || hostname.endsWith(`.${ACQUISITION_COOKIE_DOMAIN}`);
   const attributes = [
     'path=/',
-    shared ? `domain=.${ACQUISITION_COOKIE_DOMAIN}` : null,
+    isAcquisitionCookieHost(loc?.hostname) ? `domain=.${ACQUISITION_COOKIE_DOMAIN}` : null,
     'SameSite=Lax',
     loc?.protocol === 'https:' ? 'Secure' : null,
   ].filter(Boolean).join('; ');
@@ -225,12 +262,87 @@ export function acquisitionCookieStorage(
       }
     },
     setItem(key, value) {
-      write(key, value, Math.floor(ACQUISITION_TTL_MS / 1000));
+      write(key, value, Math.ceil(lifetimeMs / 1000));
     },
     removeItem(key) {
       write(key, '', 0);
     },
   };
+}
+
+/** A request's cookies behind the `document.cookie` interface, keeping each write. */
+function requestCookieJar(cookieHeader: string | null): { cookie: string; readonly writes: string[] } {
+  const writes: string[] = [];
+  return {
+    writes,
+    // A write replaces the only cookie the storage reads, so the read-back
+    // after a write sees the written value, as document.cookie would.
+    get cookie() {
+      const last = writes[writes.length - 1];
+      return last === undefined ? cookieHeader ?? '' : last.split(';')[0] ?? '';
+    },
+    set cookie(value: string) {
+      writes.push(value);
+    },
+  };
+}
+
+/**
+ * The Set-Cookie value that records this navigation as the first touch, or
+ * null when the request already carries an unexpired record. It runs the
+ * browser capture over the request's Cookie header, so an edge handler writes
+ * exactly the cookie, attributes included, that page script would.
+ */
+export function firstTouchSetCookie(input: {
+  url: string;
+  cookieHeader: string | null;
+  referrer: string | null;
+  now: number;
+}): string | null {
+  let url: URL;
+  try {
+    url = new URL(input.url);
+  } catch {
+    return null;
+  }
+  const jar = requestCookieJar(input.cookieHeader);
+  captureFirstTouchAcquisition(acquisitionCookieStorage(jar, url), {
+    search: url.search,
+    pathname: url.pathname,
+    referrer: input.referrer ?? '',
+    now: input.now,
+  });
+  // A stale or malformed record is removed before the new one is written.
+  return jar.writes[jar.writes.length - 1] ?? null;
+}
+
+/**
+ * Where a page asks the server to repeat the first-touch cookie it has just
+ * written. middleware.ts answers it. Safari deletes a cookie written by page
+ * script after 7 days and keeps one set by a response, so the repeat is what
+ * makes the record last its 90 days there. The request carries nothing but the
+ * cookie itself: there is no other input to trust.
+ */
+export const FIRST_TOUCH_REISSUE_PATH = '/api/first-touch';
+
+/** The Set-Cookie value repeating the request's own record, or null without a usable one. */
+export function reissueFirstTouchSetCookie(input: {
+  url: string;
+  cookieHeader: string | null;
+  now: number;
+}): string | null {
+  const jar = requestCookieJar(input.cookieHeader);
+  const url = new URL(input.url);
+  // The page wrote this record a moment ago, by the visitor's clock. One ahead
+  // of ours is dated by ours, so later reads on either side accept it. Past the
+  // record's lifetime the page would read our date as expired, so leave its own.
+  const record = readFirstTouchRecord(acquisitionCookieStorage(jar, url), input.now, ACQUISITION_TTL_MS);
+  if (!record) return null;
+  const capturedAt = Math.min(record.capturedAt, input.now);
+  // Only the time it has left: the privacy page promises 90 days from the visit.
+  acquisitionCookieStorage(jar, url, capturedAt + ACQUISITION_TTL_MS - input.now)
+    .setItem(ACQUISITION_COOKIE_NAME, JSON.stringify({ ...record.source, capturedAt }));
+  return jar.writes[0] ?? null;
 }
 
 /**
@@ -254,16 +366,32 @@ export function browserAcquisitionStorage(): AcquisitionStorage | null {
   return page ? acquisitionCookieStorage(page.doc, page.loc) : null;
 }
 
-/** Capture the current page view as the first touch, if none is stored. */
-export function captureFirstTouchAcquisitionFromPage(): AcquisitionSource | null {
+/**
+ * Capture the current page view as the first touch, if none is stored. Script
+ * writes the record so it is readable at once and survives a blocked request;
+ * the server then repeats it (see FIRST_TOUCH_REISSUE_PATH). Pass `visit` when
+ * the page may have rewritten its URL since it opened.
+ */
+export function captureFirstTouchAcquisitionFromPage(visit?: AcquisitionVisit): AcquisitionSource | null {
   const page = browserPage();
   if (!page) return null;
-  return captureFirstTouchAcquisition(acquisitionCookieStorage(page.doc, page.loc), {
+  const storage = acquisitionCookieStorage(page.doc, page.loc);
+  const existing = loadFirstTouchAcquisition(storage);
+  if (existing) return existing;
+  const captured = captureFirstTouchAcquisition(storage, visit ?? {
     search: page.loc.search,
     pathname: page.loc.pathname,
     referrer: page.doc.referrer,
     now: Date.now(),
   });
+  // Desktop and self-hosted builds have no middleware to answer.
+  if (captured && isAcquisitionCookieHost(page.loc.hostname)) {
+    try {
+      (globalThis as { navigator?: { sendBeacon?: (url: string) => boolean } })
+        .navigator?.sendBeacon?.(FIRST_TOUCH_REISSUE_PATH);
+    } catch { /* the script-written record stays */ }
+  }
+  return captured;
 }
 
 /** The stored first-touch record to send with a checkout request. */
@@ -277,6 +405,7 @@ const METADATA_KEYS: Record<keyof AcquisitionSource, string> = {
   campaign: 'wm_acq_campaign',
   referrer: 'wm_acq_referrer',
   landing: 'wm_acq_landing',
+  path: 'wm_acq_path',
   firstSeen: 'wm_acq_first_seen',
 };
 
@@ -289,4 +418,15 @@ export function acquisitionCheckoutMetadata(input: unknown): Record<string, stri
     metadata[METADATA_KEYS[key]] = value;
   }
   return metadata;
+}
+
+/** The source record a checkout stamped onto provider metadata, re-validated. */
+export function acquisitionFromCheckoutMetadata(metadata: unknown): AcquisitionSource | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const raw = metadata as Record<string, unknown>;
+  const fields: Record<string, unknown> = {};
+  for (const [key, metadataKey] of Object.entries(METADATA_KEYS)) {
+    fields[key] = raw[metadataKey];
+  }
+  return normalizeAcquisitionSource(fields);
 }

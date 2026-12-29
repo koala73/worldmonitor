@@ -126,9 +126,11 @@ before(async () => {
             pendingViewportActions: [],
             pendingCenter: null,
             pendingChokepointOpen: null,
+            pendingReservoirOpen: null,
             initialState: { view: 'global', zoom: 2, pan: { x: 0, y: 0 }, layers: {}, timeRange: '24h' },
             useGlobe: false,
             useDeckGL: true,
+            chrome: true,
             globeMap: null,
             svgMap: null,
             deckGLMap: null,
@@ -223,6 +225,52 @@ describe('deferred renderer replay (#8690)', () => {
     assert.deepEqual(calls.filter(([name]) => name === 'openChokepoint').map(([, id]) => id), ['hormuz', 'suez'], 'a ready renderer opens directly');
     assert.equal(internals.pendingChokepointOpen, null);
   });
+
+  it('queues the latest reservoir open until the renderer is ready and replays it once', () => {
+    const { map, internals, calls, renderer } = deferredHarness();
+    (renderer as Record<string, unknown>).openReservoir = (v: { id: string }) => calls.push(['openReservoir', v.id]);
+    map.openReservoir({ id: 'mead' });
+    map.openReservoir({ id: 'gerd' });
+    assert.equal((internals.pendingReservoirOpen as { id: string } | null)?.id, 'gerd', 'only the latest selection is kept');
+
+    internals.deckGLMap = renderer;
+    (internals.rehydrateActiveMap as () => void).call(map);
+    assert.equal(calls.some(([name]) => name === 'openReservoir'), false, 'rehydrate must not open before readiness');
+
+    (internals.markRendererReady as (token: number) => void).call(map, 7);
+    assert.deepEqual(calls.filter(([name]) => name === 'openReservoir'), [['openReservoir', 'gerd']]);
+    assert.equal(internals.pendingReservoirOpen, null);
+
+    map.openReservoir({ id: 'powell' });
+    assert.deepEqual(calls.filter(([name]) => name === 'openReservoir').map(([, id]) => id), ['gerd', 'powell'], 'a ready renderer opens directly');
+  });
+
+  const newerNavigation: Array<[string, (m: Record<string, (...args: unknown[]) => unknown>) => unknown]> = [
+    ['setCenter', (m) => m.setCenter(10, 20, 4)],
+    ['setView', (m) => m.setView('eu', 4)],
+    ['openChokepoint', (m) => m.openChokepoint('hormuz')],
+  ];
+  for (const [label, navigate] of newerNavigation) {
+    it(`a ${label} queued after a reservoir open wins on replay`, () => {
+      const { map, internals, calls, renderer } = deferredHarness();
+      (renderer as Record<string, unknown>).openReservoir = (v: { id: string }) => calls.push(['openReservoir', v.id]);
+      map.openReservoir({ id: 'mead' });
+      navigate(map);
+      internals.deckGLMap = renderer;
+      (internals.markRendererReady as (token: number) => void).call(map, 7);
+      assert.deepEqual(calls.filter(([name]) => name === 'openReservoir'), [], 'the older reservoir open must not replace the newer destination');
+    });
+  }
+
+  it('a reservoir open queued after a setCenter still opens on replay', () => {
+    const { map, internals, calls, renderer } = deferredHarness();
+    (renderer as Record<string, unknown>).openReservoir = (v: { id: string }) => calls.push(['openReservoir', v.id]);
+    map.setCenter(10, 20, 4);
+    map.openReservoir({ id: 'mead' });
+    internals.deckGLMap = renderer;
+    (internals.markRendererReady as (token: number) => void).call(map, 7);
+    assert.deepEqual(calls.filter(([name]) => name === 'openReservoir'), [['openReservoir', 'mead']]);
+  });
 });
 
 describe('concrete renderer startup', () => {
@@ -272,8 +320,13 @@ describe('concrete renderer startup', () => {
 });
 
 describe('desktop renderer scheduling', () => {
-  for (const signal of ['pointerdown', 'wheel', 'touchstart', 'keydown', 'visible idle', 'backstop', 'cancel'] as const) {
-    it(`holds construction until ${signal} and clears the demand resources`, async (t) => {
+  // The map embed (`chrome: false`) shows only the map, so once visible it skips
+  // the dashboard's first-paint delay. Every other demand rule is shared.
+  for (const { surface, chrome, visibleDelay } of [
+    { surface: 'dashboard map', chrome: true, visibleDelay: 3500 },
+    { surface: 'map embed', chrome: false, visibleDelay: 0 },
+  ]) for (const signal of ['pointerdown', 'wheel', 'touchstart', 'keydown', 'visible idle', 'backstop', 'cancel', 'cancel while idle'] as const) {
+    it(`${surface}: holds construction until ${signal} and clears the demand resources`, async (t) => {
       const descriptors = ['window', 'IntersectionObserver'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
       const timers = new Map<number, { callback: () => void; delay: number }>();
       const idle = new Map<number, () => void>();
@@ -303,6 +356,7 @@ describe('desktop renderer scheduling', () => {
         addEventListener: (name: string, callback: () => void) => listeners.set(name, callback),
         removeEventListener: (name: string) => listeners.delete(name),
       });
+      internals.chrome = chrome;
       let constructed = false;
       internals.showRendererShell = () => {};
       internals.startResizeObserver = () => {};
@@ -319,20 +373,28 @@ describe('desktop renderer scheduling', () => {
       };
       if (signal === 'visible idle') {
         visibility([{ isIntersecting: true }]);
-        fireTimer(3500);
+        fireTimer(visibleDelay);
         assert.equal(constructed, false);
         visibility([{ isIntersecting: false }]);
         assert.equal(idle.size, 0, 'leaving the viewport cancels idle demand');
         visibility([{ isIntersecting: true }]);
-        fireTimer(3500);
+        fireTimer(visibleDelay);
         assert.equal(idle.size, 1);
         const callback = [...idle.values()][0]!;
         idle.clear(); callback();
-      } else if (signal === 'backstop') fireTimer(12000);
-      else if (signal === 'cancel') (internals.rendererDemandCleanup as () => void)();
-      else listeners.get(signal)!();
+      } else if (signal === 'backstop') {
+        visibility([{ isIntersecting: false }]);
+        assert.deepEqual([...timers.values()].map(timer => timer.delay), [12000], 'an off-screen map arms only the backstop');
+        fireTimer(12000);
+      } else if (signal === 'cancel') (internals.rendererDemandCleanup as () => void)();
+      else if (signal === 'cancel while idle') {
+        visibility([{ isIntersecting: true }]);
+        fireTimer(visibleDelay);
+        assert.equal(idle.size, 1);
+        (internals.rendererDemandCleanup as () => void)();
+      } else listeners.get(signal)!();
       await initialization;
-      assert.equal(constructed, signal !== 'cancel');
+      assert.equal(constructed, !signal.startsWith('cancel'));
       assert.equal(timers.size, 0);
       assert.equal(idle.size, 0);
       assert.equal(listeners.size, 0);
@@ -444,6 +506,40 @@ describe('map viewport runtime lifecycle', () => {
     assert.equal(internals.rendererReady, false);
     assert.equal((internals.rendererReadyWaiters as Set<unknown>).size, 0);
   });
+
+  for (const path of ['startup', 'globe fallback'] as const) {
+    it(`settles readiness callers when the SVG map fails during ${path}`, async () => {
+      const { map, internals } = harness.createMapContainerHarness();
+      Object.assign(internals, {
+        useDeckGL: false,
+        useGlobe: path === 'globe fallback',
+        showRendererShell() {},
+        startResizeObserver() {},
+        initSvgMap: async () => { throw new Error('SVG chunk unavailable'); },
+      });
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const ready = assert.rejects(map.whenRendererReady(), /SVG chunk unavailable/);
+        if (path === 'startup') {
+          await (internals.init as () => Promise<void>).call(map);
+        } else {
+          (internals.handleGlobeInitFailure as (token: number, error: unknown) => void)
+            .call(map, 0, new Error('globe unavailable'));
+        }
+        await ready;
+        await new Promise<void>(resolve => setImmediate(resolve));
+        await assert.rejects(map.whenRendererReady(), /SVG chunk unavailable/);
+        assert.equal((internals.container as { textContent: string }).textContent, 'common.unavailable');
+        assert.equal((internals.rendererReadyWaiters as Set<unknown>).size, 0);
+        assert.equal(map.hasRendererFailed(), true);
+        assert.deepEqual(unhandled, []);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+    });
+  }
 
   it('ignores an SVG rejection after a newer renderer becomes ready', async () => {
     const { map, internals } = harness.createMapContainerHarness();

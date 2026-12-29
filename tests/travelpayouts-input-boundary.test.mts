@@ -7,6 +7,7 @@ import { createDomainGateway, serverOptions } from '../server/gateway.ts';
 import { __resetRateLimitForTest, checkEndpointRateLimit, ENDPOINT_RATE_POLICIES } from '../server/_shared/rate-limit.ts';
 import { installRedis } from './helpers/fake-upstash-redis.mts';
 import { validationFailure } from './helpers/validation-failure.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const originalEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
@@ -124,7 +125,7 @@ describe('Travelpayouts input boundary', () => {
       if (!Array.isArray(commands[0])) return response;
       const results = await response.json();
       for (let i = 0; i < commands.length; i++) {
-        if (String(commands[i][0]).toUpperCase() === 'EVALSHA') {
+        if (isLimiterCommand(commands[i])) {
           // Upstash's sliding-window key is `<identifier>:<windowIndex>`, and
           // the index is floor(now / 60s). Counting per raw key reset the quota
           // when a run crossed a wall-clock minute, and request 31 got 200.

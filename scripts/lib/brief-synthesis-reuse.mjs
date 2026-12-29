@@ -25,6 +25,11 @@ import { checkLeadGrounding } from './brief-llm.mjs';
 // restores the every-tick synthesis behavior).
 export const DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN = 360;
 
+// Negative age means clock skew or a corrupted row. The budget is inclusive.
+export function isSynthesisStale(ageMs, maxAgeMs) {
+  return ageMs < 0 || ageMs > maxAgeMs;
+}
+
 /**
  * Decide whether a prior envelope's prose can stand in for a fresh
  * synthesis on a non-due tick.
@@ -58,9 +63,7 @@ export function resolveNonDueSynthesisReuse(priorEnvelope, { nowMs, maxAgeMs, cu
     ? priorSynthesizedAt
     : issuedAt;
   const ageMs = nowMs - synthesizedAt;
-  // Negative age = clock skew or a corrupted row; treat as unusable rather
-  // than "infinitely fresh".
-  if (ageMs < 0 || ageMs > maxAgeMs) {
+  if (isSynthesisStale(ageMs, maxAgeMs)) {
     return { reuse: false, reason: 'stale' };
   }
   const digest = priorEnvelope.data?.digest;

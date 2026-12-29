@@ -207,6 +207,27 @@ describe('five-factor scorecard country UI registration (#6441)', () => {
     }
   });
 
+  it('does not report a 403 whose body is an HTML page our gateway never sends', async () => {
+    // WORLDMONITOR-12A/147: VPN and hosting IPs get a platform-level 403 with
+    // an HTML block page before the request reaches the gateway, whose own
+    // denials are always JSON. Nothing about the account explains that, and
+    // there is nothing this code can fix, so it must not reach Sentry. The
+    // card still degrades to the unavailable state.
+    const harness = await createCountryDeepDivePanelHarness({
+      premiumAccess: true,
+      scorecardMode: 'platform-blocked',
+    });
+    try {
+      const panel = harness.createPanel();
+      panel.show('Germany', 'DE', null, {});
+      await waitFor(() => /countryBrief\.fiveFactorScorecard\.unavailable/.test(harness.getPanelRoot().textContent));
+      assert.equal(harness.getSentryExceptions().length, 0);
+      panel.close();
+    } finally {
+      harness.cleanup();
+    }
+  });
+
   it('leaves a non-denial scorecard failure carrying no account state', async () => {
     // Preservation control for the rule above. A synthetic failure with no
     // `statusCode` says nothing about the plan, so the diagnostic must not

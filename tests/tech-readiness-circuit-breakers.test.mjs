@@ -335,11 +335,13 @@ describe('getTechReadinessRankings — bootstrap-only data flow', () => {
     assert.ok(fn?.body, 'getTechReadinessRankings must exist');
     const calls = collectCallExpressions(fn.body);
 
+    // techReadiness is an on-demand key: ensureHydrated returns tier data when
+    // present and otherwise reads the CDN-shielded public per-key URL.
     const hydratedCall = calls.find((call) =>
-      isIdentifierNamed(call.expression, 'getHydratedData')
+      isIdentifierNamed(call.expression, 'ensureHydrated')
       && isStringLiteralValue(call.arguments[0], 'techReadiness'),
     );
-    assert.ok(hydratedCall, 'Must try bootstrap hydration cache first');
+    assert.ok(hydratedCall, 'Must try the hydrated or public per-key read first');
 
     const bootstrapFetch = calls.find((call) => {
       if (!isIdentifierNamed(call.expression, 'fetch')) return false;
@@ -377,7 +379,7 @@ describe('TechReadinessPanel — empty/error retry UX', () => {
       'empty result must not write count badge 0 before showSoftRefreshing()',
     );
     assert.match(panelSrc, /this\.hideCountBadge\(\);[\s\S]*?this\.setSafeContent\(unsafeRawHtml\(`\s*<div class="panel-soft-empty"/);
-    assert.match(panelSrc, /this\.showCountBadge\(this\.rankings\.length\);/);
+    assert.match(panelSrc, /this\.showCountBadge\(ranked\);/);
   });
 
   it('resets retry budget only on external refreshes, not scheduled retries', () => {

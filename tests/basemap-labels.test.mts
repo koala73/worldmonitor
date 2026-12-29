@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { layers, namedFlavor } from '@protomaps/basemaps';
-import { improveBasemapLabels } from '../src/config/basemap-labels.ts';
+import { findFirstPlaceLabelLayerId, improveBasemapLabels } from '../src/config/basemap-labels.ts';
 
 function harness(styleLayers: { id: string; type?: string }[]) {
   const writes = new Map<string, Record<string, unknown>>();
@@ -54,4 +54,87 @@ test('unknown, raster, missing, and unmodifiable styles degrade gracefully', () 
   improveBasemapLabels(map, true);
   assert.equal(map.writes.size, 0);
   assert.doesNotThrow(() => improveBasemapLabels({getStyle:()=>({layers:[{id:'place_city',type:'symbol'}]}),setPaintProperty:()=>{throw new Error('removed');}},false));
+});
+
+test('findFirstPlaceLabelLayerId locates the first place/country label layer across providers', () => {
+  // Protomaps real styles
+  for (const flavor of ['black', 'dark', 'grayscale', 'light', 'white'] as const) {
+    const style = layers('basemap', namedFlavor(flavor), { lang: 'en' });
+    assert.equal(
+      findFirstPlaceLabelLayerId({ getStyle: () => ({ layers: style }) }),
+      'places_subplace',
+      `${flavor}: should insert before places_subplace`,
+    );
+  }
+
+  // OpenFreeMap dark
+  assert.equal(
+    findFirstPlaceLabelLayerId({
+      getStyle: () => ({
+        layers: [
+          { id: 'water_name', type: 'symbol' },
+          { id: 'highway_name_motorway', type: 'symbol' },
+          { id: 'place_other', type: 'symbol' },
+          { id: 'place_city', type: 'symbol' },
+          { id: 'place_country_major', type: 'symbol' },
+        ],
+      }),
+    }),
+    'place_other',
+  );
+
+  // OpenFreeMap positron
+  assert.equal(
+    findFirstPlaceLabelLayerId({
+      getStyle: () => ({
+        layers: [
+          { id: 'water_name', type: 'symbol' },
+          { id: 'label_other', type: 'symbol' },
+          { id: 'label_city', type: 'symbol' },
+          { id: 'label_country_1', type: 'symbol' },
+        ],
+      }),
+    }),
+    'label_other',
+  );
+
+  // CARTO dark-matter
+  assert.equal(
+    findFirstPlaceLabelLayerId({
+      getStyle: () => ({
+        layers: [
+          { id: 'waterway_label', type: 'symbol' },
+          { id: 'watername_ocean', type: 'symbol' },
+          { id: 'place_hamlet', type: 'symbol' },
+          { id: 'place_city_r6', type: 'symbol' },
+          { id: 'place_country_1', type: 'symbol' },
+        ],
+      }),
+    }),
+    'place_hamlet',
+  );
+});
+
+test('findFirstPlaceLabelLayerId degrades gracefully when style or layer is unavailable', () => {
+  assert.equal(findFirstPlaceLabelLayerId(null), undefined);
+  assert.equal(findFirstPlaceLabelLayerId({ getStyle: () => undefined }), undefined);
+  assert.equal(
+    findFirstPlaceLabelLayerId({
+      getStyle: () => ({ layers: [{ id: 'satellite', type: 'raster' }, { id: 'roads_labels_major', type: 'symbol' }] }),
+    }),
+    undefined,
+  );
+  // Skips layers not yet registered in map.getLayer()
+  assert.equal(
+    findFirstPlaceLabelLayerId({
+      getStyle: () => ({
+        layers: [
+          { id: 'place_other', type: 'symbol' },
+          { id: 'place_city', type: 'symbol' },
+        ],
+      }),
+      getLayer: (id: string) => (id === 'place_city' ? { id } : undefined),
+    }),
+    'place_city',
+  );
 });

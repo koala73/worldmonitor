@@ -12,6 +12,7 @@ import {
   PSD_COMMODITIES,
   COMMODITY_KCAL_PER_KG,
   applyFaostatFoodBalanceFill,
+  assembleFoodStocksSnapshot,
   bucketKey,
   buildCountryRecord,
   computeCalorieWeightedStocksToUse,
@@ -359,13 +360,82 @@ describe('country record + calorie-weighted aggregate', () => {
 });
 
 describe('world + country code normalization', () => {
-  test('maps PSD world sentinels onto _world and leaves ISO-2 alone', () => {
+  test('maps PSD world sentinels onto _world, translates USDA PSD codes to ISO-2, and drops unmapped codes', () => {
     assert.equal(normalizePsdCountryCode('0'), FOOD_STOCKS_WORLD_KEY);
     assert.equal(normalizePsdCountryCode(0), FOOD_STOCKS_WORLD_KEY);
     assert.equal(normalizePsdCountryCode('00'), FOOD_STOCKS_WORLD_KEY);
     assert.equal(normalizePsdCountryCode('WORLD'), FOOD_STOCKS_WORLD_KEY);
     assert.equal(normalizePsdCountryCode('us'), 'US');
+    assert.equal(normalizePsdCountryCode('CH'), 'CN');
+    assert.equal(normalizePsdCountryCode('SZ'), 'CH');
+    assert.equal(normalizePsdCountryCode('RS'), 'RU');
+    assert.equal(normalizePsdCountryCode('RB'), 'RS');
+    assert.equal(normalizePsdCountryCode('JA'), 'JP');
+    assert.equal(normalizePsdCountryCode('UK'), 'GB');
+    assert.equal(normalizePsdCountryCode('GB'), 'GA');
+    assert.equal(normalizePsdCountryCode('AS'), 'AU');
+    assert.equal(normalizePsdCountryCode('AG'), 'DZ');
+    assert.equal(normalizePsdCountryCode('DM'), 'BJ');
+    assert.equal(normalizePsdCountryCode('GU'), 'GN');
+    assert.equal(normalizePsdCountryCode('PN'), 'PA');
+    assert.equal(normalizePsdCountryCode('RH'), 'ZW');
+    assert.equal(normalizePsdCountryCode('TC'), 'AE');
+    assert.equal(normalizePsdCountryCode('E4'), null);
+    assert.equal(normalizePsdCountryCode('ZZ'), null);
+    assert.equal(normalizePsdCountryCode('UR'), null);
     assert.equal(normalizePsdCountryCode(''), null);
+  });
+
+  test('maps USDA PSD fixture rows CH, RS, JA, and UK to ISO-2 CN, RU, JP, and GB and drops unmappable codes', () => {
+    const rows = loadFixture('psd-wheat-non-iso-codes.json');
+    const parsed = parsePsdForecastRows(rows, { commodity: 'wheat' });
+    const merged = applyFaostatFoodBalanceFill(parsed, [
+      { countryCode: 'CN', commodity: 'wheat', production: 136000, consumption: 145000, calendarYear: 2023 },
+      { countryCode: 'CH', commodity: 'wheat', production: 480, consumption: 1000, calendarYear: 2023 },
+    ], { commodity: 'wheat' });
+    const snapshot = assembleFoodStocksSnapshot(merged);
+
+    assert.equal(snapshot.CN?.commodities?.wheat?.production, 141000);
+    assert.equal(snapshot.CN?.commodities?.wheat?.endingStocks, 119204);
+    assert.equal(snapshot.CN?.commodities?.wheat?.source, 'psd');
+
+    assert.equal(snapshot.CH?.commodities?.wheat?.production, 500);
+    assert.equal(snapshot.CH?.commodities?.wheat?.endingStocks, 250);
+    assert.equal(snapshot.CH?.commodities?.wheat?.source, 'psd');
+
+    assert.equal(snapshot.RU?.commodities?.wheat?.production, 85000);
+    assert.equal(snapshot.RS?.commodities?.wheat?.production, 2900);
+    assert.equal(snapshot.JP?.commodities?.wheat?.production, 1100);
+    assert.equal(snapshot.GB?.commodities?.wheat?.production, 11200);
+    assert.equal(snapshot.GA?.commodities?.wheat?.production, 0);
+    assert.equal(snapshot.BJ?.commodities?.wheat?.consumption, 260);
+
+    assert.equal(snapshot.JA, undefined);
+    assert.equal(snapshot.UK, undefined);
+    assert.equal(snapshot.SZ, undefined);
+    assert.equal(snapshot.RB, undefined);
+    assert.equal(snapshot.DM, undefined);
+    assert.equal(snapshot.E4, undefined);
+    assert.equal(snapshot.ZZ, undefined);
+    assert.equal(snapshot.KM, undefined, 'ISO-2 CN must not be double-mapped through FIPS CN -> KM');
+  });
+
+  test('FAOSTAT fill keeps ISO-2 CH as Switzerland instead of remapping it as USDA China', () => {
+    const psd = parsePsdForecastRows(
+      loadFixture('psd-wheat-non-iso-codes.json').filter((r) => r.countryCode === 'CH'),
+      { commodity: 'wheat' },
+    );
+    const merged = applyFaostatFoodBalanceFill(psd, [
+      { countryCode: 'CH', commodity: 'wheat', production: 495, consumption: 1020, calendarYear: 2023 },
+      { countryCode: 'CN', commodity: 'wheat', production: 136000, consumption: 145000, calendarYear: 2023 },
+    ], { commodity: 'wheat' });
+    const snapshot = assembleFoodStocksSnapshot(merged);
+
+    assert.equal(snapshot.CN?.commodities?.wheat?.source, 'psd');
+    assert.equal(snapshot.CN?.commodities?.wheat?.production, 141000);
+    assert.equal(snapshot.CH?.commodities?.wheat?.source, 'faostat');
+    assert.equal(snapshot.CH?.commodities?.wheat?.production, 495);
+    assert.equal(snapshot.CH?.commodities?.wheat?.endingStocks, null);
   });
 
   test('parses live api.fas.usda.gov world rows whose countryCode is 00', () => {

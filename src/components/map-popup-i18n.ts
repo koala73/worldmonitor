@@ -31,6 +31,29 @@ export function lookupLabel(prefix: string, raw: string | null | undefined): str
   return typeof value === 'string' && value && value !== key ? value : null;
 }
 
+/**
+ * A plural count phrase whose `{{value}}` is the number formatted for the UI
+ * language; `{{count}}` only picks the plural form. A malformed count reads
+ * the "other" form with a dash.
+ */
+export function countPhrase(key: string, raw: unknown): string {
+  const count = raw == null || raw === '' ? NaN : Number(raw);
+  if (!Number.isFinite(count)) return t(`${key}_other`, { count: '—', value: '—' });
+  let value: string;
+  try {
+    value = count.toLocaleString(getCurrentLanguageTag());
+  } catch {
+    value = String(count);
+  }
+  return t(key, { count, value });
+}
+
+/** Repair ship status; the feed's `enroute` has no word boundary for the slug. */
+export function repairShipStatusLabel(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return lookupLabel('popups.repairShip.status', raw === 'enroute' ? 'en route' : raw) ?? raw.replace(/-/g, ' ');
+}
+
 function upper(value: string): string {
   try {
     return value.toLocaleUpperCase(getCurrentLanguageTag());
@@ -49,6 +72,13 @@ export function severityLabel(raw: string | null | undefined, opts: { upper?: bo
 export function statusLabel(raw: string | null | undefined, opts: { upper?: boolean } = {}): string {
   const label = lookupLabel('popups.statusValues', raw) ?? (raw ?? '');
   return opts.upper === false ? label : upper(label);
+}
+
+/** Military base operator group (us-nato, china, russia); other groups verbatim. */
+export function baseTypeLabel(raw: string): string {
+  const key = `popups.base.types.${raw}`;
+  const value = t(key);
+  return value && value !== key ? value : raw;
 }
 
 /** MITRE ATT&CK tactic names. */
@@ -174,13 +204,16 @@ export function countryCodeForName(name: string): string | null {
   return englishRegionIndex.get(normalized) ?? nameToCountryCode(normalized);
 }
 
-/** Localized country name for structured country fields; original when unknown. */
-export function countryLabel(raw: string | null | undefined): string {
+/**
+ * Localized country name for structured country fields; original when unknown.
+ * Pass `isoCode` when the record carries one so the name need not be resolved.
+ */
+export function countryLabel(raw: string | null | undefined, isoCode?: string | null): string {
   if (!raw) return '';
   const lang = getCurrentLanguageTag();
-  const code = countryCodeForName(raw);
-  if (!code) return raw;
   if (lang === 'en') return raw;
+  const code = isoCode || countryCodeForName(raw);
+  if (!code) return raw;
   try {
     const localized = new Intl.DisplayNames([lang], { type: 'region' }).of(code);
     return localized && localized !== code ? localized : raw;

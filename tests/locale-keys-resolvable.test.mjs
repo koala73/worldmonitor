@@ -89,3 +89,18 @@ test('scanner self-check: known shapes are classified correctly', () => {
     ['popups.base.types.us-nato', 'a.b'],
   );
 });
+
+// SearchModal builds each empty-state tip's example as t(`${key}Example`), so
+// the scan above cannot see those keys. Resolve them from the tip inventory.
+test('every search tip key has its Example key in en.json', () => {
+  const en = JSON.parse(readFileSync(join(ROOT, 'src', 'locales', 'en.json'), 'utf8'));
+  const scope = readFileSync(join(ROOT, 'src', 'components', 'search-scope.ts'), 'utf8');
+  const block = scope.match(/ALL_CHANNEL_TIP_KEYS = \[([\s\S]*?)\]/);
+  assert.ok(block, 'ALL_CHANNEL_TIP_KEYS not found in search-scope.ts');
+  const tipKeys = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(tipKeys.length >= 7, `expected the full tip inventory, got ${tipKeys.length}`);
+  const missing = tipKeys.flatMap((key) =>
+    [key, `${key}Example`].filter((k) => !keyResolves(en, k)),
+  );
+  assert.deepEqual(missing, [], `search tip keys missing from en.json:\n${missing.join('\n')}`);
+});

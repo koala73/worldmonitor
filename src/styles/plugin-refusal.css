@@ -1,0 +1,262 @@
+:root {
+  --wm-refusal-page-bg: #0a0a0a;
+  --wm-refusal-bg: #111111;
+  --wm-refusal-border: #262626;
+  --wm-refusal-divider: #1e1e1e;
+  --wm-refusal-fg: #f4f4f5;
+  --wm-refusal-muted: #a3a3a3;
+  --wm-refusal-eyebrow: #d97706;
+  --wm-refusal-dot: #f59e0b;
+  --wm-refusal-alert: #ef4444;
+  --wm-refusal-accent-bg: #1d6f57;
+  --wm-refusal-accent-hover: #246d57;
+  --wm-refusal-accent-border: #2d8a6e;
+  --wm-refusal-accent-ring: #3fb894;
+  --wm-refusal-cta-fg: #ffffff;
+  --wm-refusal-input-bg: #0a0a0a;
+  --wm-refusal-btn-bg: #181818;
+  --wm-refusal-btn-hover: #222222;
+}
+
+:root[data-theme="light"] {
+  --wm-refusal-page-bg: #ffffff;
+  --wm-refusal-bg: #f8faf9;
+  --wm-refusal-border: #d4dcd8;
+  --wm-refusal-divider: #e2e8e5;
+  --wm-refusal-fg: #111815;
+  --wm-refusal-muted: #52605a;
+  --wm-refusal-eyebrow: #b45309;
+  --wm-refusal-dot: #d97706;
+  --wm-refusal-alert: #dc2626;
+  --wm-refusal-accent-bg: #1d6f57;
+  --wm-refusal-accent-hover: #165945;
+  --wm-refusal-accent-border: #1d6f57;
+  --wm-refusal-accent-ring: #2d8a6e;
+  --wm-refusal-cta-fg: #ffffff;
+  --wm-refusal-input-bg: #ffffff;
+  --wm-refusal-btn-bg: #ffffff;
+  --wm-refusal-btn-hover: #f0f4f2;
+}
+
+#pluginStatus:has(.wm-refusal-card),
+#countryStatus:has(.wm-refusal-card),
+#marketStatus:has(.wm-refusal-card) {
+  padding: 16px;
+  margin: 0;
+}
+
+.wm-refusal-card {
+  margin: 0;
+  padding: 20px;
+  border-radius: 0;
+  border: 1px solid var(--wm-refusal-border);
+  background: var(--wm-refusal-bg);
+  color: var(--wm-refusal-fg);
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', monospace;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.wm-refusal-card--banner {
+  padding: 14px 16px;
+}
+
+.wm-refusal-card[data-refusal-tone="alert"] {
+  --wm-refusal-eyebrow: var(--wm-refusal-alert);
+  --wm-refusal-dot: var(--wm-refusal-alert);
+}
+
+.wm-refusal-card[data-refusal-tone="neutral"] {
+  --wm-refusal-eyebrow: var(--wm-refusal-accent-ring);
+  --wm-refusal-dot: var(--wm-refusal-accent-ring);
+}
+
+.wm-refusal-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--wm-refusal-eyebrow);
+  line-height: 1.2;
+}
+
+.wm-refusal-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--wm-refusal-dot);
+  flex-shrink: 0;
+}
+
+.wm-refusal-msg {
+  margin: 0;
+  font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--wm-refusal-fg);
+}
+
+.wm-refusal-next,
+.wm-refusal-reset,
+.wm-refusal-hint {
+  margin: 0;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.55;
+  color: var(--wm-refusal-muted);
+}
+
+.wm-refusal-reset {
+  font-variant-numeric: tabular-nums;
+}
+
+.wm-refusal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--wm-refusal-divider);
+}
+
+.wm-refusal-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wm-refusal-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 9px 16px;
+  border-radius: 0;
+  border: 1px solid var(--wm-refusal-accent-border);
+  background: var(--wm-refusal-accent-bg);
+  color: var(--wm-refusal-cta-fg);
+  font-family: inherit;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.wm-refusal-cta::after {
+  content: '\2192';
+  font-weight: var(--fw-regular);
+}
+
+.wm-refusal-cta:hover {
+  background: var(--wm-refusal-accent-hover);
+}
+
+.wm-refusal-cta:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.wm-refusal-cta:focus-visible,
+.wm-refusal-copy:focus-visible,
+.wm-refusal-url:focus-visible {
+  outline: 2px solid var(--wm-refusal-accent-ring);
+  outline-offset: 2px;
+}
+
+.wm-refusal-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.wm-refusal-url {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 0;
+  border: 1px solid var(--wm-refusal-border);
+  background: var(--wm-refusal-input-bg);
+  color: var(--wm-refusal-fg);
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.35;
+}
+
+.wm-refusal-copy {
+  padding: 7px 12px;
+  border-radius: 0;
+  border: 1px solid var(--wm-refusal-border);
+  background: var(--wm-refusal-btn-bg);
+  color: var(--wm-refusal-fg);
+  font-family: inherit;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.wm-refusal-copy:hover {
+  background: var(--wm-refusal-btn-hover);
+  border-color: var(--wm-refusal-accent-border);
+}
+
+.wm-refusal-live {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--wm-refusal-muted);
+  min-height: 1em;
+}
+
+/* Compact opening-refusal mode: hide empty map/panel shells and drop 720px minimums. */
+@layer base {
+  body.plugin-body.wm-refusal-only #pluginRoot,
+  body.plugin-body.wm-refusal-only #pluginActions,
+  body.plugin-body.wm-refusal-only #pluginActions > *,
+  body.plugin-body.wm-refusal-only #pluginCategoryNotice,
+  body.country-plugin-body.wm-refusal-only #countryControls,
+  body.country-plugin-body.wm-refusal-only #countryConnection,
+  body.country-plugin-body.wm-refusal-only #country-deep-dive-panel {
+    display: none !important;
+  }
+}
+
+body.plugin-body.wm-refusal-only {
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+  background: var(--wm-refusal-page-bg);
+}
+body.plugin-body.wm-refusal-only #pluginRoot,
+body.plugin-body.wm-refusal-only #pluginActions,
+body.plugin-body.wm-refusal-only #pluginCategoryNotice {
+  display: none !important;
+}
+
+body.country-plugin-body.wm-refusal-only {
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+  background: var(--wm-refusal-page-bg);
+}
+body.country-plugin-body.wm-refusal-only #countryControls,
+body.country-plugin-body.wm-refusal-only #countryConnection,
+body.country-plugin-body.wm-refusal-only #country-deep-dive-panel {
+  display: none !important;
+}
+
+body.wm-market-refusal-only #marketContent,
+body.wm-market-refusal-only #marketSnapshot {
+  display: none !important;
+}
+body.wm-market-refusal-only #marketStatus:has(.wm-refusal-card) {
+  padding: 12px 0 0;
+}

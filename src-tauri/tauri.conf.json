@@ -2,10 +2,10 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "World Monitor",
   "mainBinaryName": "world-monitor",
-  "version": "2.11.8",
+  "version": "2.11.12",
   "identifier": "app.worldmonitor.desktop",
   "build": {
-    "beforeDevCommand": "npm run build:sidecar-sebuf && node scripts/build-sidecar-handlers.mjs && npm run dev",
+    "beforeDevCommand": "node scripts/build-sidecar-handlers.mjs && npm run dev",
     "beforeBuildCommand": "npm run build:desktop",
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000"
@@ -57,6 +57,7 @@
       "../shared/llm-health-providers.js",
       "../shared/desktop-key-access.js",
       "../shared/selfhost-relay-paths.js",
+      "../shared/ema-issuer.js",
       "sidecar/local-api-server.mjs",
       "sidecar/package.json",
       "sidecar/node",

@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GlobeMap } from '@/components/GlobeMap';
-import { MapContainer } from '@/components/MapContainer';
 import { MapPopup } from '@/components/MapPopup';
 import { createCrossBorderMarker, crossBorderMarkerOffsets, renderCrossBorderDetails } from '@/components/cross-border-marker';
 import type { CrossBorderData, CrossBorderPoint } from '@/services/displacement';
@@ -98,22 +97,6 @@ describe('cross-border map markers', () => {
     element.innerHTML = renderCrossBorderDetails({ ...point, change: null });
     expect(element.textContent).not.toContain('since');
   });
-
-  for (const renderer of ['svg', 'globe', 'deck'] as const) {
-    it(`forwards current data and empty updates to ${renderer} while retaining renderer-switch data`, () => {
-      const setCrossBorderArrivals = vi.fn();
-      const map = Object.create(MapContainer.prototype);
-      Object.assign(map, { useGlobe: renderer === 'globe', useDeckGL: renderer === 'deck',
-        svgMap: { setCrossBorderArrivals }, globeMap: { setCrossBorderArrivals }, deckGLMap: { setCrossBorderArrivals } });
-      map.setCrossBorderArrivals(data);
-      expect(setCrossBorderArrivals).toHaveBeenLastCalledWith(data);
-      expect(map.cachedCrossBorderArrivals).toBe(data);
-      const empty = { situations: [], points: [], deaths: [] };
-      map.setCrossBorderArrivals(empty);
-      expect(setCrossBorderArrivals).toHaveBeenLastCalledWith(empty);
-      expect(map.cachedCrossBorderArrivals).toBe(empty);
-    });
-  }
 
   it('replaces globe markers on recovery and clears them on an empty update', () => {
     const globe = Object.create(GlobeMap.prototype);

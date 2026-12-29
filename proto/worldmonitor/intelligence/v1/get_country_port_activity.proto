@@ -13,19 +13,19 @@ message PortActivityEntry {
   double lat                = 3;
   double lon                = 4;
   int32  tanker_calls_30d   = 5;
-  double trend_delta_pct    = 6;  // pre-computed by seeder: (30d-prev30d)/prev30d * 100, 0 when no prev data
+  double trend_delta_pct    = 6;
   double import_tanker_dwt  = 7;
   double export_tanker_dwt  = 8;
   bool   anomaly_signal     = 9;
-  // Absent on older cached payloads. Zero means no calls in the prior window.
   optional int32 prev_tanker_calls_30d = 10;
+  double import_tanker_tonnes = 11;
+  double export_tanker_tonnes = 12;
 }
 
 message CountryPortActivityResponse {
   repeated PortActivityEntry ports   = 1;
   string fetched_at                  = 2;
   bool   available                   = 3;
-  // True when IMF PortWatch has not refreshed this country for seven days or
-  // more. The ports are its last data, served for up to 30 days.
   bool   stale                       = 4;
+  string data_as_of                  = 5;
 }

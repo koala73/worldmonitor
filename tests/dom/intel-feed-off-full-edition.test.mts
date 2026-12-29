@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AppContext } from '@/app/app-context';
-import { INTEL_SOURCES } from '@/config';
+import { INTEL_SOURCES } from '@/config/feeds';
 
 vi.mock('@/config', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/config')>(),

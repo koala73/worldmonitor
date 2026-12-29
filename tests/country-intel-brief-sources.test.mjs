@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { parseCountryBriefSources, renderEvidenceGroundedCountryBrief } from '../server/worldmonitor/intelligence/v1/get-country-intel-brief.ts';
 import { briefCitationGroundingGap, parseBriefSections } from '../scripts/crawlable-developments.mjs';
+import { headlineWithoutPublisher } from '../shared/headline-publisher.js';
 
 describe('country assessment energy grounding', () => {
   const sources = [
@@ -345,17 +346,17 @@ describe('country assessment relationship grounding', () => {
 describe('sanctions aggregate claim publication', () => {
   const headline = 'Belize PM vows stronger support for Taiwan after China sanctions';
   const sources = [{ title: headline, source: 'Focus Taiwan', url: '', publishedAt: '' }];
-  const atom = 'China is linked to 1,396 US OFAC and Canada SEMA sanctions designations, as of Oct 16, 2026.';
-  const evidence = [{ id: 'E3', kind: 'sanctions', label: 'US OFAC and Canada SEMA designations', value: '1,396', factText: atom, asOf: '2026-10-16' }];
+  const atom = 'China is linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists in the count published Oct 16, 2026.';
+  const evidence = [{ id: 'E3', kind: 'sanctions', label: 'US OFAC, Canada SEMA, EU, UK and UN designations', value: '1,396', factText: atom, asOf: '2026-10-16' }];
   const claim = (text, sources = [], evidence = []) => ({ text, sources, evidence });
   const render = (overrides, inputs = evidence) => renderEvidenceGroundedCountryBrief(JSON.stringify({
     situation: [claim(headline, [1])], implications: [], risks: [], outlook: [], watch: [], ...overrides,
   }), sources, inputs, 'China');
 
   for (const text of [
-    "China's sanctions against Belize, linked to 1,396 US OFAC and Canada SEMA sanctions designations, may deepen its diplomatic isolation over Taiwan.",
-    'Belize imposed sanctions on China, linked to 1,396 US OFAC and Canada SEMA sanctions designations.',
-    'Belize supports Taiwan while China is linked to 1,396 US OFAC and Canada SEMA sanctions designations.',
+    "China's sanctions against Belize, linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists, may deepen its diplomatic isolation over Taiwan.",
+    'Belize imposed sanctions on China, linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists.',
+    'Belize supports Taiwan while China is linked to 1,396 sanctions designations across US OFAC, Canada SEMA, EU, UK and UN lists.',
   ]) {
     it(`withholds a mixed aggregate implication: ${text}`, () => {
       const result = render({ implications: [claim(text, [1], ['E3'])] });
@@ -532,7 +533,11 @@ describe('evidence-grounded country brief rendering', () => {
     for (const cited of [[1], ['1'], ['[1]']]) {
       assert.match(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', cited)] })).text, /fence \[1\]/);
     }
-    for (const cited of [['1,2'], ['1.5'], ['1foo']]) {
+    // Nemotron returns the whole list as one string (#12696).
+    assert.match(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', '[1]')] })).text, /fence \[1\]/);
+    assert.match(render(payload({ watch: [claim('Finland completes a 200-kilometer fence', '[1, 2]')] })).text, /fence \[1\]\[2\]/);
+    assert.equal(render(payload({ watch: [claim('Finland completes a 200-kilometer fence', '[5]')] })).withheld, 1);
+    for (const cited of [['1,2'], ['1.5'], ['1foo'], '1', '[1foo]', '[1.5]', '[1', '[1][2]', '[1,]', '[1, 1, 1, 1, 1, 1, 1]']) {
       assert.equal(render(payload({ situation: [claim('Finland completes a 200-kilometer fence', cited)] })), null);
     }
   });
@@ -595,5 +600,77 @@ describe('airport evidence in the grounded country brief', () => {
   it('withholds a closure claim that adds a number the data point does not state', () => {
     const result = render([{ text: 'King Abdulaziz International (JED) in Saudi Arabia is closed under a NOTAM for 48 hours', sources: [], evidence: ['E1'] }]);
     assert.equal(result.withheld, 1);
+  });
+});
+
+describe('country assessment imagery grounding', () => {
+  const sources = [{ title: 'Iran says enrichment talks will resume - Reuters', source: 'Reuters', url: 'https://example.com/talks', publishedAt: '' }];
+  const situation = 'Iran says enrichment talks will resume.';
+  const imagery = { id: 'E3', kind: 'imagery', label: 'Satellite imagery statistics changed', value: 'Natanz Enrichment Facility',
+    factText: 'Imagery statistics changed at Natanz Enrichment Facility in Iran: a Sentinel-1A radar scene on Aug 28, 2026 raised the change and a Sentinel-1C radar scene on Sep 9, 2026 confirmed it.',
+    asOf: '2026-09-09T12:00:00.000Z' };
+  const cii = { id: 'E1', kind: 'cii', label: 'Country Instability Index', value: '72.5 of 100 (High)',
+    factText: 'Iran has a Country Instability Index score of 72.5 of 100, in the High band, as of Sep 21, 2026.', asOf: '2026-09-21T11:30:00.000Z' };
+  const claim = (text, sources = [], evidence = []) => ({ text, sources, evidence });
+  const render = (risks, evidence = [imagery, cii]) => renderEvidenceGroundedCountryBrief(JSON.stringify({
+    situation: [claim(situation, [1])], implications: [], risks, outlook: [], watch: [],
+  }), sources, evidence, 'Iran');
+
+  it('accepts only the exact imagery fact text, cited alone', () => {
+    const accepted = render([claim(imagery.factText, [], ['E3'])]);
+    assert.equal(accepted.withheld, 0);
+    assert.equal(accepted.sections.at(-1).claims[0].text, imagery.factText);
+    assert.equal(briefCitationGroundingGap({ ...accepted, sources }, { countryCode: 'IR', countryName: 'Iran' }), null);
+  });
+
+  it('withholds an imagery claim that adds a cause, joins a headline or another data point, or paraphrases', () => {
+    for (const bad of [
+      claim('Imagery statistics changed at Natanz Enrichment Facility in Iran, indicating new construction activity.', [], ['E3']),
+      claim(imagery.factText, [1], ['E3']),
+      claim(imagery.factText, [], ['E3', 'E1']),
+      claim(imagery.factText.replace('Sep 9, 2026', 'Sep 10, 2026'), [], ['E3']),
+      claim('Natanz Enrichment Facility in Iran saw imagery statistics change on Sep 9, 2026.', [], ['E3']),
+    ]) {
+      assert.equal(render([bad]).withheld, 1, bad.text);
+    }
+  });
+});
+
+describe('publisher byline in brief source titles (#11217)', () => {
+  const gn = 'https://news.google.com/rss/articles/CBMiabc?oc=5';
+
+  it('drops the Google News byline even when the feed name differs from the publisher', () => {
+    assert.equal(
+      headlineWithoutPublisher('Corrupt payments to director of Kuwait public pension fund - Compliance Week', gn, 'Sovereign Wealth'),
+      'Corrupt payments to director of Kuwait public pension fund',
+    );
+    assert.equal(headlineWithoutPublisher('Turkey hosts talks - Al-Monitor', gn, 'Mideast'), 'Turkey hosts talks');
+    assert.equal(
+      headlineWithoutPublisher('Italy rescues migrants off Lampedusa - UNHCR - The UN Refugee Agency', gn, 'UNHCR'),
+      'Italy rescues migrants off Lampedusa',
+    );
+  });
+
+  it('drops a byline that names the item source on any host', () => {
+    assert.equal(headlineWithoutPublisher('Saudi and Kuwaiti leaders meet | Arab News', 'https://arabnews.com/a', 'Arab News'), 'Saudi and Kuwaiti leaders meet');
+  });
+
+  it('keeps a headline dash that is not a byline', () => {
+    assert.equal(headlineWithoutPublisher('Kyiv - Moscow talks stall', 'https://example.com/a', 'Reuters'), 'Kyiv - Moscow talks stall');
+    const clipped = 'Eswatini minister - says the plan seeks to destroy Swaziland News amid...';
+    assert.equal(headlineWithoutPublisher(clipped, gn, 'Swaziland News'), clipped);
+  });
+
+  it('does not let the byline ground a name in the corpus check', () => {
+    const sources = [{
+      title: "Iran claims 3 oil tankers struck mines in Strait of Hormuz - The Times of India",
+      source: 'Strategic Chokepoints', url: gn, publishedAt: '2026-11-24T00:00:00.000Z',
+    }];
+    const brief = (line) => ({ text: `SITUATION NOW\n${line}`, sources, evidence: [] });
+    assert.equal(briefCitationGroundingGap(brief('Iran claims 3 oil tankers struck mines in the Strait of Hormuz. [1]'), { countryCode: 'IR', countryName: 'Iran' }), null);
+    assert.match(
+      briefCitationGroundingGap(brief('Iran claims 3 oil tankers struck mines, affecting shipments to India. [1]'), { countryCode: 'IR', countryName: 'Iran' }),
+      /does not ground|do not ground/,
+    );
   });
 });

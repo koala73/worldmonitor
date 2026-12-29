@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import type { PredictionMarket } from '@/services/prediction';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 
 export class PredictionPanel extends Panel {
   constructor() {
@@ -46,7 +46,7 @@ export class PredictionPanel extends Panel {
         if (p.endDate) {
           const d = new Date(p.endDate);
           if (Number.isFinite(d.getTime())) {
-            expiryStr = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+            expiryStr = d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
           }
         }
 

@@ -118,19 +118,17 @@ describe('llm usage telemetry', () => {
     });
 
     assert.equal(result?.content, 'generic answer');
-    assert.equal(captured.events.length, 4, 'paid failure, two fixed free failures, and fallback success must be visible');
-    const [fail, freeFail, freeBackupFail, ok] = captured.events;
+    assert.equal(captured.events.length, 3, 'paid failure, fixed free failure, and fallback success must be visible');
+    const [fail, freeFail, ok] = captured.events;
     assert.equal(fail.provider, 'openrouter');
     assert.equal(fail.ok, false);
     assert.equal(fail.reason, 'http_500');
     assert.equal(fail.fallback_index, 0);
-    assert.equal(freeFail.provider, 'openrouter-free');
+    assert.equal(freeFail.provider, 'openrouter-free-backup');
     assert.equal(freeFail.ok, false);
-    assert.equal(freeBackupFail.provider, 'openrouter-free-backup');
-    assert.equal(freeBackupFail.ok, false);
     assert.equal(ok.provider, 'generic');
     assert.equal(ok.ok, true);
-    assert.equal(ok.fallback_index, 3);
+    assert.equal(ok.fallback_index, 2);
     assert.equal(ok.tokens_total, 160);
   });
 
@@ -146,16 +144,14 @@ describe('llm usage telemetry', () => {
     });
 
     assert.equal(result?.content, 'generic answer');
-    assert.equal(captured.events.length, 4);
-    const [lengthReject, freeLengthReject, freeBackupLengthReject, fallbackSuccess] = captured.events;
+    assert.equal(captured.events.length, 3);
+    const [lengthReject, freeLengthReject, fallbackSuccess] = captured.events;
     assert.equal(lengthReject.provider, 'openrouter');
     assert.equal(lengthReject.ok, false);
     assert.equal(lengthReject.reason, 'length');
     assert.equal(lengthReject.tokens_completion, 55);
-    assert.equal(freeLengthReject.provider, 'openrouter-free');
+    assert.equal(freeLengthReject.provider, 'openrouter-free-backup');
     assert.equal(freeLengthReject.reason, 'length');
-    assert.equal(freeBackupLengthReject.provider, 'openrouter-free-backup');
-    assert.equal(freeBackupLengthReject.reason, 'length');
     assert.equal(fallbackSuccess.provider, 'generic');
     assert.equal(fallbackSuccess.ok, true);
   });

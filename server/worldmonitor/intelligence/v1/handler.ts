@@ -15,6 +15,7 @@ import { listSecurityAdvisories } from './list-security-advisories';
 import { listSatellites } from './list-satellites';
 import { listGpsInterference } from './list-gps-interference';
 import { listOrefAlerts } from './list-oref-alerts';
+import { listUkraineAlerts } from './list-ukraine-alerts';
 import { listTelegramFeed } from './list-telegram-feed';
 import { listXFeed } from './list-x-feed';
 import { getCompanyEnrichment } from './get-company-enrichment';
@@ -53,6 +54,7 @@ export const intelligenceHandler: IntelligenceServiceHandler = {
   listSatellites,
   listGpsInterference,
   listOrefAlerts,
+  listUkraineAlerts,
   listTelegramFeed,
   listXFeed,
   getCompanyEnrichment,

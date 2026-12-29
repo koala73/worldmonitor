@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package worldmonitor.investigations.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+
+// InvestigationGateVerdicts captures the four anti-slop quality gates
+// evaluated on a living investigation candidate before activation.
+message InvestigationGateVerdicts {
+  string gate1_status = 1;
+  string gate2_status = 2;
+  double gate3_novelty_distance = 3;
+  bool gate4_tripwire_ready = 4;
+  string rejection_reason = 5;
+}
+
+// InvestigationEvidenceItem represents a single verifiable factual claim
+// linked to its publisher family and canonical numeric value.
+message InvestigationEvidenceItem {
+  string evidence_id = 1;
+  string kind = 2;
+  string publisher_family = 3;
+  string value = 4;
+  string unit = 5;
+  string fact_text = 6;
+  string source_url = 7;
+  int64 observed_at = 8 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string verdict = 9;
+}
+
+// InvestigationRecord describes a persistent living investigation tracked
+// against an explicit tripwire and Brier calibration forecast.
+message InvestigationRecord {
+  string investigation_id = 1;
+  string domain = 2;
+  string title = 3;
+  string country_iso2 = 4;
+  string region = 5;
+  string thesis_summary = 6;
+  string null_hypothesis_summary = 7;
+  string status = 8;
+  InvestigationGateVerdicts gate_verdicts = 9;
+  repeated InvestigationEvidenceItem evidence_items = 10;
+  string sensor_id = 11;
+  double forecast_probability = 12;
+  double base_rate_baseline = 13;
+  int64 tripwire_deadline = 14 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  string tripwire_condition = 15;
+  string retraction_reason = 16;
+  int64 created_at = 17 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  int64 updated_at = 18 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// ListInvestigationsRequest filters investigations by lifecycle status, country,
+// and maximum page size.
+message ListInvestigationsRequest {
+  // Optional lifecycle status filter; allowed values are active,
+  // tripwire_triggered, tripwire_expired, resolved_true, resolved_false,
+  // resolution_deferred, and retracted.
+  string status = 1 [
+    (buf.validate.field).string.pattern = "^(candidate|gauntlet_pending|gauntlet_rejected|shadow_only|active|tripwire_triggered|tripwire_expired|resolved_true|resolved_false|resolution_deferred|retracted)?$",
+    (sebuf.http.query) = {name: "status"}
+  ];
+  // Optional two-letter uppercase ISO 3166-1 alpha-2 country code filter (e.g. YE or OM).
+  string country_iso2 = 2 [
+    (buf.validate.field).string.pattern = "^([A-Z]{2})?$",
+    (sebuf.http.query) = {name: "countryIso2"}
+  ];
+  // Maximum number of investigation records to return (1-100; defaults server-side to 50).
+  int32 limit = 3 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 100,
+    (sebuf.http.query) = {name: "limit"}
+  ];
+}
+
+// ListInvestigationsResponse returns matching investigations and index freshness.
+message ListInvestigationsResponse {
+  repeated InvestigationRecord investigations = 1;
+  int64 fetched_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  bool data_available = 3;
+  bool unavailable = 4;
+}

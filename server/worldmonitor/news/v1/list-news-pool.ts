@@ -28,7 +28,7 @@ import type {
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
-import { getCachedJsonBatch, readCachedJson } from '../../../_shared/redis';
+import { readCachedJson } from '../../../_shared/redis';
 import { getOutletProfile } from '../../../_shared/outlet-profile';
 import { filterRevokedUrls } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
@@ -36,7 +36,7 @@ import { NEWS_POOL_LAYOUT } from '../../../../shared/news-pool-layout.generated'
 import { classifyStaleSnapshot, isAcceptableDigest } from './_lastgood';
 import { readAcceptedSnapshot, readRevokedUrlSet } from './_lastgood-store';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
-import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs, rssFeedCacheKey } from './_rss-cache';
+import { FUTURE_DATE_TOLERANCE_MS, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey } from './_rss-cache';
 import {
   computeImportanceScore,
   computeItemCredibilityScore,
@@ -181,7 +181,7 @@ async function readPool(query: PoolQuery): Promise<ListNewsPoolResponse> {
   const [revoked, reads, cachedRows] = await Promise.all([
     readRevokedUrlSet(),
     Promise.all(digestCells.map((cell) => readCell(cell.edition, cell.lang, nowMs))),
-    rows.length > 0 ? getCachedJsonBatch(rows.map((row) => row.key)) : Promise.resolve(new Map<string, unknown>()),
+    rows.length > 0 ? readFeedBatch(rows.map((row) => row.key)) : Promise.resolve(new Map<string, unknown>()),
   ]);
 
   // One cell per (edition, language) the feed rows cover, in request order.

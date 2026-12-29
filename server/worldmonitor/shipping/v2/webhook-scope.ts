@@ -1,6 +1,6 @@
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/shipping/v2/service_server';
-import eventTriggers from '../../../../shared/event-triggers.json';
-import ISO2_TO_ISO3 from '../../../../shared/iso2-to-iso3.json';
+import eventTriggers from '../../../../scripts/shared/event-triggers.json';
+import ISO2_TO_ISO3 from '../../../../scripts/shared/iso2-to-iso3.json';
 
 /**
  * Validation and defaults for the `scope` object of an occurrence-event

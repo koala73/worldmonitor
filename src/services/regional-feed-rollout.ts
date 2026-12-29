@@ -1,16 +1,17 @@
 import {
+  COUNTRY_COVERAGE_OPT_IN_SOURCES,
   computePreRegionalFeedRolloutDefaultDisabledSources,
   computePreStrategicDefaultDisabledSources,
-  FEEDS,
+  FEEDS_META as FEEDS,
   FREE_CAP_PROTECTED_SOURCES,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getLanguageMatchedSources,
   getStrategicDefaultSources,
-  INTEL_SOURCES,
+  INTEL_SOURCES_META as INTEL_SOURCES,
   REGIONAL_FEED_ROLLOUT_DEFAULT_SOURCES,
   REGIONAL_FEED_ROLLOUT_OPT_IN_SOURCES,
   REGIONAL_FEED_ROLLOUT_STAGES,
-} from '@/config/feeds';
+} from '@/config/feeds-meta';
 import {
   canonicalStringSet,
   computeRolloutLegacyDisabledStates,
@@ -27,6 +28,7 @@ const REGIONAL_FEED_ROLLOUT_NAMES = new Set(
   REGIONAL_FEED_ROLLOUT_STAGES.flatMap((stage) => [...stage.introducedNames]),
 );
 const STRATEGIC_DEFAULT_SOURCES = getStrategicDefaultSources();
+const COUNTRY_COVERAGE_OPT_INS = new Set(COUNTRY_COVERAGE_OPT_IN_SOURCES);
 const PRE_STRATEGIC_FREE_CAP_PROTECTED_SOURCES = new Set(FREE_CAP_PROTECTED_SOURCES);
 
 // Frozen chronology immediately before the regional wave. These names cannot
@@ -67,8 +69,8 @@ function catalogLanguages(): string[] {
   const languages = new Set(['en']);
   for (const feed of [...Object.values(FEEDS).flat(), ...INTEL_SOURCES]) {
     if (feed.lang) languages.add(feed.lang.toLowerCase());
-    if (typeof feed.url === 'object') {
-      for (const language of Object.keys(feed.url)) languages.add(language.toLowerCase());
+    if (feed.urlLangs) {
+      for (const language of feed.urlLangs) languages.add(language.toLowerCase());
     }
   }
   return [...languages].sort();
@@ -76,6 +78,7 @@ function catalogLanguages(): string[] {
 
 function legacyLocaleProtectedNames(locale: string): Set<string> {
   const protectedNames = getLanguageMatchedSources(locale);
+  for (const name of COUNTRY_COVERAGE_OPT_INS) protectedNames.delete(name);
   // NewsMaker only became `lang: ru` in the repair release. Its broken feed
   // was unscoped during the historical rollout, so treating it as a legacy RU
   // locale boost would recognize a state the old application never produced.
@@ -132,11 +135,14 @@ export function buildPreStrategicDefaultDisabledStates(
  * Ukraine-depth, and four chronological regional feed releases. Passing a
  * locale limits local-startup work to that profile's language; omitting it
  * enumerates every configured language for cloud rows whose last-writing
- * device locale is not recorded.
+ * device locale is not recorded. Pass the profile's own disabled names as
+ * `matching` to build only the targets equal to that list, which is all a
+ * migration can use. The result then belongs to that list alone.
  */
 export function buildRegionalFeedRolloutMigrationTargets(
   cap: number,
   locale?: string,
+  matching?: ReadonlySet<string>,
 ): RegionalFeedRolloutMigrationTarget[] {
   const locales = locale
     ? [(locale.split('-')[0] ?? 'en').toLowerCase()]
@@ -147,7 +153,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
     const localeProtected = legacyLocaleProtectedNames(language);
     const localeDefaults = new Set(
       [...getLanguageMatchedSources(language)]
-        .filter((name) => RECONCILED_ROLLOUT_NAMES.has(name)),
+        .filter((name) => RECONCILED_ROLLOUT_NAMES.has(name) && !COUNTRY_COVERAGE_OPT_INS.has(name)),
     );
     const defaultNames = new Set([
       ...FRONTLINE_EUROPE_PROTECTED_SOURCES,
@@ -196,6 +202,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
         cap,
         localeProtected,
         postFrontlineStages,
+        matching,
       ),
       // Profiles that consumed the frontline migration but predate the
       // Ukraine depth pack.
@@ -206,6 +213,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
         cap,
         new Set([...INITIAL_FRONTLINE_DEFAULT_SOURCES, ...localeProtected]),
         postFrontlineStages,
+        matching,
       ),
       // Fresh profiles created after the Ukraine depth pack but before one or
       // more of the regional releases.
@@ -216,6 +224,7 @@ export function buildRegionalFeedRolloutMigrationTargets(
         cap,
         new Set([...FRONTLINE_EUROPE_PROTECTED_SOURCES, ...localeProtected]),
         regionalStages,
+        matching,
       ),
     ];
     const uniqueStates = new Map<string, Set<string>>();

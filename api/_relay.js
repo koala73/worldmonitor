@@ -4,6 +4,7 @@ import { validateApiKey } from './_api-key.js';
 import { checkRateLimit } from './_rate-limit.js';
 import { jsonResponse } from './_json-response.js';
 import { captureSilentError } from './_sentry-edge.js';
+import { anyAbortSignal } from './_abort-signal.js';
 
 export function getRelayBaseUrl() {
   const relayUrl = process.env.WS_RELAY_URL;
@@ -27,7 +28,7 @@ export function getRelayHeaders(baseHeaders = {}) {
 export async function fetchWithTimeout(url, options, timeoutMs = 15000) {
   // Keep the deadline alive through body consumption after headers arrive.
   const deadline = AbortSignal.timeout(timeoutMs);
-  const signal = options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const signal = options?.signal ? anyAbortSignal([options.signal, deadline]) : deadline;
   return fetch(url, { ...options, signal });
 }
 

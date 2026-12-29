@@ -102,6 +102,27 @@ describe('extractConvexErrorKind — Convex client error → kind', () => {
     });
   });
 
+  describe('Convex auth provider discovery failure — AuthProviderDiscoveryFailed JSON body (WORLDMONITOR-1M7)', () => {
+    it('detects SERVICE_UNAVAILABLE when Convex cannot reach the Clerk discovery document', () => {
+      // Convex fetches Clerk's OIDC discovery document to verify the token. When
+      // that fetch fails the token was never judged, so this is an outage to
+      // retry, not a 401. The upstream body is embedded in the message: here its
+      // "409 Conflict" must not read as a preferences CONFLICT.
+      const err = new Error('{"code":"AuthProviderDiscoveryFailed","message":"Auth provider discovery of https://clerk.example.test failed: 409 Conflict {\\"title\\":\\"Error 1001: DNS resolution error\\"}"}');
+      assert.equal(extractConvexErrorKind(err, err.message), 'SERVICE_UNAVAILABLE');
+    });
+
+    it('wins over legacy kind words inside the embedded upstream body', () => {
+      const err = new Error('{"code":"AuthProviderDiscoveryFailed","message":"failed: 409 CONFLICT UNAUTHENTICATED"}');
+      assert.equal(extractConvexErrorKind(err, err.message), 'SERVICE_UNAVAILABLE');
+    });
+
+    it('does NOT match the phrase without the JSON code field', () => {
+      const err = new Error('auth provider discovery failed');
+      assert.equal(extractConvexErrorKind(err, err.message), null);
+    });
+  });
+
   describe('Convex platform 500 — InternalServerError JSON body (transient runtime failure)', () => {
     it('detects SERVICE_UNAVAILABLE from the {"code":"InternalServerError"} JSON shape', () => {
       // WORLDMONITOR-PG/PH: Convex runtime occasionally surfaces
@@ -214,6 +235,22 @@ describe('extractConvexErrorKind — Convex client error → kind', () => {
           extractConvexErrorKind(err, err.message), 'SERVICE_UNAVAILABLE',
           `expected SERVICE_UNAVAILABLE for Cloudflare ${code}`,
         );
+      }
+    });
+
+    it('detects the 502 and 1001 bodies Cloudflare returned for the Convex host (WORLDMONITOR-PG)', () => {
+      for (const code of [502, 1001]) {
+        const err = new Error(`error code: ${code}\n`);
+        assert.equal(extractConvexErrorKind(err, err.message), 'SERVICE_UNAVAILABLE', `code ${code}`);
+      }
+    });
+
+    it('does NOT match outage text inside a field name that Convex rejected', () => {
+      // convexToJson repeats the caller's field name in its error. That save is
+      // invalid for good, so it must not be answered with a retryable 503.
+      for (const name of ['error code: 502', 'error code: 1001', '"code":"AuthProviderDiscoveryFailed"']) {
+        const err = new Error(`Field name $${name} starts with a '$', which is reserved.`);
+        assert.equal(extractConvexErrorKind(err, err.message), null, name);
       }
     });
 

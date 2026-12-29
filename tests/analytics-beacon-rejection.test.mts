@@ -35,6 +35,7 @@ before(() => {
 
 const { track, identifyUser, resetAnalyticsForTesting } = await import('../src/services/analytics.ts');
 const { COLLECTOR_QUEUE_LIMIT } = await import('../src/services/analytics-collector-transport.ts');
+const { fallbackAnySignal, fallbackTimeoutSignal } = await import('../src/services/timeout-signal.ts');
 
 type WinWithUmami = {
   umami?: { track: (...a: unknown[]) => unknown; identify: (...a: unknown[]) => unknown };
@@ -701,6 +702,30 @@ describe('Umami client retry policy (#5715)', { concurrency: false }, () => {
     }
   });
 
+  it('keeps a failed start when the later handoff gets a collector receipt', async () => {
+    const analytics = await import('../src/services/analytics.ts');
+    const key = 'wm-pro-funnel-pending';
+    const start = { event: 'checkout-start', data: { productId: 'unknown', surface: 'pro-page', authed: true } };
+    const handoff = { event: 'checkout-handoff', data: { productId: 'unknown', surface: 'pro-page' } };
+    const storage = new Map([[key, JSON.stringify([start, handoff])]]);
+    (globalThis.window as Record<string, unknown>).sessionStorage = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    };
+    window.fetch = (async (_url, init) => {
+      const name = JSON.parse(String(init?.body)).payload.name;
+      return collectorResponse(true, 200, name === 'checkout-start' ? '{}' : RECEIPT_BODY);
+    }) as typeof window.fetch;
+    (globalThis.window as WinWithUmami).umami = {
+      track: (name: unknown, data?: unknown) => nativeTrackerBeacon('event', { ...(data as object), name }),
+      identify: () => {},
+    };
+    analytics.replayPendingProFunnelEvents();
+    await drainPromiseHandlers(() => JSON.parse(storage.get(key) ?? '[]').length === 1, 'handoff delivered');
+    assert.deepEqual(JSON.parse(storage.get(key)!), [start]);
+  });
+
   it('keeps the /pro marker until every replayed checkout-start is confirmed', async () => {
     // Writes are serialized now, so only replay #1 is in flight when it lands.
     // Clearing the marker on that first receipt would drop #2 on a reload.
@@ -940,6 +965,43 @@ describe('collector request timeout compatibility (#6086)', { concurrency: false
       if (anyDescriptor) Object.defineProperty(AbortSignal, 'any', anyDescriptor);
     }
   });
+
+  // bootstrap/abort-signal-fallbacks.ts installs these on old engines, so
+  // "the function exists" no longer means "the engine has it". The collector
+  // must still take, and report, its compatibility path there.
+  for (const { name, value, withCaller } of [
+    { name: 'timeout', value: fallbackTimeoutSignal, withCaller: false },
+    { name: 'any', value: fallbackAnySignal, withCaller: true },
+  ] as const) {
+    it(`reports the manual deadline when AbortSignal.${name} is the installed fallback`, async () => {
+      const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, name);
+      const fakeTimers = installFakeTimers();
+      const originalWarn = console.warn;
+      console.warn = () => {};
+      const outcomes: Array<{ timeoutMechanism: string }> = [];
+      _setCollectorOutcomeObserverForTesting((outcome) => { outcomes.push(outcome); });
+      Object.defineProperty(AbortSignal, name, { configurable: true, writable: true, value });
+      window.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => rejectWhenAborted(init?.signal)) as typeof window.fetch;
+      installCollectorFetchGate();
+
+      try {
+        const caller = withCaller ? new AbortController().signal : undefined;
+        const stalled = window.fetch(UMAMI_SEND_URL, collectorEventInit(caller));
+        await drainPromiseHandlers();
+
+        const deadline = fakeTimers.timers.find((timer) => timer.delay === 20_000);
+        assert.ok(deadline, 'the compatibility path must schedule the 20s deadline');
+        deadline.callback();
+
+        await assert.rejects(stalled, { name: 'TimeoutError' });
+        assert.equal(outcomes[0]?.timeoutMechanism, 'manual', 'an installed fallback is not a native deadline');
+      } finally {
+        console.warn = originalWarn;
+        fakeTimers.restore();
+        if (descriptor) Object.defineProperty(AbortSignal, name, descriptor);
+      }
+    });
+  }
 
   it('forwards caller cancellation when AbortSignal.any is unavailable', async () => {
     const anyDescriptor = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
@@ -3062,6 +3124,47 @@ describe('collector timeout mechanism observability (#6289)', { concurrency: fal
     } finally {
       console.warn = originalWarn;
       if (timeoutDescriptor) Object.defineProperty(AbortSignal, 'timeout', timeoutDescriptor);
+    }
+  });
+
+  it('batches multiple pending cohorts into one /api/analytics-health POST on pagehide', async () => {
+    const originalGlobalFetch = globalThis.fetch;
+    const originalDateNow = Date.now;
+    const lifecycle = stubPageLifecycle('visible');
+    const healthBodies: Array<Record<string, unknown>> = [];
+    const stub = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/analytics-health')) {
+        healthBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(collectorResponse(true, 200, RECEIPT_BODY));
+    }) as typeof window.fetch;
+    Date.now = () => 1_700_000_040_000;
+    window.fetch = stub;
+    globalThis.fetch = stub;
+    installCollectorFetchGate();
+
+    try {
+      await window.fetch(UMAMI_SEND_URL, collectorEventInit());
+      await window.fetch(UMAMI_SEND_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'identify', payload: { website: 'test', data: { plan: 'pro' } } }),
+      });
+
+      lifecycle.firePageHide();
+      await drainPromiseHandlers(() => healthBodies.length > 0, 'pagehide flushes batched cohorts');
+
+      assert.equal(healthBodies.length, 1, 'multiple cohorts must share one /api/analytics-health POST');
+      const reports = healthBodies[0]?.reports as Array<Record<string, unknown>> | undefined;
+      assert.ok(Array.isArray(reports) && reports.length === 2, 'batched payload carries both cohorts');
+      assert.deepEqual(reports.map((r) => r.cohort), ['event', 'identify']);
+      assert.deepEqual(reports.map((r) => r.writes), [1, 1]);
+      assert.deepEqual(reports.map((r) => r.failures), [0, 0]);
+    } finally {
+      Date.now = originalDateNow;
+      globalThis.fetch = originalGlobalFetch;
+      lifecycle.restore();
     }
   });
 });

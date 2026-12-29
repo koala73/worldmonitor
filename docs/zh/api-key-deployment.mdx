@@ -33,6 +33,9 @@ Desktop App                          Cloud (Vercel)
 |----------|-------------|---------|
 | `WORLDMONITOR_VALID_KEYS` | 逗号分隔的有效 API 密钥列表 | `wm_abc123def456,wm_xyz789` |
 | `CONVEX_URL` | Convex 部署 URL（来自 `npx convex deploy`） | `https://xyz-123.convex.cloud` |
+| `INCIDENTS_CURSOR_SECRET` | 生产环境列出及同步事件时必需，首页也需要此密钥 | 使用 `openssl rand -hex 32` 生成 |
+
+启用事件服务前，为同一环境的所有 API 副本配置相同的专用密钥。请勿复用 Redis 或 Convex 凭据。验证另一副本能接受首页的同步检查点。轮换密钥后，现有游标和检查点将失效。
 
 ### 生成 API 密钥
 

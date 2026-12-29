@@ -49,10 +49,13 @@ vi.mock('@/services/clerk', () => ({
 
 vi.mock('@/services/entitlements', () => ({
   hasTier: () => true,
-}));
-
-vi.mock('@/services/market-watchlist', () => ({
-  getMarketWatchlistEntries: () => [],
+  getEntitlementState: () => ({ features: { tier: 1 } }),
+  onEntitlementChange: () => () => {},
+  getEntitlementVerificationStatus: () => 'ready',
+  onEntitlementVerificationChange: (cb: (status: string) => void) => {
+    cb('ready');
+    return () => {};
+  },
 }));
 
 vi.mock('@/utils/country-chip-picker', () => ({
@@ -109,7 +112,7 @@ beforeEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   document.body.replaceChildren();
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
 });
 
 afterAll(() => {

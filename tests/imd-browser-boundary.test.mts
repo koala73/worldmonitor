@@ -3,6 +3,7 @@ import { afterEach, before, beforeEach, test } from 'node:test';
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { IMD_BULLETIN_PRODUCT_IDS, IMD_PRODUCTS, assembleImdSnapshot, parseImdBulletinHtml } from '../scripts/lib/imd-cyclone-marine.mjs';
+import { highSeasPageBulletin, parseImdHighSeasText, parseOdishaCoastalText } from '../scripts/lib/imd-alternate-sources.mjs';
 
 let source: string;
 let app: typeof import('../src/services/imd-cyclone-marine') & { bootstrap: typeof import('../src/services/bootstrap').__testing__ };
@@ -156,4 +157,33 @@ test('unavailable or disabled snapshots do not become available because some rec
   await app.fetchImdCycloneMarine();
   await app.fetchImdCycloneMarine();
   assert.equal(calls, 2);
+});
+
+test('bulletins read from the other official IMD copies reach the map with their own links', () => {
+  now = Date.parse('2026-12-21T15:30:00Z');
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/imd/alternate/${name}.txt`, import.meta.url), 'utf8');
+  const highSeas = parseImdHighSeasText(fixture('fqin01-20261221'));
+  const pdfUrl = 'https://rsmcnewdelhi.imd.gov.in/uploads/archive/49/49_dd4a715935770a47c8b6.pdf';
+  const mapped = app.mapImdSnapshot(JSON.parse(JSON.stringify(assembleImdSnapshot({
+    now,
+    pageResults: {
+      highSeasBulletin: Object.fromEntries(['high-seas-bay-of-bengal', 'high-seas-arabian-sea']
+        .map((key) => [key, { status: 'parsed', bulletin: highSeasPageBulletin(highSeas, key, now) }])),
+      coastalBulletin: {
+        odisha: {
+          status: 'parsed', bulletin: parseOdishaCoastalText(fixture('odisha-20261221')),
+          fallbackUsed: true, primaryFailure: 'HTTP 404', sourceUrl: pdfUrl,
+        },
+      },
+    },
+  }))));
+  assert.equal(mapped.coverageState, 'degraded');
+  assert.deepEqual(mapped.marineBulletins.map((row) => [row.areaDesc, row.sourceUrl]), [
+    ['Bay of Bengal, equator to 10°N', 'https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt'],
+    ['Bay of Bengal, north of 10°N', 'https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt'],
+    ['Arabian Sea, equator to 10°N', 'https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt'],
+    ['Arabian Sea, north of 10°N', 'https://tgftp.nws.noaa.gov/data/raw/fq/fqin01.dems..txt'],
+    ['North Odisha coast', pdfUrl],
+    ['South Odisha coast', pdfUrl],
+  ]);
 });

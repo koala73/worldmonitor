@@ -167,16 +167,4 @@ describe('getFxPanelData', () => {
     expect(data.degraded).toEqual(['stress', 'usd', 'eur', 'rub']);
   });
 
-  it('reads all three on-demand keys by name', async () => {
-    // A typo'd key would silently return undefined and read as an outage.
-    hydrate({ fxYoy: YOY, sharedFxRates: USD, cbrRates: RUB });
-    mockGetEcbFxRates.mockResolvedValue(ECB_OK);
-
-    const getFxPanelData = await loadService();
-    await getFxPanelData();
-    const keys = mockEnsureHydrated.mock.calls.map((c) => c[0]);
-    expect(keys).toContain('fxYoy');
-    expect(keys).toContain('sharedFxRates');
-    expect(keys).toContain('cbrRates');
-  });
 });

@@ -6,6 +6,7 @@ import type {
   PlatformGiving,
 } from '../services/giving/model';
 import { formatCurrency } from '../services/giving/model';
+import { getLocale } from '@/utils/ui-locale';
 
 export type GivingTab = 'platforms' | 'categories' | 'institutional';
 export type GivingTranslate = (key: string, options?: Record<string, string | number>) => string;
@@ -45,7 +46,7 @@ function compactNumber(value: number): string {
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(0)}K`;
-  return value.toLocaleString();
+  return value.toLocaleString(getLocale());
 }
 
 function formatReportedValue(entry: GivingProvenance): string {
@@ -94,7 +95,9 @@ function renderAggregate(data: GivingSummary, translate: GivingTranslate): strin
     ? data.estimatedDailyFlowUsd
     : 0;
   const annualized = annualizedDaily * 365;
-  const value = annualized > 0 ? formatCurrency(annualized) : translate('components.giving.sourceNotVerified');
+  const value = annualized > 0
+    ? formatCurrency(annualized, atLeast ? 'down' : 'nearest')
+    : translate('components.giving.sourceNotVerified');
   const qualifier = atLeast ? qualifierPrefix('at_least', translate) : '';
   const sources = contributors
     .map((entry) => `${entry.sourceName} · ${entry.referencePeriod}`)
@@ -102,14 +105,14 @@ function renderAggregate(data: GivingSummary, translate: GivingTranslate): strin
 
   return `
     <div class="giving-stats-grid">
-      <div class="giving-stat-box giving-stat-headline">
-        <span class="giving-stat-value">${qualifier}${value}</span>
-        <span class="giving-stat-label">${escapeHtml(translate('components.giving.trackedAnnualized'))}</span>
+      <div class="giving-stat-box panel-stat giving-stat-headline">
+        <span class="giving-stat-value panel-stat-value">${qualifier}${value}</span>
+        <span class="giving-stat-label panel-stat-label">${escapeHtml(translate('components.giving.trackedAnnualized'))}</span>
         ${sources ? `<span class="giving-source-meta">${escapeHtml(sources)}</span>` : ''}
       </div>
-      <div class="giving-stat-box">
-        <span class="giving-stat-value">${annualizedDaily > 0 ? formatCurrency(annualizedDaily) : '—'}</span>
-        <span class="giving-stat-label">${escapeHtml(translate('components.giving.annualizedDaily'))}</span>
+      <div class="giving-stat-box panel-stat">
+        <span class="giving-stat-value panel-stat-value">${annualizedDaily > 0 ? formatCurrency(annualizedDaily) : '—'}</span>
+        <span class="giving-stat-label panel-stat-label">${escapeHtml(translate('components.giving.annualizedDaily'))}</span>
       </div>
     </div>`;
 }
@@ -198,13 +201,13 @@ function renderInstitutionalMetric(
   const evidence = contextProvenance(data, path);
   const verified = evidence?.status === 'verified';
   return `
-    <div class="giving-stat-box">
-      <span class="${verified ? 'giving-stat-value' : 'giving-unverified'}">
+    <div class="giving-stat-box panel-stat">
+      <span class="${verified ? 'giving-stat-value panel-stat-value' : 'giving-unverified'}">
         ${verified && evidence
           ? formatQualifiedValue(evidence, formatReportedValue(evidence), translate)
           : escapeHtml(translate('components.giving.sourceNotVerified'))}
       </span>
-      <span class="giving-stat-label">${escapeHtml(label)}</span>
+      <span class="giving-stat-label panel-stat-label">${escapeHtml(label)}</span>
       ${evidence ? renderSourceMeta(evidence) : ''}
     </div>`;
 }

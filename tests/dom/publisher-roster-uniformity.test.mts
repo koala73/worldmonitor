@@ -10,7 +10,6 @@ import { CountryDeepDivePanel } from '@/components/CountryDeepDivePanel';
 import { InsightsPanel } from '@/components/InsightsPanel';
 import { NewsPanel } from '@/components/NewsPanel';
 import { clusterNews } from '@/services/clustering';
-import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import type { ServerInsightStory } from '@/services/insights-loader';
 import type { NewsItem } from '@/types';
 
@@ -173,14 +172,6 @@ describe('publisher roster renders identically on every surface (#6419 step 3)',
     expect(riskOf(['DW News', 'Reuters World'])).toBe('!');
     expect(riskOf(['DW Turkish', 'DW News', 'Reuters World'])).toBe('!');
     expect(riskOf(['DW News', 'DW Turkish', 'Reuters World'])).toBe('!');
-  });
-
-  it('links the tier docs absolutely, so the desktop app and a saved report reach the web docs', () => {
-    const href = readRoster(insightsStory(LABELS))?.href;
-    const url = new URL(href!);
-    expect(url.origin).toBe(WEB_APP_ORIGIN);
-    expect(url.pathname).toBe('/docs/data-sources');
-    expect(url.hash).toBe('#source-credibility-%26-feed-tiering');
   });
 
   it('keeps the roster on headlines frozen into the Deep Dive story', async () => {

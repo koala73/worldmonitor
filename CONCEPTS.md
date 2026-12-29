@@ -100,6 +100,10 @@ Running a candidate read path against real production traffic while continuing t
 
 Two rules make a shadow comparable rather than merely reassuring. The candidate must be measured entirely off the response path, so enabling it on live traffic cannot change what any client receives. And the incumbent must be measured on the *same* traffic over the *same* window, because a candidate's latency means nothing against a baseline drawn from different requests or a different hour. A shadow that clears its gate answers only "is the candidate faster here"; the serving path's own failure and slowness handling still has to be proven separately, since a shadow never exercises them. See also: The Lever Test, Bootstrap Tier.
 
+### Held-Out Judged Set
+
+A human-labelled sample of headlines, judged blind to any model output and after the prompt, model and criteria under test were fixed. It scores fixed labellers against a decision rule set in advance; it is never read to adjust a labeller or the rule. Each title carries a judged level and a borderline flag, which separates the clear-cut slice from titles the annotator placed between two levels. The set is single-use for tuning: once any prompt, threshold or criterion is chosen by reading its results, it becomes a tuning set and a fresh held-out sample is owed. A replacement decision on it is therefore pre-registered: the rule, the runs and the inputs are frozen before the candidate answers. See also: Shadow Measurement.
+
 ## Notifications & Alert Delivery
 
 ### Alert Rule
@@ -119,6 +123,8 @@ The country identity a notification publisher attaches to an event at publish ti
 The destination a delivered notification opens when its recipient clicks it, carried on the published event's payload beside the title and body. It is untrusted at both of its sources — a subscriber-authored publish call supplies it directly, and feed ingestion copies it verbatim from external publishers — so it is attacker-influenceable on every channel that renders it.
 
 Its trust question is not which destination is permitted but which surface acting on it consumes. An off-origin target is delivered intact, because the linked article is the point of a news alert and the same link already appears in the message body on every text channel; what must never happen is the already-open, authenticated dashboard being navigated to it, since that replaces a trusted surface in place rather than adding one beside it. Off-origin targets therefore open in their own window, and only a target that resolves to the serving origin of the worker handling the click may reuse the open one.
+
+A target the platform sourced itself, when it points off-origin, is delivered with a referrer tag naming the product and the delivering channel, so the publisher can attribute the visit; a subscriber-authored target is never tagged. The tag is attribution, not identity: anything that compares Click Targets as strings, operator link suppression included, must treat the tagged and untagged forms as the same target.
 
 The dispatcher must not encode an origin in a Click Target. The product is served from several first-party hosts — a canonical host plus the themed Variant Hosts — so any absolute first-party URL is right for exactly one of them and cross-origin to all the rest; a strict origin comparison downstream then classifies genuinely first-party traffic as foreign and opens a duplicate tab. Naming one host as canonical inside the target is the defect, not a detail of it. So a target meaning "the dashboard" generically is emitted as a bare path and each worker resolves it against whichever host is serving it: normalization is not removed, it moves to the only party that knows the answer. The worker half is also the only half that can repair a target already displayed, because a shown notification does not expire and its click is dispatched to whichever worker is active by then, long after the dispatcher can reach it. Two kinds of target stay absolute: a Variant Host's own, since the variants are distinct surfaces and relativizing one would let another resolve it onto itself, and the paths the edge serves on the canonical apex, which break if detached from that origin.
 
@@ -376,6 +382,10 @@ A news category a session resolves that the active variant's preset does not dec
 
 The rolling corpus of recently-tracked news stories, ordered by when each story was last seen, that downstream consumers read to answer "what has been in the feed lately?". It is a *retention window*, not a queue: entries age out on a fixed horizon rather than being consumed, and several unrelated consumers — the digest cron, trend detection — sample the same corpus independently for different spans. Its retention horizon states how far back entries *may* reach; it says nothing about how many are there, and on a busy feed the corpus holds far more stories than any single consumer intends to read at once. See also: Sampled Span, Seed-Owned Key.
 
+### Headline History
+
+The record of every headline an edition's Feed Digest served, kept per edition and language for a week so that search can find a headline after it has left the dashboard. It exists because the dashboard holds only the current digest and the alert relay titles a news alert with the served digest item's title, verbatim: a headline that alerted a few hours ago has usually aged out of the dashboard. Alerts the relay raises from X accounts are not digest items and are not in it. Three properties separate it from its neighbours. It records each served *item*, not one representative per story as the Story Accumulator's track rows do, because an alert carries the wording of the item it came from and that wording has to be findable. For the same reason an article the publisher retitled keeps a row for each wording it was served under, not only the latest. Its window is measured from when a headline was last *served*, not when it was published, since an article can be days old when it is served and alerted. And it holds only headlines whose link passed the publisher gate, because a search result nobody can open is not a result. How far back a caller may search is decided by which route they can reach, not by a parameter. See also: Feed Digest, Story Accumulator.
+
 ### Keyword Spike
 
 A term — an ordinary word, a vulnerability identifier, or a threat-group designator — appearing materially more often in a recent window than its own recent history predicts. A spike is deliberately harder to earn than "appeared a lot": the term must clear a floor of distinct mentions, exceed its baseline rate by a strict multiplier, and be carried by more than one outlet, so a single prolific source cannot manufacture one. When no baseline exists yet the decision falls back to the floor alone, which is why a corpus that yields no usable baseline silently converts spike detection into simple frequency counting. See also: Sampled Span.
@@ -553,6 +563,8 @@ The per-user record granting feature access — a plan key, feature flags with a
 
 Feature flags are resolved by merging the plan's catalog defaults under the stored row, so a record written before a flag existed still reports that flag's current default for its plan — "the row predates the field" is therefore never on its own a reason a capability would read as absent.
 
+A user can hold more than one paid source at once, such as Pro Business beside an API plan. The entitlement names the highest-ranked source as its plan and lists the others as add-ons, each with its own end. Readers grant every capability and the larger allowance from any source still live, so buying a second plan never takes away what the first one gave. MCP metering is the exception: when one source has an API budget, MCP calls charge that budget.
+
 ### Affirmative Denial
 
 The rule governing every client-side premium gate: a surface may be withheld only on positive evidence that the session is unentitled — a settled signed-out session, or a loaded entitlement snapshot that fails the access predicate — never on the mere absence of evidence. Reading "no snapshot yet" as "not entitled" is what locks paying customers out, because a snapshot that has not arrived is indistinguishable from one that never will.
@@ -573,11 +585,11 @@ Two rules follow. Plan-to-capability mappings drift while the destination's own 
 
 ### Covering Subscription
 
-A subscription that currently grants paid coverage. Coverage is decided per status, not by the status name's plain-English reading: an active subscription covers; an on-hold subscription (payment failed, provider retrying) still covers through its retry window; a cancelled subscription covers until the end of the period already paid for; an expired subscription never covers regardless of its recorded period end. The server owns these rules; any client-side derivation must mirror them rather than re-deriving from status-string intuition.
+A subscription that currently grants paid coverage. Coverage is decided per status, not by the status name's plain-English reading: an active subscription covers; an on-hold subscription (payment failed, provider retrying) still covers through its retry window, so it keeps blocking a duplicate checkout; a cancelled subscription covers until the end of the period already paid for; an expired subscription never covers regardless of its recorded period end. The server owns these rules; any client-side derivation must mirror them rather than re-deriving from status-string intuition.
 
 The mirror is exact except at one boundary, and the exception is deliberate: the server treats the paid window as open while `currentPeriodEnd > at`, the client while `currentPeriodEnd >= at`. The client is the more permissive of the two for the single instant they differ, which is safe precisely because a Billing UX State changes copy and actions only and never grants access the server would deny — while the reverse rounding would blink a covered plan into looking lapsed between snapshots. Anything that later deduplicates the two implementations must preserve each side's boundary rather than picking one, since the comparison is load-bearing in opposite directions.
 
-Answering "does this row cover?" is also not the same as answering "does this user have access". An `active` row reports covering on its fields alone whatever its period end, so a row whose renewal webhook was missed still looks covering; `on_hold` and `cancelled` rows cover only through their paid-through end. Only the full Billing UX State derivation combines that row evidence with the current entitlement and renewal-verification verdict. Coverage predicates are therefore safe for choosing copy and never safe as an entitlement gate. See also: Cancelled-But-Paid-Through, Billing UX State, Renewal Verification.
+Answering "does this row cover?" is also not the same as answering "does this user have access". An `active` row reports covering on its fields alone whatever its period end, so a row whose renewal webhook was missed still looks covering; `on_hold` and `cancelled` rows cover only through their paid-through end. Only the full Billing UX State derivation combines that row evidence with the current entitlement and renewal-verification verdict. Coverage predicates are therefore safe for choosing copy and never safe as an entitlement gate. Paid access from an on-hold row can also be shorter than its coverage: a failed renewal (a hold whose current period has no succeeded charge) keeps access for a 7-day grace after the hold, stamped as `accessEndsAt`, while Dodo goes on retrying for the rest of the window. The grace is decided when the row enters the hold and again only if the hold payload moves the period start. It is always counted from the original hold time and read from the period the hold payload names, so the result does not depend on webhook arrival order. Repeat holds for the same period cannot extend it. A cancel during that hold keeps the grace end; a return to active clears it (`accessEndAt` / `hasAccessAt` in convex/payments/subscriptionHelpers.ts). See also: Cancelled-But-Paid-Through, Billing UX State, Renewal Verification.
 
 ### Cancelled-But-Paid-Through
 
@@ -623,6 +635,12 @@ The day-0 post-checkout flow shown to a new Pro subscriber once the payment-to-e
 ### Activation Step State
 
 The disposition of one step in the Activation Interstitial, in two layers: a declared state the step opens with — confirmable, already-done, blocked (the platform will refuse), or unavailable (the device cannot do it) — and a transient overlay for the step the user is currently on, in-flight while a confirm runs and failed when it did not work. The load-bearing distinction is terminal versus retryable, because the failed state is what puts a "Try again" button on screen: a refusal no retry can clear — a denied browser notification permission, which browsers never re-prompt for — must resolve to blocked and show the platform's own out-of-app remedy instead. A step that ends blocked resolves as skipped rather than failed, so the summary never claims a failure that was never attempted; the cost is that a platform refusal is otherwise indistinguishable from disinterest and needs its own event to stay countable. See also: Activation Interstitial, Billing UX State.
+
+### Day-0 Prompt
+
+Aliases: D0.
+
+The full-screen welcome a new free account sees once, during its first day, offering a country or beat to follow. It offers no trial: the daily Pro brief trial opens 48 hours after signup. It is the treatment arm of the signup-lifecycle experiment; accounts in the holdout never see it. Several first-session prompts compete for the same moment, so each publishes a decision ("will open" or "not due") that the others wait on. A Day-0 Prompt that is only postponed publishes nothing, because "not due" tells the others it is not coming and they would open underneath it. It gives way to a follow confirmation that is still on screen, and opens once that is gone. Distinct from the Activation Interstitial, which is for accounts that already pay. See also: Activation Interstitial.
 
 ## Scheduled Publication
 
@@ -943,7 +961,10 @@ on a later one.
 Deferral is load-shedding, not failure — but it only pays for itself if the
 member eventually runs. A member deferred on every tick is a stall wearing
 deferral's clothing, and telling those two apart is the whole reason this
-vocabulary exists.
+vocabulary exists. The stall check judges only how old the member's data is,
+so a member that runs every tick but fails as a Graceful Skip also reads as
+stalled the first time it is deferred. Check whether the member ran on earlier
+ticks before you treat a stall as starvation.
 
 ### Graceful Skip
 
@@ -1093,7 +1114,7 @@ An input must be published with enough precision to identify the metric behind i
 
 ### Context Metric
 
-A value a chokepoint page displays that never enters the Disruption Score — event counts, observed transit counts, and period-over-period movement. Publishing the exclusion is as load-bearing as publishing the inputs, since a number rendered next to a score reads as a cause of it by default.
+A value displayed beside a score that never enters it: on a chokepoint page, event counts, observed transit counts, and period-over-period movement beside the Disruption Score; beside the Country Instability Index, advisories and confirmed satellite imagery change flags, which carry the input register's **context** verdict. Publishing the exclusion is as load-bearing as publishing the inputs, since a number rendered next to a score reads as a cause of it by default.
 
 One upstream feed can supply both a Score Input and a Context Metric, so the split is per-metric and never per-source: the same provider's daily series can drive an input while its summarised movement figure stays presentational. Excluding a source wholesale is therefore the easy way to publish a false exclusion. See also: Score Input, Transit Anomaly.
 
@@ -1121,7 +1142,7 @@ A Fallback Stream decays with no code change. The provider ends the broadcast, r
 
 The resource-saving stop of live video after a viewer-chosen stretch with no pointer, keyboard, scroll, wheel, click, or touch input, which the viewer can also set to never. Every live panel that was playing ends at once and shows a notice naming inactivity as the cause, with a way to resume and a way to stop pausing. Input alone never restarts video; only the notice or a Play action does.
 
-The pause keys on input, not on whether anyone is watching, so input inside an embedded player does not count. A panel in fullscreen and a video the viewer paused are left alone. A separate, shorter, fixed stretch freezes page animation and is not governed by this preference. See also: Always-On Playback.
+The pause keys on input, not on whether anyone is watching, so input inside an embedded player does not count, with one exception: muting from the player's own controls counts as input, so the stretch starts again from the mute. Live News playing with sound is exempt, since someone listening gives no input. A panel in fullscreen and a video the viewer paused are left alone. A separate, shorter, fixed stretch freezes page animation and is not governed by this preference. See also: Always-On Playback.
 
 ### Always-On Playback
 
@@ -1184,6 +1205,22 @@ The moment at which the debt clock shows exactly the IMF figure for a country: t
 The period is a calendar year by default. For economies that report government finance on a fiscal year, it is the verified fiscal year, and WEO labels it either by the calendar year it ends in or by the one it starts in. Month ranges alone do not decide which label applies, so the label has to come from the IMF's own stated mapping. A blended calendar year, such as Singapore's mix of two fiscal years, has no fiscal anchor and stays on the calendar default.
 
 Before the anchor the clock counts up to the figure. A country in surplus is the exception: its clock stays flat rather than ticking. After the anchor, the clock runs on the next period's projected deficit, because the closed period's deficit no longer describes current borrowing. That switch needs both the next period's deficit and its GDP; if either is missing, the clock keeps the closed period's rate. A direct official reading with its own record date, such as US Treasury debt to the penny, replaces both the figure and the anchor. See also: Reference Period, Content-Age Contract.
+
+## Physical Verification
+
+Cross-Modal Physical Verification evaluates whether World Monitor's live domain sensors (`orbital`, `thermal`, `maritime`, `aviation`, `outage`, `seismic`) and historical media fingerprints corroborate a physical-event claim within resolved spacetime. It reports sensor observability (`PHYSICAL_VERDICT_CAVEAT`), never a truth ruling. See `docs/methodology/physical-verification.mdx`.
+
+### VerdictTrace
+
+Deterministic audit record (`PhysicalVerdictTrace` in `proto/worldmonitor/news/v1/verify_claim_physical.proto` and `VerdictTrace` in `shared/physical-corroboration.ts`) emitted with every physical verification response. It captures the classified `claimCategory`, optional `resolvedSpacetime`, `locationAbstained` flag, deterministically ordered `sensorsQueried`, sorted `evidenceIds`, ordered `rulesEvaluated` (`rule:sensor_aggregation`, `rule:location_confidence_gate`, `rule:media_only_fallback`, `rule:recycled_media_override`), state-changing `overrides[]`, and `finalState` so policy changes can be replayed against frozen packets in `scripts/replay-physical-verdicts.mjs`.
+
+### Observed Quiet vs. Sensors Blind
+
+Per-sensor read outcomes distinguish `corroborated`, `quiet`, `blind`, and `unavailable` (`SENSOR_READ_STATES`). Under the fail-closed three-way Read Outcome invariant enforced in `shared/physical-corroboration.ts` and `scripts/replay-physical-verdicts.mjs`, `observed-quiet` is emitted only when location is pinned cleanly and every required primary modality in `PRIMARY_MODALITIES_BY_CATEGORY` observed unobstructed quiet within its retention window. Any obstructed pass (such as optical cloud cover `>= 40%`), disabled automation (`orbital_imagery_uninspected` per `#10708`), missing geographic footprint, sub-floor tremor (`M4.5+`), unmonitored airport or power-grid scope, future timestamp (`FUTURE_WINDOW_TOLERANCE_MS = 60 s`), live-tail lag beyond `LIVE_OBSERVATION_LAG_MS = 1 h`, stale cache, or timeout **prevents `observed-quiet`** (emitting `sensors-blind` or `unavailable` when no eligible sensor corroborates and no override applies), while an eligible sensor corroboration (such as a pinned `fire_industrial` claim with `thermal=corroborated` and cloud-obscured `orbital=blind` -> `sensor-corroborated`) or later overrides (`rule:location_confidence_gate`, `rule:recycled_media_override`) can still produce other verdicts.
+
+### Uploader-Disjoint Pinning
+
+Location-extraction confidence gating where training/reference splits and evaluation splits share zero uploaders or forwarding channels, preventing models from memorizing channel identity as location evidence. `DEFAULT_MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75` is calibrated against the synthetic fixture set in `tests/fixtures/physical-verify/uploader-holdout.json` (`18` reference fixture samples across `12` unseen-uploader evaluation fixture samples using `.example` hosts and patterned `dHash` values, not observed production claims); claims whose extracted coordinates fall below `0.75` or span candidates more than `150 km` apart abstain (`rule:location_confidence_gate`) into `media-only-unconfirmed` or `sensors-blind`.
 
 ## Flagged ambiguities
 

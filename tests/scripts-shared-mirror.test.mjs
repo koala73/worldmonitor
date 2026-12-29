@@ -7,64 +7,10 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 
-// The Railway "derived-signals" seed bundle deploys with rootDirectory=scripts,
-// which means the repo-root `shared/` folder is NOT present in the container.
-// Scripts that need shared/* assets at runtime must import them from
-// `scripts/shared/*` instead. `scripts/shared/*` is a byte-for-byte mirror
-// of the subset of `shared/*` used by the Railway seeders.
-//
-// This test locks the mirror so a drift between `shared/X` and
-// `scripts/shared/X` cannot slip through code review. When adding new
-// mirrored files, append them to MIRRORED_FILES.
-
-const MIRRORED_FILES = [
-  'china-corporate-disclosure-policy.js',
-  'correlation-runtime-mode.js',
-  'gdelt-tension-pairs.json',
-  'geography.js',
-  'hapi-app-identifier.json',
-  'iso2-to-region.json',
-  'iso3-to-iso2.json',
-  'publisher-families.js',
-  'physical-divergence-contract.js',
-  'physical-divergence-contract.d.ts',
-  'physical-divergence-staleness.js',
-  'physical-divergence-staleness.d.ts',
-  'compare-and-delete-script.cjs',
-  'stablecoin-classifier.cjs',
-  // The classifier's default thresholds come from its SIBLING stablecoins.json
-  // (both homes), so a drift in the JSON mirror silently changes classification.
-  'stablecoins.json',
-  'story-identity.js',
-  'un-to-iso2.json',
-  'world-bank-rpc-cache.js',
-  // #8867: the market-alert detector graph that seed-market-alert-ledger.mjs
-  // runs from scripts/shared/ on Railway.
-  'market-alert-core.js',
-  'text-analysis-core.js',
-  'entity-registry.js',
-  'entity-extraction-core.js',
-  'news-clustering-core.js',
-  // #9095: news-clustering-core.js imports it for same-copy detection.
-  'syndication.js',
-  // Push event registry read by scripts/shipping-webhook-worker.mjs on Railway.
-  'event-triggers.json',
-];
-
-describe('scripts/shared/ mirrors shared/', () => {
-  for (const relPath of MIRRORED_FILES) {
-    it(`${relPath} is identical between shared/ and scripts/shared/`, () => {
-      const canonical = readFileSync(join(repoRoot, 'shared', relPath), 'utf-8');
-      const mirror = readFileSync(join(repoRoot, 'scripts', 'shared', relPath), 'utf-8');
-      assert.equal(
-        mirror,
-        canonical,
-        `scripts/shared/${relPath} drifted from shared/${relPath}. ` +
-          `Run: cp shared/${relPath} scripts/shared/${relPath}`,
-      );
-    });
-  }
-
+// `scripts/shared/` is canonical and `shared/` only re-exports it; that rule is
+// owned by tests/edge-functions.test.mjs.
+// This suite owns the ESM module marker and scripts-root containment checks.
+describe('scripts/shared/ ESM package marker', () => {
   it('scripts/shared has a package.json marking it as ESM', () => {
     // Required because scripts/package.json does NOT set "type": "module",
     // so scripts/shared/geography.js (ESM syntax) would otherwise be parsed

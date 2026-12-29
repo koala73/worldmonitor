@@ -17,6 +17,7 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'notam-airspace-markers': 'flights',
   'ports-layer': 'ais',
   'ukmto-incidents-layer': 'ais',
+  'reservoir-levels-layer': 'reservoirLevels',
   'ais-disruptions-layer': 'ais',
   'cable-advisories-layer': 'cables',
   'repair-ships-layer': 'cables',
@@ -39,7 +40,6 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'storage-facilities-layer': 'storageFacilities',
   'fuel-shortages-layer': 'fuelShortages',
   'datacenters-layer': 'datacenters',
-  'datacenter-clusters-layer': 'datacenters',
   'military-flights-layer': 'military',
   'military-flight-clusters-layer': 'military',
   'military-vessels-layer': 'military',
@@ -53,6 +53,7 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'canada-alerts-layer': 'canadaAlerts',
   'outages-layer': 'outages',
   'cyber-threats-layer': 'cyberThreats',
+  'cyber-incidents-layer': 'cyberIncidents',
   'natural-events-layer': 'natural',
   'earthquakes-layer': 'natural',
   'fires-layer': 'fires',
@@ -61,11 +62,13 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'minerals-layer': 'minerals',
   'disease-outbreaks-layer': 'diseaseOutbreaks',
   'live-tankers-layer': 'liveTankers',
+  'hormuz-bypass-layer': 'hormuzBypass',
   'webcam-layer': 'webcams',
   'startup-hubs-layer': 'startupHubs',
   'tech-hq-clusters-layer': 'techHQs',
   'accelerators-layer': 'accelerators',
   'cloud-regions-layer': 'cloudRegions',
+  'ai-labs-layer': 'aiLabs',
   'tech-event-clusters-layer': 'techEvents',
   'stock-exchanges-layer': 'stockExchanges',
   'financial-centers-layer': 'financialCenters',
@@ -80,6 +83,13 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'processing-plants-layer': 'processingPlants',
   'commodity-ports-layer': 'commodityPorts',
 };
+
+/**
+ * Layers named in hover tooltips (via DECK_POINT_LAYER_CATEGORY) that never draw a badge on
+ * the map: the Data Centers circles number about 12,000 and their size already carries the
+ * meaning, so a glyph on each would bury the basemap and cost another 12,000 GPU instances.
+ */
+export const CATEGORY_GLYPH_SUPPRESSED_LAYER_IDS: ReadonlySet<string> = new Set(['datacenters-layer']);
 
 /**
  * Point-marker layers DeckGLMap builds that deliberately get no glyph, with
@@ -99,6 +109,9 @@ export const CATEGORY_GLYPH_EXCLUDED_POINT_LAYER_IDS: Readonly<Record<string, st
   'protest-clusters-pulse': 'pulse ring decoration',
   'positive-events-pulse': 'pulse ring decoration',
   'kindness-pulse': 'pulse ring decoration',
+  'orbital-track-marker-layer': 'replay marker on a selected satellite pass, not a layer marker',
+  'orbital-target-layer': 'pin on the point a satellite lookup is about, not a layer marker',
+  'orbital-target-dot-layer': 'centre dot of the satellite lookup reticle, not a layer marker',
 };
 
 /**
@@ -149,10 +162,26 @@ export function markerPixelRadius(spec: MarkerRadiusSpec): number {
   return Math.min(spec.maxPx ?? Number.MAX_SAFE_INTEGER, Math.max(spec.minPx ?? 0, px));
 }
 
+/**
+ * Per-deck-layer glyph overrides when a picker layer owns multiple distinct
+ * object kinds (e.g. `military` owns both aircraft and naval vessels, while
+ * its menu icon is an airplane).
+ */
+export const DECK_POINT_LAYER_GLYPH_CATEGORY: Readonly<Record<string, keyof MapLayers>> = {
+  'military-vessels-layer': 'ais',
+  'military-vessel-clusters-layer': 'ais',
+};
+
 /** Map-layer key that owns a deck layer id, ignoring the `-ghost` pick twin. */
 export function categoryForDeckLayerId(layerId: string): keyof MapLayers | undefined {
   const id = layerId.endsWith('-ghost') ? layerId.slice(0, -'-ghost'.length) : layerId;
   return DECK_POINT_LAYER_CATEGORY[id];
+}
+
+/** Category whose glyph represents a deck layer id, falling back to its owning category. */
+export function glyphCategoryForDeckLayerId(layerId: string): keyof MapLayers | undefined {
+  const id = layerId.endsWith('-ghost') ? layerId.slice(0, -'-ghost'.length) : layerId;
+  return DECK_POINT_LAYER_GLYPH_CATEGORY[id] ?? DECK_POINT_LAYER_CATEGORY[id];
 }
 
 /** U+FE0F VARIATION SELECTOR-16: ask for emoji (colour) presentation. */

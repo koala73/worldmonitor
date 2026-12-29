@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -376,6 +377,23 @@ describe('agent preflight', () => {
     }
   });
 
+  it('treats a checkout reached through a symlink as the trusted target', () => {
+    const options = localFixture({ inventory: true });
+    const { runner } = localRunner(options.rootDir, { detached: true });
+    const linked = join(makeRoot(), 'linked-checkout');
+    symlinkSync(options.rootDir, linked, 'dir');
+    const previous = process.cwd();
+    try {
+      process.chdir(options.rootDir);
+      const result = runAgentPreflight({ ...options, rootDir: linked, mode: 'tests' }, runner);
+      assert.equal(result.checks.execution.trustedTarget, true);
+      assert.equal(result.readiness.tests.blockers.some(item => item.reason === 'alternate_target'), false);
+      assert.equal(result.status, 'ready');
+    } finally {
+      process.chdir(previous);
+    }
+  });
+
   it('never prepares an alternate target in an explicit execution mode', () => {
     for (const mode of ['tests', 'repair']) {
       const options = localFixture({ inventory: true });
@@ -508,6 +526,18 @@ describe('agent preflight', () => {
     });
 
     assert.deepEqual(collisions.map(item => item.path), ['/repo/other', '/repo/agent-tools']);
+  });
+
+  it('does not flag the current worktree when Git lists its resolved path', () => {
+    const current = makeRoot();
+    const linked = join(makeRoot(), 'linked-checkout');
+    symlinkSync(current, linked, 'dir');
+    const collisions = findWorktreeCollisions([
+      { branch: 'fix/current-123', path: current },
+      { branch: 'feat/issue-123', path: '/repo/other' },
+    ], { currentRoot: linked, issue: '123' });
+
+    assert.deepEqual(collisions.map(item => item.path), ['/repo/other']);
   });
 
   it('bootstraps incomplete dependencies once after cheap gates pass', () => {
@@ -683,6 +713,13 @@ describe('agent preflight', () => {
     }
 
     assert.equal(inventoryGenerationSkipReason(current, { currentDir: current }), null);
+    const linked = join(makeRoot(), 'linked-checkout');
+    symlinkSync(current, linked, 'dir');
+    assert.equal(inventoryGenerationSkipReason(current, { currentDir: linked }), null);
+    assert.equal(
+      inventoryGenerationSkipReason(alternate, { currentDir: linked }),
+      'inventory generation disabled for an alternate --root target',
+    );
     assert.equal(
       inventoryGenerationSkipReason(alternate, { currentDir: current }),
       'inventory generation disabled for an alternate --root target',

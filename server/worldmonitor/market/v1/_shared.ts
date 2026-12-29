@@ -5,8 +5,8 @@ import { normalizeStockSymbol } from '../../../../shared/stock-symbol';
 import { CHROME_UA } from '../../../_shared/constants';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 export { getRelayBaseUrl, getRelayHeaders };
-import cryptoConfig from '../../../../shared/crypto.json';
-import stablecoinConfig from '../../../../shared/stablecoins.json';
+import cryptoConfig from '../../../../scripts/shared/crypto.json';
+import stablecoinConfig from '../../../../scripts/shared/stablecoins.json';
 export { parseStringArray } from '../../../_shared/parse-string-array';
 
 // ========================================================================

@@ -6,6 +6,8 @@ import {
 } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
+import { BILLING_EMAIL_UPDATE_COOLDOWN_MS, typoBillingEmailRepairBlocker } from "./billing";
 import { redactBillingPayload } from "../accountDeletion/registry";
 import {
   handleSubscriptionActive,
@@ -18,11 +20,15 @@ import {
   handlePaymentOrRefundEvent,
   handleDisputeEvent,
   resolvePlanKey,
-  isCoveringAt,
+  accessEndAt,
+  hasAccessAt,
   compareSubscriptionsByCoverage,
   billingDeletionForEvent,
   billingDeletionForUser,
+  passCoverageForUser,
+  passPlanForPayment,
 } from "./subscriptionHelpers";
+import { PRODUCT_CATALOG } from "../config/productCatalog";
 
 const MAX_FAILURE_MESSAGE_LENGTH = 1000;
 const MAX_FAILURE_DATA_KEYS = 100;
@@ -495,6 +501,8 @@ async function dispatchWebhookEvent(
     case "dispute.opened":
     case "dispute.won":
     case "dispute.lost":
+    case "dispute.accepted":
+    case "dispute.expired":
     case "dispute.closed":
       await handleDisputeEvent(ctx, data, args.eventType, args.timestamp);
       break;
@@ -509,6 +517,51 @@ async function dispatchWebhookEvent(
         console.warn(`[webhook] Unhandled event type: ${args.eventType}`);
       }
   }
+
+  if (subscriptionEvents.includes(args.eventType as typeof subscriptionEvents[number])) {
+    await scheduleTypoBillingEmailRepair(ctx, (data as { subscription_id: string }).subscription_id);
+  }
+}
+
+/**
+ * Queue a repair when the subscription's billing email looks like a typo of
+ * the account's sign-in email (`gmai.com` for `gmail.com`). Such an address
+ * often accepts mail, so nothing bounces and every receipt and payment
+ * notice is lost. This is only the cheap local check; the action re-checks
+ * the verified Clerk primary and Dodo's live address before changing it.
+ */
+async function scheduleTypoBillingEmailRepair(ctx: MutationCtx, dodoSubscriptionId: string): Promise<void> {
+  const sub = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", dodoSubscriptionId))
+    .unique();
+  if (!sub) return;
+  const user = await ctx.db
+    .query("users")
+    .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+    .first();
+  const login = (user?.normalizedEmail ?? user?.email ?? "").trim();
+  if (!login) return;
+  const blocker = await typoBillingEmailRepairBlocker(ctx, sub, login);
+  if (blocker === null) {
+    await ctx.scheduler.runAfter(0, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
+    return;
+  }
+  if (blocker !== "user_editing") return;
+  // A save or an earlier repair is in flight, or just ended. Retry once its
+  // mark and the cooldown have passed, so the event is never dropped and an
+  // unsettled repair write still gets reconciled from Dodo.
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+    .first();
+  const until = Math.max(
+    attempt?.typoRepairUntil ?? 0,
+    attempt?.settingsSaveUntil ?? 0,
+    (attempt?.attemptedAt ?? 0) + BILLING_EMAIL_UPDATE_COOLDOWN_MS,
+  );
+  if (until <= Date.now()) return;
+  await ctx.scheduler.runAt(until + 1_000, internal.payments.billing.repairTypoBillingEmail, { dodoSubscriptionId });
 }
 
 /**
@@ -675,19 +728,41 @@ export const attributeUnattributedPayment = internalMutation({
     }
 
     const requiresAccess = record.eventType.startsWith("subscription.") || record.eventType === "payment.succeeded";
-    if (requiresAccess) {
+    // A one-time pass payment has no subscription to match. Its replay granted
+    // access when the pass coverage now runs past the present.
+    const passPlanKey = !subscription && record.eventType === "payment.succeeded"
+      ? passPlanForPayment({
+          dodoPaymentId: typeof data?.payment_id === "string" ? data.payment_id : "",
+          type: "charge",
+          status: "succeeded",
+          amount: 0,
+          planKey: typeof asRecord(data?.metadata)?.wm_plan_key === "string"
+            ? asRecord(data?.metadata)?.wm_plan_key as string
+            : undefined,
+          rawPayload: data,
+          occurredAt: record.eventTimestamp,
+        })
+      : null;
+    if (passPlanKey) {
+      const grantsPlanKey = PRODUCT_CATALOG[passPlanKey]!.pass!.grantsPlanKey;
+      const covered = (await passCoverageForUser(ctx, args.userId, Date.now()))
+        .some((coverage) => coverage.planKey === grantsPlanKey);
+      if (!covered) {
+        throw new Error("[webhook] Pass access is not confirmed; repair fulfillment before resolving this incident.");
+      }
+    } else if (requiresAccess) {
       const productId = typeof data?.product_id === "string" ? data.product_id : record.dodoProductId;
       if (subscription && productId && (subscription.dodoProductId !== productId
-        || subscription.planKey !== await resolvePlanKey(ctx, productId))) {
+        || subscription.planKey !== await resolvePlanKey(ctx, productId, subscription.planKey))) {
         throw new Error("[webhook] Subscription does not match the purchased product; repair fulfillment before resolving this incident.");
       }
       const entitlement = await ctx.db.query("entitlements")
         .withIndex("by_userId", (q) => q.eq("userId", args.userId)).first();
       const now = Date.now();
-      if (!subscription || !isCoveringAt(subscription, now) || !entitlement || entitlement.validUntil <= now
+      if (!subscription || !hasAccessAt(subscription, now) || !entitlement || entitlement.validUntil <= now
         || compareSubscriptionsByCoverage(
           { planKey: entitlement.planKey, currentPeriodEnd: entitlement.validUntil },
-          { planKey: subscription.planKey, currentPeriodEnd: subscription.currentPeriodEnd },
+          { planKey: subscription.planKey, currentPeriodEnd: accessEndAt(subscription) },
         ) < 0) {
         throw new Error("[webhook] Matching subscription access is not confirmed; repair fulfillment before resolving this incident.");
       }

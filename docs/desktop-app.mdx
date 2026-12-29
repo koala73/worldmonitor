@@ -108,7 +108,7 @@ The Tauri desktop app wraps the dashboard in a native window (macOS, Windows, Li
 API keys are stored in the operating system's credential manager (macOS Keychain, Windows Credential Manager, or the Secret Service such as GNOME Keyring or KWallet on Linux) — never in plaintext config files. On Linux sessions with no Secret Service provider, keys are kept in the kernel session keyring instead, which lasts only until reboot (a warning is written to `desktop.log`). All secrets are consolidated into a single JSON vault entry in the keychain, so app startup requires exactly one OS authorization prompt regardless of how many keys are configured.
 
 
-At sidecar launch, the vault is read, parsed, and injected as environment variables. Empty or whitespace-only values are skipped. Secrets can also be updated at runtime without restarting the sidecar: saving a key in the Settings window triggers a `POST /api/local-env-update` call that hot-patches `process.env` so handlers pick up the new value immediately.
+At sidecar launch, the vault is read and parsed, and its values and the session token are written to the sidecar's stdin as one JSON message, which the sidecar copies into `process.env` before it listens. They are not passed as spawn environment variables, because any process of the same OS user can read a process's environment. Empty or whitespace-only values are skipped. Secrets can also be updated at runtime without restarting the sidecar: saving a key in the Settings window triggers a `POST /api/local-env-update` call that hot-patches `process.env` so handlers pick up the new value immediately.
 
 **Verification pipeline** — when you enter a credential in Settings, the app validates it against the actual provider API (OpenRouter → `/api/v1/models`, Ollama → `/api/tags`, FRED → GDP test query, NASA FIRMS → fire data fetch, etc.). Network errors (timeouts, DNS failures, unreachable hosts) are treated as soft passes — the key is saved with a "could not verify" notice rather than blocking. Only explicit 401/403 responses from the provider mark a key as invalid. This prevents transient network issues from locking users out of their own credentials.
 
@@ -193,7 +193,7 @@ The `/api/service-status` health check endpoint is exempt from token validation 
 
 ### Dynamic Port Allocation
 
-The sidecar defaults to port 46123 but handles `EADDRINUSE` gracefully — if the port is occupied (another World Monitor instance, or any other process), the sidecar binds to port 0 and lets the OS assign an available ephemeral port. The actual bound port is written to a port file (`sidecar.port` in the logs directory) that the Rust host polls on startup (100ms intervals, 5-second timeout). The frontend discovers the port at runtime via the `get_local_api_port` IPC command, and `getApiBaseUrl()` in `runtime.ts` is the canonical accessor — hardcoding port 46123 in frontend code is prohibited. The CSP `connect-src` directive uses `http://127.0.0.1:*` to accommodate any port.
+The sidecar defaults to port 46123 but handles `EADDRINUSE` gracefully — if the port is occupied (another World Monitor instance, or any other process), the sidecar binds to port 0 and lets the OS assign an available ephemeral port. The sidecar reports the actual bound port as one line on its stdout pipe, which only the Rust host reads, and signs it with an HMAC keyed by the session token over a per-launch nonce and the port. The host waits up to 5 seconds for a line whose signature verifies and never falls back to the default port. It does not use a file in the logs directory, because any process of the same OS user could write a fake port there first and receive the token. The frontend discovers the port at runtime via the `get_local_api_port` IPC command, and `getApiBaseUrl()` in `runtime.ts` is the canonical accessor — hardcoding port 46123 in frontend code is prohibited. The CSP `connect-src` directive uses `http://127.0.0.1:*` to accommodate any port.
 
 ### Local RSS Proxy
 
@@ -237,7 +237,11 @@ With none of these, the app uses an anonymous session and the local sidecar. Doc
 
 The desktop app checks for new versions by polling `api.worldmonitor.app/api/version` — once at startup (after a 5-second delay) and then every 6 hours. When a newer version is detected (semver comparison), a non-intrusive update badge appears with a platform-specific download link (`/api/download?platform=…`); unsupported platforms fall back to the GitHub Release page.
 
+Updating is notify-and-download: the app tells you a new version exists and links to its installer. It does not replace itself in place. The app does not include the Tauri updater plugin, so releases publish no `.sig` files and no `latest.json`. Each macOS release also carries a `.app.tar.gz` per architecture. That is the same app bundle the `.dmg` contains, signed the same way, packed as a plain archive for anyone who would rather extract it and move `World Monitor.app` to Applications. Nothing in the app reads it.
+
 Update prompts are dismissable per-version — dismissing v2.5.0 won't suppress v2.6.0 notifications. One World Monitor binary ships and every variant is selected in-app, so the updater resolves the download by OS and architecture alone (`/api/download?platform=…`) rather than by variant.
+
+Linux AppImages also carry AppImage update information pointing at the latest GitHub Release, so [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate), AppImageLauncher and similar tools can update them in place and download only the changed blocks. Each release publishes a `.zsync` file next to each AppImage for this.
 
 A version the updater cannot parse is reported as `version_unparsable` and never treated as "up to date" — silently concluding "no update" from an unreadable version is exactly how a single malformed release tag could stop every client updating (#5908).
 

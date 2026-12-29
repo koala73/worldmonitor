@@ -250,6 +250,7 @@ describe('middleware PUBLIC_API_PATHS — secret-authed internal endpoints bypas
     '/api/health',
     '/api/seed-contract-probe',
     '/api/internal/brief-why-matters',
+    '/api/internal/mcp',
     '/api/llms.txt',
     '/api/product-catalog',
     '/api/download.md',
@@ -535,6 +536,13 @@ describe('middleware /mcp — product aliases reach the host-policy handler', ()
 // collapse is therefore User-Agent-conditioned (the #7380 pattern), which is
 // why the response must carry Vary + no-store — without them a shared cache
 // could replay the crawler's stripped Location to a human.
+// An internal rewrite, not a redirect: the address bar keeps the map state.
+function assertDashboardServedInPlace(res: Response | undefined): void {
+  assert.ok(res instanceof Response);
+  assert.equal(res.headers.get('location'), null);
+  assert.equal(res.headers.get('x-middleware-rewrite'), 'https://www.worldmonitor.app/api/dashboard-shell');
+}
+
 describe('legacy root map-state links (#7660)', () => {
   const MAP_STATE =
     'lat=20.0000&lon=0.0000&zoom=1.00&view=global&timeRange=7d&layers=conflicts%2Cbases';
@@ -552,7 +560,7 @@ describe('legacy root map-state links (#7660)', () => {
         for (const header of ['cache-control', 'cdn-cache-control', 'vercel-cdn-cache-control']) {
           assert.match(res.headers.get(header) ?? '', /no-store/);
         }
-        assert.equal(call(`/dashboard?${state}`, ua), undefined);
+        assertDashboardServedInPlace(call(`/dashboard?${state}`, ua));
       }
     });
   }
@@ -664,8 +672,8 @@ describe('legacy root map-state links (#7660)', () => {
     // The canonical tag already consolidates these and robots.txt keeps
     // crawlers off them. Redirecting would manufacture the very redirects
     // this change removes.
-    assert.equal(call(`/dashboard?${MAP_STATE}`, GOOGLEBOT_UA), undefined);
-    assert.equal(call(`/dashboard?${MAP_STATE}`, CHROME_UA), undefined);
+    assertDashboardServedInPlace(call(`/dashboard?${MAP_STATE}`, GOOGLEBOT_UA));
+    assertDashboardServedInPlace(call(`/dashboard?${MAP_STATE}`, CHROME_UA));
   });
 
   it('keeps the map state for user-triggered assistant fetches', () => {
@@ -729,6 +737,25 @@ describe('legacy root map-state links (#7660)', () => {
         if (res instanceof Response) {
           assert.notEqual(res.status, 403, `${path} must not 403 a crawler (${ua.slice(0, 40)}…)`);
         }
+      }
+    }
+  });
+
+  it('allows agent and script UAs through to public security: [] OpenAPI GET RPCs', () => {
+    const PUBLIC_OPENAPI_GET_PATHS = [
+      '/api/scorecard/v1/list-five-factor-scorecards',
+      '/api/scorecard/v1/get-five-factor-scorecard',
+      '/api/scorecard/v1/get-bloc-scorecard',
+      '/api/intelligence/v1/get-china-decision-signals',
+      '/api/resilience/v1/get-runtime-manifest',
+    ];
+    for (const path of PUBLIC_OPENAPI_GET_PATHS) {
+      for (const ua of ['', 'ora-agent', GENERIC_CURL_UA, 'Mozilla/5.0 (compatible; OrankBot/1.0; +https://ora.ai)']) {
+        assert.equal(
+          call(`https://api.worldmonitor.app${path}`, ua),
+          undefined,
+          `${path} must bypass the bot gate for UA ${JSON.stringify(ua)}`,
+        );
       }
     }
   });

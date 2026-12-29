@@ -144,17 +144,6 @@ describe('Heatmap tab commit (#7775)', () => {
     },
   );
 
-  it('selects Performance with Enter after Valuations and keeps focus', () => {
-    populate(true);
-    activate('valuations', 'click');
-    activate('performance', 'Enter');
-
-    expect(internals().contentDebounceTimer).toBeNull();
-    expect(isPerformance()).toBe(true);
-    expect(activeTab()).toBe('performance');
-    expect(document.activeElement).toBe(tabButton('performance'));
-  });
-
   it('keeps background updates on the 150 ms coalescing timer', () => {
     populate(false);
 

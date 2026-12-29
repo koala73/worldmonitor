@@ -3,7 +3,9 @@ import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import type { ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { buildWorldMonitorAttributionUrl } from '@/embed/embed-url';
 import { createKeyedEmbedFetch } from '@/embed/embed-fetch';
-import { chokepointCoverageWarning } from '@/services/supply-chain/chokepoint-coverage';
+import type { EmbedCredential } from '@/embed/embed-credential';
+import { chokepointCoverageWarning, observedChokepointStatus } from '@/services/supply-chain/chokepoint-coverage';
+import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status-color';
 
 const STRIP_ORDER = [
   'hormuz_strait',
@@ -28,13 +30,6 @@ function shortName(id: string): string {
   }
 }
 
-function statusColor(status: string): string {
-  const s = (status || '').toLowerCase();
-  if (s.includes('closed') || s.includes('critical')) return '#e74c3c';
-  if (s.includes('disrupted') || s.includes('high')) return '#e67e22';
-  if (s.includes('restricted') || s.includes('elevated') || s.includes('medium')) return '#f39c12';
-  return '#2ecc71';
-}
 
 function formatFlow(cp: ChokepointInfo): string {
   const est = cp.flowEstimate;
@@ -53,8 +48,8 @@ function getReferrerHost(): string | null {
   }
 }
 
-export async function mountEmbedChokepointStrip(root: HTMLElement, apiKey: string): Promise<void> {
-  const client = new SupplyChainServiceClient('', { fetch: createKeyedEmbedFetch(apiKey) });
+export async function mountEmbedChokepointStrip(root: HTMLElement, credential: EmbedCredential): Promise<void> {
+  const client = new SupplyChainServiceClient('', { fetch: createKeyedEmbedFetch(credential) });
   const data = await client.getChokepointStatus({});
   if (!data.chokepoints?.length) {
     throw new Error('chokepoint_unavailable');
@@ -87,11 +82,12 @@ export async function mountEmbedChokepointStrip(root: HTMLElement, apiKey: strin
     const chip = document.createElement('div');
     chip.className = 'wm-embed-cp-chip';
     chip.dataset.cp = cp.id;
-    chip.title = `${cp.name} - ${cp.status || t('components.chokepointStrip.unknown')}`;
+    const status = observedChokepointStatus(cp);
+    chip.title = `${cp.name} - ${status || t('components.chokepointStrip.unknown')}`;
 
     const dot = document.createElement('div');
     dot.className = 'wm-embed-cp-dot';
-    dot.style.background = statusColor(cp.status);
+    dot.style.background = chokepointStatusColor(status);
     chip.appendChild(dot);
 
     const body = document.createElement('div');

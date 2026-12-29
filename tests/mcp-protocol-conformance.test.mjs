@@ -206,8 +206,9 @@ describe('api/mcp.ts — protocol conformance lifecycle (in-process)', () => {
     );
 
     // Step 3 — tools/list returns the registry. Quota-untouched (read-only
-    // metadata). Every entry MUST carry `outputSchema` per the 2025-06-18
-    // spec field, which is what the per-tool contract suite leans on.
+    // metadata). Entries carry no `outputSchema`: the Claude Connectors
+    // Directory limits tools/list to 250 KB (constants.ts TOOL_LIST_MAX_BYTES),
+    // so describe_tool (step 4) returns it.
     const step3Res = await mcpHandler(
       proReq('POST', { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }),
       depsFresh,
@@ -221,9 +222,9 @@ describe('api/mcp.ts — protocol conformance lifecycle (in-process)', () => {
       'step 3: authenticated and public discovery must expose the exact same tool identities',
     );
     for (const tool of step3Body.result.tools) {
-      assert.ok(
-        tool.outputSchema,
-        `step 3: tool ${tool.name} missing outputSchema (2025-06-18 spec field)`,
+      assert.equal(
+        tool.outputSchema, undefined,
+        `step 3: tool ${tool.name} ships an outputSchema in tools/list`,
       );
     }
     assert.equal(
@@ -246,6 +247,10 @@ describe('api/mcp.ts — protocol conformance lifecycle (in-process)', () => {
     assert.ok(
       step4Body.result?.content?.[0]?.text,
       'step 4 (describe_tool): tools/call response missing content[0].text',
+    );
+    assert.ok(
+      JSON.parse(step4Body.result.content[0].text).outputSchema,
+      'step 4 (describe_tool): definition missing outputSchema (2025-06-18 spec field)',
     );
     assert.equal(
       pipeFresh.count, 0,

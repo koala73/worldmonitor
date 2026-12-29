@@ -302,8 +302,8 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
         (data) => assert.equal(data.violations[0].field, 'dataset')],
       ['input schema', { name: 'get_consumer_prices', arguments: { limit: 'many' } },
         (data) => assert.ok(data.violations.length > 0)],
-      ['tool-specific', { name: 'start_upgrade', arguments: { plan: 'no_such_plan' } },
-        (data) => assert.ok(Array.isArray(data.plans) && data.plans.length > 0)],
+      ['tool-specific', { name: 'get_mcp_allowance', arguments: { plan: 'pro_monthly' } },
+        (data) => assert.ok(data === undefined || /only the optional jmespath/.test(data.error))],
     ];
     for (const [label, params, checkData] of cases) {
       for (const version of ['2025-11-25', '2025-06-18', null]) {
@@ -608,14 +608,15 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
     return { sessionId, eventId: event.id };
   }
 
-  function replayAs(bearer, { sessionId, eventId }) {
-    return fetch(server.url, {
+  function replayAs(bearer, { sessionId, eventId }, url = server.url, headers = {}) {
+    return fetch(url, {
       method: 'GET',
       headers: {
         Accept: 'text/event-stream',
         Authorization: `Bearer ${bearer}`,
         'Mcp-Session-Id': sessionId,
         'Last-Event-ID': eventId,
+        ...headers,
       },
     });
   }
@@ -635,6 +636,22 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
       /different server instance/,
       'an owner mismatch must be indistinguishable from an ordinary replay miss',
     );
+  });
+
+  for (const suffix of ['/claude', '?client=claude']) {
+    it(`does not replay the default catalog into the same user’s Claude directory connection at /mcp${suffix}`, async () => {
+      admitTwoPrincipals();
+      const owner = await openBufferedStream(PRO_BEARER);
+      const replay = await replayAs(PRO_BEARER, owner, server.url + suffix);
+      assert.equal(replay.status, 404);
+    });
+  }
+
+  it('does not replay a non-Claude stream into a Claude client on the shared endpoint', async () => {
+    admitTwoPrincipals();
+    const owner = await openBufferedStream(PRO_BEARER);
+    const replay = await replayAs(PRO_BEARER, owner, server.url, { 'User-Agent': 'Claude-User' });
+    assert.equal(replay.status, 404);
   });
 
   it('still replays for the principal that stored the stream', async () => {
@@ -968,10 +985,10 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
   let deps;
   let server;
   let aliasUrl;
-  let staticFetchCalls;
   const realFetch = globalThis.fetch;
   const cardText = readFileSync(new URL('../public/.well-known/mcp/server-card.json', import.meta.url), 'utf8');
   const guideText = readFileSync(new URL('../public/mcp-server.md', import.meta.url), 'utf8');
+  const setupHtml = readFileSync(new URL('../public/mcp-setup.html', import.meta.url), 'utf8');
 
   beforeEach(async () => {
     process.env.MCP_INTERNAL_HMAC_SECRET = HMAC_SECRET;
@@ -984,22 +1001,6 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     deps = makeProDeps().deps;
     server = await startMcpServer(mcpHandler, deps);
     aliasUrl = server.url.replace('/mcp', '/.well-known/mcp');
-    staticFetchCalls = [];
-    // The handler self-fetches the static card asset; the localhost harness
-    // has no static file server, so serve the on-disk card for that one URL
-    // and delegate everything else (including the test's own requests).
-    globalThis.fetch = (input, init) => {
-      const href = typeof input === 'string' ? input : input.url ?? String(input);
-      if (href.endsWith('/.well-known/mcp/server-card.json')) {
-        staticFetchCalls.push({ href, init });
-        return Promise.resolve(new Response(cardText, { status: 200, headers: { 'Content-Type': 'application/json' } }));
-      }
-      if (href.endsWith('/mcp-server.md')) {
-        staticFetchCalls.push({ href, init });
-        return Promise.resolve(new Response(guideText, { status: 200, headers: { 'Content-Type': 'text/markdown' } }));
-      }
-      return realFetch(input, init);
-    };
   });
 
   afterEach(async () => {
@@ -1009,6 +1010,21 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
       if (!(k in originalEnv)) delete process.env[k];
     });
     Object.assign(process.env, originalEnv);
+  });
+
+  it('serves only the restricted directory guide on plain GET and HEAD, preserving SSE semantics', async () => {
+    const url = server.url + '/claude';
+    for (const method of ['GET', 'HEAD']) {
+      const res = await fetch(url, { method, headers: { Accept: 'text/html' } });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type'), /text\/markdown/);
+      assert.match(res.headers.get('cache-control'), /no-store/);
+      const text = await res.text();
+      if (method === 'HEAD') assert.equal(text, '');
+      else assert.match(text, /get_world_brief/);
+      assert.doesNotMatch(text, /start_upgrade|checkoutTool|get_stock_research/);
+      assert.equal((await fetch(url, { method, headers: { Accept: 'text/event-stream' } })).status, 405);
+    }
   });
 
   it('plain GET serves the server card (manifest role), even with a foreign Origin', async () => {
@@ -1025,13 +1041,6 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     assert.equal(card.kind, 'product');
     assert.equal(card.serverUrl, 'https://worldmonitor.app/mcp');
     assert.equal(card.remotes?.[0]?.url, 'https://worldmonitor.app/mcp');
-    const cardFetch = staticFetchCalls.find(({ href }) => href.endsWith('/.well-known/mcp/server-card.json'));
-    assert.ok(cardFetch, 'server card must be loaded through the deployment self-fetch');
-    assert.equal(
-      new Headers(cardFetch.init?.headers).get('user-agent'),
-      'WorldMonitor-MCP/1.0 (+https://worldmonitor.app)',
-      'server-side fetches must identify WorldMonitor to the deployment edge',
-    );
     // The manifest is a static, immutable-per-deploy asset — it must stay
     // cacheable (it was `public, max-age=3600` as a static file). The MCP
     // no-store CORS bundle must NOT clobber that on the manifest GET, or every
@@ -1041,6 +1050,55 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     assert.doesNotMatch(res.headers.get('cache-control') ?? '', /no-store/);
   });
 
+  it('keeps Claude discovery separate from the cacheable general server card', async () => {
+    for (const url of [aliasUrl, `${aliasUrl}.json`]) {
+      const claude = await fetch(url, { headers: { 'User-Agent': 'Claude-User' } });
+      assert.match(claude.headers.get('cache-control'), /no-store/);
+      assert.ok(!(await claude.json()).tools.some(t => t.name === 'get_stock_research'));
+      const general = await fetch(url);
+      assert.match(general.headers.get('vary'), /User-Agent/i);
+      assert.match(general.headers.get('vary'), /Mcp-Session-Id/i);
+      assert.ok((await general.json()).tools.some(t => t.name === 'get_stock_research'));
+    }
+  });
+
+  it('uses the bearer or durable grant for both card aliases without recording usage', async () => {
+    const headers = { Authorization: `Bearer ${PRO_BEARER}` };
+    const resolve = deps.resolveBearerToContext;
+    let validations = 0;
+    for (const source of ['grant', 'bearer', 'generic']) {
+      deps.resolveBearerToContext = async token => ({ ...await resolve(token), claude: source === 'bearer' });
+      deps.validateProMcpToken = async (id, options) => {
+        assert.equal(id, PRO_TOKEN_ID);
+        assert.equal(options.recordUsage, false);
+        assert.equal(options.includeHostPolicy, true);
+        validations++;
+        return { ok: 'valid', userId: PRO_USER_ID, claude: source === 'grant' };
+      };
+      for (const url of [aliasUrl, `${aliasUrl}.json`]) {
+        for (const method of ['GET', 'HEAD']) {
+          const res = await fetch(url, { method, headers });
+          assert.equal(res.status, 200);
+          assert.match(res.headers.get('cache-control'), /no-store/);
+          if (method === 'HEAD') assert.equal(await res.text(), '');
+          else assert.equal((await res.json()).tools.some(t => t.name === 'get_stock_research'), source === 'generic');
+        }
+        const anon = await fetch(url);
+        assert.match(anon.headers.get('vary'), /Authorization/i);
+        assert.match(anon.headers.get('cache-control'), /max-age=3600/);
+        assert.ok((await anon.json()).tools.some(t => t.name === 'get_stock_research'));
+      }
+    }
+    assert.equal(validations, 12);
+    deps.validateProMcpToken = async () => ({ ok: 'revoked' });
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await fetch(aliasUrl, { method, headers });
+      assert.equal(denied.status, 401);
+      assert.match(denied.headers.get('cache-control'), /no-store/);
+      if (method === 'HEAD') assert.equal(await denied.text(), '');
+    }
+  });
+
   it('serves the card at the /.well-known/mcp.json alias too', async () => {
     const res = await fetch(`${aliasUrl}.json`, { headers: { Accept: 'application/json' } });
     assert.equal(res.status, 200);
@@ -1048,17 +1106,35 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     assert.equal(card.url, 'https://worldmonitor.app/mcp');
   });
 
-  it('plain GET /mcp serves the human-readable server guide (crawler-accessible discovery)', async () => {
+  it('browser GET /mcp serves HTML setup instructions', async () => {
     const res = await fetch(server.url, {
       headers: { Accept: 'text/html,application/xhtml+xml,*/*' },
     });
     assert.equal(res.status, 200, 'a plain GET /mcp must not be the transport 405 (Search Console reads it as "cannot access")');
-    assert.match(res.headers.get('content-type') ?? '', /text\/markdown/i);
+    assert.match(res.headers.get('content-type') ?? '', /text\/html/i);
     const body = await res.text();
-    assert.match(body, /# World Monitor MCP Server/, 'must be the mcp-server.md guide, not the JSON card');
+    assert.equal(body, setupHtml);
+    assert.match(body, /codex mcp login worldmonitor/);
+    assert.match(body, /Authenticate/);
     assert.match(body, /https:\/\/worldmonitor\.app\/mcp/, 'guide must advertise the apex transport URL');
     assert.match(res.headers.get('link') ?? '', /<https:\/\/worldmonitor\.app\/mcp>;\s*rel="canonical"/,
       'discovery representation must declare the apex endpoint canonical');
+    assert.match(res.headers.get('cache-control') ?? '', /no-store/);
+    const head = await fetch(server.url, { method: 'HEAD', headers: { Accept: 'text/html' } });
+    assert.equal(head.status, res.status);
+    assert.equal(head.headers.get('content-type'), res.headers.get('content-type'));
+    assert.equal(await head.text(), '');
+  });
+
+  it('keeps Markdown discovery for machine requests and rejected HTML', async () => {
+    for (const accept of ['*/*', 'text/markdown', 'application/json', 'text/html;q=0,*/*']) {
+      const res = await fetch(server.url, { headers: { Accept: accept } });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type') ?? '', /text\/markdown/i);
+      assert.equal(await res.text(), guideText);
+    }
+    const html = await fetch(server.url, { headers: { Accept: 'Text/HTML; q=0.9' } });
+    assert.match(html.headers.get('content-type') ?? '', /text\/html/i);
   });
 
   it('challenges an anonymous MCP client probing GET /mcp, whatever version it names', async () => {
@@ -1066,7 +1142,7 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     // MCP-Protocol-Version: 2024-11-05, looking for the 401 that names the
     // protected-resource metadata (RFC 9728 §5.1). A browser never sends the header.
     for (const version of ['2024-11-05', '2025-11-25']) {
-      const res = await fetch(server.url, { headers: { 'MCP-Protocol-Version': version } });
+      const res = await fetch(server.url, { headers: { 'MCP-Protocol-Version': version, Accept: 'text/html' } });
       assert.equal(res.status, 401, version);
       assert.equal(res.headers.get('cache-control'), 'no-store', version);
       assert.match(res.headers.get('www-authenticate') ?? '',
@@ -1080,62 +1156,49 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
     assert.equal(refused.status, 400);
   });
 
-  it('redirects discovery reads when deployment static-asset self-fetches fail', async () => {
-    // Import the implementation directly with a unique query so its module-scope
-    // document caches start empty; api/mcp.ts re-exports a shared handler module.
-    const fresh = await import(`../api/mcp/handler.ts?fallback=${Date.now()}-${Math.random()}`);
-    const fallbackServer = await startMcpServer(fresh.mcpHandler, deps);
-    const fallbackAliasUrl = fallbackServer.url.replace('/mcp', '/.well-known/mcp');
+  it('serves every discovery document when the deployment cannot be reached', async () => {
+    // Production smoke runs on 2026-09-04, 2026-11-04 and 2026-11-19 got a 302
+    // from an instance whose self-fetch of these assets failed. The documents
+    // ship inside the function bundle, so no read here
+    // may depend on the network. Import the implementation directly with a
+    // unique query so no module-scope state carries over from other tests.
+    const fresh = await import(`../api/mcp/handler.ts?unreachable=${Date.now()}-${Math.random()}`);
+    const isolatedServer = await startMcpServer(fresh.mcpHandler, deps);
+    const isolatedAliasUrl = isolatedServer.url.replace('/mcp', '/.well-known/mcp');
     const successfulStaticFetch = globalThis.fetch;
+    const assetFetches = [];
 
     globalThis.fetch = (input, init) => {
       const href = typeof input === 'string' ? input : input.url ?? String(input);
-      if (href.endsWith('/.well-known/mcp/server-card.json')) {
+      if (/\/(?:\.well-known\/mcp\/server-card\.json|mcp-server\.md|mcp-setup\.html)$/.test(href)) {
+        assetFetches.push(href);
         return Promise.reject(new Error('deployment self-fetch failed'));
-      }
-      if (href.endsWith('/mcp-server.md')) {
-        return Promise.resolve(new Response(null, { status: 503 }));
       }
       return realFetch(input, init);
     };
 
     try {
-      const cardFallback = await fetch(fallbackAliasUrl, {
-        headers: { Accept: 'application/json' },
-        redirect: 'manual',
-      });
-      assert.equal(cardFallback.status, 302);
-      assert.equal(cardFallback.headers.get('location'), '/.well-known/mcp/server-card.json');
-      assert.match(cardFallback.headers.get('vary') ?? '', /\bAccept\b(?!-)/i);
-      assert.match(cardFallback.headers.get('vary') ?? '', /\bLast-Event-ID\b/i);
+      const reads = [
+        { url: isolatedAliasUrl, accept: 'application/json', type: /application\/json/i, body: cardText },
+        { url: isolatedServer.url, accept: 'text/html,*/*', type: /text\/html/i, body: setupHtml },
+        { url: isolatedServer.url, accept: '*/*', type: /text\/markdown/i, body: guideText },
+      ];
+      for (const { url, accept, type, body } of reads) {
+        const res = await fetch(url, { headers: { Accept: accept }, redirect: 'manual' });
+        assert.equal(res.status, 200, `GET ${url} (${accept})`);
+        assert.match(res.headers.get('content-type') ?? '', type);
+        assert.equal(await res.text(), body);
+        assert.match(res.headers.get('vary') ?? '', /\bAccept\b(?!-)/i);
+        assert.match(res.headers.get('vary') ?? '', /\bLast-Event-ID\b/i);
 
-      const guideFallback = await fetch(fallbackServer.url, {
-        headers: { Accept: 'text/html,*/*' },
-        redirect: 'manual',
-      });
-      assert.equal(guideFallback.status, 302);
-      assert.equal(guideFallback.headers.get('location'), '/mcp-server.md');
-      assert.match(guideFallback.headers.get('vary') ?? '', /\bAccept\b(?!-)/i);
-      assert.match(guideFallback.headers.get('vary') ?? '', /\bLast-Event-ID\b/i);
-
-      const cardHeadFallback = await fetch(fallbackAliasUrl, {
-        method: 'HEAD',
-        headers: { Accept: 'application/json' },
-        redirect: 'manual',
-      });
-      assert.equal(cardHeadFallback.status, cardFallback.status);
-      assert.equal(cardHeadFallback.headers.get('location'), cardFallback.headers.get('location'));
-
-      const guideHeadFallback = await fetch(fallbackServer.url, {
-        method: 'HEAD',
-        headers: { Accept: 'text/html,*/*' },
-        redirect: 'manual',
-      });
-      assert.equal(guideHeadFallback.status, guideFallback.status);
-      assert.equal(guideHeadFallback.headers.get('location'), guideFallback.headers.get('location'));
+        const head = await fetch(url, { method: 'HEAD', headers: { Accept: accept }, redirect: 'manual' });
+        assert.equal(head.status, 200, `HEAD ${url} (${accept})`);
+        assert.equal(head.headers.get('content-type'), res.headers.get('content-type'));
+      }
+      assert.deepEqual(assetFetches, [], 'discovery documents must not be fetched over the network');
     } finally {
       globalThis.fetch = successfulStaticFetch;
-      await fallbackServer.close();
+      await isolatedServer.close();
     }
   });
 
@@ -1172,10 +1235,10 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
   });
 
   it('an SSE-flavoured GET /mcp still gets the transport 405, never the guide', async () => {
-    const res = await fetch(server.url, { headers: { Accept: 'text/event-stream' } });
+    const res = await fetch(server.url, { headers: { Accept: 'text/event-stream, text/html' } });
     assert.equal(res.status, 405, 'standalone SSE stream open must keep its graceful 405 signal');
     assert.match(res.headers.get('allow') ?? '', /\bPOST\b/);
-    assert.doesNotMatch(res.headers.get('content-type') ?? '', /text\/markdown/i);
+    assert.doesNotMatch(res.headers.get('content-type') ?? '', /text\/(markdown|html)/i);
   });
 
   it('classifies SSE Accept values case-insensitively and honors q=0', async () => {
@@ -1184,7 +1247,7 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
 
     const rejectedSse = await fetch(server.url, { headers: { Accept: 'text/event-stream;q=0, text/html' } });
     assert.equal(rejectedSse.status, 200, 'q=0 explicitly rejects SSE and must select the discovery guide');
-    assert.match(rejectedSse.headers.get('content-type') ?? '', /text\/markdown/i);
+    assert.match(rejectedSse.headers.get('content-type') ?? '', /text\/html/i);
   });
 
   it('HEAD /mcp preserves discovery, stream-open, and replay GET semantics', async () => {
@@ -1216,7 +1279,7 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
 
     const replay = await fetch(server.url, {
       method: 'HEAD',
-      headers: { Accept: 'application/json', 'Last-Event-ID': 'smoke-canary' },
+      headers: { Accept: 'text/html', 'Last-Event-ID': 'smoke-canary' },
     });
     assert.equal(replay.status, 401, 'HEAD must preserve the equivalent authenticated replay GET status');
     assert.match(replay.headers.get('www-authenticate') ?? '', /^Bearer\b/i);
@@ -1277,6 +1340,7 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
 describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#7818)', () => {
   const ORIGINAL_SLIDING_WINDOW = Ratelimit.slidingWindow;
   let server;
+  let deps;
   let denyLimiter;
   let limiterKeys;
 
@@ -1308,7 +1372,8 @@ describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#78
       },
     });
     const mod = await import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}-rl`);
-    server = await startMcpServer(mod.mcpHandler, makeProDeps().deps);
+    deps = makeProDeps().deps;
+    server = await startMcpServer(mod.mcpHandler, deps);
   });
 
   afterEach(async () => {
@@ -1318,6 +1383,36 @@ describe('api/mcp.ts — rate-limit denials stay correlatable over the wire (#78
       if (!(k in originalEnv)) delete process.env[k];
     });
     Object.assign(process.env, originalEnv);
+  });
+
+  it('limits credentialed server cards before auth while preserving anonymous discovery', async () => {
+    denyLimiter = true;
+    let lookups = 0;
+    const resolve = deps.resolveBearerToContext;
+    deps.resolveBearerToContext = token => { lookups++; return resolve(token); };
+    const headers = { Authorization: `Bearer ${PRO_BEARER}` };
+    const alias = server.url.replace('/mcp', '/.well-known/mcp');
+    for (const url of [alias, `${alias}.json`]) {
+      for (const method of ['GET', 'HEAD']) {
+        const denied = await fetch(url, { method, headers });
+        assert.equal(denied.status, 429);
+        assert.equal(denied.headers.get('retry-after'), '60');
+        assert.equal(denied.headers.get('cache-control'), 'no-store');
+        assert.equal(await denied.text(), '');
+      }
+      const anonymous = await fetch(url);
+      assert.equal(anonymous.status, 200);
+      assert.match(anonymous.headers.get('cache-control'), /max-age=3600/);
+      await anonymous.text();
+    }
+    assert.equal(lookups, 0);
+    assert.equal(limiterKeys.length, 4);
+    assert.ok(limiterKeys.every(key => key.startsWith('rl:mcp:anon:')));
+    denyLimiter = false;
+    const allowed = await fetch(alias, { headers });
+    assert.equal(allowed.status, 200);
+    assert.ok((await allowed.json()).tools.length);
+    assert.equal(lookups, 1);
   });
 
   it('an over-limit anonymous resources/read parses as a spec-valid JSONRPCError carrying the request id', async () => {

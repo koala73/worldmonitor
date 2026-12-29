@@ -2,6 +2,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 interface SourceMapEnv {
+  VERCEL?: string;
   VERCEL_ENV?: string;
   WM_EMIT_SOURCEMAPS?: string;
   SENTRY_AUTH_TOKEN?: string;
@@ -18,13 +19,24 @@ export function shouldEmitPublicSourceMaps(env: SourceMapEnv): boolean {
 }
 
 /**
+ * Only a Vercel build uploads source maps to Sentry. The maintainer's shell
+ * exports SENTRY_AUTH_TOKEN and every bootstrapped worktree links .env.local,
+ * so gating on the token alone made each local `vite build` emit hidden maps
+ * (about 1.6 GB more peak memory on the dashboard build) and upload a bundle
+ * under the `worldmonitor@<version>` release.
+ */
+export function shouldUploadSourceMapsToSentry(env: SourceMapEnv): boolean {
+  return env.VERCEL === '1' && Boolean(env.SENTRY_AUTH_TOKEN);
+}
+
+/**
  * Vite `build.sourcemap` value. Maps built only for the Sentry upload are
  * 'hidden': Sentry matches them by debug ID, so the bundles need no
  * sourceMappingURL comment pointing at a file that is never served.
  */
 export function viteSourcemapSetting(env: SourceMapEnv): boolean | 'hidden' {
   if (shouldEmitPublicSourceMaps(env)) return true;
-  return env.SENTRY_AUTH_TOKEN ? 'hidden' : false;
+  return shouldUploadSourceMapsToSentry(env) ? 'hidden' : false;
 }
 
 const SOURCE_MAP_FILE = /\.map(\.br|\.gz)?$/i;

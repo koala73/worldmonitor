@@ -6,11 +6,12 @@
  * `idleStop` is how long live video keeps playing without user activity.
  */
 
+import { CLOUD_PREFS_APPLIED_EVENT } from '../utils/cloud-prefs-events';
+
 const STORAGE_KEY_LIVE_STREAMS_ALWAYS_ON = 'wm-live-streams-always-on';
 export const LIVE_NEWS_AUTOPLAY_STORAGE_KEY = 'wm-live-news-autoplay';
 export const LIVE_MEDIA_IDLE_STOP_STORAGE_KEY = 'wm-live-media-idle-stop';
 const EVENT_NAME = 'wm-live-streams-settings-changed';
-const CLOUD_PREFS_APPLIED_EVENT = 'wm:cloud-prefs-applied';
 const OWN_KEYS: ReadonlySet<unknown> = new Set([
   STORAGE_KEY_LIVE_STREAMS_ALWAYS_ON,
   LIVE_NEWS_AUTOPLAY_STORAGE_KEY,

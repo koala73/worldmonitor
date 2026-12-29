@@ -1,9 +1,9 @@
 import type { MapLayers } from '@/types';
-import { DECK_POINT_LAYER_CATEGORY, categoryGlyphForLayer } from '@/config/map-layer-glyphs';
+import { DECK_POINT_LAYER_CATEGORY, DECK_POINT_LAYER_GLYPH_CATEGORY, categoryGlyphForLayer } from '@/config/map-layer-glyphs';
 
 export interface CategoryGlyphAtlas {
-  /** PNG data URL holding one badge cell per category. */
-  url: string;
+  /** Canvas holding one badge cell per category. deck.gl uploads it directly; a URL would be fetched. */
+  image: HTMLCanvasElement;
   mapping: Record<string, { x: number; y: number; width: number; height: number; anchorY: number; mask: false }>;
 }
 
@@ -24,7 +24,12 @@ export function getCategoryGlyphAtlas(): CategoryGlyphAtlas | null {
   cached = null;
   if (typeof document === 'undefined') return cached;
 
-  const keys = [...new Set(Object.values(DECK_POINT_LAYER_CATEGORY))] as Array<keyof MapLayers>;
+  const keys = [
+    ...new Set([
+      ...Object.values(DECK_POINT_LAYER_CATEGORY),
+      ...Object.values(DECK_POINT_LAYER_GLYPH_CATEGORY),
+    ]),
+  ] as Array<keyof MapLayers>;
   const rows = Math.ceil(keys.length / COLUMNS);
   const canvas = document.createElement('canvas');
   canvas.width = CELL * COLUMNS;
@@ -54,10 +59,6 @@ export function getCategoryGlyphAtlas(): CategoryGlyphAtlas | null {
     mapping[key] = { x, y, width: CELL, height: CELL, anchorY: CELL / 2, mask: false };
   });
 
-  try {
-    cached = { url: canvas.toDataURL('image/png'), mapping };
-  } catch {
-    cached = null;
-  }
+  cached = { image: canvas, mapping };
   return cached;
 }

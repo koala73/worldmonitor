@@ -8,7 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { coverageGap, sealAliases } from '../api/mcp/alias.ts';
 import { dispatchToolsCall } from '../api/mcp/dispatch.ts';
 import { mcpHandler } from '../api/mcp.ts';
-import { RETIRED_TOOLS, TOOL_ALIASES, TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { RETIRED_TOOLS, TOOL_ALIASES, TOOL_REGISTRY, buildPublicTool } from '../api/mcp/registry/index.ts';
 import { MCP_TOOLCALL_TELEMETRY_KEYS } from '../api/mcp/telemetry.ts';
 import { createMcpUsage, setUsageRpc } from '../api/mcp/usage.ts';
 import { BASE_URL, HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
@@ -71,10 +71,11 @@ function assertValid(schema, value, label) {
   assert.equal(validate(value), true, `${label}: ${JSON.stringify(validate.errors)}`);
 }
 
+// The schema a client reads from describe_tool; tools/list ships no outputSchema.
 function advertised(name) {
-  const tool = TOOL_LIST_RESPONSE.find((entry) => entry.name === name);
+  const tool = TOOL_REGISTRY.find((entry) => entry.name === name);
   assert.ok(tool, name);
-  return tool.outputSchema;
+  return buildPublicTool(tool, { compressDescriptions: false }).outputSchema;
 }
 
 function splitFamily(overrides = {}) {
@@ -186,6 +187,20 @@ describe('MCP tool aliases', { concurrency: false }, () => {
   beforeEach(() => {
     calls.length = 0;
     cache.clear();
+  });
+
+  it('serves the same filtered prices and debt through the grouped economic tool', async () => {
+    seedPriceBundle();
+    const args = { dataset: ['bigmac', 'national-debt'], country: 'US' };
+    const grouped = await call('get_economic_data', args);
+    const direct = await call('get_price_and_debt_indicators', args);
+    assert.equal(grouped.body.error, undefined);
+    const result = grouped.body.result.structuredContent;
+    assert.deepEqual(result.data, direct.body.result.structuredContent.data);
+    assert.deepEqual(result.data.bigmac.countries.map(c => c.code), ['US']);
+    assert.deepEqual(Object.keys(result.data).sort(), args.dataset);
+    assertValid(advertised('get_economic_data'), result, 'grouped price result');
+    assert.equal(grouped.pipe.count, direct.pipe.count);
   });
 
   it('sends only reporter 840 and the translated years to get_tariff_averages', async () => {
@@ -306,7 +321,8 @@ describe('MCP tool aliases', { concurrency: false }, () => {
     assert.equal(alias.status, 403);
     assert.equal(alias.body.error.code, -32002);
     assert.equal(alias.body.error.data.reason, 'upgrade-required');
-    assert.equal(alias.body.error.message, 'This tool requires a WorldMonitor Pro subscription.');
+    assert.match(alias.body.error.message, /^This tool requires a WorldMonitor Pro subscription\./);
+    assert.match(alias.body.error.message, /\$14\.99\/mo/);
     assert.equal(alias.body.result, undefined);
     assert.equal(JSON.stringify(alias.body).includes('datapoints'), false);
     assert.equal(alias.pipe.count, 0);
@@ -625,6 +641,40 @@ describe('sealAliases merge family', () => {
   it('refuses to seal when the target is missing or does not offer every merged dataset', () => {
     assert.throws(() => sealAliases([], [], [merge], [], accessOf), /unregistered target/);
     assert.throws(() => sealAliases([target(['outages', 'traffic'])], [], [merge], [], accessOf), /does not offer dataset ddos/);
+  });
+});
+
+describe('sealAliases rename family', () => {
+  const target = miniTool('get_five_factor_scorecard');
+  const rename = { kind: 'rename', name: 'list_five_factor_scorecards', target: 'get_five_factor_scorecard' };
+
+  it('passes arguments through unchanged when no translation is declared', () => {
+    const sealed = sealAliases([target], [], [rename], [], accessOf);
+    for (const args of [undefined, {}, { jmespath: 'scorecards[0]' }]) {
+      const resolved = sealed.resolve('list_five_factor_scorecards', args);
+      assert.equal(resolved.kind, 'alias');
+      assert.equal(resolved.tool.name, 'get_five_factor_scorecard');
+      assert.deepEqual(resolved.arguments, args ?? {});
+      assert.equal(resolved.argumentsShape, 'target', 'renamed arguments must meet the target input schema');
+      assert.match(resolved.notice.message, /now calls get_five_factor_scorecard/);
+    }
+    assert.equal(sealed.resolve('list_five_factor_scorecards', []).kind, 'invalid');
+    assert.deepEqual(sealed.describe('list_five_factor_scorecards').replacements, ['get_five_factor_scorecard']);
+  });
+
+  it('applies a declared translation and surfaces its violations', () => {
+    const translate = (args) => (args.bad
+      ? { ok: false, violations: [{ field: 'bad', description: 'bad is not accepted.' }] }
+      : { ok: true, arguments: { ...args, translated: true } });
+    const sealed = sealAliases([target], [], [{ ...rename, translate }], [], accessOf);
+    assert.deepEqual(sealed.resolve('list_five_factor_scorecards', { a: 1 }).arguments, { a: 1, translated: true });
+    const invalid = sealed.resolve('list_five_factor_scorecards', { bad: true });
+    assert.equal(invalid.kind, 'invalid');
+    assert.equal(invalid.violations[0].field, 'bad');
+  });
+
+  it('refuses to seal when the target is missing', () => {
+    assert.throws(() => sealAliases([], [], [rename], [], accessOf), /unregistered target/);
   });
 });
 

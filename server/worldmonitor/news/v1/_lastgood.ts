@@ -18,6 +18,7 @@ import {
   isAcceptableDigest,
   type DigestLike,
 } from '../../../../scripts/shared/digest-acceptance.mjs';
+import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 
 export { countDigestItems, isAcceptableDigest, type DigestLike };
 
@@ -87,13 +88,28 @@ export function attemptMetaKey(variant: string, lang: string): string {
  * OPERATOR RUNBOOK — revoking a URL:
  *   1. SADD news:digest:revoked-urls:v1 <url>
  *      Suppression happens on read, so this alone removes the item from every
- *      Redis-served path immediately: fresh build, digest cache hit, durable
- *      snapshot, and warm-isolate replay.
- *   2. PURGE THE CDN for /api/news/v1/list-feed-digest.
- *      The endpoint is the gateway's `slow` tier (s-maxage=1800,
- *      CDN-Cache-Control s-maxage=3600), so copies already in shared caches
- *      survive step 1. Once a revocation is live the handler stops feeding
- *      shared caches, but it cannot evict what is already stored.
+ *      Redis-served path within REVOCATION_MEMO_TTL_MS (10 s), the time each
+ *      instance reuses its last read: fresh build, digest cache hit, durable
+ *      snapshot, warm-isolate replay, and a country brief: a cached brief that
+ *      cites it is rebuilt, and a copy a caller sends is dropped from the request.
+ *   2. Wait one minute, then PURGE THE CDN, every query variant, for the
+ *      shared-cached routes that return article links:
+ *        /api/news/v1/list-feed-digest
+ *        /api/news/v1/list-source-items
+ *        /api/news/v1/list-country-headlines
+ *        /api/news/v1/list-news-pool
+ *        /api/news/v1/list-media-perspective
+ *        /api/news/v1/list-label-changes
+ *        /api/news/v1/search-claim-headlines
+ *        /api/intelligence/v1/search-gdelt-documents
+ *        /api/intelligence/v1/get-country-intel-brief
+ *        /api/bootstrap
+ *      The minute covers the 10 s memo plus a 25 s request that started before
+ *      the SADD; an earlier purge can be refilled by such a request.
+ *      Copies already in shared caches survive step 1 for their tier's
+ *      lifetime (RPC_CACHE_TIER and TIER_CDN_CACHE in server/gateway.ts). Once
+ *      a revocation is live no handler feeds the URL to shared caches, but
+ *      they cannot evict what is already stored.
  *   3. Optional, to force an immediate rebuild rather than waiting out the
  *      900s digest TTL:
  *        DEL news:digest:v1:<variant>:<lang>
@@ -109,10 +125,9 @@ export {
   type RevocationRead,
 } from '../../../_shared/digest-revocations';
 
-/** Key-cardinality clamp: variant/lang are request-supplied — only write
- *  scope keys for known variants and well-formed 2-letter languages. */
+/** Persist only supported digest languages and well-formed variant names. */
 export function isEligibleScope(variant: string, lang: string): boolean {
-  return /^[a-z]{2}$/.test(lang) && /^[a-z0-9-]+$/.test(variant);
+  return NEWS_LANGUAGES.has(lang) && /^[a-z0-9-]+$/.test(variant);
 }
 
 export interface AcceptedSnapshotMeta {

@@ -10,6 +10,7 @@ import { DAY_MIN, tokensToContentMeta } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import admin1Points from './data/dtm-admin1-points.json' with { type: 'json' };
 import iso3ToIso2 from './shared/iso3-to-iso2.json' with { type: 'json' };
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -90,15 +91,15 @@ function normalizeReason(reason) {
 export function buildOperations(rows, { points = admin1Points } = {}) {
   const latestByOperation = new Map();
   for (const row of rows) {
-    const date = String(row?.reportingDate ?? '').slice(0, 10);
-    if (!row?.admin0Pcode || !row?.operation || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const date = calendarIsoDate(String(row?.reportingDate ?? '').slice(0, 10));
+    if (!row?.admin0Pcode || !row?.operation || !date) continue;
     const key = `${row.admin0Pcode}\u0000${row.operation}`;
     if (!latestByOperation.has(key) || date > latestByOperation.get(key)) latestByOperation.set(key, date);
   }
 
   const operations = new Map();
   for (const row of rows) {
-    const date = String(row?.reportingDate ?? '').slice(0, 10);
+    const date = calendarIsoDate(String(row?.reportingDate ?? '').slice(0, 10));
     const key = `${row?.admin0Pcode}\u0000${row?.operation}`;
     if (latestByOperation.get(key) !== date) continue;
     const idps = Number(row.numPresentIdpInd);

@@ -223,13 +223,6 @@ describe('desktop runtime fetch', () => {
     delete (window as unknown as Record<string, unknown>).__wmFetchPatched;
   });
 
-  it('passes the Pro credential to the sidecar proxy', async () => {
-    cloudAuth.mockResolvedValue('Bearer clerk-jwt');
-    (await import('@/services/runtime')).installRuntimeFetchPatch();
-    await window.fetch('/api/bootstrap');
-    expect(proxy).toHaveBeenCalledWith('/api/bootstrap', '/api/bootstrap', undefined, 'Bearer clerk-jwt');
-  });
-
   it('never resolves a credential for local-only routes', async () => {
     cloudAuth.mockResolvedValue('Bearer clerk-jwt');
     (await import('@/services/runtime')).installRuntimeFetchPatch();
@@ -239,10 +232,7 @@ describe('desktop runtime fetch', () => {
   });
 });
 
-// Key issuance checks the caller's own standard session token, which carries
-// the Clerk session id; the desktop cloud credential is a template token
-// without one, so it must not replace the caller's bearer on that route.
-describe('desktop key issuance through the installed fetch wrapper', () => {
+describe('desktop caller credentials through the installed fetch wrapper', () => {
   const invoke = vi.fn(async (_cmd: string, _args: unknown) => ({ status: 200, headers: {}, body: [] }));
   beforeEach(() => {
     invoke.mockClear();
@@ -259,7 +249,7 @@ describe('desktop key issuance through the installed fetch wrapper', () => {
     return new Headers(payload.request.headers);
   }
 
-  for (const path of ['/api/user-api-keys', '/api/user-embed-keys?source=settings']) {
+  for (const path of ['/api/user-api-keys', '/api/user-embed-keys?source=settings', '/api/create-checkout']) {
     for (const pro of [true, false]) {
       it(`forwards the caller's session bearer for a ${pro ? 'Pro' : 'free'} desktop on ${path}`, async () => {
         entitled.value = pro;
@@ -275,6 +265,14 @@ describe('desktop key issuance through the installed fetch wrapper', () => {
       });
     }
   }
+
+  it('does not substitute a paid cloud credential when checkout has no caller bearer', async () => {
+    entitled.value = true;
+    clerkToken.mockResolvedValue('template-jwt');
+    (await import('@/services/runtime')).installRuntimeFetchPatch();
+    await window.fetch('/api/create-checkout', { method: 'POST' });
+    expect(sentHeaders().has('x-worldmonitor-user-authorization')).toBe(false);
+  });
 
   it('keeps the desktop cloud credential on other routes', async () => {
     entitled.value = true;

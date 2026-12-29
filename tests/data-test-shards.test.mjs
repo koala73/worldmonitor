@@ -160,18 +160,22 @@ test('every unit shard reads the one durations entry the run looked up, and one 
   assert.equal(save.with.path, path);
 });
 
-test('the shards and the built-output job together execute the complete data inventory exactly once, including new files', () => {
+test('the shards, built-output and docs jobs together execute the complete data inventory exactly once, including new files', () => {
   assert.ok(ciShardCount >= 2, `unit-shards matrix must list at least two shards, got ${JSON.stringify(ciShards)}`);
   assert.deepEqual(ciShards, Array.from({ length: ciShardCount }, (_, i) => i + 1), 'shard indices must be 1..N');
+  const shardCommand = workflow.jobs['unit-shards'].steps.find(step => step.run?.includes('npm run test:data')).run;
+  const exclusions = shardCommand.split(/\s+/).filter(arg => arg.startsWith('--exclude='));
+  const docsFiles = workflow.jobs['docs-stats'].steps.flatMap(step =>
+    [...(step.run ?? '').matchAll(/--test (tests\/[^\s]+\.test\.mjs)/g)].map(match => match[1]));
   const shards = ciShards.map((index) => {
-    const result = run([...patterns, '--built-output=exclude', `--shard=${index}/${ciShardCount}`, '--list']);
+    const result = run([...patterns, ...exclusions, '--built-output=exclude', `--shard=${index}/${ciShardCount}`, '--list']);
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   });
   const builtRun = run([...patterns, '--built-output=only', '--list']);
   assert.equal(builtRun.status, 0, builtRun.stderr);
   const built = JSON.parse(builtRun.stdout);
-  const all = [...shards.flat(), ...built];
+  const all = [...shards.flat(), ...built, ...docsFiles];
   assert.deepEqual(all.sort(), [...inventory].sort());
   assert.equal(new Set(all).size, inventory.length);
   assert.ok(shards.every((files) => files.length > 0), 'no CI shard may be empty');
@@ -253,7 +257,12 @@ test('real runner retains failures, built-output environment and timing evidence
     const failing = join(dir, 'failure.test.mjs');
     const timings = join(dir, 'timings.jsonl');
     writeFileSync(passing, "import { test } from 'node:test'; import assert from 'node:assert/strict'; test('built marker', () => assert.equal(process.env.WM_EXPECT_BUILT_OUTPUT, '1'));\n");
-    writeFileSync(failing, "import { test } from 'node:test'; test('failure', () => { throw new Error('fixture failure'); });\n");
+    writeFileSync(failing, [
+      "import { test } from 'node:test'; import assert from 'node:assert/strict';",
+      "test('passes', () => {});",
+      "test('failure', () => { throw new Error('fixture failure'); });",
+      "test('group', async (t) => { await t.test('inner', () => assert.equal(1, 2)); });",
+    ].join('\n'));
     const success = spawnSync(process.execPath, [runner, passing, '--timings', timings], {
       cwd: root, encoding: 'utf8', timeout: 30_000, env: { ...childEnv, WM_EXPECT_BUILT_OUTPUT: '1' },
     });
@@ -265,6 +274,12 @@ test('real runner retains failures, built-output environment and timing evidence
     const failure = run([failing]);
     assert.equal(failure.status, 1, failure.stdout + failure.stderr);
     assert.match(failure.stdout, /fixture failure/);
+    // unit-shard (1) on #12379 failed with no failing test anywhere in its log
+    // (#12380). The run ends with a recap on stderr naming each failed test and
+    // its error; a parent that failed only through a subtest is not repeated.
+    assert.match(failure.stderr, /failure\.test\.mjs:3 › failure\n +Error: fixture failure\n/);
+    assert.match(failure.stderr, /failure\.test\.mjs:4 › inner\n +AssertionError \[ERR_ASSERTION\]: Expected values to be strictly equal:\n[\s\S]*1 !== 2/);
+    assert.doesNotMatch(failure.stderr, /› (passes|group)\n/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

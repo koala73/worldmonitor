@@ -48,7 +48,7 @@ const CHANNELS_TS = resolve(root, 'src/services/live-channels.ts');
 const WEBCAMS_TS = resolve(root, 'src/components/LiveWebcamsPanel.ts');
 const TOPO_JSON = resolve(root, 'public/data/countries-110m.json');
 const TOPO_50M_JSON = resolve(root, 'public/data/countries-50m.json');
-const UN_TO_ISO2 = resolve(root, 'shared/un-to-iso2.json');
+const UN_TO_ISO2 = resolve(root, 'scripts/shared/un-to-iso2.json');
 
 // Map raster: equirectangular, 2 dots per column and 4 per row of braille.
 export const MAP = { width: 480, height: 200, lonMin: -180, lonMax: 180, latMin: -58, latMax: 84 };
@@ -264,11 +264,16 @@ const r2 = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : n);
 const pt = (lon, lat) => [r2(lon), r2(lat)];
 const compact = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0)));
 
+const figureText = (f) => f && `${f.value} (${f.source}, ${f.asOf})`;
+
 export function buildStaticLayers() {
   const cables = UNDERSEA_CABLES.map((c) => compact({
     id: c.id,
     name: c.name,
     points: c.points.map(([lon, lat]) => pt(lon, lat)),
+    segments: c.segments && c.segments.length > 1
+      ? c.segments.map((seg) => seg.map(([lon, lat]) => pt(lon, lat)))
+      : undefined,
     major: c.major || undefined,
     rfsYear: c.rfsYear,
     capacityTbps: c.capacityTbps,
@@ -299,7 +304,7 @@ export function buildStaticLayers() {
     bases: MILITARY_BASES.map((e) => point(e, { type: e.type, country: e.country, arm: e.arm, status: e.status, description: e.description })),
     ports: PORTS.map((e) => point(e, { country: e.country, type: e.type, rank: e.rank, note: e.note })),
     airports: MONITORED_AIRPORTS.map((e) => compact({ id: e.iata, name: e.name, lat: r2(e.lat), lon: r2(e.lon), iata: e.iata, icao: e.icao, city: e.city, country: e.country, region: e.region })),
-    datacenters: AI_DATA_CENTERS.map((e) => point(e, { owner: e.owner, country: e.country, status: e.status, chipType: e.chipType, chipCount: e.chipCount, powerMW: e.powerMW })),
+    datacenters: AI_DATA_CENTERS.map((e) => point(e, { owner: e.owner, country: e.country, status: e.status, chipType: e.chipType, chipCount: e.chipCount, chipCountBasis: e.chipCountBasis, h100Equivalent: e.h100Equivalent, powerMW: e.powerMW })),
     hotspots: INTEL_HOTSPOTS.map((e) => point(e, { subtext: e.subtext, location: e.location, level: e.level, description: e.description, agencies: e.agencies })),
     conflictZones: CONFLICT_ZONES.map((z) => compact({
       id: z.id,
@@ -309,8 +314,8 @@ export function buildStaticLayers() {
       lat: r2(z.center[1]),
       intensity: z.intensity,
       parties: z.parties,
-      casualties: z.casualties,
-      displaced: z.displaced,
+      casualties: figureText(z.casualties),
+      displaced: figureText(z.displaced),
       startDate: z.startDate,
       description: z.description,
     })),
@@ -408,7 +413,7 @@ export function buildCatalog({ channelsSource, webcamsSource, topo, topo50m, unT
       'src/components/LiveWebcamsPanel.ts',
       'src/config/geo-map.ts, geo.ts, airports.ts, ports.ts, military-bases.ts, ai-datacenters.ts, irradiators.ts, trade-routes.ts, chokepoint-registry.ts, finance-geo.ts, tech-geo.ts, commodity-geo.ts, gulf-fdi.ts, ai-research-labs.ts, startup-ecosystems.ts, tech-companies.ts, commodity-miners.ts',
       'shared/pipelines-data.ts',
-      'shared/un-to-iso2.json',
+      'scripts/shared/un-to-iso2.json',
       'public/data/countries-110m.json',
       'public/data/countries-50m.json',
     ],

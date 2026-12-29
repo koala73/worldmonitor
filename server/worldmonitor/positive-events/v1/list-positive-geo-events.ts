@@ -16,13 +16,6 @@ const FALLBACK_WINDOW_MS = 12 * 60 * 60 * 1000;
 // aged data still serves the fallback (issue #3706 review pass).
 let fallback: { events: PositiveGeoEvent[]; readAt: number; sourceTs: number } | null = null;
 
-// Test-only reset. The handler keeps `fallback` in module-local state for
-// cross-request availability; tests need to exercise the empty-path
-// branch deterministically without inheriting state from a previous test.
-export function __resetFallbackForTest(): void {
-  fallback = null;
-}
-
 export async function listPositiveGeoEvents(
   _ctx: ServerContext,
   _req: ListPositiveGeoEventsRequest,

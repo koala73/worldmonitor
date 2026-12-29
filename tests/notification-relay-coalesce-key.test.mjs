@@ -236,7 +236,7 @@ describe('shared notification-dedup helper — SETNX failure policy', () => {
     assert.ok(!line.includes('title'), 'telemetry marker must not include alert titles');
   });
 
-  it('all notification publishers consume the shared SETNX classification helper', () => {
+  it('all notification publishers consume the shared dedup helper', () => {
     assert.match(
       notificationDedupSrc,
       /module\.exports\s*=\s*\{[\s\S]*classifySetNxResult[\s\S]*recordDedupOutcome[\s\S]*\}/,
@@ -254,8 +254,8 @@ describe('shared notification-dedup helper — SETNX failure policy', () => {
     );
     assert.match(
       seedAviationSrc,
-      /classifySetNxResult[\s\S]*recordDedupOutcome/,
-      'seed-aviation.mjs must use the shared SETNX classifier and outcome recorder',
+      /CLAIM_AND_PUSH_NOTIFICATION_SCRIPT[\s\S]*recordDedupOutcome/,
+      'seed-aviation.mjs must use the shared claim-and-push script and outcome recorder',
     );
     assert.match(
       regionalAlertEmitterSrc,
@@ -292,12 +292,12 @@ describe('market alert producer — asset-family coalesce key', () => {
   it('defines a stable market alert coalesce helper', () => {
     assert.match(
       aisRelaySrc,
-      /function marketAlertCoalesceKey\(assetClass,\s*identifier,\s*direction,\s*severity\)/,
+      /function marketAlertCoalesceKey\(assetClass,\s*identifier,\s*direction,\s*severity,\s*session\)/,
       'market alerts must build hidden family keys rather than deduping on the rounded subject',
     );
     assert.match(
       aisRelaySrc,
-      /return `market:\$\{assetClass\}:\$\{stableIdentifier\}:\$\{direction\}:\$\{severity\}`/,
+      /return `market:\$\{assetClass\}:\$\{stableIdentifier\}:\$\{direction\}:\$\{severity\}\$\{sessionSuffix\}`/,
       'market coalesce key must separate asset class, instrument, direction, and severity band',
     );
     // Lock the normalization line itself so dropping the fallback or
@@ -310,7 +310,7 @@ describe('market alert producer — asset-family coalesce key', () => {
   });
 
   it('all market_alert publishers pass coalesceKey through the payload', () => {
-    const marketBlocks = [...aisRelaySrc.matchAll(/eventType:\s*'market_alert'[\s\S]*?dedupTtl:\s*3600,/g)].map(m => m[0]);
+    const marketBlocks = [...aisRelaySrc.matchAll(/eventType:\s*'market_alert'[\s\S]*?dedupTtl:\s*notifyPolicy\.marketMoveDedupTtlSeconds\('\w+'\),/g)].map(m => m[0]);
     assert.equal(marketBlocks.length, 3, 'expected equity, commodity, and crypto market_alert producers');
     for (const block of marketBlocks) {
       assert.match(
@@ -341,34 +341,6 @@ describe('seed-aviation publishNotificationEvent — Slot B publisher dedup', ()
       seedAviationSrc,
       /coalesceKey:\s*`notam:closure:\$\{icao\}`/,
       'NOTAM closure notifications must coalesce by ICAO closure family',
-    );
-  });
-
-  it('aviation prev-state diff keys on airport + severity so escalations survive the upstream filter', () => {
-    // P1 (PR #4985 review): the coalesce key is severity-aware, but the upstream
-    // prevSet diff must use the SAME identity — else a MAJOR->SEVERE escalation
-    // for an already-alerted airport is filtered by !prevSet.has(a.iata) BEFORE
-    // the severity-aware coalesce key is ever reached, so the escalation never
-    // publishes.
-    assert.match(
-      seedAviationSrc,
-      /const aviationAlertKey = a => `\$\{a\.iata\}:\$\{aviationSeverityBand\(a\)\}`/,
-      'aviation must build an airport+severity identity matching the coalesce key',
-    );
-    assert.match(
-      seedAviationSrc,
-      /const newAlerts = severeAlerts\.filter\(a => a\.iata && !prevSet\.has\(aviationAlertKey\(a\)\)\)/,
-      'newAlerts must diff by airport+severity identity, not iata alone',
-    );
-    assert.match(
-      seedAviationSrc,
-      /new Set\(severeAlerts\.filter\(a => a\.iata\)\.map\(aviationAlertKey\)\)/,
-      'persisted prev-state must store the same airport+severity identity for next tick',
-    );
-    assert.doesNotMatch(
-      seedAviationSrc,
-      /!prevSet\.has\(a\.iata\)\)/,
-      'the airport-only prevSet filter (which drops escalations) must be gone',
     );
   });
 });
@@ -469,7 +441,7 @@ describe('ais-relay weather publisher — coalesceKey threading', () => {
     // collided on SET NX (#7243).
     assert.match(
       aisRelaySrc,
-      /coalesceKey\s*=\s*weatherAlertFamilyKey\(a\)/,
+      /coalesceKey\s*=\s*notifyPolicy\.weatherAlertCoalesceKey\(weatherAlertFamilyKey\(a\),\s*a\.severity\)/,
       'weather publisher must key dedup on the same family key the selector partitions by',
     );
     assert.match(

@@ -4,7 +4,8 @@
  * Single implementation used by seed-market-quotes, seed-commodity-quotes, seed-etf-flows.
  */
 
-import { CHROME_UA, sleep } from './_seed-utils.mjs';
+import { CHROME_UA, sleep, roundSparkline } from './_seed-utils.mjs';
+import { energyQuoteProvenance } from './shared/oil-quote-provenance.cjs';
 
 export const AV_PHYSICAL_MAP = {
   'CL=F': 'WTI',
@@ -44,14 +45,14 @@ async function avFetch(url, label) {
 
 /**
  * Fetch physical commodity quote from AV daily series.
- * Returns price, day-over-day change, and a 7-point sparkline from daily closes.
+ * Returns price, day-over-day change, and a sparkline of the last 7 daily closes.
  *
  * Note: AV physical commodity endpoints are daily-close data (not intraday).
  * Prices reflect the most recent market-day close.
  *
  * @param {string} yahooSymbol
  * @param {string} apiKey
- * @returns {Promise<{ price: number; change: number; sparkline: number[] } | null>}
+ * @returns {Promise<{ price: number; change: number; sparkline: number[]; sparklineIntervalSeconds?: number; sparklineStartAt?: number } | null>}
  */
 export async function fetchAvPhysicalCommodity(yahooSymbol, apiKey) {
   const fn = AV_PHYSICAL_MAP[yahooSymbol];
@@ -68,9 +69,16 @@ export async function fetchAvPhysicalCommodity(yahooSymbol, apiKey) {
     const prev = parseFloat(data[1].value);
     if (!Number.isFinite(latest) || latest <= 0) return null;
     const change = (Number.isFinite(prev) && prev > 0) ? ((latest - prev) / prev) * 100 : 0;
-    // Build sparkline from last 7 daily closes (oldest → newest)
-    const sparkline = data.slice(0, 7).map(d => parseFloat(d.value)).filter(Number.isFinite).reverse();
-    return { price: latest, change, sparkline };
+    const days = data.slice(0, 7)
+      .map(d => ({ value: parseFloat(d.value), at: Date.parse(d.date) }))
+      .filter(d => Number.isFinite(d.value) && Number.isFinite(d.at))
+      .reverse();
+    return {
+      price: latest, change,
+      sparkline: roundSparkline(days.map(d => d.value)),
+      ...(days.length > 0 && { sparklineIntervalSeconds: 86400, sparklineStartAt: days[0].at }),
+      ...energyQuoteProvenance(yahooSymbol, 'Alpha Vantage', 'spot', Date.parse(data[0].date)),
+    };
   } catch (err) {
     console.warn(`  [AV] ${fn} parse error: ${err.message}`);
     return null;
@@ -84,7 +92,7 @@ export async function fetchAvPhysicalCommodity(yahooSymbol, apiKey) {
  *
  * @param {string} fromCurrency  e.g. 'SAR', 'EUR', 'JPY'
  * @param {string} apiKey
- * @returns {Promise<{ price: number; change: number; sparkline: number[] } | null>}
+ * @returns {Promise<{ price: number; change: number; sparkline: number[]; priceAt?: number } | null>}
  */
 export async function fetchAvFxDaily(fromCurrency, apiKey) {
   if (fromCurrency === 'USD') return { price: 1.0, change: 0, sparkline: [] };
@@ -103,7 +111,8 @@ export async function fetchAvFxDaily(fromCurrency, apiKey) {
     if (!Number.isFinite(latest) || latest <= 0) return null;
     const change = (Number.isFinite(prev) && prev > 0) ? ((latest - prev) / prev) * 100 : 0;
     const sparkline = dates.slice(0, 7).map(d => parseFloat(series[d]['4. close'])).filter(Number.isFinite).reverse();
-    return { price: latest, change, sparkline };
+    const priceAt = Date.parse(dates[0]);
+    return { price: latest, change, sparkline, ...(Number.isFinite(priceAt) && { priceAt }) };
   } catch (err) {
     console.warn(`  [AV] FX_DAILY/${fromCurrency} parse error: ${err.message}`);
     return null;
@@ -135,18 +144,25 @@ export async function fetchAvBulkQuotes(symbols, apiKey) {
         console.warn(`  [AV] Rate limit hit${remaining > 0 ? ` — dropping ${remaining} remaining symbols` : ''}: ${String(json.Information).slice(0, 80)}`);
         break;
       }
+      // A key without the realtime premium plan gets a fixed illustration
+      // payload (MSFT/AAPL/IBM from 2024) with this notice, not real quotes.
+      if (/premium endpoint|illustration purposes/i.test(String(json.message || ''))) {
+        console.warn('  [AV] REALTIME_BULK_QUOTES needs a realtime premium plan; this key gets sample data only — skipping AV bulk quotes');
+        break;
+      }
       if (!Array.isArray(json.data)) {
         console.warn('  [AV] Unexpected response:', JSON.stringify(json).slice(0, 200));
         continue;
       }
       for (const item of json.data) {
-        const price = parseFloat(item.price);
-        const prevClose = parseFloat(item['previous close']);
+        // Rows carry `close`, `previous_close` and `change_percent` (#12048).
+        const price = parseFloat(item.close);
+        const prevClose = parseFloat(item.previous_close);
         const volume = parseInt(item.volume || '0', 10);
         if (!Number.isFinite(price) || price <= 0) continue;
         const changePct = (Number.isFinite(prevClose) && prevClose > 0)
           ? ((price - prevClose) / prevClose) * 100
-          : parseFloat((item['change percent'] || '0').replace('%', ''));
+          : parseFloat(String(item.change_percent || '0').replace('%', ''));
         results.set(item.symbol, {
           price,
           change: Number.isFinite(changePct) ? changePct : 0,

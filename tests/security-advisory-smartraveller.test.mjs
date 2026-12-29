@@ -144,6 +144,16 @@ describe('advisory source health', () => {
       errorCode: 'ADVISORY_REGISTER_MISSING_AU',
       failedSources: ['AU'],
       emptyFeeds: ['Australia DFAT Smartraveller', 'CDC Travel Notices'],
+      sourceHealth: {
+        AU: {
+          lastSuccessAt: null, firstFailureAt: Date.parse(report.fetchedAt), consecutiveFailures: 1,
+          retainedUntil: null, retainedRecordCount: 0,
+        },
+      },
+      consecutiveSourceFailures: 1,
+      lastSourceAttemptAt: Date.parse(report.fetchedAt),
+      // No prior AU publication, so there is no last success to hold the alarm on.
+      lastSourceSuccessAt: undefined,
     });
   });
 
@@ -184,7 +194,7 @@ describe('advisory source health', () => {
       ...freshnessMetaDiagnosticsPatch(previous),
       ...freshnessMetaDiagnosticsPatch(freshnessMetaPatch),
     }));
-    assert.deepEqual(merged, { sourceState: 'ok', emptyFeeds: [] });
+    assert.deepEqual(merged, { sourceState: 'ok', emptyFeeds: [], lastSourceAttemptAt: Date.parse(report.fetchedAt) });
   });
 
   // When no register yields a level the report fails validation and runSeed
@@ -205,7 +215,9 @@ describe('advisory source health', () => {
   it('wires the diagnostics into the seed run: stripped from both keys, written on publish and on a validation skip', async () => {
     const source = readFileSync(new URL('../scripts/seed-security-advisories.mjs', import.meta.url), 'utf8');
     assert.match(source, /publishTransform: advisoryPublishTransform/);
-    assert.match(source, /key: BOOTSTRAP_KEY, transform: advisoryPublishTransform/);
+    // The bootstrap transform strips the diagnostics through advisoryPublishTransform.
+    assert.match(source, /key: BOOTSTRAP_KEY, transform: advisoryBootstrapTransform/);
+    assert.match(source, /export function advisoryBootstrapTransform\(data\) \{\n.*= advisoryPublishTransform\(data\);/);
     assert.match(source, /afterPublish: advisoryAfterPublish/);
     assert.match(source, /afterValidationSkip: advisoryAfterPublish/);
   });

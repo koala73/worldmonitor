@@ -56,10 +56,96 @@ export function browserIntelSources(catalog: BrowserCatalog): BrowserCatalogFeed
 }
 
 /**
+ * URL-free metadata for a browser catalog feed.
+ *
+ * Startup code (App, panel-layout, cloud-prefs-sync, event-handlers, normal
+ * digest news loading) never reads `feed.url` — URLs are only needed by the
+ * desktop RSS outage fallback (`fetchCategoryFeeds`). Keeping the metadata
+ * slice separate keeps ~155 kB of RSS URL strings out of the deferred App
+ * graph.
+ */
+export interface BrowserCatalogFeedMeta {
+  name: string;
+  type?: string;
+  lang?: string;
+  fetchInAllLanguages?: boolean;
+  strategicDefault?: boolean;
+  digestLang?: string;
+  /** Non-empty only when the feed's URL is a per-language map; used by locale boost. */
+  urlLangs?: string[];
+  /**
+   * Optional URL-dedup token emitted ONLY for the handful of feeds where
+   * deduplicating across editions by name differs from deduplicating by URL.
+   * Ensures CANONICAL_FEEDS_META matches CANONICAL_FEEDS bit-for-bit.
+   */
+  dedupKey?: string;
+}
+
+/**
+ * Compact wire encoding emitted into `src/config/news-catalog.meta.generated.ts`:
+ * - plain string when only `name` is set (~80% of feeds)
+ * - tuple `[name, lang, digestLang, flags, urlLangs?, type?, dedupKey?]`
+ *   with `flags = (strategicDefault ? 1 : 0) | (fetchInAllLanguages ? 2 : 0)`
+ *   and trailing empty fields trimmed.
+ */
+export type PackedBrowserFeedMeta =
+  | string
+  | [
+    name: string,
+    lang?: string | null,
+    digestLang?: string | null,
+    flags?: number | null,
+    urlLangs?: string[] | null,
+    type?: string | null,
+    dedupKey?: string | null,
+  ];
+
+export interface BrowserCatalogMeta {
+  version: 3;
+  editions: Record<string, Record<string, PackedBrowserFeedMeta[]>>;
+  intel: PackedBrowserFeedMeta[];
+  digestLayout: Record<string, string[]>;
+}
+
+export function unpackBrowserFeedMeta(entry: PackedBrowserFeedMeta): BrowserCatalogFeedMeta {
+  if (typeof entry === 'string') return { name: entry };
+  const [name, lang, digestLang, rawFlags, urlLangs, type, dedupKey] = entry;
+  const flags = rawFlags ?? 0;
+  const meta: BrowserCatalogFeedMeta = { name };
+  if (lang) meta.lang = lang;
+  if (digestLang) meta.digestLang = digestLang;
+  if (flags & 1) meta.strategicDefault = true;
+  if (flags & 2) meta.fetchInAllLanguages = true;
+  if (urlLangs && urlLangs.length > 0) meta.urlLangs = urlLangs;
+  if (type) meta.type = type;
+  if (dedupKey) meta.dedupKey = dedupKey;
+  return meta;
+}
+
+/** Browser metadata view of one edition: category → feed metadata, in browser order. */
+export function browserCategoryFeedMeta(
+  catalog: BrowserCatalogMeta,
+  edition: string,
+): Record<string, BrowserCatalogFeedMeta[]> {
+  const categories = catalog.editions[edition];
+  if (!categories) throw new Error(`news catalog: no browser layout for edition "${edition}"`);
+  return Object.fromEntries(
+    Object.entries(categories).map(([category, feeds]) => [category, feeds.map(unpackBrowserFeedMeta)]),
+  );
+}
+
+export function browserIntelSourceMeta(catalog: BrowserCatalogMeta): BrowserCatalogFeedMeta[] {
+  return catalog.intel.map(unpackBrowserFeedMeta);
+}
+
+/**
  * Editions whose digest carries `category`, in layout order. A panel the user
  * added from another edition reads these digests instead of fetching feeds.
  */
-export function digestEditionsForCategory(catalog: BrowserCatalog, category: string): string[] {
+export function digestEditionsForCategory(
+  catalog: Pick<BrowserCatalog, 'digestLayout'>,
+  category: string,
+): string[] {
   return Object.entries(catalog.digestLayout)
     .filter(([, categories]) => categories.includes(category))
     .map(([edition]) => edition);

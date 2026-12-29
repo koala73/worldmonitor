@@ -66,6 +66,46 @@ export function normalizeAdvisorySnapshot(value) {
   return advisories ? { advisories, byCountry } : null;
 }
 
+const REGISTER_LEVELS = new Set(['normal', 'caution', 'reconsider', 'do-not-travel']);
+// The UK FCDO's warnings ('none' or e.g. 'all-parts+essential-parts') and the
+// CDC's travel health notice levels have their own scales.
+const OTHER_REGISTER_LEVEL = /^(none|(all|essential)-(whole|parts)(\+(all|essential)-(whole|parts)){0,3}|cdc-[1-4])$/;
+
+/** A register row has the advisory item shape; its `pubDate` is '' when the feed gave no date. */
+export function isAdvisoryRegisterLevel(item) {
+  return record(item)
+    && typeof item.country === 'string' && /^[A-Z]{2}$/.test(item.country)
+    && text(item.title) && text(item.source) && text(item.sourceCountry) && (REGISTER_LEVELS.has(item.level) || OTHER_REGISTER_LEVEL.test(item.level))
+    && typeof item.pubDate === 'string' && (item.pubDate === '' || Number.isFinite(Date.parse(item.pubDate)))
+    && text(item.link) && /^https:\/\//.test(item.link);
+}
+
+/**
+ * The per-government register levels of an advisory snapshot. Absent (a seed
+ * written before the field existed) is an empty list. Drop invalid rows and
+ * expired carry-forward rows even if a failed seed left the snapshot in place.
+ */
+// The seeder carries a missed AU or UK register forward for this long after its
+// last successful publication (scripts/seed-security-advisories.mjs).
+export const ADVISORY_REGISTER_RETENTION_MS = 3 * 60 * 60_000;
+const RETAINED_ADVISORY_REGISTERS = new Set(['AU', 'UK']);
+
+export function normalizeAdvisoryRegisterLevels(value) {
+  if (!record(value) || !Array.isArray(value.registerLevels)) return [];
+  const now = Date.now();
+  // A healthy snapshot carries no retention entry, but skipped publications
+  // can keep it in Redis past its own window. Bound its AU and UK rows by the
+  // snapshot's publication time.
+  const publishedAt = Date.parse(value.fetchedAt);
+  return value.registerLevels.filter((row) => {
+    if (!isAdvisoryRegisterLevel(row)) return false;
+    const retention = value.registerRetention?.[row.sourceCountry];
+    if (retention != null) return Number.isSafeInteger(retention.retainedUntil) && now < retention.retainedUntil;
+    if (!RETAINED_ADVISORY_REGISTERS.has(row.sourceCountry) || !Number.isFinite(publishedAt)) return true;
+    return now < publishedAt + ADVISORY_REGISTER_RETENTION_MS;
+  });
+}
+
 export function isGdeltArticle(value) {
   return record(value) && text(value.title) && text(value.url)
     && ['source', 'date', 'image', 'language'].every(field => typeof value[field] === 'string')

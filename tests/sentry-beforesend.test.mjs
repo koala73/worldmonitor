@@ -158,10 +158,45 @@ describe('default PII collection', () => {
 });
 
 describe('ignoreErrors filters', () => {
-  it('suppresses Clerk SDK UI chunk load failure', () => {
-    assert.ok(
-      isIgnored('[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js'),
-      'Clerk SDK load-failure message must be ignored',
+  it('suppresses the DuckDuckGo script-message-handler bridge rejection (WORLDMONITOR-1EH)', () => {
+    assert.ok(isIgnored('Script message handler is unavailable', 'Error'));
+  });
+
+  it('does NOT suppress a longer first-party message sharing the bridge phrase', () => {
+    assert.ok(!isIgnored('Script message handler is unavailable for panel news', 'Error'));
+    assert.ok(!isIgnored('Message handler is unavailable', 'Error'));
+  });
+
+  it('relocates Clerk SDK UMD load failure and timeout out of ignoreErrors so owned interactive clicks survive while passive loads stay dropped', () => {
+    const cases = [
+      { msg: '[clerk] failed to load https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js', type: 'Error' },
+      { msg: '[clerk] timed out loading https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js', type: 'TimeoutError' },
+      { msg: '[clerk] timed out loading https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js', type: 'TimeoutError' },
+    ];
+    for (const { msg, type } of cases) {
+      assert.equal(
+        isIgnored(msg, type),
+        false,
+        `must live in beforeSend rather than ignoreErrors so tags.kind can rescue interactive Sign In failures (${msg})`,
+      );
+      assert.equal(
+        beforeSend(makeEvent(msg, type, [firstPartyFrame()])),
+        null,
+        `unowned/passive Clerk UMD load error must still be suppressed (${msg})`,
+      );
+      const owned = makeEvent(msg, type, [firstPartyFrame()]);
+      owned.tags = { surface: 'clerk', action: 'open-sign-in', reason: 'clerk-load-failed', kind: 'auth_surface_failed' };
+      assert.equal(
+        beforeSend(owned),
+        owned,
+        `interactive Sign In failure with kind=auth_surface_failed must survive beforeSend (${msg})`,
+      );
+    }
+    const nonClerkTimeout = makeEvent('[clerk] timed out loading https://example.com/not-clerk.js', 'TimeoutError', [firstPartyFrame()]);
+    assert.equal(
+      beforeSend(nonClerkTimeout),
+      nonClerkTimeout,
+      'non-Clerk script URL must not be suppressed by the Clerk UMD load rule',
     );
   });
 
@@ -645,6 +680,8 @@ describe('Vite CSS preload failures (WORLDMONITOR-XT)', () => {
     for (const url of [
       'https://www.worldmonitor.app/assets/happy-theme-DInLuQYM.css',
       'https://tech.worldmonitor.app/assets/debugbear-rum-9hl8Iil4.css',
+      'https://www.worldmonitor.app/assets/happy-theme-DInLuQYM.css?dpl=dpl_muc6HNuA5L2PCWf1YwFTkJkSGu6X',
+      '/assets/debugbear-rum-9hl8Iil4.css?dpl=dpl_muc6HNuA5L2PCWf1YwFTkJkSGu6X',
     ]) {
       assert.equal(beforeSend(makeEvent(`Unable to preload CSS for ${url}`, 'Error', [helperFrame()])), null, url);
     }
@@ -1125,6 +1162,39 @@ describe('zero-frame async-rejection patterns (timeout / DOMException / OOM / DO
       [{ filename: '<anonymous>', lineno: 1 }, { filename: '<anonymous>', lineno: 1 }],
     );
     assert.equal(beforeSend(event), null);
+  });
+
+  // WORLDMONITOR-1F5: the same insertion path, but the injected source parses
+  // and then redeclares a top-level binding it already declared on an earlier
+  // insertion. Chrome folds that into the same appendChild prefix. Our bundle
+  // is ES modules, so no first-party top-level `const` lands in the global
+  // lexical scope, and a duplicate inside one module fails the build.
+  it("suppresses an injected script's appendChild redeclaration with only <anonymous> frames", () => {
+    const event = makeEvent(
+      "Failed to execute 'appendChild' on 'Node': Identifier 'API_URL' has already been declared",
+      'SyntaxError',
+      [{ filename: '<anonymous>', lineno: 6 }, { filename: '<anonymous>', lineno: 7 }],
+    );
+    assert.equal(beforeSend(event), null);
+  });
+
+  it('lets through an appendChild redeclaration attributed to a first-party script loader', () => {
+    const event = makeEvent(
+      "Failed to execute 'appendChild' on 'Node': Identifier 'API_URL' has already been declared",
+      'SyntaxError',
+      [{ filename: 'src/services/analytics.ts', lineno: 494, function: 'loadUmamiScript' },
+        { filename: '<anonymous>', lineno: 1 }],
+    );
+    assert.ok(beforeSend(event) !== null);
+  });
+
+  it('keeps a bare redeclaration (no appendChild prefix) frame-blind rules cannot attribute', () => {
+    // Only the DOM-insertion prefix ties the error to an inserted script; a
+    // bare redeclaration of an identifier the ignoreErrors list does not name
+    // still reports.
+    const event = makeEvent("Identifier 'API_URL' has already been declared", 'SyntaxError',
+      [{ filename: '<anonymous>', lineno: 6 }]);
+    assert.ok(beforeSend(event) !== null);
   });
 
   it("suppresses an injected script's Unexpected identifier with only <anonymous> frames", () => {
@@ -2984,6 +3054,18 @@ describe('document-URL-only CSP EvalError (WORLDMONITOR-161)', () => {
     assert.ok(beforeSend(makeEvent(MSG, 'EvalError', [])) !== null);
   });
 
+  // Calling Function without `new` builds a function from a string just as `new Function` does.
+  const STRING_EVAL = /\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(|\bset(?:Timeout|Interval)\s*\(\s*['"`]/;
+
+  it('recognises every string-evaluating call the licence pin guards', () => {
+    for (const body of ['eval("x")', 'new Function("x")', 'Function("return 1")()', 'window.Function("x")', 'setTimeout("x()", 1)']) {
+      assert.ok(STRING_EVAL.test(body), body);
+    }
+    for (const body of ['isFunction(x)', 'setTimeout(run, 1)', 'typeof Function']) {
+      assert.ok(!STRING_EVAL.test(body), body);
+    }
+  });
+
   it('pins the licence: no inline script in an HTML entry evaluates a string', () => {
     const root = resolve(__dirname, '..');
     const offenders = readdirSync(root)
@@ -2991,7 +3073,7 @@ describe('document-URL-only CSP EvalError (WORLDMONITOR-161)', () => {
       .flatMap((name) => {
         const html = readFileSync(join(root, name), 'utf-8');
         return [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
-          .filter(([, body]) => /\beval\s*\(|\bnew\s+Function\b|\bset(?:Timeout|Interval)\s*\(\s*['"`]/.test(body))
+          .filter(([, body]) => STRING_EVAL.test(body))
           .map(() => name);
       });
     assert.deepEqual(offenders, [],
@@ -3114,6 +3196,33 @@ describe('fetch failures while the page unloads (WORLDMONITOR-1AY)', () => {
 
   it('keeps a non-TypeError carrying fetch-failure wording while unloading', () => {
     assert.ok(beforeSend(claimedLoadFailure('Load failed (api.worldmonitor.app)', 'Error'), DESKTOP_NAVIGATOR, 'production', true));
+  });
+});
+
+// ─── WORLDMONITOR-19D: worker throw forwarded to the page as `Uncaught TypeError` ─
+//
+// A NetCast TV browser without `String.prototype.replaceAll` crashed inside the
+// maplibre-gl worker chunk. WebKit forwards the worker's uncaught throw to the
+// page as a plain `Error` whose message carries the `Uncaught TypeError: `
+// prefix, which the vendor-internal TypeError rule did not recognise.
+describe('beforeSend — vendor worker TypeError forwarded with an `Uncaught` prefix (WORLDMONITOR-19D)', () => {
+  const MSG = 'Uncaught TypeError: t.slice(...).replaceAll is not a function';
+  const workerFrame = { filename: 'https://www.worldmonitor.app/assets/maplibre-gl-worker-Ab12Cd.js', lineno: 5, colno: 100, function: '?' };
+
+  it('drops it when the only frame is the maplibre worker chunk', () => {
+    assert.equal(beforeSend(makeEvent(MSG, 'Error', [workerFrame])), null);
+  });
+
+  it('keeps it when a first-party frame shares the stack', () => {
+    assert.ok(beforeSend(makeEvent(MSG, 'Error', [workerFrame, firstPartyFrame('/assets/main-AbC123.js', 'boot')])) !== null);
+  });
+
+  it('keeps it when the only frame is a first-party chunk', () => {
+    assert.ok(beforeSend(makeEvent(MSG, 'Error', [firstPartyFrame('/assets/main-AbC123.js', 'boot')])) !== null);
+  });
+
+  it('keeps a non-TypeError `Uncaught` message from the same worker chunk', () => {
+    assert.ok(beforeSend(makeEvent('Uncaught Error: worker failed', 'Error', [workerFrame])) !== null);
   });
 });
 

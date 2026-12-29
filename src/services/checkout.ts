@@ -11,12 +11,39 @@
  * UI code calls startCheckout(productId) -- everything else is internal.
  */
 
+import { welcomeExperiment } from '../../shared/welcome-experiment';
+import { deriveActivationAccountKey } from '../../shared/activation-account-key';
 import type { DodoProductId } from '@/config/products';
+import { isPurchaseActive } from './checkout-access';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
-import { openBillingPortal, prereserveBillingPortalTab } from './billing';
-import { getCurrentClerkUser, getClerkToken, openSignIn } from './clerk';
-import { subscribeAuthState } from './auth-state';
-import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
+import {
+  openBillingPortal,
+  prereserveBillingPortalTab,
+  requestApiStarterSwitch,
+  requestProAnnualSwitch,
+  requestProBusinessUpgrade,
+} from './billing';
+import {
+  getClerkHydrationError,
+  getClerkToken,
+  getCurrentClerkUser,
+  initClerk,
+  isClerkAuthEnabled,
+  isClerkReady,
+  openSignIn,
+} from './clerk';
+import { getAuthState, subscribeAuthState } from './auth-state';
+import { loadCheckoutAttempt, saveCheckoutAttempt, clearCheckoutAttempt, type CheckoutAttempt } from './checkout-attempt';
+import {
+  clearPendingCheckoutIntent,
+  consumePostCheckoutFlag,
+  capturePendingCheckoutIntentFromUrl,
+  getPendingCheckoutRevision,
+  initCheckoutWatchers,
+  loadPendingCheckoutIntent,
+  savePendingCheckoutIntent,
+  type PendingCheckoutIntent,
+} from './checkout-boot-state';
 import { safeHostedCheckoutUrl } from './hosted-checkout-url';
 import {
   classifyHttpCheckoutError,
@@ -37,30 +64,52 @@ import {
   postCreateCheckout,
 } from './checkout-transport';
 import { runNoUserPath } from './checkout-no-user-policy';
-import { buildCheckoutReportTags, shouldSkipSentryForAction } from './checkout-sentry-policy';
-import { isEntitled, onEntitlementChange } from './entitlements';
+import {
+  buildCheckoutReportFingerprint,
+  buildCheckoutReportTags,
+  shouldSkipSentryForAction,
+} from './checkout-sentry-policy';
+import {
+  getEntitlementState,
+  getEntitlementVerificationStatus,
+  onEntitlementChange,
+} from './entitlements';
 import {
   CLASSIC_AUTO_DISMISS_MS,
+  CLERK_HYDRATION_RETRY_DELAYS_MS,
   ENTITLEMENT_POLL_MS,
   EXTENDED_UNLOCK_TIMEOUT_MS,
   LATE_ACTIVATION_GRACE_MS,
+  SIGN_IN_REQUIRED_SETTLE_MS,
   maskEmail,
+  setCheckoutActivationPending,
   type CheckoutSuccessBannerState,
 } from './checkout-banner-state';
-import { startEntitlementWait } from './checkout-entitlement-wait';
+import {
+  startEntitlementWait,
+  type EntitlementWaitTimeoutReason,
+} from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  isAnalyticsHeldForAccountRestore,
+  trackCheckoutHandoff,
+  trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
+  trackCheckoutUnavailable,
   type CheckoutAttribution,
   type CheckoutContext,
   type CheckoutSurface,
 } from './analytics';
+import { buildAttributedProUrl } from '../../shared/checkout-attribution';
+import { restorePendingCheckoutAttempt } from '../../shared/checkout-attempt-storage';
+import { resolveDashboardCheckoutFallbackUrl } from '../../shared/checkout-api-origin';
 import {
-  buildAttributedProUrl,
-  parseCheckoutContext,
-  resolveCheckoutContext,
-} from '../../shared/checkout-attribution';
+  classifyCheckoutUnavailableHttpStatus,
+  classifyCheckoutUnavailableThrown,
+} from '../../shared/checkout-unavailable-telemetry';
 import { showDuplicateSubscriptionDialog } from './checkout-duplicate-dialog';
+import { showCheckoutConfirmDialog } from './checkout-dialog-factory';
+import { extractBillingErrorKind } from './_billing-error';
 import { showCheckoutPendingDialog } from './checkout-pending-dialog';
 import { resolvePlanDisplayName } from './checkout-plan-names';
 import {
@@ -68,6 +117,7 @@ import {
   DESKTOP_CHECKOUT_SOURCE,
   resolveCheckoutReturnOrigin,
 } from './checkout-return-url';
+import type { CheckoutReturnTrigger } from './checkout-return';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { openExternalUrl } from './external-navigation';
 import { isDesktopRuntime } from './desktop-runtime';
@@ -88,12 +138,12 @@ export {
   type CheckoutAttemptClearReason,
 } from './checkout-attempt';
 
-const CHECKOUT_PRODUCT_PARAM = 'checkoutProduct';
-const CHECKOUT_REFERRAL_PARAM = 'checkoutReferral';
-const CHECKOUT_DISCOUNT_PARAM = 'checkoutDiscount';
-const PENDING_CHECKOUT_KEY = 'wm-pending-checkout';
-const POST_CHECKOUT_FLAG_KEY = 'wm-post-checkout';
-const APP_CHECKOUT_BASE_URL = `${WEB_APP_ORIGIN}/dashboard`;
+export {
+  consumePostCheckoutFlag,
+  initCheckoutWatchers,
+  capturePendingCheckoutIntentFromUrl,
+  type PendingCheckoutIntent,
+};
 
 /**
  * The desktop "return to app" step (#5911). Handing checkout to the OS
@@ -122,231 +172,9 @@ function navigateToWebSurface(url: string): void {
 export const DESKTOP_CHECKOUT_HANDOFF_MESSAGE =
   'Checkout opened in your browser. Finish payment there, then come back — Pro unlocks here automatically.';
 
-/**
- * Consume a legacy overlay-return flag from an existing tab. Hosted checkout
- * does not write this flag; its return state is handled by handleCheckoutReturn.
- */
-export function consumePostCheckoutFlag(): boolean {
-  try {
-    if (sessionStorage.getItem(POST_CHECKOUT_FLAG_KEY) === '1') {
-      sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY);
-      return true;
-    }
-  } catch {
-    // Private browsing / storage disabled — fall through to false.
-  }
-  return false;
-}
-
-interface PendingCheckoutIntent {
-  productId: string;
-  referralCode?: string;
-  discountCode?: string;
-  /** Validated checkout origin that survives sign-in without losing preview attribution. */
-  checkoutContext?: CheckoutContext;
-  /**
-   * User id who saved this intent, or null if saved anonymously (the
-   * common "click Buy, get sign-in modal" path). On resume, we only
-   * fire the auto-checkout if:
-   *   - savedByUserId === current user id (mid-flow redirect return), OR
-   *   - savedByUserId === null AND current user is authenticated
-   *     (anonymous intent → user just signed up/in — THIS IS the
-   *     auto-resume case)
-   * Anything else (A saved, B is now signed in) is a cross-user leak
-   * and the intent is discarded.
-   */
-  savedByUserId?: string | null;
-  /**
-   * Unix-ms when this intent was saved. Stale intents (closed Clerk
-   * modal without signing in, then hours later another sign-in for
-   * unrelated reasons) must not auto-resume checkout — the user's
-   * intent to buy has expired. Loaders apply PENDING_INTENT_TTL_MS
-   * and discard anything older.
-   */
-  savedAt?: number;
-}
-
-/**
- * Max age of a saved pending-checkout intent before auto-resume is
- * suppressed. 15 minutes covers a typical sign-in round-trip (read
- * the dialog, switch to password manager, go through verification)
- * without leaking into the "unrelated sign-in much later" case that
- * previously fired a stale checkout. Matches the "user walked away
- * from the flow" threshold — longer than that and we treat a later
- * sign-in as unrelated.
- */
-const PENDING_INTENT_TTL_MS = 15 * 60 * 1000;
-
-let _watchersInitialized = false;
-let _pendingCheckoutRevision = 0;
-
-function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingCheckoutIntent;
-    // TTL gate: reject-and-clear anything older than PENDING_INTENT_TTL_MS.
-    // Covers the "user closed Clerk modal without signing in, signed in
-    // hours later for an unrelated reason" leak. No savedAt means it's
-    // a pre-TTL intent from a prior session — treat as expired too.
-    if (typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > PENDING_INTENT_TTL_MS) {
-      clearPendingCheckoutIntent();
-      return null;
-    }
-    return {
-      ...parsed,
-      checkoutContext: parseCheckoutContext(parsed.checkoutContext) ?? undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function savePendingCheckoutIntent(intent: PendingCheckoutIntent): void {
-  _pendingCheckoutRevision++;
-  try {
-    // Stamp savedAt at write time so the TTL gate in the loader has
-    // something to check. Caller's own savedAt (if any) is preserved
-    // in case they want to record an earlier timestamp.
-    const stamped: PendingCheckoutIntent = {
-      ...intent,
-      savedAt: intent.savedAt ?? Date.now(),
-    };
-    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(stamped));
-  } catch {
-    // Ignore storage failures; the current page load still has the URL params.
-  }
-}
-
 async function parseStoredDodoProductId(value: string): Promise<DodoProductId | null> {
   const { parseDodoProductId } = await import('@/config/products');
   return parseDodoProductId(value);
-}
-
-function clearPendingCheckoutIntent(): void {
-  _pendingCheckoutRevision++;
-  try {
-    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
-  } catch {
-    // Ignore storage failures.
-  }
-}
-
-/**
- * Wire lifecycle watchers that need to fire outside the direct
- * startCheckout() call path. Idempotent.
- *
- * Clears per-session checkout state on ANY user-id change:
- *   - null → user (sign-in): nothing to clear, but initialize baseline.
- *   - user → null (sign-out): wipe state so the next user doesn't
- *     inherit it.
- *   - userA → userB (account switch, Clerk session swap, SSO
- *     re-attribution): also wipe — accidentally showing user B a retry
- *     button for user A's failed Pro checkout is worse than losing
- *     retry context.
- *
- * The `auth-state` subscription fires immediately with the current
- * session on subscribe, so we track the previously-observed id to
- * distinguish real transitions from the initial snapshot.
- */
-export function initCheckoutWatchers(): void {
-  if (_watchersInitialized) return;
-  _watchersInitialized = true;
-
-  let _lastUserId: string | null = null;
-  let _initialized = false;
-  subscribeAuthState((state) => {
-    const nextId = state.user?.id ?? null;
-    if (!_initialized) {
-      _initialized = true;
-      _lastUserId = nextId;
-      // Defensive sweep on first snapshot: if the tab loads signed-out,
-      // there's no legitimate owner for any prior checkout state — wipe
-      // pending/post-checkout/attempt so a stale marker from a previous
-      // user (closed tab, session expiry, account switch before reload)
-      // can't leak into the next signed-in user's session. Signed-in
-      // loads preserve state because that user may be returning from a
-      // Dodo redirect mid-flow.
-      if (nextId === null) {
-        clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
-        try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
-      }
-      return;
-    }
-    if (nextId !== _lastUserId) {
-      const isSignIn = _lastUserId === null && nextId !== null;
-      if (isSignIn) {
-        // null→user transition is a sign-IN, NOT a sign-OUT. The whole
-        // point of pending/attempt state is to survive a sign-in so the
-        // post-auth auto-resume listener can fire the deferred checkout.
-        // Clearing here would race the resume listener and kill the
-        // flow — reviewer flagged this as a subscriber-order bug.
-        // Do NOT clear pending / post-checkout on sign-in.
-      } else {
-        // Everything else — sign-out, account switch (A→B), session
-        // rotation — must wipe all checkout state so the next user
-        // never inherits the previous user's intent/flag/attempt.
-        clearCheckoutAttempt('signout');
-        clearPendingCheckoutIntent();
-        try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
-      }
-    }
-    _lastUserId = nextId;
-  });
-}
-
-export function buildCheckoutLaunchUrl(
-  productId: string,
-  options?: { referralCode?: string; discountCode?: string },
-): string {
-  const url = new URL(APP_CHECKOUT_BASE_URL);
-  url.searchParams.set(CHECKOUT_PRODUCT_PARAM, productId);
-  if (options?.referralCode) {
-    url.searchParams.set(CHECKOUT_REFERRAL_PARAM, options.referralCode);
-  }
-  if (options?.discountCode) {
-    url.searchParams.set(CHECKOUT_DISCOUNT_PARAM, options.discountCode);
-  }
-  return url.toString();
-}
-
-export function capturePendingCheckoutIntentFromUrl(): PendingCheckoutIntent | null {
-  const url = new URL(window.location.href);
-  const productId = url.searchParams.get(CHECKOUT_PRODUCT_PARAM);
-  if (!productId) return null;
-
-  console.log(`[checkout] Captured intent from URL: product=${productId}`);
-
-  const intent: PendingCheckoutIntent = {
-    productId,
-    referralCode: url.searchParams.get(CHECKOUT_REFERRAL_PARAM) ?? undefined,
-    discountCode: url.searchParams.get(CHECKOUT_DISCOUNT_PARAM) ?? undefined,
-    // Stamp the owning user id at save time so a later load in the
-    // same tab by a different user can discard this intent instead of
-    // auto-resuming it. null = saved anonymously (the click-sign-in
-    // flow), which is fair game for the first signed-in user.
-    savedByUserId: getCurrentClerkUser()?.id ?? null,
-  };
-  savePendingCheckoutIntent(intent);
-  // /pro-origin intent captured here also populates the failure-retry
-  // record so a decline on this session's checkout can retry cross-origin.
-  saveCheckoutAttempt({
-    version: 2,
-    productId,
-    referralCode: intent.referralCode,
-    discountCode: intent.discountCode,
-    startedAt: Date.now(),
-    context: resolveCheckoutContext({ surface: 'dashboard' }),
-  });
-
-  url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
-  url.searchParams.delete(CHECKOUT_REFERRAL_PARAM);
-  url.searchParams.delete(CHECKOUT_DISCOUNT_PARAM);
-  const cleanUrl = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
-  window.history.replaceState({}, '', cleanUrl);
-
-  return intent;
 }
 
 export async function resumePendingCheckout(options?: {
@@ -378,9 +206,9 @@ export async function resumePendingCheckout(options?: {
     return false;
   }
 
-  const revision = _pendingCheckoutRevision;
+  const revision = getPendingCheckoutRevision();
   const isCurrentIntent = () => (
-    revision === _pendingCheckoutRevision && getCurrentClerkUser()?.id === clerkUser.id
+    revision === getPendingCheckoutRevision() && getCurrentClerkUser()?.id === clerkUser.id
   );
   let productId: DodoProductId | null;
   try {
@@ -444,6 +272,98 @@ function checkoutRateLimitRemainingSeconds(): number {
  * off that graph — the same reason every other client consumer lazy-loads it.
  * A failed load falls back to the generic copy rather than blocking the dialog.
  */
+async function isProYearlyCheckoutTarget(productId: string): Promise<boolean> {
+  try {
+    const { DODO_PRODUCTS } = await import('@/config/products');
+    return productId === DODO_PRODUCTS.PRO_ANNUAL;
+  } catch {
+    return false;
+  }
+}
+
+function openPortalFromDialog(): void {
+  const reservedWin = prereserveBillingPortalTab();
+  void openBillingPortal(reservedWin);
+}
+
+function reportPlanChangeError(action: string, err: unknown): void {
+  const kind = extractBillingErrorKind(err);
+  enqueueSentryCall((s) => s.captureException(err instanceof Error ? err : new Error(String(err)), {
+    tags: { component: 'dodo-billing', action, ...(kind ? { billing_error_kind: kind } : {}) },
+    level: 'warning',
+  }));
+}
+
+/**
+ * In-place Pro Monthly → Pro Yearly switch, with the running offer applied.
+ * Reached from Settings (an active Pro Monthly) and from the checkout 409 when
+ * a Pro Monthly subscriber starts a Pro Yearly checkout. `fallback` runs when
+ * no quote comes back.
+ */
+export async function startProAnnualSwitch(
+  planKey: unknown,
+  fallback: () => void,
+  /** Settings returns focus to its switch button; the checkout 409 path passes nothing. */
+  onDismiss?: () => void,
+): Promise<void> {
+  // A failed chunk load (stale deploy, flaky network) still reaches the fallback.
+  const [flowModule, i18n] = await Promise.all([
+    import('./pro-business-upgrade-dialog').catch(() => null),
+    // Already loaded by the app; dynamic so node suites that load checkout skip i18next.
+    import('./i18n').catch(() => null),
+  ]);
+  if (!flowModule || !i18n) {
+    fallback();
+    return;
+  }
+  await flowModule.runProAnnualSwitchFlow({
+    translate: i18n.t,
+    locale: i18n.getLocale(),
+    planKey,
+    fallback,
+    requestSwitch: requestProAnnualSwitch,
+    currentUserId: () => getCurrentClerkUser()?.id,
+    openPortal: openPortalFromDialog,
+    afterSuccess: () => window.location.reload(),
+    showDialog: showCheckoutConfirmDialog,
+    errorKind: extractBillingErrorKind,
+    reportError: reportPlanChangeError,
+    ...(onDismiss ? { onDismiss } : {}),
+  });
+}
+
+/**
+ * In-place Pro → Pro Business upgrade (prorated Dodo plan change). Reached
+ * from Settings (an active Pro) and from the checkout 409 when a Pro
+ * subscriber starts a Pro Business checkout. `fallback` runs when no quote
+ * comes back; the plan check lives in the lazy chunk to keep this one small.
+ */
+export async function startProBusinessUpgrade(
+  planKey: unknown,
+  fallback: () => void,
+  /** Settings returns focus to its upgrade button; the checkout 409 path passes nothing. */
+  onDismiss?: () => void,
+): Promise<void> {
+  // A failed chunk load (stale deploy, flaky network) still reaches the fallback.
+  const upgradeModule = await import('./pro-business-upgrade-dialog').catch(() => null);
+  if (!upgradeModule) {
+    fallback();
+    return;
+  }
+  await upgradeModule.runProBusinessUpgradeFlow({
+    planKey,
+    planDisplayName: resolvePlanDisplayName(planKey),
+    fallback,
+    requestUpgrade: requestProBusinessUpgrade,
+    currentUserId: () => getCurrentClerkUser()?.id,
+    openPortal: openPortalFromDialog,
+    showDialog: showCheckoutConfirmDialog,
+    errorKind: extractBillingErrorKind,
+    reportError: reportPlanChangeError,
+    ...(onDismiss ? { onDismiss } : {}),
+  });
+}
+
 async function isProBusinessCheckoutTarget(productId: string): Promise<boolean> {
   try {
     const { DODO_PRODUCTS } = await import('@/config/products');
@@ -454,6 +374,42 @@ async function isProBusinessCheckoutTarget(productId: string): Promise<boolean> 
   } catch {
     return false;
   }
+}
+
+async function isApiStarterCheckoutTarget(productId: string): Promise<boolean> {
+  try {
+    const { DODO_PRODUCTS } = await import('@/config/products');
+    return productId === DODO_PRODUCTS.API_STARTER_MONTHLY || productId === DODO_PRODUCTS.API_STARTER_ANNUAL;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * In-place individual Pro → API Starter switch. Reached from Settings and,
+ * before any API Starter checkout, from startCheckout. Resolves
+ * 'not-switchable' when the account has no Pro the server would switch (or the
+ * flow cannot run), and the caller then goes on as before. The server keeps
+ * the cadence, so a Pro Yearly holder is quoted API Starter Annual whichever
+ * API Starter product was picked.
+ */
+export async function startApiStarterSwitch(
+  /** Settings returns focus to its switch button; the checkout path passes nothing. */
+  onDismiss?: () => void,
+): Promise<'shown' | 'not-switchable'> {
+  // A failed chunk load (stale deploy, flaky network) continues to checkout.
+  const flowModule = await import('./api-starter-switch-dialog').catch(() => null);
+  if (!flowModule) return 'not-switchable';
+  return flowModule.runApiStarterSwitchFlow({
+    requestSwitch: requestApiStarterSwitch,
+    currentUserId: () => getCurrentClerkUser()?.id,
+    openPortal: openPortalFromDialog,
+    afterSuccess: () => window.location.reload(),
+    showDialog: showCheckoutConfirmDialog,
+    errorKind: extractBillingErrorKind,
+    reportError: reportPlanChangeError,
+    ...(onDismiss ? { onDismiss } : {}),
+  });
 }
 
 /**
@@ -488,12 +444,16 @@ export async function startCheckout(
     analyticsSurface?: CheckoutSurface;
     analyticsAttribution?: CheckoutAttribution;
     checkoutContext?: CheckoutContext;
+    onAttemptSaved?: (attempt: CheckoutAttempt) => void;
   },
 ): Promise<boolean> {
   if (_checkoutInFlight) return false;
   const fallbackToPricingPage = behavior?.fallbackToPricingPage ?? true;
   const desktopRuntime = isDesktopRuntime();
 
+  const persistAttempt = (attempt: CheckoutAttempt): void => {
+    if (saveCheckoutAttempt(attempt)) behavior?.onAttemptSaved?.(attempt);
+  };
   const user = getCurrentClerkUser();
   // Funnel (#4931): every dashboard upgrade CTA routes through here, so one
   // call site covers them all. Fires before the no-user branch so signed-out
@@ -539,16 +499,15 @@ export async function startCheckout(
       navigate: (url) => navigateToWebSurface(buildAttributedProUrl(
         url,
         checkoutContext.origin.kind === 'mission-preview' ? checkoutContext.origin : undefined,
-        { desktopHandoff: desktopRuntime },
       )),
       persistIntent: () => savePendingCheckoutIntent(intent),
-      persistAttempt: () => saveCheckoutAttempt({
+      persistAttempt: () => persistAttempt({
         version: 2,
         ...intent,
         startedAt: Date.now(),
         context: checkoutContext,
       }),
-      openSignIn: () => openSignIn(),
+      openSignIn: () => openSignIn('plan'),
     });
     return false;
   }
@@ -578,7 +537,32 @@ export async function startCheckout(
     return false;
   }
 
+  // An individual Pro holder moves to API Starter in place instead of buying
+  // a second subscription. Every other account continues to checkout. The
+  // guard is taken before the first await and held into the checkout below.
   _checkoutInFlight = true;
+  if (await isApiStarterCheckoutTarget(productId)) {
+    let switchOutcome: 'shown' | 'not-switchable' = 'not-switchable';
+    try {
+      switchOutcome = await startApiStarterSwitch();
+    } catch {
+      // Treated as not switchable: the checkout runs exactly as before.
+    }
+    if (switchOutcome === 'shown') {
+      _checkoutInFlight = false;
+      // The switch dialog answers this purchase. A stored intent for it would
+      // reopen the dialog on the next sign-in in this tab.
+      if (loadPendingCheckoutIntent()?.productId === productId) clearPendingCheckoutIntent();
+      return false;
+    }
+    // The quote can take seconds. A checkout started by one account must not
+    // continue under another one's token.
+    if (getCurrentClerkUser()?.id !== user.id) {
+      _checkoutInFlight = false;
+      return false;
+    }
+  }
+
   let redirecting = false;
   // Fall back to the stored referral when the caller doesn't pass one.
   // A dashboard-origin upgrade click has no ref in hand — it arrives
@@ -604,23 +588,29 @@ export async function startCheckout(
   // Record the attempt BEFORE the network call so the failure-retry
   // banner has context even if every subsequent step fails (timeout,
   // user closes tab before Dodo redirects, SDK crashes, etc.).
-  saveCheckoutAttempt({
+  const returnId = desktopRuntime ? undefined : globalThis.crypto?.randomUUID?.();
+  const previous = returnId ? loadCheckoutAttempt() : null;
+  const attempt: CheckoutAttempt = {
     version: 2,
     productId,
+    returnId,
+    buyerKey: deriveActivationAccountKey(user.id) ?? undefined,
     referralCode: effectiveReferral,
     discountCode: options?.discountCode,
     startedAt: Date.now(),
     context: checkoutContext,
-  });
+  };
   try {
+    persistAttempt(attempt);
     let token = await getClerkToken();
     if (!token) {
       await new Promise((r) => setTimeout(r, 2000));
       token = await getClerkToken();
     }
-    if (!token) {
+    if (!token || getCurrentClerkUser()?.id !== user.id) {
       const error = classifySyntheticCheckoutError('session_expired');
       reportCheckoutError(error, { productId, action: 'no-token' });
+      trackCheckoutUnavailable('no_token', productId);
       renderCheckoutErrorSurface(error, fallbackToPricingPage, checkoutContext);
       return false;
     }
@@ -631,6 +621,7 @@ export async function startCheckout(
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
     const resp = await postCreateCheckout(createDefaultCheckoutTransportDeps(), {
       url: '/api/create-checkout',
+      fallbackUrl: resolveDashboardCheckoutFallbackUrl(desktopRuntime),
       token,
       payload: {
         productId,
@@ -641,11 +632,13 @@ export async function startCheckout(
         returnUrl: buildDashboardCheckoutReturnUrl(
           resolveCheckoutReturnOrigin(window.location.origin, desktopRuntime),
           desktopRuntime ? DESKTOP_CHECKOUT_SOURCE : undefined,
+          returnId,
         ),
         discountCode: options?.discountCode,
         referralCode: effectiveReferral,
         attributionSource: options?.attributionSource,
         acquisition: await loadAcquisitionForCheckout(),
+        welcomeExperiment: isAnalyticsHeldForAccountRestore() ? undefined : welcomeExperiment(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
         // from the pending-payment dialog. Skips the backend pending guard.
         ...(options?.bypassPendingGuard ? { bypassPendingGuard: true } : {}),
@@ -694,11 +687,15 @@ export async function startCheckout(
         clearCheckoutAttempt('duplicate');
         const planKey = body?.subscription?.planKey;
         const planDisplayName = resolvePlanDisplayName(planKey);
-        showDuplicateSubscriptionDialog({
+        // A paused hold is not an upgrade case: the card has to be fixed first.
+        const paused = body?.subscription?.status === 'on_hold';
+        const isProBusinessUpgrade = !paused && await isProBusinessCheckoutTarget(productId);
+        const showGuidedDuplicateDialog = (): void => showDuplicateSubscriptionDialog({
           planDisplayName,
+          paused,
           // Picks the guided cancel-then-rebuy copy for the Pro → Pro Business
           // pairing; every other pairing keeps the portal line.
-          isProBusinessUpgrade: await isProBusinessCheckoutTarget(productId),
+          isProBusinessUpgrade,
           onConfirm: () => {
             // Pre-reserve the tab SYNCHRONOUSLY in the click handler
             // before the async work; popup blockers otherwise suppress
@@ -711,6 +708,19 @@ export async function startCheckout(
           },
           onDismiss: () => { /* user stays on the dashboard */ },
         });
+        // An active Pro Monthly moves to Pro Yearly in place, with the offer
+        // while it runs; the guided dialog stays the fallback.
+        if (!paused && planKey === 'pro_monthly' && await isProYearlyCheckoutTarget(productId)) {
+          await startProAnnualSwitch(planKey, showGuidedDuplicateDialog);
+          return false;
+        }
+        // An active Pro moves to Pro Business in place (prorated Dodo plan
+        // change); the guided dialog stays the fallback when no preview comes back.
+        if (isProBusinessUpgrade) {
+          await startProBusinessUpgrade(planKey, showGuidedDuplicateDialog);
+        } else {
+          showGuidedDuplicateDialog();
+        }
         return false;
       }
       // 409 payment-in-progress (#4438) — a recent same-tier 3DS payment is
@@ -720,6 +730,7 @@ export async function startCheckout(
       // bypassPendingGuard so the backend skips this guard and the redirect
       // proceeds. Dialog content uses only the whitelisted plan name.
       if (error.code === 'payment_in_progress') {
+        if (previous && restorePendingCheckoutAttempt(previous, returnId)) behavior?.onAttemptSaved?.(previous);
         const pendingPlanKey = body?.pendingPayment?.planKey;
         const planDisplayName = resolvePlanDisplayName(pendingPlanKey);
         showCheckoutPendingDialog({
@@ -757,8 +768,11 @@ export async function startCheckout(
           discountCode: options?.discountCode,
           checkoutContext,
         });
-        openSignIn();
+        openSignIn('plan');
         return false;
+      }
+      if (error.code !== 'rate_limited' && error.retryAfterSeconds === undefined) {
+        trackCheckoutUnavailable(classifyCheckoutUnavailableHttpStatus(resp.status), productId);
       }
       renderCheckoutErrorSurface(error, fallbackToPricingPage, checkoutContext);
       return false;
@@ -797,6 +811,7 @@ export async function startCheckout(
         undefined,
         snapshotUpstreamResponse(resp, rawSuccessText),
       );
+      trackCheckoutUnavailable('unparsable_body', productId);
       renderCheckoutErrorSurface(unparsableBodyError, fallbackToPricingPage, checkoutContext);
       return false;
     }
@@ -837,12 +852,14 @@ export async function startCheckout(
             retryable: true,
           };
           reportCheckoutError(handoffError, { productId, action: 'desktop-handoff-failed' });
+          trackCheckoutUnavailable('desktop_handoff_failed', productId);
           renderCheckoutErrorSurface(handoffError, fallbackToPricingPage, checkoutContext);
           return false;
         }
         showToast(DESKTOP_CHECKOUT_HANDOFF_MESSAGE);
         return true;
       }
+      trackCheckoutHandoff(productId);
       window.location.assign(hostedCheckoutUrl);
       redirecting = true;
       return true;
@@ -874,10 +891,12 @@ export async function startCheckout(
       // redaction deny-list would silently outrun any schema change.
       snapshotUpstreamBodyKeys(resp, result),
     );
+    trackCheckoutUnavailable('missing_checkout_url', productId);
     renderCheckoutErrorSurface(missingUrlError, fallbackToPricingPage, checkoutContext);
     return false;
   } catch (err) {
     const error = classifyThrownCheckoutError(err);
+    trackCheckoutUnavailable(classifyCheckoutUnavailableThrown(err), productId);
     reportCheckoutError(error, { productId, action: 'exception' }, err);
     renderCheckoutErrorSurface(error, fallbackToPricingPage, checkoutContext);
     return false;
@@ -925,6 +944,7 @@ const INFO_LEVEL_CODES: ReadonlySet<CheckoutErrorCode> = new Set([
   'unauthorized',
   'session_expired',
   'duplicate_subscription',
+  'account_deletion_in_progress',
   'rate_limited',
 ]);
 
@@ -939,8 +959,20 @@ function reportCheckoutError(
   upstream?: UpstreamSnapshot,
 ): void {
   const level = checkoutErrorTelemetryLevel(error);
+  const errorName = caught instanceof Error
+    ? caught.name || 'Error'
+    : caught !== undefined
+      ? 'ThrownValue'
+      : undefined;
   const payload = {
     level,
+    fingerprint: buildCheckoutReportFingerprint({
+      surface: 'dashboard',
+      action: context.action,
+      code: error.code,
+      httpStatus: error.httpStatus,
+      errorName,
+    }),
     tags: buildCheckoutReportTags({
       action: context.action,
       code: error.code,
@@ -1002,7 +1034,6 @@ function renderCheckoutErrorSurface(
     const proUrl = buildAttributedProUrl(
       `${WEB_APP_ORIGIN}/pro`,
       checkoutContext?.origin.kind === 'mission-preview' ? checkoutContext.origin : undefined,
-      { desktopHandoff: isDesktopRuntime() },
     );
     // Same desktop rule as every other exit from this file (#5911): the
     // pricing page is a web surface, so it leaves for the OS browser instead
@@ -1031,10 +1062,8 @@ function renderCheckoutErrorSurface(
  * transitions through three states that are observable via the
  * `data-entitlement-state` attribute:
  *   - `pending` (initial): "Payment received! Unlocking..."
- *   - `active`: "Premium activated — reloading..." (set either on
- *               mount when already entitled, or when the entitlement
- *               watcher fires free→pro). Lets the watcher trigger the
- *               actual reload so the banner persists across it.
+ *   - `active`: "Premium activated." Dismiss after five seconds if
+ *               the one-shot reload guard keeps the dashboard open.
  *   - `timeout`: after 30s with no transition, swap to an explicit
  *               "Refresh if features haven't unlocked" CTA + Sentry
  *               warning. Never silently disappears.
@@ -1055,7 +1084,16 @@ function renderCheckoutErrorSurface(
 let _currentBannerCleanup: (() => void) | null = null;
 
 export function showCheckoutSuccess(
-  options?: { waitForEntitlement?: boolean; email?: string | null; accountAgnostic?: boolean },
+  options?: {
+    waitForEntitlement?: boolean;
+    productId?: string;
+    buyerKey?: string;
+    email?: string | null;
+    accountAgnostic?: boolean;
+    /** Telemetry only: what opened the banner, and whether this tab had started a checkout. */
+    returnTrigger?: CheckoutReturnTrigger;
+    hadCheckoutAttempt?: boolean;
+  },
 ): void {
   _currentBannerCleanup?.();
   _currentBannerCleanup = null;
@@ -1082,9 +1120,10 @@ export function showCheckoutSuccess(
     transform: 'translateY(-100%)',
     opacity: '0',
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '12px',
+    gap: '8px 12px',
   });
 
   // Resolve email lazily. Clerk/auth-state is hydrated asynchronously
@@ -1095,6 +1134,10 @@ export function showCheckoutSuccess(
   // subscribe to auth-state once to update the banner text when email
   // hydrates.
   const accountAgnostic = options?.accountAgnostic === true;
+  const currentAccountKey = () => deriveActivationAccountKey(getCurrentClerkUser()?.id ?? getAuthState().user?.id);
+  let observedKey = accountAgnostic ? null : currentAccountKey();
+  const buyerKey = options?.buyerKey;
+  if (buyerKey && observedKey && observedKey !== buyerKey) return;
   let currentMaskedEmail = accountAgnostic ? null : maskEmail(options?.email);
   let unsubscribeAuth: (() => void) | null = null;
   let emailPollInterval: ReturnType<typeof setInterval> | null = null;
@@ -1129,7 +1172,7 @@ export function showCheckoutSuccess(
     // 500ms catches the late hydration regardless of auth-state's
     // subscription timing. Both stop as soon as we get a valid email.
     unsubscribeAuth = subscribeAuthState((state) => {
-      applyEmail(state.user?.email);
+      if (!buyerKey || deriveActivationAccountKey(state.user?.id) === buyerKey) applyEmail(state.user?.email);
     });
     const POLL_MS = 500;
     const POLL_BUDGET_MS = 15_000;
@@ -1139,7 +1182,8 @@ export function showCheckoutSuccess(
         if (emailPollInterval) { clearInterval(emailPollInterval); emailPollInterval = null; }
         return;
       }
-      applyEmail(getCurrentClerkUser()?.email);
+      const user = getCurrentClerkUser();
+      if (!buyerKey || deriveActivationAccountKey(user?.id) === buyerKey) applyEmail(user?.email);
     }, POLL_MS);
   }
   setBannerText(banner, 'pending', currentMaskedEmail, accountAgnostic);
@@ -1158,53 +1202,99 @@ export function showCheckoutSuccess(
     return;
   }
 
-  // If the user is already entitled when the banner fires (PR-4 merged
-  // the inline check — PR-3276's P1 #251 deleted the one-line
-  // computeInitialBannerState helper as an identity function, so the
-  // check is now direct). Auto-dismiss via CLASSIC_AUTO_DISMISS_MS
-  // (PR-4 fix for the fast-path hang). PR-11 adds email-banner +
-  // email-watcher cleanup so the stop callback doesn't leak into the
-  // tab's lifetime when this fast-path fires with a backfill sub active.
-  if (isEntitled()) {
+  // Clerk can hydrate after the return. Until then no snapshot can prove
+  // this buyer's activation. A later sign-out or switch ends this wait.
+  let cancelled = false;
+  let stopWait: (() => void) | undefined;
+  const purchaseActive = () => {
+    const accountKey = currentAccountKey();
+    if ((observedKey && observedKey !== accountKey) || (buyerKey && accountKey && buyerKey !== accountKey)) {
+      cancelled = true;
+      stopEmailWatchers();
+      banner.remove();
+      stopWait?.();
+    }
+    observedKey = accountKey;
+    return !cancelled && (!buyerKey || buyerKey === accountKey) && isPurchaseActive(options.productId);
+  };
+  if (purchaseActive()) {
+    stopEmailWatchers();
     currentState = 'active';
     setBannerText(banner, 'active', currentMaskedEmail);
-    setTimeout(() => {
-      stopEmailWatchers();
-      dismissBanner(banner);
-    }, CLASSIC_AUTO_DISMISS_MS);
     return;
   }
 
   // The wait settles on a change event, a poll, or a re-check at the deadline,
-  // and keeps watching for a bounded grace period afterwards — see
-  // `checkout-entitlement-wait.ts` for why one signal was not enough
-  // (WORLDMONITOR-PZ / #6760).
-  const stopWait = startEntitlementWait(
+  // drives eager Clerk hydration with bounded retries, surfaces a direct
+  // sign-in CTA if Clerk confirms no session in this browser, and keeps
+  // watching for a bounded grace period afterwards (WORLDMONITOR-PZ, WORLDMONITOR-1HT).
+  setCheckoutActivationPending(true);
+  let waitFinished = false;
+  stopWait = startEntitlementWait(
     {
       timeoutMs: EXTENDED_UNLOCK_TIMEOUT_MS,
       pollMs: ENTITLEMENT_POLL_MS,
       lateGraceMs: LATE_ACTIVATION_GRACE_MS,
+      clerkRetryDelaysMs: CLERK_HYDRATION_RETRY_DELAYS_MS,
+      signInRequiredSettleMs: SIGN_IN_REQUIRED_SETTLE_MS,
     },
     {
-      isEntitled,
+      isEntitled: purchaseActive,
       onEntitlementChange,
+      ensureAuth: isClerkAuthEnabled() ? () => initClerk() : undefined,
+      getAuthDiagnostic: () => {
+        const auth = getAuthState();
+        const entitlement = getEntitlementState();
+        return {
+          clerkConfigured: isClerkAuthEnabled(),
+          clerkReady: isClerkReady(),
+          authPending: auth.isPending,
+          signedIn: Boolean(auth.user || getCurrentClerkUser()),
+          clerkHydrationError: getClerkHydrationError(),
+          entitlementLoaded: entitlement !== null,
+          entitlementPlanKey: entitlement?.planKey ?? null,
+          entitlementVerificationStatus: getEntitlementVerificationStatus(),
+        };
+      },
+      onAuthChange: (listener) => subscribeAuthState(listener),
       setTimeout: (handler, ms) => window.setTimeout(handler, ms),
       clearTimeout: (id) => window.clearTimeout(id),
       setInterval: (handler, ms) => window.setInterval(handler, ms),
       clearInterval: (id) => window.clearInterval(id),
-      onState: (state) => {
+      onState: (state, diagnostic) => {
         stopEmailWatchers();
         currentState = state;
-        setBannerText(banner, state, currentMaskedEmail);
-        // Only an `active` verdict is final. After a `timeout` the wait is
-        // still watching for a late activation, so the cleanup must stay
-        // registered or a re-entrant banner would orphan those watchers.
-        if (state === 'active') _currentBannerCleanup = null;
+        setBannerText(banner, state, currentMaskedEmail, false, diagnostic?.reason);
       },
-      onTimeoutReport: () => {
+      onDone: () => {
+        waitFinished = true;
+        setCheckoutActivationPending(false);
+        _currentBannerCleanup = null;
+      },
+      onTimeoutReport: (diagnostic) => {
+        trackCheckoutEntitlementTimeout();
         enqueueSentryCall((s) => s.captureMessage('Checkout entitlement-activation timeout', {
           level: 'warning',
-          tags: { component: 'dodo-checkout', action: 'entitlement-timeout' },
+          tags: {
+            component: 'dodo-checkout',
+            action: 'entitlement-timeout',
+            timeout_reason: diagnostic.reason,
+            return_trigger: options?.returnTrigger ?? 'unknown',
+            had_checkout_attempt: String(options?.hadCheckoutAttempt ?? 'unknown'),
+          },
+          extra: {
+            reason: diagnostic.reason,
+            clerkConfigured: diagnostic.clerkConfigured,
+            clerkReady: diagnostic.clerkReady,
+            clerkLoadAttempts: diagnostic.clerkLoadAttempts,
+            clerkHydrationError: diagnostic.clerkHydrationError,
+            authPending: diagnostic.authPending,
+            signedIn: diagnostic.signedIn,
+            entitlementLoaded: diagnostic.entitlementLoaded,
+            entitlementPlanKey: diagnostic.entitlementPlanKey,
+            entitlementVerificationStatus: diagnostic.entitlementVerificationStatus,
+          },
+          fingerprint: ['dodo-checkout', 'entitlement-timeout', diagnostic.reason],
         }));
       },
     },
@@ -1213,7 +1303,45 @@ export function showCheckoutSuccess(
   // Register cleanup so a re-entrant showCheckoutSuccess call (e.g. a
   // double-fire of `checkout.status=succeeded`) tears down this
   // banner's watchers before mounting a replacement.
-  _currentBannerCleanup = stopWait;
+  if (cancelled) stopWait(); // The initial auth subscription can emit synchronously.
+  else if (!waitFinished) {
+    _currentBannerCleanup = stopWait;
+  }
+}
+
+function makeBannerButton(
+  label: string,
+  variant: 'primary' | 'secondary',
+  onClick: () => void,
+): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = label;
+  Object.assign(btn.style, variant === 'primary'
+    ? {
+        background: '#fff',
+        color: '#16a34a',
+        border: 'none',
+        borderRadius: '4px',
+        padding: '4px 12px',
+        fontWeight: '600',
+        fontSize: '12px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }
+    : {
+        background: 'transparent',
+        color: '#fff',
+        border: '1px solid rgba(255,255,255,0.7)',
+        borderRadius: '4px',
+        padding: '4px 12px',
+        fontWeight: '600',
+        fontSize: '12px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      });
+  btn.addEventListener('click', onClick);
+  return btn;
 }
 
 function setBannerText(
@@ -1221,6 +1349,7 @@ function setBannerText(
   state: CheckoutSuccessBannerState,
   maskedEmail: string | null,
   accountAgnostic = false,
+  timeoutReason?: EntitlementWaitTimeoutReason,
 ): void {
   banner.setAttribute('data-entitlement-state', state);
   if (state === 'pending') {
@@ -1234,28 +1363,28 @@ function setBannerText(
     return;
   }
   if (state === 'active') {
-    banner.textContent = 'Premium activated — reloading…';
+    banner.textContent = 'Premium activated.';
+    window.setTimeout(() => dismissBanner(banner), CLASSIC_AUTO_DISMISS_MS);
+    return;
+  }
+  if (state === 'sign-in-required') {
+    banner.innerHTML = '';
+    const text = document.createElement('span');
+    text.textContent = 'Payment received! Sign in to unlock your premium features.';
+    const signInBtn = makeBannerButton('Sign in', 'primary', () => openSignIn());
+    const refreshBtn = makeBannerButton('Refresh', 'secondary', () => window.location.reload());
+    banner.appendChild(text);
+    banner.appendChild(signInBtn);
+    banner.appendChild(refreshBtn);
     return;
   }
   // timeout
   banner.innerHTML = '';
   const text = document.createElement('span');
-  text.textContent = "Payment received. If features haven't unlocked, refresh the page.";
-  const refreshBtn = document.createElement('button');
-  refreshBtn.type = 'button';
-  refreshBtn.textContent = 'Refresh';
-  Object.assign(refreshBtn.style, {
-    background: '#fff',
-    color: '#16a34a',
-    border: 'none',
-    borderRadius: '4px',
-    padding: '4px 12px',
-    fontWeight: '600',
-    fontSize: '12px',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  });
-  refreshBtn.addEventListener('click', () => window.location.reload());
+  text.textContent = timeoutReason === 'clerk_load_failed'
+    ? "Payment received. We couldn't verify your sign-in — refresh the page to unlock."
+    : "Payment received. If features haven't unlocked, refresh the page.";
+  const refreshBtn = makeBannerButton('Refresh', 'primary', () => window.location.reload());
   banner.appendChild(text);
   banner.appendChild(refreshBtn);
 }

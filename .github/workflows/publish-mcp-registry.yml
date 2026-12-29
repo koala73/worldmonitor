@@ -50,7 +50,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -81,11 +81,23 @@ jobs:
           MCP_REGISTRY_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
         run: |
           test -n "${MCP_REGISTRY_PRIVATE_KEY}"
-          ./mcp-publisher login http \
-            --domain worldmonitor.app \
-            --private-key "${MCP_REGISTRY_PRIVATE_KEY}"
+          for attempt in 1 2 3; do
+            ./mcp-publisher login http \
+              --domain worldmonitor.app \
+              --private-key "${MCP_REGISTRY_PRIVATE_KEY}" && exit 0
+            echo "::warning::registry login attempt ${attempt}/3 failed"
+            sleep $((attempt * 10))
+          done
+          exit 1
 
       - name: Publish server
         run: |
-          node scripts/publish-mcp-registry.mjs registry-server.json -- \
-            ./mcp-publisher publish registry-server.json
+          # Each attempt re-reads the registry first, so retrying after a
+          # publish that landed but lost its response skips instead of duplicating.
+          for attempt in 1 2 3; do
+            node scripts/publish-mcp-registry.mjs registry-server.json -- \
+              ./mcp-publisher publish registry-server.json && exit 0
+            echo "::warning::registry publish attempt ${attempt}/3 failed"
+            sleep $((attempt * 10))
+          done
+          exit 1

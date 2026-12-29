@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { JSDOM } from 'jsdom';
+
+import { getPanelNaturalFootprint } from '../src/config/panel-footprints.ts';
+import { VARIANT_DEFAULTS } from '../src/config/panels.ts';
+import { SITE_VARIANTS } from '../shared/site-variants.ts';
 
 // #4580 item (a): the inline boot skeleton in index.html must reserve the same
 // above-the-fold footprint as the first hydrated dashboard frame, or the
@@ -23,7 +28,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 const html = readFileSync(join(root, 'index.html'), 'utf-8');
 const css = readFileSync(join(root, 'src', 'styles', 'main.css'), 'utf-8');
-const utils = readFileSync(join(root, 'src', 'utils', 'index.ts'), 'utf-8');
+const utils = readFileSync(join(root, 'src', 'utils', 'breakpoints.ts'), 'utf-8');
 const panelLayout = readFileSync(join(root, 'src', 'app', 'panel-layout.ts'), 'utf-8');
 
 /** Collapse whitespace and drop `!important` so declarations compare structurally. */
@@ -52,7 +57,7 @@ function ruleBody(source, selectorRe, must) {
 
 function mobileBreakpoint() {
   const bp = utils.match(/MOBILE_BREAKPOINT_PX\s*=\s*(\d+)/);
-  assert.ok(bp, 'Expected MOBILE_BREAKPOINT_PX in src/utils/index.ts');
+  assert.ok(bp, 'Expected MOBILE_BREAKPOINT_PX in src/utils/breakpoints.ts');
   return bp[1];
 }
 
@@ -267,6 +272,20 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
     );
   });
 
+  it('renderLayout mounts the mobile chip nav in the shell frame, before createPanels yields', () => {
+    const body = classMethodBody(panelLayout, 'async renderLayout()');
+    const createPanels = body.indexOf('await this.createPanels()');
+    const navSetup = body.indexOf('this.setupMobilePanelNav()');
+    assert.notEqual(createPanels, -1, 'Expected renderLayout to await createPanels()');
+    assert.notEqual(navSetup, -1, 'Expected renderLayout to call setupMobilePanelNav()');
+    // createPanels() yields to the event loop, so a nav mounted after it paints one frame with
+    // #panelsGrid 49px too high and then shifts it down (field CLS ~0.03 on the 32% phone map).
+    assert.ok(
+      navSetup < createPanels,
+      'setupMobilePanelNav() must run before `await this.createPanels()` so the nav is in the first hydrated frame',
+    );
+  });
+
   it('skeleton mobile breakpoint matches the app mobile breakpoint (MOBILE_BREAKPOINT_PX)', () => {
     const breakpoint = mobileBreakpoint();
     const realMap = mediaRule(css, '\\.map-section', '100dvh');
@@ -285,6 +304,111 @@ describe('#4580 boot skeleton <-> app footprint parity', () => {
       mediaRuleAtBreakpoint(html, breakpoint, '\\.skeleton-header'),
       `The skeleton mobile block must gate at MOBILE_BREAKPOINT_PX (${breakpoint}px), not a 1px-off seam`,
     );
+  });
+
+  it('wide skeleton mirrors the split map/panels layout of the app', () => {
+    // At 1440px and up the app lays the map beside the panels. A stacked
+    // skeleton (full-width map over the panels) moved both at the swap.
+    const wideBlock = (source, label) => {
+      const start = source.indexOf('@media (min-width:1440px)') !== -1
+        ? source.indexOf('@media (min-width:1440px)')
+        : source.indexOf('@media (min-width: 1440px)');
+      assert.notEqual(start, -1, `Expected a min-width:1440px block in ${label}`);
+      const open = source.indexOf('{', start);
+      return source.slice(open + 1, matchingBraceIndex(source, open));
+    };
+    const appTracks = declarations(ruleBody(wideBlock(css, 'main.css'), '\\.main-content'), 'grid-template-columns')[0];
+    const skeletonTracks = declarations(ruleBody(wideBlock(html, 'index.html'), '\\.skeleton-main'), 'grid-template-columns')[0];
+    assert.ok(appTracks && skeletonTracks, 'Expected split track lists in both main.css and the skeleton');
+    assert.equal(
+      skeletonTracks.replace('--wm-skeleton-map-col', '--map-col-width'),
+      appTracks.replace(/,\s+/g, ','),
+      'The skeleton split must use the same track list as .main-content at 1440px',
+    );
+
+    // A saved map width reaches the skeleton before first paint.
+    const script = html.match(/<script data-wm-map-prepaint>([\s\S]*?)<\/script>/);
+    const prepaint = (stored) => {
+      const props = new Map();
+      const classes = new Set();
+      runInNewContext(script[1], {
+        document: {
+          documentElement: {
+            classList: { add: (name) => classes.add(name), remove: (name) => classes.delete(name) },
+            style: { setProperty: (name, value) => props.set(name, value) },
+          },
+        },
+        localStorage: { getItem: (key) => stored[key] ?? null },
+      });
+      return { width: props.get('--wm-skeleton-map-col'), classes };
+    };
+    const splitLayout = readFileSync(join(root, 'src', 'app', 'split-layout.ts'), 'utf-8');
+    const bound = (name) => splitLayout.match(new RegExp(`${name} = (\\d+)`))[1];
+    assert.equal(prepaint({ 'map-col-width': '45%' }).width, '45%');
+    assert.equal(prepaint({ 'map-col-width': '2%' }).width, `${bound('MAP_COL_MIN_PERCENT')}%`);
+    assert.equal(prepaint({ 'map-col-width': '99%' }).width, `${bound('MAP_COL_MAX_PERCENT')}%`);
+    assert.equal(prepaint({}).width, undefined);
+
+    // Both columns sit in row 1, as in the app. Without an explicit row, a
+    // right-side map (column 3, first in the DOM) pushes the panels to row 2.
+    for (const sel of ['\\.skeleton-map', '\\.skeleton-grid']) {
+      assert.deepEqual(declarations(ruleBody(wideBlock(html, 'index.html'), sel), 'grid-row'), ['1'], `${sel} needs grid-row:1`);
+    }
+
+    // A saved right-side map is mirrored too.
+    assert.ok(prepaint({ 'map-side': 'right' }).classes.has('wm-map-right'));
+    assert.ok(!prepaint({ 'map-side': 'left' }).classes.has('wm-map-right'));
+    const appRight = declarations(ruleBody(wideBlock(css, 'main.css'), '\\.main-content\\.map-right:not\\(\\.map-hidden\\)'), 'grid-template-columns')[0];
+    const skeletonRight = declarations(ruleBody(wideBlock(html, 'index.html'), 'html\\.wm-map-right \\.skeleton-main'), 'grid-template-columns')[0];
+    assert.equal(skeletonRight.replace('--wm-skeleton-map-col', '--map-col-width'), appRight.replace(/,\s+/g, ','));
+  });
+
+  it('wide skeleton gives the first panel the same column span as the real first panel, per variant', () => {
+    // Two columns for a one-column panel pushed the World Brief from beside the
+    // first panel to below it, off the bottom of short windows, until the swap.
+    const start = html.indexOf('@media (min-width:1440px)');
+    const wide = html.slice(start, matchingBraceIndex(html, html.indexOf('{', start)) + 1);
+    const base = ruleBody(html.slice(0, start), '\\.skeleton-panel:first-child');
+    assert.deepEqual(declarations(base, 'grid-column'), ['span 2']);
+
+    // jsdom: happy-dom matches :is(:not([attr])) even when the attribute is set.
+    const { document } = new JSDOM('<section class="skeleton-panel"></section><section class="skeleton-panel"></section>').window;
+    const first = document.querySelector('.skeleton-panel');
+    const oneColumnRules = [...wide.matchAll(/([^{}]*\.skeleton-panel:first-child)\{([^}]*)\}/g)]
+      .filter(([, , body]) => declarations(body, 'grid-column')[0] === 'auto')
+      .map(([, selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, '').trim());
+
+    // The order a first visit shows: firstRunPanelOrder() moves Live News to
+    // the front everywhere except full and happy. The map is not in the grid.
+    assert.match(
+      classMethodBody(panelLayout, 'private firstRunPanelOrder(defaultOrder: string[])'),
+      /SITE_VARIANT !== 'happy' && SITE_VARIANT !== 'full'[\s\S]*allOrder\.unshift\('live-news'\)/,
+    );
+    const firstPanel = (variant) => {
+      const order = VARIANT_DEFAULTS[variant].filter((key) => key !== 'map');
+      const liveNewsFirst = variant !== 'full' && variant !== 'happy' && order.includes('live-news');
+      return liveNewsFirst ? 'live-news' : order[0];
+    };
+
+    // www reaches first paint without the attribute; the prepaint script sets
+    // "full" only from a variant stored on localhost or desktop.
+    for (const [attribute, variant] of [[null, 'full'], ...SITE_VARIANTS.map((v) => [v, v])]) {
+      if (attribute === null) document.documentElement.removeAttribute('data-variant');
+      else document.documentElement.setAttribute('data-variant', attribute);
+      const panel = firstPanel(variant);
+      assert.equal(
+        oneColumnRules.some((selector) => first.matches(selector)) ? 1 : 2,
+        getPanelNaturalFootprint(panel)?.className === 'panel-wide' ? 2 : 1,
+        `data-variant=${attribute}: the first skeleton panel must be as wide as ${panel}`,
+      );
+    }
+  });
+
+  it('mobile skeleton reserves the analyst strip and chip nav above the panels', () => {
+    const breakpoint = mobileBreakpoint();
+    const grid = mediaRuleAtBreakpoint(html, breakpoint, '\\.skeleton-grid');
+    assert.ok(grid, 'Expected a mobile .skeleton-grid rule');
+    assert.deepEqual(declarations(grid, 'margin-top'), ['94px']);
   });
 
   it('collapsed cohort: #mapSection is CREATED with .collapsed when the pref is set (#5159)', () => {

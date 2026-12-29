@@ -9,7 +9,7 @@ import {
   normalizeWebhookScope,
   scopeSchemaFor,
 } from '../server/worldmonitor/shipping/v2/webhook-scope';
-import registry from '../shared/event-triggers.json';
+import registry from '../scripts/shared/event-triggers.json';
 
 // The `scope` object of an occurrence-event subscription is validated against
 // the event's inputSchema in shared/event-triggers.json, so the registry is

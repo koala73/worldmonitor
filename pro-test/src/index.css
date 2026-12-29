@@ -8,6 +8,7 @@
 
   --color-wm-bg: #050505;
   --color-wm-card: #111111;
+  --color-wm-raised: #19191b;
   --color-wm-border: #222222;
   --color-wm-green: #4ade80;
   --color-wm-blue: #60a5fa;
@@ -23,7 +24,7 @@ body {
 }
 
 .glass-panel {
-  background: rgba(17, 17, 17, 0.7);
+  background: rgba(17, 17, 17, 0.85);
   backdrop-filter: blur(12px);
   border: 1px solid var(--color-wm-border);
 }
@@ -39,23 +40,4 @@ body {
 .data-cell {
   background: var(--color-wm-bg);
   padding: 1.5rem;
-}
-
-.text-glow {
-  text-shadow: 0 0 20px rgba(74, 222, 128, 0.3);
-}
-
-.border-glow {
-  box-shadow: 0 0 20px rgba(74, 222, 128, 0.1);
-}
-
-/* Marquee animation */
-.marquee-track {
-  display: flex;
-  animation: marquee 45s linear infinite;
-}
-
-@keyframes marquee {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
 }

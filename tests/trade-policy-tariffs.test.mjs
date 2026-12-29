@@ -185,4 +185,11 @@ describe('toIsoDate helper', () => {
     assert.equal(toIsoDate('not a date'), '');
     assert.equal(toIsoDate(''), '');
   });
+
+  it('returns empty string for a day the month does not have', () => {
+    assert.equal(toIsoDate('February 29, 2024'), '2024-02-29');
+    for (const value of ['2026-02-30', '2026-04-31T00:00:00Z', 'February 30, 2026', 'April 31, 2026']) {
+      assert.equal(toIsoDate(value), '', value);
+    }
+  });
 });

@@ -27,7 +27,7 @@ import {
 } from './fixtures/bootstrap-payload-budget.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const REQUIRED_REDUCTION = Object.freeze({ fast: 0.20, slow: 0.25 });
+const REQUIRED_REDUCTION = Object.freeze({ fast: 0.20, slow: 0.50 });
 const PINNED_REPRESENTATIVE_FIXTURE_CONTRACTS = Object.freeze({
   fast: Object.freeze({
     marketQuotes: Object.freeze({

@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +29,7 @@ import {
   PUBLISH_PHYSICAL_PREMIUM_LUA,
   PUBLISH_DIVERGENCE_LUA,
 } from '../scripts/seed-physical-premiums.mjs';
+import { PUBLISH_NO2_ACTIVITY_LUA } from '../scripts/seed-no2-activity.mjs';
 import {
   RESERVE_LUA,
   SETTLE_LUA,
@@ -35,6 +37,7 @@ import {
   STATUS_LUA,
 } from '../scripts/lib/x-post-budget.cjs';
 import { SOURCE_RETRY_CLAIM_SCRIPT } from '../scripts/_bundle-runner.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 import {
   PUBLISH_ACTIVE_AND_META_SCRIPT,
   ARM_LEAKED_KEY_IF_INACTIVE_SCRIPT,
@@ -43,9 +46,12 @@ import {
 } from '../scripts/seed-military-bases.mjs';
 import { CABLE_HEALTH_REPAIR_SCRIPT } from '../shared/cable-health-repair-script.mjs';
 import { COMPARE_AND_DELETE_SCRIPT } from '../shared/compare-and-delete-script.cjs';
-import { SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT } from '../scripts/_seed-utils.mjs';
+import { RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT } from '../shared/free-account-allowance-scripts.mjs';
+import { SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_FENCED_PAIR_SCRIPT } from '../scripts/_seed-utils.mjs';
 import { recordHistoryCost } from '../scripts/lib/intel-history-cost.mjs';
 import { createTenderReceipt, writeTenderReceipt } from '../scripts/_global-tender-receipts.mjs';
+import { createDurableTransitTracker } from '../shared/chokepoint-transit-store.js';
+import { readTransitWindow } from '../shared/chokepoint-transit-window.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -62,7 +68,10 @@ function extract(pattern, label) {
 }
 
 const allowedCommandsSrc = extract(/const ALLOWED_COMMANDS = new Set\(\[[\s\S]*?\]\);/, 'ALLOWED_COMMANDS');
-const scriptConstsSrc = [...proxySrc.matchAll(/const [A-Z_]+_SCRIPT = \[[\s\S]*?\]\.join\('\\n'\);/g)].map((m) => m[0]);
+// `[A-Z0-9_]+`, not `[A-Z_]+`: a pinned script whose name carries a digit
+// (NO2_ACTIVITY_PUBLISH_SCRIPT) was silently dropped from the harness, so the
+// gate under test threw ReferenceError instead of evaluating it.
+const scriptConstsSrc = [...proxySrc.matchAll(/const [A-Z0-9_]+_SCRIPT = \[[\s\S]*?\]\.join\('\\n'\);/g)].map((m) => m[0]);
 const allowedEvalSrc = extract(/const ALLOWED_EVAL_SCRIPTS = new Set\(\[[\s\S]*?\]\);/, 'ALLOWED_EVAL_SCRIPTS');
 const legacyReplacementsSrc = extract(/const LEGACY_EVAL_REPLACEMENTS = new Map\(\[[\s\S]*?\]\);/, 'LEGACY_EVAL_REPLACEMENTS');
 const isAllowedEvalSrc = extract(/function isAllowedEval\([\s\S]*?\n\}/, 'isAllowedEval');
@@ -102,6 +111,16 @@ const accepts = (gate, args) => {
   }
 };
 
+it('accepts the emitted digest delivery claim and rejects a modified script', async () => {
+  const gate = buildGate();
+  const claimed = await claimDigestDelivery('digest:last-sent:v1:user:full', null, async ([command]) => {
+    assert.deepEqual(gate.commandForExecution(command), command);
+    assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+    return [{ result: 1 }];
+  });
+  assert.equal(claimed, true);
+});
+
 it('accepts the emitted history-cost command and rejects a modified script', async () => {
   const gate = buildGate();
   let checked = false;
@@ -116,6 +135,14 @@ it('accepts the emitted history-cost command and rejects a modified script', asy
     },
   });
   assert.equal(checked, true);
+});
+
+it('accepts the header read the bundle freshness gate emits', () => {
+  const gate = buildGate();
+  assert.deepEqual(
+    gate.commandForExecution(['GETRANGE', 'fixture:data:v1', 0, 1023]),
+    ['GETRANGE', 'fixture:data:v1', '0', '1023'],
+  );
 });
 
 it('accepts the exact compare-and-delete script emitted by the Redis client', () => {
@@ -281,6 +308,26 @@ describe('redis-rest-proxy command gate', () => {
     assert.equal(accepts(gate, [emitted[0], `${emitted[1]} `, ...emitted.slice(2)]), false);
   });
 
+  it('admits the sent-alert history write the notification relay actually sends', async (t) => {
+    const gate = buildGate();
+    const require = createRequire(import.meta.url);
+    const { createSentAlertLog, SENT_ALERT_WRITE_SCRIPT } = require('../scripts/lib/sent-alert-history.cjs');
+    let emitted;
+    t.mock.method(globalThis, 'fetch', async (_url, options) => {
+      emitted = JSON.parse(options.body);
+      return Response.json([{ result: 1 }]);
+    });
+    await createSentAlertLog({ upstashUrl: 'https://redis.fixture', upstashToken: 'fixture' })
+      .noteSentAlert('user_fixture', { title: 'A delivered headline', channels: ['email'] });
+
+    assert.equal(emitted.length, 1, 'one command per record');
+    const [command] = emitted;
+    assert.equal(command[1], SENT_ALERT_WRITE_SCRIPT);
+    assert.equal(accepts(gate, command), true, 'self-hosted proxy must accept the actual writer command');
+    assert.equal(accepts(gate, [command[0], `${command[1]} `, ...command.slice(2)]), false,
+      'a one-character script variant must stay blocked');
+  });
+
   it('pins the physical-premium history append by exact bytes', () => {
     const gate = buildGate();
     assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(APPEND_HISTORY_LUA), true);
@@ -334,6 +381,51 @@ describe('redis-rest-proxy command gate', () => {
     );
   });
 
+  it('pins the atomic NO2 activity publication by exact bytes', () => {
+    const gate = buildGate();
+    assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(PUBLISH_NO2_ACTIVITY_LUA), true);
+    assert.equal(
+      accepts(gate, ['EVAL', PUBLISH_NO2_ACTIVITY_LUA, '2', 'economic:no2-activity:v1', 'activation', '{}', '604800']),
+      true,
+    );
+    assert.equal(
+      accepts(gate, ['EVAL', `${PUBLISH_NO2_ACTIVITY_LUA} `, '2', 'economic:no2-activity:v1', 'activation', '{}', '604800']),
+      false,
+      'a one-character script variant must stay blocked',
+    );
+  });
+
+  it('admits the EVAL commands emitted by the relay transit helpers', async () => {
+    const gate = buildGate();
+    const now = 1_790_000_000_000;
+    const hour = 60 * 60 * 1000;
+    const waterway = 'Fixture Strait';
+    const commands = [];
+    const capture = (result) => async (script, keys, args) => {
+      commands.push(['EVAL', script, String(keys.length), ...keys, ...args.map(String)]);
+      return result;
+    };
+
+    const tracker = createDurableTransitTracker({
+      gates: { [waterway]: { a: [[1, 1, 0.1]], b: [[2, 2, 0.1]] } },
+      maxTransitMs: 18 * hour,
+      cooldownMs: hour / 2,
+      evaluate: capture([1, '{}']),
+    });
+    tracker.observe('123456789', 1, 1, 'tanker', now);
+    await tracker.flush(now);
+    const gateUpdates = commands.length;
+    assert.ok(gateUpdates > 0, 'the tracker must emit a gate update');
+
+    const crossings = new Map([[waterway, [{ mmsi: '123456789', type: 'tanker', ts: now }]]]);
+    await readTransitWindow(crossings, now, capture([]));
+    assert.ok(commands.length > gateUpdates, 'the window reader must emit an EVAL');
+
+    for (const command of commands) {
+      assert.equal(accepts(gate, command), true, `the proxy must admit the transit EVAL for ${command[3]}`);
+    }
+  });
+
   it('pins every military-bases version-switch script by exact bytes', () => {
     // A self-hosted military-bases seed sends these four through the proxy;
     // unpinned, its publish, sweep, staging-TTL and meta-backfill all 403.
@@ -351,15 +443,37 @@ describe('redis-rest-proxy command gate', () => {
     }
   });
 
+  it('allows the incident producer to scan retained reports and publish under its lease', () => {
+    const gate = buildGate();
+    const scan = ['HSCAN', 'news:report-retention:v1:day:2026-12-13', '0', 'COUNT', '500'];
+    const publish = ['EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, '3', 'seed-lock:incidents:public-safety',
+      'incidents:public-safety:v1:store', 'incidents:public-safety:v1:reconcile-state', 'run', '120000', '{}', '{}', '7200'];
+    for (const command of [scan, publish]) assert.deepEqual(gate.commandForExecution(command), command);
+  });
+
   it('pins the runSeed lock renew and fenced-publish scripts by exact bytes', () => {
     // Every runSeed publish sends these through a self-hosted proxy (SM-122);
     // unpinned, the canonical and seed-meta writes of every seeder 403.
     const gate = buildGate();
-    for (const [name, script] of Object.entries({ SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT })) {
+    for (const [name, script] of Object.entries({ SEED_LOCK_RENEW_SCRIPT, SEED_LOCK_FENCED_SET_SCRIPT, SEED_LOCK_FENCED_PAIR_SCRIPT })) {
       assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(script), true, `${name} must be pinned in the proxy`);
       assert.equal(accepts(gate, ['EVAL', script, '2', 'seed-lock:a:b', 'a:b:v1']), true, `${name} must pass the gate`);
       assert.equal(accepts(gate, ['EVAL', `${script} `, '2', 'seed-lock:a:b', 'a:b:v1']), false,
         `a modified ${name} must be rejected`);
+    }
+  });
+
+  it('pins both the dual-counter and legacy free-account allowance reserve scripts by exact bytes', () => {
+    const gate = buildGate();
+    const legacyV1Script = RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT
+      .replace('if calls >= calls_limit then return {0, calls, requests} end', 'if calls >= calls_limit then return {0} end')
+      .replace('if opens_window and requests >= requests_limit then return {0, calls, requests} end', 'if opens_window and requests >= requests_limit then return {0} end')
+      .replace('return {1, calls, requests}', 'return {1}');
+    assert.notEqual(legacyV1Script, RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT);
+    for (const script of [RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT, legacyV1Script]) {
+      assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(script), true);
+      assert.equal(accepts(gate, ['EVAL', script, '3', 'calls', 'reqs', 'last', '1', '2', '5', '3', '3600']), true);
+      assert.equal(accepts(gate, ['EVAL', `${script} `, '3', 'calls', 'reqs', 'last', '1', '2', '5', '3', '3600']), false);
     }
   });
 
@@ -382,7 +496,7 @@ describe('redis-rest-proxy command gate', () => {
       [
         gate.LEGACY_X_POST_BUDGET_RESERVE_SCRIPT,
         gate.X_POST_BUDGET_RESERVE_SCRIPT,
-        '16673cafd28e2c29b645f1fd6c5a98465f9d4d6e4aa2af4b8e1d9ffb67de03ce',
+        'e2ca46c8a5db5eff44f4ea04c89a815e973a379c42210d48ab2825580461b128',
       ],
       [
         gate.LEGACY_X_POST_BUDGET_STATUS_SCRIPT,
@@ -558,4 +672,71 @@ it('accepts the daily CII writer command and rejects modified scripts', () => {
   const gate = buildGate();
   assert.deepEqual(Array.from(gate.commandForExecution(command)), command.map(String));
   assert.equal(accepts(gate, ['EVAL', `${command[1]} `, ...command.slice(2)]), false);
+});
+
+it('accepts only the exact report retention scripts', async () => {
+  const { readReportsCommand, writeReportsCommand } = await import('../scripts/shared/report-retention.mjs');
+  const gate = buildGate();
+  for (const command of [readReportsCommand('day', 'ici:'), writeReportsCommand('day', [['ici:1', '{}', Date.now()]])]) {
+    assert.equal(accepts(gate, command), true);
+    assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+  }
+});
+
+describe('Idempotency-Key lock release passes the proxy EVAL allowlist (#12705)', () => {
+  it('the standalone helper releases with a script the proxy accepts', async () => {
+    const sent = [];
+    const savedFetch = globalThis.fetch;
+    const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const savedToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    globalThis.fetch = async (_url, init) => {
+      const commands = JSON.parse(String(init?.body ?? '[]'));
+      sent.push(...commands);
+      return Response.json(commands.map((c) => ({ result: c[0] === 'SET' ? 'OK' : c[0] === 'GET' ? null : 1 })));
+    };
+    try {
+      const { beginStandaloneIdempotency } = await import(`../api/_idempotency.js?parity=${Date.now()}`);
+      const out = await beginStandaloneIdempotency({
+        request: new Request('https://worldmonitor.app/api/x', { method: 'POST', body: '{}' }),
+        pathname: '/api/x',
+        scope: 'user:u1',
+        idempotencyKey: 'k1',
+        corsHeaders: {},
+      });
+      assert.equal(out.kind, 'proceed');
+      await out.release();
+    } finally {
+      globalThis.fetch = savedFetch;
+      process.env.UPSTASH_REDIS_REST_URL = savedUrl;
+      process.env.UPSTASH_REDIS_REST_TOKEN = savedToken;
+    }
+    const release = sent.find((c) => c[0] === 'EVAL');
+    assert.ok(release, 'release sent no EVAL');
+    assert.equal(accepts(buildGate(), release), true, 'proxy rejects the standalone release script');
+  });
+
+  it('the gateway module releases with the pinned compare-and-delete script', () => {
+    const source = readFileSync(resolve(repoRoot, 'server/_shared/idempotency.ts'), 'utf8');
+    assert.match(source, /from '\.\.\/\.\.\/shared\/compare-and-delete-script\.cjs'/);
+    assert.match(source, /\['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', redisKey, marker\]/);
+    assert.equal(accepts(buildGate(), ['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', 'idem:v1:x', 'marker']), true);
+  });
+});
+
+it('pins the atomic notification claim-and-push script by exact bytes (#12785)', async () => {
+  const { default: dedup } = await import('../scripts/shared/notification-dedup.cjs');
+  const gate = buildGate();
+  assert.equal(gate.ALLOWED_EVAL_SCRIPTS.has(dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT), true);
+  assert.equal(
+    accepts(gate, ['EVAL', dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800', 'token']),
+    true,
+  );
+  assert.equal(
+    accepts(gate, ['EVAL', `${dedup.CLAIM_AND_PUSH_NOTIFICATION_SCRIPT} `, '2', 'wm:notif:scan-dedup:test', 'wm:events:queue', '{}', '1800', 'token']),
+    false,
+  );
+  const relaySrc = readFileSync(resolve(repoRoot, 'scripts/ais-relay.cjs'), 'utf8');
+  assert.match(relaySrc, /upstashEval\(\s*CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,\s*\[dedupKey, 'wm:events:queue'\],/);
 });

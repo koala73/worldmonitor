@@ -2,14 +2,28 @@ import { Panel } from './Panel';
 import { safeStorageSet } from '@/utils/safe-storage';
 import { t, getLocale } from '@/services/i18n';
 import { unsafeRawHtml } from '@/utils/sanitize';
+import { getUsEquitySessionAt, isUsDaylightTime } from '@/shared/us-equity-session';
+import { EXCHANGE_HOLIDAYS } from '@/config/exchange-holidays.generated';
+
+/** Minutes after local midnight. The market is open from `open` up to, not including, `close`. */
+type Session = readonly [open: number, close: number];
+
+interface MarketHours {
+  days: readonly string[];
+  sessions: readonly Session[];
+  /** Replaces `sessions` on Fridays. */
+  fridaySessions?: readonly Session[];
+  /** Replaces `sessions` while New York is on daylight time. */
+  usSummerSessions?: readonly Session[];
+}
 
 interface CityEntry {
   id: string;
   city: string;
   label: string;
   timezone: string;
-  marketOpen?: number;
-  marketClose?: number;
+  /** 'us-equity' follows the NYSE calendar, with its holidays and early closes. */
+  market?: MarketHours | 'us-equity';
 }
 
 /**
@@ -37,37 +51,51 @@ interface ClockRefs {
   };
 }
 
+const MON_FRI = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const;
+const SUN_THU = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'] as const;
+
+/** `hours(930, 1600)` is 09:30–16:00. */
+function hours(open: number, close: number): Session {
+  const minutes = (hhmm: number) => Math.floor(hhmm / 100) * 60 + (hhmm % 100);
+  return [minutes(open), minutes(close)];
+}
+
+// Continuous trading as published by each exchange, checked on 2026-12-22. A session
+// ends when the closing auction or pre-close starts, which can be before the close the
+// exchange quotes (Tokyo stops at 15:25 and quotes 15:30). Lunch breaks, extended hours
+// and additional weekend sessions are excluded; brief intraday auctions are not a break.
+// Holidays and short days come from EXCHANGE_HOLIDAYS or the NYSE rules for 'us-equity'.
 const WORLD_CITIES: CityEntry[] = [
-  { id: 'new-york', city: 'New York', label: 'NYSE', timezone: 'America/New_York', marketOpen: 9, marketClose: 16 },
-  { id: 'chicago', city: 'Chicago', label: 'CME', timezone: 'America/Chicago', marketOpen: 8, marketClose: 15 },
-  { id: 'sao-paulo', city: 'São Paulo', label: 'B3', timezone: 'America/Sao_Paulo', marketOpen: 10, marketClose: 17 },
-  { id: 'london', city: 'London', label: 'LSE', timezone: 'Europe/London', marketOpen: 8, marketClose: 16 },
-  { id: 'paris', city: 'Paris', label: 'Euronext', timezone: 'Europe/Paris', marketOpen: 9, marketClose: 17 },
-  { id: 'frankfurt', city: 'Frankfurt', label: 'XETRA', timezone: 'Europe/Berlin', marketOpen: 9, marketClose: 17 },
-  { id: 'zurich', city: 'Zurich', label: 'SIX', timezone: 'Europe/Zurich', marketOpen: 9, marketClose: 17 },
-  { id: 'moscow', city: 'Moscow', label: 'MOEX', timezone: 'Europe/Moscow', marketOpen: 10, marketClose: 18 },
-  { id: 'istanbul', city: 'Istanbul', label: 'BIST', timezone: 'Europe/Istanbul', marketOpen: 10, marketClose: 18 },
-  { id: 'riyadh', city: 'Riyadh', label: 'Tadawul', timezone: 'Asia/Riyadh', marketOpen: 10, marketClose: 15 },
-  { id: 'dubai', city: 'Dubai', label: 'DFM', timezone: 'Asia/Dubai', marketOpen: 10, marketClose: 14 },
-  { id: 'mumbai', city: 'Mumbai', label: 'NSE', timezone: 'Asia/Kolkata', marketOpen: 9, marketClose: 15 },
-  { id: 'bangkok', city: 'Bangkok', label: 'SET', timezone: 'Asia/Bangkok', marketOpen: 10, marketClose: 16 },
-  { id: 'singapore', city: 'Singapore', label: 'SGX', timezone: 'Asia/Singapore', marketOpen: 9, marketClose: 17 },
-  { id: 'hong-kong', city: 'Hong Kong', label: 'HKEX', timezone: 'Asia/Hong_Kong', marketOpen: 9, marketClose: 16 },
-  { id: 'shanghai', city: 'Shanghai', label: 'SSE', timezone: 'Asia/Shanghai', marketOpen: 9, marketClose: 15 },
-  { id: 'seoul', city: 'Seoul', label: 'KRX', timezone: 'Asia/Seoul', marketOpen: 9, marketClose: 15 },
-  { id: 'tokyo', city: 'Tokyo', label: 'TSE', timezone: 'Asia/Tokyo', marketOpen: 9, marketClose: 15 },
-  { id: 'sydney', city: 'Sydney', label: 'ASX', timezone: 'Australia/Sydney', marketOpen: 10, marketClose: 16 },
-  { id: 'auckland', city: 'Auckland', label: 'NZX', timezone: 'Pacific/Auckland', marketOpen: 10, marketClose: 16 },
-  { id: 'toronto', city: 'Toronto', label: 'TSX', timezone: 'America/Toronto', marketOpen: 9, marketClose: 16 },
-  { id: 'mexico-city', city: 'Mexico City', label: 'BMV', timezone: 'America/Mexico_City', marketOpen: 8, marketClose: 15 },
-  { id: 'buenos-aires', city: 'Buenos Aires', label: 'BYMA', timezone: 'America/Argentina/Buenos_Aires', marketOpen: 11, marketClose: 17 },
-  { id: 'johannesburg', city: 'Johannesburg', label: 'JSE', timezone: 'Africa/Johannesburg', marketOpen: 9, marketClose: 17 },
-  { id: 'cairo', city: 'Cairo', label: 'EGX', timezone: 'Africa/Cairo', marketOpen: 10, marketClose: 14 },
-  { id: 'lagos', city: 'Lagos', label: 'NGX', timezone: 'Africa/Lagos', marketOpen: 10, marketClose: 14 },
+  { id: 'new-york', city: 'New York', label: 'NYSE', timezone: 'America/New_York', market: 'us-equity' },
+  { id: 'chicago', city: 'Chicago', label: 'US Equities', timezone: 'America/Chicago', market: 'us-equity' },
+  { id: 'sao-paulo', city: 'São Paulo', label: 'B3', timezone: 'America/Sao_Paulo', market: { days: MON_FRI, sessions: [hours(1000, 1755)], usSummerSessions: [hours(1000, 1655)] } },
+  { id: 'london', city: 'London', label: 'LSE', timezone: 'Europe/London', market: { days: MON_FRI, sessions: [hours(800, 1630)] } },
+  { id: 'paris', city: 'Paris', label: 'Euronext', timezone: 'Europe/Paris', market: { days: MON_FRI, sessions: [hours(900, 1730)] } },
+  { id: 'frankfurt', city: 'Frankfurt', label: 'XETRA', timezone: 'Europe/Berlin', market: { days: MON_FRI, sessions: [hours(900, 1730)] } },
+  { id: 'zurich', city: 'Zurich', label: 'SIX', timezone: 'Europe/Zurich', market: { days: MON_FRI, sessions: [hours(900, 1720)] } },
+  { id: 'moscow', city: 'Moscow', label: 'MOEX', timezone: 'Europe/Moscow', market: { days: MON_FRI, sessions: [hours(900, 1855)] } },
+  { id: 'istanbul', city: 'Istanbul', label: 'BIST', timezone: 'Europe/Istanbul', market: { days: MON_FRI, sessions: [hours(1000, 1800)] } },
+  { id: 'riyadh', city: 'Riyadh', label: 'Tadawul', timezone: 'Asia/Riyadh', market: { days: SUN_THU, sessions: [hours(1000, 1500)] } },
+  { id: 'dubai', city: 'Dubai', label: 'DFM', timezone: 'Asia/Dubai', market: { days: MON_FRI, sessions: [hours(1000, 1445)] } },
+  { id: 'mumbai', city: 'Mumbai', label: 'NSE', timezone: 'Asia/Kolkata', market: { days: MON_FRI, sessions: [hours(915, 1530)] } },
+  { id: 'bangkok', city: 'Bangkok', label: 'SET', timezone: 'Asia/Bangkok', market: { days: MON_FRI, sessions: [hours(1000, 1230), hours(1400, 1630)] } },
+  { id: 'singapore', city: 'Singapore', label: 'SGX', timezone: 'Asia/Singapore', market: { days: MON_FRI, sessions: [hours(900, 1200), hours(1300, 1700)] } },
+  { id: 'hong-kong', city: 'Hong Kong', label: 'HKEX', timezone: 'Asia/Hong_Kong', market: { days: MON_FRI, sessions: [hours(930, 1200), hours(1300, 1600)] } },
+  { id: 'shanghai', city: 'Shanghai', label: 'SSE', timezone: 'Asia/Shanghai', market: { days: MON_FRI, sessions: [hours(930, 1130), hours(1300, 1457)] } },
+  { id: 'seoul', city: 'Seoul', label: 'KRX', timezone: 'Asia/Seoul', market: { days: MON_FRI, sessions: [hours(900, 1520)] } },
+  { id: 'tokyo', city: 'Tokyo', label: 'TSE', timezone: 'Asia/Tokyo', market: { days: MON_FRI, sessions: [hours(900, 1130), hours(1230, 1525)] } },
+  { id: 'sydney', city: 'Sydney', label: 'ASX', timezone: 'Australia/Sydney', market: { days: MON_FRI, sessions: [hours(1000, 1600)] } },
+  { id: 'auckland', city: 'Auckland', label: 'NZX', timezone: 'Pacific/Auckland', market: { days: MON_FRI, sessions: [hours(1000, 1645)] } },
+  { id: 'toronto', city: 'Toronto', label: 'TSX', timezone: 'America/Toronto', market: { days: MON_FRI, sessions: [hours(930, 1600)] } },
+  { id: 'mexico-city', city: 'Mexico City', label: 'BMV', timezone: 'America/Mexico_City', market: { days: MON_FRI, sessions: [hours(830, 1500)], usSummerSessions: [hours(730, 1400)] } },
+  { id: 'buenos-aires', city: 'Buenos Aires', label: 'BYMA', timezone: 'America/Argentina/Buenos_Aires', market: { days: MON_FRI, sessions: [hours(1030, 1800)] } },
+  { id: 'johannesburg', city: 'Johannesburg', label: 'JSE', timezone: 'Africa/Johannesburg', market: { days: MON_FRI, sessions: [hours(900, 1650)] } },
+  { id: 'cairo', city: 'Cairo', label: 'EGX', timezone: 'Africa/Cairo', market: { days: SUN_THU, sessions: [hours(1000, 1415)] } },
+  { id: 'lagos', city: 'Lagos', label: 'NGX', timezone: 'Africa/Lagos', market: { days: MON_FRI, sessions: [hours(930, 1550)] } },
   { id: 'los-angeles', city: 'Los Angeles', label: 'Pacific', timezone: 'America/Los_Angeles' },
-  { id: 'jakarta', city: 'Jakarta', label: 'IDX', timezone: 'Asia/Jakarta', marketOpen: 9, marketClose: 16 },
-  { id: 'taipei', city: 'Taipei', label: 'TWSE', timezone: 'Asia/Taipei', marketOpen: 9, marketClose: 13 },
-  { id: 'kuala-lumpur', city: 'Kuala Lumpur', label: 'Bursa', timezone: 'Asia/Kuala_Lumpur', marketOpen: 9, marketClose: 17 },
+  { id: 'jakarta', city: 'Jakarta', label: 'IDX', timezone: 'Asia/Jakarta', market: { days: MON_FRI, sessions: [hours(900, 1200), hours(1330, 1550)], fridaySessions: [hours(900, 1130), hours(1400, 1550)] } },
+  { id: 'taipei', city: 'Taipei', label: 'TWSE', timezone: 'Asia/Taipei', market: { days: MON_FRI, sessions: [hours(900, 1325)] } },
+  { id: 'kuala-lumpur', city: 'Kuala Lumpur', label: 'Bursa', timezone: 'Asia/Kuala_Lumpur', market: { days: MON_FRI, sessions: [hours(900, 1230), hours(1430, 1645)] } },
 ];
 
 const CITY_REGIONS: { name: string; ids: string[] }[] = [
@@ -120,6 +148,14 @@ function saveSelectedCities(ids: string[]): void {
   safeStorageSet(STORAGE_KEY, JSON.stringify(ids));
 }
 
+function marketCalendarDay(tz: string, now: Date): { weekday: string; date: string } {
+  const parts: Record<string, string> = {};
+  for (const part of new Intl.DateTimeFormat('en-US', {
+    timeZone: tz, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now)) parts[part.type] = part.value;
+  return { weekday: parts.weekday ?? '', date: `${parts.year}-${parts.month}-${parts.day}` };
+}
+
 /**
  * Local wall-clock parts for a zone, INCLUDING its short abbreviation.
  *
@@ -129,22 +165,17 @@ function saveSelectedCities(ids: string[]): void {
  * a DST fall-back, where the same weekday/hour/minute occurs twice under
  * different zones (America/New_York 2026-11-01 01:30 is both EDT and EST).
  */
-function marketWeekday(tz: string, now: Date): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(now);
-}
-
-function getTimeInZone(tz: string): {
-  h: number; m: number; s: number; dayOfWeek: string; marketDay: string; abbr: string;
+function getTimeInZone(tz: string, now: Date): {
+  h: number; m: number; s: number; dayOfWeek: string; marketDay: string; marketDate: string; abbr: string;
 } {
   try {
-    const now = new Date();
     const parts = new Intl.DateTimeFormat(getLocale(), {
       timeZone: tz, hour: 'numeric', minute: 'numeric', second: 'numeric',
       hour12: false, weekday: 'short', timeZoneName: 'short',
       numberingSystem: 'latn',
     }).formatToParts(now);
-    // Weekend checks compare English tokens. The visible label stays on the locale weekday.
-    const marketDay = marketWeekday(tz, now);
+    // Trading-day checks compare English tokens. The visible label stays on the locale weekday.
+    const { weekday: marketDay, date: marketDate } = marketCalendarDay(tz, now);
     let h = 0, m = 0, s = 0, dayOfWeek = '', abbr = '';
     for (const p of parts) {
       if (p.type === 'hour') h = parseInt(p.value, 10);
@@ -154,10 +185,28 @@ function getTimeInZone(tz: string): {
       if (p.type === 'timeZoneName') abbr = p.value;
     }
     if (h === 24) h = 0;
-    return { h, m, s, dayOfWeek, marketDay, abbr };
+    return { h, m, s, dayOfWeek, marketDay, marketDate, abbr };
   } catch {
-    return { h: 0, m: 0, s: 0, dayOfWeek: '', marketDay: '', abbr: '' };
+    return { h: 0, m: 0, s: 0, dayOfWeek: '', marketDay: '', marketDate: '', abbr: '' };
   }
+}
+
+/** `marketDay` ('Mon') and `marketDate` ('2026-12-21') are the exchange's local calendar day. */
+function isMarketOpen(
+  city: CityEntry, now: Date, marketDay: string, marketDate: string, minutes: number,
+): boolean {
+  const { market } = city;
+  if (!market) return false;
+  if (market === 'us-equity') return getUsEquitySessionAt(now) === 'regular';
+  const holidays = EXCHANGE_HOLIDAYS[city.id];
+  const special = holidays?.special[marketDate];
+  if (!special && !market.days.includes(marketDay)) return false;
+  if (holidays?.closed.includes(marketDate)) return false;
+  let { sessions } = market;
+  if (market.fridaySessions && marketDay === 'Fri') sessions = market.fridaySessions;
+  if (market.usSummerSessions && isUsDaylightTime(now)) sessions = market.usSummerSessions;
+  if (special) sessions = special.map(([open, close]) => hours(open, close));
+  return sessions.some(([open, close]) => minutes >= open && minutes < close);
 }
 
 function pad2(n: number): string {
@@ -363,18 +412,17 @@ export class WorldClockPanel extends Panel {
       return;
     }
 
+    const now = new Date();
     let html = '<div class="wc-container" translate="no">';
     for (const city of sorted) {
-      const { h, m, s, dayOfWeek, marketDay, abbr } = getTimeInZone(city.timezone);
+      const { h, m, s, dayOfWeek, marketDay, marketDate, abbr } = getTimeInZone(city.timezone, now);
       const isDay = h >= 6 && h < 20;
       const pct = ((h * 3600 + m * 60 + s) / 86400) * 100;
       const isHome = city.id === this.homeCityId;
-      const isWeekday = marketDay !== 'Sat' && marketDay !== 'Sun';
 
       let statusHtml = '';
-      if (city.marketOpen !== undefined && city.marketClose !== undefined) {
-        const isOpen = isWeekday && h >= city.marketOpen && h < city.marketClose;
-        statusHtml = isOpen
+      if (city.market) {
+        statusHtml = isMarketOpen(city, now, marketDay, marketDate, h * 60 + m)
           ? '<span class="wc-status open"><span class="wc-dot open"></span>OPEN</span>'
           : '<span class="wc-status closed"><span class="wc-dot closed"></span>CLSD</span>';
       }
@@ -431,9 +479,10 @@ export class WorldClockPanel extends Panel {
    * values that actually changed. No node is created, removed or replaced.
    */
   private tickClocks(): void {
+    const now = new Date();
     for (const refs of this.clockRefs.values()) {
       const { city, last } = refs;
-      const { h, m, s, dayOfWeek, marketDay, abbr } = getTimeInZone(city.timezone);
+      const { h, m, s, dayOfWeek, marketDay, marketDate, abbr } = getTimeInZone(city.timezone, now);
 
       const time = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
       if (last.time !== time) {
@@ -461,9 +510,8 @@ export class WorldClockPanel extends Panel {
         last.tz = tz;
       }
 
-      if (refs.status && city.marketOpen !== undefined && city.marketClose !== undefined) {
-        const isOpen = marketDay !== 'Sat' && marketDay !== 'Sun'
-          && h >= city.marketOpen && h < city.marketClose;
+      if (refs.status && city.market) {
+        const isOpen = isMarketOpen(city, now, marketDay, marketDate, h * 60 + m);
         if (last.isOpen !== isOpen) {
           const state = isOpen ? 'open' : 'closed';
           refs.status.className = `wc-status ${state}`;

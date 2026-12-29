@@ -5,8 +5,25 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import YAML from 'yaml';
-import { classifyRustAudit, runRustAudit } from '../.github/scripts/audit-rust-dependencies.mjs';
+import {
+  RUST_LOCKFILES,
+  classifyRustAudit,
+  classifyRustAudits,
+  runRustAudit,
+} from '../.github/scripts/audit-rust-dependencies.mjs';
 const now = Date.parse('2026-09-08');
+test('every committed Cargo.lock is audited and checked out for the audit', () => {
+  const committed = spawnSync('git', ['ls-files', '--', 'Cargo.lock', '**/Cargo.lock'], { encoding: 'utf8' })
+    .stdout.split('\n')
+    .filter(Boolean)
+    .sort();
+  assert.ok(committed.includes('sdk/rust/Cargo.lock'), 'the Rust SDK lockfile must be visible to this test');
+  assert.deepEqual([...RUST_LOCKFILES].sort(), committed);
+  const workflow = YAML.parse(readFileSync('.github/workflows/security-audit.yml', 'utf8'));
+  const checkout = workflow.jobs['audit-rust'].steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+  const sparse = checkout.with['sparse-checkout'].split('\n').filter(Boolean);
+  for (const lockfile of RUST_LOCKFILES) assert.ok(sparse.includes(`/${lockfile}`), `checkout must fetch ${lockfile}`);
+});
 test('workflow caches only the pinned audit binary and installs on a miss', () => {
   const workflow = YAML.parse(readFileSync('.github/workflows/security-audit.yml', 'utf8'));
   const steps = workflow.jobs['audit-rust'].steps;
@@ -187,19 +204,122 @@ test('fixable unsoundness warnings block; no-fix unsoundness stays explicit', ()
   assert.equal(classifyRustAudit(input, [decision], now).approved.length, 1);
 });
 
+test('a finding in any lockfile blocks, and a decision used by one lockfile is not stale for the others', () => {
+  const reports = [
+    { lockfile: 'src-tauri/Cargo.lock', report: report([finding()]) },
+    { lockfile: 'sdk/rust/Cargo.lock', report: report() },
+  ];
+  const approved = classifyRustAudits(reports, [decision], now);
+  assert.equal(approved.status, 'warning');
+  assert.deepEqual(approved.decisionErrors, []);
+  assert.equal(approved.approved[0].lockfile, 'src-tauri/Cargo.lock');
+
+  const sdkOnly = classifyRustAudits(
+    [
+      { lockfile: 'src-tauri/Cargo.lock', report: report() },
+      { lockfile: 'sdk/rust/Cargo.lock', report: report([finding()]) },
+    ],
+    [],
+    now,
+  );
+  assert.equal(sdkOnly.status, 'failed');
+  assert.deepEqual(
+    sdkOnly.blocking.map((entry) => entry.lockfile),
+    ['sdk/rust/Cargo.lock'],
+  );
+
+  assert.equal(classifyRustAudits([reports[1], reports[1]], [decision], now).status, 'failed', 'unused decision');
+  assert.throws(() => classifyRustAudits([], [], now), /no lockfiles/i);
+  assert.throws(() => classifyRustAudits([reports[0], { lockfile: 'x', report: {} }], [], now), /Invalid or filtered/);
+});
+
+test('a decision scoped to one lockfile does not excuse the same advisory in another', () => {
+  const scoped = { ...decision, lockfile: 'src-tauri/Cargo.lock' };
+  const desktop = { lockfile: 'src-tauri/Cargo.lock', report: report([finding()]) };
+  const sdk = { lockfile: 'sdk/rust/Cargo.lock', report: report([finding()]) };
+  const clean = (lockfile) => ({ lockfile, report: report() });
+
+  const both = classifyRustAudits([desktop, sdk], [scoped], now);
+  assert.equal(both.status, 'failed');
+  assert.deepEqual(
+    both.approved.map((entry) => entry.lockfile),
+    ['src-tauri/Cargo.lock'],
+  );
+  assert.deepEqual(
+    both.blocking.map((entry) => entry.lockfile),
+    ['sdk/rust/Cargo.lock'],
+  );
+  assert.deepEqual(both.decisionErrors, []);
+
+  // The advisory moved to the other lockfile: the decision is stale and the finding blocks.
+  const moved = classifyRustAudits([clean('src-tauri/Cargo.lock'), sdk], [scoped], now);
+  assert.equal(moved.blocking.length, 1);
+  assert.match(moved.decisionErrors.join('\n'), /stale decision/);
+
+  assert.throws(() => classifyRustAudits([desktop], [{ ...decision, lockfile: '' }], now), /Invalid Rust advisory/);
+  assert.throws(() => classifyRustAudits([desktop], [{ ...decision, lockfile: 7 }], now), /Invalid Rust advisory/);
+});
+
+test('every recorded decision names the audited lockfile it was approved for', () => {
+  const recorded = JSON.parse(readFileSync('.github/rust-advisory-decisions.json', 'utf8'));
+  for (const d of recorded)
+    assert.ok(RUST_LOCKFILES.includes(d.lockfile), `${d.id} must be scoped to one of ${RUST_LOCKFILES.join(', ')}`);
+});
+
+test('runner fetches the database once and audits every lockfile against it', () => {
+  const audited = [];
+  let clones = 0;
+  const result = runRustAudit({
+    lockfiles: ['src-tauri/Cargo.lock', 'sdk/rust/Cargo.lock'],
+    decisions: [],
+    run: (command, args) => {
+      if (command === 'git') {
+        clones++;
+        return { status: 0 };
+      }
+      audited.push(args.at(-1));
+      const vulnerable = args.at(-1).endsWith('/sdk/rust/Cargo.lock');
+      return { status: vulnerable ? 1 : 0, stdout: JSON.stringify(report(vulnerable ? [finding()] : [])) };
+    },
+  });
+  assert.equal(clones, 1);
+  assert.equal(audited.length, 2);
+  assert.ok(audited[0].endsWith('/src-tauri/Cargo.lock'));
+  assert.ok(audited[1].endsWith('/sdk/rust/Cargo.lock'));
+  assert.equal(result.failed, true);
+  assert.equal(result.blocking[0].lockfile, 'sdk/rust/Cargo.lock');
+  assert.throws(
+    () =>
+      runRustAudit({
+        lockfiles: ['src-tauri/Cargo.lock', '/nonexistent/Cargo.lock'],
+        decisions: [],
+        run: () => assert.fail('must reject the missing lockfile before fetching'),
+      }),
+    /ENOENT/,
+  );
+});
+
 test('CLI writes a failed verdict for findings and bad decisions through real subprocesses', () => {
   const script = resolve('.github/scripts/audit-rust-dependencies.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'rust-cli-'));
   try {
     mkdirSync(join(dir, 'src-tauri'));
+    mkdirSync(join(dir, 'sdk/rust'), { recursive: true });
     mkdirSync(join(dir, '.github'));
     mkdirSync(join(dir, 'bin'));
     writeFileSync(join(dir, 'src-tauri/Cargo.lock'), '# synthetic lock input');
+    writeFileSync(join(dir, 'sdk/rust/Cargo.lock'), '# synthetic lock input');
     writeFileSync(join(dir, '.github/rust-advisory-decisions.json'), '[]');
     writeFileSync(join(dir, 'bin/git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-    writeFileSync(join(dir, 'bin/cargo'), `#!/bin/sh\nprintf '%s' '${JSON.stringify(report([finding()]))}'\nexit 1\n`, {
-      mode: 0o755,
-    });
+    // Only the SDK lockfile is vulnerable: a CLI that audits just the desktop
+    // lockfile reports clean here.
+    const clean = JSON.stringify(report());
+    const vulnerable = JSON.stringify(report([finding()]));
+    writeFileSync(
+      join(dir, 'bin/cargo'),
+      `#!/bin/sh\nfor last; do :; done\ncase "$last" in\n  */sdk/rust/Cargo.lock) printf '%s' '${vulnerable}'; exit 1 ;;\n  *) printf '%s' '${clean}'; exit 0 ;;\nesac\n`,
+      { mode: 0o755 },
+    );
     const status = join(dir, 'status.txt');
     const invoke = () =>
       spawnSync(process.execPath, [script], {

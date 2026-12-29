@@ -12,7 +12,7 @@ import { IS_EMBEDDED_PREVIEW } from '@/utils/embedded-preview';
 import type { GetTradeRestrictionsResponse, GetTariffTrendsResponse, GetTradeFlowsResponse, GetTradeBarriersResponse, GetCustomsRevenueResponse, ListComtradeFlowsResponse, ComtradeFlowRecord, TradeRestriction, TariffDataPoint, EffectiveTariffRate, TradeFlowRecord, TradeBarrier, CustomsRevenueMonth } from '@/generated/client/worldmonitor/trade/v1/service_client';
 import { createCircuitBreaker } from '@/utils/circuit-breaker';
 import { isFeatureAvailable } from '../runtime-config';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { TradeServiceClient } from '@/services/generated-rpc-clients';
 
 // Re-export types for consumers
@@ -179,14 +179,10 @@ export async function fetchTradeBarriers(countries: string[] = [], measureType =
 }
 
 export async function fetchCustomsRevenue(): Promise<GetCustomsRevenueResponse> {
-  const hydrated = getHydratedData('customsRevenue') as GetCustomsRevenueResponse | undefined;
-  if (hydrated?.months?.length) {
-    revenueBreaker.recordSuccess(hydrated);
-    return hydrated;
-  }
-
   try {
     return await revenueBreaker.execute(async () => {
+      const hydrated = (await ensureHydrated('customsRevenue')) as GetCustomsRevenueResponse | undefined;
+      if (hydrated?.months?.length) return hydrated;
       return publicClient.getCustomsRevenue({});
     }, emptyRevenue, { shouldCache: r => (r.months?.length ?? 0) > 0 });
   } catch {

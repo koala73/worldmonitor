@@ -1,0 +1,6 @@
+{
+  "_comment": "Registry economies UN Comtrade cannot answer as reporters (#11663). customsUnion: trade is filed by the union partner (ISO2 value), so a reporter request always returns no records. notReporter: absent from Comtrade Reporters.json. mirrorOnly: listed reporters that file nothing (2022-2025); their imports come from partner-reported exports (mirror, FOB) instead of a reporter request.",
+  "customsUnion": { "LI": "CH", "MC": "FR", "SM": "IT" },
+  "notReporter": ["XK"],
+  "mirrorOnly": ["AF", "BD", "ER", "FM", "GN", "GQ", "GW", "HT", "KN", "KP", "LC", "LY", "MH", "NR", "PW", "SB", "SD", "SL", "SO", "SY", "TD", "TM", "TV", "VE", "VU"]
+}

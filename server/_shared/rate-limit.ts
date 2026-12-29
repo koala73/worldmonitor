@@ -6,7 +6,7 @@ import { getClientIp, getClientRateLimitKey, hasUnprovenCloudflareClientIp, UNKN
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../api/_sentry-edge.js';
 // @ts-expect-error — JS module, no declaration file
-import { durationToSeconds, limitWithFallback, resetRateLimitFallbackForTest } from '../../api/_rate-limit-fallback.js';
+import { durationToSeconds, formatRateLimitErrorCause, limitWithFallback, resetRateLimitFallbackForTest } from '../../api/_rate-limit-fallback.js';
 
 // Client-IP derivation lives in the dependency-free client-ip.ts (#5231) so
 // seeder-reachable modules (usage.ts) can use it without pulling this file's
@@ -47,6 +47,54 @@ let ratelimit: Ratelimit | null = null;
 const GLOBAL_RATE_LIMIT = 600;
 const GLOBAL_RATE_WINDOW: Duration = '60 s';
 const GLOBAL_RATE_WINDOW_SECONDS = durationToSeconds(GLOBAL_RATE_WINDOW);
+/** Upper bound on remembered denials, so callers that never return cannot grow it forever. */
+export const GLOBAL_BLOCKED_MAX_ENTRIES = 10_000;
+
+/**
+ * identifier -> blocked-until (ms). @upstash/ratelimit records each Redis
+ * denial here and answers later requests in the same window from it without
+ * Redis. Owning the Map lets the gateway read the same verdict synchronously.
+ * Keys carry the limiter prefix: `${GLOBAL_RATE_PREFIX}:${identifier}`.
+ *
+ * The cap is enforced on every write, the SDK's included. Past it, expired
+ * entries go first, then the oldest. An evicted caller is decided by Redis
+ * again, whose sliding window may admit it before the evicted reset; the
+ * entry only ever made the verdict stricter than Redis's. Eviction needs more
+ * than GLOBAL_BLOCKED_MAX_ENTRIES callers denied at once on one instance.
+ */
+class BoundedBlockedMap extends Map<string, number> {
+  override set(key: string, blockedUntil: number): this {
+    // A late reply from an earlier window must not shorten a live block.
+    const current = super.get(key);
+    if (current !== undefined && current > blockedUntil && current >= Date.now()) return this;
+    // Re-insert so iteration order stays oldest-first for eviction.
+    super.delete(key);
+    super.set(key, blockedUntil);
+    if (this.size <= GLOBAL_BLOCKED_MAX_ENTRIES) return this;
+    const now = Date.now();
+    // Same boundary as the SDK: an entry is live while now <= blockedUntil.
+    for (const [entry, until] of this) {
+      if (until < now) super.delete(entry);
+    }
+    for (const entry of this.keys()) {
+      if (this.size <= GLOBAL_BLOCKED_MAX_ENTRIES) break;
+      super.delete(entry);
+    }
+    return this;
+  }
+}
+
+const globalBlockedUntil = new BoundedBlockedMap();
+const GLOBAL_RATE_PREFIX = 'rl';
+
+export function __globalBlockedSizeForTest(): number {
+  return globalBlockedUntil.size;
+}
+
+/** The Map handed to @upstash/ratelimit as ephemeralCache, for tests that write to it as the SDK does. */
+export function __globalBlockedMapForTest(): Map<string, number> {
+  return globalBlockedUntil;
+}
 
 function getRatelimit(): Ratelimit | null {
   if (ratelimit) return ratelimit;
@@ -57,8 +105,10 @@ function getRatelimit(): Ratelimit | null {
   ratelimit = new Ratelimit({
     redis: new Redis(upstashRedisOptions(url, token)),
     limiter: Ratelimit.slidingWindow(GLOBAL_RATE_LIMIT, GLOBAL_RATE_WINDOW),
-    prefix: 'rl',
+    prefix: GLOBAL_RATE_PREFIX,
     analytics: false,
+    ephemeralCache: globalBlockedUntil,
+    timeout: ENDPOINT_RATE_LIMIT_TIMEOUT_MS,
   });
   return ratelimit;
 }
@@ -136,7 +186,12 @@ export function reportRateLimitDegraded(
   surface: 'api' | 'server' = 'server',
 ): void {
   const msg = err instanceof Error ? err.message : String(err);
-  console.error(`[rate-limit] redis-error stage=${stage} msg=${msg}`);
+  const cause = formatRateLimitErrorCause(err);
+  console.error(
+    cause
+      ? `[rate-limit] redis-error stage=${stage} msg=${msg} cause=${cause}`
+      : `[rate-limit] redis-error stage=${stage} msg=${msg}`,
+  );
   // Keep every occurrence in provider logs, but emit at most one Sentry event
   // per limiter stage per minute from this isolate. A Redis outage otherwise
   // turns every fail-closed request into another identical ingestion event.
@@ -543,6 +598,34 @@ function getPrincipalRateLimitIdentifier(
   return scope === 'api_key' ? `apikey-user:${principalUserId}` : `user:${principalUserId}`;
 }
 
+function globalBlockedKey(identifier: string): string {
+  return `${GLOBAL_RATE_PREFIX}:${identifier}`;
+}
+
+function globalRateLimitIdentifier(request: Request, opts: RateLimitOptions): string {
+  // Preserve the long-standing raw-IP key for anonymous traffic so an
+  // in-flight 60-second bucket does not reset during rollout. Trusted
+  // principals use a separate namespace.
+  return getPrincipalRateLimitIdentifier(opts.principalUserId, opts.principalScope) ??
+    getClientRateLimitKey(request);
+}
+
+/**
+ * True when this instance already knows checkRateLimit will deny the request:
+ * an unproven Cloudflare IP, or a caller the limiter denied earlier in the
+ * current window. Makes no Redis call.
+ */
+export function isGlobalRateLimitDenialKnown(request: Request, opts: RateLimitOptions = {}): boolean {
+  if (!opts.principalUserId && hasUnprovenCloudflareClientIp(request)) return true;
+  const key = globalBlockedKey(globalRateLimitIdentifier(request, opts));
+  const blockedUntil = globalBlockedUntil.get(key);
+  if (blockedUntil === undefined) return false;
+  // Same boundary as the SDK: live while now <= blockedUntil.
+  if (blockedUntil >= Date.now()) return true;
+  globalBlockedUntil.delete(key);
+  return false;
+}
+
 export async function checkRateLimit(request: Request, corsHeaders: Record<string, string>, opts: RateLimitOptions = {}): Promise<Response | null> {
   const proofDenied = !opts.principalUserId && checkIpScopedEdgeProof(request, corsHeaders);
   if (proofDenied) return proofDenied;
@@ -555,12 +638,7 @@ export async function checkRateLimit(request: Request, corsHeaders: Record<strin
     return null;
   }
 
-  // Preserve the long-standing raw-IP key for anonymous traffic so an
-  // in-flight 60-second bucket does not reset during rollout. Trusted
-  // principals use a separate namespace.
-  const identifier =
-    getPrincipalRateLimitIdentifier(opts.principalUserId, opts.principalScope) ??
-    getClientRateLimitKey(request);
+  const identifier = globalRateLimitIdentifier(request, opts);
 
   try {
     const { success, limit, reset, reason } = await limitWithFallback(
@@ -574,6 +652,9 @@ export async function checkRateLimit(request: Request, corsHeaders: Record<strin
     if (reason === 'timeout') throw new Error('rate-limit decision timed out');
 
     if (!success) {
+      // @upstash/ratelimit records Lua denials here itself; the fixed-window
+      // fallback does not, so record every denial for the gateway to read.
+      globalBlockedUntil.set(globalBlockedKey(identifier), reset);
       return tooManyRequestsResponse(limit, reset, corsHeaders, GLOBAL_RATE_WINDOW_SECONDS);
     }
 
@@ -606,6 +687,13 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   '/api/news/v1/search-fact-checks': { limit: 20, window: '60 s' },
   // /verify claim search: public; a cache miss reads every feed cache.
   '/api/news/v1/search-claim-headlines': { limit: 30, window: '60 s' },
+  // #11763 /verify physical sensor verification: public alongside /verify, strictly bounded per IP.
+  '/api/news/v1/verify-claim-physical': { limit: 15, window: '60 s' },
+  // Cmd+K headline search: one request per typing pause. A memo miss reads up
+  // to eight day buckets (about 4 MB) from Redis, so misses have their own
+  // per-caller budget in the handler (_headline-history.ts).
+  '/api/news/v1/search-headlines': { limit: 60, window: '60 s' },
+  '/api/news/v1/search-headline-archive': { limit: 60, window: '60 s' },
   '/api/aviation/v1/track-aircraft': { limit: 30, window: '60 s' },
   '/api/aviation/v1/list-aircraft-emergencies': { limit: 20, window: '60 s' },
   '/api/aviation/v1/search-google-flights': { limit: 30, window: '60 s' },
@@ -658,10 +746,16 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // country scans TIMELINE_MAX_SCAN=800 rows (4x over-fetch for the
   // post-filter) — roughly 3MB of Convex read budget, which the 600/min
   // availability-first fallback did not bound. 120/min keeps a timeline read
-  // comfortable while capping that worst case.
+  // comfortable while capping that worst case. A `region` read fans out to up
+  // to 22 country reads but counts once here; its cache misses carry their own
+  // per-caller budget (5/min, get-intel-timeline.ts), so regional
+  // reads add at most ~110 country reads/min on top.
   '/api/intelligence/v1/search-intel-history': { limit: 30, window: '60 s' },
   '/api/intelligence/v1/get-similar-events': { limit: 30, window: '60 s' },
   '/api/intelligence/v1/get-intel-timeline': { limit: 120, window: '60 s' },
+  '/api/incidents/v1/list-incidents': { limit: 120, window: '60 s' },
+  '/api/incidents/v1/list-incident-changes': { limit: 120, window: '60 s' },
+  '/api/incidents/v1/get-incident-coverage': { limit: 120, window: '60 s' },
   '/api/intelligence/v1/get-country-history': { limit: 60, window: '60 s' },
   // Batch humanitarian-summary fans out to the external HAPI (humdata) provider
   // on cache miss — up to 25 countries per request, 5 concurrent upstream
@@ -682,6 +776,12 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // Live lookups can fan out to position, schedule and photo providers.
   '/api/military/v1/get-wingbits-live-flight': { limit: 30, window: '60 s' },
   '/api/imagery/v1/search-imagery': { limit: 30, window: '60 s' },
+  // One catalog read per point lookup; the seeded key is never refreshed from here.
+  '/api/orbital/v1/list-imaging-satellites': { limit: 60, window: '60 s' },
+  '/api/orbital/v1/get-point-passes': { limit: 20, window: '60 s' },
+  '/api/orbital/v1/get-country-imagery-evidence': { limit: 60, window: '60 s' },
+  // One seeded site read per map popup.
+  '/api/orbital/v1/get-watched-site-imagery': { limit: 60, window: '60 s' },
   // Generic batch fan-out: one request re-dispatches up to 20 gateway GETs, so
   // cap the multiplier at the same 30/min budget as the other batch routes.
   '/api/batch/v1/execute': { limit: 30, window: '60 s' },
@@ -855,16 +955,28 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // below. Both use the shared `geocode:` cache namespace (604800 s TTL), so
   // a hit on either serves the other. Cache misses also pass through one
   // fail-closed provider-wide bucket, `rl:scope:reverse-geocode:global`, capped
-  // at 1 request/second across both handlers. (#6234, #6432, #7279)
+  // at 1 request/second across both handlers. Each caller may spend at most 10
+  // of those misses per minute (`rl:scope:reverse-geocode-miss:*`) so one
+  // IP or principal cannot hold the whole provider budget. Callers without a
+  // stamped principal (anonymous, enterprise keys, and browser sessions, since
+  // this route runs no session check) are keyed by IP and share that
+  // allowance across both handlers; a gateway-stamped principal has one
+  // allowance across its IPs on the gateway route. Batch sub-requests are
+  // keyed to the batch caller (#12215).
+  // (#6234, #6432, #7279)
   '/api/reverse-geocode': { limit: 60, window: '60 s' },
   // Gateway reverse-geocode RPC (#6432): the second Nominatim caller. Same
   // provider, same shared 0.001-degree grid cache, same egress IPs — must carry
-  // the same 60/min budget as the legacy edge route, and it now does. Both are
-  // per-IP budgets. After a shared-cache miss, each handler also applies the
+  // the same 60/min budget as the legacy edge route, and it now does. The edge
+  // route keys it by IP; the gateway keys it by account for callers with a
+  // stamped principal and by IP otherwise. After a shared-cache miss, each handler also applies the
   // same fail-closed `reverse-geocode:global` scoped bucket at 1 request/second
   // before Nominatim. Redis outage therefore 503s instead of inheriting a
   // fail-open path that could expose the provider to unbounded aggregate load.
   '/api/infrastructure/v1/reverse-geocode': { limit: 60, window: '60 s' },
+  // Place-name search for the satellite pass lookup: submit-only, so 30/min per IP is
+  // generous. Cache misses spend the same fail-closed Nominatim bucket as reverse geocoding.
+  '/api/infrastructure/v1/search-place': { limit: 30, window: '60 s' },
   // Partner embed entitlement (#6599): keyed panels look up wm_ keys in Convex.
   // Cap per-IP so a stolen snippet cannot amplify validation traffic.
   '/api/embed/entitlement': { limit: 60, window: '60 s' },
@@ -872,9 +984,11 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // way the entitlement lookup does. A frame mints once per 30-minute grant,
   // which leaves this budget almost entirely as headroom for shared egress IPs.
   '/api/embed/session': { limit: 60, window: '60 s' },
-  // Partner map frame. Public traffic uses the client IP; a verified grant uses
-  // its account owner so every display for one partner shares the same budget.
-  // The CDN absorbs most canonical public requests before this policy runs.
+  // Partner map frame, metered per client IP on both tiers. A grant is never
+  // the bucket key: anyone can mint one from the partner's published wme_ key,
+  // so an account-wide bucket would let one source starve that partner's
+  // displays. Keyed frames poll every 10 minutes, so one office IP fits about
+  // 1,200 displays. The CDN absorbs most canonical public requests first.
   '/api/embed/map-frame': { limit: 120, window: '60 s' },
   // Widget agent is a top-level edge proxy (api/widget-agent.ts) that spends a
   // frontier-model call on every POST. It does not flow through the gateway, so
@@ -886,6 +1000,10 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // per-user 5/min fail-closed budget as the customer portal, enforced
   // in-handler after JWT validation. A Redis outage must not lift it.
   '/api/create-checkout': { limit: 5, window: '60 s' },
+  // Living Investigations account-private writes (Convex tenant relay mutations).
+  '/api/investigations/v1/pin-investigation': { limit: 30, window: '60 s' },
+  '/api/investigations/v1/subscribe-investigation-tripwire': { limit: 30, window: '60 s' },
+  '/api/investigations/v1/vote-investigation': { limit: 30, window: '60 s' },
 };
 
 // Second, per-client-IP checkout budget on top of the per-user one above. Dodo
@@ -944,6 +1062,9 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   },
   '/api/conflict/v1/get-humanitarian-summary-batch': {
     reason: 'Batch summary fans out to the external HAPI (humdata) provider on cache miss.',
+  },
+  '/api/orbital/v1/get-point-passes': {
+    reason: 'Each uncached point propagates the imaging catalog and searches two public image archives.',
   },
   '/api/intelligence/v1/get-country-coverage': {
     reason: 'Country coverage fans out to two Google News feeds and the live military-flights path on cache miss.',
@@ -1023,6 +1144,9 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   '/api/news/v1/search-claim-headlines': {
     reason: 'Public claim search reads every full-variant RSS feed cache on a pool miss.',
   },
+  '/api/news/v1/verify-claim-physical': {
+    reason: 'Public physical claim verification fans out across cached sensor feeds and can trigger bounded Nominatim geocoding or STAC archive lookups on cache misses (#11763).',
+  },
   '/api/leads/v1/submit-contact': {
     reason: 'Lead capture writes to Convex and sends email.',
   },
@@ -1059,6 +1183,9 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   '/api/infrastructure/v1/reverse-geocode': {
     reason: 'Proxies Nominatim (egress-IP ban enforcement), same provider and egress IPs as the legacy edge route. Must fail closed on a Redis outage rather than inherit the fail-open 600/min fallback.',
   },
+  '/api/infrastructure/v1/search-place': {
+    reason: 'Proxies Nominatim search on the same egress IPs and provider bucket as reverse geocoding; fail closed so a Redis outage cannot lift the per-IP budget.',
+  },
   '/api/embed/entitlement': {
     reason: 'Keyed-panel entitlement lookups amplify into Convex user-key validation; fail closed so a Redis outage cannot lift the per-IP budget.',
   },
@@ -1073,6 +1200,15 @@ export const FAIL_CLOSED_ENDPOINT_RATE_POLICY_REQUIRED: Record<string, RateLimit
   },
   '/api/create-checkout': {
     reason: 'Checkout session creation relays to the paid Dodo provider. A Redis outage must not lift the per-user cap.',
+  },
+  '/api/investigations/v1/pin-investigation': {
+    reason: 'Account-private mutation writing pinnedInvestigationIds to Convex userPreferences; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
+  '/api/investigations/v1/subscribe-investigation-tripwire': {
+    reason: 'Account-private mutation writing investigationSubscriptions to Convex; fail closed so a Redis outage cannot lift the per-caller write cap.',
+  },
+  '/api/investigations/v1/vote-investigation': {
+    reason: 'Account-private mutation writing investigationVotes to Convex and refreshing vote tally cache; fail closed so a Redis outage cannot lift the per-caller write cap.',
   },
 };
 
@@ -1111,6 +1247,42 @@ export const RATE_LIMIT_MUTATION_FALLBACK_EXEMPT: Record<string, RateLimitPolicy
     reason:
       'Webhook registration is API-key authenticated (validateApiKey) and premium-gated before any work, so unauthenticated abuse is already blocked; the handler only writes to Redis, with no external provider or LLM spend.',
   },
+};
+
+interface StandaloneAdmissionDecision {
+  reason: string;
+  // A route that should get a caller limit and does not have one yet. Fixing it
+  // means adding the limit and deleting the entry; the lint fails on an entry
+  // whose route has gained one.
+  debt?: true;
+}
+
+// Standalone api/ routes that run no caller limiter. scripts/enforce-rate-limit-policies.mjs
+// fails on any other route whose own code does not call one.
+export const STANDALONE_ROUTES_WITHOUT_CALLER_ADMISSION: Record<string, StandaloneAdmissionDecision> = {
+  'api/agent-auth.ts': { reason: 'Returns a fixed auth challenge built from request host metadata; no backend call.' },
+  'api/geo.js': { reason: 'Returns the country from request headers; no backend call.' },
+  'api/http-message-signatures-directory.ts': { reason: 'Returns a hardcoded public key directory; no backend call.' },
+  'api/oauth-authorization-server.ts': { reason: 'OAuth discovery document built from constants; no backend call.' },
+  'api/oauth-protected-resource.ts': { reason: 'OAuth resource metadata built from constants; no backend call.' },
+  'api/og-story.js': { reason: 'Renders an SVG from query values and constants; no backend call.' },
+  'api/story.js': { reason: 'Returns a redirect or locally rendered share HTML; no backend call.' },
+  'api/youtube/embed.js': { reason: 'Returns a local HTML template; the YouTube script loads in the browser.' },
+  'api/cache-purge.js': { reason: 'Requires the RELAY_SHARED_SECRET bearer before any Redis work.' },
+  'api/internal/brief-why-matters.ts': { reason: 'Requires the RELAY_SHARED_SECRET bearer before cache or LLM work.' },
+  'api/internal/mcp.ts': { reason: 'Requires dedicated INTERNAL_MCP_OWNER_TOKEN bearer auth before reading body or querying Convex/Redis/Sentry/Resend; query_metric additionally enforces a 20 calls/min Upstash rate limit.' },
+  'api/seed-contract-probe.ts': { reason: 'Requires x-probe-secret to match RELAY_SHARED_SECRET before any probe runs.' },
+  'api/seed-health.js': { reason: 'Requires an enterprise operator key, checked locally, before any Redis read.' },
+  'api/opensky.js': { reason: 'Requires an enterprise operator key, or the local sidecar key on its loopback hop, before the relay call.' },
+  'api/download.js': { reason: 'CDN-cached release redirect; a cache bypass costs one Redis GET on a fixed key, and GitHub is called only when that key is empty.' },
+  'api/version.js': { reason: 'CDN-cached release version; a cache bypass costs one Redis GET on a fixed key, and GitHub is called only when that key is empty.' },
+  'api/gpsjam.js': { reason: 'CDN-cached seeded data; a cache bypass costs one Redis GET on a fixed key.' },
+  'api/dashboard-shell.ts': { reason: 'CDN-cached dashboard page; a cache bypass costs one Redis GET on a fixed key and one fetch of a static file.' },
+  'api/open-data-chokepoints.js': { reason: 'CDN-cached seeded data; dates are bounded, so a cache bypass costs one Redis GET on a bounded key set.' },
+  'api/supply-chain/hormuz-tracker.js': { reason: 'CDN-cached seeded data; a cache bypass costs one Redis GET on a fixed key.' },
+  'api/miit-news.js': { reason: 'CDN-cached feed; a cache bypass costs one Redis GET on a fixed key, and MIIT is fetched only when that key is empty.' },
+  'api/product-catalog.js': { reason: 'CDN-cached catalog; a cache bypass costs one Redis GET on product-catalog:v3, and Dodo is called only when that key is empty. DELETE is secret-gated.' },
+  'api/health.js': { reason: 'Uptime monitors poll it, so a limit would page on-call. It serves the cached verdict first; a refresh takes a Redis SET NX lock, so one sweep runs at a time.' },
 };
 
 const endpointLimiters = new Map<string, Ratelimit>();
@@ -1255,10 +1427,11 @@ function getScopedRatelimit(scope: string, limit: number, window: Duration): Rat
   if (!url || !token) return null;
 
   const rl = new Ratelimit({
-    redis: new Redis(upstashRedisOptions(url, token)),
+    redis: new Redis(upstashRedisOptions(url, token, { timeoutMs: ENDPOINT_REDIS_ABORT_TIMEOUT_MS })),
     limiter: Ratelimit.slidingWindow(limit, window),
     prefix: 'rl:scope',
     analytics: false,
+    timeout: ENDPOINT_RATE_LIMIT_TIMEOUT_MS,
   });
   scopedLimiters.set(cacheKey, rl);
   return rl;
@@ -1363,6 +1536,7 @@ export function __resetRateLimitForTest(): void {
   nativeGoogleFlightsAdmissions = [];
   nativeAviationNewsAdmissions = [];
   ratelimit = null;
+  globalBlockedUntil.clear();
   endpointLimiters.clear();
   scopedLimiters.clear();
   scopedMissingConfigStages.clear();

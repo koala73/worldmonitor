@@ -220,7 +220,7 @@ describe('set-channel webhook signing secret', () => {
       !redisCommands.some((cmd) => JSON.stringify(cmd).includes(signingSecret)),
       'the plaintext secret must not be written to Redis',
     );
-    assert.ok(redisCommands.some((cmd) => cmd[0] === 'DEL'), 'the processing marker is released');
+    assert.ok(redisCommands.some((cmd) => cmd[0] === 'EVAL'), 'the processing marker is released');
   });
 
   it('non-webhook channels get no secret', async () => {

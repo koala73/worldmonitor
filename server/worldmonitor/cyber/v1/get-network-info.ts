@@ -1,6 +1,7 @@
 import type { GetNetworkInfoRequest, GetNetworkInfoResponse, ServerContext } from '../../../../src/generated/server/worldmonitor/cyber/v1/service_server';
 import { cachedFetchJsonWithMeta } from '../../../_shared/redis';
-import { checkScopedRateLimit, getClientRateLimitKey } from '../../../_shared/rate-limit';
+import { checkScopedRateLimit, getClientIp, getClientRateLimitKey } from '../../../_shared/rate-limit';
+import { reportSourceForIp } from '../../../_shared/client-ip';
 import { isBlockedResolvedAddress } from '../../../_shared/ip-address-classification';
 
 function publicIp(input: string): string | null {
@@ -52,8 +53,18 @@ export async function getNetworkInfo(ctx: ServerContext, req: GetNetworkInfoRequ
   try {
     const { data: result } = await cachedFetchJsonWithMeta<GetNetworkInfoResponse>(`cyber:network:v1:${ip}`, 86400, async () => {
       // A caller cannot consume the deployment's entire provider allowance.
-      const callerBudget = await checkScopedRateLimit('cyber-network-provider:caller', 6, '1 h', getClientRateLimitKey(ctx.request));
-      if (!callerBudget.allowed || callerBudget.degraded) throw new ProviderBudgetError('Caller provider budget unavailable', true);
+      // Per address (IPv4, IPv6 /64) per hour, and per network (IPv4 /24,
+      // IPv6 /48) per day: rotating addresses inside one network, which a
+      // free tunnel-broker /48 makes trivial, shares one daily share of 20.
+      // Draining the 450/day budget then takes 23 distinct networks.
+      const callerBudgets = [
+        ['cyber-network-provider:caller', 6, '1 h', getClientRateLimitKey(ctx.request)],
+        ['cyber-network-provider:network', 20, '1 d', reportSourceForIp(getClientIp(ctx.request))],
+      ] as const;
+      for (const [scope, limit, window, identifier] of callerBudgets) {
+        const callerBudget = await checkScopedRateLimit(scope, limit, window, identifier);
+        if (!callerBudget.allowed || callerBudget.degraded) throw new ProviderBudgetError('Caller provider budget unavailable', true);
+      }
       // Two requests per lookup; <=8 concurrent and <=900/day globally. Fail
       // closed on missing Redis or degraded decisions; cache hits use no budget.
       for (const [limit, window] of [[4, '60 s'], [450, '1 d']] as const) {

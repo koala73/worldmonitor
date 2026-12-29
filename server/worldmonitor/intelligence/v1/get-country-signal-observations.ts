@@ -12,10 +12,13 @@ import { listIranEvents } from '../../conflict/v1/list-iran-events';
 import { readTheaterPostureSnapshot } from '../../military/v1/get-theater-posture';
 import { readMilitaryFlights } from '../../military/v1/list-military-flights';
 import { drainResponseHeaders, setResponseHeader } from '../../../_shared/response-headers';
+import { readCountryWatchedSiteRollup } from './_country-brief-evidence';
+import { listReservoirLevels } from '../../climate/v1/list-reservoir-levels';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 export const getCountrySignalObservations: IntelligenceServiceHandler['getCountrySignalObservations'] = async (ctx, req) => {
   setResponseHeader(ctx.request, 'Cache-Control', 'no-store');
-  const deadline = AbortSignal.any([ctx.request.signal, AbortSignal.timeout(15_000)]);
+  const deadline = anyAbortSignal([ctx.request.signal, AbortSignal.timeout(15_000)]);
   const withinDeadline = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => {
     deadline.throwIfAborted();
     const abort = () => reject(deadline.reason);
@@ -48,6 +51,8 @@ export const getCountrySignalObservations: IntelligenceServiceHandler['getCountr
       sanctions: () => listSanctionsPressure(ctx, { maxItems: 60 }),
       conflict: () => listIranEvents(ctx, {}),
       posture: () => readTheaterPostureSnapshot(ctx, { redistributableOnly: true }),
+      imagery: () => readCountryWatchedSiteRollup(req.countryCode),
+      water: () => listReservoirLevels(ctx, {}),
     }[selected];
     const body = await withinDeadline<unknown>(read());
     deadline.throwIfAborted();

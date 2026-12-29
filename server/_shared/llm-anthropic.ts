@@ -1,8 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 // Direct Anthropic Messages API provider for llm.ts. It is never part of the
-// default provider chain: callers reach it only through a customer AI routing
-// policy (server/_shared/ai-routing-policy.ts) or an explicit provider name.
+// default provider chain: callers reach it through a customer AI routing
+// policy (server/_shared/ai-routing-policy.ts), an explicit provider name, or
+// the user-text profile's independent fallback (llm.ts).
 //
 // Current models reject `temperature`, and thinking cannot be disabled on
 // Claude Opus 5.5, so the adapter sends neither and controls depth with effort.
@@ -124,14 +126,23 @@ export async function anthropicComplete(opts: {
   maxTokens: number;
   effort: AnthropicEffort;
   timeoutMs: number;
+  signal?: AbortSignal;
+  onAccepted?: () => void;
 }): Promise<AnthropicCompletion> {
   const client = createClient(opts.apiKey);
+  const signal = opts.signal
+    ? anyAbortSignal([AbortSignal.timeout(opts.timeoutMs), opts.signal])
+    : AbortSignal.timeout(opts.timeoutMs);
   // `fallbacks` is newer than the SDK's request type; the relay widget agent
   // sends it the same way (scripts/ais-relay.cjs WIDGET_SONNET_PARAMS).
-  const response = await client.messages.create(
+  // Use `.asResponse()` so acceptance is recorded as soon as 2xx headers
+  // arrive, before reading/parsing the body.
+  const rawResponse = await client.messages.create(
     buildParams(opts) as unknown as Anthropic.MessageCreateParamsNonStreaming,
-    { headers: { 'anthropic-beta': FALLBACK_BETA }, timeout: opts.timeoutMs, signal: AbortSignal.timeout(opts.timeoutMs) },
-  );
+    { headers: { 'anthropic-beta': FALLBACK_BETA }, timeout: opts.timeoutMs, signal },
+  ).asResponse();
+  opts.onAccepted?.();
+  const response = (await rawResponse.json()) as Anthropic.Message;
   const stopReason = response.stop_reason ?? null;
   return {
     content: stopReason === 'refusal' ? '' : textOf(response.content as Array<{ type: string; text?: string }>),
@@ -156,6 +167,7 @@ export async function* anthropicStream(opts: {
     { headers: { 'anthropic-beta': FALLBACK_BETA }, signal: opts.signal },
   );
   let accepted = false;
+  let completed = false;
   for await (const event of stream) {
     if (!accepted && event.type === 'message_start') {
       accepted = true;
@@ -172,6 +184,12 @@ export async function* anthropicStream(opts: {
     if (event.type === 'message_delta' && event.delta.stop_reason === 'max_tokens') {
       throw new AnthropicIncompleteError();
     }
+    if (event.type === 'message_stop') {
+      completed = true;
+    }
+  }
+  if (!completed) {
+    throw new AnthropicTruncatedError();
   }
 }
 
@@ -187,6 +205,13 @@ export class AnthropicIncompleteError extends Error {
   constructor() {
     super('Anthropic stopped at the token limit');
     this.name = 'AnthropicIncompleteError';
+  }
+}
+
+export class AnthropicTruncatedError extends Error {
+  constructor() {
+    super('Anthropic stream ended before message_stop');
+    this.name = 'AnthropicTruncatedError';
   }
 }
 

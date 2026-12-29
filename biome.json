@@ -26,6 +26,26 @@
 			"linter": { "enabled": false }
 		},
 		{
+			"includes": ["scripts/lib/food-prices-adapters/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"hyparquet": {
+										"allowImportNames": ["parquetMetadata", "parquetScan"],
+										"message": "Scan selected columns by row group. Materializing whole Parquet rows can exhaust seeder memory."
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["*.html", "**/*.html"],
 			"linter": {
 				"rules": {

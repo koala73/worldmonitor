@@ -37,7 +37,7 @@ When World Monitor replaces or retires a public REST version or operation:
 1. We publish the replacement and migration guidance in the API documentation and changelog (https://www.worldmonitor.app/docs/changelog).
 2. The deprecated surface remains available for at least **six months** after the public deprecation announcement.
 3. We publish a specific shutdown date at least **90 days** before that date.
-4. Until shutdown, requests to the deprecated surface will carry the HTTP signals below.
+4. Until shutdown, requests to the deprecated surface will carry the `Deprecation`, `Sunset` and `Link` HTTP headers described under Machine-readable signals.
 
 Security, privacy, legal, or upstream-provider emergencies may require a faster change. When that happens, we publish notice and migration guidance as soon as practical.
 

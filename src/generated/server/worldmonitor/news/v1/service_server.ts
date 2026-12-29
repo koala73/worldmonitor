@@ -31,6 +31,7 @@ export interface GetSummarizeArticleCacheRequest {
 export interface ListFeedDigestRequest {
   variant: string;
   lang: string;
+  category: string;
 }
 
 export interface ListFeedDigestResponse {
@@ -59,6 +60,10 @@ export interface NewsItem {
   snippet: string;
   tickers: string[];
   credibilityScore: number;
+  linkVerified: boolean;
+  originPublisher: string;
+  publisherName: string;
+  credibilityUnassessed: boolean;
 }
 
 export interface ThreatClassification {
@@ -97,6 +102,8 @@ export interface DigestCoverage {
   servedStale: boolean;
   staleAgeSeconds: number;
   staleReason: string;
+  itemsConsidered: number;
+  publishersConsidered: number;
 }
 
 export interface ListCountryHeadlinesRequest {
@@ -353,6 +360,115 @@ export interface ClaimHeadline {
   publishedAt: number;
 }
 
+export interface VerifyClaimPhysicalRequest {
+  claim: string;
+  lat?: number;
+  lon?: number;
+  claimedAtMs?: number;
+  mediaUrls: string[];
+}
+
+export interface VerifyClaimPhysicalResponse {
+  physicalState: string;
+  observations: PhysicalSensorObservation[];
+  mediaOrigins: PhysicalMediaOrigin[];
+  verdictTrace?: PhysicalVerdictTrace;
+  degraded: boolean;
+  caveat: string;
+  generatedAtMs: number;
+}
+
+export interface PhysicalSensorObservation {
+  modality: string;
+  state: string;
+  summary: string;
+  observedAtMs?: number;
+  distanceKm?: number;
+  cloudCoverPct?: number;
+  sourceKey: string;
+  evidenceIds: string[];
+  reasonCode: string;
+}
+
+export interface PhysicalMediaOrigin {
+  originId: string;
+  canonicalUrl: string;
+  firstSeenAt: string;
+  firstSeenUploader: string;
+  itemCount: number;
+  repostCount: number;
+  recycledAcrossWindows: boolean;
+  priorSeenAt: string;
+  priorTitle: string;
+}
+
+export interface PhysicalVerdictTrace {
+  claim: string;
+  claimCategory: string;
+  resolvedSpacetime?: PhysicalSpacetime;
+  locationAbstained: boolean;
+  sensorsQueried: string[];
+  evidenceIds: string[];
+  rulesEvaluated: string[];
+  overrides: PhysicalVerdictOverride[];
+  finalState: string;
+}
+
+export interface PhysicalSpacetime {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+  windowStartMs: number;
+  windowEndMs: number;
+  source: string;
+  locationConfidence: number;
+  placeLabel: string;
+}
+
+export interface PhysicalVerdictOverride {
+  ruleId: string;
+  fromState: string;
+  toState: string;
+  reason: string;
+}
+
+export interface SearchHeadlinesRequest {
+  query: string;
+  variant: string;
+  lang: string;
+}
+
+export interface SearchHeadlinesResponse {
+  headlines: HeadlineMatch[];
+  searchedHeadlines: number;
+  windowHours: number;
+  state: string;
+  newestServedAt: number;
+}
+
+export interface HeadlineMatch {
+  source: string;
+  title: string;
+  link: string;
+  publishedAt: number;
+  lastServedAt: number;
+}
+
+export interface ListSentAlertsRequest {
+}
+
+export interface ListSentAlertsResponse {
+  alerts: SentAlert[];
+  state: string;
+}
+
+export interface SentAlert {
+  title: string;
+  source: string;
+  link: string;
+  sentAt: number;
+}
+
 export type StoryPhase = "STORY_PHASE_UNSPECIFIED" | "STORY_PHASE_BREAKING" | "STORY_PHASE_DEVELOPING" | "STORY_PHASE_SUSTAINED" | "STORY_PHASE_FADING";
 
 export type SummarizeStatus = "SUMMARIZE_STATUS_UNSPECIFIED" | "SUMMARIZE_STATUS_SUCCESS" | "SUMMARIZE_STATUS_CACHED" | "SUMMARIZE_STATUS_SKIPPED" | "SUMMARIZE_STATUS_ERROR";
@@ -417,6 +533,10 @@ export interface NewsServiceHandler {
   reviewErrorReport(ctx: ServerContext, req: ReviewErrorReportRequest): Promise<ReviewErrorReportResponse>;
   searchFactChecks(ctx: ServerContext, req: SearchFactChecksRequest): Promise<SearchFactChecksResponse>;
   searchClaimHeadlines(ctx: ServerContext, req: SearchClaimHeadlinesRequest): Promise<SearchClaimHeadlinesResponse>;
+  verifyClaimPhysical(ctx: ServerContext, req: VerifyClaimPhysicalRequest): Promise<VerifyClaimPhysicalResponse>;
+  searchHeadlines(ctx: ServerContext, req: SearchHeadlinesRequest): Promise<SearchHeadlinesResponse>;
+  searchHeadlineArchive(ctx: ServerContext, req: SearchHeadlinesRequest): Promise<SearchHeadlinesResponse>;
+  listSentAlerts(ctx: ServerContext, req: ListSentAlertsRequest): Promise<ListSentAlertsResponse>;
 }
 
 export function createNewsServiceRoutes(
@@ -525,6 +645,7 @@ export function createNewsServiceRoutes(
           const body: ListFeedDigestRequest = {
             variant: params.get("variant") ?? "",
             lang: params.get("lang") ?? "",
+            category: params.get("category") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("listFeedDigest", body);
@@ -1013,6 +1134,184 @@ export function createNewsServiceRoutes(
 
           const result = await handler.searchClaimHeadlines(ctx, body);
           return new Response(JSON.stringify(result as SearchClaimHeadlinesResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/news/v1/verify-claim-physical",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = await req.json() as VerifyClaimPhysicalRequest;
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("verifyClaimPhysical", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.verifyClaimPhysical(ctx, body);
+          return new Response(JSON.stringify(result as VerifyClaimPhysicalResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/news/v1/search-headlines",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: SearchHeadlinesRequest = {
+            query: params.get("query") ?? "",
+            variant: params.get("variant") ?? "",
+            lang: params.get("lang") ?? "",
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("searchHeadlines", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.searchHeadlines(ctx, body);
+          return new Response(JSON.stringify(result as SearchHeadlinesResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/news/v1/search-headline-archive",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: SearchHeadlinesRequest = {
+            query: params.get("query") ?? "",
+            variant: params.get("variant") ?? "",
+            lang: params.get("lang") ?? "",
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("searchHeadlineArchive", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.searchHeadlineArchive(ctx, body);
+          return new Response(JSON.stringify(result as SearchHeadlinesResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/news/v1/list-sent-alerts",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = {} as ListSentAlertsRequest;
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.listSentAlerts(ctx, body);
+          return new Response(JSON.stringify(result as ListSentAlertsResponse), {
             status: 200,
             headers: { "Content-Type": "application/json" },
           });

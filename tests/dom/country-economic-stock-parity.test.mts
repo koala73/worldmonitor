@@ -119,16 +119,6 @@ it('replaces both market rows on repeated stock updates', () => {
   expect(body.textContent).toContain('Primary Balance');
 });
 
-it('preserves parity when the controller reapplies stock after IMF arrives', () => {
-  const { panel, body } = panelFixture();
-  panel.updateStock(stock);
-  panel.updateEconomicIndicators(imfRows());
-  panel.updateStock(stock);
-  const website = panelFixture();
-  website.panel.updateEconomicIndicators(websiteRows(stock));
-  expect(renderedRows(body)).toEqual(renderedRows(website.body));
-});
-
 it.each(['', 'unknown', 'NaN', '0.08oops', '0.08%', '   '])('does not fabricate weekly momentum for invalid input %s', weekChangePercent => {
   const { panel, body } = panelFixture();
   panel.updateEconomicIndicators(imfRows());

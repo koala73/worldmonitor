@@ -103,13 +103,13 @@ describe('GlobeMap tooltip enrichment', () => {
 
   it('flight tooltip includes compass direction from heading', () => {
     assert.ok(src.includes('compass'), 'flight tooltip must compute compass direction');
-    assert.ok(src.includes('Heading:'), 'flight tooltip must display Heading label');
+    assert.ok(src.includes("t('popups.aircraft.heading')"), 'flight tooltip must display Heading label');
   });
 
   it('GPS jamming tooltip uses the gpsjam.org interference metric (% aircraft affected)', () => {
     // Source reverted from Wingbits (np_avg / "satellites visible") to gpsjam.org,
     // whose native metric is the share of aircraft reporting GPS interference.
-    assert.ok(src.includes('Aircraft affected'), 'gpsjam must show the readable % aircraft affected label');
+    assert.ok(src.includes("t('popups.gpsJamming.navPerformance')"), 'gpsjam must show the readable % aircraft affected label');
     assert.ok(!src.includes('NP avg:'), 'gpsjam must not use the cryptic NP avg label');
     assert.ok(!src.includes('Avg satellites visible'), 'gpsjam.org has no satellite-visibility metric');
   });

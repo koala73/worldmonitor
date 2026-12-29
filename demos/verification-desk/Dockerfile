@@ -3,7 +3,7 @@
 #   docker build -f demos/verification-desk/Dockerfile -t verification-desk .
 # On Railway, set RAILWAY_DOCKERFILE_PATH=demos/verification-desk/Dockerfile.
 # Keys and DESK_PASSWORD come from the host's environment, never the image.
-FROM node:24-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee3f4077d765542f85
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 
 WORKDIR /app
 # Only what the desk imports: WorldMonitor's grading modules and the desk itself.

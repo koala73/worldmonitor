@@ -1,53 +1,75 @@
+import type { ExpressionSpecification } from 'maplibre-gl';
 import { getCurrentLanguageTag } from '@/services/i18n';
 
+type TileScript = 'Arabic' | 'Cyrillic' | 'Devanagari' | 'Greek' | 'Han' | 'Hangul' | 'Mixed-Japanese' | 'Thai';
+
+interface LabelLanguage {
+  /** Localized tile fields, most specific first. */
+  fields: readonly string[];
+  /** Show the feature's own `name` when its `script` is one of these. */
+  nativeScripts?: readonly TileScript[];
+  /** Drop the provider's uppercase transform: MapLibre uppercases in the browser's locale, not the reader's. */
+  keepCase?: true;
+}
+
 /**
- * Tile name fields to try, in order, per catalogue language.
+ * Label rules per catalogue language. A language with no row reads English.
  *
- * One entry each, except Chinese: it is the only language where the three tile
- * sources this app can load disagree on the field name. Measured against the
- * live sources on 2026-08-14 (`vector_layers[].fields` of each TileJSON, and a
- * z10 tile decoded for Taipei, Beijing and Hong Kong):
+ * Chinese is the only language where the three tile sources this app can load
+ * disagree on the field name. Measured against the live sources on 2026-08-14
+ * (`vector_layers[].fields` of each TileJSON, and a z10 tile decoded for
+ * Taipei, Beijing and Hong Kong):
  *
  *   Protomaps (the default basemap)  name:zh-Hans, name:zh-Hant — no `name:zh`
  *   OpenFreeMap (the fallback style) all three
  *   CARTO                            name:zh only
  *
- * So both scripts list their script-tagged field first and `name:zh` second,
- * which is the only Chinese field CARTO carries. For a Traditional reader that
- * second hop is Chinese of unknown script rather than the English the coalesce
- * would otherwise fall to, which is the better of the two.
+ * So both scripts list their script-tagged field first and `name:zh` second.
+ *
+ * `nativeScripts` matches the Protomaps `script` property, which names the
+ * script of the feature's local `name`. Latin names carry no `script`, and
+ * OpenFreeMap and CARTO features carry none at all, so the native name is only
+ * ever chosen on an explicit non-Latin match and the fallback providers read
+ * the localized field, then English.
+ *
+ * Hindi reads `name:hi`, not the pre-shaped `pgf:` fields only Protomaps
+ * carries: MapLibre 6.10 draws Devanagari grapheme clusters with the browser's
+ * text engine, which shaped them correctly on Protomaps and OpenFreeMap in
+ * Chrome and WebKit. CARTO's glyph server lacks most Devanagari letters, so
+ * Hindi labels there lose characters.
  */
-const LANG_TO_TILE_FIELDS: Record<string, readonly string[]> = {
-  en: ['name:en'],
-  bg: ['name:bg'],
-  cs: ['name:cs'],
-  fr: ['name:fr'],
-  de: ['name:de'],
-  el: ['name:el'],
-  es: ['name:es'],
-  hr: ['name:hr'],
-  hu: ['name:hu'],
-  it: ['name:it'],
-  pl: ['name:pl'],
-  pt: ['name:pt'],
-  nl: ['name:nl'],
-  sv: ['name:sv'],
-  ru: ['name:ru'],
-  uk: ['name:uk'],
-  ar: ['name:ar'],
-  zh: ['name:zh-Hans', 'name:zh'],
-  'zh-TW': ['name:zh-Hant', 'name:zh'],
-  ja: ['name:ja'],
-  ko: ['name:ko'],
-  ro: ['name:ro'],
-  tr: ['name:tr'],
-  th: ['name:th'],
-  hi: ['name:hi'],
-  // vi — absent from CARTO. Protomaps and OpenFreeMap both carry name:vi, so
-  // this row is addable; left alone here as it is not part of the zh-TW fix.
+const LABEL_LANGUAGES: Record<string, LabelLanguage> = {
+  bg: { fields: ['name:bg'], nativeScripts: ['Cyrillic'] },
+  cs: { fields: ['name:cs'] },
+  fr: { fields: ['name:fr'] },
+  de: { fields: ['name:de'] },
+  el: { fields: ['name:el'], nativeScripts: ['Greek'], keepCase: true },
+  es: { fields: ['name:es'] },
+  hr: { fields: ['name:hr'] },
+  hu: { fields: ['name:hu'] },
+  it: { fields: ['name:it'] },
+  pl: { fields: ['name:pl'] },
+  pt: { fields: ['name:pt'] },
+  nl: { fields: ['name:nl'] },
+  sv: { fields: ['name:sv'] },
+  ru: { fields: ['name:ru'], nativeScripts: ['Cyrillic'] },
+  uk: { fields: ['name:uk'], nativeScripts: ['Cyrillic'] },
+  ar: { fields: ['name:ar'], nativeScripts: ['Arabic'] },
+  fa: { fields: ['name:fa'], nativeScripts: ['Arabic'] },
+  zh: { fields: ['name:zh-Hans', 'name:zh'], nativeScripts: ['Han'] },
+  'zh-TW': { fields: ['name:zh-Hant', 'name:zh'], nativeScripts: ['Han'] },
+  ja: { fields: ['name:ja'], nativeScripts: ['Han', 'Mixed-Japanese'] },
+  ko: { fields: ['name:ko'], nativeScripts: ['Hangul'] },
+  ro: { fields: ['name:ro'] },
+  tr: { fields: ['name:tr'], keepCase: true },
+  th: { fields: ['name:th'], nativeScripts: ['Thai'] },
+  hi: { fields: ['name:hi'], nativeScripts: ['Devanagari'] },
+  vi: { fields: ['name:vi'] },
 };
 
-type Expression = ['coalesce', ...Array<['get', string]>];
+const ENGLISH: LabelLanguage = { fields: [] };
+
+const ENGLISH_FIELDS: ExpressionSpecification[] = [['get', 'name:en'], ['get', 'name']];
 
 interface MapStyleLayer {
   id: string;
@@ -61,31 +83,30 @@ interface MapStyle {
 interface LocalizableMap {
   getStyle?: () => MapStyle | null | undefined;
   getLayoutProperty?: (layerId: string, property: 'text-field') => unknown;
-  setLayoutProperty?: (layerId: string, property: 'text-field', value: Expression) => void;
+  setLayoutProperty?: (layerId: string, property: 'text-field' | 'text-transform', value: ExpressionSpecification | 'none') => void;
 }
 
-const ENGLISH_ONLY: readonly string[] = ['name:en'];
-
 /**
- * Tile fields for a language, most specific first.
- *
  * Reads the full tag rather than the stripped code: the table is keyed by
  * catalogue language, and `zh-TW` collapsed to `zh` can only ever find the
  * Simplified row.
  */
-export function getLocalizedNameFields(lang?: string): readonly string[] {
-  const code = lang ?? getCurrentLanguageTag();
-  return LANG_TO_TILE_FIELDS[code] ?? ENGLISH_ONLY;
+function getLabelLanguage(lang?: string): LabelLanguage {
+  return LABEL_LANGUAGES[lang ?? getCurrentLanguageTag()] ?? ENGLISH;
 }
 
-export function getLocalizedNameExpression(lang?: string): Expression {
-  const fields = getLocalizedNameFields(lang);
+/**
+ * The reader's fields, then the native name for a script they read, then
+ * English. The native branch ends in English rather than null because a null
+ * branch does not type-check as a `formatted` text-field.
+ */
+export function getLocalizedNameExpression(lang?: string): ExpressionSpecification {
+  const { fields, nativeScripts } = getLabelLanguage(lang);
+  const fallback: ExpressionSpecification[] = nativeScripts
+    ? [['case', ['in', ['get', 'script'], ['literal', [...nativeScripts]]], ['get', 'name'], ['coalesce', ...ENGLISH_FIELDS]]]
+    : ENGLISH_FIELDS;
 
-  if (fields[0] === 'name:en') {
-    return ['coalesce', ['get', 'name:en'], ['get', 'name']];
-  }
-
-  return ['coalesce', ...fields.map((field): ['get', string] => ['get', field]), ['get', 'name:en'], ['get', 'name']];
+  return ['coalesce', ...fields.map((field): ExpressionSpecification => ['get', field]), ...fallback];
 }
 
 export function isLocalizableTextField(textField: unknown): boolean {
@@ -116,6 +137,7 @@ export function localizeMapLabels(map: LocalizableMap | null | undefined): void 
   if (!style?.layers) return;
 
   const expr = getLocalizedNameExpression();
+  const { keepCase } = getLabelLanguage();
 
   for (const layer of style.layers) {
     if (layer.type !== 'symbol') continue;
@@ -131,6 +153,7 @@ export function localizeMapLabels(map: LocalizableMap | null | undefined): void 
 
     try {
       map.setLayoutProperty?.(layer.id, 'text-field', expr);
+      if (keepCase) map.setLayoutProperty?.(layer.id, 'text-transform', 'none');
     } catch {}
   }
 }

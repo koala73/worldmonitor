@@ -116,7 +116,7 @@ let _upgradeTrigger: UpgradeTrigger = (source) => {
       if (!user) {
         const opener = clerk.openSignIn;
         if (typeof opener === 'function') {
-          opener();
+          opener('follow');
           return;
         }
       }

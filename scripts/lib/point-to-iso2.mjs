@@ -2,7 +2,7 @@
  * ISO 3166-1 alpha-2 codes for a natural hazard, for the strict country scope
  * of natural.hazard webhook subscriptions (scripts/shipping-webhook-worker.mjs).
  *
- * The agencies name the place in their own text (USGS and NRCan `place`,
+ * The agencies name the place in their own text (USGS, NRCan and EMSC `place`,
  * GDACS and EONET titles), so the text decides first. Bounding boxes
  * (scripts/shared/country-bboxes.json) overlap at every border (Canada's box
  * covers Seattle), so they only place a point the text does not name: the
@@ -105,6 +105,21 @@ const CANADA_PROVINCES = new Set([
 // Wales" would otherwise match nothing, or Wales if it were listed).
 const AUSTRALIA_STATES = ['new south wales', 'queensland', 'south australia', 'western australia', 'tasmania', 'northern territory', 'australian capital territory'];
 
+// Regions EMSC names without their country, where the text or the box would
+// pick the wrong one ("Gulf of California" is not the US state, Russia's box
+// covers the western Aleutians).
+const NAMED_REGIONS = {
+  'aleutian islands': 'US',
+  'baja california': 'MX',
+  'gulf of california': 'MX',
+  kalimantan: 'ID',
+  sabah: 'MY',
+  'south georgia': 'GS',
+  'south georgia island': 'GS',
+  xinjiang: 'CN',
+  xizang: 'CN',
+};
+
 // Countries, US states, Canadian provinces and Australian states in one longest-first pass, so
 // "new mexico" wins over "mexico" and "papua new guinea" over "guinea".
 // Georgia stays a country name and is settled by the point.
@@ -113,6 +128,7 @@ const PLACES_LONGEST_FIRST = [
   ...[...US_STATES].map((name) => [name, 'US']),
   ...[...CANADA_PROVINCES].map((name) => [name, 'CA']),
   ...AUSTRALIA_STATES.map((name) => [name, 'AU']),
+  ...Object.entries(NAMED_REGIONS),
 ].sort((a, b) => b[0].length - a[0].length);
 
 /** "Georgia" is the one name both the country list and the US states carry: inside the US box it is the state. */
@@ -154,10 +170,31 @@ export function textToIso2(text, { lat = Number.NaN, lon = Number.NaN } = {}) {
 }
 
 /**
- * 0 or 1 ISO2 codes for a hazard: the text's country, else the smallest box
+ * Every country a border region names: "Iran-Iraq Border Region" is IR and IQ.
+ * When one side is not a country ("Kashmir-Xinjiang"), the point adds its own.
+ */
+function borderCountryCodes(text, point) {
+  const match = /^(.+?) border region\b/i.exec(text ?? '');
+  if (!match) return [];
+  const names = [];
+  for (const part of match[1].split('-').map(normalize)) {
+    const joined = `${names.at(-1)} ${part}`; // "Guinea-Bissau" is one country
+    if (Object.hasOwn(COUNTRY_NAMES, joined)) names[names.length - 1] = joined;
+    else names.push(part);
+  }
+  const sides = names.map((name) => scanForCountry(name, point.lat, point.lon));
+  if (!sides.some(Boolean)) return [];
+  return [...new Set(sides.map((code) => code ?? pointToIso2(point.lat, point.lon)).filter(Boolean))];
+}
+
+/**
+ * ISO2 codes for a hazard: each country of a named border region, otherwise
+ * 0 or 1: the text's country, else the smallest box
  * containing the point, else none (open ocean, a mid-ocean ridge).
  */
 export function hazardCountryCodes({ lat, lon, text }) {
+  const border = borderCountryCodes(text, { lat, lon });
+  if (border.length > 1) return border;
   const code = textToIso2(text, { lat, lon }) ?? pointToIso2(lat, lon);
   return code ? [code] : [];
 }

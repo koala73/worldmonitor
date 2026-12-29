@@ -100,6 +100,15 @@ export async function isProviderAvailable(apiUrl: string): Promise<boolean> {
   return promise;
 }
 
+/**
+ * Did the last fresh probe of this provider's origin fail? Synchronous and
+ * network-free; an origin not probed recently reads as not known offline.
+ */
+export function isProviderKnownOffline(apiUrl: string): boolean {
+  const cached = cache.get(new URL(apiUrl).origin);
+  return cached !== undefined && Date.now() - cached.checkedAt < CACHE_TTL_MS && !cached.available;
+}
+
 /** `<origin>|<model>` — a model is only dead relative to the provider serving it. */
 function modelKey(apiUrl: string, model: string): string | null {
   if (!model) return null;
@@ -258,18 +267,6 @@ export function getLlmHealthStatus(): Record<string, { available: boolean; check
     status[origin] = { available: entry.available, checkedAt: entry.checkedAt };
   }
   return status;
-}
-
-/**
- * Force a re-probe of all cached providers.
- * Called on startup or when a provider comes back online.
- */
-export async function reprobeAll(): Promise<void> {
-  const origins = [...cache.keys()];
-  await Promise.all(origins.map(async (origin) => {
-    const available = await probe(origin);
-    cache.set(origin, { available, checkedAt: Date.now() });
-  }));
 }
 
 /**

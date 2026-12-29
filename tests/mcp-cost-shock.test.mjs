@@ -8,6 +8,7 @@ import { getMultiSectorCostShock } from '../server/worldmonitor/supply-chain/v1/
 import { getCountryCostShock } from '../server/worldmonitor/supply-chain/v1/get-country-cost-shock.ts';
 import { getKeyPrefix, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { computeMultiSectorShocks } from '../server/worldmonitor/supply-chain/v1/_multi-sector-shock.ts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -72,7 +73,7 @@ const dispatchThroughRealRoutes = async args => {
     const pipelineKinds = rateLimitRequests.map(body => {
       const commands = JSON.parse(String(body));
       assert.equal(commands.length, 1);
-      if (commands[0][0] === 'evalsha') {
+      if (isLimiterCommand(commands[0])) {
         assert.match(commands[0][3], /^rl:mcp:key:/);
         return 'per-minute';
       }
@@ -155,7 +156,7 @@ describe('supply-chain cost shock MCP workflow', () => {
     const result = await call({ mode: 'multi-sector', country: 'DEU', chokepoint_id: 'suez', closure_days: 90 });
     assert.deepEqual(result, { mode: 'multi-sector', data });
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(tool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     assert.ok(validate(result), JSON.stringify(validate.errors));
   });
 
@@ -248,7 +249,7 @@ describe('energy supply sensitivity MCP workflow', () => {
     const result = await shock({ country: 'DE', chokepoint_id: 'suez', fuel_mode: 'both', disruption_pct: 50 });
     assert.deepEqual(result, data);
     const ajv = new Ajv2020({ strict: true, strictRequired: false, allowUnionTypes: true, validateFormats: false });
-    const validate = ajv.compile(buildPublicTool(shockTool(), { compressDescriptions: true }).outputSchema.anyOf[0]);
+    const validate = ajv.compile(buildPublicTool(shockTool(), { compressDescriptions: false }).outputSchema.anyOf[0]);
     assert.ok(validate(result), JSON.stringify(validate.errors));
     assert.equal(result.gasSensitivity.storage.bufferDays, undefined);
   });

@@ -40,6 +40,29 @@ test('parseNotamAirspace keeps valid rows and drops malformed ones', () => {
   assert.deepEqual(snapshot.notams.map((row) => row.id), ['NMS_ID_1']);
 });
 
+test('parseNotamAirspace and notamAirspaceTooltip accept compacted seeder rows without location/fir/qcode', () => {
+  const compactRow = {
+    id: 'NMS_COMPACT_1',
+    kind: 'restricted',
+    number: 'A1234/26',
+    startsAt: Date.UTC(2026, 9, 24, 8, 0),
+    endsAt: Date.UTC(2026, 9, 26, 18, 0),
+    schedule: '1',
+    lower: 'SFC',
+    upper: 'FL100',
+    center: [11.5, 34.8667],
+    radiusNm: 34,
+    text: '',
+  };
+  const snapshot = parseNotamAirspace({ generatedAt: 1_000, notams: [compactRow] });
+  assert.equal(snapshot.notams.length, 1);
+  const html = notamAirspaceTooltip(snapshot.notams[0]!, text, Date.UTC(2026, 9, 24, 12, 0));
+  assert.match(html, /Restricted area/);
+  assert.match(html, /Ground to 10,000 ft/);
+  assert.match(html, /At set times until 26 Oct/);
+  assert.match(html, /FAA NOTAM A1234\/26/);
+});
+
 test('parseNotamAirspace drops polygon rings that are open or out of range', () => {
   const closed: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 0]];
   const [row] = parseNotamAirspace({

@@ -103,15 +103,34 @@ describe('API-key creation live-session gate', () => {
     assert.deepEqual(relayBody.scopes, []);
     assert.equal(relayBody.userId, 'user_verified');
   });
-  it('passes 4xx error codes through', async () => {
-    relayStatus = 409; const response = await run(await request());
+  it('passes 4xx error codes through without reporting a relay outage', async () => {
+    const reports: Array<{ step: string; extra?: Record<string, unknown> }> = [];
+    relayStatus = 409;
+    const response = await userApiKeyCreateHandler(await request(), {
+      resolveSession: resolveVerifiedClerkSession,
+      verifySession: verifyClerkSessionActive,
+      rateLimit: async () => null,
+      relay,
+      report: (_err, step, extra) => { reports.push({ step, extra }); },
+    });
     assert.equal(response.status, 409); assert.deepEqual(await response.json(), { error: 'KEY_LIMIT_REACHED' });
+    assert.deepEqual(reports, []);
   });
-  for (const status of [401, 404, 500, 503, 0]) it(`makes relay failure ${status} retryable`, async () => {
+  for (const status of [401, 404, 500, 503, 0]) it(`makes relay failure ${status} retryable and reports it`, async () => {
+    const reports: Array<{ step: string; extra?: Record<string, unknown> }> = [];
     relayStatus = status || 200; relayThrows = status === 0;
-    const response = await run(await request());
+    const response = await userApiKeyCreateHandler(await request(), {
+      resolveSession: resolveVerifiedClerkSession,
+      verifySession: verifyClerkSessionActive,
+      rateLimit: async () => null,
+      relay,
+      report: (_err, step, extra) => { reports.push({ step, extra }); },
+    });
     assert.equal(response.status, 503); assert.equal(response.headers.get('Retry-After'), '5');
     assert.deepEqual(await response.json(), { error: 'service_unavailable' });
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0]!.step, status === 0 ? 'relay' : 'relay-http');
+    if (status !== 0) assert.equal(reports[0]!.extra?.httpStatus, status);
   });
   it('rate-limits before any Clerk call', async () => {
     const response = await run(await request(), async () => new Response('{}', { status: 429 }));

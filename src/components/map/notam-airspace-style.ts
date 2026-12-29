@@ -1,4 +1,5 @@
 import type { NotamAirspaceKind, NotamAirspaceRestriction } from '@/services/notam-airspace';
+import { labelOr, type MapLabelTranslate } from './label-fallback';
 
 // Red for closures and no-go areas, warm tones for restrictions, cool tones
 // for activity notices that do not by themselves bar entry.
@@ -25,6 +26,12 @@ export const NOTAM_AIRSPACE_KIND_LABELS: Record<NotamAirspaceKind, string> = {
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const KEY = 'components.deckgl.notam';
+
+interface Phrasing {
+  translate?: MapLabelTranslate;
+  locale?: string;
+}
 const GROUND = /^(SFC|GND)$/;
 const UNLIMITED = /^UNL$/;
 
@@ -58,40 +65,51 @@ function readLimit(value: string | undefined): Limit | null {
  * Plain altitude band. Heights above the ground say so; sea level is the
  * unmarked default. Limits on different references are never compared.
  */
-function altitudeBand(lower: string | undefined, upper: string | undefined): string {
+function altitudeBand(lower: string | undefined, upper: string | undefined, { translate, locale = 'en-US' }: Phrasing): string {
   const lo = readLimit(lower);
   const hi = readLimit(upper);
   if (!lo || !hi || lo.feet === Infinity) return '';
-  const ft = ({ feet, agl }: Limit) => `${feet.toLocaleString('en-US')} ft${agl ? ' above ground' : ''}`;
-  if (hi.feet === Infinity) return lo.feet === 0 ? 'Any altitude' : `${ft(lo)} and higher`;
-  if (lo.feet === 0) return hi.agl ? `Up to ${ft(hi)}` : `Ground to ${ft(hi)}`;
-  if (lo.agl !== hi.agl) return `${ft(lo)} to ${ft(hi)}`;
+  const say = (key: string, english: string, vars?: Record<string, string>) => labelOr(translate, `${KEY}.${key}`, english, vars);
+  const num = (feet: number) => feet.toLocaleString(locale);
+  const ft = ({ feet, agl }: Limit) => agl
+    ? say('feetAboveGround', '{{value}} ft above ground', { value: num(feet) })
+    : say('feet', '{{value}} ft', { value: num(feet) });
+  if (hi.feet === Infinity) return lo.feet === 0 ? say('anyAltitude', 'Any altitude') : say('andHigher', '{{from}} and higher', { from: ft(lo) });
+  if (lo.feet === 0) return hi.agl ? say('upTo', 'Up to {{to}}', { to: ft(hi) }) : say('groundTo', 'Ground to {{to}}', { to: ft(hi) });
+  if (lo.agl !== hi.agl) return say('range', '{{from}} to {{to}}', { from: ft(lo), to: ft(hi) });
   if (hi.feet < lo.feet) return '';
-  if (hi.feet === lo.feet) return `At ${ft(lo)}`;
-  return `${lo.feet.toLocaleString('en-US')} to ${ft(hi)}`;
+  if (hi.feet === lo.feet) return say('at', 'At {{at}}', { at: ft(lo) });
+  return say('range', '{{from}} to {{to}}', { from: num(lo.feet), to: ft(hi) });
 }
 
 function clock(ms: number): string {
   return `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 }
 
-function day(ms: number, nowMs: number): string {
+function day(ms: number, nowMs: number, locale: string | undefined): string {
   const d = new Date(ms);
-  const year = d.getUTCFullYear() === new Date(nowMs).getUTCFullYear() ? '' : ` ${d.getUTCFullYear()}`;
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
+  const sameYear = d.getUTCFullYear() === new Date(nowMs).getUTCFullYear();
+  // English keeps the day-first aviation form ("8 Dec") the tooltip always used.
+  if (locale && !/^en\b/.test(locale)) {
+    return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC', ...(sameYear ? {} : { year: 'numeric' }) });
+  }
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${sameYear ? '' : ` ${d.getUTCFullYear()}`}`;
 }
 
 function sameUtcDay(a: number, b: number): boolean {
   return new Date(a).toISOString().slice(0, 10) === new Date(b).toISOString().slice(0, 10);
 }
 
-function timing(row: NotamAirspaceRestriction, nowMs: number): string {
+function timing(row: NotamAirspaceRestriction, nowMs: number, { translate, locale }: Phrasing): string {
+  const say = (key: string, english: string, vars?: Record<string, string>) => labelOr(translate, `${KEY}.${key}`, english, vars);
   if (row.upcoming && row.startsAt !== null) {
-    return sameUtcDay(row.startsAt, nowMs) ? `Starts ${clock(row.startsAt)} today` : `Starts ${day(row.startsAt, nowMs)}, ${clock(row.startsAt)}`;
+    return sameUtcDay(row.startsAt, nowMs)
+      ? say('startsToday', 'Starts {{time}} today', { time: clock(row.startsAt) })
+      : say('startsOn', 'Starts {{date}}, {{time}}', { date: day(row.startsAt, nowMs, locale), time: clock(row.startsAt) });
   }
-  if (row.endsAt === null) return 'Permanent';
-  const until = sameUtcDay(row.endsAt, nowMs) ? `${clock(row.endsAt)} today` : day(row.endsAt, nowMs);
-  return row.schedule ? `At set times until ${until}` : `Until ${until}`;
+  if (row.endsAt === null) return say('permanent', 'Permanent');
+  const until = sameUtcDay(row.endsAt, nowMs) ? say('todayAt', '{{time}} today', { time: clock(row.endsAt) }) : day(row.endsAt, nowMs, locale);
+  return row.schedule ? say('setTimesUntil', 'At set times until {{until}}', { until }) : say('until', 'Until {{until}}', { until });
 }
 
 /**
@@ -99,11 +117,18 @@ function timing(row: NotamAirspaceRestriction, nowMs: number): string {
  * area itself is drawn on the map, so codes, coordinates and the raw NOTAM
  * text stay out. `text` must HTML-escape: every NOTAM field is upstream data.
  */
-export function notamAirspaceTooltip(row: NotamAirspaceRestriction, text: (value: unknown) => string, nowMs = Date.now()): string {
+export function notamAirspaceTooltip(
+  row: NotamAirspaceRestriction,
+  text: (value: unknown) => string,
+  nowMs = Date.now(),
+  phrasing: Phrasing = {},
+): string {
   const [r, g, b] = NOTAM_AIRSPACE_COLORS[row.kind] ?? [239, 68, 68];
-  const band = altitudeBand(row.lower, row.upper);
-  return `<div class="deckgl-tooltip"><strong style="color:rgb(${r},${g},${b});">&#9888; ${text(NOTAM_AIRSPACE_KIND_LABELS[row.kind] ?? 'NOTAM')}</strong>`
+  const band = altitudeBand(row.lower, row.upper, phrasing);
+  const kind = NOTAM_AIRSPACE_KIND_LABELS[row.kind];
+  const kindLabel = kind ? labelOr(phrasing.translate, `${KEY}.kinds.${row.kind}`, kind) : 'NOTAM';
+  return `<div class="deckgl-tooltip"><strong style="color:rgb(${r},${g},${b});">&#9888; ${text(kindLabel)}</strong>`
     + (band ? `<br/>${text(band)}` : '')
-    + `<br/>${text(timing(row, nowMs))}`
+    + `<br/>${text(timing(row, nowMs, phrasing))}`
     + `<br/><span style="opacity:.6">FAA NOTAM ${text(row.number)}</span></div>`;
 }

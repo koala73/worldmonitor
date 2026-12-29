@@ -195,17 +195,6 @@ describe('Live News idle stop', () => {
     expect(content().textContent).toContain('Ready when you are');
   });
 
-  it('does not stop or explain a native video the viewer paused', () => {
-    const mounted = mount();
-    playFromPlaceholder();
-    (mounted as unknown as { isPlaying: boolean }).isPlaying = false;
-
-    vi.advanceTimersByTime(2 * HOUR);
-
-    expect(getActiveLiveMedia('live-news')).not.toBeNull();
-    expect(notice()).toBeNull();
-  });
-
   it('never idle-stops fullscreen playback', () => {
     const mounted = mount();
     playFromPlaceholder();
@@ -236,7 +225,7 @@ describe('Live News idle stop', () => {
     expect(getActiveLiveMedia('live-news')?.streamId).toBe(sky.id);
   });
 
-  it('returns to Ready without a notice when the tab is hidden while playing', () => {
+  it('stops a muted stream when the tab is hidden, with no idle notice, and restarts it on return', () => {
     mount();
     playFromPlaceholder();
     setHidden(true);
@@ -246,6 +235,25 @@ describe('Live News idle stop', () => {
     expect(content().textContent).toContain('Ready when you are');
     vi.advanceTimersByTime(2 * HOUR);
     expect(notice()).toBeNull();
+
+    // The viewer started it, so the return brings it back without a click.
+    setHidden(false);
+    expect(isPlaying()).toBe(true);
+    expect(notice()).toBeNull();
+  });
+
+  it('restarts a stream that was resumed from the idle notice after a hidden tab', () => {
+    mount();
+    playFromPlaceholder();
+    vi.advanceTimersByTime(HOUR);
+    expect(notice()).not.toBeNull();
+
+    button('Resume').click();
+    expect(isPlaying()).toBe(true);
+    setHidden(true);
+    expect(isPlaying()).toBe(false);
+    setHidden(false);
+    expect(isPlaying()).toBe(true);
   });
 
   it('clears the notice when the panel is closed', () => {

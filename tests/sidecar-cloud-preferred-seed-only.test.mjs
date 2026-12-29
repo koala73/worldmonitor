@@ -32,6 +32,10 @@ const seedOnlyRoutes = routes.filter((r) => r.seedOnly);
 // legacy api/bootstrap.js entry with no generated route behind it.
 const NON_RPC_EXACT = new Set(['/api/bootstrap']);
 
+// Handlers that use cachedFetchJson* only to store an answer composed from
+// seed-owned Redis. They reach no upstream, so the desktop still needs the cloud.
+const REDIS_ONLY_COMPOSED = ['/api/intelligence/v1/get-china-decision-signals'];
+
 describe('handler classifier', () => {
   it('treats a Redis-only reader as seed-only and any outbound call as live', () => {
     assert.equal(classifyRpcHandler("import { getCachedJson } from '../../../_shared/redis';\nreturn getCachedJson(KEY);").seedOnly, true);
@@ -45,6 +49,12 @@ describe('handler classifier', () => {
 
   it('treats readRequiredSeed as a Redis read (#8360)', () => {
     assert.equal(classifyRpcHandler("const seed = await readRequiredSeed(KEY, decode);").seedOnly, true);
+  });
+
+  it('recognizes the RSS Redis reader without hiding outbound calls', () => {
+    const read = 'const rows = await readFeedBatch(keys);';
+    assert.equal(classifyRpcHandler(read).seedOnly, true);
+    assert.equal(classifyRpcHandler(read + ' await fetch(url);').seedOnly, false);
   });
 
   it('counts fetch helpers whose names carry digits or type arguments as outbound', () => {
@@ -141,9 +151,13 @@ describe('sidecar cloud-preferred coverage of seed-only routes', () => {
 
   it('keeps every exact entry seed-only, so no live handler is forced to the cloud', () => {
     const live = decl.exact
-      .filter((route) => routeByPath.get(route)?.seedOnly === false)
+      .filter((route) => routeByPath.get(route)?.seedOnly === false && !REDIS_ONLY_COMPOSED.includes(route))
       .map((route) => `${route}  (${routeByPath.get(route).file})`);
     assert.deepEqual(live, [], 'exact entries whose handler reaches an upstream itself');
+  });
+
+  it('cloud-prefers routes that cache an answer composed only from seeded Redis', () => {
+    for (const route of REDIS_ONLY_COMPOSED) assert.ok(isAlwaysCloudPreferred(route, decl), route);
   });
 
   it('does not repeat an exact entry that a seed-only prefix already covers', () => {

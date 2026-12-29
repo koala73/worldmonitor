@@ -75,17 +75,23 @@ describe('Country Brief temporal observation scope', () => {
   });
 });
 
-it('renders unavailable temporal evidence in both country views without counting global context', async () => {
-  const { CountryBriefPage } = await import('@/components/CountryBriefPage');
+it('never offers a global count or a missing input as a country finding', async () => {
+  snapshot.read.mockReturnValue([]);
+  const intel = manager();
+  const quiet = { ...await intel.getCountrySignals('CD', 'Congo - Kinshasa'), globalTemporalAnomalies: 1 };
+  const lines = (signals: object): string[] => Reflect.get(intel, 'buildFallbackSignalLines').call(intel, null, signals, 'Congo - Kinshasa', {});
+  expect(lines(quiet)).toEqual([]);
+  expect(lines({ ...quiet, temporalAnomalies: null })).toEqual([]);
+  const withFinding = lines({ ...quiet, temporalAnomalies: null, protests: 2 });
+  expect(withFinding).toHaveLength(2);
+  expect(withFinding[0]).toContain('2');
+  expect(withFinding[1]).toContain('unavailable');
+});
+
+it('renders unavailable temporal evidence in the country deep dive without counting global context', async () => {
   const { CountryDeepDivePanel } = await import('@/components/CountryDeepDivePanel');
   snapshot.read.mockReturnValue([]);
   const signals = { ...await manager().getCountrySignals('FR', 'France'), temporalAnomalies: null, globalTemporalAnomalies: 9 };
-  const page = new CountryBriefPage();
-  const html = Reflect.get(page, 'signalChips').call(page, signals);
-  const content = document.createElement('div');
-  content.innerHTML = html;
-  expect(content.textContent).toContain('Temporal observations unavailable');
-  expect(content.textContent).not.toContain('9');
   const panel = new CountryDeepDivePanel();
   const body = document.createElement('div');
   Reflect.set(panel, 'signalsBody', body);

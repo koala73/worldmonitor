@@ -47,7 +47,7 @@ responses private and the CDN never stores them.
 The gateway sets it for `wm_` user keys on every route, for MCP OAuth (signed
 internal calls), and for Clerk sessions on tier-gated and quota routes.
 `summarize-article` also falls back to the identity it resolves itself, which
-covers a Clerk session in free translate mode.
+covers a Clerk session in translate mode, which skips the gateway's quota.
 
 ## What it does not cover
 
@@ -84,9 +84,12 @@ npx convex run --prod entitlements:setAiRoutingPolicy \
 npx convex run --prod entitlements:clearAiRoutingPolicy '{"userId":"user_XXXX"}'
 ```
 
-Valid provider names: `anthropic`, `openrouter`, `openrouter-free`,
+Valid provider names: `anthropic`, `openrouter`,
 `openrouter-free-backup`, `ollama`, `generic`. Unknown names, an empty list and
-an empty reason are rejected. The policy is per user: for a customer without an
+an empty reason are rejected. Do not name `openrouter-free-backup` unless the
+customer accepts that NVIDIA logs prompts sent to it: a policy replaces the
+default order, including the rule that keeps user-typed text off that model.
+The policy is per user: for a customer without an
 Enterprise account, set it for every user id the customer signs in or holds
 keys with, and for any seat added later. Do not write a per-user row for an
 Enterprise account member unless that member must have fewer providers than

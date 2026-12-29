@@ -10,8 +10,8 @@
 // are tonnes ("Ham Petrol" column), so shares from them are volume shares.
 
 import { createRequire } from 'node:module';
-import JSZip from 'jszip';
-import { assertZipExpansionWithin } from './_zip-expansion.mjs';
+import { unzipSync, strFromU8 } from 'fflate';
+import { assertZipExpansionWithin, callBounded } from './_zip-expansion.mjs';
 
 export { assertZipExpansionWithin };
 
@@ -128,13 +128,17 @@ const runText = (xml) => decodeEntities(
   [...String(xml).replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((m) => m[1]).join(''),
 );
 
-// "AB12" -> { col: 28, row: 12 }
+// "AB12" -> { col: 28, row: 12 }. A reference sets the length of the row array
+// every later scan walks, so one past the Excel grid (ZZZZZZ1 is 321 million
+// columns) is refused rather than stored.
 function cellRef(ref) {
   const m = /^([A-Z]+)(\d+)$/.exec(ref ?? '');
   if (!m) return null;
   let col = 0;
-  for (const ch of m[1]) col = col * 26 + ch.charCodeAt(0) - 64;
-  return { col, row: Number(m[2]) };
+  for (const ch of m[1].slice(0, 4)) col = col * 26 + ch.charCodeAt(0) - 64;
+  const row = Number(m[2]);
+  if (col > 16_384 || row < 1 || row > 1_048_576) throw new Error(`cell reference ${ref} is outside the Excel grid`);
+  return { col, row };
 }
 
 function cellValue(attrs, body, sharedStrings) {
@@ -157,18 +161,31 @@ function cellValue(attrs, body, sharedStrings) {
  * Reads only cell values: a full workbook model (ExcelJS) needed ~480 MB for
  * a 514 KB annex with ~2,100 merged ranges.
  */
+const XLSX_PARTS_READ = /^xl\/(?:workbook\.xml|sharedStrings\.xml|_rels\/workbook\.xml\.rels|worksheets\/[^/]+\.xml)$/;
+// Each shared string and merged cell costs heap, and one A1:XFD1048576 merge
+// asks for 17 billion cells. The 2026-08 annex holds 556 shared strings and
+// ~900k merged cells, most of them in full-width title rows.
+const XLSX_MAX_SHARED_STRINGS = 200_000;
+const XLSX_MAX_MERGED_CELLS = 2_000_000;
+
 async function xlsxSheetRows(buffer) {
-  const zip = await JSZip.loadAsync(buffer);
-  const read = (path) => zip.file(path)?.async('string') ?? Promise.resolve(null);
-  const sstXml = await read('xl/sharedStrings.xml');
-  const sharedStrings = sstXml ? [...xmlElements(sstXml, 'si')].map((si) => runText(si.body ?? '')) : [];
-  const relsXml = await read('xl/_rels/workbook.xml.rels') ?? '';
+  // fflate inflates every entry it is not filtered away from; skip media and
+  // other parts this reader never looks at.
+  const files = unzipSync(new Uint8Array(buffer), { filter: (file) => XLSX_PARTS_READ.test(file.name) });
+  const read = (path) => (files[path] ? strFromU8(files[path]) : null);
+  const sharedStrings = [];
+  for (const si of xmlElements(read('xl/sharedStrings.xml') ?? '', 'si')) {
+    if (sharedStrings.length >= XLSX_MAX_SHARED_STRINGS) throw new Error(`shared string table exceeds ${XLSX_MAX_SHARED_STRINGS} items`);
+    sharedStrings.push(runText(si.body ?? ''));
+  }
+  let mergedCells = 0;
+  const relsXml = read('xl/_rels/workbook.xml.rels') ?? '';
   const targets = new Map([...xmlElements(relsXml, 'Relationship')].map((r) => [xmlAttr(r.attrs, 'Id'), xmlAttr(r.attrs, 'Target')]));
   const sheets = [];
-  for (const sheet of xmlElements(await read('xl/workbook.xml') ?? '', 'sheet')) {
+  for (const sheet of xmlElements(read('xl/workbook.xml') ?? '', 'sheet')) {
     const target = targets.get(xmlAttr(sheet.attrs, 'r:id'));
     if (!target) continue;
-    const xml = await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+    const xml = read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
     if (!xml) continue;
     const rows = new Map();
     for (const row of xmlElements(xml, 'row')) {
@@ -187,6 +204,8 @@ async function xlsxSheetRows(buffer) {
       if (!from || !to) continue;
       const master = rows.get(from.row)?.[from.col - 1];
       if (master === undefined) continue;
+      mergedCells += Math.max(0, to.row - from.row + 1) * Math.max(0, to.col - from.col + 1);
+      if (mergedCells > XLSX_MAX_MERGED_CELLS) throw new Error(`merged cells exceed ${XLSX_MAX_MERGED_CELLS}`);
       for (let r = from.row; r <= to.row; r++) {
         if (!rows.has(r)) rows.set(r, []);
         for (let col = from.col; col <= to.col; col++) rows.get(r)[col - 1] = master;
@@ -197,8 +216,7 @@ async function xlsxSheetRows(buffer) {
   return sheets;
 }
 
-/** Tables of an .xlsx, each titled by the nearest "Tablo N:" row above it. */
-export async function tablesFromXlsx(buffer) {
+export async function parseTablesFromXlsx(buffer) {
   const tables = [];
   for (const rows of await xlsxSheetRows(buffer)) {
     let current = null;
@@ -244,12 +262,26 @@ function elementSpans(xml, open, close) {
   }
 }
 
+// Every element these readers walk costs heap, so they run in a heap- and
+// time-capped child; parseTables* are the uncapped readers it calls.
+
+/** Tables of an .xlsx, each titled by the nearest "Tablo N:" row above it. */
+export async function tablesFromXlsx(buffer, limits) {
+  return callBounded(import.meta.url, 'parseTablesFromXlsx', new Uint8Array(buffer), [], limits);
+}
+
 /** Tables of a .docx, each titled by the last paragraph before it. */
-export async function tablesFromDocx(buffer) {
-  const zip = await JSZip.loadAsync(buffer);
-  const file = zip.file('word/document.xml');
+export async function tablesFromDocx(buffer, limits) {
+  return callBounded(import.meta.url, 'parseTablesFromDocx', new Uint8Array(buffer), [], limits);
+}
+
+export async function parseTablesFromDocx(buffer) {
+  const files = unzipSync(new Uint8Array(buffer), {
+    filter: (file) => file.name === 'word/document.xml',
+  });
+  const file = files['word/document.xml'];
   if (!file) return [];
-  const xml = await file.async('string');
+  const xml = strFromU8(file);
   const tables = [];
   let cursor = 0;
   let lastParagraph = '';
@@ -446,6 +478,7 @@ const isZip = (buf) => buf.length > 4 && buf[0] === 0x50 && buf[1] === 0x4b;
 
 // A real report inflates to a few MB; the cap only stops a crafted archive.
 export const EPDK_MAX_INFLATED_BYTES = 200 * 1024 * 1024;
+const EPDK_MAX_PARSE_MS = 60_000;
 
 /**
  * Downloads each wanted month's report (Word first, then Excel; PDF is not
@@ -481,8 +514,21 @@ export async function fetchEpdkCrudeImports({ wantedMonths, fetchText, fetchBuff
         const buf = await fetchBuffer(doc.url);
         if (!isZip(buf)) continue;
         assertZipExpansionWithin(buf, maxInflatedBytes);
-        const zip = await JSZip.loadAsync(buf);
-        const tables = zip.file('word/document.xml') ? await tablesFromDocx(buf) : zip.file('xl/workbook.xml') ? await tablesFromXlsx(buf) : [];
+        // Read entry names only; the table parser inflates what it needs.
+        const names = new Set();
+        unzipSync(new Uint8Array(buf), {
+          filter: (file) => {
+            names.add(file.name);
+            return false;
+          },
+        });
+        // The parse blocks this process, so it also ends at the deadline.
+        const limits = { maxMs: Math.max(1, Math.min(EPDK_MAX_PARSE_MS, deadlineAtMs - Date.now())) };
+        const tables = names.has('word/document.xml')
+          ? await tablesFromDocx(buf, limits)
+          : names.has('xl/workbook.xml')
+            ? await tablesFromXlsx(buf, limits)
+            : [];
         const entries = tables.map(crudeImportsFromTable).filter((e) => e && e.month === report.month);
         // A Word report has both the month and January-to-month tables; keep the month's.
         found = entries.find((e) => !e.cumulative) ?? entries[0] ?? null;

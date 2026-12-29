@@ -1,13 +1,14 @@
 import { fetchCyberNetworkInfo } from '@/services/cyber-network';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { escapeHtml } from '@/utils/sanitize';
+import { copyText } from '@/utils/copy-text';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import type { GetNetworkInfoResponse } from '@/generated/client/worldmonitor/cyber/v1/service_client';
 
 const label = (key: string) => escapeHtml(t(`popups.cyberThreat.network.${key}`));
 const copyButton = (value: string) => `<button type="button" class="cyber-copy" data-copy-network="${escapeHtml(value)}" aria-label="${label('copy')}: ${escapeHtml(value)}">${label('copy')}</button>`;
 const row = (name: string, value: string, copy = false) => `<div class="popup-stat"><span class="stat-label">${label(name)}</span><span class="stat-value">${escapeHtml(value || t('popups.cyberThreat.network.unknown'))}${value && copy ? copyButton(value) : ''}</span></div>`;
-const time = (value: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : '';
+const time = (value: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(getLocale()) : '';
 
 export function renderCyberNetworkSection(): string {
   return `<p class="popup-description">${label('privacy')}</p>
@@ -63,11 +64,7 @@ export function bindCyberNetworkSection(popup: HTMLElement, ip: string, onResize
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-copy-network]');
     if (!button?.dataset.copyNetwork) return;
     const status = details.querySelector<HTMLElement>('.cyber-copy-status');
-    try {
-      await navigator.clipboard.writeText(button.dataset.copyNetwork);
-      if (status) status.textContent = t('popups.cyberThreat.network.copied');
-    } catch {
-      if (status) status.textContent = t('popups.cyberThreat.network.copyFailed');
-    }
+    const copied = await copyText(button.dataset.copyNetwork);
+    if (status) status.textContent = t(copied ? 'popups.cyberThreat.network.copied' : 'popups.cyberThreat.network.copyFailed');
   });
 }

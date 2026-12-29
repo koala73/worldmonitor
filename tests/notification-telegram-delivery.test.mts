@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { DIGEST_EMAIL_MAX_HTML_BYTES } from '../scripts/lib/digest-email-html.mjs';
+import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 
 const require = createRequire(import.meta.url);
 const savedEnv = { ...process.env };
@@ -56,12 +59,13 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
       if (url.includes('/SET/')) return Response.json({ result: 'OK' });
       if (url.includes('/LLEN/')) return Response.json({ result: 1 });
       if (url.includes('/LRANGE/')) return Response.json({ result: [JSON.stringify({ eventType: 'market_alert', payload: { title: 'Held alert' } })] });
-      if (url.includes('/DEL/')) return Response.json({ result: 1 });
+      if (url.includes('/DEL/') || url.includes('/LREM/')) return Response.json({ result: 1 });
       assert.equal(url, 'https://api.telegram.org/botfake/sendMessage');
       sends.push(JSON.parse(String(init?.body)));
       return Response.json({ ok: true });
     };
-    await relay.processEvent({ eventType: 'market_alert', severity: 'critical', payload: { title: 'Synthetic alert' } });
+    // A market-wide move is a global event (#10873), so it reaches this unscoped rule.
+    await relay.processEvent({ eventType: 'market_alert', severity: 'critical', payload: { title: 'Synthetic alert', assetClass: 'commodity', symbol: 'CL=F' } });
     assert.equal(reads, 1);
     assert.equal(sends.length, proof === 'verified' ? 1 : 0);
     if (sends.length) assert.equal(sends[0].chat_id, '12345');
@@ -81,8 +85,10 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     const run = runInNewContext([
       'main', 'sendTelegram', 'sanitizeTelegramHtml', 'truncateTelegramHtml',
     ].map(productionFunction).join('\n') + '\nmain', {
-      Date, Map, Set, Intl, AbortSignal, process: { env: {} }, console: { log() {}, warn() {} },
+      Date, Map, Set, Intl, AbortSignal, process: { env: {}, exit: (code: number) => assert.equal(code, 1) }, console: { log() {}, warn() {} },
+      flushPendingLlmEvents: async () => {},
       DIGEST_EMAIL_MAX_HTML_BYTES,
+      withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
       TELEGRAM_BOT_TOKEN: 'fake', TELEGRAM_MAX_LEN: 4096, AI_DIGEST_ENABLED: false,
       scanAndEnqueueWatchlistStoryEvents: async () => {},
@@ -93,13 +99,15 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         sends.push(JSON.parse(String(init?.body)));
         return Response.json({ ok: true });
       },
-      parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      claimDigestDelivery, redisPipeline: async () => [{ result: 1 }],
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-      getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
+      getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
       digestWindowStartMs: () => 0, buildDigest: async () => [{ title: 'Synthetic alert' }],
-      buildDigestDeliveryPlan: ({ rawStories }: any) => ({ formatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map() }),
+      selectDigestChannelContent,
+      buildDigestDeliveryPlan: ({ rawStories }: any) => ({ formatterStories: rawStories, canonicalFormatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map() }),
       formatDigest: () => 'Synthetic alert',
       renderDigestEmailHtml: () => ({ html: '<p>Synthetic alert</p>', bytes: 0, truncated: false, shownStories: 1 }),
       buildChannelBodies: (lists: any) => ({ text: lists.plain, telegramText: lists.telegram }),
@@ -112,6 +120,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.equal(reads, 1);
     assert.equal(sends.length, proof === 'verified' ? 1 : 0);
     assert.equal(metadata[0].sentCount, proof === 'verified' ? 1 : 0);
+    assert.equal(metadata[0].status, proof === 'legacy' ? 'error' : undefined);
     if (sends.length) assert.equal(sends[0].chat_id, '12345');
   });
 }

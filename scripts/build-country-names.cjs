@@ -4,7 +4,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const geojsonPath = path.join(root, 'public', 'data', 'countries.geojson');
-const existingPath = path.join(root, 'shared', 'country-names.json');
+const existingPath = path.join(root, 'scripts', 'shared', 'country-names.json');
 
 const existing = JSON.parse(fs.readFileSync(existingPath, 'utf8'));
 const result = Object.assign({}, existing);
@@ -184,7 +184,7 @@ for (const [name, iso2] of Object.entries(COUNTRY_NAME_TO_ISO2)) {
 
 // Sort keys alphabetically
 const sorted = Object.fromEntries(
-  Object.entries(result).sort(([a], [b]) => a.localeCompare(b))
+  Object.entries(result).sort(([a], [b]) => a.localeCompare(b, 'en-US'))
 );
 
 fs.writeFileSync(existingPath, JSON.stringify(sorted, null, 2) + '\n');

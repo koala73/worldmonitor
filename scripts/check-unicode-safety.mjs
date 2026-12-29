@@ -77,10 +77,11 @@ export const EXCLUDED_PREFIXES = [
 // eyeballs the rendered output. Verified sufficient: the only such characters in
 // either catalog today are U+200B/200C/200D, and no bidi control anywhere.
 export const LOCALE_DATA_PREFIXES = ['src/locales/', 'pro-test/src/locales/'];
+export const LOCALE_DATA_FILES = ['shared/brief-strings.data.js'];
 const LOCALE_ALLOWED_CODEPOINTS = new Set([0x200c, 0x200d]);
 
 export function isLocaleData(path) {
-  return LOCALE_DATA_PREFIXES.some(prefix => path.startsWith(prefix));
+  return LOCALE_DATA_FILES.includes(path) || LOCALE_DATA_PREFIXES.some(prefix => path.startsWith(prefix));
 }
 
 const ZERO_WIDTH = new Set([0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]);

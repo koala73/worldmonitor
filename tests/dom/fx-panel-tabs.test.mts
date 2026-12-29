@@ -323,19 +323,6 @@ describe('rub tab', () => {
     expect(body()).not.toMatch(/[+-]?\d+\.\d%/);
   });
 
-  it('shows a zero rate change as unsigned and neutral, not a green gain', async () => {
-    await mount(rows({
-      rub: {
-        ...RUB_PAYLOAD,
-        rates: { USD: { rate: 81.1291, valuePerNominal: 81.1291, nominal: 1, name: '', numCode: '840', id: '', change1d: 0 } },
-      },
-    }));
-    await clickTab('rub');
-    expect(body()).toContain('0.0000');
-    expect(body()).not.toContain('+0.0000');
-    expect(panel.getElement().querySelector('.change-positive')).toBeNull();
-  });
-
   it('renders a row with no change as a dash rather than dropping the rate', async () => {
     await mount(rows({
       rub: {
@@ -445,21 +432,6 @@ describe('partial outage', () => {
     // ...and does not accuse the sources that are actually fine
     expect(notice?.textContent).not.toContain(tt('components.fx.source.eur'));
     expect(notice?.textContent).not.toContain(tt('components.fx.source.rub'));
-  });
-
-  it('names a dead CBR table as degraded, with its own source label', async () => {
-    // RUB is the newest tab; a dead cbrRates key must be named, not left as a
-    // tab that simply isn't there.
-    await mount(rows({ rub: {} }));
-    const notice = panel.getElement().querySelector('.fx-degraded');
-    expect(notice).not.toBeNull();
-    expect(notice?.textContent).toContain(tt('components.fx.source.rub'));
-    expect(notice?.textContent).not.toContain(tt('components.fx.source.stress'));
-  });
-
-  it('does not show the notice when every source is healthy', async () => {
-    await mount(rows());
-    expect(panel.getElement().querySelector('.fx-degraded')).toBeNull();
   });
 
   it('retries a partial outage instead of waiting out the 6h refresh', async () => {

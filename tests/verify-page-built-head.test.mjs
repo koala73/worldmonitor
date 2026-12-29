@@ -24,4 +24,19 @@ describe('built /verify page head', { skip: shouldSkipBuiltOutput(builtVerify) }
     assert.equal(source.canonical, 'https://www.worldmonitor.app/verify');
     assert.deepEqual(headTags(readFileSync(builtVerify, 'utf8')), source);
   });
+
+  it('keeps built /verify scripts and modulepreloads isolated from dashboard runtime and map chunks (#11764)', () => {
+    const builtHtml = readFileSync(builtVerify, 'utf8');
+    const refs = [...builtHtml.matchAll(/\b(?:src|href)="([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((ref) => ref.includes('/assets/'));
+    assert.ok(refs.some((ref) => /\/assets\/verify[-.]/i.test(ref)), 'expected built verify entry asset');
+    for (const ref of refs) {
+      assert.doesNotMatch(
+        ref,
+        /dashboard-styles|runtime|deckgl|deck-stack|maplibre|\/App[-.]/i,
+        `/verify must stay isolated from dashboard runtime/map chunks, found ${ref}`,
+      );
+    }
+  });
 });

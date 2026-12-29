@@ -39,6 +39,10 @@ const PRODUCT_ID_EXCLUDE_PATTERNS = [
   // mirrors the Pro-family ids as literals; its drift-guard test asserts them
   // against the generated catalog, giving the same catalog-sync this guard wants.
   'src/services/pro-activation-state',
+  // Zero-import leaf shared by Convex, the dashboard Pro strip and /pro, so it
+  // names its one product as a literal; tests/promo-campaign.test.mts asserts
+  // it against the catalog's pro_annual product.
+  'shared/promo-campaign.ts',
   'scripts/generate-product-config',
   'scripts/generate-public-product-facts',
 ];
@@ -332,7 +336,7 @@ describe('Product catalog freshness', () => {
     const expectedFeature = tiersJson.find((tier) => tier.localeKey === 'pro')?.features?.find((f) => /\bMCP\b/.test(f));
     assert.equal(
       expectedFeature,
-      'MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)',
+      'Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)',
       'generated Pro MCP feature changed unexpectedly',
     );
 
@@ -439,12 +443,11 @@ describe('Product catalog freshness', () => {
     const currentTiers = readFileSync(join(ROOT, 'pro-test/src/generated/tiers.json'), 'utf8');
     const currentEdgeCatalog = readFileSync(join(ROOT, 'api/_product-catalog.generated.js'), 'utf8');
     const currentSharedCatalog = readFileSync(join(ROOT, 'shared/product-catalog.generated.json'), 'utf8');
-    const currentRelayCatalog = readFileSync(join(ROOT, 'scripts/shared/product-catalog.generated.json'), 'utf8');
+    const currentSharedFacts = readFileSync(join(ROOT, 'shared/product-facts.generated.json'), 'utf8');
     const currentPublicFacts = readFileSync(join(ROOT, 'public/product-facts.json'), 'utf8');
     // Tracked A2A card is a product:facts emit target; snapshot before regen
     // so a concurrent rewrite cannot hide a stale committed catalog size.
     const currentAgentCard = readFileSync(join(ROOT, 'public/.well-known/agent-card.json'), 'utf8');
-    const currentRelayFacts = readFileSync(join(ROOT, 'scripts/shared/product-facts.generated.json'), 'utf8');
     const currentRelayInventory = readFileSync(join(ROOT, 'scripts/shared/inventory-facts.generated.json'), 'utf8');
     const currentEdgeInventory = readFileSync(join(ROOT, 'api/_inventory-facts.generated.js'), 'utf8');
     const currentLocales = readProLocaleFiles();
@@ -458,10 +461,9 @@ describe('Product catalog freshness', () => {
     const freshTiers = readFileSync(join(ROOT, 'pro-test/src/generated/tiers.json'), 'utf8');
     const freshEdgeCatalog = readFileSync(join(ROOT, 'api/_product-catalog.generated.js'), 'utf8');
     const freshSharedCatalog = readFileSync(join(ROOT, 'shared/product-catalog.generated.json'), 'utf8');
-    const freshRelayCatalog = readFileSync(join(ROOT, 'scripts/shared/product-catalog.generated.json'), 'utf8');
+    const freshSharedFacts = readFileSync(join(ROOT, 'shared/product-facts.generated.json'), 'utf8');
     const freshPublicFacts = readFileSync(join(ROOT, 'public/product-facts.json'), 'utf8');
     const freshAgentCard = readFileSync(join(ROOT, 'public/.well-known/agent-card.json'), 'utf8');
-    const freshRelayFacts = readFileSync(join(ROOT, 'scripts/shared/product-facts.generated.json'), 'utf8');
     const freshRelayInventory = readFileSync(join(ROOT, 'scripts/shared/inventory-facts.generated.json'), 'utf8');
     const freshEdgeInventory = readFileSync(join(ROOT, 'api/_inventory-facts.generated.js'), 'utf8');
     const freshLocales = readProLocaleFiles();
@@ -472,10 +474,9 @@ describe('Product catalog freshness', () => {
 
     assert.equal(currentEdgeCatalog, freshEdgeCatalog, '_product-catalog.generated.js is stale — run: npm run product:facts');
     assert.equal(currentSharedCatalog, freshSharedCatalog, 'product-catalog.generated.json is stale — run: npm run product:facts');
-    assert.equal(currentRelayCatalog, freshRelayCatalog, 'scripts/shared product catalog is stale — run: npm run product:facts');
+    assert.equal(currentSharedFacts, freshSharedFacts, 'product-facts.generated.json is stale — run: npm run product:facts');
     assert.equal(currentPublicFacts, freshPublicFacts, 'product-facts.json is stale — run: npm run product:facts');
     assert.equal(currentAgentCard, freshAgentCard, 'public/.well-known/agent-card.json is stale — run: npm run product:facts');
-    assert.equal(currentRelayFacts, freshRelayFacts, 'scripts/shared product facts are stale — run: npm run product:facts');
     assert.equal(currentRelayInventory, freshRelayInventory, 'Railway inventory facts are stale — run: npm run inventory:facts');
     assert.equal(currentEdgeInventory, freshEdgeInventory, 'Edge inventory facts are stale — run: npm run inventory:facts');
     assert.deepEqual(currentLocales, freshLocales, 'pro locale pricing feature placeholders are stale — run: npm run product:facts');
@@ -491,7 +492,8 @@ describe('Product catalog freshness', () => {
     const catalogSrc = readFileSync(join(ROOT, 'convex/config/productCatalog.ts'), 'utf8');
     const checkoutBlocks = catalogSrc.split(/\n\s*\w+:\s*\{/).slice(1);
     for (const block of checkoutBlocks) {
-      const hasCheckout = block.includes('currentForCheckout: true');
+      // Channel-only plans (publicVisible: false) ship in mcp-offer-plans.generated.json instead.
+      const hasCheckout = block.includes('currentForCheckout: true') && !block.includes('publicVisible: false');
       const idMatch = block.match(/dodoProductId:\s*["']([^"']+)["']/);
       if (hasCheckout && idMatch) {
         assert.ok(
@@ -528,6 +530,27 @@ describe('Product catalog freshness', () => {
     }
   });
 
+  it('MCP-only plans ship in the MCP offer file and in no public or client file', () => {
+    const offers = JSON.parse(readFileSync(join(ROOT, 'shared/mcp-offer-plans.generated.json'), 'utf8')).plans;
+    const catalogSrc = readFileSync(join(ROOT, 'convex/config/productCatalog.ts'), 'utf8');
+    const hidden = catalogSrc.split(/\n\s*\w+:\s*\{/).slice(1)
+      .filter((block) => block.includes('offerChannel: "mcp"'))
+      .map((block) => block.match(/dodoProductId:\s*["']([^"']+)["']/)?.[1]);
+    assert.ok(hidden.length > 0, 'expected at least one MCP-only plan in the catalog');
+    const publicFiles = [
+      'shared/product-catalog.generated.json',
+      'shared/product-facts.generated.json',
+      'src/config/products.generated.ts',
+      'src/config/product-ids.generated.ts',
+      'pro-test/src/generated/tiers.json',
+    ].map((path) => [path, readFileSync(join(ROOT, path), 'utf8')]);
+    for (const id of hidden) {
+      assert.ok(id, 'an MCP-only plan needs a dodoProductId');
+      assert.ok(offers.some((plan) => plan.dodoProductId === id), `${id} missing from mcp-offer-plans.generated.json`);
+      for (const [path, text] of publicFiles) assert.ok(!text.includes(id), `${id} leaked into ${path}`);
+    }
+  });
+
   it('generated fallback prices have entries for all self-serve products', () => {
     const fallbackIds = Object.keys(generatedCatalog.fallbackPrices);
 
@@ -535,7 +558,7 @@ describe('Product catalog freshness', () => {
     const catalogSrc = readFileSync(join(ROOT, 'convex/config/productCatalog.ts'), 'utf8');
     const blocks = catalogSrc.split(/\n\s*\w+:\s*\{/).slice(1);
     for (const block of blocks) {
-      const isSelfServe = block.includes('selfServe: true');
+      const isSelfServe = block.includes('selfServe: true') && !block.includes('publicVisible: false');
       const idMatch = block.match(/dodoProductId:\s*["']([^"']+)["']/);
       const priceMatch = block.match(/priceCents:\s*(\d+)/);
       if (isSelfServe && idMatch && priceMatch && Number(priceMatch[1]) > 0) {

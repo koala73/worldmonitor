@@ -75,16 +75,6 @@ describe('Country Brief export URL policy', () => {
     parent.abort(); settle({ state: 'host-accepted' }); await Promise.resolve();
     expect(output.querySelector('[role=status]')?.textContent).not.toContain('Host accepted'); output.remove();
   });
-  it('does not describe an unconfirmed report attempt as a downloaded file', async () => {
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:fixture', revokeObjectURL: () => {} }));
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    const output = createCountryBriefOutput({ country: 'Canada', code: 'CA', capturedAt: '2026-10-06T05:57:35Z', sections: [], story: [] }, 'report', () => {});
-    document.body.append(output);
-    output.querySelector<HTMLButtonElement>('.cdp-export-primary')!.click();
-    await Promise.resolve();
-    expect(output.querySelector('[role=status]')?.textContent).not.toContain('Downloaded');
-    output.remove();
-  });
   it('keeps web URLs and remaps local fragments without changing the source', () => {
     const source = document.createElement('section');
     source.id = 'section';

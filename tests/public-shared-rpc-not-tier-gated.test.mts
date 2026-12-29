@@ -43,6 +43,7 @@ const CANDIDATE_SHAPES = [
   '?iso2=DE&public=1',
   '?flow_limit=50&public=1',
   '?variant=full&lang=en&public=1',
+  '?editions=full&category=europe&sources=Reuters&lang=en&public=1',
 ];
 
 describe('public shared RPC shapes never bypass a tier gate', () => {

@@ -17,6 +17,9 @@ const DOCS_DIR = join(ROOT, 'docs');
 const OPENAPI_YAML = join(DOCS_DIR, 'api/worldmonitor.openapi.yaml');
 const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 const MIN_LENGTH = 110;
+const MAX_LENGTH = 160;
+const TITLE_SUFFIX = ' - World Monitor';
+const MAX_RENDERED_TITLE_LENGTH = 60;
 
 function frontmatterFields(content) {
   const block = content.match(/^---\n([\s\S]*?\n)?---\n/)?.[1] ?? '';
@@ -37,19 +40,36 @@ function formatOffenders(offenders) {
 }
 
 describe('docs meta description length', () => {
-  it(`every docs mdx frontmatter description is at least ${MIN_LENGTH} characters`, () => {
+  it(`every docs mdx frontmatter description is between ${MIN_LENGTH} and ${MAX_LENGTH} characters`, () => {
     const offenders = [];
     for (const file of collectMdx(DOCS_DIR)) {
       const { description } = frontmatterFields(readFileSync(file, 'utf8'));
       if (typeof description !== 'string') continue;
-      if (description.length < MIN_LENGTH) {
+      if (description.length < MIN_LENGTH || description.length > MAX_LENGTH) {
         offenders.push({ id: relative(ROOT, file), length: description.length });
       }
     }
     assert.deepEqual(
       offenders,
       [],
-      `${offenders.length} mdx description(s) under ${MIN_LENGTH} characters:\n${formatOffenders(offenders)}`,
+      `${offenders.length} mdx description(s) outside ${MIN_LENGTH}–${MAX_LENGTH} characters:\n${formatOffenders(offenders)}`,
+    );
+  });
+
+  it(`every docs mdx rendered title is at most ${MAX_RENDERED_TITLE_LENGTH} characters`, () => {
+    const offenders = [];
+    for (const file of collectMdx(DOCS_DIR)) {
+      const { title } = frontmatterFields(readFileSync(file, 'utf8'));
+      if (typeof title !== 'string') continue;
+      const renderedLength = title.length + TITLE_SUFFIX.length;
+      if (renderedLength > MAX_RENDERED_TITLE_LENGTH) {
+        offenders.push({ id: relative(ROOT, file), length: renderedLength });
+      }
+    }
+    assert.deepEqual(
+      offenders,
+      [],
+      `${offenders.length} mdx rendered title(s) over ${MAX_RENDERED_TITLE_LENGTH} characters (including "${TITLE_SUFFIX}"):\n${formatOffenders(offenders)}`,
     );
   });
 

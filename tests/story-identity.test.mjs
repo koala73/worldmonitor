@@ -15,6 +15,7 @@ import {
   storySimilarity,
   isSameStory,
   clusterTexts,
+  clusterTextsAsync,
   setStoryVectorProvider,
   setFeatureHashSalt,
   activeFeatureHashSalt,
@@ -142,6 +143,68 @@ describe('storyVector / cosineSimilarity', () => {
 });
 
 describe('clusterTexts', () => {
+  it('runs a timer scheduled by the last vectorizer call before scoring finishes', async () => {
+    const titles = Array.from({ length: 600 }, (_, i) => 'Weather district ' + i);
+    titles.push('Oil tanker strike closes port', 'Oil tanker strike closes harbor');
+    const vector = Float64Array.of(1);
+    let timer;
+    let timerRan = false;
+    let scoredAfterTimer = false;
+    setStoryVectorProvider(title => {
+      if (title === titles.at(-1)) timer = setTimeout(() => { timerRan = true; }, 0);
+      return {
+        get u() {
+          if (title === titles.at(-1)) scoredAfterTimer = timerRan;
+          return vector;
+        },
+        b: vector,
+      };
+    });
+    try {
+      await clusterTextsAsync(titles);
+      assert.equal(scoredAfterTimer, true);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  it('skips dense projections for lexical batches but keeps them for public vectors and custom providers', (t) => {
+    const dense = t.mock.method(globalThis, 'Float64Array');
+    const titles = ['Markets rally after inflation slows', 'Markets close on a public holiday'];
+    assert.deepEqual(clusterTexts(titles), [[0], [1]]);
+    assert.equal(dense.mock.callCount(), 0);
+
+    const vector = storyVector(titles[0]);
+    assert.ok(vector.u.length && vector.b.length);
+    assert.ok(dense.mock.callCount() > 0);
+    setStoryVectorProvider(() => ({ u: Float64Array.of(1), b: Float64Array.of(1) }));
+    assert.deepEqual(clusterTexts(titles), [[0, 1]]);
+  });
+
+  it('skips a redundant boosted scan but preserves exact scores and low thresholds', (t) => {
+    const titles = ['Iran warns markets after tanker seizure', 'Turkey warns investors of currency crisis'];
+    const vectors = titles.map(storyVector);
+    const reads = vectors.map(v => t.mock.method(v.f.b, 'get'));
+    setStoryVectorProvider(title => vectors[titles.indexOf(title)]);
+    assert.deepEqual(clusterTexts(titles), [[0], [1]]);
+    assert.ok(reads.every(read => read.mock.callCount() === 0));
+
+    // Uniform cosine is ~0.132, boosted is ~0.086. At 0.1 both views matter.
+    const exact = storySimilarity(...titles);
+    assert.ok(exact > 0 && exact < 0.1);
+    assert.ok(reads.some(read => read.mock.callCount() > 0));
+    assert.deepEqual(clusterTexts(titles, { threshold: 0.1 }), [[0], [1]]);
+    assert.deepEqual(clusterTexts(titles, { threshold: exact }), [[0, 1]]);
+  });
+
+  it('still rescues a truncated headline below the same-parties score floor', () => {
+    const short = 'Oil tanker strike closes port';
+    const titles = [short, short + ' markets'.repeat(15)];
+    assert.equal(storySimilarity(...titles), 0.9);
+    assert.deepEqual(clusterTexts(titles, { threshold: 0.9 }), [[0, 1]]);
+    assert.deepEqual(clusterTexts(titles, { threshold: 0.91 }), [[0], [1]]);
+  });
+
   it('still merges the labeled positives after stopwords leave the candidate index', () => {
     const texts = POSITIVE_PAIRS.flat();
     const clusters = clusterTexts(texts);
@@ -167,6 +230,59 @@ describe('clusterTexts', () => {
     assert.notEqual(byMember.get(0), byMember.get(2), 'unrelated story must not join');
     assert.notEqual(byMember.get(0), byMember.get(3), 'same-topic different event must not join');
     assert.equal(clusters.flat().length, texts.length, 'every index appears exactly once');
+  });
+
+  it('#11274: merges reworded reports of one event that name the same parties', () => {
+    const texts = [
+      'Solomon Islands names Australia as its primary security partner in a new treaty that excludes China - AP News',
+      'Australia, Solomon Islands sign security pact in blow to China - Reuters',
+      'Australia’s security pact with Solomon Islands a blow to China’s influence in the Pacific - The Guardian',
+      'Solomon Islands ends controversial security pact with China for Australian treaty',
+      'Australia, Solomon Islands sign sweeping pact stymieing China - Bangkok Post',
+      'Solomon Islands opposition leader calls for snap election',
+      'Australia and Solomon Islands hold joint naval security drill as China watches',
+      'Iran and Saudi Arabia restore ties in China-brokered deal',
+      'Iran fires missiles at Saudi Arabia oil site near China-run port',
+    ];
+    const clusters = clusterTexts(texts);
+    const treaty = clusters.find((c) => c.includes(0));
+    assert.deepEqual(treaty, [0, 1, 2, 3, 4], 'the five treaty reports share a cluster');
+    assert.ok(clusters.some((c) => c.length === 1 && c[0] === 5), 'another Solomon Islands story stays apart');
+    assert.ok(clusters.some((c) => c.length === 1 && c[0] === 6), 'a drill by the same parties stays apart');
+    assert.ok(!clusters.some((c) => c.includes(7) && c.includes(8)), 'same parties, different events stay apart');
+  });
+
+  it('#11274: same parties sharing one topic word stay separate events', () => {
+    assert.equal(isSameStory(
+      'Iran seizes Saudi Arabia oil tanker near Strait of Hormuz overnight',
+      'Iran threatens to close Strait of Hormuz to Saudi Arabia oil exports',
+    ), false);
+  });
+
+  it('#11274: same-parties similarity does not depend on argument order', () => {
+    const a = 'Iran and Iranian guards seize oil tanker off Oman Fujairah';
+    const b = 'Iran guards seize oil tanker near Hormuz Oman Fujairah amid fresh regional tensions';
+    assert.equal(storySimilarity(a, b), storySimilarity(b, a));
+    assert.equal(isSameStory(a, b), false, 'Iran and Iranian are one party, so Hormuz is unmatched');
+  });
+
+  it('#11274: a party name variant is not a shared topic word', () => {
+    const a = 'Iran says Iranian forces seized a tanker off Oman near Fujairah and Dubai';
+    const b = 'Iranian drones strike tanker port used by Iran opposition in Oman, Fujairah, Dubai';
+    assert.equal(isSameStory(a, b), false);
+  });
+
+  it('#11274: a shared year is not a shared topic word', () => {
+    assert.equal(isSameStory(
+      'Iran, Saudi Arabia, Qatar and China sign 2026 oil supply pact',
+      'Iran warns Saudi Arabia, Qatar, China over 2026 oil price war',
+    ), false);
+  });
+
+  it('#11274: the same-parties rescue never lowers a containment match', () => {
+    const short = 'Australia Solomon Islands China security pact';
+    const texts = [short, `${short} war war war war war`];
+    assert.equal(clusterTexts(texts, { threshold: 0.8 }).length, 1);
   });
 
   it('is deterministic and order-stable for a fixed input', () => {
@@ -296,13 +412,39 @@ const sha256Hex = async (text) => createHash('sha256').update(text).digest('hex'
 const normalizeTitle = (title) => title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 describe('assignStoryIdentity (#4919 acceptance)', () => {
+  it('lets pending timers run inside a large digest without splitting cross-batch matches', async () => {
+    const items = Array.from({ length: 600 }, (_, i) => ({
+      title: 'Local weather bulletin for district ' + i,
+      source: 'Reuters',
+    }));
+    items[0].title = 'Iran threatens to close Strait of Hormuz';
+    items.push({ title: items[0].title + ' — live updates', source: 'BBC' });
+    const expected = clusterTexts(items.map(item => item.title));
+    let timerRan = false;
+    const timer = setTimeout(() => { timerRan = true; }, 0);
+    try {
+      const assigned = await assignStoryIdentity(items, normalizeTitle, sha256Hex);
+      assert.equal(timerRan, true);
+      const groups = new Map();
+      for (const [i, item] of items.entries()) {
+        const { titleHash } = assigned.get(item);
+        if (!groups.has(titleHash)) groups.set(titleHash, []);
+        groups.get(titleHash).push(i);
+      }
+      assert.deepEqual([...groups.values()], expected);
+      assert.equal(assigned.get(items[0]).corroborationCount, 2);
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   it('REGRESSION: corroboration rises when the same event arrives with different wording', async () => {
     // Under the old exact-hash identity these three wordings were three
     // separate stories with corroborationCount=1 each.
     const items = [
       { title: 'Iran threatens to close Strait of Hormuz if US blockade continues', source: 'Reuters' },
       { title: 'Iran threatens to close Strait of Hormuz — live updates', source: 'BBC' },
-      { title: 'Iran threatens to close Strait of Hormuz if US blockade continues', source: 'AP' },
+      { title: 'Iran threatens to close Strait of Hormuz if US blockade continues', source: 'AP News' },
       { title: 'Stock market rallies on tech earnings report', source: 'CNBC' },
     ];
     const assignment = await assignStoryIdentity(items, normalizeTitle, sha256Hex);
@@ -345,10 +487,11 @@ describe('assignStoryIdentity (#4919 acceptance)', () => {
 
     // Premise check: the same three wordings under three real publishers must
     // still corroborate, or the assertion above would pass on a clustering
-    // failure rather than on the family collapse.
+    // failure rather than on the family collapse. The third repeats the first
+    // headline, so it is a second wire: any other outlet would be a reprint.
     const distinct = items.map((item, i) => ({
       ...item,
-      source: ['Reuters World', 'BBC World', 'Al Jazeera'][i],
+      source: ['Reuters World', 'BBC World', 'AP News'][i],
     }));
     const distinctAssignment = await assignStoryIdentity(distinct, normalizeTitle, sha256Hex);
     assert.equal(distinctAssignment.get(distinct[0]).corroborationCount, 3);
@@ -480,7 +623,7 @@ describe('list-feed-digest story-identity wiring (#4924 review)', () => {
 
   it('assigns story identity before AI-cache enrichment and scoring', () => {
     const assignAt = digestSrc.indexOf('await assignStoryIdentity(allItems');
-    const enrichAt = digestSrc.indexOf('await enrichWithAiCache(allItems)');
+    const enrichAt = digestSrc.indexOf('await enrichWithAiCache(allItems, lang)');
     assert.ok(assignAt > -1 && enrichAt > -1);
     assert.ok(assignAt < enrichAt, 'identity must be assigned before enrichment/scoring consumes it');
   });
@@ -507,7 +650,8 @@ describe('list-feed-digest story-identity wiring (#4924 review)', () => {
   });
 
   it('canonical adoption requires persisted anchor eligibility', () => {
-    assert.match(digestSrc, /'anchorEligible', anchorEligible \? '1' : '0'/);
+    assert.match(digestSrc, /anchorEligible \? \['anchorEligible', '1'\] : \[\]/);
+    assert.match(digestSrc, /if \(!anchorEligible\) commands\.push\(\['HSETNX', trackKey, 'anchorEligible', '0'\]\)/);
     assert.match(
       digestSrc,
       /isIdentityAnchorEligible\(item, identity\.corroborationCount\)/,
@@ -836,7 +980,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     // states observed at different moments.
     assert.match(
       src,
-      /runRedisTransaction\(\[\s*\.\.\.chunk\.map\(\(h\) => \['GET', STORY_ALIAS_KEY\(h\)\]\),\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs\)/,
+      /runRedisTransaction\(\[\s*\['MGET', \.\.\.chunk\.map\(\(h\) => STORY_ALIAS_KEY\(h\)\)\],\s*\.\.\.chunk\.map\(\(h\) => \['HMGET', STORY_TRACK_KEY\(h\), 'firstSeen', 'lastSeen', 'anchorEligible'\]\),\s*\], false, timeoutMs, measure\('member', offset, expectedLength, timeoutMs\)\)/,
       'alias and story:track reads for a hash must share one atomic transaction',
     );
     // ...and that call must stay bounded: two commands per hash means the hash
@@ -881,7 +1025,7 @@ it('loads the environment salt after import and freezes it on first use', async 
   const previous = process.env.STORY_FEATURE_HASH_SALT;
   delete process.env.STORY_FEATURE_HASH_SALT;
   try {
-    const fresh = await import(`../shared/story-identity.js?lazy-env=${Date.now()}`);
+    const fresh = await import(`../scripts/shared/story-identity.js?lazy-env=${Date.now()}`);
     process.env.STORY_FEATURE_HASH_SALT = 'loaded-by-loadEnvFile';
     fresh.storyVector('A headline after environment loading');
     assert.equal(fresh.activeFeatureHashSalt(), fresh.deriveFeatureHashSalt('loaded-by-loadEnvFile'));

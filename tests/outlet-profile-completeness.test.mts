@@ -15,8 +15,8 @@ import { isStateAffiliatedSource } from '../shared/source-provenance.ts';
 import { getOutletProfile } from '../server/_shared/outlet-profile.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const profiles = JSON.parse(readFileSync(join(repoRoot, 'shared/outlet-profile.json'), 'utf8'));
-const iso2 = Object.keys(JSON.parse(readFileSync(join(repoRoot, 'shared/iso2-to-region.json'), 'utf8')));
+const profiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8'));
+const iso2 = Object.keys(JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/iso2-to-region.json'), 'utf8')));
 const validCountries = new Set([...iso2, 'INTL', 'EU']);
 
 const fixtureCatalog = (entries: Record<string, string[]>) =>

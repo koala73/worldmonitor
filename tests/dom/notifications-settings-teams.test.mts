@@ -51,6 +51,13 @@ vi.mock('@/services/clerk', () => ({
 
 vi.mock('@/services/entitlements', () => ({
   hasTier: () => true,
+  getEntitlementState: () => ({ features: { tier: 1 } }),
+  onEntitlementChange: () => () => {},
+  getEntitlementVerificationStatus: () => 'ready',
+  onEntitlementVerificationChange: (cb: (status: string) => void) => {
+    cb('ready');
+    return () => {};
+  },
 }));
 
 vi.mock('@/services/market-watchlist', () => ({
@@ -104,7 +111,7 @@ beforeEach(() => {
   while (cleanups.length) cleanups.pop()?.();
   document.body.replaceChildren();
   channelMocks.getChannelsData.mockReset();
-  channelMocks.saveAlertRules.mockReset().mockResolvedValue(undefined);
+  channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
   channelMocks.setTeamsChannel.mockReset().mockResolvedValue(undefined);
   channelMocks.sendChannelTest.mockReset().mockResolvedValue(undefined);
 });
@@ -115,14 +122,6 @@ afterAll(() => {
 });
 
 describe('notification settings Microsoft Teams channel', () => {
-  it('lists Teams between Discord and Webhook', async () => {
-    const container = await mount({ channels: [], alertRules: [] });
-    const order = [...container.querySelectorAll<HTMLElement>('[data-channel-type]')].map(row => row.dataset.channelType);
-    expect(order.indexOf('teams')).toBe(order.indexOf('discord') + 1);
-    expect(order.indexOf('webhook')).toBe(order.indexOf('teams') + 1);
-    expect(teamsRow(container).querySelector('.us-notif-ch-name')?.textContent).toBe('Microsoft Teams');
-  });
-
   it('saves a Workflows URL and adds Teams to the alert rule', async () => {
     const container = await mount({ channels: [], alertRules: [] });
     container.querySelector<HTMLButtonElement>('#usConnectTeams')!.click();

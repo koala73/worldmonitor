@@ -11,7 +11,15 @@
  * validator admits only `api`; the desktop-aware variant returns the kind.
  */
 
-import { cachedFetchJson, deleteRedisKey, readCachedJson, setCachedJson } from './redis.js';
+import {
+  cachedFetchJson,
+  deleteRedisKey,
+  getKeyPrefix,
+  readCachedJson,
+  runRedisPipeline,
+  setCachedJson,
+} from './redis.js';
+import { unwrapEnvelope } from './seed-envelope.js';
 import {
   COMPANY_MONITORING_RPC_SCOPES,
   type CompanyMonitoringApiScope,
@@ -106,6 +114,125 @@ const USER_API_KEY_RE = /^wm_[a-f0-9]{40}$/;
 const CACHE_TTL_SECONDS = 60; // 1 min — short to limit staleness on revocation
 const NEG_TTL_SECONDS = 60;   // negative cache: avoid hammering Convex with invalid keys
 const CACHE_KEY_PREFIX = 'user-api-key:';
+// Non-authoritative routing hint (keyHash -> last observed userId).
+// NEVER trusted for authentication or authorization: every request still reads
+// live shared Redis (`user-api-key:<hash>` + `entitlements:<env>:<userId>`) so
+// revocations and permission removals take effect immediately across all
+// isolates. The hint only lets the gateway batch both live Redis GETs into one
+// `/pipeline` round-trip in parallel with the pre-auth IP rate limit.
+const KEY_HASH_HINT_MAX_ENTRIES = 500;
+const keyHashUserIdHint = new Map<string, string>();
+
+function isLivePrefetchEnabled(): boolean {
+  if (process.env.WM_TEST_ENABLE_L1_CACHE === '1') return true;
+  return !process.env.NODE_TEST_CONTEXT && !process.env.VITEST;
+}
+
+function recordKeyHashHint(keyHash: string, userId: string): void {
+  if (!isLivePrefetchEnabled()) return;
+  keyHashUserIdHint.delete(keyHash);
+  keyHashUserIdHint.set(keyHash, userId);
+  if (keyHashUserIdHint.size > KEY_HASH_HINT_MAX_ENTRIES) {
+    const oldest = keyHashUserIdHint.keys().next();
+    if (!oldest.done) keyHashUserIdHint.delete(oldest.value);
+  }
+}
+
+export function __resetUserApiKeyL1ForTests(): void {
+  keyHashUserIdHint.clear();
+}
+
+export interface LiveUserKeyPrefetchResult {
+  principal: UserKeyPrincipal;
+  rawEntitlement?: unknown;
+}
+
+/**
+ * Live-Redis pipelined prefetch for a previously seen `wm_` key hash.
+ *
+ * - Unknown, malformed, or revoked keys (not in `keyHashUserIdHint`) return
+ *   `null` immediately with ZERO Redis calls so rotating probes stay strictly
+ *   behind the pre-auth IP guard.
+ * - Previously seen keys issue ONE live Redis `/pipeline` reading BOTH
+ *   `user-api-key:<hash>` and `entitlements:<env>:<hintUserId>` directly from
+ *   shared Redis. A miss or revocation immediately evicts the hint and returns
+ *   `null`, falling through to the normal Redis/Convex validator.
+ * - The prefetched entitlement is returned ONLY when live Redis confirms
+ *   `entry.userId === hintUserId`, and the caller still validates its shape
+ *   and expiry through `entitlement-check.ts`.
+ */
+export async function prefetchLiveUserKeyAndEntitlement(
+  key: string,
+  entitlementKeyForUser: ((userId: string) => string) | null,
+): Promise<LiveUserKeyPrefetchResult | null> {
+  if (!isLivePrefetchEnabled()) return null;
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return null;
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null;
+  if (!USER_API_KEY_RE.test(key ?? '')) return null;
+
+  const keyHash = await sha256Hex(key);
+  const hintUserId = keyHashUserIdHint.get(keyHash);
+  if (!hintUserId) return null;
+
+  const prefix = getKeyPrefix();
+  const keyCacheKey = `${CACHE_KEY_PREFIX}${keyHash}`;
+  const prefixedKeyCacheKey = prefix ? `${prefix}${keyCacheKey}` : keyCacheKey;
+  const entRedisKey = entitlementKeyForUser ? entitlementKeyForUser(hintUserId) : null;
+
+  const commands: string[][] = [['GET', prefixedKeyCacheKey]];
+  if (entRedisKey) commands.push(['GET', entRedisKey]);
+
+  let pipeResults: Array<{ result?: unknown; error?: string }>;
+  try {
+    pipeResults = await runRedisPipeline(commands, true);
+  } catch {
+    return null;
+  }
+
+  const rawKeyVal = pipeResults[0]?.result;
+  if (typeof rawKeyVal !== 'string' || rawKeyVal.length === 0) {
+    // Key expired or was revoked in Redis — drop the hint immediately so the
+    // caller falls through to live Convex validation and stops speculating.
+    keyHashUserIdHint.delete(keyHash);
+    return null;
+  }
+
+  let parsedKey: unknown;
+  try {
+    parsedKey = unwrapEnvelope(JSON.parse(rawKeyVal)).data;
+  } catch {
+    keyHashUserIdHint.delete(keyHash);
+    return null;
+  }
+
+  if (!isCurrentUserKeyCacheEntry(parsedKey) || !isGenericUserKeyResult(parsedKey)) {
+    keyHashUserIdHint.delete(keyHash);
+    return null;
+  }
+
+  recordKeyHashHint(keyHash, parsedKey.userId);
+  const principal: UserKeyPrincipal = {
+    userId: parsedKey.userId,
+    keyId: parsedKey.keyId,
+    keyKind: parsedKey.keyKind,
+    keyHash,
+    ...(parsedKey.activeKeyRank === undefined ? {} : { activeKeyRank: parsedKey.activeKeyRank }),
+  };
+
+  let rawEntitlement: unknown;
+  if (entRedisKey && parsedKey.userId === hintUserId) {
+    const rawEntVal = pipeResults[1]?.result;
+    if (typeof rawEntVal === 'string' && rawEntVal.length > 0) {
+      try {
+        rawEntitlement = unwrapEnvelope(JSON.parse(rawEntVal)).data;
+      } catch {
+        rawEntitlement = undefined;
+      }
+    }
+  }
+
+  return { principal, rawEntitlement };
+}
 
 /** In-flight re-validations of stale cache entries, keyed by cache key. */
 const revalidateInFlight = new Map<string, Promise<UserKeyCacheEntry | null>>();
@@ -242,18 +369,34 @@ export async function validateUserApiKey(key: string): Promise<UserKeyResult | n
  * Same null / {@link UserApiKeyUnavailableError} contract as `validateUserApiKey`.
  */
 export async function validateUserApiKeyPrincipal(key: string): Promise<UserKeyPrincipal | null> {
-  const entry = await validateUserApiKeyEntry(key);
-  if (entry === null || !isGenericUserKeyResult(entry)) return null;
-  return {
+  if (!USER_API_KEY_RE.test(key ?? '')) return null;
+
+  const keyHash = await sha256Hex(key);
+  let entry: UserKeyCacheEntry | null;
+  try {
+    entry = await loadUserKeyEntry(keyHash);
+  } catch (err) {
+    const unavailable = toUnavailableError(err);
+    console.warn('[user-api-key] validateUserApiKey unavailable:', unavailable.message);
+    throw unavailable;
+  }
+  if (entry === null || !isGenericUserKeyResult(entry)) {
+    keyHashUserIdHint.delete(keyHash);
+    return null;
+  }
+  const principal: UserKeyPrincipal = {
     userId: entry.userId,
     keyId: entry.keyId,
     keyKind: entry.keyKind,
-    // The hash is what the entry was looked up by; recomputing it here keeps
-    // the function pure for callers that never saw the cache key.
-    keyHash: await sha256Hex(key),
+    keyHash,
     ...(entry.activeKeyRank === undefined ? {} : { activeKeyRank: entry.activeKeyRank }),
   };
+  recordKeyHashHint(keyHash, principal.userId);
+  return principal;
 }
+(validateUserApiKeyPrincipal as typeof validateUserApiKeyPrincipal & {
+  prefetchLiveWithEntitlement?: typeof prefetchLiveUserKeyAndEntitlement;
+}).prefetchLiveWithEntitlement = prefetchLiveUserKeyAndEntitlement;
 
 async function validateUserApiKeyEntry(key: string): Promise<UserKeyCacheEntry | null> {
   // Reject malformed keys BEFORE hashing. `startsWith('wm_')` alone let `wm_x`
@@ -388,5 +531,6 @@ async function fetchFromConvex(keyHash: string): Promise<UserKeyCacheEntry | nul
  * Uses prefixed keys (no raw=true) matching the cache writes above.
  */
 export async function invalidateApiKeyCache(keyHash: string): Promise<void> {
+  keyHashUserIdHint.delete(keyHash);
   await deleteRedisKey(`${CACHE_KEY_PREFIX}${keyHash}`);
 }

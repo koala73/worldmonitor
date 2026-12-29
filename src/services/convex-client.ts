@@ -13,6 +13,9 @@ import type { ConvexClient } from 'convex/browser';
 import { getClerkToken, clearClerkTokenCache, getCurrentClerkUser } from './clerk';
 import { clearAgentRef, loadAgentRef } from '../../shared/agent-client-source';
 import { agentRefStorage } from '@/services/agent-ref';
+import { UI_LANGUAGE_SET } from '../../shared/ui-languages';
+import { readExplicitLanguage } from '@/utils/i18n-url';
+import { safeStorageGet } from '@/utils/safe-storage';
 
 // Use typeof to get the exact generated API type without importing statically
 type ConvexApi = typeof import('../../convex/_generated/api').api;
@@ -65,6 +68,44 @@ const handoffInFlightFor = (userId: string): boolean => (watchHandoffsByUser.get
 // auth-ready (token refresh, hot reload after WS reconnect) is a no-op.
 let lastEnsuredUserId: string | null = null;
 let ensureRecordInFlight = false;
+const ensureRecordWaiters = new Map<string, Array<(ok: boolean) => void>>();
+
+function notifyEnsureRecordWaiters(userId: string, ok: boolean): void {
+  const list = ensureRecordWaiters.get(userId);
+  if (!list) return;
+  ensureRecordWaiters.delete(userId);
+  for (const resolve of list) resolve(ok);
+}
+
+function settleAllEnsureRecordWaiters(ok: boolean): void {
+  for (const [id, list] of ensureRecordWaiters.entries()) {
+    ensureRecordWaiters.delete(id);
+    for (const resolve of list) resolve(ok);
+  }
+}
+
+export function waitForUserRecordEnsured(userId: string, timeoutMs = 5_000): Promise<boolean> {
+  if (lastEnsuredUserId === userId) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const list = ensureRecordWaiters.get(userId);
+      if (list) {
+        const next = list.filter((fn) => fn !== finish);
+        if (next.length > 0) ensureRecordWaiters.set(userId, next);
+        else ensureRecordWaiters.delete(userId);
+      }
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    const list = ensureRecordWaiters.get(userId) ?? [];
+    list.push(finish);
+    ensureRecordWaiters.set(userId, list);
+  });
+}
 
 /**
  * Returns the shared ConvexClient instance, creating it on first call.
@@ -291,13 +332,22 @@ export async function getConvexClient(): Promise<ConvexClient | null> {
 }
 
 /**
- * Convex argument validation rejecting `signupRef` because the deployed
- * function predates it ("ArgumentValidationError: Object contains extra field
- * `signupRef` ...").
+ * Convex argument validation rejecting an optional `ensureRecord` field
+ * because the deployed function predates it ("ArgumentValidationError:
+ * Object contains extra field `signupRef` ...").
  */
-function isUnknownSignupRefError(err: unknown): boolean {
+export function isUnknownArgError(err: unknown, field: string): boolean {
   const message = (err as Error | undefined)?.message ?? '';
-  return /validat/i.test(message) && message.includes('signupRef');
+  return /validat/i.test(message) && new RegExp('extra field [`\'"]?' + field + '\\b', 'i').test(message);
+}
+
+/** The explicit Settings language only; `?lang=` and navigator never count. */
+function readExplicitUiLanguage(): string | null {
+  try {
+    return readExplicitLanguage({ getItem: safeStorageGet }, UI_LANGUAGE_SET);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -365,7 +415,10 @@ async function callEnsureRecord(c: ConvexClient): Promise<void> {
     if (cookieMatch?.[1]) country = cookieMatch[1];
 
     const api = await getConvexApi();
-    if (!api) return;
+    if (!api) {
+      notifyEnsureRecordWaiters(userId, false);
+      return;
+    }
 
     // First-touch agent link (`?ref=agent-claude`), if one is stored. The
     // server keeps it only when it creates the row, so this is the sign-up
@@ -373,30 +426,43 @@ async function callEnsureRecord(c: ConvexClient): Promise<void> {
     const refStorage = agentRefStorage();
     const signupRef = loadAgentRef(refStorage) ?? undefined;
     const baseArgs = { localeTag, localePrimary, timezone, country };
+    const uiLanguage = readExplicitUiLanguage();
+    const optionalArgs: { signupRef?: string; uiLanguage?: string } = {
+      ...(signupRef ? { signupRef } : {}),
+      ...(uiLanguage ? { uiLanguage } : {}),
+    };
 
+    // A Convex deployment older than this client rejects an unknown optional
+    // argument. Neither attribution nor the language may cost the account
+    // record, so drop the field the error names and retry, once per field.
     let result;
-    try {
-      result = await c.mutation(api.users.ensureRecord, { ...baseArgs, ...(signupRef ? { signupRef } : {}) });
-    } catch (err) {
-      // A Convex deployment older than this client rejects the unknown
-      // `signupRef` argument. Attribution must never cost the account record,
-      // so retry once without it.
-      if (!signupRef || !isUnknownSignupRefError(err)) throw err;
-      result = await c.mutation(api.users.ensureRecord, baseArgs);
+    for (;;) {
+      try {
+        result = await c.mutation(api.users.ensureRecord, { ...baseArgs, ...optionalArgs });
+        break;
+      } catch (err) {
+        const field = (['signupRef', 'uiLanguage'] as const)
+          .find((name) => optionalArgs[name] !== undefined && isUnknownArgError(err, name));
+        if (!field) throw err;
+        delete optionalArgs[field];
+      }
     }
 
     if (result?.ok === true) {
       lastEnsuredUserId = userId;
+      notifyEnsureRecordWaiters(userId, true);
       // The ref has done its job: it was stamped if this created the row, and
       // an existing account is not a sign-up. Clearing it keeps a later
       // account in this browser from being credited to the same link.
       if (signupRef) clearAgentRef(refStorage);
     } else {
       console.warn('[convex-client] users:ensureRecord rejected:', result);
+      notifyEnsureRecordWaiters(userId, false);
       // Do NOT set lastEnsuredUserId so a future session retries.
     }
   } catch (err) {
     console.warn('[convex-client] users:ensureRecord threw:', (err as Error)?.message ?? err);
+    notifyEnsureRecordWaiters(userId, false);
     // Do NOT set lastEnsuredUserId; auth path continues unaffected.
   } finally {
     ensureRecordInFlight = false;
@@ -669,6 +735,7 @@ export function invalidateConvexAuthForSignOut(): void {
   resetSameUserRecovery(null);
   lastEnsuredUserId = null;
   ensureRecordInFlight = false;
+  settleAllEnsureRecordWaiters(false);
 
   if (!client) return;
   try {
@@ -700,6 +767,7 @@ export function __setConvexClientForTests(
   apiRef = null;
   lastEnsuredUserId = null;
   ensureRecordInFlight = false;
+  settleAllEnsureRecordWaiters(false);
   if (client) installConvexAuth(client);
 }
 

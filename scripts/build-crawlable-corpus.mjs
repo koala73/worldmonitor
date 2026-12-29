@@ -15,7 +15,12 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import sharp from 'sharp';
+
+import { MAX_REFERENCE_MONTH_AGE_DAYS } from './active-wars.mjs';
 import { UMAMI_SCRIPT_TAG, writeResearchSection } from './build-research-reports.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG, FIRST_TOUCH_SCRIPT_URL, buildFirstTouchScript } from './first-touch-script.mjs';
+import { CRISIS_MAP_HEIGHT, CRISIS_MAP_WIDTH, crisisMapDashboardPath, crisisMapLegend, crisisMapSvg } from './crisis-map.mjs';
 import {
   COUNTRY_CENTROIDS_PATH,
   TENSION_PAIRS_PATH,
@@ -29,6 +34,8 @@ import {
   renderContextualComparisons,
 } from './build-comparison-pages.mjs';
 import { RELATED_READING_PATH, loadRelatedReading, renderRelatedReading } from './related-reading.mjs';
+import { blogPostPathsIn, createTargetResolver, loadSearchLinks, searchLinksPath } from './search-links.mjs';
+import { placeSearchLinks } from './lib/search-links.mjs';
 import { LIVE_PAGE_LINKS_PATH, chokepointLiveLinks, countryLiveLinks, crisisLiveLinks, renderLiveDataLinks } from './live-pages/related-links.mjs';
 import {
   USE_CASE_PAGES,
@@ -46,6 +53,7 @@ import {
   COVERAGE_INPUT_PATHS,
   COVERAGE_PAGE_PATH,
   loadCoverageCatalog,
+  mcpToolAccessLabel,
   writeCoverageSection,
 } from './build-coverage-catalog.mjs';
 import {
@@ -53,6 +61,11 @@ import {
   LIVE_TOPIC_PAGES_INPUT_PATHS,
   writeLiveTopicPages,
 } from './build-live-topic-pages.mjs';
+import {
+  corpusHandoffAttributes,
+  renderCorpusProductHandoff,
+  withCorpusContentAttribution,
+} from './lib/corpus-product-handoff.mjs';
 import { LIVE_TOPIC_PAGES } from './live-pages/index.mjs';
 import {
   CRISIS_REGION_IDS,
@@ -62,7 +75,18 @@ import {
   writeSituationPage,
 } from './build-situation-page.mjs';
 import { slugify } from './slugify.mjs';
+import {
+  FREE_OSINT_TOOL_PATH,
+  HOW_MANY_WARS_PATH,
+  MILITARY_FLIGHTS_PATH,
+  activeWarConflicts,
+  answerFact,
+  listPhrase,
+  militaryAirReading,
+  plural,
+} from './answer-facts.mjs';
 import { sourceOriginFilterValue } from './source-origin.mjs';
+import { FREE_ACCOUNT_CALLS_PER_DAY } from '../api/mcp/upgrade-constants.ts';
 import {
   attachCoverageToCatalog,
   FEED_DECLARATION_FILES,
@@ -94,6 +118,7 @@ import {
 // The chokepoint live section and its formatting helpers are shared with
 // middleware.ts, which renders the same section from a live reading.
 import {
+  chokepointAnswerHead,
   escapeHtml,
   formatObservedNumber,
   formatScore,
@@ -128,9 +153,30 @@ import {
   EIA_OIL_TRANSIT_BASELINES,
   TRADE_ROUTES_OBSERVED_AT,
 } from './chokepoint-page-content.mjs';
+import {
+  chokepointHubFaqs,
+  chokepointHubHead,
+  chokepointHubItemProperties,
+  chokepointHubRow,
+  renderChokepointHubLiveSection,
+  renderChokepointHubSourceLine,
+} from './chokepoint-hub-live.mjs';
 import { EIA_OIL_TRANSIT_BASELINES_PATH, EIA_OIL_TRANSIT_REFERENCE_YEAR, EIA_OIL_TRANSIT_SOURCE } from './chokepoint-eia-baselines.mjs';
 import { buildMicrostateCoverageStoryContent } from './microstate-coverage-stories.mjs';
 import { buildUnrankedCountryInventory } from './unranked-country-inventory.mjs';
+
+import {
+  LIVE_PULSE_SNAPSHOT_RE,
+  livePulseSnapshotAgeDays,
+  resolveLatestLivePulseSnapshotPath,
+} from './check-crawlable-live-pulse.mjs';
+
+export {
+  MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS,
+  livePulseSnapshotAgeDays,
+  resolveCommittedLivePulseSnapshotPath,
+  resolveLatestLivePulseSnapshotPath,
+} from './check-crawlable-live-pulse.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -140,23 +186,9 @@ const DEFAULT_BASE_URL = 'https://www.worldmonitor.app';
 const SCHEMA_ORG_CONTEXT_URL = 'https://schema.org';
 const RESILIENCE_SNAPSHOT_DIR = 'docs/snapshots';
 const RESILIENCE_SNAPSHOT_RE = /^resilience-ranking-(\d{4}-\d{2}-\d{2})\.json$/;
-const LIVE_PULSE_SNAPSHOT_RE = /^crawlable-live-pulse-(\d{4}-\d{2}-\d{2})\.json$/;
 // A crisis reference period must be a real calendar month/day, never a sentinel.
 const OBSERVATION_PERIOD_RE = /^\d{4}-\d{2}(-\d{2})?$/;
-// The committed pulse is published as "Current signal". Nothing re-runs the
-// freeze automatically except .github/workflows/crawlable-pulse-refresh.yml, so
-// bound the age here: a forgotten or failed refresh must red the build rather
-// than silently republish stale numbers under a current-state heading.
-//
-// Sized to clear the WEEKLY refresh cadence with slack: the cron freezes every
-// Monday, so this leaves ~3 days to merge a refresh PR before the build reds.
-// It was 45 days against a monthly cron, which let pages headed "Approx.
-// 24-hour movement" ship on data up to six weeks old — the freshness
-// overstatement in #7530. The ceiling and the cron are one contract: relaxing
-// either without the other reopens the gap, and a guard in
-// tests/crawlable-corpus.test.mjs asserts they still agree.
-export const MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS = 10;
-// The freeze ceiling above is a pipeline fuse. A page that still says
+// The publishing ceiling is a pipeline fuse. A page that still says
 // "approximately 24 hours" needs a tighter claim fuse: a three-day-old
 // reading is inside the 10-day bound and still a false recency claim (#8072,
 // recurrence of #7530). Keep this at 2 while any generated page uses the
@@ -171,8 +203,8 @@ const CII_MOVEMENT_RECENCY_CLAIMS = Object.freeze([
   'available approximate 24-hour movement',
   'available 24-hour movement',
 ]);
-const COUNTRY_NAMES_PATH = 'shared/country-names.json';
-const COUNTRY_REGIONS_PATH = 'shared/iso2-to-region.json';
+const COUNTRY_NAMES_PATH = 'scripts/shared/country-names.json';
+const COUNTRY_REGIONS_PATH = 'scripts/shared/iso2-to-region.json';
 const MICROSTATE_TERRITORIES_PATH = 'server/worldmonitor/resilience/v1/cohorts/microstate-territories.json';
 const CHOKEPOINT_REGISTRY_PATH = 'src/config/chokepoint-registry.ts';
 const TRADE_ROUTES_PATH = 'src/config/trade-routes.ts';
@@ -180,10 +212,10 @@ const GLOSSARY_DATA_PATH = 'blog-site/src/data/glossary.ts';
 const CHANGELOG_PATH = 'CHANGELOG.md';
 const LIVE_TOOLS_SCRIPT_PATH = 'scripts/crawlable-live-tools.mjs';
 const COUNTRY_BBOXES_PATH = 'shared/country-bboxes.js';
-const CRISIS_REGISTRY_PATH = 'shared/crawlable-crises.json';
+const CRISIS_REGISTRY_PATH = 'scripts/shared/crawlable-crises.json';
 // Resolvable provenance for crisis scope citations: the registry is a repo
 // file, so pages link the versioned blob URL instead of the bare repo path.
-const CRISIS_REGISTRY_URL = 'https://github.com/koala73/worldmonitor/blob/main/shared/crawlable-crises.json';
+const CRISIS_REGISTRY_URL = 'https://github.com/koala73/worldmonitor/blob/main/scripts/shared/crawlable-crises.json';
 const CRISIS_EDITORIAL_PATH = 'scripts/data/crisis-editorial.json';
 const RESEARCH_REPORTS_INDEX_PATH = 'shared/research-reports/index.mjs';
 const SOURCE_ATTRIBUTION_MANIFEST_PATH = 'shared/source-attribution-manifest.json';
@@ -194,7 +226,8 @@ export const SOURCE_CATALOG_LASTMOD_PATHS = Object.freeze([
   'scripts/crawlable-sources-search.mjs',
   'scripts/source-catalog-identity.mjs',
   'shared/source-geography.json',
-  'shared/publisher-families.js',
+  'scripts/shared/publisher-families.js',
+  'scripts/shared/publisher-name.js',
   CRISIS_REGISTRY_PATH,
   ...FEED_DECLARATION_FILES,
 ]);
@@ -204,6 +237,7 @@ export const CHOKEPOINT_PAGE_LASTMOD_PATHS = Object.freeze([
   CHOKEPOINT_PAGE_CONTENT_PATH,
   EIA_OIL_TRANSIT_BASELINES_PATH,
   LIVE_PAGE_LINKS_PATH,
+  searchLinksPath('chokepoints'),
 ]);
 /** Compare pages interpolate live provider and chokepoint counts (#7744). */
 export const COMPARISON_PAGE_LASTMOD_PATHS = Object.freeze([
@@ -221,7 +255,7 @@ export const COMPARISON_PAGE_LASTMOD_PATHS = Object.freeze([
 // families take the later of this version and their own committed source date,
 // so template changes are reflected without pretending every deploy is fresh.
 export const CORPUS_GENERATOR_CONTENT_VERSION = '2026-09-01';
-export const COUNTRY_PAGE_CONTENT_VERSION = '2026-10-18';
+export const COUNTRY_PAGE_CONTENT_VERSION = '2026-12-12';
 export const CII_COUNTRY_PAGE_CONTENT_VERSION = '2026-09-12';
 // Exported so the #7533 guard test can recompute every family clock without
 // re-implementing the version constants themselves.
@@ -261,11 +295,18 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
   crisis: '2026-09-03',
   tools: '2026-09-03',
 };
-export const CRISIS_PAGE_CONTENT_VERSION = '2026-10-24';
+export const CRISIS_PAGE_CONTENT_VERSION = '2026-12-12';
+export const ANSWER_PAGE_CONTENT_VERSION = '2026-12-06';
+// The free OSINT page also states FREE_ACCOUNT_CALLS_PER_DAY, so a change to
+// that allowance must move the answer pages' date too.
+export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze([
+  'scripts/answer-facts.mjs',
+  'api/mcp/upgrade-constants.ts',
+]);
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
-export const TOOLS_PAGE_CONTENT_VERSION = '2026-09-10';
+export const TOOLS_PAGE_CONTENT_VERSION = '2026-12-12';
 export const RESEARCH_PAGE_CONTENT_VERSION = '2026-09-10';
 const DATASET_LICENSE = {
   '@type': 'CreativeWork',
@@ -479,7 +520,7 @@ export function resolveLatestResilienceSnapshotPath(rootDir = DEFAULT_ROOT) {
   const candidates = readdirSync(snapshotDir)
     .map((filename) => ({ filename, match: filename.match(RESILIENCE_SNAPSHOT_RE) }))
     .filter(({ match }) => match)
-    .sort((a, b) => b.match[1].localeCompare(a.match[1]));
+    .sort((a, b) => b.match[1].localeCompare(a.match[1], 'en-US'));
   if (candidates.length === 0) {
     throw new Error(`No canonical resilience ranking snapshot found in ${RESILIENCE_SNAPSHOT_DIR}`);
   }
@@ -493,13 +534,6 @@ export function resolveLatestResilienceSnapshotPath(rootDir = DEFAULT_ROOT) {
     );
   }
   return relativePath;
-}
-
-export function livePulseSnapshotAgeDays(capturedAt, now = Date.now()) {
-  const capturedAtMs = Date.parse(`${String(capturedAt || '').slice(0, 10)}T00:00:00Z`);
-  return Number.isFinite(capturedAtMs)
-    ? (now - capturedAtMs) / 86_400_000
-    : Number.POSITIVE_INFINITY;
 }
 
 export function livePulseMovementClaim(ageDays) {
@@ -550,37 +584,6 @@ export function assertLivePulseMovementClaim(html, { pagePath, ageDays }) {
       );
     }
   }
-}
-
-export function resolveLatestLivePulseSnapshotPath(rootDir = DEFAULT_ROOT) {
-  const snapshotDir = repoPath(rootDir, RESILIENCE_SNAPSHOT_DIR);
-  const candidates = readdirSync(snapshotDir)
-    .map((filename) => ({ filename, match: filename.match(LIVE_PULSE_SNAPSHOT_RE) }))
-    .filter(({ match }) => match)
-    .sort((a, b) => b.match[1].localeCompare(a.match[1]));
-  if (candidates.length === 0) {
-    throw new Error(`No crawlable live-pulse snapshot found in ${RESILIENCE_SNAPSHOT_DIR}`);
-  }
-
-  const [{ filename, match }] = candidates;
-  const relativePath = join(RESILIENCE_SNAPSHOT_DIR, filename);
-  const snapshot = readJson(rootDir, relativePath);
-  if (snapshot.capturedAt !== match[1]) {
-    throw new Error(
-      `${relativePath} filename date ${match[1]} does not match capturedAt ${snapshot.capturedAt}`,
-    );
-  }
-  if (!snapshot.countries || !snapshot.chokepoints || !snapshot.crises || !snapshot.signalConvergence) {
-    throw new Error(`${relativePath} is missing required live-pulse sections`);
-  }
-  const ageDays = livePulseSnapshotAgeDays(snapshot.capturedAt);
-  if (ageDays > MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS) {
-    throw new Error(
-      `${relativePath} is ${Math.round(ageDays)} days old (max ${MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS}); `
-      + 'run `npm run freeze:crawlable-live-pulse` to republish current values',
-    );
-  }
-  return relativePath;
 }
 
 // parseCiiMovement returns movementText null when the pulse supports no
@@ -648,7 +651,7 @@ export function buildCiiRankingEntries(countries, livePulse, { now = Date.now() 
     });
   }
 
-  entries.sort((left, right) => right.score - left.score || left.country.name.localeCompare(right.country.name));
+  entries.sort((left, right) => right.score - left.score || left.country.name.localeCompare(right.country.name, 'en-US'));
   const entryCodes = new Set(entries.map((entry) => entry.code));
   const expectedCodes = new Set(CII_COUNTRY_CODES);
   const missingCodes = CII_COUNTRY_CODES.filter((code) => !entryCodes.has(code));
@@ -766,9 +769,41 @@ const HUB_DASHBOARD_VIEWS = {
   },
 };
 
+function withToolDashboardAttribution(baseUrl, path, campaign) {
+  const url = new URL(absoluteUrl(baseUrl, path));
+  url.searchParams.set('wm_content_source', 'worldmonitor-tools');
+  url.searchParams.set('wm_content_medium', 'owned-content');
+  url.searchParams.set('wm_content_campaign', campaign);
+  url.searchParams.set('wm_content_destination', 'dashboard');
+  url.searchParams.set('wm_content_placement', 'tool-cta-dashboard');
+  return url.toString();
+}
+
 function hubDashboardCta(hub, baseUrl) {
   const view = HUB_DASHBOARD_VIEWS[hub];
-  return `<a class="cta" data-dashboard-link href="${escapeHtml(absoluteUrl(baseUrl, view.path))}">${escapeHtml(view.label)}</a>`;
+  const meta = {
+    source: `worldmonitor-${hub}`,
+    campaign: `${hub}-hub`,
+    destination: 'dashboard',
+    placement: 'hub-cta-dashboard',
+  };
+  const url = withCorpusContentAttribution(baseUrl, view.path, meta);
+  const proMeta = {
+    source: `worldmonitor-${hub}`,
+    campaign: `${hub}-hub`,
+    destination: 'pro',
+    placement: 'hub-cta-pro',
+  };
+  const proHref = withCorpusContentAttribution(baseUrl, '/pro#pricing', proMeta);
+  const handoff = renderCorpusProductHandoff({
+    baseUrl,
+    source: `worldmonitor-${hub}`,
+    campaign: `${hub}-hub`,
+    placementPrefix: 'hub-cta',
+    escapeHtml,
+    proLabel: 'Explore Pro workspace & alerts',
+  });
+  return `<div class="cta-row"><a class="cta" data-dashboard-link ${corpusHandoffAttributes(meta, escapeHtml)} href="${escapeHtml(url)}">${escapeHtml(view.label)}</a><a class="cta cta-secondary" ${corpusHandoffAttributes(proMeta, escapeHtml)} href="${escapeHtml(proHref)}">Explore Pro alerts →</a></div>\n${handoff}`;
 }
 
 function dataCatalogId(baseUrl) {
@@ -805,6 +840,47 @@ function dataDownload(contentUrl, encodingFormat = 'application/json') {
     '@type': 'DataDownload',
     encodingFormat,
     contentUrl,
+  };
+}
+
+// The daily archive is licensed apart from the corpus downloads (CC BY 4.0, not
+// the Terms of Service) and is served by api/open-data-chokepoints.js, so its
+// files are never written by this build. tests/crawlable-corpus.test.mjs pins
+// these values to scripts/build-open-data-chokepoints.mjs.
+export const CHOKEPOINT_OPEN_DATA = Object.freeze({
+  identifier: 'worldmonitor-chokepoint-status',
+  basePath: '/data/v1/chokepoints/',
+  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+});
+
+function chokepointOpenDataLd(baseUrl, chokepointCount) {
+  const file = (name) => absoluteUrl(baseUrl, `${CHOKEPOINT_OPEN_DATA.basePath}${name}`);
+  return {
+    '@context': SCHEMA_ORG_CONTEXT_URL,
+    '@type': 'Dataset',
+    '@id': `${absoluteUrl(baseUrl, '/chokepoints/')}#daily-archive`,
+    name: 'World Monitor chokepoint status daily archive',
+    description: `One snapshot per day of the ${chokepointCount} maritime chokepoints World Monitor tracks: disruption score, status, navigational warning and AIS disruption counts, AIS congestion, transit counts and flow ratio. Published as JSON and CSV with a JSON Schema and a datasheet, free to reuse with attribution, no key required.`,
+    url: file('README.md'),
+    identifier: CHOKEPOINT_OPEN_DATA.identifier,
+    keywords: ['maritime chokepoints', 'shipping disruption', 'open data', 'daily time series', 'AIS congestion'],
+    creator: { ...WORLD_MONITOR_ORG },
+    license: CHOKEPOINT_OPEN_DATA.licenseUrl,
+    spatialCoverage: 'Worldwide',
+    isAccessibleForFree: true,
+    includedInDataCatalog: includedInDataCatalog(baseUrl),
+    measurementTechnique: 'World Monitor chokepoint disruption scoring methodology',
+    variableMeasured: [
+      { '@type': 'PropertyValue', name: 'Disruption score', minValue: 0, maxValue: 100, unitText: 'index points' },
+      { '@type': 'PropertyValue', name: 'Status' },
+      { '@type': 'PropertyValue', name: 'AIS congestion' },
+      { '@type': 'PropertyValue', name: 'Flow ratio', minValue: 0, maxValue: 1.5 },
+      { '@type': 'PropertyValue', name: 'Daily transit count' },
+    ],
+    distribution: [
+      dataDownload(file('latest.json')),
+      dataDownload(file('latest.csv'), 'text/csv'),
+    ],
   };
 }
 
@@ -1064,6 +1140,10 @@ function propertyValue(name, value) {
 }
 
 const OG_IMAGE_PATH = '/favico/og-image.png';
+// Lossless 360x189 copy of OG_IMAGE_PATH for the 120x63 page header, enough for
+// 3x screens. Regenerate it when that card changes:
+// sharp(card).resize(360, 189).webp({ lossless: true, effort: 6 })
+const HEADER_IMAGE_PATH = '/favico/brand-card-360.webp';
 const OG_IMAGE_ALT = 'World Monitor — real-time global intelligence dashboard with live markets, geopolitical data, and infrastructure monitoring';
 
 function escapeJsonScript(value) {
@@ -1397,7 +1477,7 @@ function normalizeGlossaryTerms(terms) {
       short: term.short,
     }))
     .filter((term) => term.slug && term.term)
-    .sort((a, b) => a.term.localeCompare(b.term));
+    .sort((a, b) => a.term.localeCompare(b.term, 'en-US'));
 }
 
 function normalizeChokepoints(entries) {
@@ -1414,7 +1494,7 @@ function normalizeChokepoints(entries) {
       slug: slugify(entry.displayName || entry.id),
     }))
     .filter((entry) => entry.id && entry.displayName)
-    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'en-US'));
 }
 
 export function buildChokepointPageLinks({ chokepoints, countries, crises, blogPostPaths = new Set(), content = CHOKEPOINT_CONTENT }) {
@@ -1539,7 +1619,7 @@ function normalizeCountries(snapshot, reverseNames) {
     ));
 
   return [...ranked, ...greyedOut].sort((a, b) => {
-    if (a.rank == null && b.rank == null) return a.name.localeCompare(b.name);
+    if (a.rank == null && b.rank == null) return a.name.localeCompare(b.name, 'en-US');
     if (a.rank == null) return 1;
     if (b.rank == null) return -1;
     return a.rank - b.rank;
@@ -1593,7 +1673,7 @@ function normalizeCountryBounds(countryBboxes, countries, reverseNames = new Map
       };
     })
     .filter(Boolean)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name, 'en-US'));
 }
 
 function normalizeCrises(entries) {
@@ -1665,7 +1745,7 @@ export const CRISIS_TRACKED_BY = Object.freeze(new Map([
   ].map((name) => [name, 'panel']),
   ...[
     'Armed Conflict Events', 'Displacement Flows', 'Protests', 'Military Activity', 'Ship Traffic',
-    'Live Tanker Positions', 'Middle East Strikes', 'Intel Hotspots', 'GPS Jamming', 'Fires', 'Aviation',
+    'Live Tanker Positions', 'Middle East Strikes', 'Intel Hotspots', 'Navigation Interference', 'Fires', 'Aviation',
   ].map((name) => [name, 'map layer']),
 ]));
 
@@ -1692,10 +1772,32 @@ function editorialText(value, where) {
 // Search demand for a conflict is phrased as a question ("what is happening in
 // Sudan" ~8,100/mo US) far more than as "<conflict> tracker" (~200). The year
 // comes from the review date, so a title never claims a year the copy was not
-// checked in. Past ~70 characters Google cuts the brand, not the question.
-const CRISIS_TITLE_MAX = 72;
+// checked in. Search results cut a title near 60 characters, so a question
+// too long to carry the brand drops the brand: results show the site name on
+// their own, and the question is what matches the query.
+const CRISIS_TITLE_MAX = 60;
 export function crisisPageTitle(question, lastReviewed) {
-  return `${question} ${lastReviewed.slice(0, 4)} tracker | World Monitor`;
+  const tracker = `${question} ${lastReviewed.slice(0, 4)} tracker`;
+  const branded = `${tracker} | World Monitor`;
+  return [...branded].length <= CRISIS_TITLE_MAX ? branded : tracker;
+}
+
+// A pilot page with a map says so in its title and heading (#11513).
+function normalizeCrisisMapView(map, where, question, lastReviewed) {
+  const place = editorialText(map.place, `${where} map place`);
+  const bbox = Array.isArray(map.bbox) ? map.bbox.map(Number) : [];
+  const [west, south, east, north] = bbox;
+  if (bbox.length !== 4 || !bbox.every(Number.isFinite) || west >= east || south >= north
+    || west < -180 || east > 180 || south < -85 || north > 85) {
+    throw new Error(`${where} map needs a [west, south, east, north] bbox`);
+  }
+  const zoom = Number(map.zoom);
+  if (!Number.isFinite(zoom) || zoom < 1 || zoom > 10) throw new Error(`${where} map zoom must be 1-10`);
+  const tracker = `${place} war map and tracker ${lastReviewed.slice(0, 4)}`;
+  const branded = `${tracker} | World Monitor`;
+  const pageTitle = [...branded].length <= CRISIS_TITLE_MAX ? branded : tracker;
+  if ([...pageTitle].length > CRISIS_TITLE_MAX) throw new Error(`${where} map title "${pageTitle}" exceeds ${CRISIS_TITLE_MAX} characters`);
+  return { place, bbox, zoom, pageTitle, heading: `${place} war map: ${question.charAt(0).toLowerCase()}${question.slice(1)}` };
 }
 
 // Sourced, dated editorial copy for each crisis tracker (#8605). Build-only, so
@@ -1762,7 +1864,19 @@ export function normalizeCrisisEditorial(entries, crises) {
       };
     });
     if (whatToWatch.length < 3 || whatToWatch.length > 5) throw new Error(`${where} needs 3-5 watch items`);
-    bySlug.set(slug, { question, pageTitle, lastReviewed, background, keyActors, timeline, whatToWatch });
+    const map = entry.map ? normalizeCrisisMapView(entry.map, where, question, lastReviewed) : null;
+    const analystBriefing = entry.analystBriefing
+      ? {
+        heading: editorialText(entry.analystBriefing.heading, `${where} analystBriefing heading`),
+        question: editorialText(entry.analystBriefing.question, `${where} analystBriefing question`),
+        prompt: editorialText(entry.analystBriefing.prompt, `${where} analystBriefing prompt`),
+        summary: editorialText(entry.analystBriefing.summary, `${where} analystBriefing summary`),
+      }
+      : null;
+    if (analystBriefing && !analystBriefing.question.endsWith('?')) {
+      throw new Error(`${where} analystBriefing question must end with a question mark`);
+    }
+    bySlug.set(slug, { question, pageTitle, lastReviewed, background, keyActors, timeline, whatToWatch, map, analystBriefing });
   }
   const missing = crises.filter((crisis) => !bySlug.has(crisis.slug)).map((crisis) => crisis.slug);
   if (missing.length) throw new Error(`Crisis editorial missing for ${missing.join(', ')}`);
@@ -1793,7 +1907,7 @@ export function compareUnpublishedRankedPeers(left, right, country, regionId, re
   return regionDifference
     || scoreDistance
     || left.rank - right.rank
-    || left.name.localeCompare(right.name);
+    || left.name.localeCompare(right.name, 'en-US');
 }
 
 function addCountryContext(countries, regionsByCode, crises) {
@@ -1811,7 +1925,7 @@ function addCountryContext(countries, regionsByCode, crises) {
           - Math.abs(right.rank - country.rank);
         return distanceDifference
           || left.rank - right.rank
-          || left.name.localeCompare(right.name);
+          || left.name.localeCompare(right.name, 'en-US');
       })
       .slice(0, 4);
     const regionalPeers = (unpublished ? ranked : countries)
@@ -1824,7 +1938,7 @@ function addCountryContext(countries, regionsByCode, crises) {
         ? compareUnpublishedRankedPeers(left, right, country, regionId, regionsByCode)
         : Math.abs(left.overallScore - country.overallScore)
           - Math.abs(right.overallScore - country.overallScore)
-          || left.name.localeCompare(right.name))
+          || left.name.localeCompare(right.name, 'en-US'))
       .slice(0, 5);
     const crisisMemberships = crises.filter(
       (crisis) => crisis.coverage.some((coveredCountry) => coveredCountry.code === country.code),
@@ -1983,10 +2097,8 @@ function probeGitFileLastmod(rootDir, relativePath) {
 // clocks stop inheriting whatever the freeze last committed. Relative paths
 // resolve against rootDir (production never passes this), absolute paths are
 // read as-is so tests can point at temp-dir snapshots. Omitting it preserves
-// the default "newest committed snapshot" behaviour exactly. Injected pulses
-// keep the resolver's shape contract (required sections, filename↔capturedAt
-// coherence) but skip its 10-day staleness fuse — that fuse is what tests
-// legitimately need to bypass.
+// the default: the newest committed snapshot, or the fixture inside node:test. Injected pulses still need the
+// required sections and a capture date that agrees with any canonical filename.
 export async function loadCorpusData({
   rootDir = DEFAULT_ROOT,
   livePulseSnapshotPath,
@@ -2117,6 +2229,7 @@ export async function loadCorpusData({
     gitFileLastmod(rootDir, MICROSTATE_TERRITORIES_PATH),
     gitFileLastmod(rootDir, RELATED_READING_PATH),
     gitFileLastmod(rootDir, LIVE_PAGE_LINKS_PATH),
+    gitFileLastmod(rootDir, searchLinksPath('countries')),
     // Inputs of the related-country links (scripts/country-related-links.mjs).
     gitFileLastmod(rootDir, CRISIS_REGISTRY_PATH),
     gitFileLastmod(rootDir, TENSION_PAIRS_PATH),
@@ -2135,6 +2248,7 @@ export async function loadCorpusData({
   const countryInstabilityIndexLastmod = laterDate(
     countriesLastmod,
     CII_RANKING_PAGE_CONTENT_VERSION,
+    gitFileLastmod(rootDir, searchLinksPath('country-instability-index')),
   );
   const changelogLastmod = laterDate(
     gitFileLastmod(rootDir, CHANGELOG_PATH),
@@ -2150,10 +2264,13 @@ export async function loadCorpusData({
     livePulse.capturedAt,
     CHOKEPOINT_PAGE_CONTENT_VERSION,
   );
-  const toolsLastmod = laterDate(
+  // The signal-convergence page states when its methodology was last
+  // reviewed, so a search-link edit moves the tools lastmod but not that date.
+  const toolsReviewedOn = laterDate(
     gitFileLastmod(rootDir, LIVE_TOOLS_SCRIPT_PATH),
     TOOLS_PAGE_CONTENT_VERSION,
   );
+  const toolsLastmod = laterDate(toolsReviewedOn, gitFileLastmod(rootDir, searchLinksPath('tools')));
   // The hub links every live topic page, so their code moves it too.
   const toolsIndexLastmod = laterDate(
     toolsLastmod,
@@ -2164,6 +2281,7 @@ export async function loadCorpusData({
   const liveTopicsLastmod = laterDate(
     LIVE_TOPIC_PAGES_CONTENT_VERSION,
     ...LIVE_TOPIC_PAGES_INPUT_PATHS.map((path) => gitFileLastmod(rootDir, path)),
+    gitFileLastmod(rootDir, searchLinksPath('tools')),
     livePulse.liveTopics ? livePulse.capturedAt : null,
   );
   const crisesLastmod = laterDate(
@@ -2171,12 +2289,19 @@ export async function loadCorpusData({
     gitFileLastmod(rootDir, CRISIS_EDITORIAL_PATH),
     gitFileLastmod(rootDir, RELATED_READING_PATH),
     gitFileLastmod(rootDir, LIVE_PAGE_LINKS_PATH),
+    gitFileLastmod(rootDir, searchLinksPath('crises')),
     livePulse.capturedAt,
     // The country readings table renders resilience scores and ranks, and
     // each page states when its editorial copy was last reviewed.
     resilience.capturedAt,
     ...crises.map((crisis) => crisis.editorial.lastReviewed),
     CRISIS_PAGE_CONTENT_VERSION,
+  );
+  // The answer pages state figures from the pulse, read by answer-facts.
+  const answerPageLastmod = laterDate(
+    livePulse.capturedAt,
+    ANSWER_PAGE_CONTENT_VERSION,
+    ...ANSWER_PAGE_LASTMOD_PATHS.map((path) => gitFileLastmod(rootDir, path)),
   );
   const researchLastmod = laterDate(
     ...researchReports.map(({ report }) => report.dateModified),
@@ -2186,6 +2311,7 @@ export async function loadCorpusData({
     USE_CASES_CONTENT_VERSION,
     gitFileLastmod(rootDir, 'scripts/build-use-cases.mjs'),
     gitFileLastmod(rootDir, 'scripts/data/use-case-workflows.mjs'),
+    gitFileLastmod(rootDir, searchLinksPath('use-cases')),
   );
   const coverageCatalog = await loadCoverageCatalog({
     importModule: (relativePath) => importRepoModule(rootDir, relativePath),
@@ -2208,6 +2334,7 @@ export async function loadCorpusData({
     SITUATION_CONTENT_VERSION,
     ...SITUATION_PAGE_INPUT_PATHS.map((path) => gitFileLastmod(rootDir, path)),
     gitFileLastmod(rootDir, CRISIS_REGISTRY_PATH),
+    gitFileLastmod(rootDir, searchLinksPath('monitor-the-situation')),
     livePulse.capturedAt,
   );
   const comparisonsLastmod = comparisonPageLastmod({
@@ -2285,6 +2412,9 @@ export async function loadCorpusData({
       toolsIndex: toolsIndexLastmod,
       liveTopics: liveTopicsLastmod,
       crises: crisesLastmod,
+      howManyWars: answerPageLastmod,
+      militaryFlights: answerPageLastmod,
+      freeOsint: answerPageLastmod,
       research: researchLastmod,
       useCases: useCasesLastmod,
       coverage: coverageLastmod,
@@ -2293,6 +2423,7 @@ export async function loadCorpusData({
       comparisons: comparisonsLastmod,
       sources: sourcesLastmod,
     },
+    toolsReviewedOn,
     sourceStats,
     sourceCatalog,
     coverageCatalog,
@@ -2425,6 +2556,11 @@ export function withSchemaContext(entry) {
   return { '@context': SCHEMA_ORG_CONTEXT_URL, ...rest };
 }
 
+// Source page path -> its search links for the build in progress. pageDocument
+// reads it because a dozen renderers here and every external builder's `tpl`
+// reach the template, and only the template sees the composed <main>.
+let searchLinksByPath = new Map();
+
 function pageDocument({
   baseUrl,
   path,
@@ -2448,6 +2584,8 @@ function pageDocument({
 }) {
   const canonical = absoluteUrl(baseUrl, path);
   const pageImage = imageObjectLd(baseUrl, ogImage, ogImageAlt);
+  // A page with its own card (a research report's chart) shows that card.
+  const headerImage = ogImage === OG_IMAGE_PATH ? HEADER_IMAGE_PATH : ogImage;
   // Allow a single JSON-LD object or an array of sibling graphs (e.g. WebPage
   // + FAQPage + ItemList for AI-extractable use-case workflows — #7381).
   // Attach ImageObject to page-shaped graphs so multimodal crawlers see a
@@ -2476,6 +2614,8 @@ function pageDocument({
         <a href="/reference/changelog/">Changelog</a>
         <a href="/blog/glossary/">Glossary</a>`;
   const renderedFooter = footerBody || 'World Monitor reference pages. Dated snapshots are published here; live readings are labelled separately.';
+  const mainHtml = `${body}\n${renderContextualComparisons(path, escapeHtml)}`;
+  const searchLinks = placeSearchLinks(mainHtml, path, searchLinksByPath.get(path), escapeHtml);
   // The rendered half of #7980. `author` in JSON-LD is what a machine reads;
   // a quality rater and a human reader want a name on the page that publishes
   // the score. Rendered here rather than inside each body so no page family
@@ -2496,6 +2636,9 @@ function pageDocument({
     <meta name="description" content="${escapeHtml(description)}">
     <meta name="robots" content="${escapeHtml(robots)}">
     <link rel="canonical" href="${escapeHtml(canonical)}">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favico/android-chrome-96x96.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favico/favicon-32x32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/favico/apple-touch-icon.png">
     <link rel="alternate" hreflang="x-default" href="${escapeHtml(canonical)}">
     <link rel="alternate" hreflang="en" href="${escapeHtml(canonical)}">
     ${lastmod ? `<meta name="lastmod" content="${escapeHtml(lastmod)}">` : []}
@@ -2540,6 +2683,12 @@ function pageDocument({
       .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 700; }
       .cta { display: inline-flex; align-items: center; gap: 8px; margin-top: 22px; padding: 13px 18px; border-radius: 8px; background: var(--accent); color: #04170c; font-weight: 700; font-size: 15px; }
       .cta:hover { text-decoration: none; filter: brightness(1.08); }
+      .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 22px; }
+      .cta-row .cta { margin-top: 0; }
+      .cta.cta-secondary { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+      .cta.cta-secondary:hover { border-color: var(--accent); }
+      .product-handoff { margin-top: 14px; }
+      .handoff-note { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
       .live-tool { margin-top: 28px; padding: 20px; border: 1px solid #28543a; border-radius: 12px; background: linear-gradient(145deg, #0e1712, #09100c); }
       .live-tool h2 { margin: 3px 0 0; }
       .live-tool .grid { margin-top: 18px; }
@@ -2596,19 +2745,20 @@ ${extraStyles}
   <body${bodyClass ? ` class="${escapeHtml(bodyClass)}"` : ''}>
     <header>
       <p class="brand-mark">
-        <img src="${escapeHtml(absoluteUrl(baseUrl, ogImage))}" alt="${escapeHtml(ogImageAlt)}" width="120" height="63" decoding="async" fetchpriority="low">
+        <img src="${escapeHtml(absoluteUrl(baseUrl, headerImage))}" alt="${escapeHtml(ogImageAlt)}" width="120" height="63" decoding="async" fetchpriority="low">
       </p>
       <nav aria-label="Primary">
 ${renderedNav}
       </nav>
     </header>
     <main>
-${body}
-${renderContextualComparisons(path, escapeHtml)}
+${mainHtml}${searchLinks ? `\n${searchLinks}` : ''}
     </main>
     <footer>${renderedByline}${renderedFooter}</footer>
     ${scriptSrcs.map((src) => `<script type="module" nonce="wm-static-bootstrap" src="${escapeHtml(src)}"></script>`).join('\n    ')}
     ${inlineScript ? `<script nonce="wm-static-bootstrap">${inlineScript}</script>` : ''}
+    ${FIRST_TOUCH_SCRIPT_TAG}
+    ${UMAMI_SCRIPT_TAG}
   </body>
 </html>
 `;
@@ -2993,11 +3143,11 @@ function isCoverageGap(dimension) {
 }
 
 function compareDimensionsByCoverageAsc(left, right) {
-  return Number(left.coverage) - Number(right.coverage) || left.id.localeCompare(right.id);
+  return Number(left.coverage) - Number(right.coverage) || left.id.localeCompare(right.id, 'en-US');
 }
 
 function compareDimensionsByCoverageDesc(left, right) {
-  return Number(right.coverage) - Number(left.coverage) || left.id.localeCompare(right.id);
+  return Number(right.coverage) - Number(left.coverage) || left.id.localeCompare(right.id, 'en-US');
 }
 
 function dimensionSources(dimension) {
@@ -3515,10 +3665,10 @@ ${faqs.map((faq) => `        <details data-country-faq><summary>${escapeHtml(faq
   })));
   const observedDimensionRows = allDimensionRows
     .filter(hasObservedDimensionScore)
-    .sort((left, right) => left.score - right.score || left.id.localeCompare(right.id));
+    .sort((left, right) => left.score - right.score || left.id.localeCompare(right.id, 'en-US'));
   const withheldDimensionRows = allDimensionRows
     .filter((dimension) => !hasObservedDimensionScore(dimension))
-    .sort((left, right) => left.domainId.localeCompare(right.domainId) || left.id.localeCompare(right.id));
+    .sort((left, right) => left.domainId.localeCompare(right.domainId, 'en-US') || left.id.localeCompare(right.id, 'en-US'));
   const dimensionRows = [...observedDimensionRows, ...withheldDimensionRows];
   const html = `      <article data-country-analysis>
         <h2>${escapeHtml(country.name)} resilience analysis</h2>
@@ -4014,7 +4164,7 @@ export function assertCountryBriefPresentation({ pagePath, html, sources, eviden
 // covered 61 of 196 pages (54 headline-matched, 40 briefs, 18 timelines), so
 // the gate rejected every snapshot the freeze could produce. That left the
 // weekly refresh unable to publish and armed the
-// MAX_LIVE_PULSE_SNAPSHOT_AGE_DAYS fuse against the whole corpus build.
+// publishing freshness gate against the entire corpus.
 //
 // Rendering is not this gate's job -- assertDevelopmentsRendered already fails
 // per page when a frozen item is dropped, and it compares against the same
@@ -4166,7 +4316,7 @@ export function renderCountryPage({
     : null;
   const body = `      <p class="eyebrow">Country &middot; ${escapeHtml(country.code)}</p>
       <h1>${escapeHtml(country.name)} ${ciiEntry ? 'Country Instability Index' : 'country risk and resilience'}</h1>
-      <p class="lede">${ciiAnswer || `${escapeHtml(description)} The structural snapshot is dated and source-labelled; the live monitor loads separately.`}</p>
+      <p class="lede"${ciiAnswer ? ' data-cii-answer' : ''}>${ciiAnswer || `${escapeHtml(description)} The structural snapshot is dated and source-labelled; the live monitor loads separately.`}</p>
 ${ciiEntry ? `      <p>CII measures current stress. World Monitor's separate Country Resilience Index measures ${escapeHtml(country.name)}'s longer-term structural capacity.</p>\n` : ''}
 ${officialNameNote}      <section class="live-tool" data-live-country-risk data-country-code="${escapeHtml(country.code)}" data-country-name="${escapeHtml(country.name)}" data-state="${liveState}"${hasPulse ? ' data-published-pulse' : ''}>
         <div class="tool-head">
@@ -4188,9 +4338,18 @@ ${liveGrid}
           })}
           <button class="refresh" type="button" data-live-refresh disabled>Refresh live data</button>
         </div>
-        <noscript><p>Enable JavaScript to load the live reading. ${hasPulse ? 'The published pulse above remains available without JavaScript.' : 'The structural resilience snapshot remains available below.'}</p></noscript>
+        <noscript><p>Enable JavaScript to load the live reading. ${hasPulse ? 'The published pulse needs no JavaScript.' : 'The resilience snapshot needs no JavaScript.'}</p></noscript>
       </section>
       <a class="cta" href="${escapeHtml(mapUrl)}">Open ${escapeHtml(country.name)} on the live map →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-countries',
+  campaign: country.slug,
+  placementPrefix: 'country-cta',
+  escapeHtml,
+  proLabel: 'Pro',
+  compact: true,
+})}
 ${renderCountryDevelopments({ countryCode: country.code, countryName: country.name, developments, ciiEntry, pulse })}
       <h2>Structural resilience snapshot</h2>
       <section class="grid" aria-label="Country resilience metrics">
@@ -4209,11 +4368,14 @@ ${analysis.readingGuide ? `      <h2>How to use this evidence</h2>
       <p>The 0-100 index records the ${escapeHtml(prettyDate(capturedAt))} snapshot. See the <a href="/docs/methodology/country-resilience-index">Country Resilience Index methodology</a> for dimensions, sources and confidence rules. Published revisions that affect ${escapeHtml(country.name)} are in the <a href="/docs/corrections">corrections log</a>.</p>
       <p class="snapshot-note">${escapeHtml(snapshotNote)}</p>
       <p>Use this dated reference with the live map for active alerts, conflict, market and energy signals. Neither score on this page is a forecast; where World Monitor does forecast, the graded record is on the <a href="/accuracy/">forecast accuracy scorecard</a>.</p>`}
-      <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD))}">${COUNTRY_DATASET_DOWNLOAD}</a>. Source: World Monitor Country Resilience Index snapshot, ${escapeHtml(prettyDate(capturedAt))}. Methodology: <a href="/docs/methodology/country-resilience-index">Country Resilience Index</a>.</p>
-      ${UMAMI_SCRIPT_TAG}`;
+      <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD))}">${COUNTRY_DATASET_DOWNLOAD}</a>. Source: World Monitor Country Resilience Index snapshot, ${escapeHtml(prettyDate(capturedAt))}. Methodology: <a href="/docs/methodology/country-resilience-index">Country Resilience Index</a>.</p>`;
   const coreTitle = ciiEntry
     ? `${country.name} Instability Index & Country Risk`
-    : `${country.name} Country Risk and Resilience`;
+    : [
+      `${country.name} Travel Advisory, Risk & Resilience`,
+      `${country.name} Travel Risk & Resilience`,
+      `${country.name} Country Risk and Resilience`,
+    ].find((candidate) => candidate.length <= 58) ?? `${country.name} Country Risk and Resilience`;
   const resilienceDatasetId = `${absoluteUrl(baseUrl, path)}#resilience-dataset`;
   const ciiDatasetId = `${absoluteUrl(baseUrl, path)}#cii-dataset`;
   const resilienceDownload = absoluteUrl(baseUrl, datasetDownloadHref(path, COUNTRY_DATASET_DOWNLOAD));
@@ -4341,27 +4503,6 @@ ${analysis.readingGuide ? `      <h2>How to use this evidence</h2>
   return html;
 }
 
-const CHOKEPOINT_HUB_STATUS_LABELS = new Set(['Green', 'Yellow', 'Red']);
-const CHOKEPOINT_HUB_CONGESTION_LABELS = new Set([
-  'Low',
-  'Normal',
-  'Elevated',
-  'High',
-  'Not reported',
-]);
-
-function publishedPulseLabel(value, allowed) {
-  if (typeof value !== 'string') return '';
-  const label = value.trim();
-  return allowed.has(label) ? label : '';
-}
-
-function chokepointHubStatusForScore(score) {
-  if (score < 20) return 'Green';
-  if (score < 50) return 'Yellow';
-  return 'Red';
-}
-
 export function buildChokepointHubRows(chokepoints, livePulse) {
   const registryIds = chokepoints.map((chokepoint) => chokepoint.id);
   const registryIdSet = new Set(registryIds);
@@ -4377,29 +4518,11 @@ export function buildChokepointHubRows(chokepoints, livePulse) {
   }
   return chokepoints.map((chokepoint) => {
     const pulse = livePulse?.chokepoints?.[chokepoint.id];
-    const rawScore = pulse?.disruptionScore;
-    let score = Number.NaN;
-    if (typeof rawScore === 'number') {
-      score = rawScore;
-    } else if (typeof rawScore === 'string' && /^\d+(?:\.\d+)?$/.test(rawScore)) {
-      score = Number(rawScore);
-    }
-    const status = publishedPulseLabel(pulse?.status, CHOKEPOINT_HUB_STATUS_LABELS);
-    const aisSnapshotAvailable = pulse?.aisSnapshotAvailable === true;
-    const congestion = aisSnapshotAvailable
-      ? publishedPulseLabel(pulse?.congestion, CHOKEPOINT_HUB_CONGESTION_LABELS)
-      : 'Not reported';
     const asOf = String(pulse?.asOf || '').trim();
     const asOfMs = Date.parse(asOf);
     const capturedAtMs = livePulse?.capturedAtMs;
     if (
       !pulse
-      || !Number.isFinite(score)
-      || score < 0
-      || score > 100
-      || !status
-      || !congestion
-      || status !== chokepointHubStatusForScore(score)
       || !isCanonicalIsoInstant(asOf)
       || !Number.isFinite(capturedAtMs)
       || asOfMs < capturedAtMs - MAX_LIVE_SNAPSHOT_AGE_MS
@@ -4407,38 +4530,32 @@ export function buildChokepointHubRows(chokepoints, livePulse) {
     ) {
       throw new Error(`Chokepoint hub pulse is invalid for ${chokepoint.id}`);
     }
-    return {
-      chokepoint,
-      region: CHOKEPOINT_CONTENT[chokepoint.id]?.region || 'Strategic maritime waterway',
-      score,
-      status,
-      congestion,
-      aisSnapshotAvailable,
-      asOf,
-    };
+    try {
+      return chokepointHubRow({
+        id: chokepoint.id,
+        slug: chokepoint.slug,
+        displayName: chokepoint.displayName,
+        region: CHOKEPOINT_CONTENT[chokepoint.id]?.region || 'Strategic maritime waterway',
+      }, {
+        score: pulse.disruptionScore,
+        status: pulse.status,
+        congestion: pulse.congestion,
+        aisSnapshotAvailable: pulse.aisSnapshotAvailable,
+        asOf,
+      });
+    } catch {
+      throw new Error(`Chokepoint hub pulse is invalid for ${chokepoint.id}`);
+    }
   });
 }
 
 function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, baseUrl, lastmod, snapshotPath }) {
   const path = '/chokepoints/';
-  const description = `Live status of the ${chokepoints.length} maritime chokepoints, from Hormuz, Suez and Bab el-Mandeb to Malacca and Panama: disruption scores, AIS congestion and last-update times.`;
+  const { title, description } = chokepointHubHead({ count: chokepoints.length, capturedAt: livePulse.capturedAt });
   const updatedAt = chokepointHubRows
     .map((row) => row.asOf)
     .sort((left, right) => Date.parse(left) - Date.parse(right))
     .at(-1);
-  const highestScore = Math.max(...chokepointHubRows.map((row) => row.score));
-  const mostDisruptedNames = chokepointHubRows
-    .filter((row) => row.score === highestScore)
-    .map((row) => row.chokepoint.displayName);
-  // State the coverage this snapshot actually has. The answer used to assert
-  // four scoring inputs flatly while the detail pages withheld three of them,
-  // so the hub contradicted the pages it indexes (#7530).
-  const congestionPublished = chokepointHubRows.filter((row) => row.aisSnapshotAvailable).length;
-  const congestionCoverageClause = congestionPublished === chokepointHubRows.length
-    ? `in this snapshot all ${chokepointHubRows.length} waterways publish an AIS congestion reading`
-    : congestionPublished === 0
-      ? `in this snapshot the AIS snapshot is unavailable, so none of the ${chokepointHubRows.length} waterways publish an AIS congestion reading`
-      : `in this snapshot ${congestionPublished} of ${chokepointHubRows.length} waterways publish an AIS congestion reading`;
   // The committed EIA series covers 7 of the 13 tracked waterways. Publish the
   // EIA row name alongside ours wherever the registry maps them differently
   // (Dover Strait draws on the Danish Straits row), so the substitution is
@@ -4447,20 +4564,7 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
     .map((row) => ({ row, eia: EIA_OIL_TRANSIT_BASELINES.byRegistryId[row.chokepoint.id] }))
     .filter(({ eia }) => eia)
     .sort((left, right) => right.eia.mbd - left.eia.mbd);
-  const hubFaqs = [
-    {
-      question: 'Which maritime chokepoints are most disrupted?',
-      answer: `The published ${formatStaticDateTime(updatedAt)} snapshot gives the highest disruption score to ${formatProseList(mostDisruptedNames)}, each at ${formatScore(highestScore, OBSERVED_EVIDENCE)}/100. The table covers all ${chokepointHubRows.length} tracked waterways and shows each source timestamp. A higher score means more current pressure, but the badge is a risk signal and does not declare unrestricted passage or operational closure.`,
-    },
-    {
-      question: 'How does World Monitor score chokepoint status?',
-      answer: `World Monitor scores each waterway 0-100 from ${formatProseList(CHOKEPOINT_SCORE_INPUTS.map((input) => input.label))}. ${formatProseList(CHOKEPOINT_SCORE_CONTEXT_ONLY)} are published as context rather than score inputs. Each source controls only its own values, so unavailable evidence is withheld rather than published as a measured zero or a calm reading — ${congestionCoverageClause}. The methodology documents the inputs and score bands.`,
-    },
-    {
-      question: 'Why do some chokepoint pages show fewer metrics than others?',
-      answer: 'A metric appears only when the source behind it reported for that snapshot. Navigational warnings, AIS disruptions and AIS congestion each depend on their own feed. The latest daily transit count, its 7-day average and the week-over-week movement are IMF PortWatch figures and are withheld together when PortWatch has no history for the waterway; the year-earlier comparison is omitted when no baseline was stored. Unavailable values can appear as an em dash or be hidden, depending on the metric, so a sparse page means missing evidence, not a calm waterway. Published revisions to these rules are in the corrections log.',
-    },
-  ];
+  const hubFaqs = chokepointHubFaqs(chokepointHubRows);
   const datasetId = `${absoluteUrl(baseUrl, path)}#status-dataset`;
   const itemListId = `${absoluteUrl(baseUrl, path)}#status-list`;
   const itemListElement = chokepointHubRows.map((row, index) => {
@@ -4474,13 +4578,7 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
         '@type': 'Place',
         name: row.chokepoint.displayName,
         url,
-        additionalProperty: [
-          { '@type': 'PropertyValue', name: 'Disruption score', value: row.score, minValue: 0, maxValue: 100 },
-          { '@type': 'PropertyValue', name: 'Status', value: row.status },
-          ...(row.aisSnapshotAvailable
-            ? [{ '@type': 'PropertyValue', name: 'AIS congestion', value: row.congestion }]
-            : []),
-        ],
+        additionalProperty: chokepointHubItemProperties(row),
       },
     };
   });
@@ -4489,15 +4587,7 @@ function renderChokepointsIndex({ chokepoints, chokepointHubRows, livePulse, bas
       <p class="lede">${escapeHtml(description)}</p>
       <p>For the step-by-step monitoring procedure, see <a href="/use-cases/monitor-supply-chain-disruptions/">Monitor supply chain disruptions</a>.</p>
       <p>${hubDashboardCta('chokepoints', baseUrl)}</p>
-${hubFaqs.map((faq) => `      <h2 data-chokepoint-hub-faq>${escapeHtml(faq.question)}</h2>
-      <p>${escapeHtml(faq.answer)}</p>`).join('\n')}
-      <div class="table-scroll"><table data-chokepoint-status>
-        <caption>Published chokepoint status snapshot updated ${escapeHtml(formatStaticDateTime(updatedAt))}</caption>
-        <thead><tr><th scope="col">Chokepoint</th><th scope="col">Region</th><th scope="col">Disruption score</th><th scope="col">Status</th><th scope="col">AIS congestion</th><th scope="col">Updated</th></tr></thead>
-        <tbody>
-${chokepointHubRows.map((row) => `          <tr><td><a href="/chokepoints/${row.chokepoint.slug}/">${escapeHtml(row.chokepoint.displayName)}</a></td><td data-hub-region>${escapeHtml(row.region)}</td><td><data data-hub-score value="${escapeHtml(row.score)}">${escapeHtml(formatScore(row.score, OBSERVED_EVIDENCE))}</data></td><td data-hub-status>${escapeHtml(row.status)}</td><td data-hub-congestion>${escapeHtml(row.congestion)}</td><td><time data-hub-updated datetime="${escapeHtml(row.asOf)}">${escapeHtml(formatStaticDateTime(row.asOf))}</time></td></tr>`).join('\n')}
-        </tbody>
-      </table></div>
+${renderChokepointHubLiveSection(chokepointHubRows)}
       <h2>How much oil moves through each waterway</h2>
       <p>Disruption scores describe current pressure, not importance. The committed ${escapeHtml(String(EIA_OIL_TRANSIT_BASELINES.referenceYear))} ${escapeHtml(EIA_OIL_TRANSIT_BASELINES.source)} series gives a volume baseline for ${oilTransitRows.length} of the ${chokepointHubRows.length} tracked waterways, which is what separates a high score on a marginal strait from a high score on a corridor that moves a fifth of seaborne oil. Where our name and the EIA row differ, both are shown — the Dover Strait page draws on the EIA Danish Straits row.</p>
       <div class="table-scroll"><table data-chokepoint-oil-transit>
@@ -4518,15 +4608,24 @@ ${chokepointHubRows.map((row) => {
         <dd>${escapeHtml(opening || `${row.chokepoint.displayName} is a tracked maritime chokepoint in the ${row.region} corridor.`)}</dd>`;
   }).join('\n')}
       </dl>
+      <h2 id="open-data">Download the daily status archive</h2>
+      <p data-chokepoint-open-data>The status of all ${chokepointHubRows.length} waterways is also published once a day as an open dataset. It is free to reuse under <a rel="license" href="${CHOKEPOINT_OPEN_DATA.licenseUrl}">CC BY 4.0</a> with credit to World Monitor, and needs no key or signup. Each daily file keeps that day's disruption score, status, warning counts, AIS congestion, transit counts and flow ratio, and earlier days are never rewritten.</p>
+      <ul data-chokepoint-open-data-files>
+        <li><a href="${CHOKEPOINT_OPEN_DATA.basePath}latest.json">Latest snapshot (JSON)</a></li>
+        <li><a href="${CHOKEPOINT_OPEN_DATA.basePath}latest.csv">Latest snapshot (CSV)</a></li>
+        <li><a href="${CHOKEPOINT_OPEN_DATA.basePath}index.json">Available dates</a></li>
+        <li><a href="${CHOKEPOINT_OPEN_DATA.basePath}README.md">Datasheet: columns, withheld fields, licence and limits</a></li>
+        <li><a href="${CHOKEPOINT_OPEN_DATA.basePath}schema.json">JSON Schema</a></li>
+      </ul>
       <h2>How this list is scoped</h2>
       <p>The ${chokepointHubRows.length} waterways come from a committed registry, not from whatever is in the news. Each has a detail page carrying the same four-source status block, the modelled corridors that route through it, and its alternatives when it is unavailable. A waterway enters the registry because traffic there has no cheap substitute — the test is substitutability, not incident count — so the list changes rarely and changes are recorded in the corrections log.</p>
       <h2>What these pages are not</h2>
-      <p>They are not a navigation product and not an open/closed declaration. A score is a triage signal built from the sources named above; it does not authorise or discourage a transit, and it carries no view on the legality or safety of any particular voyage. Daily transit counts are IMF PortWatch figures from satellite AIS, published about four days after the day they cover, not a port authority figure, and the oil volumes above are a ${escapeHtml(String(EIA_OIL_TRANSIT_BASELINES.referenceYear))} annual-average baseline rather than current throughput.</p>
-      <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)} ${CHOKEPOINT_REGISTRY_PATH}">Sources: World Monitor weekly pulse snapshot and World Monitor chokepoint registry. Published ${escapeHtml(prettyDate(livePulse.capturedAt))}. Methodology: <a href="/docs/methodology/chokepoints">chokepoint disruption scoring</a>. Published revisions: <a href="/docs/corrections">corrections log</a>.</p>`;
+      <p>They are not a navigation product and not an open/closed declaration. A score is a triage signal built from the sources named above; it does not authorise or discourage a transit, and it carries no view on the legality or safety of any particular voyage. Daily transit counts are IMF PortWatch figures from satellite AIS, published with a lag of several days, not a port authority figure, and the oil volumes above are a ${escapeHtml(String(EIA_OIL_TRANSIT_BASELINES.referenceYear))} annual-average baseline rather than current throughput.</p>
+${renderChokepointHubSourceLine({ snapshotPath, registryPath: CHOKEPOINT_REGISTRY_PATH, publishedLabel: prettyDate(livePulse.capturedAt) })}`;
   return pageDocument({
     baseUrl,
     path,
-    title: 'Maritime Chokepoints: Live Shipping Lane Status | World Monitor',
+    title,
     description,
     lastmod,
     jsonLd: [
@@ -4545,7 +4644,7 @@ ${chokepointHubRows.map((row) => {
         '@type': 'Dataset',
         '@id': datasetId,
         name: `World Monitor maritime chokepoint status snapshot for ${livePulse.capturedAt}`,
-        description,
+        description: `Weekly pulse snapshot of the ${chokepoints.length} maritime chokepoints captured ${livePulse.capturedAt}: disruption scores, AIS congestion and observation timestamps.`,
         url: absoluteUrl(baseUrl, path),
         identifier: 'world-monitor-chokepoint-status',
         keywords: ['maritime chokepoints', 'shipping disruption', 'AIS congestion', 'maritime risk'],
@@ -4575,6 +4674,7 @@ ${chokepointHubRows.map((row) => {
         itemListOrder: 'https://schema.org/ItemListUnordered',
         itemListElement,
       },
+      chokepointOpenDataLd(baseUrl, chokepointHubRows.length),
       dataCatalogLd(baseUrl),
     ],
     breadcrumbs: breadcrumbLd(baseUrl, [
@@ -4696,7 +4796,18 @@ function renderChokepointPage({
   const content = CHOKEPOINT_CONTENT[chokepoint.id] || {};
   const blurb = content.blurb
     || `${chokepoint.displayName} is one of the 13 canonical maritime chokepoints tracked by World Monitor.`;
-  const description = content.metaDescription ?? chokepointMetaDescription(chokepoint.displayName);
+  const pulse = livePulse?.chokepoints?.[chokepoint.id] || null;
+  const isAnswerPage = content.answerHead === true;
+  const answerHead = isAnswerPage
+    ? chokepointAnswerHead({ displayName: chokepoint.displayName, pulse })
+    : null;
+  const description = answerHead?.description
+    ?? content.metaDescription ?? chokepointMetaDescription(chokepoint.displayName);
+  const title = answerHead?.title
+    ?? content.metaTitle ?? `${chokepoint.displayName} Chokepoint Status | World Monitor`;
+  const pageDateModified = isAnswerPage
+    ? (pulse?.asOf ? String(pulse.asOf).slice(0, 10) : lastmod)
+    : undefined;
   const mapUrl = absoluteUrl(baseUrl, `/dashboard?chokepoint=${encodeURIComponent(chokepoint.id)}`);
 
   const routes = chokepoint.routeIds
@@ -4738,14 +4849,24 @@ function renderChokepointPage({
 
   const liveSection = renderChokepointLiveSection({
     chokepoint,
-    pulse: livePulse?.chokepoints?.[chokepoint.id] || null,
+    pulse,
+    answerHead: isAnswerPage,
   });
 
   const body = `      <p class="eyebrow">Chokepoint</p>
       <h1>${escapeHtml(content.heading ?? chokepoint.displayName)}</h1>
-      <p class="lede">${escapeHtml(blurb)}</p>
 ${liveSection}
+      <p class="lede">${escapeHtml(blurb)}</p>
       <a class="cta" href="${escapeHtml(mapUrl)}">Open ${escapeHtml(chokepoint.displayName)} on the live map →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-chokepoints',
+  campaign: chokepoint.slug,
+  placementPrefix: 'chokepoint-cta',
+  escapeHtml,
+  proLabel: `Set ${chokepoint.displayName} Pro alerts`,
+  note: `Track ${chokepoint.displayName} transit disruptions via Pro alerts, API, or MCP:`,
+})}
       <section class="grid" aria-label="Chokepoint overview">
 ${tiles}
       </section>
@@ -4821,7 +4942,7 @@ ${relatedItems.map((item) => `        <li>${item}</li>`).join('\n')}
   return pageDocument({
     baseUrl,
     path,
-    title: content.metaTitle ?? `${chokepoint.displayName} Chokepoint Status | World Monitor`,
+    title,
     description,
     lastmod,
     extraStyles: `
@@ -4837,6 +4958,7 @@ ${relatedItems.map((item) => `        <li>${item}</li>`).join('\n')}
         description,
         url: absoluteUrl(baseUrl, path),
         inLanguage: 'en-US',
+        dateModified: pageDateModified,
         about: {
           '@type': 'Place',
           name: chokepoint.displayName,
@@ -4905,14 +5027,25 @@ export function normalizeActiveWars(record, capturedAt) {
   return { ...record, monthLabel: `${MONTHS[Number(month[2]) - 1]} ${month[1]}` };
 }
 
-function listPhrase(items) {
-  if (items.length <= 1) return items.join('');
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+const UCDP_ACTOR_LABELS = Object.freeze({
+  SFA: 'Sudan Founding Alliance (SFA)',
+  EPFAS: 'Ethiopian Peoples’ Forces Alliance for Survival (EPFAS)',
+  SCEF: 'Resistance coalition (SCEF)',
+  FRN: 'Front for the Refoundation of the Nation (FRN)',
+  JNIM: 'JNIM (al-Qaeda affiliate)',
+  TTP: 'Tehrik-i-Taliban Pakistan (TTP)',
+  IS: 'Islamic State (IS)',
+  FLA: 'Azawad Liberation Front (FLA)',
+});
+
+function formatUcdpActor(actor) {
+  return UCDP_ACTOR_LABELS[actor] ?? actor;
 }
 
 function activeWarSides(row) {
-  return row.sideA && row.sideB ? `${row.sideA} vs ${row.sideB}` : 'Sides not yet identified by UCDP';
+  return row.sideA && row.sideB
+    ? `${formatUcdpActor(row.sideA)} vs ${formatUcdpActor(row.sideB)}`
+    : 'Sides not yet identified by UCDP';
 }
 
 function activeWarsAnswer(activeWars) {
@@ -4927,13 +5060,13 @@ function activeWarsDescription(activeWars, crisisCount) {
   const names = activeWars.conflicts.map((row) => row.name);
   for (let leaders = Math.min(3, names.length); leaders >= 0; leaders -= 1) {
     const led = leaders > 0 ? `, led by ${listPhrase(names.slice(0, leaders))}` : '';
-    const description = `${activeWars.countryCount} ${activeWars.countryCount === 1 ? 'country' : 'countries'} had ${activeWars.threshold}+ deaths in state-based armed conflict in ${activeWars.monthLabel} (UCDP)${led}. Ranked list and ${crisisCount} crisis trackers.`;
+    const description = `Live global conflict tracker: ${activeWars.countryCount} ${activeWars.countryCount === 1 ? 'country' : 'countries'} had ${activeWars.threshold}+ deaths in state-based armed conflict in ${activeWars.monthLabel} (UCDP)${led}. Ranked list and ${crisisCount} crisis trackers.`;
     if (description.length <= META_DESCRIPTION_MAX) return description;
   }
   throw new Error('crises hub description exceeds the meta description limit');
 }
 
-function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
+function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, crises, baseUrl, lastmod }) {
   const rows = activeWars.conflicts.map((row, index) => {
     const country = row.code ? countryByCode.get(row.code) : null;
     const name = country
@@ -4949,7 +5082,21 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
   const belowSentence = below > 0
     ? `${below} more ${below === 1 ? 'country' : 'countries'} recorded state-based fighting with fewer than ${activeWars.threshold} deaths that month. `
     : '';
+  const liveTrackers = crises.slice(0, 6).map(
+    (crisis) => `<a href="/crises/${escapeHtml(crisis.slug)}/">${escapeHtml(crisis.shortTitle)}</a>`,
+  );
+  const updatedClause = lastmod ? ` Page updated ${timeMarkup(lastmod)}.` : '';
+  const conflictCount = activeWarConflicts(activeWars).length;
   return `      <p class="lede" data-active-wars-answer>${escapeHtml(activeWarsAnswer(activeWars))}</p>
+      <p data-how-many-wars-link>Counted by pair of warring sides instead of by country, that is ${conflictCount} armed ${conflictCount === 1 ? 'conflict' : 'conflicts'}: <a href="${HOW_MANY_WARS_PATH}">how many wars there are right now</a>.</p>
+      <p data-active-wars-live-summary>For today&#39;s developments across ${crises.length} active crisis trackers — including ${listPhrase(liveTrackers)} — open the live map or the <a href="/monitor-the-situation/">monitor the situation</a> board.${updatedClause}</p>
+      <p>${hubDashboardCta('crises', baseUrl)}</p>
+      <div class="grid" data-active-wars-metrics>
+        <div class="metric"><span>Countries (${activeWars.threshold}+ deaths)</span><strong>${escapeHtml(String(activeWars.countryCount))}</strong><small>${escapeHtml(activeWars.monthLabel)} UCDP</small></div>
+        <div class="metric"><span>Armed conflicts</span><strong>${escapeHtml(String(conflictCount))}</strong></div>
+        <div class="metric"><span>Curated crisis trackers</span><strong>${escapeHtml(String(crises.length))}</strong></div>
+        <div class="metric"><span>Latest event in ledger</span><strong>${timeMarkup(activeWars.latestEventDate)}</strong></div>
+      </div>
       <div class="table-scroll"><table data-active-wars>
           <caption>Countries with at least ${activeWars.threshold} deaths in state-based armed conflict, ${escapeHtml(activeWars.monthLabel)}. Deaths are UCDP best estimates. Main sides are the pair with the most deaths in that country.</caption>
           <thead><tr><th scope="col">Rank</th><th scope="col">Country</th><th scope="col">Deaths</th><th scope="col">Main sides</th><th scope="col">Tracker</th></tr></thead>
@@ -4957,7 +5104,7 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode }) {
 ${rows.join('\n')}
           </tbody>
         </table></div>
-      <p>${belowSentence}State-based means a government fought on at least one side. UCDP counts fighting only between armed groups, and attacks on civilians, separately; neither is in this list. UCDP publishes each month about four weeks after it ends, so the list trails the news: the newest event in this release is dated ${timeMarkup(activeWars.latestEventDate)}. For what is happening today, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
+      <p>${belowSentence}State-based means a government fought on at least one side. UCDP counts fighting only between armed groups, and attacks on civilians, separately; neither is in this list. UCDP publishes each month about four weeks after it ends, so the monthly fatality ledger trails breaking news: the newest event in this release is dated ${timeMarkup(activeWars.latestEventDate)}. For what is happening today, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
       <p class="source">Source: <a href="https://ucdp.uu.se/">Uppsala Conflict Data Program</a>, Georeferenced Event Dataset candidate release, read through the World Monitor API (<code>/api/conflict/v1/list-ucdp-events</code>).</p>`;
 }
 
@@ -4983,7 +5130,7 @@ function renderCrisesIndex({ crises, baseUrl, lastmod, activeWars = null, countr
   const lede = 'Curated, bounded crisis trackers that combine stable coverage definitions with World Monitor’s maintained country-level humanitarian summaries.';
   const description = activeWars
     ? activeWarsDescription(activeWars, crises.length)
-    : `Monthly conflict trackers for ${crises.length} crises, including Ukraine, Sudan, Myanmar, Palestine and the Red Sea, built from UN OCHA HDX HAPI event and fatality data.`;
+    : `Live global conflict tracker: ${crises.length} crisis trackers, including Ukraine, Sudan, Myanmar, Palestine and the Red Sea, from UN OCHA HDX HAPI data.`;
   const trackers = `      <p${activeWars ? '' : ' class="lede"'}>${escapeHtml(lede)}</p>
       <p>Each tracker has a fixed, reviewable geographic boundary. The static page explains that boundary and ships a dated maintained-month pulse; JavaScript can refresh newer values and fails closed when a country summary is unavailable.</p>
       <p>For the step-by-step verification procedure, see <a href="/use-cases/verify-breaking-news/">Verify breaking news</a>.</p>
@@ -4994,7 +5141,7 @@ ${crises.map((crisis) => `        <a class="card" href="/crises/${escapeHtml(cri
   const head = activeWars
     ? `      <p class="eyebrow">Active armed conflicts, ${escapeHtml(activeWars.monthLabel)}</p>
       <h1>Wars happening right now</h1>
-${renderActiveWars(activeWars, { countryByCode, crisisByCountryCode })}
+${renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, crises, baseUrl, lastmod })}
       <h2>Current crisis trackers</h2>
 ${trackers}`
     : `      <p class="eyebrow">Bounded trackers</p>
@@ -5031,9 +5178,14 @@ ${trackers}`;
   return pageDocument({
     baseUrl,
     path,
+    // Both phrases rank and fill the length budget, so the brand suffix gives way.
     title: activeWars
-      ? `Wars Happening Right Now: ${activeWars.countryCount} Active Conflicts | World Monitor`
-      : 'Crisis Trackers: Ukraine, Sudan, Red Sea | World Monitor',
+      ? (() => {
+        const conflictCount = activeWarConflicts(activeWars).length;
+        const quantified = `${conflictCount} Wars Happening Right Now: Global Conflict Tracker`;
+        return quantified.length <= 60 ? quantified : 'Wars Happening Right Now: Global Conflict Tracker';
+      })()
+      : 'Global Conflict Tracker: Ukraine, Sudan, Red Sea | World Monitor',
     description,
     lastmod,
     jsonLd: [
@@ -5044,6 +5196,7 @@ ${trackers}`;
         description,
         url: absoluteUrl(baseUrl, path),
         inLanguage: 'en-US',
+        ...(lastmod ? { dateModified: lastmod } : {}),
       },
       ...warsLd,
       dataCatalogLd(baseUrl),
@@ -5051,6 +5204,442 @@ ${trackers}`;
     breadcrumbs: breadcrumbLd(baseUrl, [
       { name: 'Home', path: '/' },
       { name: 'Crises', path },
+    ]),
+    body,
+  });
+}
+
+const HOW_MANY_WARS_QUESTION = 'How many wars are there right now?';
+const ANSWER_FAQ_STYLES = `
+      details[data-answer-faq] { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--panel); }
+      details[data-answer-faq] summary { cursor: pointer; color: var(--text); font-weight: 600; }
+      details[data-answer-faq] p { margin: 8px 0 0; }
+`;
+
+function howManyWarsTitle(activeWars, conflicts) {
+  if (!activeWars) return 'How Many Wars Are There Right Now? | World Monitor';
+  const candidates = ['Armed Conflict', 'Conflict'].map((noun) => (
+    `How Many Wars Are There? ${plural(conflicts.length, noun)} in ${activeWars.monthLabel}`
+  ));
+  return candidates.find((title) => [...title].length <= CRISIS_TITLE_MAX) ?? candidates.at(-1);
+}
+
+function howManyWarsDescription(activeWars, conflicts) {
+  if (!activeWars) {
+    return 'How many wars are there right now? World Monitor counts armed conflicts in UCDP\'s latest month by pair of warring sides, with its method and sources.';
+  }
+  const leaders = conflicts.map((conflict) => conflict.countries[0].name);
+  const head = `${plural(conflicts.length, 'armed conflict')} in ${plural(activeWars.countryCount, 'country', 'countries')} in ${activeWars.monthLabel}: each country had ${activeWars.threshold}+ deaths in state-based fighting (UCDP).`;
+  for (let count = Math.min(3, leaders.length); count >= 0; count -= 1) {
+    const description = count > 0 ? `${head} Deadliest: ${listPhrase(leaders.slice(0, count))}.` : head;
+    if (description.length <= META_DESCRIPTION_MAX) return description;
+  }
+  throw new Error(`${HOW_MANY_WARS_PATH} description exceeds the meta description limit`);
+}
+
+function conflictCountries(conflict) {
+  return listPhrase(conflict.countries.map((row) => row.name));
+}
+
+function howManyWarsLede(activeWars, conflicts, fact) {
+  const top = conflicts.slice(0, 3);
+  const deadliest = `The deadliest ${top.length === 1 ? 'was' : 'were'} in ${listPhrase(top.map((conflict, index) => (
+    `${conflictCountries(conflict)} (${conflict.deaths.toLocaleString('en-US')}${index === 0 ? ' deaths' : ''})`
+  )))}.`;
+  const below = activeWars.belowThresholdCount;
+  const belowSentence = below > 0
+    ? ` ${below} more ${below === 1 ? 'country' : 'countries'} recorded state-based fighting with fewer than ${activeWars.threshold} deaths that month.`
+    : '';
+  return `${fact.sentence} ${fact.definition} ${deadliest}${belowSentence}`;
+}
+
+function howManyWarsFaqs(activeWars, conflicts, fact, lede) {
+  const answer = fact
+    ? `${fact.sentence} ${fact.definition}`
+    : lede;
+  const differ = activeWars
+    ? `They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government. Counted by country, this page's figure is ${plural(activeWars.countryCount, 'country', 'countries')}; counted by pair of sides, it is ${plural(conflicts.length, 'armed conflict')}.`
+    : 'They use another threshold, unit or period: a year instead of a month, countries instead of pairs of sides, or every armed group instead of fighting that involves a government.';
+  const current = activeWars
+    ? `UCDP publishes each month about four weeks after it ends, and World Monitor reads its newest release into a weekly snapshot. The newest event in this release is dated ${prettyDate(activeWars.latestEventDate)}.`
+    : 'UCDP publishes each month about four weeks after it ends, and World Monitor reads its newest release into a weekly snapshot.';
+  return [
+    { question: HOW_MANY_WARS_QUESTION, answer },
+    {
+      question: 'Is every armed conflict counted here a war?',
+      answer: `No. UCDP calls a conflict a war when it causes at least 1,000 battle-related deaths in a calendar year. This page counts every conflict that caused ${activeWars ? `at least ${activeWars.threshold} deaths` : 'deaths above its monthly threshold'} in one country in one month, so it includes conflicts below that level.`,
+    },
+    { question: 'Why do other counts of wars differ?', answer: differ },
+    { question: 'How current is the count?', answer: current },
+  ];
+}
+
+function renderHowManyWarsPage({ activeWars, countryByCode = new Map(), baseUrl, lastmod }) {
+  const path = HOW_MANY_WARS_PATH;
+  // A citation link, not a data source, so it stays out of the attribution
+  // inventory's URL-constant scan.
+  const definitionsHref = 'https://www.uu.se/en/department/peace-and-conflict-research/research/ucdp/ucdp-definitions';
+  const conflicts = activeWars ? activeWarConflicts(activeWars) : [];
+  const fact = answerFact('active-wars', { activeWars });
+  const title = howManyWarsTitle(activeWars, conflicts);
+  const description = howManyWarsDescription(activeWars, conflicts);
+  const lede = fact
+    ? howManyWarsLede(activeWars, conflicts, fact)
+    : `World Monitor withholds the count this week. The weekly snapshot holds no UCDP month that ended within the last ${ACTIVE_WARS_MAX_AGE_DAYS} days, and an older month would answer "right now" with a stale figure.`;
+  const faqs = howManyWarsFaqs(activeWars, conflicts, fact, lede);
+  const countryCell = (row) => {
+    const country = row.code ? countryByCode.get(row.code) : null;
+    return country
+      ? `<a href="/countries/${escapeHtml(country.slug)}/">${escapeHtml(row.name)}</a>`
+      : escapeHtml(row.name);
+  };
+  const table = activeWars
+    ? `      <div class="table-scroll"><table data-how-many-wars>
+          <caption>Armed conflicts in ${escapeHtml(activeWars.monthLabel)}: countries with at least ${activeWars.threshold} deaths in state-based fighting, grouped by the pair of warring sides that caused the most deaths in each. Deaths and events are those countries' totals for all state-based fighting that month, UCDP best estimates.</caption>
+          <thead><tr><th scope="col">Conflict (main sides)</th><th scope="col">Countries</th><th scope="col">Deaths</th><th scope="col">Events</th></tr></thead>
+          <tbody>
+${conflicts.map((conflict) => `            <tr data-conflict><td>${escapeHtml(activeWarSides(conflict))}</td><td>${conflict.countries.map(countryCell).join(', ')}</td><td><data value="${conflict.deaths}">${conflict.deaths.toLocaleString('en-US')}</data></td><td><data value="${conflict.events}">${conflict.events.toLocaleString('en-US')}</data></td></tr>`).join('\n')}
+          </tbody>
+        </table></div>`
+    : '';
+  const dated = activeWars
+    ? `      <p data-answer-dates>Figures from UCDP's Georeferenced Event Dataset, candidate release${activeWars.candidateVersion ? ` ${escapeHtml(activeWars.candidateVersion)}` : ''}, whose newest event is dated ${timeMarkup(activeWars.latestEventDate)}, read into World Monitor's weekly snapshot. Page updated ${timeMarkup(lastmod)}.</p>`
+    : `      <p data-answer-dates>Page updated ${timeMarkup(lastmod)}.</p>`;
+  const counted = activeWars
+    ? ` Counting countries gives ${activeWars.countryCount}; counting pairs of sides gives ${conflicts.length}.`
+    : '';
+  const body = `      <p class="eyebrow">${activeWars ? `Armed conflicts, ${escapeHtml(activeWars.monthLabel)}` : 'Armed conflicts'}</p>
+      <h1>${escapeHtml(HOW_MANY_WARS_QUESTION)}</h1>
+      <p class="lede answer" data-how-many-wars-answer>${escapeHtml(lede)}</p>
+${dated}
+${table}
+      <h2>Why counts of wars differ</h2>
+      <p>A count depends on its threshold, its unit and its period. UCDP's <a href="${definitionsHref}">definitions</a> call a state-based armed conflict one with at least 25 battle-related deaths in a calendar year and a government on at least one side, and a war one with at least 1,000 battle-related deaths in a calendar year. This page applies ${activeWars ? `a ${activeWars.threshold}-death threshold` : 'a death threshold'} to one month and to each country. A conflict that is active but caused fewer deaths that month drops out, and a war fought in two countries counts once only when the same pair of sides is the deadliest in both.${counted}</p>
+      <p>When no government takes part, UCDP files the violence in its own non-state category; deliberate killing of civilians goes in a third, one-sided violence. Neither is in this count, so lists that include them count more.</p>
+      <h2>How World Monitor counts</h2>
+      <ol>
+        <li>Read UCDP's newest monthly candidate release of the Georeferenced Event Dataset and take its latest complete month.</li>
+        <li>Keep state-based events: fighting with a government on at least one side.</li>
+        <li>Add up deaths, using UCDP's best estimates, by the country where each event happened. Events UCDP files under Israel that took place in Gaza or the West Bank count for Palestine.</li>
+        <li>Keep each country with ${activeWars ? `at least ${activeWars.threshold} deaths` : 'deaths above the threshold'} that month and name the pair of sides that caused the most deaths there.</li>
+        <li>Count each distinct pair once, whichever side UCDP lists first. A country whose deadliest pair UCDP has not yet identified counts on its own.</li>
+      </ol>
+      <p>When the latest UCDP month ended more than ${ACTIVE_WARS_MAX_AGE_DAYS} days before the weekly snapshot, the page withholds the count rather than call an old month current.</p>
+      <h2>Frequently asked questions</h2>
+${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
+      <h2>Related pages</h2>
+      <p>For the list ranked by country, with the main sides and the matching crisis trackers, see <a href="/crises/">wars happening right now</a>. For today's developments, use the <a href="/monitor-the-situation/">monitor the situation</a> board.</p>
+      <p class="source">Source: <a href="https://ucdp.uu.se/">Uppsala Conflict Data Program</a>, Georeferenced Event Dataset candidate release${activeWars?.candidateVersion ? ` ${escapeHtml(activeWars.candidateVersion)}` : ''}, read through the World Monitor API (<code>/api/conflict/v1/list-ucdp-events</code>). Definitions: <a href="${definitionsHref}">UCDP definitions</a>.</p>`;
+  return pageDocument({
+    baseUrl,
+    path,
+    title,
+    description,
+    lastmod,
+    extraStyles: ANSWER_FAQ_STYLES,
+    jsonLd: [
+      {
+        '@context': SCHEMA_ORG_CONTEXT_URL,
+        '@type': 'WebPage',
+        name: HOW_MANY_WARS_QUESTION,
+        description,
+        url: absoluteUrl(baseUrl, path),
+        inLanguage: 'en-US',
+        dateModified: lastmod,
+      },
+      faqPageLd(faqs),
+      ...(activeWars
+        ? [{
+          '@context': SCHEMA_ORG_CONTEXT_URL,
+          '@type': 'ItemList',
+          name: `Armed conflicts with at least ${activeWars.threshold} deaths in a country, ${activeWars.monthLabel}`,
+          numberOfItems: conflicts.length,
+          itemListOrder: 'https://schema.org/ItemListOrderDescending',
+          itemListElement: conflicts.map((conflict, index) => ({
+            '@type': 'ListItem',
+            position: index + 1,
+            name: `${activeWarSides(conflict)}: ${conflictCountries(conflict)}, ${conflict.deaths.toLocaleString('en-US')} deaths`,
+          })),
+        }]
+        : []),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' },
+      { name: 'Crises', path: '/crises/' },
+      { name: 'How many wars', path },
+    ]),
+    body,
+  });
+}
+
+const MILITARY_FLIGHTS_QUESTION = 'Where can I see live military flights?';
+const MILITARY_FLIGHTS_DASHBOARD_PATH = '/dashboard?layers=military&timeRange=24h';
+// The seeder's aircraft types (MilitaryAircraftType in src/types/index.ts).
+const MILITARY_AIRCRAFT_TYPE_LABELS = Object.freeze({
+  fighter: 'Fighter',
+  bomber: 'Bomber',
+  transport: 'Transport',
+  tanker: 'Tanker',
+  awacs: 'Airborne early warning (AWACS)',
+  reconnaissance: 'Reconnaissance',
+  helicopter: 'Helicopter',
+  drone: 'Drone',
+  patrol: 'Maritime patrol',
+  special_ops: 'Special operations',
+  vip: 'Government and VIP transport',
+  unknown: 'Type not identified',
+});
+function militaryFlightsWhere(airToolAccess) {
+  return `You can watch military flights live on the World Monitor map with the Military Activity layer on, check one country with the airspace-disruption checker, or ask an AI agent to call the get_global_air_activity MCP tool (${airToolAccess}).`;
+}
+
+function militaryAircraftTypeLabel(type) {
+  return MILITARY_AIRCRAFT_TYPE_LABELS[type] ?? type.replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function militaryFlightsDescription(reading) {
+  const candidates = reading
+    ? [
+      `${reading.total} military aircraft tracked worldwide at ${reading.time} on ${reading.dayLabel} (adsb.lol, Wingbits). Watch them live on the World Monitor map, by country or via MCP.`,
+      `${reading.total} military aircraft tracked worldwide at ${reading.time} on ${reading.dayLabel} (adsb.lol, Wingbits). Watch them live on the World Monitor map.`,
+    ]
+    : ['Where to see live military flights: the World Monitor map layer, a per-country airspace check and an MCP tool, with what public flight tracking cannot show.'];
+  const description = candidates.find((candidate) => candidate.length <= META_DESCRIPTION_MAX);
+  if (!description) throw new Error(`${MILITARY_FLIGHTS_PATH} description exceeds the meta description limit`);
+  return description;
+}
+
+function militaryFlightsFaqs(fact, lede) {
+  return [
+    { question: MILITARY_FLIGHTS_QUESTION, answer: lede },
+    {
+      question: 'Can I see every military aircraft?',
+      answer: 'No. Many military aircraft fly with their transponders off or set to stop broadcasting their position, and ground receivers miss aircraft over oceans and remote areas. The map shows what public flight-tracking networks can see, and an empty patch of sky is not proof that nothing is flying there.',
+    },
+    {
+      question: 'Why does the count change through the day?',
+      answer: `Flying follows the working day in each region, so the worldwide count rises and falls as the day moves around the globe: across a day of five-minute readings in November 2026, the lowest counts came around 04:00 UTC and the highest in the afternoon UTC. ${fact ? 'The figure on this page is one reading from the weekly snapshot, taken early on a Monday UTC, so read it as one moment, not a daily average.' : 'The weekly snapshot takes one reading early on a Monday UTC, so read any count it states as one moment, not a daily average.'}`,
+    },
+    {
+      question: 'Does a military aircraft on the map mean an operation is under way?',
+      answer: 'No. Many tracked military flights are transport and refuelling sorties, and the map records where an aircraft is, not why it is flying. Presence alone does not establish a mission, a target or a threat.',
+    },
+  ];
+}
+
+function renderLiveMilitaryFlightsPage({ livePulse, coverageCatalog, baseUrl, lastmod }) {
+  const path = MILITARY_FLIGHTS_PATH;
+  const airToolAccess = mcpToolAccessLabel(coverageCatalog, 'get_global_air_activity');
+  const airTool = `<code>get_global_air_activity</code> (${escapeHtml(airToolAccess)})`;
+  const fact = answerFact('military-air', { livePulse });
+  const reading = fact ? militaryAirReading(livePulse) : null;
+  const title = reading
+    ? `Live Military Flights: ${reading.total} Tracked on ${reading.dayLabel}`
+    : 'Where to See Live Military Flights | World Monitor';
+  const description = militaryFlightsDescription(reading);
+  const lede = fact
+    ? `${militaryFlightsWhere(airToolAccess)} ${fact.sentence} ${fact.definition}`
+    : `${militaryFlightsWhere(airToolAccess)} This page states no worldwide count this week: the weekly snapshot holds no worldwide reading from the last 14 days.`;
+  const faqs = militaryFlightsFaqs(fact, lede);
+  const dashboardHref = withToolDashboardAttribution(baseUrl, MILITARY_FLIGHTS_DASHBOARD_PATH, 'live-military-flights');
+  const instant = reading
+    ? `<time datetime="${escapeHtml(reading.capturedAt)}">${escapeHtml(`${reading.time} on ${reading.dayLabel}`)}</time>`
+    : '';
+  const dated = reading
+    ? `      <p data-answer-dates><data data-military-count value="${reading.total}">${reading.total}</data> military aircraft tracked worldwide. Reading taken ${instant}${reading.retained ? ', carried forward from an earlier weekly snapshot because this week\'s capture found no worldwide reading' : ' by World Monitor\'s weekly snapshot'}. Page updated ${timeMarkup(lastmod)}.</p>`
+    : `      <p data-answer-dates>Page updated ${timeMarkup(lastmod)}.</p>`;
+  const tables = reading
+    ? `      <table data-military-types>
+          <caption>Military aircraft by type at ${instant}. Types come from World Monitor's aircraft and call-sign tables; an aircraft neither identifies is counted as type not identified.</caption>
+          <thead><tr><th scope="col">Type</th><th scope="col">Aircraft</th></tr></thead>
+          <tbody>
+${Object.entries(reading.byType).map(([type, count]) => `            <tr data-military-type><td>${escapeHtml(militaryAircraftTypeLabel(type))}</td><td><data value="${count}">${count}</data></td></tr>`).join('\n')}
+          </tbody>
+        </table>
+${reading.theaters.length > 0 ? `      <table data-military-theaters>
+          <caption>Aircraft in World Monitor's military posture regions at the same moment. Regions overlap and leave many aircraft outside every region, so the rows do not add up to the total.</caption>
+          <thead><tr><th scope="col">Region</th><th scope="col">Aircraft</th></tr></thead>
+          <tbody>
+${reading.theaters.map((theater) => `            <tr data-military-theater><td>${escapeHtml(theater.name)}</td><td><data value="${theater.total}">${theater.total}</data></td></tr>`).join('\n')}
+          </tbody>
+        </table>` : ''}`
+    : '';
+  const body = `      <p class="eyebrow">${reading ? `Military air activity, ${escapeHtml(reading.dayLabel)}` : 'Military air activity'}</p>
+      <h1>${escapeHtml(MILITARY_FLIGHTS_QUESTION)}</h1>
+      <p class="lede answer" data-military-flights-answer>${escapeHtml(lede)}</p>
+      <ul data-military-flights-where>
+        <li><a ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'live-military-flights', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">Open the live map with the Military Activity layer on</a>: aircraft positions from the latest five-minute snapshot.</li>
+        <li><a href="/tools/airspace-disruption-checker/">Check one country</a>: military flights returned for a country's airspace, beside monitored airport disruption.</li>
+        <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool ${airTool} returns the latest count by aircraft type and region, with a <code>coverage</code> field that says whether it covers the whole world.</li>
+      </ul>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'live-military-flights',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro military alerts',
+})}
+${dated}
+${tables}
+      <h2>How World Monitor counts</h2>
+      <ol>
+        <li>Every five minutes, World Monitor reads adsb.lol's worldwide list of aircraft its database marks as military, and Wingbits tracks for a set of regions.</li>
+        <li>It keeps adsb.lol's military aircraft and the Wingbits tracks it matches to a military address block, call sign, or PLA operator code, and drops any aircraft reported on the ground.</li>
+        <li>It counts only tracks from providers whose terms allow republishing them, so OpenSky tracks are left out.</li>
+        <li>Once a week the snapshot reads that count through the ${airTool} tool. It keeps the reading only when it covers the whole world and is less than 30 minutes old, and tries three times, five and a half minutes apart, so each try lands on a new five-minute snapshot.</li>
+        <li>When every try fails, the page states the newest earlier worldwide reading up to 14 days old, with its own time, or withholds the count.</li>
+      </ol>
+      <h2>What the count leaves out</h2>
+      <p>The count is what public receivers can see. Aircraft with their transponders off, flying where no receiver hears them, or missing from adsb.lol's military list are not in it. When adsb.lol cannot be read, World Monitor falls back to its Wingbits regions alone; such a reading covers part of the world, so this page never states it as a worldwide count. And it is one instant: the same sky an hour later holds a different number.</p>
+      <h2>Frequently asked questions</h2>
+${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
+      <h2>Related pages</h2>
+      <p>For one country's airspace, with monitored airport disruption beside the military returns, use the <a href="/tools/airspace-disruption-checker/">airspace-disruption checker</a>. More live checks are on the <a href="/tools/">tools page</a>.</p>
+      <p class="source">Aircraft data: <a href="https://adsb.lol/">adsb.lol</a>, made available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License (ODbL) 1.0</a>, and Wingbits, read through the World Monitor MCP tool ${airTool}. The count is World Monitor's tally of that data.</p>`;
+  return pageDocument({
+    baseUrl,
+    path,
+    title,
+    description,
+    lastmod,
+    extraStyles: ANSWER_FAQ_STYLES,
+    jsonLd: [
+      {
+        '@context': SCHEMA_ORG_CONTEXT_URL,
+        '@type': 'WebPage',
+        name: MILITARY_FLIGHTS_QUESTION,
+        description,
+        url: absoluteUrl(baseUrl, path),
+        inLanguage: 'en-US',
+        dateModified: lastmod,
+      },
+      faqPageLd(faqs),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' },
+      { name: 'Live tools', path: '/tools/' },
+      { name: 'Live military flights', path },
+    ]),
+    body,
+  });
+}
+
+const FREE_OSINT_QUESTION = 'Is there a free OSINT tool?';
+const FREE_OSINT_TITLE = 'Is There a Free OSINT Tool? World Monitor, for World Events';
+// Figures the other answer pages already publish, listed here so the answer
+// carries this week's readings. Each comes from the same registry as
+// llms.txt; one the snapshot cannot support is left out.
+const FREE_OSINT_FIGURE_IDS = Object.freeze(['active-wars', 'chokepoints-disrupted', 'hormuz-status', 'military-air']);
+const FREE_OSINT_NOT_FOR = 'It does not look up people, usernames, email addresses or domains.';
+const FREE_OSINT_AI_SOURCE_TEST = 'Whichever assistant you use, check that its answer names a source and a date.';
+
+function figureDateLabel(asOf) {
+  const month = String(asOf).match(/^(\d{4})-(\d{2})$/);
+  return month ? `${MONTHS[Number(month[2]) - 1]} ${month[1]}` : prettyDate(asOf);
+}
+
+function freeOsintDescription(wars) {
+  const candidates = wars
+    ? [
+      `Yes: World Monitor is a free, open-source OSINT dashboard for world events, no account needed. It counts ${wars.value} in ${figureDateLabel(wars.asOf)}.`,
+      `Yes: World Monitor is a free, open-source OSINT dashboard. It counts ${wars.value} in ${figureDateLabel(wars.asOf)}.`,
+    ]
+    : ['Yes: World Monitor is a free, open-source OSINT dashboard for conflicts, military flights, shipping and news, with no account needed.'];
+  const description = candidates.find((candidate) => candidate.length <= META_DESCRIPTION_MAX);
+  if (!description) throw new Error(`${FREE_OSINT_TOOL_PATH} description exceeds the meta description limit`);
+  return description;
+}
+
+function freeOsintFaqs(lede) {
+  return [
+    { question: FREE_OSINT_QUESTION, answer: lede },
+    {
+      question: 'Which AI is best for OSINT?',
+      answer: `For current events, the model matters less than whether it can read current, sourced data: an assistant answering from its training data cannot say what happened this week. Claude, ChatGPT, Cursor and other assistants that support MCP can read World Monitor's conflict, shipping, flight and news data through its MCP server, and a free World Monitor account allows up to ${FREE_ACCOUNT_CALLS_PER_DAY} tool calls a day. ${FREE_OSINT_AI_SOURCE_TEST}`,
+    },
+    {
+      question: 'Do I need an account?',
+      answer: 'No, not for the dashboard or these pages. A free account is needed to connect an AI assistant through MCP, and an API key, which comes with a paid plan, for the REST API.',
+    },
+    {
+      question: 'Can I use World Monitor to investigate a person or a website?',
+      answer: `No. ${FREE_OSINT_NOT_FOR} World Monitor follows countries, conflicts, shipping lanes, airspace and markets, and every reading links to the public source it came from.`,
+    },
+  ];
+}
+
+function renderFreeOsintToolPage({ livePulse, activeWars, baseUrl, lastmod }) {
+  const path = FREE_OSINT_TOOL_PATH;
+  const facts = FREE_OSINT_FIGURE_IDS
+    .map((id) => answerFact(id, { livePulse, activeWars }))
+    .filter(Boolean);
+  const wars = facts.find((fact) => fact.id === 'active-wars') ?? null;
+  const snapshotDay = String(livePulse.capturedAt ?? '').slice(0, 10) || lastmod;
+  const description = freeOsintDescription(wars);
+  const lede = [
+    `Yes. As of ${prettyDate(snapshotDay)}, World Monitor is a free, open-source (AGPL-3.0) OSINT dashboard for world events: conflicts, military flights, shipping, natural hazards and news on one map, with no account needed.`,
+    wars ? `Its weekly snapshot counts ${wars.value} in ${figureDateLabel(wars.asOf)}, the latest month of UCDP conflict data.` : '',
+    FREE_OSINT_NOT_FOR,
+  ].filter(Boolean).join(' ');
+  const faqs = freeOsintFaqs(lede);
+  const dashboardHref = withToolDashboardAttribution(baseUrl, '/dashboard', 'free-osint-tool');
+  const figures = facts.length > 0
+    ? `      <h2>This week's figures</h2>
+      <p>Each figure comes from World Monitor's weekly snapshot and links to the page that explains it.</p>
+      <ul data-osint-figures>
+${facts.map((fact) => `        <li data-osint-figure><a href="${escapeHtml(fact.path)}">${escapeHtml(fact.label)}</a>: ${escapeHtml(fact.value)} (${timeMarkup(fact.asOf, figureDateLabel(fact.asOf))}; ${escapeHtml(fact.source)})</li>`).join('\n')}
+      </ul>`
+    : '';
+  const body = `      <p class="eyebrow">Free OSINT, ${escapeHtml(prettyDate(snapshotDay))}</p>
+      <h1>${escapeHtml(FREE_OSINT_QUESTION)}</h1>
+      <p class="lede answer" data-free-osint-answer>${escapeHtml(lede)}</p>
+      <p data-answer-dates>Snapshot taken ${timeMarkup(snapshotDay)}. Page updated ${timeMarkup(lastmod)}.</p>
+${figures}
+      <h2>What is free</h2>
+      <ul data-free-osint-free>
+        <li><a ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'free-osint-tool', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">The live dashboard</a>: the map and the news feed, with no account. Some layers, panels and the AI analyst need a free account or a paid plan.</li>
+        <li>The public pages: <a href="${HOW_MANY_WARS_PATH}">armed conflicts</a>, <a href="/chokepoints/">shipping chokepoints</a>, <a href="${MILITARY_FLIGHTS_PATH}">military flights</a>, <a href="/country-instability-index/">country instability</a> and the <a href="/crises/">crisis trackers</a>, each dated and sourced.</li>
+        <li>From an AI assistant: the <a href="/docs/mcp-quickstart">MCP server</a>, with a free account, up to ${FREE_ACCOUNT_CALLS_PER_DAY} tool calls a day.</li>
+        <li>The code: <a href="https://github.com/koala73/worldmonitor">open source under AGPL-3.0</a>, to run on your own server with your own AI keys.</li>
+      </ul>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'free-osint-tool',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Compare Free vs Pro',
+})}
+      <h2>What it is not for</h2>
+      <p>OSINT also means investigating a person, an account or a website. World Monitor does not do that. ${FREE_OSINT_NOT_FOR} It does not search social media accounts or leaked data either. Use a tool built for investigations for that work. World Monitor answers a different question: what is happening in the world now, and where.</p>
+      <h2>Frequently asked questions</h2>
+${faqs.map((faq) => `        <details data-answer-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
+      <h2>Related pages</h2>
+      <p>For a worked example on the map, read <a href="/blog/posts/osint-for-everyone-open-source-intelligence-democratized/">the free OSINT dashboard guide</a>. For coursework, see <a href="/blog/best/osint-dashboards-for-students/">OSINT dashboards for students</a>. More live checks are on the <a href="/tools/">tools page</a>.</p>`;
+  return pageDocument({
+    baseUrl,
+    path,
+    title: FREE_OSINT_TITLE,
+    description,
+    lastmod,
+    extraStyles: ANSWER_FAQ_STYLES,
+    jsonLd: [
+      {
+        '@context': SCHEMA_ORG_CONTEXT_URL,
+        '@type': 'WebPage',
+        name: FREE_OSINT_QUESTION,
+        description,
+        url: absoluteUrl(baseUrl, path),
+        inLanguage: 'en-US',
+        dateModified: lastmod,
+      },
+      faqPageLd(faqs),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' },
+      { name: 'Live tools', path: '/tools/' },
+      { name: 'Free OSINT tool', path },
     ]),
     body,
   });
@@ -5177,6 +5766,12 @@ export function crisisFaqs({ crisis, pulse = null, publishedTotals = {}, publish
       answer: `In World Monitor's weekly snapshot published ${prettyDate(publishedDate)}, HAPI/HDX humanitarian conflict summaries record ${count.format(publishedTotals.eventsTotal)} conflict events and ${count.format(publishedTotals.fatalities)} fatalities across ${summed} for the reference period starting ${prettyDate(pulse.referencePeriod)}.${exclusion} These are monthly country-level summaries, not a complete casualty or incident ledger; the figures above may refresh to a newer month.`,
     });
   }
+  if (editorial.analystBriefing) {
+    faqs.push({
+      question: editorial.analystBriefing.question,
+      answer: editorial.analystBriefing.summary,
+    });
+  }
   faqs.push({
     question: `Which countries does the ${crisis.shortTitle} tracker cover?`,
     answer: `${listPhrase(crisis.coverage.map((country) => country.name))}. Events outside ${crisis.coverage.length === 1 ? 'this country' : 'these countries'} are not included in the totals on this page.`,
@@ -5238,6 +5833,7 @@ function renderCrisisPage({
   livePulse = null,
   livePulseSnapshotPath = null,
   publishedTotals,
+  map = null,
 }) {
   const path = `/crises/${crisis.slug}/`;
   const dashboardUrl = absoluteUrl(baseUrl, crisis.dashboardPath);
@@ -5298,8 +5894,8 @@ function renderCrisisPage({
     : '';
   const faqs = crisisFaqs({ crisis, pulse: hasPulse ? pulse : null, publishedTotals, publishedDate });
   const body = `      <p class="eyebrow">${escapeHtml(crisis.title)}</p>
-      <h1>${escapeHtml(crisis.editorial.question)}</h1>
-      <p class="lede">${escapeHtml(crisis.description)}</p>
+      <h1>${escapeHtml(map ? crisis.editorial.map.heading : crisis.editorial.question)}</h1>
+${map ? `${renderCrisisMapFigure(crisis, map, baseUrl)}\n` : ''}      <p class="lede">${escapeHtml(crisis.description)}</p>
       <p>${escapeHtml(crisis.overview)}</p>
 ${renderChokepointStatusLinks(relatedChokepoints)}
       <section class="live-tool" data-live-crisis data-state="${escapeHtml(liveState)}"${hasPulse ? ' data-published-pulse' : ''}>
@@ -5324,9 +5920,18 @@ ${countryRows}
           })}
           <button class="refresh" type="button" data-live-refresh disabled>Refresh live data</button>
         </div>
-        <noscript><p>Enable JavaScript to refresh current monthly summaries. ${hasPulse ? 'The published pulse above remains available without JavaScript.' : 'The tracker scope and methodology remain available on this page.'}</p></noscript>
+        <noscript><p>Enable JavaScript to refresh current monthly summaries. ${hasPulse ? 'The published pulse needs no JavaScript.' : 'The tracker scope and methodology need no JavaScript.'}</p></noscript>
       </section>
       <a class="cta" href="${escapeHtml(dashboardUrl)}">Investigate this crisis in World Monitor →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-crises',
+  campaign: crisis.slug,
+  placementPrefix: 'crisis-cta',
+  escapeHtml,
+  proLabel: `Track ${crisis.shortTitle} Pro alerts`,
+  note: 'Get real-time escalation alerts or integrate this crisis feed:',
+})}
 ${snapshotSection}
 ${renderCrisisEditorial(crisis)}
 ${renderCrisisCountryReadings({ crisis, countryByCode, ciiByCode, rankedCount })}
@@ -5336,7 +5941,8 @@ ${renderLiveDataLinks(crisisLiveLinks({ touchesOilChokepoint: relatedChokepoints
 ${renderRelatedReading(relatedReading, escapeHtml)}
       <h2>How to read this tracker</h2>
       <p>Use these monthly country summaries as a bounded pulse, then inspect the dashboard for event-level context, map layers, and other independent signals. The figures are not forecasts and should not be interpreted as a complete casualty or incident ledger. World Monitor's forecasts are graded separately, and that record is published on the <a href="/accuracy/">forecast accuracy scorecard</a>.</p>
-      <h2>Questions about the ${escapeHtml(crisis.shortTitle)}</h2>
+${crisis.editorial.analystBriefing ? `      <h2>${escapeHtml(crisis.editorial.analystBriefing.heading)}</h2>
+      <p>Need a direct check on a question such as “${escapeHtml(crisis.editorial.analystBriefing.prompt)}”? ${escapeHtml(crisis.editorial.analystBriefing.summary)} <a href="/docs/panels/chat-analyst">WM Analyst documentation</a> · <a href="/docs/mcp-quickstart">MCP quickstart</a>.</p>\n` : ''}      <h2>Questions about the ${escapeHtml(crisis.shortTitle)}</h2>
 ${faqs.map((faq) => `      <details data-crisis-faq><summary>${escapeHtml(faq.question)}</summary><p>${escapeHtml(faq.answer)}</p></details>`).join('\n')}
       <p class="source">Download: <a href="${escapeHtml(datasetDownloadHref(path, CRISIS_DATASET_DOWNLOAD))}">${CRISIS_DATASET_DOWNLOAD}</a>. Scope source: <a href="${CRISIS_REGISTRY_URL}" data-snapshot-source="${CRISIS_REGISTRY_PATH}">World Monitor crisis registry</a>. Maintained metrics: HAPI/HDX humanitarian conflict summaries from the UN OCHA <a href="https://data.humdata.org/hapi">Humanitarian API</a>.</p>`;
   const coveragePlaces = crisis.coverage.map((country) => ({
@@ -5387,7 +5993,7 @@ ${faqs.map((faq) => `      <details data-crisis-faq><summary>${escapeHtml(faq.qu
   return pageDocument({
     baseUrl,
     path,
-    title: crisis.editorial.pageTitle,
+    title: map ? crisis.editorial.map.pageTitle : crisis.editorial.pageTitle,
     description: crisis.description,
     lastmod,
     jsonLd: [
@@ -5427,6 +6033,7 @@ ${faqs.map((faq) => `      <details data-crisis-faq><summary>${escapeHtml(faq.qu
     ]),
     body,
     scriptSrcs: ['/tools/live-tools.js'],
+    ...(map ? { extraStyles: CRISIS_MAP_STYLES } : {}),
   });
 }
 
@@ -5442,16 +6049,31 @@ function renderToolsIndex({ baseUrl, lastmod, crisisCount, chokepointCount }) {
       <div class="grid">
         <a class="card" href="/tools/natural-hazard-pulse/"><strong>Natural-hazard pulse</strong><br><span>Worldwide or approximate country filter</span></a>
         <a class="card" href="/tools/airspace-disruption-checker/"><strong>Airspace-disruption checker</strong><br><span>Commercial airport disruption and observed military flights</span></a>
+        <a class="card" href="${MILITARY_FLIGHTS_PATH}"><strong>Live military flights</strong><br><span>Where to watch them, with a dated worldwide count</span></a>
+        <a class="card" href="${FREE_OSINT_TOOL_PATH}"><strong>Free OSINT tool</strong><br><span>What World Monitor does for free, with this week's figures</span></a>
         <a class="card" href="/tools/signal-convergence/"><strong>Geographic signal convergence</strong><br><span>Named multi-domain correlation score</span></a>
         <a class="card" href="/chokepoints/"><strong>Maritime chokepoint status</strong><br><span>${chokepointCount} canonical waterways</span></a>
         <a class="card" href="/crises/"><strong>Bounded crisis trackers</strong><br><span>${crisisCount} curated geographic scopes</span></a>
         <a class="card" href="/monitor-the-situation/"><strong>Monitor the situation</strong><br><span>Headlines, crisis trackers, chokepoints and outages on one board</span></a>
+        <a class="card" href="/blog/glossary/pentagon-pizza-index/"><strong>Pentagon Pizza Index</strong><br><span>What is the pizza index level right now?</span></a>
 ${LIVE_TOPIC_PAGES.map((page) => `        <a class="card" href="${escapeHtml(page.path)}"><strong>${escapeHtml(page.h1)}</strong><br><span>${escapeHtml(page.question)}</span></a>`).join('\n')}
       </div>
       <h2>How these tools work</h2>
       <p>Each tool asks one narrow operational question — what natural hazards are open right now, is a country's monitored airspace disrupted, where independent streams converge — and answers it from a maintained World Monitor contract. Results are labelled with their source and retrieval time, unavailable data is reported as unavailable rather than zero, and independent signals are never combined into a single opaque threat score unless the tool names that combination explicitly.</p>
       <h2>When to use them</h2>
-      <p>Use these pages for a fast, shareable check before a trip, a shipment, or a market open; use the <a href="/dashboard">live dashboard</a> when you need the full picture — map layers, alerts, news, and country briefs side by side. Hazard coverage is documented in <a href="/docs/natural-disasters">natural disaster tracking</a>; chokepoint scoring in the <a href="/docs/methodology/chokepoints">chokepoint methodology</a>; convergence scoring in <a href="/docs/geographic-convergence">geographic convergence</a>.</p>
+      <p>Use these pages for a fast, shareable check before a trip, a shipment, or a market open; use the live dashboard when you need map layers, alerts, news, and country briefs side by side. Hazard coverage is documented in <a href="/docs/natural-disasters">natural disaster tracking</a>; chokepoint scoring in the <a href="/docs/methodology/chokepoints">chokepoint methodology</a>; convergence scoring in <a href="/docs/geographic-convergence">geographic convergence</a>.</p>
+      <div class="cta-row">
+        <a class="cta" data-dashboard-link ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'dashboard', placement: 'hub-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withCorpusContentAttribution(baseUrl, '/dashboard', { source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'dashboard', placement: 'hub-cta-dashboard' }))}">Open the live dashboard →</a>
+        <a class="cta cta-secondary" ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'pro', placement: 'hub-cta-pro' }, escapeHtml)} href="${escapeHtml(withCorpusContentAttribution(baseUrl, '/pro#pricing', { source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'pro', placement: 'hub-cta-pro' }))}">Explore Pro alerts →</a>
+      </div>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'tools-hub',
+  placementPrefix: 'hub-cta',
+  escapeHtml,
+  proLabel: 'Compare Free vs Pro',
+})}
       <p class="source">Live results load from maintained World Monitor API contracts. Static route descriptions remain available if a current source cannot be reached.</p>`;
   return pageDocument({
     baseUrl,
@@ -5492,8 +6114,9 @@ function signalConvergenceDatasetMetadata(signalConvergence, baseUrl) {
   };
 }
 
-function renderSignalConvergencePage({ signalConvergence, baseUrl, lastmod, snapshotPath }) {
+function renderSignalConvergencePage({ signalConvergence, coverageCatalog, baseUrl, lastmod, reviewedOn, snapshotPath }) {
   const path = '/tools/signal-convergence/';
+  const convergenceToolAccess = mcpToolAccessLabel(coverageCatalog, 'get_signal_convergence');
   const metricName = signalConvergence.metricName || 'Geographic Convergence Score';
   const datasetMetadata = signalConvergenceDatasetMetadata(signalConvergence, baseUrl);
   const { description } = datasetMetadata;
@@ -5516,7 +6139,7 @@ function renderSignalConvergencePage({ signalConvergence, baseUrl, lastmod, snap
   const body = `      <p class="eyebrow">Correlation metric</p>
       <h1>${escapeHtml(metricName)}</h1>
       <p class="lede">${escapeHtml(description)}</p>
-      <p>The named metric is crawlable here. Live cell alerts remain available to agents through the MCP tool <code>get_signal_convergence</code>; this page publishes the score definition, thresholds, and cited reference examples so current-state answers can attribute a World Monitor number.</p>
+      <p>The named metric is crawlable here. Live cell alerts remain available to agents through the MCP tool <code>get_signal_convergence</code> (${escapeHtml(convergenceToolAccess)}); this page publishes the score definition, thresholds, and cited reference examples so current-state answers can attribute a World Monitor number.</p>
       <section class="grid" aria-label="${escapeHtml(metricName)} definition">
         <div class="metric"><span>Scale</span><strong>0–100</strong></div>
         <div class="metric"><span>Default min domains</span><strong>${escapeHtml(String(signalConvergence.defaultMinDomains ?? 3))}</strong></div>
@@ -5537,8 +6160,16 @@ ${thresholds}
 ${examples}
       </div>
       <h2>Where to go next</h2>
-      <p>Open the <a href="/dashboard">live dashboard</a> for map layers, or read the full methodology in <a href="/docs/geographic-convergence">geographic convergence</a>. Country pages expose related instability scores; this page is the citable correlation definition.</p>
-      <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(downloadHref)}">${CONVERGENCE_DATASET_DOWNLOAD}</a>. Snapshot: World Monitor weekly pulse snapshot. Methodology reference, last reviewed ${escapeHtml(prettyDate(lastmod))}. Methodology: <a href="/docs/geographic-convergence">Geographic Convergence Detection</a>.</p>`;
+      <p>Open the <a ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'signal-convergence', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard', 'signal-convergence'))}">live dashboard</a> for map layers, or read the full methodology in <a href="/docs/geographic-convergence">geographic convergence</a>. Country pages expose related instability scores; this page is the citable correlation definition.</p>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'signal-convergence',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro convergence alerts',
+})}
+      <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(downloadHref)}">${CONVERGENCE_DATASET_DOWNLOAD}</a>. Snapshot: World Monitor weekly pulse snapshot. Methodology reference, last reviewed ${escapeHtml(prettyDate(reviewedOn))}. Methodology: <a href="/docs/geographic-convergence">Geographic Convergence Detection</a>.</p>`;
   return pageDocument({
     baseUrl,
     path,
@@ -5604,7 +6235,7 @@ function signalConvergenceDatasetDownload(signalConvergence, snapshotPath) {
 
 function renderHazardPage({ countryBounds, baseUrl, lastmod }) {
   const path = '/tools/natural-hazard-pulse/';
-  const description = 'See which natural hazards are active right now — earthquakes, storms, wildfires and floods from EONET, GDACS, NHC and HKO feeds — worldwide or filtered to one country.';
+  const description = 'See active natural hazards right now — earthquakes, storms, wildfires and floods from EONET, GDACS, NHC and HKO feeds — worldwide or filtered to one country.';
   const body = `      <p class="eyebrow">Natural-hazard pulse</p>
       <h1>What natural hazards are active now?</h1>
       <p class="lede">${escapeHtml(description)}</p>
@@ -5635,9 +6266,17 @@ ${countrySelectOptions(countryBounds, { includeWorldwide: true })}
         <div class="tool-meta"><time data-live-updated>Requesting the latest available snapshot…</time></div>
         <noscript><p>Enable JavaScript to load and filter the current event snapshot. This page still documents the tool’s coverage and sources.</p></noscript>
       </section>
-      <a class="cta" data-dashboard-link href="${escapeHtml(absoluteUrl(baseUrl, '/dashboard'))}">Open the selected area in World Monitor →</a>
+      <a class="cta" data-dashboard-link ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'natural-hazard-pulse', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard', 'natural-hazard-pulse'))}">Open the selected area in World Monitor →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'natural-hazard-pulse',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro hazard alerts',
+})}
       <h2>Sources and limits</h2>
-      <p>World Monitor reads its seeded natural-event snapshot from maintained <a href="https://eonet.gsfc.nasa.gov/">NASA EONET</a>, <a href="https://www.gdacs.org/">GDACS</a>, <a href="https://www.nhc.noaa.gov/">NHC</a>, and <a href="https://www.hko.gov.hk/">HKO</a> ingestion paths. Source names are retained on individual events. A zero is shown only when a source snapshot is explicitly available; unavailable snapshots fail closed. Coverage and update cadence are documented in <a href="/docs/natural-disasters">natural disaster tracking</a>.</p>
+      <p>World Monitor reads its seeded natural-event snapshot from maintained <a href="https://eonet.gsfc.nasa.gov/">NASA EONET</a>, <a href="https://www.gdacs.org/">GDACS</a>, <a href="https://www.nhc.noaa.gov/">NHC</a>, and <a href="https://www.hko.gov.hk/">HKO</a> ingestion paths. Source names are retained on individual events. A zero is shown only when a source snapshot is explicitly available; unavailable snapshots fail closed. Coverage and update cadence are documented in <a href="/docs/natural-disasters">natural disaster tracking</a>. For dedicated telemetry views, see the <a href="/tools/earthquake-tracker/">live earthquake tracker</a> and <a href="/tools/radiation-monitor/">real-time radiation monitor</a>.</p>
       <p class="source">Geographic filters: ${COUNTRY_BBOXES_PATH}. Live metrics: <code>/api/natural/v1/list-natural-events</code>.</p>`;
   return pageDocument({
     baseUrl,
@@ -5716,9 +6355,17 @@ ${countrySelectOptions(countryBounds, { defaultCode: 'JP' })}
         <p class="tool-note">Military results are capped at 100 returned observations for the selected box. Countries with oversized or discontinuous envelopes are omitted so the tool never issues a continent-scale observation query. An empty or failed military response is unavailable, not confirmed zero activity.</p>
         <noscript><p>Enable JavaScript to check the selected country. The independent-source methodology and limitations remain available on this page.</p></noscript>
       </section>
-      <a class="cta" data-dashboard-link href="${escapeHtml(absoluteUrl(baseUrl, '/dashboard?country=JP&expanded=1'))}">Investigate the selected country in World Monitor →</a>
+      <a class="cta" data-dashboard-link ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'airspace-disruption-checker', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard?country=JP&expanded=1', 'airspace-disruption-checker'))}">Investigate the selected country in World Monitor →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'airspace-disruption-checker',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro airspace alerts',
+})}
       <h2>How to read the result</h2>
-      <p>“Normal” applies only to monitored airports with current source coverage. “Unknown” means telemetry was not available and is not counted as normal. Military-flight results are bounded observations from OpenSky/Wingbits-compatible ingestion and are not exhaustive.</p>
+      <p>“Normal” applies only to monitored airports with current source coverage. “Unknown” means telemetry was not available and is not counted as normal. Military-flight results are bounded observations, not an exhaustive count. They come from World Monitor’s five-minute snapshot of adsb.lol and Wingbits tracks, and from a direct OpenSky query only when that snapshot does not cover the selected box. For the worldwide count and other ways to watch, see <a href="${MILITARY_FLIGHTS_PATH}">live military flights</a>.</p>
       <p class="source">Geographic filters: ${COUNTRY_BBOXES_PATH}. Live metrics: <code>/api/aviation/v1/list-airport-delays</code> and <code>/api/military/v1/list-military-flights</code>.</p>`;
   return pageDocument({
     baseUrl,
@@ -5764,7 +6411,7 @@ function renderChangelogPage({ releases, pageIndex, totalPages, baseUrl, lastmod
   const title = pageIndex === 0
     ? 'World Monitor Changelog | World Monitor'
     : `World Monitor Changelog Page ${pageIndex + 1} | World Monitor`;
-  const description = 'Paginated release notes for World Monitor — new panels, data sources, API changes and fixes.';
+  const description = 'Release notes for every World Monitor version: new dashboard panels, data sources, API changes and bug fixes, listed by release date with version numbers.';
   const body = `      <p class="eyebrow">Release notes</p>
       <h1>World Monitor changelog</h1>
       <p class="lede">${escapeHtml(description)}</p>
@@ -5829,6 +6476,8 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
     '/tools/natural-hazard-pulse/',
     '/tools/airspace-disruption-checker/',
     '/tools/signal-convergence/',
+    MILITARY_FLIGHTS_PATH,
+    FREE_OSINT_TOOL_PATH,
     ...LIVE_TOPIC_PAGES.map((page) => page.path),
   ];
   const changelogRoutes = Array.from({ length: changelogPageCount }, (_, index) => changelogPagePath(index));
@@ -5861,6 +6510,12 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
         count: crisisRoutes.length,
         index: '/crises/',
         routes: crisisRoutes,
+        sourceCapturedAt: data.livePulse.capturedAt,
+      },
+      howManyWars: {
+        count: 1,
+        index: HOW_MANY_WARS_PATH,
+        routes: [],
         sourceCapturedAt: data.livePulse.capturedAt,
       },
       tools: {
@@ -5910,11 +6565,18 @@ function buildManifest({ data, baseUrl, changelogPageCount }) {
         index: '/compare/',
         routes: COMPARISON_PAGES.map((page) => page.path),
       },
-      sources: {
-        count: buildSourcePages(data.sourceCatalog).length + 1,
-        index: '/sources/',
-        routes: buildSourcePages(data.sourceCatalog).map((page) => page.path),
-      },
+      sources: (() => {
+        const sourcePages = buildSourcePages(data.sourceCatalog);
+        // count remains total generated pages (index + domain page 1 + pagination).
+        // routes is the sitemap inventory only — page/2+ stay noindex and
+        // are omitted from the root sitemap, matching changelog (#7380).
+        return {
+          count: sourcePages.length + 1,
+          index: '/sources/',
+          routes: sourcePages.filter((page) => page.pageNumber === 1).map((page) => page.path),
+          paginationRoutes: sourcePages.filter((page) => page.pageNumber > 1).map((page) => page.path),
+        };
+      })(),
       glossary: {
         count: glossaryRoutes.length,
         index: '/blog/glossary/',
@@ -5932,12 +6594,81 @@ export async function buildCorpus({
   clean = true,
   livePulseSnapshotPath,
   now = Date.now(),
+  // Where scripts/data/search-links/ is read from, so a test can build the
+  // real corpus against its own ledgers.
+  searchLinksRootDir = rootDir,
 } = {}) {
   const data = await loadCorpusData({ rootDir, livePulseSnapshotPath, now });
+  const crisisMapImages = await renderCrisisMapImages(data, rootDir);
+  const blogPostPaths = blogPostPathsIn(rootDir);
+  const changelogPages = chunk(data.changelog, CHANGELOG_PAGE_SIZE);
+  const manifest = buildManifest({
+    data,
+    baseUrl,
+    changelogPageCount: changelogPages.length,
+  });
+  searchLinksByPath = loadSearchLinks({
+    rootDir: searchLinksRootDir,
+    resolves: createTargetResolver({ rootDir, manifest, blogPostPaths }),
+  });
+  try {
+    writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths, changelogPages, crisisMapImages });
+  } finally {
+    searchLinksByPath = new Map();
+  }
+  writeGeneratedFile(outDir, 'crawlable-corpus.json', `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
+const DAY_MS_CRISIS_MAP = 24 * 60 * 60 * 1000;
+
+// Drawn before the synchronous page writes because sharp encodes asynchronously.
+// A crisis gets a map only with a published snapshot reading whose newest
+// event is no older than the war count accepts.
+async function renderCrisisMapImages(data, rootDir) {
+  const images = new Map();
+  const capturedAt = data.livePulse?.capturedAt;
+  let topology = null;
+  for (const crisis of data.crises) {
+    const view = crisis.editorial.map;
+    const reading = view ? data.livePulse?.crisisMaps?.[crisis.slug] : null;
+    if (!view || !capturedAt || !Array.isArray(reading?.events) || reading.events.length === 0) continue;
+    const ageDays = (Date.parse(capturedAt) - Date.parse(reading.windowEnd)) / DAY_MS_CRISIS_MAP;
+    if (!Number.isFinite(ageDays) || ageDays > MAX_REFERENCE_MONTH_AGE_DAYS) continue;
+    topology ??= JSON.parse(readFileSync(join(rootDir, 'public', 'data', 'countries-50m.json'), 'utf8'));
+    const svg = crisisMapSvg({ bbox: view.bbox, coverageCodes: crisis.coverage.map((country) => country.code), reading, topology });
+    images.set(crisis.slug, {
+      path: `/crises/${crisis.slug}/map-${reading.windowEnd}.webp`,
+      width: CRISIS_MAP_WIDTH,
+      height: CRISIS_MAP_HEIGHT,
+      bytes: await sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer(),
+      reading,
+      capturedAt,
+      dashboardPath: crisisMapDashboardPath(view),
+    });
+  }
+  return images;
+}
+
+function renderCrisisMapFigure(crisis, map, baseUrl) {
+  const { reading } = map;
+  const { place } = crisis.editorial.map;
+  const count = new Intl.NumberFormat('en-US').format(reading.eventCount);
+  const drawn = reading.events.length < reading.eventCount ? ` The ${reading.events.length} deadliest are drawn.` : '';
+  const legend = crisisMapLegend(reading)
+    .map((kind) => `<span data-kind="${escapeHtml(kind.key)}"><i></i>${escapeHtml(kind.label)}</span>`)
+    .join(' ');
+  const alt = `${place} war map: ${count} violent events recorded by UCDP from ${prettyDate(reading.windowStart)} to ${prettyDate(reading.windowEnd)}`;
+  return `      <figure class="crisis-map" data-crisis-map>
+        <a href="${escapeHtml(absoluteUrl(baseUrl, map.dashboardPath))}"><img src="${escapeHtml(map.path)}" width="${map.width}" height="${map.height}" alt="${escapeHtml(alt)}" fetchpriority="high" decoding="async"></a>
+        <figcaption><p class="crisis-map-legend">${legend}</p><p>${escapeHtml(count)} violent events recorded from <time datetime="${escapeHtml(reading.windowStart)}">${escapeHtml(prettyDate(reading.windowStart))}</time> to <time datetime="${escapeHtml(reading.windowEnd)}">${escapeHtml(prettyDate(reading.windowEnd))}</time>, the newest 30 days in the <a href="https://ucdp.uu.se/downloads/">UCDP candidate events</a> release.${escapeHtml(drawn)} Dot size shows reported deaths. Map drawn from the World Monitor snapshot of <time datetime="${escapeHtml(map.capturedAt)}">${escapeHtml(prettyDate(map.capturedAt))}</time>.</p><p><a href="${escapeHtml(absoluteUrl(baseUrl, map.dashboardPath))}">Open this area on the live map →</a></p></figcaption>
+      </figure>`;
+}
+
+const CRISIS_MAP_STYLES = `.crisis-map{margin:0 0 1.5rem}.crisis-map img{display:block;width:100%;height:auto;border-radius:8px}.crisis-map figcaption{font-size:.9rem}.crisis-map-legend span{margin-right:1rem;white-space:nowrap}.crisis-map-legend i{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.35em}.crisis-map-legend [data-kind="state"] i{background:#ef4444}.crisis-map-legend [data-kind="non-state"] i{background:#f59e0b}.crisis-map-legend [data-kind="one-sided"] i{background:#c084fc}`;
+
+function writeCorpus({ data, rootDir, outDir, baseUrl, clean, now, blogPostPaths, changelogPages, crisisMapImages = new Map() }) {
   const countrySlugByCode = new Map(data.countries.map((country) => [country.code, country.slug]));
-  const blogPostPaths = new Set(readdirSync(join(rootDir, 'blog-site/src/content/blog'))
-    .filter((file) => file.endsWith('.md'))
-    .map((file) => `/blog/posts/${file.slice(0, -3)}/`));
   const chokepointPageLinks = buildChokepointPageLinks({ ...data, blogPostPaths });
   const relatedReading = loadRelatedReading({ rootDir, blogPostPaths });
   if (clean) {
@@ -6180,6 +6911,7 @@ export async function buildCorpus({
   writeUseCasesSection({
     outDir,
     baseUrl,
+    toolAccessLabel: (name) => mcpToolAccessLabel(data.coverageCatalog, name),
     lastmod: data.lastmod.useCases,
     tpl: { escapeHtml, absoluteUrl, breadcrumbLd, pageDocument },
   });
@@ -6236,6 +6968,7 @@ export async function buildCorpus({
     'tools/live-tools.js',
     readText(rootDir, LIVE_TOOLS_SCRIPT_PATH),
   );
+  writeGeneratedFile(outDir, FIRST_TOUCH_SCRIPT_URL.slice(1), buildFirstTouchScript());
   writeGeneratedFile(
     outDir,
     'tools/index.html',
@@ -6266,11 +6999,33 @@ export async function buildCorpus({
   );
   writeGeneratedFile(
     outDir,
+    routeFile(MILITARY_FLIGHTS_PATH),
+    renderLiveMilitaryFlightsPage({
+      livePulse: data.livePulse,
+      coverageCatalog: data.coverageCatalog,
+      baseUrl,
+      lastmod: data.lastmod.militaryFlights,
+    }),
+  );
+  writeGeneratedFile(
+    outDir,
+    routeFile(FREE_OSINT_TOOL_PATH),
+    renderFreeOsintToolPage({
+      livePulse: data.livePulse,
+      activeWars: data.activeWars,
+      baseUrl,
+      lastmod: data.lastmod.freeOsint,
+    }),
+  );
+  writeGeneratedFile(
+    outDir,
     'tools/signal-convergence/index.html',
     renderSignalConvergencePage({
       signalConvergence: data.livePulse.signalConvergence,
+      coverageCatalog: data.coverageCatalog,
       baseUrl,
       lastmod: data.lastmod.tools,
+      reviewedOn: data.toolsReviewedOn,
       snapshotPath: data.sources.livePulseSnapshot,
     }),
   );
@@ -6301,11 +7056,23 @@ export async function buildCorpus({
       countryByCode: new Map(data.countries.map((country) => [country.code, country])),
     }),
   );
+  writeGeneratedFile(
+    outDir,
+    routeFile(HOW_MANY_WARS_PATH),
+    renderHowManyWarsPage({
+      activeWars: data.activeWars,
+      countryByCode: new Map(data.countries.map((country) => [country.code, country])),
+      baseUrl,
+      lastmod: data.lastmod.howManyWars,
+    }),
+  );
   const crisisCountryByCode = new Map(data.countries.map((country) => [country.code, country]));
   for (const crisis of data.crises) {
     const pagePath = `/crises/${crisis.slug}/`;
     const crisisPulse = data.livePulse.crises?.[crisis.slug] || null;
     const crisisPulseTotals = crisisPulse ? pulseTotals(crisisPulse) : null;
+    const crisisMap = crisisMapImages.get(crisis.slug) || null;
+    if (crisisMap) writeGeneratedFile(outDir, crisisMap.path.slice(1), crisisMap.bytes);
     writeGeneratedFile(
       outDir,
       routeFile(pagePath),
@@ -6322,6 +7089,7 @@ export async function buildCorpus({
         livePulse: data.livePulse,
         livePulseSnapshotPath: data.sources.livePulseSnapshot,
         publishedTotals: crisisPulseTotals,
+        map: crisisMap,
       }),
     );
     writeGeneratedFile(
@@ -6331,7 +7099,6 @@ export async function buildCorpus({
     );
   }
 
-  const changelogPages = chunk(data.changelog, CHANGELOG_PAGE_SIZE);
   changelogPages.forEach((releases, pageIndex) => {
     writeGeneratedFile(
       outDir,
@@ -6345,14 +7112,6 @@ export async function buildCorpus({
       }),
     );
   });
-
-  const manifest = buildManifest({
-    data,
-    baseUrl,
-    changelogPageCount: changelogPages.length,
-  });
-  writeGeneratedFile(outDir, 'crawlable-corpus.json', `${JSON.stringify(manifest, null, 2)}\n`);
-  return manifest;
 }
 
 function parseArgs(argv) {

@@ -3,6 +3,10 @@
 // template does not obscure the corpus orchestration and other page families.
 
 import { createHash } from 'node:crypto';
+import {
+  INDEXABLE_ROBOTS_CONTENT,
+  SOURCES_PAGINATION_ROBOTS_CONTENT,
+} from '../shared/seo-robots.mjs';
 import { sourcesBookmarkScript, sourcesSearchScript } from './crawlable-sources-search.mjs';
 
 import {
@@ -90,19 +94,19 @@ export const SOURCE_DOMAINS = [
     name: 'Tech Ecosystem',
     anchor: 'tech-ecosystem',
     blurb: 'Company HQs, startup hubs, cloud regions, accelerators, and research signals from repository analytics to conference calendars.',
-    providers: ['Crunchbase News', 'GitHub', 'OSS Insight', 'Product Hunt'],
+    providers: ['Crunchbase News', 'GitHub', 'Product Hunt'],
   },
 ];
 
 const SOURCE_DOMAIN_MATCHERS = [
   ['china', /china|cross-strait|taiwan.mnd|pbo[cC]|safe\.gov|stats\.gov\.cn|sse\.com|szse\.cn/],
-  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
+  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|ubilling|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
   ['aviation', /aviation|airline|airspace|airport|flight|notam|opensky|travelpayouts/],
   ['environment', /climate|natural|earthquake|wildfire|fire-detection|weather|cyclone|disaster|air-quality|radiation|disease|eonet|firms/],
-  ['energy', /energy|fuel|gas-storage|petroleum|oil-stock|electricity|gold|commodity|mineral|jodi|eia\.gov|gie\.eu|ember|low-carbon|power-reliability|fossil/],
+  ['energy', /energy|fuel|gas-storage|petroleum|oil-stock|electricity|gold|commodity|mineral|jodi|eia\.gov|gie\.eu|ember|low-carbon|power-reliability|grid-clock|fossil/],
   ['infrastructure', /infrastructure|cyber|cable|cloudflare|service-status|pipeline|internet-outage|portwatch|chokepoint|maritime|navigational-warning|abuseipdb|abuse\.ch/],
   ['finance', /econom|market|finance|stock|crypto|coin|exchange-rate|\bfx\b|yield|central-bank|trade|supply-chain|grocery|food-prices|bigmac|debt|bis-|ecb-|eurostat|world-bank|comtrade|fao-food|treasury|fiscaldata|world-cpi|oecd|e-stat|abs\.gov\.au/],
-  ['technology', /research|company|github|agentskills|technology|regulatory|tender|patent|startup|product-hunt|ossinsight|exa\.ai|firecrawl/],
+  ['technology', /research|company|github|agentskills|technology|regulatory|tender|patent|startup|product-hunt|exa\.ai|firecrawl/],
   ['geopolitics', /conflict|unrest|acled|ucdp|gdelt|security-advisor|sanction|travel-advisor|displacement|cross-border|resilience|country-fact|prediction-market|forecast-market|hapi/],
 ];
 
@@ -110,8 +114,19 @@ const SOURCE_DOMAIN_MATCHERS = [
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['data.fieldmaps.io', 'geopolitics'],
+  ['Publications Office of the European Union (Official Journal)', 'geopolitics'],
+  ['IODA (Georgia Tech)', 'infrastructure'],
+  ['interactives.cnas.org', 'technology'],
+  ['epoch.ai', 'technology'],
+  ['OpenStreetMap (via QLever)', 'infrastructure'],
+  ['PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)', 'infrastructure'],
+  ['fawazahmed0 currency-api', 'finance'],
   ['ammancity.gov.jo', 'finance'],
   ['data.1212.mn', 'finance'],
+  ['datos.odepa.gob.cl', 'finance'],
+  ['sidra.ibge.gov.br', 'finance'],
+  ['www.stats.gov.sa', 'finance'],
   ['madr.gov.dz', 'finance'],
   ['api.siat.stat.uz', 'finance'],
   ['precios.maga.gob.gt', 'finance'],
@@ -138,6 +153,9 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['SaskAlert', 'environment'],
   ['Hyperliquid', 'finance'],
   ['Barchart', 'finance'],
+  // ICESat-2 ATL13 granule search and subsetting for Strategic Water Levels.
+  ['NASA Earthdata CMR', 'environment'],
+  ['SlideRule Earth', 'environment'],
   ['TradingView', 'finance'],
   ['api.rainviewer.com', 'environment'],
   // #6229: NVD CVE reference store for the cyber surface (scripts/seed-cve-reference.mjs).
@@ -161,6 +179,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['open-meteo.caseyjhand.com', 'environment'],
   ['identity.dataspace.copernicus.eu', 'environment'],
   ['sh.dataspace.copernicus.eu', 'environment'],
+  ['planetarycomputer.microsoft.com', 'environment'],
   ['British Geological Survey World Mineral Statistics', 'energy'],
   ['Bank of Canada', 'finance'],
   ['bothsidesofthetable.com', 'technology'],
@@ -177,7 +196,11 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['datalab.wto.org', 'finance'],
   ['disrupt-africa.com', 'technology'],
   ['Element84 Earth Search STAC', 'environment'],
+  ['Microsoft Planetary Computer', 'environment'],
+  ['NASA GIBS', 'environment'],
+  ['EUMETSAT EUMETView', 'environment'],
   ['Earthquakes Canada (NRCan)', 'environment'],
+  ['EMSC-CSEM SeismicPortal', 'environment'],
   ['en.sge.com.cn', 'finance'],
   ['Environment and Climate Change Canada (ECCC)', 'environment'],
   ['SEC EDGAR Full-Text Search', 'finance'],
@@ -227,6 +250,8 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
 // Keep the hostname as the traceability link, but never make it do double duty
 // as the visible provider title.
 const SOURCE_NAME_OVERRIDES = new Map([
+  ['interactives.cnas.org', 'CNAS Sovereign AI Index'],
+  ['epoch.ai', 'Epoch AI'],
   ['hormuz.data-tracking.net', 'UK Maritime Trade Operations (UKMTO) via hormuz.data-tracking.net'],
   ['acleddata.com', 'ACLED'],
   ['factchecktools.googleapis.com', 'Google Fact Check Tools API'],
@@ -247,12 +272,12 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['api.iea.org', 'International Energy Agency (IEA)'],
   ['api.imd.gov.in', 'India Meteorological Department'],
   ['api.imf.org', 'International Monetary Fund (IMF)'],
-  ['api.ossinsight.io', 'OSS Insight'],
   ['en.sge.com.cn', 'Shanghai Gold Exchange (SGE)'],
   ['api.planespotters.net', 'Planespotters.net'],
   ['api.sam.gov', 'SAM.gov'],
   ['api.spdrgoldshares.com', 'SPDR Gold Shares'],
   ['api.stlouisfed.org', 'Federal Reserve Economic Data (FRED)'],
+  ['apps.bea.gov', 'U.S. Bureau of Economic Analysis (BEA)'],
   ['fred.stlouisfed.org', 'Federal Reserve Economic Data (FRED)'],
   ['api.ted.europa.eu', 'Tenders Electronic Daily (TED)'],
   ['api.tzevaadom.co.il', 'Tzeva Adom'],
@@ -268,6 +293,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['auth.opensky-network.org', 'OpenSky Network'],
   ['budgetlab.yale.edu', 'The Budget Lab at Yale'],
   ['celestrak.org', 'CelesTrak'],
+  ['planetarycomputer.microsoft.com', 'Microsoft Planetary Computer'],
   ['comtradeapi.un.org', 'UN Comtrade'],
   ['customer-api.wingbits.com', 'Wingbits'],
   ['data-api.ecb.europa.eu', 'European Central Bank (ECB)'],
@@ -310,7 +336,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['gamma-api.polymarket.com', 'Polymarket'],
   ['geospatial-usace.opendata.arcgis.com', 'U.S. Army Corps of Engineers'],
   ['ghoapi.azureedge.net', 'World Health Organization (WHO)'],
-  ['github.blog', 'GitHub Blog'],
+  ['blog.github.com', 'GitHub Blog'],
   ['gml.noaa.gov', 'NOAA Global Monitoring Laboratory'],
   ['hacker-news.firebaseio.com', 'Hacker News'],
   ['hapi.humdata.org', 'UN OCHA Humanitarian API (HAPI)'],
@@ -335,7 +361,6 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['cp24.com', 'CP24'],
   ['ctvnews.ca', 'CTV News'],
   ['dlnews.com', 'DL News'],
-  ['euromaidanpress.com', 'Euromaidan Press'],
   ['focustaiwan.tw', 'Focus Taiwan'],
   ['gmfus.org', 'German Marshall Fund'],
   ['hiiraan.com', 'Hiiraan Online'],
@@ -351,6 +376,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['montrealgazette.com', 'Montreal Gazette'],
   ['oglobo.globo.com', 'O Globo'],
   ['pravda.com.ua', 'Ukrainska Pravda'],
+  ['rss.unian.net', 'UNIAN'],
   ['rferl.org', 'RFE/RL'],
   ['rieti.go.jp', 'RIETI'],
   ['spglobal.com', 'S&P Global'],
@@ -368,6 +394,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['whitehouse.gov', 'The White House'],
   ['wilsoncenter.org', 'Wilson Center'],
   ['wublockchain.com', 'Wu Blockchain'],
+  ['news.cn', 'Xinhua'],
   ['xinhuanet.com', 'Xinhua'],
   ['zn.ua', 'ZN.UA'],
   ['news.mit.edu', 'MIT News'],
@@ -377,6 +404,8 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['nominatim.openstreetmap.org', 'OpenStreetMap Nominatim'],
   ['otx.alienvault.com', 'AlienVault Open Threat Exchange'],
   ['overpass-api.de', 'OpenStreetMap Overpass API'],
+  ['qlever.dev', 'OpenStreetMap (QLever)'],
+  ['zenodo.org', 'PNNL Global Data Center Footprint Dataset'],
   ['patents.google.com', 'Google Patents'],
   ['portwatch.imf.org', 'IMF PortWatch'],
   ['pro-api.coingecko.com', 'CoinGecko'],
@@ -399,6 +428,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['services7.arcgis.com', 'ArcGIS'],
   ['services9.arcgis.com', 'ArcGIS'],
   ['stats.bis.org', 'Bank for International Settlements (BIS)'],
+  ['tgftp.nws.noaa.gov', 'India Meteorological Department'],
   ['tools.cdc.gov', 'U.S. Centers for Disease Control and Prevention'],
   ['travel.state.gov', 'U.S. Department of State'],
   ['ucdpapi.pcr.uu.se', 'Uppsala Conflict Data Program (UCDP)'],
@@ -407,6 +437,9 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['web.archive.org', 'Internet Archive'],
   ['ammancity.gov.jo', 'Greater Amman Municipality Central Market'],
   ['data.1212.mn', 'National Statistics Office of Mongolia'],
+  ['datos.odepa.gob.cl', 'Chile Office of Agricultural Studies and Policies (ODEPA)'],
+  ['sidra.ibge.gov.br', 'Brazilian Institute of Geography and Statistics (IBGE)'],
+  ['www.stats.gov.sa', 'Saudi General Authority for Statistics (GASTAT)'],
   ['fdw.fews.net', 'FEWS NET Data Warehouse'],
   ['data.moa.gov.tw', 'Taiwan Ministry of Agriculture'],
   ['www.geostat.ge', 'National Statistics Office of Georgia'],
@@ -456,9 +489,11 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['www.mnd.gov.tw', 'Taiwan Ministry of National Defense'],
   ['www.mod.go.jp', 'Japan Ministry of Defense'],
   ['www.ncei.noaa.gov', 'NOAA National Centers for Environmental Information'],
+  ['www.news24.com', 'News24'],
   ['www.newyorkfed.org', 'Federal Reserve Bank of New York'],
   ['www.opec.org', 'OPEC'],
   ['www.oref.org.il', 'Israel Home Front Command'],
+  ['ubilling.net.ua', 'Ubilling Aerial Alerts'],
   ['www.pbc.gov.cn', "People's Bank of China"],
   ['www.safe.gov.cn', 'State Administration of Foreign Exchange (SAFE)'],
   ['www.samr.gov.cn', 'China State Administration for Market Regulation'],
@@ -482,14 +517,20 @@ const US_EMBASSY_COUNTRIES = new Map([
   ['co', 'Colombia'],
   ['de', 'Germany'],
   ['do', 'the Dominican Republic'],
+  ['id', 'Indonesia'],
   ['in', 'India'],
   ['it', 'Italy'],
+  ['kh', 'Cambodia'],
   ['mm', 'Myanmar'],
   ['mx', 'Mexico'],
+  ['my', 'Malaysia'],
+  ['ph', 'the Philippines'],
   ['pk', 'Pakistan'],
   ['pl', 'Poland'],
+  ['sg', 'Singapore'],
   ['th', 'Thailand'],
   ['ua', 'Ukraine'],
+  ['vn', 'Vietnam'],
 ]);
 
 const BRAND_TOKEN_OVERRIDES = new Map([
@@ -618,7 +659,9 @@ const BRAND_TOKEN_OVERRIDES = new Map([
   ['spdrgoldshares', 'SPDR Gold Shares'],
   ['taskandpurpose', 'Task & Purpose'],
   ['techinasia', 'Tech in Asia'],
+  ['techafricanews', 'TechAfrica News'],
   ['techcabal', 'TechCabal'],
+  ['techcentral', 'TechCentral'],
   ['techcrunch', 'TechCrunch'],
   ['technologyreview', 'MIT Technology Review'],
   ['techstars', 'Techstars'],
@@ -755,7 +798,7 @@ export function buildSourceCatalog(entries, { logicalProviders = [] } = {}) {
     ]);
     catalog.push({
       provider: logical.provider,
-      displayName: sourceProviderDisplayName(logical.provider, hosts),
+      displayName: logical.provider,
       domainId: 'news',
       originCountry: logical.originCountry ?? resolveSourceOrigin({
         provider: logical.provider,
@@ -871,6 +914,7 @@ export function buildSourcePages(sourceCatalog) {
         path: `/sources/${domain.id}/${number === 1 ? '' : `page/${number}/`}`,
         name: `${domain.name}${number === 1 ? '' : ` — page ${number}`}`,
         domainId: domain.id,
+        pageNumber: number,
         providers: providers.slice(offset, offset + 60),
       });
     }
@@ -1270,6 +1314,12 @@ ${providerCards}
       { name: 'Sources', path: '/sources/' },
       ...(sourcePage ? [{ name: sourcePage.name, path }] : []),
     ]),
+    // Pagination beyond each domain index is crawlable for humans but
+    // intentionally noindex + omitted from the root sitemap, like the
+    // changelog pagination. Page 1 stays indexable.
+    robots: (sourcePage?.pageNumber ?? 1) === 1
+      ? INDEXABLE_ROBOTS_CONTENT
+      : SOURCES_PAGINATION_ROBOTS_CONTENT,
     body,
     bodyClass: 'sources-page',
     headerNav: sourceNav,

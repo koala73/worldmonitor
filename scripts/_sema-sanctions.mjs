@@ -17,7 +17,7 @@ export const SEMA_CACHE_KEY = SEMA_JSON_URL;
 export const SEMA_MAX_BYTES = 8 * 1024 * 1024;
 export const SEMA_TIMEOUT_MS = 45_000;
 export const SEMA_PROGRAM = 'SEMA';
-export const SANCTIONS_SOURCE_VERSION = 'ofac-sls-advanced-xml+sema-ca-json-v4';
+export const SANCTIONS_SOURCE_VERSION = 'ofac-sls-advanced-xml+eu-fsf-xml+uk-fcdo-xml+un-sc-xml+sema-ca-json-v5';
 // List publication can sit days-to-weeks between designation batches.
 export const SANCTIONS_MAX_CONTENT_AGE_MIN = 30 * DAY_MIN;
 
@@ -72,20 +72,31 @@ function xmlText(block, field) {
   return '';
 }
 
+function uniqueOrdered(values) {
+  return [...new Set(values.filter(Boolean).map((v) => String(v).trim()).filter(Boolean))];
+}
+
 function uniqueSorted(values) {
-  return [...new Set(values.filter(Boolean).map((v) => String(v).trim()).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b));
+  return uniqueOrdered(values).sort((a, b) => a.localeCompare(b));
 }
 
 export function englishCountryLabel(raw) {
   return String(raw || '').split(/\s*\/\s*/)[0].trim();
 }
 
-export function countryFromSemaLabel(raw) {
-  const english = englishCountryLabel(raw);
-  if (!english) return { code: '', name: '' };
-  const code = countryNameToIso2(english) || '';
-  return { code, name: english };
+// These regulations protect the named state; their designees are mostly
+// Russian and separatist actors, not that state's.
+const PROTECTED_STATE_REGIMES = new Set(['ukraine', 'moldova']);
+
+/**
+ * SEMA names the regulation's target state, not a designee's nationality or
+ * address. Keep this separate for people and entities. SEMA does not publish
+ * vessel flags. Thematic regimes (JVCFOR, Hamas, Settler) name no state.
+ */
+export function semaTargetCountry(regime, entityType) {
+  if (entityType === 'SANCTIONS_ENTITY_TYPE_VESSEL' || PROTECTED_STATE_REGIMES.has(regime.toLowerCase())) return null;
+  const code = countryNameToIso2(regime);
+  return code ? { code, name: regime } : null;
 }
 
 /** SEMA <Country> is the regulating schedule, not a person's nationality. */
@@ -178,9 +189,49 @@ export function ofacRegistrationToIdentifier(typeName, rawNumber) {
   return '';
 }
 
+function identifierNamespace(raw) {
+  const str = String(raw || '').trim();
+  const idx = str.indexOf(':');
+  if (idx <= 0) return '';
+  const type = str.slice(0, idx).toLowerCase();
+  if (type === 'regnum' || type === 'taxid') {
+    const secondIdx = str.indexOf(':', idx + 1);
+    if (secondIdx > idx + 1) return str.slice(0, secondIdx).toLowerCase();
+  }
+  return type;
+}
+
+function hasConflictingIdentifiers(a, b) {
+  for (const [ns, aSet] of a.idsByNs.entries()) {
+    const bSet = b.idsByNs.get(ns);
+    if (!bSet || bSet.size === 0) continue;
+    let overlap = false;
+    for (const val of aSet) {
+      if (bSet.has(val)) { overlap = true; break; }
+    }
+    if (!overlap) return true;
+  }
+  return false;
+}
+
+function hasMatchingDob(a, b) {
+  if (a.dobs.size === 0 || b.dobs.size === 0) return false;
+  for (const dob of a.dobs) {
+    if (b.dobs.has(dob)) return true;
+  }
+  return false;
+}
+
+function hasConflictingDobs(a, b) {
+  if (a.dobs.size === 0 || b.dobs.size === 0) return false;
+  return !hasMatchingDob(a, b);
+}
+
 export function identityOf(entry) {
   const names = new Set();
   const ids = new Set();
+  const idsByNs = new Map();
+  const dobs = new Set();
   const legal = normalizeName(entry?.name);
   if (legal && !isWeakNameToken(legal)) names.add(legal);
   for (const alias of entry?._aliases || []) {
@@ -189,15 +240,25 @@ export function identityOf(entry) {
   }
   for (const id of entry?._identifiers || []) {
     const token = normalizeIdentifier(id);
-    if (token) ids.add(token);
+    if (!token) continue;
+    ids.add(token);
+    const ns = identifierNamespace(id);
+    let set = idsByNs.get(ns);
+    if (!set) { set = new Set(); idsByNs.set(ns, set); }
+    set.add(token);
   }
-  return { legal, names, ids };
+  for (const dob of entry?._dobs || []) {
+    const clean = String(dob || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) dobs.add(clean);
+  }
+  return { legal, names, ids, idsByNs, dobs };
 }
 
 /**
  * Identity is legal name + aliases + identifiers.
- * Unique-name equality is not sufficient when identifiers conflict,
- * and is not required when an alias or identifier overlaps.
+ * Unique-name equality is not sufficient when identifiers in the same namespace
+ * or exact dates of birth conflict, and is not required when an alias or
+ * identifier overlaps.
  */
 export function sameSanctionIdentity(left, right) {
   const a = identityOf(left);
@@ -205,7 +266,8 @@ export function sameSanctionIdentity(left, right) {
   for (const id of a.ids) {
     if (b.ids.has(id)) return true;
   }
-  if (a.ids.size > 0 && b.ids.size > 0) return false;
+  if (hasConflictingIdentifiers(a, b)) return false;
+  if (hasConflictingDobs(a, b)) return false;
   for (const name of a.names) {
     if (b.names.has(name)) return true;
   }
@@ -255,13 +317,15 @@ function fieldsToCanonical(fields) {
   if (!countryRaw || !item) throw new Error('SEMA_INVALID_RECORD');
 
   let entityType = 'SANCTIONS_ENTITY_TYPE_ENTITY';
-  if (imo) entityType = 'SANCTIONS_ENTITY_TYPE_VESSEL';
+  // Every listed ship carries a ship type in TitleOrShip; entities never do.
+  if (imo || (entityOrShip && title && !lastName && !givenName)) entityType = 'SANCTIONS_ENTITY_TYPE_VESSEL';
   else if (lastName || givenName) entityType = 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL';
 
   const identifiers = [];
   if (imo) identifiers.push(`imo:${imo}`);
 
   const id = semaRecordId(countryRaw, schedule, item);
+  const country = semaTargetCountry(regime, entityType);
 
   return {
     id,
@@ -269,6 +333,8 @@ function fieldsToCanonical(fields) {
     entityType,
     countryCodes: [],
     countryNames: [],
+    _targetCountryCodes: country ? [country.code] : [],
+    _targetCountryNames: country ? [country.name] : [],
     programs: [program],
     sourceLists: [SEMA_SOURCE],
     effectiveAt: String(listingEpoch(listed)),
@@ -351,7 +417,11 @@ export function parseSemaJson(text) {
       const value = row[key];
       const numericIdentifier = (field === 'Item' || field === 'ShipIMONumber')
         && Number.isSafeInteger(value) && value > 0;
-      if (typeof value !== 'string' && !numericIdentifier) throw new Error('SEMA_INVALID_RECORD');
+      // Since 2026-12-10 the export also writes some schedules as numbers
+      // (`1.1`, `2`); String() gives back the published schedule text.
+      const numericSchedule = field === 'Schedule' && typeof value === 'number'
+        && value > 0 && /^\d+(?:\.\d+)?$/.test(String(value));
+      if (typeof value !== 'string' && !numericIdentifier && !numericSchedule) throw new Error('SEMA_INVALID_RECORD');
       fields[field] = String(value).replace(/\s+/g, ' ').trim();
     }
     // The date and duplicate-ID contracts hold for every row, held back or not:
@@ -389,6 +459,7 @@ export function parseSemaJson(text) {
 
 export function mergeSanctionEntries(parts = {}) {
   const ofac = Array.isArray(parts.ofac) ? parts.ofac : [];
+  const un = Array.isArray(parts.un) ? parts.un : [];
   const sema = Array.isArray(parts.sema) ? parts.sema : [];
   const eu = Array.isArray(parts.eu) ? parts.eu : [];
   const uk = Array.isArray(parts.uk) ? parts.uk : [];
@@ -401,8 +472,10 @@ export function mergeSanctionEntries(parts = {}) {
       ...entry,
       sourceLists: uniqueSorted(entry.sourceLists || []),
       programs: uniqueSorted(entry.programs || []),
-      _aliases: uniqueSorted(entry._aliases || []),
+      // OFAC lists a primary name's other scripts first; the screening index keeps only the leading aliases.
+      _aliases: uniqueOrdered(entry._aliases || []),
       _identifiers: uniqueSorted(entry._identifiers || []),
+      ...(entry._dobs?.length ? { _dobs: uniqueSorted(entry._dobs) } : {}),
     };
   }
 
@@ -426,7 +499,7 @@ export function mergeSanctionEntries(parts = {}) {
     const skip = (hit) => skipSelfMerge && sharesIncomingSource(hit, entry);
     for (const id of ident.ids) {
       const hit = idIndex.get(id);
-      if (hit && !skip(hit)) return hit;
+      if (hit && !skip(hit) && (hit.entityType || '') === (entry.entityType || '')) return hit;
     }
     for (const name of ident.names) {
       // A shared identifier above is strong evidence on its own. A shared NAME
@@ -436,8 +509,16 @@ export function mergeSanctionEntries(parts = {}) {
       for (const hit of nameIndex.get(name) || []) {
         if (skip(hit)) continue;
         const hitIdent = identityOf(hit);
-        if (ident.ids.size > 0 && hitIdent.ids.size > 0) continue;
+        if (hasConflictingIdentifiers(ident, hitIdent)) continue;
+        if (hasConflictingDobs(ident, hitIdent)) continue;
         if ((hit.entityType || '') !== (entry.entityType || '')) continue;
+        if (
+          entry.entityType === 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL'
+          && !hasMatchingDob(ident, hitIdent)
+          && hit.countryCodes?.length > 0
+          && entry.countryCodes?.length > 0
+          && !entry.countryCodes.some((code) => hit.countryCodes.includes(code))
+        ) continue;
         return hit;
       }
     }
@@ -449,7 +530,7 @@ export function mergeSanctionEntries(parts = {}) {
     hit.programs = uniqueSorted([...(hit.programs || []), ...(entry.programs || [])]);
     // Nothing may vanish from a legal list. Carry the absorbed row's own name
     // and id forward so it stays findable and traceable to its schedule item.
-    hit._aliases = uniqueSorted([
+    hit._aliases = uniqueOrdered([
       ...(hit._aliases || []),
       ...(entry._aliases || []),
       ...(entry.name && normalizeName(entry.name) !== normalizeName(hit.name) ? [entry.name] : []),
@@ -458,10 +539,33 @@ export function mergeSanctionEntries(parts = {}) {
       hit.mergedIds = uniqueSorted([...(hit.mergedIds || []), entry.id]);
     }
     hit._identifiers = uniqueSorted([...(hit._identifiers || []), ...(entry._identifiers || [])]);
+    if (entry._dobs?.length) {
+      hit._dobs = uniqueSorted([...(hit._dobs || []), ...entry._dobs]);
+    }
+    const targets = new Map();
+    for (const row of [hit, entry]) {
+      (row._targetCountryCodes || []).forEach((code, index) => targets.set(code, row._targetCountryNames?.[index] || code));
+    }
+    hit._targetCountryCodes = [...targets.keys()];
+    hit._targetCountryNames = [...targets.values()];
     if (entry.note && !hit.note) hit.note = entry.note;
-    if ((!hit.countryCodes || hit.countryCodes.length === 0) && entry.countryCodes?.length) {
-      hit.countryCodes = [...entry.countryCodes];
-      hit.countryNames = [...(entry.countryNames || [])];
+    if (!hit._flagCode && entry._flagCode) {
+      hit._flagCode = entry._flagCode;
+      hit._flagName = entry._flagName;
+    }
+    if (entry.countryCodes?.length) {
+      const mergedCountries = new Map();
+      (hit.countryCodes || []).forEach((code, index) => {
+        if (code && code !== 'XX') mergedCountries.set(code, hit.countryNames?.[index] || code);
+      });
+      entry.countryCodes.forEach((code, index) => {
+        if (code && code !== 'XX' && !mergedCountries.has(code)) {
+          mergedCountries.set(code, entry.countryNames?.[index] || code);
+        }
+      });
+      const sortedCountries = [...mergedCountries.entries()].sort(([a], [b]) => a.localeCompare(b));
+      hit.countryCodes = sortedCountries.map(([code]) => code);
+      hit.countryNames = sortedCountries.map(([, name]) => name);
     }
     indexEntry(hit);
   }
@@ -481,12 +585,21 @@ export function mergeSanctionEntries(parts = {}) {
   }
 
   // OFAC concat is the seed. Do not identity-collapse SDN ↔ CONS.
-  // SEMA concat mirrors OFAC: do not identity-collapse SEMA ↔ SEMA.
-  // SEMA may attach onto OFAC/EU/UK only.
+  // UN, EU, UK and SEMA never self-collapse within their own list; they attach
+  // across authorities when identifiers or corroborated names match.
   for (const entry of ofac) ingest(entry, { identityMerge: false });
-  for (const entry of eu) ingest(entry, { identityMerge: true });
-  for (const entry of uk) ingest(entry, { identityMerge: true });
-  for (const entry of sema) ingest(entry, { identityMerge: true, skipSelfMerge: true });
+  for (const entry of un) ingest(entry, { identityMerge: true, skipSelfMerge: true });
+  for (const entry of eu) ingest(entry, { identityMerge: true, skipSelfMerge: true });
+  for (const entry of uk) ingest(entry, { identityMerge: true, skipSelfMerge: true });
+  for (const entry of sema) {
+    // Retained source snapshots can predate the separate target fields. Rebuild
+    // from the regulation so a failed refresh cannot restore target-state risk.
+    const target = semaTargetCountry(entry._regime || '', entry.entityType);
+    ingest({ ...entry, countryCodes: [], countryNames: [],
+      _targetCountryCodes: target ? [target.code] : [],
+      _targetCountryNames: target ? [target.name] : [],
+    }, { identityMerge: true, skipSelfMerge: true });
+  }
   return merged;
 }
 
@@ -605,16 +718,18 @@ export function sanctionsSemaHealthMeta(semaError) {
  * Merge lists and keep a SEMA failure visible on the snapshot.
  * OFAC-only data still publishes; sourceState/semaError stay set.
  */
-export function buildSanctionsMergeSnapshot({ ofac = [], eu = [], uk = [], sema = [], semaError = null } = {}) {
+export function buildSanctionsMergeSnapshot({ ofac = [], un = [], eu = [], uk = [], sema = [], semaError = null } = {}) {
   const ofacEntries = Array.isArray(ofac) ? ofac : [];
+  const unEntries = Array.isArray(un) ? un : [];
   const euEntries = Array.isArray(eu) ? eu : [];
   const ukEntries = Array.isArray(uk) ? uk : [];
   const semaEntries = Array.isArray(sema) ? sema : [];
-  if (ofacEntries.length === 0 && euEntries.length === 0 && ukEntries.length === 0 && semaEntries.length === 0) {
+  if (ofacEntries.length === 0 && unEntries.length === 0 && euEntries.length === 0 && ukEntries.length === 0 && semaEntries.length === 0) {
     throw new Error('all sanctions lists failed');
   }
   const entries = mergeSanctionEntries({
     ofac: ofacEntries,
+    un: unEntries,
     eu: euEntries,
     uk: ukEntries,
     sema: semaEntries,

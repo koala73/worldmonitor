@@ -1,7 +1,8 @@
 import { createServer, type Server } from 'node:http';
-import { expect, test, type FrameLocator, type Page } from '@playwright/test';
+import { expect, test, type FrameLocator, type Page, type Route } from '@playwright/test';
 
 import { classifyPublicEmbedFrameRequest } from '../shared/embed-map-frame';
+import { evidenceScreenshot } from './evidence-screenshot';
 
 const WORLD_TOPOLOGY = {
   type: 'Topology',
@@ -42,6 +43,31 @@ async function stubWorldAtlas(page: Page): Promise<void> {
       contentType: 'application/json',
       body: JSON.stringify(WORLD_TOPOLOGY),
     });
+  });
+}
+
+/** CI renders in software, which the support probe rejects. Answer the first probe as a hardware GPU. */
+async function forceDeckRenderer(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    let forcedSupportProbe = false;
+    const rendererInfo = { UNMASKED_RENDERER_WEBGL: 0x9246 };
+
+    HTMLCanvasElement.prototype.getContext = function getContextWithHardwareProbe(
+      this: HTMLCanvasElement,
+      contextId: string,
+      options?: unknown
+    ) {
+      if (contextId === 'webgl2' && !forcedSupportProbe) {
+        forcedSupportProbe = true;
+        return {
+          getExtension: (name: string) => name === 'WEBGL_debug_renderer_info' ? rendererInfo : null,
+          getParameter: (param: number) => param === rendererInfo.UNMASKED_RENDERER_WEBGL ? 'ANGLE Hardware Renderer' : null,
+        } as WebGL2RenderingContext;
+      }
+
+      return Reflect.apply(originalGetContext, this, [contextId, options]);
+    } as typeof HTMLCanvasElement.prototype.getContext;
   });
 }
 
@@ -151,8 +177,7 @@ test.describe('public map embed', () => {
     expect(cdnAtlasRequests, 'map atlas must be self-hosted, not fetched from cdn.jsdelivr.net').toHaveLength(0);
 
     const screenshotPath = testInfo.outputPath('embed-direct.png');
-    await page.screenshot({ path: screenshotPath, fullPage: true });
-    await testInfo.attach('embed-direct', { path: screenshotPath, contentType: 'image/png' });
+    await evidenceScreenshot(page, { path: screenshotPath, fullPage: true }, { testInfo, name: 'embed-direct' });
   });
 
   test('loads inside a third-party iframe host page', async ({ page, baseURL, browser }, testInfo) => {
@@ -327,8 +352,7 @@ test.describe('public map embed', () => {
       }
 
       const screenshotPath = testInfo.outputPath('embed-iframe.png');
-      await page.screenshot({ path: screenshotPath, fullPage: true });
-      await testInfo.attach('embed-iframe', { path: screenshotPath, contentType: 'image/png' });
+      await evidenceScreenshot(page, { path: screenshotPath, fullPage: true }, { testInfo, name: 'embed-iframe' });
     } finally {
       await host.close();
     }
@@ -342,27 +366,7 @@ test.describe('public map embed', () => {
   // tests/dom/embed-data-loader.test.mts owns that rule and this keeps the
   // half that is still a network contract.
   test('drives the DeckGL embed renderer from the composed frame alone', async ({ page }) => {
-    await page.addInitScript(() => {
-      const originalGetContext = HTMLCanvasElement.prototype.getContext;
-      let forcedSupportProbe = false;
-      const rendererInfo = { UNMASKED_RENDERER_WEBGL: 0x9246 };
-
-      HTMLCanvasElement.prototype.getContext = function getContextWithHardwareProbe(
-        this: HTMLCanvasElement,
-        contextId: string,
-        options?: unknown
-      ) {
-        if (contextId === 'webgl2' && !forcedSupportProbe) {
-          forcedSupportProbe = true;
-          return {
-            getExtension: (name: string) => name === 'WEBGL_debug_renderer_info' ? rendererInfo : null,
-            getParameter: (param: number) => param === rendererInfo.UNMASKED_RENDERER_WEBGL ? 'ANGLE Hardware Renderer' : null,
-          } as WebGL2RenderingContext;
-        }
-
-        return Reflect.apply(originalGetContext, this, [contextId, options]);
-      } as typeof HTMLCanvasElement.prototype.getContext;
-    });
+    await forceDeckRenderer(page);
 
     const frameRequests: string[] = [];
     const retiredRequests: string[] = [];
@@ -379,6 +383,47 @@ test.describe('public map embed', () => {
     await expect.poll(() => frameRequests.length).toBeGreaterThan(0);
     expect(retiredRequests).toEqual([]);
     expect(classifyPublicEmbedFrameRequest(frameRequests[0]!)).toEqual(['conflicts']);
+  });
+
+  test('starts the map without the dashboard first-paint delay', async ({ page }) => {
+    await forceDeckRenderer(page);
+    await page.addInitScript(() => {
+      new MutationObserver((_records, observer) => {
+        if (!document.querySelector('.map-renderer-shell')) return;
+        performance.mark('embed-map-shell');
+        observer.disconnect();
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    });
+    await page.goto('/embed?layers=conflicts&center=0,0&zoom=1&theme=dark&variant=full');
+    await expect(page.locator('.wm-embed-map')).toHaveClass(/(?:^|\s)deckgl-mode(?:\s|$)/);
+
+    // Shell to renderer request, so load and GPU time do not count. The
+    // dashboard delay alone is 3,500 ms, so with it this can never pass.
+    const wait = await page.evaluate(() => {
+      const shell = performance.getEntriesByName('embed-map-shell')[0]!.startTime;
+      const renderer = performance.getEntriesByType('resource').find(({ name }) => name.includes('/DeckGLMap'))!.startTime;
+      return renderer - shell;
+    });
+    expect(wait).toBeLessThan(3_400);
+  });
+
+  test('holds an off-screen embed until the reader scrolls to it', async ({ page }) => {
+    await forceDeckRenderer(page);
+    let rendererRequested = false;
+    page.on('request', (request) => { rendererRequested ||= request.url().includes('/DeckGLMap'); });
+    // Same origin on purpose: Chrome pauses animation frames in an off-screen
+    // cross-origin iframe, so that embed never reaches the gate tested here.
+    await page.route('**/embed-host', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><div style="height:4000px"></div><iframe src="/embed?layers=conflicts&center=0,0&zoom=1" width="800" height="500"></iframe>',
+    }));
+    await page.goto('/embed-host');
+    const map = page.frameLocator('iframe').locator('.wm-embed-map');
+    await expect(map).toHaveClass(/(?:^|\s)map-renderer-shell(?:\s|$)/);
+    await page.waitForTimeout(1_500);
+    expect(rendererRequested, 'an off-screen embed must not load the renderer').toBe(false);
+    await page.locator('iframe').scrollIntoViewIfNeeded();
+    await expect(map).toHaveClass(/(?:^|\s)deckgl-mode(?:\s|$)/);
   });
 });
 
@@ -548,10 +593,16 @@ test.describe('allowlisted panel embeds', () => {
     await stubPanelApis(page);
     const localBaseUrl = baseURL ?? 'http://127.0.0.1:4173';
     const keyedRequests: string[] = [];
+    // A key that declares websites is refused wherever this header is missing,
+    // so both keyed reads must carry the embedding page's origin.
+    const reportedOrigins: Record<string, string[]> = { entitlement: [], data: [] };
     page.on('request', (request) => {
       const url = new URL(request.url());
+      const origin = request.headers()['x-worldmonitor-embed-origin'] ?? '';
+      if (url.pathname === '/api/embed/entitlement') reportedOrigins.entitlement!.push(origin);
       if (url.pathname === '/api/supply-chain/v1/get-chokepoint-status') {
         keyedRequests.push(request.headers()['x-worldmonitor-key'] ?? '');
+        reportedOrigins.data!.push(origin);
       }
     });
 
@@ -571,8 +622,92 @@ test.describe('allowlisted panel embeds', () => {
       await expect(frame.locator('.wm-embed-chokepoints')).toBeVisible();
       expect(keyedRequests.some((key) => key === embedKey)).toBe(true);
       expect(keyedRequests.some((key) => key.startsWith('wm_'))).toBe(false);
+      const hostOrigin = new URL(host.url).origin;
+      expect(reportedOrigins.entitlement).toEqual([hostOrigin]);
+      expect(reportedOrigins.data!.length).toBeGreaterThan(0);
+      expect(new Set(reportedOrigins.data)).toEqual(new Set([hostOrigin]));
     } finally {
       await host.close();
+    }
+  });
+
+  test('a wme_ key copied to an undeclared site loads no paid panel or paid map', async ({ page, baseURL }, testInfo) => {
+    // Mirrors the edge: this key declares one website, so the stubs refuse
+    // any other origin the frame reports. The frame must report the host page.
+    await stubPanelApis(page);
+    await stubWorldAtlas(page);
+    const declaredOrigin = 'https://acme.example';
+    const reportedOrigins: string[] = [];
+    const grantedFrameReads: string[] = [];
+    const dataReads: string[] = [];
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    const refuse = async (route: Route, body: Record<string, unknown>) => {
+      const origin = route.request().headers()['x-worldmonitor-embed-origin'] ?? '';
+      reportedOrigins.push(origin);
+      if (origin === declaredOrigin) throw new Error('the test host must not be the declared origin');
+      await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify(body) });
+    };
+    await page.route('**/api/embed/entitlement**', (route) => refuse(route, {
+      allowed: false, panel: 'chokepoint-strip', error: 'origin_not_allowed',
+    }));
+    await page.route('**/api/embed/session**', (route) => refuse(route, {
+      granted: false, panel: 'map', error: 'origin_not_allowed',
+    }));
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/supply-chain/v1/get-chokepoint-status') dataReads.push(url.pathname);
+      if (url.pathname === '/api/embed/map-frame' && request.headers()['x-worldmonitor-grant']) {
+        grantedFrameReads.push(request.url());
+      }
+    });
+
+    const localBaseUrl = baseURL ?? 'http://127.0.0.1:4173';
+    const panelHost = await serveThirdPartyHostPage(`
+      <!doctype html>
+      <html>
+        <body style="margin:0;background:#111">
+          <script src="${localBaseUrl}/embed.js" data-panel="chokepoint-strip" data-key="${embedKey}" data-theme="dark" data-height="360"></script>
+        </body>
+      </html>
+    `);
+    try {
+      await page.goto(panelHost.url);
+      const frame = page.frameLocator('iframe[title="World Monitor embed"]');
+      await expect(frame.locator('body')).toHaveAttribute('data-embed-ready', 'error');
+      await expect(frame.locator('.wm-embed-error')).toHaveText('This World Monitor embed key is not enabled for this website.');
+      expect(reportedOrigins).toEqual([new URL(panelHost.url).origin]);
+      expect(dataReads).toEqual([]);
+      await evidenceScreenshot(
+        page,
+        { path: testInfo.outputPath('embed-origin-refused.png') },
+        { testInfo, name: 'embed-origin-refused' },
+      );
+    } finally {
+      await panelHost.close();
+    }
+
+    reportedOrigins.length = 0;
+    const mapHost = await serveThirdPartyHostPage(`
+      <!doctype html>
+      <html>
+        <body style="margin:0;background:#111">
+          <script src="${localBaseUrl}/embed.js" data-panel="map" data-key="${embedKey}" data-layers="conflicts,protests" data-theme="dark" data-height="360"></script>
+        </body>
+      </html>
+    `);
+    try {
+      await page.goto(mapHost.url);
+      const frame = page.frameLocator('iframe[title="World Monitor embed"]');
+      await expect(frame.locator('body')).toHaveAttribute('data-embed-ready', 'true');
+      await expect.poll(() => reportedOrigins.length).toBeGreaterThan(0);
+      expect(new Set(reportedOrigins)).toEqual(new Set([new URL(mapHost.url).origin]));
+      expect(grantedFrameReads, 'a refused key must leave the map on its free tier').toEqual([]);
+      await expect.poll(() => warnings.some((line) => line.includes('allowed website'))).toBe(true);
+    } finally {
+      await mapHost.close();
     }
   });
 

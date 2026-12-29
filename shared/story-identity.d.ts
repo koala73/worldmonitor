@@ -32,8 +32,16 @@ export function storyVector(text: string): StoryVector | null;
 export function cosineSimilarity(a: StoryVector | null, b: StoryVector | null): number;
 export function storySimilarity(textA: string, textB: string): number;
 export function isSameStory(textA: string, textB: string, threshold?: number): boolean;
+export function clusterTextsAsync(texts: string[], opts?: { threshold?: number }): Promise<number[][]>;
 export function clusterTexts(texts: string[], opts?: { threshold?: number }): number[][];
 
 export function deriveFeatureHashSalt(value: unknown): number;
 export function setFeatureHashSalt(value: string | null | undefined): number;
 export function activeFeatureHashSalt(): number;
+
+export function normalizeNewsStoryTitle(title: string): string;
+export function classifyCacheIdentity(title: string): string;
+export const NEWS_PUBLISHER_COVERAGE_PREFIX: string;
+export function newsPublisherCoverageKey(title: string): string;
+export const NEWS_PUBLISHER_REPRINTS_PREFIX: string;
+export function newsPublisherReprintsKey(coverageKey: string): string;

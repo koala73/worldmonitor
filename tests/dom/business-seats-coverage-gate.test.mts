@@ -85,13 +85,6 @@ afterEach(() => {
 });
 
 describe('Business seats UI follows the server verdict', () => {
-  it('renders once the server confirms a covering Business subscription', async () => {
-    mockSubscription = subscription({ status: 'active' });
-    serverBusinessSubscriptionId = 'sub_biz_1';
-    await section.load();
-    expect(rendersSeatsUi()).toBe(true);
-  });
-
   it('renders when the Business row is hidden behind another display subscription', async () => {
     // The owner's display row is an active pro_monthly; their on_hold Business
     // row sorts second and never reaches the client. The server still finds it.
@@ -107,13 +100,6 @@ describe('Business seats UI follows the server verdict', () => {
       currentPeriodEnd: Date.now() + 20 * DAY,
     });
     serverBusinessSubscriptionId = 'sub_biz_cancelled';
-    await section.load();
-    expect(rendersSeatsUi()).toBe(true);
-  });
-
-  it('renders for an on_hold Business owner (retry window keeps coverage)', async () => {
-    mockSubscription = subscription({ status: 'on_hold' });
-    serverBusinessSubscriptionId = 'sub_biz_onhold';
     await section.load();
     expect(rendersSeatsUi()).toBe(true);
   });

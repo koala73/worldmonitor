@@ -114,7 +114,19 @@ describe('gateway CDN origin policy', () => {
 
   it('avoids shared CDN caching for session-bearing preview origin GETs', async () => {
     const origin = 'https://worldmonitor-git-feature-eliewm.vercel.app';
-    const res = await requestPublicRoute(origin);
+    // Previews are trusted only as their own deployment (server/cors.ts).
+    const saved = [process.env.VERCEL_ENV, process.env.VERCEL_BRANCH_URL];
+    process.env.VERCEL_ENV = 'preview';
+    process.env.VERCEL_BRANCH_URL = new URL(origin).host;
+    let res: Response;
+    try {
+      res = await requestPublicRoute(origin);
+    } finally {
+      ['VERCEL_ENV', 'VERCEL_BRANCH_URL'].forEach((k, i) => {
+        if (saved[i] === undefined) delete process.env[k];
+        else process.env[k] = saved[i];
+      });
+    }
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), origin);
     assert.equal(res.headers.get('Vary'), 'Origin');
@@ -160,6 +172,8 @@ describe('gateway CDN origin policy', () => {
 
   for (const path of [
     '/api/news/v1/list-feed-digest?variant=full&lang=en&public=1',
+    // The dashboard entry script's one-category request (first-headlines-prefetch.ts).
+    '/api/news/v1/list-feed-digest?variant=full&lang=en&category=politics&public=1',
     '/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1',
   ]) {
     it(`CDN-shields the exact caller-invariant public RPC variant: ${path}`, async () => {
@@ -194,6 +208,7 @@ describe('gateway CDN origin policy', () => {
   // RPC (#5285). server/_shared/mcp-internal-hmac.ts strips the same echo for signing.
   for (const [path, rpc] of [
     ['/api/news/v1/list-feed-digest?variant=full&lang=en&public=1', 'list-feed-digest'],
+    ['/api/news/v1/list-feed-digest?variant=full&lang=en&category=politics&public=1', 'list-feed-digest'],
     ['/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1', 'get-displacement-summary'],
   ] as const) {
     it(`CDN-shields the public RPC variant when the router echoes ?rpc=: ${path}`, async () => {
@@ -213,6 +228,10 @@ describe('gateway CDN origin policy', () => {
     for (const path of [
       '/api/news/v1/list-feed-digest?variant=full&lang=en',
       '/api/news/v1/list-feed-digest?variant=full&lang=en&public=1&jmespath=categories',
+      // Only the first panel's category has a public one-category shape.
+      '/api/news/v1/list-feed-digest?variant=full&lang=en&category=tech&public=1',
+      '/api/news/v1/list-feed-digest?variant=full&lang=en&category=&public=1',
+      '/api/news/v1/list-feed-digest?variant=full&lang=en&category=politics&category=tech&public=1',
       '/api/displacement/v1/get-displacement-summary?flow_limit=49&public=1',
       '/api/displacement/v1/get-displacement-summary?flow_limit=500&public=1',
       '/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1&year=2026',

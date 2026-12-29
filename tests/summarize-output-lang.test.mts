@@ -1,5 +1,5 @@
 // summarize-article interpolates `lang` into the brief/analysis system prompt
-// ("IMPORTANT: Output the summary in <LANG> language."), so it is a closed set:
+// ("IMPORTANT: Write the summary in <language name>."), so it is a closed set:
 // the dashboard UI languages. Unknown values are refused before any provider
 // call, and the prompt builder emits the instruction only for allowlisted codes.
 import assert from 'node:assert/strict';
@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
   SUMMARY_OUTPUT_LANGUAGES,
+  TRANSLATE_LANGUAGE_NAMES,
   buildArticlePrompts,
   normalizeSummaryLanguage,
 } from '../server/worldmonitor/news/v1/_shared.ts';
 import { TRANSLATE_TARGET_LANGUAGES, summarizeArticle } from '../server/worldmonitor/news/v1/summarize-article.ts';
 import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { UI_LANGUAGES, UI_LANGUAGE_NAMES } from '../shared/ui-languages.js';
 
 const ENV_KEYS = ['OPENROUTER_API_KEY', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'WORLDMONITOR_VALID_KEYS'] as const;
 const originalEnv = new Map<string, string | undefined>();
@@ -69,7 +71,22 @@ describe('summarize-article output language', () => {
 
   it('still instructs a supported output language', () => {
     const { systemPrompt } = buildArticlePrompts(['A'], ['A'], { mode: 'brief', geoContext: '', variant: 'full', lang: 'fr' });
-    assert.match(systemPrompt, /Output the summary in FR language/);
+    assert.match(systemPrompt, /Write the summary in French\./);
+  });
+
+  // A bare code is ambiguous to the model: "CS" produced Croatian and Latvian
+  // text for a Czech brief, and "UK" reads as the United Kingdom.
+  it('names every non-English output language instead of its code', () => {
+    for (const lang of SUMMARY_OUTPUT_LANGUAGES) {
+      if (lang === 'en') continue;
+      for (const mode of ['brief', 'article']) {
+        const { systemPrompt } = buildArticlePrompts(['A'], ['A'], { mode, geoContext: '', variant: 'full', lang });
+        const name = TRANSLATE_LANGUAGE_NAMES[lang];
+        assert.ok(name, `no language name for ${lang}`);
+        assert.ok(systemPrompt.includes(`Write the summary in ${name}.`), `${mode}/${lang}: ${systemPrompt}`);
+        assert.ok(!systemPrompt.includes(`${lang.toUpperCase()} language`), `${mode}/${lang} still names the code`);
+      }
+    }
   });
 });
 
@@ -122,5 +139,13 @@ describe('MCP analyze_news_headlines language', () => {
       tool._execute!({ headlines: ['A', 'B'], lang: 'xx-YY' }, 'https://www.worldmonitor.app', caller, undefined),
       { name: 'RpcValidationError' },
     );
+  });
+});
+
+describe('translation language names', () => {
+  // A copy, not an import: shared/ui-languages.js would grow api/mcp.ts past its budget.
+  it('TRANSLATE_LANGUAGE_NAMES matches the shared list', () => {
+    assert.deepEqual({ ...TRANSLATE_LANGUAGE_NAMES }, { ...UI_LANGUAGE_NAMES });
+    for (const code of UI_LANGUAGES) assert.ok(TRANSLATE_LANGUAGE_NAMES[code], code);
   });
 });

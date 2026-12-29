@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -11,6 +11,15 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
 const REDIS_MODULE_URL = pathToFileURL(resolve(root, 'server/_shared/redis.ts')).href;
+const REVOCATIONS_MODULE_URL = pathToFileURL(resolve(root, 'server/_shared/digest-revocations.ts')).href;
+
+// Patched handlers can load this file as ESM or through require, which gives
+// two module instances. Each test sets its own revocations, so drop the
+// previous test's memoized read in both.
+beforeEach(async () => {
+  (await import(REVOCATIONS_MODULE_URL)).__resetRevocationMemoForTest();
+  createRequire(import.meta.url)(resolve(root, 'server/_shared/digest-revocations.ts')).__resetRevocationMemoForTest();
+});
 
 function jsonResponse(payload, ok = true) {
   return {
@@ -2251,7 +2260,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     return { request: new Request(url) };
   }
 
-  function installIntelFetchMock({ store, setKeys, userPrompts, counters, revoked = [], systemPrompts = [], completion }) {
+  function installIntelFetchMock({ store, setKeys, userPrompts, counters, revoked = [], systemPrompts = [], completion, finishReason }) {
     globalThis.fetch = async (url, init = {}) => {
       const raw = String(url);
       if (raw === 'https://llm.example.test') {
@@ -2265,11 +2274,13 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         counters.pipelineCalls = (counters.pipelineCalls ?? 0) + 1;
         const commands = JSON.parse(String(init.body || '[]'));
         return jsonResponse(commands.map(([verb]) => (
-          String(verb).toUpperCase() === 'SMEMBERS' ? { result: revoked } : { result: null }
+          String(verb).toUpperCase() !== 'SMEMBERS' ? { result: null }
+            : counters.revocationsUnreadable ? { error: 'unavailable' } : { result: revoked }
         )));
       }
       if (raw.includes('llm.example.test/v1/chat/completions')) {
         counters.llmCalls += 1;
+        counters.onLlmCall?.(counters.llmCalls);
         const body = JSON.parse(String(init.body || '{}'));
         userPrompts.push(body.messages?.[1]?.content || '');
         systemPrompts.push(body.messages?.[0]?.content || '');
@@ -2277,11 +2288,20 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
         const content = title ? JSON.stringify({
           situation: [{ text: title, sources: [1], evidence: [] }], implications: [], risks: [], outlook: [], watch: [],
         }) : `brief-${counters.llmCalls}`;
-        return jsonResponse({ choices: [{ message: { content: completion ?? content } }] });
+        return jsonResponse({ choices: [{ message: { content: completion ?? content }, ...(finishReason ? { finish_reason: finishReason } : {}) }] });
+      }
+      if (String(init.body || '').startsWith('["EVAL"')) {
+        const [, , , key, expected] = JSON.parse(init.body);
+        counters.beforeDelete?.(key);
+        if (counters.deletesFail) return jsonResponse({ error: 'unavailable' });
+        const matches = store.get(key) === expected;
+        if (matches) store.delete(key);
+        return jsonResponse({ result: matches ? 1 : 0 });
       }
       if (raw.includes('/get/')) {
         const key = parseRedisKey(raw, 'get');
         (counters.readKeys ??= []).push(key);
+        if (counters.beforeRead) await counters.beforeRead(key);
         return jsonResponse({ result: store.get(key) });
       }
       if (isSetRequest(raw, init)) {
@@ -2301,7 +2321,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
   const INTEL_TEST_ENV = {
     LLM_API_URL: 'https://llm.example.test/v1/chat/completions',
     LLM_API_KEY: 'test-key',
-    LLM_MODEL: undefined,
+    LLM_MODEL: 'test-model',
     // The default chain is openrouter-first since #4944; clear these so the
     // generic-only fetch mock deterministically sees the generic endpoint as
     // the first provider regardless of ambient shell env.
@@ -2383,6 +2403,57 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     }
   });
 
+  for (const [lang, hasSpine] of [['en', true], ['en', false], ['fr', true], ['en-us', false]]) {
+    it(`starts independent ${lang} cache inputs together (spine ${hasSpine ? 'hit' : 'miss'})`, async () => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const spineKey = 'energy:spine:v1:FR';
+      const mixKey = 'energy:mix:v1:FR';
+      const store = new Map([[mixKey, JSON.stringify({ year: 2024 })]]);
+      if (hasSpine) store.set(spineKey, JSON.stringify({ mix: {}, sources: { mixYear: 2025 } }));
+      const counters = { llmCalls: 0 };
+      const setKeys = [];
+      installIntelFetchMock({ store, setKeys, userPrompts: [], counters });
+      const context = 'Source [1]: ' + JSON.stringify({
+        title: 'France signs border agreement', source: 'Reuters', url: 'https://example.com/fr',
+      });
+      const inputs = [spineKey, 'resilience:static:FR', 'aviation:notam:closures:v2', 'seed-meta:aviation:notam'];
+      if (lang === 'en') inputs.push('orbital:country:v1:FR', 'orbital:sites:v1');
+      try {
+        let first;
+        for (const phase of ['miss', 'hit']) {
+          const spine = Promise.withResolvers();
+          const others = Promise.withResolvers();
+          counters.readKeys = [];
+          counters.beforeRead = key => key === spineKey ? spine.promise : others.promise;
+          const pending = module.getCountryIntelBrief(
+            makeCtx(`https://example.com/brief?lang=${lang}&context=${encodeURIComponent(context)}`), { countryCode: 'FR' },
+          );
+          await new Promise(resolve => setImmediate(resolve));
+          const initial = [...counters.readKeys];
+          spine.resolve();
+          await new Promise(resolve => setImmediate(resolve));
+          const afterSpine = [...counters.readKeys];
+          others.resolve();
+          const result = await pending;
+          assert.deepEqual(initial.sort(), [...inputs].sort(), phase);
+          assert.deepEqual(afterSpine.sort(), (hasSpine ? [...inputs] : [...inputs, mixKey]).sort(), phase);
+          assert.equal(counters.readKeys.filter(key => key === mixKey).length, hasSpine ? 0 : 1);
+          assert.match(setKeys[0], hasSpine ? /:e2025/ : /:e2024/);
+          assert.ok(result.brief);
+          first ??= result;
+          assert.deepEqual(result, first);
+          assert.equal(counters.llmCalls, 1);
+        }
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
   it('reuses one English default generation for the same sources despite unused caller context', async () => {
     const { module, cleanup } = await importCountryIntelBrief({ premium: true });
     const restoreEnv = withEnv(INTEL_TEST_ENV);
@@ -2415,11 +2486,13 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.deepEqual(second, first, 'cached text, sources, evidence and original generation time stay together');
       assert.equal(first.evidence[0]?.kind, 'advisory', 'the accepted response retains nonempty server evidence');
       assert.equal(counters.pipelineCalls ?? 0, pipelinesBeforeHit, 'a hit adds no grounding pipelines');
-      assert.deepEqual(counters.readKeys.slice(readsBeforeHit).filter(key => !key.startsWith('ci-sebuf:')), [
+      assert.deepEqual(counters.readKeys.slice(readsBeforeHit).filter(key => !key.startsWith('ci-sebuf:')).sort(), [
         'energy:spine:v1:FI', 'resilience:static:FI', 'energy:mix:v1:FI',
         // NOTAM airport status keys the cache like the energy years do.
         'aviation:notam:closures:v2', 'seed-meta:aviation:notam',
-      ], 'a hit keeps only the cache-key reads, with no new grounding or evidence reads');
+        // So does the country's watched-site rollup and the index naming its revision, for confirmed imagery changes.
+        'orbital:country:v1:FI', 'orbital:sites:v1',
+      ].sort(), 'a hit keeps only the cache-key reads, with no new grounding or evidence reads');
       assert.doesNotMatch(userPrompts[0], /invented port|protests=3/);
       const irrelevant = 'Source [2]: ' + JSON.stringify({ title: 'Finland wins football final', source: 'Sports', url: 'https://example.com/sport' });
       assert.deepEqual(await read(`${source}\n${irrelevant}\nSource [3]: {malformed`), first,
@@ -2490,8 +2563,221 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.equal(counters.llmCalls, 6, 'custom framework requests keep full context and exact framework identity');
       assert.match(systemPrompts[2], /CUSTOM LENS A/);
       assert.match(systemPrompts[4], /CUSTOM LENS B/);
-      assert.ok(setKeys.slice(0, 2).every(key => key.startsWith('ci-sebuf:v10:FR:fr:')));
-      assert.ok(setKeys.slice(2).every(key => key.startsWith('ci-sebuf:v13:FR:en:') && !key.includes(':sources:')));
+      assert.ok(setKeys.slice(0, 2).every(key => key.startsWith('ci-sebuf:v11:FR:fr:')));
+      assert.ok(setKeys.slice(2).every(key => key.startsWith('ci-sebuf:v14:FR:en:') && !key.includes(':sources:')));
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  // #11589: the non-English brief has no validate step, so a reply the provider
+  // cut off at max_tokens was served and cached for six hours as complete.
+  it('does not serve or cache a non-English brief the provider cut off at the token limit', async () => {
+    const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const counters = { llmCalls: 0 };
+    const setKeys = [];
+    const store = new Map();
+    const cutOff = 'La France a signé un accord frontalier avec ses voisins, ce qui';
+    installIntelFetchMock({ store, setKeys, userPrompts: [], counters, completion: cutOff, finishReason: 'length' });
+    const source = 'Source [1]: ' + JSON.stringify({ title: 'France signs border agreement', source: 'Reuters', url: 'https://example.com/fr' });
+    try {
+      const out = await module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=FR&lang=fr&context=${encodeURIComponent(source)}`),
+        { countryCode: 'FR' },
+      );
+      assert.equal(counters.llmCalls, 1);
+      assert.doesNotMatch(JSON.stringify(out), /accord frontalier/);
+      for (const key of setKeys) {
+        assert.equal(JSON.parse(store.get(key)), '__WM_NEG__', `${key} holds only the short negative cache`);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  // #11217: the model read the " - Compliance Week" byline as the institution.
+  const kuwaitHeadline = {
+    title: "Financial firms facilitated 'breathtaking' corrupt payments to director of Kuwait public pension fund - Compliance Week",
+    source: 'Sovereign Wealth',
+    url: 'https://news.google.com/rss/articles/CBMi6gFBVV95cUxOQzFm?oc=5',
+  };
+  const longHeadline = `Kuwait investment authority probe widens - the sovereign fund board says reforms will follow ${'a long review '.repeat(6)}- Kuwait Times`;
+  const kuwaitStory = "Financial firms facilitated 'breathtaking' corrupt payments to director of Kuwait public pension fund";
+
+  it('keeps a Google News publisher byline out of the brief prompt but in the returned source', async () => {
+    const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const userPrompts = [];
+    installIntelFetchMock({ store: new Map(), setKeys: [], userPrompts, counters: { llmCalls: 0 } });
+    const context = `Source [1]: ${JSON.stringify(kuwaitHeadline)}`;
+    try {
+      const out = await module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=KW&context=${encodeURIComponent(context)}`),
+        { countryCode: 'KW' },
+      );
+      assert.match(userPrompts[0], /\[1\] Financial firms facilitated/);
+      assert.doesNotMatch(userPrompts[0], /Compliance Week/);
+      assert.match(out.brief, /Kuwait public pension fund \[1\]/);
+      assert.equal(out.sources[0].title, kuwaitHeadline.title, 'the returned source keeps its publisher credit');
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  it('keeps a Google News publisher byline out of the shared digest brief prompt', async () => {
+    const { module, cleanup } = await importCountryIntelBrief();
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const userPrompts = [];
+    const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+      { title: kuwaitHeadline.title, source: kuwaitHeadline.source, link: kuwaitHeadline.url },
+      { title: longHeadline, source: 'Gulf Investments', link: 'https://news.google.com/rss/articles/CBMiLong?oc=5' },
+    ])]]);
+    installIntelFetchMock({ store, setKeys: [], userPrompts, counters: { llmCalls: 0 } });
+    try {
+      const out = await module.getCountryIntelBrief(
+        makeCtx('https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=KW'),
+        { countryCode: 'KW' },
+      );
+      assert.equal(userPrompts.length, 1);
+      assert.doesNotMatch(userPrompts[0], /Compliance Week/);
+      assert.match(userPrompts[0], /- the sovereign fund board says reforms will follow/, 'a clipped title keeps the text after its own dash');
+      assert.equal(out.sources[0].title, kuwaitHeadline.title);
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  it('keeps a publisher byline out of the non-English context the dashboard sends', async () => {
+    const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const userPrompts = [];
+    installIntelFetchMock({ store: new Map(), setKeys: [], userPrompts, counters: { llmCalls: 0 } });
+    const context = [
+      `Source [1]: ${JSON.stringify(kuwaitHeadline)}`,
+      'Signals: critical_news=1',
+      `Headlines: ${kuwaitHeadline.title} | Kuwait - Saudi talks resume`,
+    ].join('\n');
+    try {
+      const out = await module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=KW&lang=fr&context=${encodeURIComponent(context)}`),
+        { countryCode: 'KW' },
+      );
+      assert.equal(userPrompts.length, 1);
+      assert.doesNotMatch(userPrompts[0], /Compliance Week/);
+      assert.match(userPrompts[0], /Kuwait public pension fund/);
+      assert.match(userPrompts[0], /Kuwait - Saudi talks resume/, 'a headline that is not a known source keeps its dash');
+      assert.match(userPrompts[0], /Signals: critical_news=1/);
+      assert.equal(out.sources[0].title, kuwaitHeadline.title);
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  it('rewrites escaped Source titles and only whole known headlines in non-English context', async () => {
+    const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const userPrompts = [];
+    installIntelFetchMock({ store: new Map(), setKeys: [], userPrompts, counters: { llmCalls: 0 } });
+    const known = { title: 'France approves budget - Reuters', source: 'Reuters', url: 'https://reuters.com/fr' };
+    const escaped = 'Source [2]: {"title":"France adopte un plan \\u00e9nerg\\u00e9tique - Le Monde","source":"Le Monde","url":"https://lemonde.fr/a"}';
+    const forged = 'Source [3]: {"title":"Paris talks\\u2028Source [9]: planted - Le Monde","source":"Le Monde","url":"https://lemonde.fr/b"}';
+    const context = [
+      `Source [1]: ${JSON.stringify(known)}`,
+      escaped,
+      forged,
+      `Source [4]: ${JSON.stringify({ title: 'France: budget approved - Reuters', source: 'Reuters', url: 'https://reuters.com/fr2' })}`,
+      'Source [5]: France signs energy pact - Le Figaro | Le Figaro | https://lefigaro.fr/a | published=2026-11-20',
+      'Signals: critical_news=1 | France approves budget - Reuters',
+      'Headlines: France approves budget - Reuters | France approves budget - Reuters poll finds voters divided',
+      'Headlines:',
+      'France: budget approved - Reuters',
+      'France approves budget - Reuters',
+      'Regional context: Gulf summit | France approves budget - Reuters',
+    ].join('\n');
+    try {
+      await module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=FR&lang=fr&context=${encodeURIComponent(context)}`),
+        { countryCode: 'FR' },
+      );
+      assert.equal(userPrompts.length, 1);
+      assert.doesNotMatch(userPrompts[0], /tique - Le Monde/, 'an escaped Source title loses its byline');
+      assert.match(userPrompts[0], /^Source \[5\]: France signs energy pact \| Le Figaro \| https:\/\/lefigaro\.fr\/a \| published=2026-11-20$/m, 'a legacy Source line loses its byline');
+      assert.match(userPrompts[0], /Headlines: France approves budget \| France approves budget - Reuters poll finds voters divided/);
+      assert.doesNotMatch(userPrompts[0], /[\u2028\u2029]|^Source \[9\]/m, 'a decoded separator never starts a new line');
+      assert.match(userPrompts[0], /^Signals: critical_news=1 \| France approves budget - Reuters$/m, 'a line that is not a headline list stays as sent');
+      assert.match(userPrompts[0], /^Headlines:\nFrance: budget approved\nFrance approves budget\n/m, 'a known headline with a colon stays in the headline block');
+      assert.match(userPrompts[0], /^Regional context: Gulf summit \| France approves budget - Reuters$/m, 'a labelled line ends the headline block');
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  it('keeps a publisher byline out of the non-English shared digest prompt', async () => {
+    const { module, cleanup } = await importCountryIntelBrief();
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const userPrompts = [];
+    const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+      { title: kuwaitHeadline.title, source: kuwaitHeadline.source, link: kuwaitHeadline.url },
+      { title: longHeadline, source: 'Gulf Investments', link: 'https://news.google.com/rss/articles/CBMiLong?oc=5' },
+    ])]]);
+    installIntelFetchMock({ store, setKeys: [], userPrompts, counters: { llmCalls: 0 } });
+    try {
+      await module.getCountryIntelBrief(
+        makeCtx('https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=KW&lang=fr'),
+        { countryCode: 'KW' },
+      );
+      assert.equal(userPrompts.length, 1);
+      assert.doesNotMatch(userPrompts[0], /Compliance Week/);
+      assert.doesNotMatch(userPrompts[0], /- Kuwait Times/, 'an unclipped headline line loses its byline too');
+      assert.match(userPrompts[0], /- the sovereign fund board says reforms will follow/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  });
+
+  it('withholds a claim that names a source publisher byline as an entity', async () => {
+    const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    installIntelFetchMock({
+      store: new Map(), setKeys: [], userPrompts: [], counters: { llmCalls: 0 },
+      completion: JSON.stringify({
+        situation: [
+          { text: kuwaitStory, sources: [1], evidence: [] },
+          { text: 'Compliance Week oversees the director of the Kuwait public pension fund', sources: [1], evidence: [] },
+        ],
+        implications: [], risks: [], outlook: [], watch: [],
+      }),
+    });
+    const context = `Source [1]: ${JSON.stringify(kuwaitHeadline)}`;
+    try {
+      const out = await module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=KW&context=${encodeURIComponent(context)}`),
+        { countryCode: 'KW' },
+      );
+      assert.match(out.brief, /Kuwait public pension fund \[1\]/);
+      assert.doesNotMatch(out.brief, /Compliance Week/);
     } finally {
       globalThis.fetch = originalFetch;
       restoreEnv();
@@ -2522,7 +2808,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.match(systemPrompts[0], /do not invent.*forecasts/i);
       assert.doesNotMatch(systemPrompts[0], /\[Risk 3\]|\[Named entity\]: \[mechanism\]/);
       assert.equal(out.sources[0].title, 'Finland completes border fence');
-      assert.ok(setKeys.some(key => key.includes('ci-sebuf:v13:')));
+      assert.ok(setKeys.some(key => key.includes('ci-sebuf:v14:')));
     } finally {
       globalThis.fetch = originalFetch;
       restoreEnv();
@@ -2785,6 +3071,223 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     }
   });
 
+  for (const [label, premium, context] of [
+    ['anonymous', false, ''],
+    ['premium default', true, ''],
+    ['premium headline-free', true, '&context=Signals%3A%20protests%20rising'],
+  ]) {
+    it(`rebuilds a cached ${label} brief once one of its sources is revoked`, async (t) => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+        { title: 'Israel retracted report', source: 'Reuters', link: 'https://example.com/il-revoked' },
+        { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+      ])]]);
+      const counters = { llmCalls: 0 };
+      const revoked = [];
+      installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
+      const read = () => module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL${context}`),
+        { countryCode: 'IL' },
+      );
+      try {
+        assert.equal((await read()).sources.length, 2);
+        await read();
+        assert.equal(counters.llmCalls, 1, 'an unaffected cached brief is reused');
+
+        revoked.push('https://example.com/il-revoked');
+        const later = Date.now() + 11_000; // past the revocation memo
+        t.mock.method(Date, 'now', () => later);
+        const rebuilt = await read();
+        assert.deepEqual(rebuilt.sources.map((source) => source.url), ['https://example.com/il-ok']);
+        assert.doesNotMatch(rebuilt.brief, /retracted/);
+        await read();
+        assert.equal(counters.llmCalls, 2, 'the rebuilt brief is cached again');
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
+  // Caches a brief citing `link` and il-ok, then hands over to `run` with a
+  // `revoke` that also moves the clock past the revocation memo.
+  async function withCachedBrief(t, link, run, { premium = false, context = '', framework = '' } = {}) {
+    const { module, cleanup } = await importCountryIntelBrief({ premium });
+    const restoreEnv = withEnv(INTEL_TEST_ENV);
+    const originalFetch = globalThis.fetch;
+    const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+      { title: 'Israel retracted report', source: 'Reuters', link },
+      { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+    ])]]);
+    const counters = { llmCalls: 0 };
+    const revoked = [];
+    installIntelFetchMock({ store, setKeys: [], userPrompts: [], counters, revoked });
+    const read = (callerContext = context) => module.getCountryIntelBrief(
+      makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL&context=${encodeURIComponent(callerContext)}`),
+      { countryCode: 'IL', framework },
+    );
+    const revoke = (url) => {
+      revoked.push(url);
+      const later = Date.now() + 11_000;
+      t.mock.method(Date, 'now', () => later);
+    };
+    try {
+      assert.equal((await read()).sources.length, 2);
+      await run({ store, counters, revoked, read, revoke });
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+      await cleanup?.();
+    }
+  }
+
+  for (const [form, revokedUrl] of [
+    ['feed', 'https://example.com/\u00e9'],
+    ['cited', 'https://example.com/%C3%A9'],
+  ]) {
+    it(`rebuilds a cached brief when the ${form} form of its URL is revoked`, async (t) => {
+      await withCachedBrief(t, 'https://example.com/\u00e9', async ({ counters, read, revoke }) => {
+        revoke(revokedUrl);
+        assert.deepEqual((await read()).sources.map((source) => source.url), ['https://example.com/il-ok']);
+        await read();
+        assert.equal(counters.llmCalls, 2, 'one rebuild, then the clean brief is reused');
+      });
+    });
+  }
+
+  it('keeps a clean brief another request published while this one held the revoked copy', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.beforeDelete = (key) => {
+        const clean = JSON.parse(store.get(key));
+        clean.brief = 'clean replacement';
+        clean.sources = clean.sources.filter((source) => source.url.endsWith('il-ok'));
+        store.set(key, JSON.stringify(clean));
+      };
+      assert.equal((await read()).brief, 'clean replacement');
+      assert.equal(counters.llmCalls, 1, 'the replacement is served, not generated again');
+    });
+  });
+
+  it('withholds a rebuilt brief whose source is revoked during the rebuild', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ counters, revoked, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.onLlmCall = () => revoked.push('https://example.com/il-ok');
+      const out = await read();
+      assert.equal(out.brief, '');
+      assert.deepEqual(out.sources, []);
+      // The next request may still reuse the revocation read from before the rebuild.
+      assert.deepEqual((await read()).sources, [], 'the withheld brief is not left in the cache');
+    });
+  });
+
+  it('keeps rejecting a rebuilt brief it could not delete', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ counters, revoked, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      counters.onLlmCall = () => {
+        revoked.push('https://example.com/il-ok');
+        counters.deletesFail = true;
+      };
+      assert.deepEqual((await read()).sources, []);
+      assert.deepEqual((await read()).sources, []);
+    });
+  });
+
+  it('does not delete a clean replacement it could not check', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read, revoke }) => {
+      revoke('https://example.com/il-revoked');
+      let entry;
+      counters.beforeDelete = (key) => {
+        if (entry) return;
+        const clean = JSON.parse(store.get(key));
+        clean.sources = clean.sources.filter((source) => source.url.endsWith('il-ok'));
+        entry = { key, value: JSON.stringify(clean) };
+        store.set(key, entry.value);
+        counters.revocationsUnreadable = true;
+      };
+      assert.equal((await read()).brief, '', 'an unchecked brief is withheld');
+      assert.equal(store.get(entry.key), entry.value);
+    });
+  });
+
+  it('withholds a cached brief when the revocation set cannot be read', async (t) => {
+    await withCachedBrief(t, 'https://example.com/il-revoked', async ({ store, counters, read }) => {
+      const cached = [...store.entries()].find(([key]) => key.startsWith('ci-sebuf:'));
+      counters.revocationsUnreadable = true;
+      const later = Date.now() + 11_000;
+      t.mock.method(Date, 'now', () => later);
+      const out = await read();
+      assert.equal(out.brief, '');
+      assert.deepEqual(out.sources, []);
+      assert.equal(counters.llmCalls, 1, 'nothing is generated while the set is unreadable');
+      assert.equal(store.get(cached[0]), cached[1], 'the cached brief is kept for when the set is readable again');
+    });
+  });
+
+  // A premium caller can send a headline it loaded before the link was revoked.
+  for (const lang of ['en', 'fr']) {
+    it(`drops a revoked link a premium caller sends before it reaches the ${lang} prompt`, async (t) => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const store = new Map([['news:digest:v1:full:en', JSON.stringify([
+        { title: 'Israel announces new security framework', source: 'Reuters', link: 'https://example.com/il-ok' },
+      ])]]);
+      const counters = { llmCalls: 0 };
+      const userPrompts = [];
+      const revoked = [];
+      installIntelFetchMock({ store, setKeys: [], userPrompts, counters, revoked });
+      const caller = { title: 'Israel cabinet approves withdrawn plan', source: 'Reuters', url: 'https://example.com/il-caller' };
+      const context = `Headlines: ${caller.title} | Israel holds talks\nSource [1]: ${JSON.stringify(caller)}`;
+      const read = () => module.getCountryIntelBrief(
+        makeCtx(`https://example.com/api/intelligence/v1/get-country-intel-brief?country_code=IL&lang=${lang}&context=${encodeURIComponent(context)}`),
+        { countryCode: 'IL', framework: '' },
+      );
+      try {
+        assert.deepEqual((await read()).sources.map((source) => source.url), [caller.url]);
+        revoked.push(caller.url);
+        const later = Date.now() + 11_000;
+        t.mock.method(Date, 'now', () => later);
+        const out = await read();
+        assert.ok(!out.sources.some((source) => source.url === caller.url), 'the revoked link is not cited');
+        assert.equal(counters.llmCalls, 2, 'the brief is built again without it');
+        assert.ok(!userPrompts.at(-1).includes('withdrawn plan'), 'its headline is not in the prompt');
+        if (lang === 'fr') assert.ok(userPrompts.at(-1).includes('Israel holds talks'), 'other headlines stay');
+        counters.revocationsUnreadable = true;
+        t.mock.method(Date, 'now', () => later + 11_000);
+        assert.equal((await read()).brief, '', 'an unchecked caller source is not served');
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
+  it('checks a digest source the caller also sent under a headline the cache key ignores', async (t) => {
+    const link = 'https://example.com/il-revoked';
+    const context = 'Signals: protests rising';
+    const sports = `${context}\nSource [1]: ${JSON.stringify({ title: 'Israel win football World Cup qualifier', source: 'Reuters', url: link })}`;
+    await withCachedBrief(t, link, async ({ counters, read, revoke }) => {
+      assert.equal((await read(sports)).sources.length, 2);
+      assert.equal(counters.llmCalls, 1, 'both requests share one entry');
+      revoke(link);
+      assert.deepEqual((await read(sports)).sources.map((source) => source.url), ['https://example.com/il-ok']);
+    }, { premium: true, context });
+  });
+
+  it('checks a digest source behind a framework brief whose caller sources were all dropped', async (t) => {
+    const link = 'https://example.com/il-revoked';
+    const context = `Source [1]: ${JSON.stringify({ title: 'Israel win football World Cup qualifier', source: 'Reuters', url: link })}`;
+    await withCachedBrief(t, link, async ({ read, revoke }) => {
+      revoke(link);
+      assert.deepEqual((await read()).sources.map((source) => source.url), ['https://example.com/il-ok']);
+    }, { premium: true, context, framework: 'CUSTOM LENS' });
+  });
+
   it('names every country in the prompt, not only the tier-1 table', async () => {
     // Non-tier-1 countries got the bare ISO code as their name, which is
     // where "WHAT THIS MEANS FOR NO" and "TG is a net energy-independent
@@ -2859,7 +3362,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
 
       assert.equal(counters.llmCalls, 1, 'anon context variations must share one cache entry');
       assert.equal(setKeys.length, 1, 'one shared cache write');
-      assert.ok(setKeys[0]?.startsWith('ci-sebuf:v12:IL:en:shared'), `anon key should use the shared v12 namespace, got ${setKeys[0]}`);
+      assert.ok(setKeys[0]?.startsWith('ci-sebuf:v13:IL:en:shared'), `anon key should use the shared v13 namespace, got ${setKeys[0]}`);
       assert.ok(setKeys[0]?.includes(':i2023'), `anon key should include the import data year, got ${setKeys[0]}`);
       assert.match(alpha.brief, /Israel announces new security framework \[1\]/);
       assert.equal(beta.brief, alpha.brief, 'second anon caller must be served from cache');
@@ -2899,7 +3402,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.equal(counters.llmCalls, 2, 'different premium contexts should not share one cache entry');
       assert.equal(setKeys.length, 2, 'one cache write per unique premium context');
       assert.notEqual(setKeys[0], setKeys[1], 'context hash should differentiate premium cache keys');
-      assert.ok(setKeys[0]?.startsWith('ci-sebuf:v13:IL:'), 'premium cache key should use the repaired country-intel namespace');
+      assert.ok(setKeys[0]?.startsWith('ci-sebuf:v14:IL:'), 'premium cache key should use the repaired country-intel namespace');
       assert.ok(!setKeys[0]?.includes(':shared'), 'premium keys must not use the shared namespace');
       assert.equal(alpha.brief, 'SITUATION NOW\nIsrael announces alpha framework [1]');
       assert.equal(beta.brief, 'SITUATION NOW\nIsrael announces beta framework [1]');
@@ -2918,7 +3421,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     const restoreEnv = withEnv({
       LLM_API_URL: 'https://llm.example.test/v1/chat/completions',
       LLM_API_KEY: 'test-key',
-      LLM_MODEL: undefined,
+      LLM_MODEL: 'test-model',
       // Deterministic generic-first for this generic-only mock (chain is
       // openrouter-first since #4944).
       OPENROUTER_API_KEY: undefined,
@@ -2972,7 +3475,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.equal(second.brief, '');
       assert.deepEqual(first.evidence, []);
       assert.equal(setKeys.length, 1, 'one shared negative-cache write; the second call is served from it');
-      assert.ok(setKeys.every((key) => key.startsWith('ci-sebuf:v12:US:en:shared')), `anon callers land on the shared key, got ${setKeys}`);
+      assert.ok(setKeys.every((key) => key.startsWith('ci-sebuf:v13:US:en:shared')), `anon callers land on the shared key, got ${setKeys}`);
     } finally {
       cleanup();
       globalThis.fetch = originalFetch;
@@ -4181,7 +4684,7 @@ describe('military flights bbox behavior', { concurrency: 1 }, () => {
           americasRequest,
           policy,
         ),
-        /snapshot unavailable/,
+        { name: 'SeedUnavailableError', statusCode: 503 },
       );
     } finally {
       cleanup();
@@ -5740,6 +6243,13 @@ describe('allowlisted Redis transactions', { concurrency: 1 }, () => {
       assert.deepEqual(JSON.parse(String(captured[0].init.body)), [
         ['SET', 'preview:abcdef12:generation:data', '{}', 'EX', 600],
         ['DEL', 'preview:abcdef12:generation:old'],
+      ]);
+      const mgetResults = await redis.runRedisPipeline([
+        ['MGET', 'alpha:key', 'beta:key'],
+      ]);
+      assert.deepEqual(mgetResults, [{ result: 'OK' }, { result: 0 }]);
+      assert.deepEqual(JSON.parse(String(captured[1].init.body)), [
+        ['MGET', 'preview:abcdef12:alpha:key', 'preview:abcdef12:beta:key'],
       ]);
       const proxy = readFileSync(resolve(root, 'docker/redis-rest-proxy.mjs'), 'utf8');
       assert.match(proxy, /req\.url === '\/multi-exec'/);

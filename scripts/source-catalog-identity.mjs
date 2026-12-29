@@ -27,7 +27,7 @@ export const SYNDICATION_TRANSPORT_HOSTS = Object.freeze(new Set([
 // Every feed is declared once in shared/news-catalog.json. src/config/feeds.ts
 // and server/worldmonitor/news/v1/_feeds.ts are views over it and hold no URLs.
 export const FEED_DECLARATION_FILES = Object.freeze([
-  'shared/news-catalog.json',
+  'scripts/shared/news-catalog.json',
 ]);
 
 const FEEDBURNER_TRANSPORT_HOSTS = Object.freeze(new Set([
@@ -53,7 +53,7 @@ export function isSyndicationTransportEntry(entry) {
 
 export function uniqueSorted(values) {
   const list = values instanceof Set ? [...values] : [...(values || [])];
-  return [...new Set(list.filter(Boolean))].sort((left, right) => left.localeCompare(right));
+  return [...new Set(list.filter(Boolean))].sort((left, right) => left.localeCompare(right, 'en-US'));
 }
 
 export function catalogHostKey(host) {
@@ -476,7 +476,7 @@ export function buildLogicalProviders(declarations, geography = new Map()) {
         coveredCountries: coverageCountriesForLabels(feedLabels, geography),
       };
     })
-    .sort((left, right) => left.provider.localeCompare(right.provider));
+    .sort((left, right) => left.provider.localeCompare(right.provider, 'en-US'));
 }
 
 export function isCatalogProviderEntry(entry) {

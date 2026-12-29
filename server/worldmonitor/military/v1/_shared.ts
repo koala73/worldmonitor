@@ -38,19 +38,6 @@ export const MILITARY_PREFIXES = [
 // e.g. AE1234 = military, AEE123 = Aegean Airlines
 const SHORT_MILITARY_PREFIXES = ['AE', 'RF', 'TF', 'PAT', 'SAM', 'OPS', 'CTF', 'IRG', 'TAF'];
 
-export const AIRLINE_CODES = new Set([
-  'SVA', 'QTR', 'THY', 'UAE', 'ETD', 'GFA', 'MEA', 'RJA', 'KAC', 'ELY',
-  'IAW', 'IRA', 'MSR', 'SYR', 'PGT', 'AXB', 'FDB', 'KNE', 'FAD', 'ADY', 'OMA',
-  'ABQ', 'ABY', 'NIA', 'FJA', 'SWR', 'HZA', 'OMS', 'EGF', 'NOS', 'SXD',
-  'BAW', 'AFR', 'DLH', 'KLM', 'AUA', 'SAS', 'FIN', 'LOT', 'AZA', 'TAP', 'IBE',
-  'VLG', 'RYR', 'EZY', 'WZZ', 'NOZ', 'BEL', 'AEE', 'ROT',
-  'AIC', 'CPA', 'SIA', 'MAS', 'THA', 'VNM', 'JAL', 'ANA', 'KAL', 'AAR', 'EVA',
-  'CAL', 'CCA', 'CES', 'CSN', 'HDA', 'CHH', 'CXA', 'GIA', 'PAL', 'SLK',
-  'AAL', 'DAL', 'UAL', 'SWA', 'JBU', 'FFT', 'ASA', 'NKS', 'WJA', 'ACA',
-  'FDX', 'UPS', 'GTI', 'ABW', 'CLX', 'MPH',
-  'AIR', 'SKY', 'JET',
-]);
-
 export function isMilitaryCallsign(callsign: string | null | undefined): boolean {
   if (!callsign) return false;
   const cs = callsign.toUpperCase().trim();
@@ -59,10 +46,6 @@ export function isMilitaryCallsign(callsign: string | null | undefined): boolean
   }
   for (const prefix of SHORT_MILITARY_PREFIXES) {
     if (cs.startsWith(prefix) && cs.length > prefix.length && /\d/.test(cs.charAt(prefix.length))) return true;
-  }
-  if (/^[A-Z]{3}\d{1,2}$/.test(cs)) {
-    const prefix = cs.slice(0, 3);
-    if (!AIRLINE_CODES.has(prefix)) return true;
   }
   return false;
 }
@@ -102,21 +85,6 @@ export const POSTURE_THEATERS: TheaterDef[] = [
   { id: 'israel-gaza-theater', name: 'Israel/Gaza', bounds: { north: 33, south: 29, east: 36, west: 33 }, thresholds: { elevated: 3, critical: 8 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
   { id: 'yemen-redsea-theater', name: 'Yemen/Red Sea', bounds: { north: 22, south: 11, east: 54, west: 32 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
 ];
-
-// ========================================================================
-// Raw flight type (used by theater posture)
-// ========================================================================
-
-export interface RawFlight {
-  id: string;
-  callsign: string;
-  lat: number;
-  lon: number;
-  altitude: number;
-  heading: number;
-  speed: number;
-  aircraftType: string;
-}
 
 export const UPSTREAM_TIMEOUT_MS = 20_000;
 

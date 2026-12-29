@@ -30,6 +30,13 @@ import {
 
 export type FreeAccountAllowanceOk = {
   ok: true;
+  used?: number;
+  limit: number;
+  remaining?: number;
+  resetsAt: string;
+  windowsUsed?: number;
+  windowsLimit: number;
+  windowsRemaining?: number;
 };
 
 export type FreeAccountAllowanceRejected = {
@@ -74,6 +81,12 @@ function dayTtlSeconds(nowMs: number): number {
   const dayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
   const endOfDay = dayStart + 24 * 60 * 60 * 1000;
   return Math.max(60, Math.ceil((endOfDay - nowMs) / 1000) + 3600);
+}
+
+function utcResetAtIso(nowMs: number): string {
+  const d = new Date(nowMs);
+  const nextMidnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+  return new Date(nextMidnight).toISOString();
 }
 
 function asFiniteNumber(raw: unknown): number | null {
@@ -163,7 +176,31 @@ export async function reserveFreeAccountAllowance(
     return { ok: false, reason: 'redis-unavailable' };
   }
   const status = asFiniteNumber(entry.result[0]);
-  if (status === 1) return { ok: true };
+  if (status === 1) {
+    const resetsAt = utcResetAtIso(nowMs);
+    if (entry.result.length >= 3) {
+      const used = asFiniteNumber(entry.result[1]);
+      const windowsUsed = asFiniteNumber(entry.result[2]);
+      if (used !== null && used >= 0 && windowsUsed !== null && windowsUsed >= 0) {
+        return {
+          ok: true,
+          used,
+          limit: callsLimit,
+          remaining: Math.max(0, callsLimit - used),
+          resetsAt,
+          windowsUsed,
+          windowsLimit: requestsLimit,
+          windowsRemaining: Math.max(0, requestsLimit - windowsUsed),
+        };
+      }
+    }
+    return {
+      ok: true,
+      limit: callsLimit,
+      resetsAt,
+      windowsLimit: requestsLimit,
+    };
+  }
   if (status === 0) return { ok: false, reason: 'allowance-exhausted' };
   return { ok: false, reason: 'redis-unavailable' };
 }

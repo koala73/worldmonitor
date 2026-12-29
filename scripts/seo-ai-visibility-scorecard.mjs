@@ -135,6 +135,12 @@ export const REFERRAL_METRICS = Object.freeze([
   'apiActions',
   'mcpActions',
 ]);
+/**
+ * #5667 started the registry at 20-30 reviewed queries. The bound was raised
+ * when short searches Search Console actually reports joined the long decision
+ * queries (seo-ai-visibility-v2).
+ */
+export const REVIEWED_QUERY_LIMITS = Object.freeze({ min: 20, max: 40 });
 export const BING_AI_METRICS = Object.freeze([
   'totalCitations',
   'averageCitedPages',
@@ -342,6 +348,20 @@ function validateWindowedSource(
       );
     }
     assertNullableMetrics(window.metrics, metricNames, windowLabel, source.status);
+    if ('declaredPages' in window && window.declaredPages !== null) {
+      invariant(
+        typeof window.declaredPages === 'number'
+          && Number.isInteger(window.declaredPages)
+          && window.declaredPages >= 0,
+        `${windowLabel}.declaredPages must be a non-negative integer or null`,
+      );
+      if (Number.isFinite(window.metrics.indexedPages)) {
+        invariant(
+          window.metrics.indexedPages <= window.declaredPages,
+          `${windowLabel}.metrics.indexedPages must not exceed declaredPages`,
+        );
+      }
+    }
   }
 }
 
@@ -464,6 +484,12 @@ function validateSearchSource(source, label, queryIds, latestEndDate) {
       invariant(!rowKeys.has(rowKey), `${label}.${contract.field} has duplicate ${rowKey}`);
       rowKeys.add(rowKey);
       assertNullableMetrics(row.metrics, contract.metrics, rowLabel, source.status);
+      if (contract.field === 'queryRows') {
+        invariant(
+          contract.metrics.some((metric) => row.metrics[metric] !== null) || isNonEmptyString(row.reason),
+          `${rowLabel} has no metrics and must carry a reason`,
+        );
+      }
     }
   }
 }
@@ -550,9 +576,9 @@ export function validateQuerySet(querySet) {
   assertIsoCalendarDate(querySet.reviewedAt, 'reviewedAt');
   invariant(
     Array.isArray(querySet.queries)
-      && querySet.queries.length >= 20
-      && querySet.queries.length <= 30,
-    'queries must contain 20-30 reviewed entries',
+      && querySet.queries.length >= REVIEWED_QUERY_LIMITS.min
+      && querySet.queries.length <= REVIEWED_QUERY_LIMITS.max,
+    `queries must contain ${REVIEWED_QUERY_LIMITS.min}-${REVIEWED_QUERY_LIMITS.max} reviewed entries`,
   );
 
   const ids = new Set();
@@ -871,6 +897,7 @@ const INTENT_SLICE = Object.freeze({
     source.queryRows.filter((row) => queryIds.has(row.queryId))
   ),
   includeIndexedPages: false,
+  countsQueries: true,
 });
 const pageFamilySlice = (schemaVersion) => Object.freeze({
   domain: pageFamilyDomainForSchemaVersion(schemaVersion),
@@ -880,6 +907,17 @@ const pageFamilySlice = (schemaVersion) => Object.freeze({
   ),
   includeIndexedPages: true,
 });
+
+function queryCoverage(rows, windowLabel, queries) {
+  const windowRows = rows.filter((row) => row.windowLabel === windowLabel);
+  return {
+    queries,
+    rows: windowRows.length,
+    reported: windowRows.filter(({ metrics }) => (
+      SEARCH_PERFORMANCE_METRICS.some((metric) => Number.isFinite(metrics[metric]))
+    )).length,
+  };
+}
 
 function buildSlices(
   querySet,
@@ -897,17 +935,23 @@ function buildSlices(
     const mentions = rows.filter((observation) => observation.brandMention).length;
     const citations = rows.filter((observation) => observation.directCitation).length;
     const providerSearch = Object.fromEntries(
-      Object.entries(search).map(([provider, source]) => [
-        provider,
-        aggregateWindowedRows(
+      Object.entries(search).map(([provider, source]) => {
+        const searchRows = descriptor.searchRows(source, group, queryIds);
+        const aggregate = aggregateWindowedRows(
           source,
-          descriptor.searchRows(source, group, queryIds),
-          (searchRows) => aggregateSearchMetrics(
-            searchRows,
+          searchRows,
+          (windowRows) => aggregateSearchMetrics(
+            windowRows,
             descriptor.includeIndexedPages,
           ),
-        ),
-      ]),
+        );
+        if (descriptor.countsQueries) {
+          for (const window of aggregate.windows) {
+            window.queryCoverage = queryCoverage(searchRows, window.label, queries.length);
+          }
+        }
+        return [provider, aggregate];
+      }),
     );
     const possibleObservations = queries.length * eligiblePlatformCount;
     return [group, {
@@ -983,6 +1027,7 @@ export function buildScorecard(querySet, baseline) {
     collectionContext: structuredClone(baseline.collectionContext),
     querySet: {
       total: querySet.queries.length,
+      queries: querySet.queries.map(({ id, query, intent }) => ({ id, query, intent })),
       byIntent: Object.fromEntries(
         Object.entries(byIntent).map(([intent, slice]) => [intent, slice.queries]),
       ),
@@ -1191,6 +1236,24 @@ function compareWindowedSource(previous, current, metricNames, label) {
       && Date.parse(currentWindow.endDate) > Date.parse(previousWindow.endDate),
     `${label} current ${previousWindow.label} window must advance beyond the previous window`,
   );
+  const hasDeclaredPages = Number.isFinite(previousWindow.declaredPages)
+    && Number.isFinite(currentWindow.declaredPages);
+  const declaredPages = hasDeclaredPages
+    ? {
+      before: previousWindow.declaredPages,
+      after: currentWindow.declaredPages,
+      absolute: currentWindow.declaredPages - previousWindow.declaredPages,
+      relative: previousWindow.declaredPages === 0
+        ? null
+        : round((currentWindow.declaredPages - previousWindow.declaredPages) / previousWindow.declaredPages),
+      indexedShareBefore: Number.isFinite(previousWindow.metrics.indexedPages)
+        ? rate(previousWindow.metrics.indexedPages, previousWindow.declaredPages)
+        : null,
+      indexedShareAfter: Number.isFinite(currentWindow.metrics.indexedPages)
+        ? rate(currentWindow.metrics.indexedPages, currentWindow.declaredPages)
+        : null,
+    }
+    : null;
   return {
     windowLabel: previousWindow.label,
     previousPeriod: {
@@ -1201,6 +1264,7 @@ function compareWindowedSource(previous, current, metricNames, label) {
       startDate: currentWindow.startDate,
       endDate: currentWindow.endDate,
     },
+    declaredPages,
     metrics: Object.fromEntries(
       metricNames.map((metric) => [
         metric,
@@ -1322,7 +1386,11 @@ function preferredWindow(source) {
 
 function formatSearchPerformance(source, includeIndexedPages = false) {
   const window = preferredWindow(source);
-  const { metrics } = window;
+  const { metrics, queryCoverage: coverage } = window;
+  // A sum over only the reported queries would read as the intent's total.
+  if (coverage && coverage.rows > 0 && coverage.reported < coverage.queries) {
+    return `${window.label}: ${coverage.reported} of ${coverage.queries} queries reported`;
+  }
   if (Object.values(metrics).every((value) => value === null)) {
     return source.status === 'available' ? 'No normalized rows' : 'Unavailable';
   }
@@ -1334,6 +1402,41 @@ function formatSearchPerformance(source, includeIndexedPages = false) {
     `pos ${metrics.averagePosition ?? '—'}`,
   ];
   return `${window.label}: ${fields.join(' / ')}`;
+}
+
+function formatQueryRowCell(source, queryId) {
+  if (source.status === 'unavailable') return 'Unavailable';
+  const { label } = preferredWindow(source);
+  const row = source.queryRows.find(
+    (entry) => entry.windowLabel === label && entry.queryId === queryId,
+  );
+  if (!row) return 'No row';
+  const { metrics } = row;
+  if (Object.values(metrics).every((value) => value === null)) return markdownCell(row.reason);
+  return [
+    `${metrics.impressions ?? '—'} imp`,
+    `${metrics.clicks ?? '—'} clicks`,
+    percent(metrics.ctr),
+    `pos ${metrics.averagePosition ?? '—'}`,
+  ].join(' / ');
+}
+
+/** No section without a row to show, so scorecards built before lookups still reproduce. */
+function formatReviewedQuerySection(scorecard) {
+  const { googleSearchConsole: gsc, bingWebmaster: bing } = scorecard.search;
+  if (![gsc, bing].some((source) => source.queryRows?.length > 0)) return [];
+  return [
+    '## Reviewed query performance',
+    '',
+    'A query the provider did not report is not a zero. No row means the snapshot has no measurement for that query.',
+    '',
+    `| ID | Query | Intent | GSC (${preferredWindow(gsc).label}) | Bing (${preferredWindow(bing).label}) |`,
+    '| --- | --- | --- | --- | --- |',
+    ...scorecard.querySet.queries.map(({ id, query, intent }) => (
+      `| ${id} | ${markdownCell(query)} | ${INTENT_LABELS[intent]} | ${formatQueryRowCell(gsc, id)} | ${formatQueryRowCell(bing, id)} |`
+    )),
+    '',
+  ];
 }
 
 function referralMetricCell(source, metric) {
@@ -1378,6 +1481,17 @@ function markdownLink(url) {
   return `[link](${target})`;
 }
 
+function formatSeriesStart(seriesStart, querySetId) {
+  return [
+    '## Monthly comparison',
+    '',
+    `Not compared with \`${seriesStart.previousBaselineId}\`: it was measured with query set`,
+    `\`${seriesStart.previousQuerySetId}\` and this baseline with \`${querySetId}\`. A changed query set`,
+    'starts a new comparison series, so the next run compares with this baseline.',
+    '',
+  ];
+}
+
 function formatComparison(comparison) {
   if (!comparison) {
     return [
@@ -1412,6 +1526,7 @@ function formatComparison(comparison) {
     ),
   ];
   const meaningfulSearch = [];
+  const declaredInventoryChanges = [];
   const indexingRegressions = [];
   const periodTransition = ({ previousPeriod, currentPeriod }) => (
     `${previousPeriod.startDate}..${previousPeriod.endDate}`
@@ -1419,18 +1534,46 @@ function formatComparison(comparison) {
   );
   for (const [provider, windowComparison] of Object.entries(comparison.search)) {
     if (!windowComparison) continue;
-    const { windowLabel, metrics } = windowComparison;
+    const { windowLabel, metrics, declaredPages: declared } = windowComparison;
     for (const [metric, delta] of Object.entries(metrics)) {
       if (delta?.meaningful) {
+        const inventoryNote = metric === 'indexedPages' && declared && declared.absolute !== 0
+          ? `; declared ${declared.before} → ${declared.after}, indexed share ${percent(declared.indexedShareBefore)} → ${percent(declared.indexedShareAfter)}`
+          : '';
         meaningfulSearch.push(
-          `${provider}.${metric} (${windowLabel}): ${delta.before} → ${delta.after} (${delta.absolute >= 0 ? '+' : ''}${delta.absolute}); periods ${periodTransition(windowComparison)}`,
+          `${provider}.${metric} (${windowLabel}): ${delta.before} → ${delta.after} (${delta.absolute >= 0 ? '+' : ''}${delta.absolute}${inventoryNote}); periods ${periodTransition(windowComparison)}`,
         );
       }
     }
-    if (metrics.indexedPages?.meaningful && metrics.indexedPages.absolute < 0) {
-      indexingRegressions.push(
-        `${provider} (${windowLabel}): ${metrics.indexedPages.before} → ${metrics.indexedPages.after}; periods ${periodTransition(windowComparison)}`,
+    if (declared && declared.absolute !== 0) {
+      const idx = metrics.indexedPages;
+      const indexedPart = idx
+        ? `, indexed ${idx.before} → ${idx.after} (${idx.absolute >= 0 ? '+' : ''}${idx.absolute}), indexed share ${percent(declared.indexedShareBefore)} → ${percent(declared.indexedShareAfter)}`
+        : '';
+      declaredInventoryChanges.push(
+        `${provider} (${windowLabel}): declared ${declared.before} → ${declared.after} (${declared.absolute >= 0 ? '+' : ''}${declared.absolute})${indexedPart}; periods ${periodTransition(windowComparison)}`,
       );
+    }
+    if (metrics.indexedPages?.meaningful && metrics.indexedPages.absolute < 0) {
+      const idx = metrics.indexedPages;
+      if (declared) {
+        // Reserve the regression label for comparable/growing corpora or drops
+        // that exceed the corpus shrinkage (demonstrated surviving-URL loss).
+        const removed = Math.max(0, declared.before - declared.after);
+        const minSurvivingLoss = (idx.before - idx.after) - removed;
+        if (minSurvivingLoss >= MEANINGFUL_ABSOLUTE_CHANGE.indexedPages) {
+          const detail = removed > 0
+            ? `${idx.before}/${declared.before} (${percent(declared.indexedShareBefore)}) → ${idx.after}/${declared.after} (${percent(declared.indexedShareAfter)}), at least ${minSurvivingLoss} surviving URLs lost indexing`
+            : `${idx.before} → ${idx.after} (declared ${declared.before} → ${declared.after}, indexed share ${percent(declared.indexedShareBefore)} → ${percent(declared.indexedShareAfter)})`;
+          indexingRegressions.push(
+            `${provider} (${windowLabel}): ${detail}; periods ${periodTransition(windowComparison)}`,
+          );
+        }
+      } else {
+        indexingRegressions.push(
+          `${provider} (${windowLabel}): ${idx.before} → ${idx.after}; periods ${periodTransition(windowComparison)}`,
+        );
+      }
     }
   }
   const referralComparison = comparison.referrals;
@@ -1462,6 +1605,9 @@ function formatComparison(comparison) {
     `- Newly observed query/platform/context combinations: ${comparison.newlyObserved.length ? comparison.newlyObserved.map(citationLabel).join('; ') : 'none'}`,
     `- No longer observed query/platform/context combinations: ${comparison.noLongerObserved.length ? comparison.noLongerObserved.map(citationLabel).join('; ') : 'none'}`,
     `- Meaningful search changes: ${meaningfulSearch.length ? meaningfulSearch.join('; ') : 'none or unavailable'}`,
+    ...(declaredInventoryChanges.length
+      ? [`- Declared inventory changes: ${declaredInventoryChanges.join('; ')}`]
+      : []),
     `- Indexing regressions: ${indexingRegressions.length ? indexingRegressions.join('; ') : 'none or unavailable'}`,
     `- Referral/outcome movement: ${meaningfulReferrals.length ? meaningfulReferrals.join('; ') : 'none or unavailable'}`,
     `- Entity answers needing review: ${comparison.entityAnswerRisks.length}`,
@@ -1531,6 +1677,7 @@ export function formatScorecardMarkdown(scorecard) {
       `| ${PAGE_FAMILY_LABELS[family]} | ${slice.queries} | ${formatSearchPerformance(slice.search.googleSearchConsole, true)} | ${formatSearchPerformance(slice.search.bingWebmaster, true)} | ${slice.observations}/${slice.possibleObservations} | ${percent(slice.brandMentionRate)} | ${percent(slice.directCitationRate)} |`
     )),
     '',
+    ...formatReviewedQuerySection(scorecard),
     '## Referral and product outcomes',
     '',
     'Referral segments retain both the major referrer family and landing-page family.',
@@ -1589,7 +1736,9 @@ export function formatScorecardMarkdown(scorecard) {
       ))
       : ['- No mixed or inaccurate answers recorded.']),
     '',
-    ...formatComparison(scorecard.comparison),
+    ...(scorecard.seriesStart
+      ? formatSeriesStart(scorecard.seriesStart, scorecard.querySetId)
+      : formatComparison(scorecard.comparison)),
     '## Top five opportunities',
     '',
     ...scorecard.opportunities.flatMap((opportunity) => [

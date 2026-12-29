@@ -7,153 +7,121 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 458666
+    "raw": 168831
   },
   "chunks": {
-    "analytics": {
-      "raw": 46611,
+    "agent-ref": {
+      "raw": 1729,
       "files": 1
     },
-    "auth-state": {
-      "raw": 542,
+    "bootstrap-prefetch": {
+      "raw": 13114,
       "files": 1
     },
-    "clerk": {
-      "raw": 21861,
+    "dashboard-tab-sync": {
+      "raw": 260,
       "files": 1
     },
-    "convex-client": {
-      "raw": 4937,
-      "files": 1
-    },
-    "debugbear-rum": {
-      "raw": 4089,
+    "dom-fallbacks": {
+      "raw": 2987,
       "files": 1
     },
     "dom-utils": {
-      "raw": 2980,
-      "files": 1
-    },
-    "entitlements": {
-      "raw": 2639,
+      "raw": 3046,
       "files": 1
     },
     "font-settings": {
       "raw": 574,
       "files": 1
     },
-    "geo-convergence": {
-      "raw": 5044,
-      "files": 1
-    },
-    "geo-distance": {
-      "raw": 28609,
-      "files": 1
-    },
     "globe-marker-probe": {
       "raw": 541,
       "files": 1
     },
-    "i18n": {
-      "raw": 52560,
+    "landing-utm": {
+      "raw": 6021,
       "files": 1
     },
     "main": {
-      "raw": 134857,
-      "files": 1
-    },
-    "map-layer-definitions": {
-      "raw": 14566,
-      "files": 1
-    },
-    "panels": {
-      "raw": 37755,
-      "files": 1
-    },
-    "runtime-config": {
-      "raw": 10377,
+      "raw": 105689,
       "files": 1
     },
     "safe-storage": {
-      "raw": 1212,
+      "raw": 1280,
       "files": 1
     },
     "sensitive-url-params": {
-      "raw": 2887,
+      "raw": 3421,
       "files": 1
     },
-    "tab-store": {
-      "raw": 8979,
+    "sentry-defer": {
+      "raw": 9223,
       "files": 1
     },
-    "tauri-bridge": {
-      "raw": 1644,
+    "sentry-plan-tags": {
+      "raw": 452,
       "files": 1
     },
     "theme-colors": {
-      "raw": 71681,
+      "raw": 18878,
       "files": 1
     },
     "theme-manager": {
       "raw": 1616,
       "files": 1
-    },
-    "timeout-signal": {
-      "raw": 1238,
-      "files": 1
-    },
-    "web-origin": {
-      "raw": 867,
-      "files": 1
     }
   },
   "deferred": {
     "total": {
-      "raw": 1511801
+      "raw": 1324789
     },
     "chunks": {
       "App": {
-        "raw": 957022,
+        "raw": 811347,
         "files": 1
       },
       "ai-flow-settings": {
-        "raw": 2192,
+        "raw": 2138,
         "files": 1
       },
       "analysis-framework-store": {
-        "raw": 9788,
+        "raw": 9956,
+        "files": 1
+      },
+      "analytics": {
+        "raw": 63244,
         "files": 1
       },
       "audience-profile": {
-        "raw": 598,
+        "raw": 603,
+        "files": 1
+      },
+      "auth-state": {
+        "raw": 800,
         "files": 1
       },
       "base": {
-        "raw": 2406,
+        "raw": 2484,
         "files": 1
       },
-      "cached-risk-scores": {
-        "raw": 15477,
+      "bootstrap": {
+        "raw": 34960,
         "files": 1
       },
-      "checkout": {
-        "raw": 14947,
+      "breakpoints": {
+        "raw": 135,
+        "files": 1
+      },
+      "clerk": {
+        "raw": 31292,
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 6960,
+        "raw": 15618,
         "files": 1
       },
-      "continuous": {
-        "raw": 4623,
-        "files": 1
-      },
-      "corroboration": {
-        "raw": 14245,
-        "files": 1
-      },
-      "cross-domain-storage": {
-        "raw": 536,
+      "convex-client": {
+        "raw": 5920,
         "files": 1
       },
       "desktop-cloud-access-hint": {
@@ -161,83 +129,123 @@
         "files": 1
       },
       "desktop-cloud-auth": {
-        "raw": 1534,
+        "raw": 1679,
         "files": 1
       },
-      "feeds": {
-        "raw": 100459,
+      "entitlements": {
+        "raw": 2735,
         "files": 1
       },
-      "gdelt-intel": {
-        "raw": 160143,
+      "exclusive-choropleths": {
+        "raw": 425,
+        "files": 1
+      },
+      "feeds-meta": {
+        "raw": 59814,
+        "files": 1
+      },
+      "geo-convergence-lazy": {
+        "raw": 11230,
+        "files": 1
+      },
+      "hydration-handoff": {
+        "raw": 32975,
+        "files": 1
+      },
+      "i18n": {
+        "raw": 63188,
+        "files": 1
+      },
+      "i18n-url": {
+        "raw": 488,
         "files": 1
       },
       "index": {
-        "raw": 39453,
+        "raw": 8835,
         "files": 2
       },
       "layout-batch": {
         "raw": 988,
         "files": 1
       },
-      "markets": {
-        "raw": 9518,
+      "lookup-host": {
+        "raw": 987,
         "files": 1
       },
-      "news-credibility": {
-        "raw": 9393,
+      "map-layer-definitions": {
+        "raw": 16147,
+        "files": 1
+      },
+      "markets": {
+        "raw": 10035,
+        "files": 1
+      },
+      "news-item-fields": {
+        "raw": 601,
         "files": 1
       },
       "panel-display-name": {
-        "raw": 533,
+        "raw": 345,
         "files": 1
       },
       "panel-gating": {
-        "raw": 4219,
+        "raw": 6769,
         "files": 1
       },
       "panel-storage": {
         "raw": 1857,
         "files": 1
       },
+      "panels": {
+        "raw": 40035,
+        "files": 1
+      },
       "persistent-cache": {
-        "raw": 3973,
+        "raw": 6184,
         "files": 1
       },
       "pinned-webcams": {
         "raw": 2183,
         "files": 1
       },
+      "referral-capture": {
+        "raw": 1730,
+        "files": 1
+      },
+      "runtime-config": {
+        "raw": 10323,
+        "files": 1
+      },
       "sanitize": {
         "raw": 1280,
         "files": 1
       },
-      "select": {
-        "raw": 463,
-        "files": 1
-      },
       "settings-persistence": {
-        "raw": 7959,
+        "raw": 9703,
         "files": 1
       },
-      "source-provenance": {
-        "raw": 90335,
+      "tab-store": {
+        "raw": 15667,
         "files": 1
       },
-      "storage-facility-registry-store": {
-        "raw": 15403,
-        "files": 1
-      },
-      "storage-quota": {
-        "raw": 356,
+      "tauri-bridge": {
+        "raw": 1644,
         "files": 1
       },
       "user-location": {
-        "raw": 4734,
+        "raw": 8051,
+        "files": 1
+      },
+      "web-origin": {
+        "raw": 157,
         "files": 1
       },
       "widget-store": {
-        "raw": 27968,
+        "raw": 29334,
+        "files": 1
+      },
+      "with-timeout": {
+        "raw": 647,
         "files": 1
       }
     }

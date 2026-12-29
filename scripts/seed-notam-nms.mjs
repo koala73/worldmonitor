@@ -29,7 +29,7 @@ import { gunzipSync } from 'node:zlib';
 import { CHROME_UA, loadEnvFile, markPreservableFetchFailure, readCanonicalValue, runSeed, withRetry } from './_seed-utils.mjs';
 import { encodeGzipPayload } from './_seed-payload-codec.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
-import { NMS_ACTIVATION_KEY, NMS_CLOSURES_KEY, applyFeatures, buildAirspace, buildClosures, coveredLocations, noteLocations, pruneExpired } from './lib/nms-notam.mjs';
+import { NMS_ACTIVATION_KEY, NMS_CLOSURES_KEY, applyFeatures, buildAirspace, buildClosures, compactStoredRecord, coveredLocations, noteLocations, pruneExpired } from './lib/nms-notam.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -219,7 +219,9 @@ async function syncStateOnce({ state, lastFullLoadAt, markFullLoad, client, nowM
 
   const since = Math.max(state.cursor - DELTA_OVERLAP_MS, nowMs - DELTA_MAX_WINDOW_MS);
   const features = await client.delta(since);
-  const items = { ...state.items };
+  const items = Object.fromEntries(
+    Object.entries(state.items).map(([id, rec]) => [id, compactStoredRecord(rec)]),
+  );
   const applied = applyFeatures(items, features, nowMs);
   const expired = pruneExpired(items, nowMs);
   // Locations reset with each bulk load; until then a delta only adds. State

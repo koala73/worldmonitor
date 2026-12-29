@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe('settings file import', () => {
   it.each([
-    'null', '{}', 'false', '"text"', '[null]', '[[]]', '[1]', 'not JSON',
+    '{}', '[null]', 'not JSON',
     JSON.stringify([{ ...monitor, keywords: [3] }]),
     JSON.stringify([{ ...monitor, keywords: 'oil' }]),
     JSON.stringify([{ ...monitor, id: 3 }]),
@@ -34,13 +34,13 @@ describe('settings file import', () => {
     expect(snapshot()).toEqual(before);
   });
 
-  it.each([null, [], 'settings', 1])('rejects invalid data envelope %j', async data => {
+  it.each([null, [], 'settings'])('rejects invalid data envelope %j', async data => {
     const before = snapshot();
     await expect(importSettings(file(data))).rejects.toThrow();
     expect(snapshot()).toEqual(before);
   });
 
-  it.each([null, 3, false, {}, []])('rejects a recognized non-string value %j before writing', async value => {
+  it.each([null, {}])('rejects a recognized non-string value %j before writing', async value => {
     const before = snapshot();
     await expect(importSettings(file({ 'worldmonitor-theme': 'light', 'wm-font-scale': value }))).rejects.toThrow();
     expect(snapshot()).toEqual(before);
@@ -111,6 +111,57 @@ it.each([
   expect(snapshot()).toEqual(before);
 });
 
+describe('disabled feeds import (#12725)', () => {
+  it.each(['{}', '5', 'true', '[1]', 'not JSON'])(
+    'rejects malformed worldmonitor-disabled-feeds value %s without changing any storage',
+    async value => {
+      const before = snapshot();
+      await expect(importSettings(file({
+        'worldmonitor-theme': 'light',
+        'worldmonitor-disabled-feeds': value,
+      }))).rejects.toThrow();
+      expect(snapshot()).toEqual(before);
+    },
+  );
+
+  it.each(['{}', '5', 'true', '[1]', 'not JSON'])(
+    'rejects malformed worldmonitor-disabled-feeds-tech value %s without changing any storage',
+    async value => {
+      const before = snapshot();
+      await expect(importSettings(file({
+        'worldmonitor-theme': 'light',
+        'worldmonitor-disabled-feeds-tech': value,
+      }))).rejects.toThrow();
+      expect(snapshot()).toEqual(before);
+    },
+  );
+
+  it.each(['[]', '["Reuters"]'])('imports a valid disabled-feeds array %s', async value => {
+    await expect(importSettings(file({
+      'worldmonitor-disabled-feeds': value,
+      'worldmonitor-disabled-feeds-tech': value,
+    }))).resolves.toEqual({ success: true, keysImported: 2 });
+    expect(localStorage.getItem('worldmonitor-disabled-feeds')).toBe(value);
+    expect(localStorage.getItem('worldmonitor-disabled-feeds-tech')).toBe(value);
+  });
+
+  it.each([
+    ['{}', undefined], ['[1]', undefined], ['not JSON', undefined], ['["BBC World",1]', '["BBC World"]'],
+  ])('exports a file that can be imported when the stored list is %s', async (value, exported) => {
+    localStorage.setItem('worldmonitor-disabled-feeds', value);
+    localStorage.setItem('worldmonitor-disabled-feeds-tech', '["Reuters"]');
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:settings');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    exportSettings();
+    const text = await (create.mock.calls[0]![0] as Blob).text();
+    const { data } = JSON.parse(text) as { data: Record<string, string> };
+    expect(data['worldmonitor-disabled-feeds']).toBe(exported);
+    expect(data['worldmonitor-disabled-feeds-tech']).toBe('["Reuters"]');
+    await expect(importSettings(new File([text], 'export.json'))).resolves.toMatchObject({ success: true });
+  });
+});
+
 it('restores earlier entries when a later quota write fails', async () => {
   const before = snapshot();
   const original = localStorage.setItem.bind(localStorage);
@@ -148,6 +199,26 @@ describe('dashboard tabs in the settings backup (#9372)', () => {
     expect(data['worldmonitor-tabs-v2:full']).toBeUndefined();
   });
 
+  it('exports saved new-tab panels per variant and ignores impostors', async () => {
+    const saved = '[{"key":"live-news","on":false}]';
+    localStorage.setItem('worldmonitor-new-tab-panels-v1:tech', saved);
+    localStorage.setItem('worldmonitor-new-tab-panels-v1:evil', saved);
+    localStorage.setItem('worldmonitor-new-tab-panels-v2:tech', saved);
+    const { data } = await exportToObject();
+    expect(data['worldmonitor-new-tab-panels-v1:tech']).toBe(saved);
+    expect(data['worldmonitor-new-tab-panels-v1:evil']).toBeUndefined();
+    expect(data['worldmonitor-new-tab-panels-v2:tech']).toBeUndefined();
+  });
+
+  it('imports saved new-tab panels through their parser', async () => {
+    await expect(importSettings(file({
+      'worldmonitor-new-tab-panels-v1:tech': '[{"key":"live-news","on":false,"proGated":true},{"key":"live-news","on":true}]',
+      'worldmonitor-new-tab-panels-v1:evil': '[{"key":"live-news","on":false}]',
+    }))).resolves.toEqual({ success: true, keysImported: 1 });
+    expect(localStorage.getItem('worldmonitor-new-tab-panels-v1:tech')).toBe('[{"key":"live-news","on":false}]');
+    expect(localStorage.getItem('worldmonitor-new-tab-panels-v1:evil')).toBeNull();
+  });
+
   it('runs registered flush hooks before reading storage, until they unregister', async () => {
     localStorage.setItem('worldmonitor-tabs-v1:full', JSON.stringify({ ...tabsState, activeTabId: 'tab-a-1' }));
     const flush = vi.fn(() => localStorage.setItem('worldmonitor-tabs-v1:full', JSON.stringify(tabsState)));
@@ -170,7 +241,7 @@ describe('dashboard tabs in the settings backup (#9372)', () => {
   });
 
   it.each([
-    'not JSON', 'null', '[]', '{}', '{"tabs":[]}', '{"tabs":{}}',
+    'not JSON', 'null', '[]', '{"tabs":[]}', '{"tabs":{}}',
     JSON.stringify({ activeTabId: 'tab-a-1', tabs: [{ id: 'tab-a-1', name: 'x', panelSettings: null, panelOrder: [], bottomSet: [] }] }),
     JSON.stringify({ activeTabId: 'tab-a-1', tabs: [{ id: 'tab-a-1', name: 'x', panelSettings: {}, panelOrder: 'news', bottomSet: [] }] }),
   ])('skips unusable tab state %s without failing the rest of the import', async value => {

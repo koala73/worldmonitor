@@ -12,6 +12,9 @@
  *                (purpose "marketing") but still lets account and billing
  *                mail through, matching the existing Resend unsubscribe
  *                semantics in emailSuppressions.ts.
+ * - "country_updates": stops weekly emails for all followed countries.
+ * - "discovery_drop": sets `users.discoveryDropOptOut = true` for the account,
+ *                leaving critical alertRules and transactional mail intact.
  *
  * The digest cron and the alert relay read rules and channels fresh from
  * Convex on every send, so the change applies to the very next send. Other
@@ -21,6 +24,9 @@
 
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
+import { findEmailSuppression, upsertEmailSuppression } from "./emailSuppressions";
+import { cancelWeeklyCountryEmailJobs } from "./followedCountries";
+import { UNSUBSCRIBE_LISTS } from "./lib/emailUnsubscribe";
 
 function isDigestRule(digestMode: string | undefined): boolean {
   return digestMode !== undefined && digestMode !== "realtime";
@@ -29,9 +35,19 @@ function isDigestRule(digestMode: string | undefined): boolean {
 export const applyUnsubscribe = internalMutation({
   args: {
     userId: v.string(),
-    list: v.union(v.literal("brief"), v.literal("alerts"), v.literal("marketing")),
+    list: v.union(...UNSUBSCRIBE_LISTS.map((list) => v.literal(list))),
   },
   handler: async (ctx, args): Promise<{ changed: number }> => {
+    if (args.list === "discovery_drop") {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .first();
+      if (!user || user.discoveryDropOptOut === true) return { changed: 0 };
+      await ctx.db.patch(user._id, { discoveryDropOptOut: true });
+      return { changed: 1 };
+    }
+
     if (args.list === "marketing") {
       const customer = await ctx.db
         .query("customers")
@@ -77,6 +93,19 @@ export const applyUnsubscribe = internalMutation({
       return { changed };
     }
 
+    if (args.list === "country_updates") {
+      const follows = await ctx.db
+        .query("followedCountries")
+        .withIndex("by_user", (q) => q.eq("userId", args.userId))
+        .collect();
+      const active = follows.filter((follow) => follow.weeklyEmail !== undefined);
+      for (const follow of active) {
+        await cancelWeeklyCountryEmailJobs(ctx, follow.weeklyEmail);
+        await ctx.db.patch(follow._id, { weeklyEmail: undefined });
+      }
+      return { changed: active.length };
+    }
+
     const rules = await ctx.db
       .query("alertRules")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
@@ -91,6 +120,51 @@ export const applyUnsubscribe = internalMutation({
       });
       changed++;
     }
+    if (args.list === "alerts") {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .first();
+      if (user && user.alertsEmailOptOut !== true) {
+        await ctx.db.patch(user._id, { alertsEmailOptOut: true });
+        changed++;
+      }
+    }
     return { changed };
+  },
+});
+
+export const applyContactUnsubscribe = internalMutation({
+  args: {
+    targetTable: v.union(v.literal("registration"), v.literal("newsletter")),
+    docId: v.string(),
+    list: v.literal("marketing"),
+  },
+  handler: async (ctx, args): Promise<{ changed: number }> => {
+    if (args.targetTable === "newsletter") {
+      // Reserved for future newsletter table; no-op until that table exists.
+      return { changed: 0 };
+    }
+
+    const registrationId = ctx.db.normalizeId("registrations", args.docId);
+    if (!registrationId) return { changed: 0 };
+
+    const registration = await ctx.db.get(registrationId);
+    if (!registration) return { changed: 0 };
+
+    const rawEmail = registration.normalizedEmail || registration.email;
+    if (typeof rawEmail !== "string" || !rawEmail.includes("@")) return { changed: 0 };
+    const normalizedEmail = rawEmail.trim().toLowerCase();
+
+    const existing = await findEmailSuppression(ctx, normalizedEmail);
+    const needsRecord = !existing || existing.unsubscribedAt === undefined;
+    // Never downgrade a bounce/complaint/manual suppression; upsertEmailSuppression
+    // records `unsubscribedAt` on new opt-outs and stronger existing rows alike.
+    await upsertEmailSuppression(ctx, {
+      email: normalizedEmail,
+      reason: "unsubscribe",
+      source: "one-click-unsubscribe:marketing:registration",
+    });
+    return { changed: needsRecord ? 1 : 0 };
   },
 });

@@ -11,7 +11,7 @@
 import {
   storyVector,
   cosineSimilarity,
-  clusterTexts,
+  clusterTextsAsync,
   STORY_SIMILARITY_THRESHOLD,
 } from '../../../../shared/story-identity.js';
 // #6428: corroboration counts PUBLISHERS. `item.source` is a feed label, and
@@ -21,6 +21,8 @@ import { publisherFamilyForItem } from '../../../../shared/publisher-families.js
 // #9095: families whose items carry the same copy (title + lead) count once,
 // so an unlisted network under several mastheads cannot corroborate itself.
 import { detectSyndication } from '../../../../shared/syndication.js';
+// A copy under a wire's own headline is the wire's.
+import { wireAwareFamilyFor } from '../../../../shared/wire-reprints.js';
 
 /** @param {string[]} headlines */
 export function deduplicateHeadlines(headlines) {
@@ -76,7 +78,7 @@ export function deduplicateHeadlines(headlines) {
  * @returns {Promise<Map<T, { titleHash: string; corroborationCount: number }>>}
  */
 export async function assignStoryIdentity(items, normalizeTitle, sha256Hex) {
-  const clusters = clusterTexts(items.map((item) => item.title || ''));
+  const clusters = await clusterTextsAsync(items.map((item) => item.title || ''));
   const assignment = new Map();
   await Promise.all(clusters.map(async (indices) => {
     let canonical = null;
@@ -101,9 +103,10 @@ export async function assignStoryIdentity(items, normalizeTitle, sha256Hex) {
     // carried as originPublisher) may outrank the feed label — one wire under
     // several feeds' labels is one publisher. Ordinary feeds use their
     // server-configured label because RSS <source> is forgeable upstream text.
+    const members = indices.map((i) => items[i]);
     const corroborationCount = Math.max(
       1,
-      detectSyndication(indices.map((i) => items[i]), publisherFamilyForItem).publishers,
+      detectSyndication(members, wireAwareFamilyFor(members, publisherFamilyForItem)).publishers,
     );
 
     if (canonical === null) {

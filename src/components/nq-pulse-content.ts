@@ -7,11 +7,11 @@ import {
   NQ_DELAYED_MAX_MS,
   NQ_PULSE_BASKET,
   NQ_PULSE_DISCLOSURE,
-  NQ_PULSE_ORDER,
   type NqPulseMarketSymbol,
   type NqPulseSymbol,
   type NqPulseUnit,
 } from '@/config/nq-context';
+import { getLocale } from '@/utils/ui-locale';
 
 export type NqFreshnessLabel = 'Current' | 'Delayed' | 'Stale' | 'Freshness unavailable';
 
@@ -88,17 +88,17 @@ export function orderNqPulseRows(
 function formatNqPulsePrice(price: number, unit: NqPulseUnit): string {
   switch (unit) {
     case 'currency':
-      return `$${price.toLocaleString('en-US', {
+      return `$${price.toLocaleString(getLocale(), {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`;
     case 'percent':
-      return `${price.toLocaleString('en-US', {
+      return `${price.toLocaleString(getLocale(), {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}%`;
     case 'points':
-      return price.toLocaleString('en-US', {
+      return price.toLocaleString(getLocale(), {
         minimumFractionDigits: price >= 1_000 ? 0 : 2,
         maximumFractionDigits: price >= 1_000 ? 0 : 2,
       });
@@ -149,8 +149,4 @@ export function composeNqPulseHtml(input: {
 export function nqPulseAsOfLabel(asOf: string | null | undefined, freshness: NqFreshnessLabel): string {
   if (freshness === 'Freshness unavailable' || !asOf) return 'As of: Freshness unavailable';
   return `As of ${asOf}`;
-}
-
-export function displayOrderSymbols(): readonly NqPulseSymbol[] {
-  return NQ_PULSE_ORDER;
 }

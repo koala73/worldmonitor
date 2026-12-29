@@ -1,4 +1,5 @@
 import type { RegionalEnergyFeed } from '@/generated/client/worldmonitor/intelligence/v1/service_client';
+import { getLocale } from '@/utils/ui-locale';
 
 // Plain-language presentation for the national energy feeds in the country deep-dive.
 // Source data keeps the provider's own codes and language; this module translates them for readers.
@@ -27,6 +28,13 @@ const FEED_TITLES: Record<string, string> = {
   anptl: 'ANP, Timor-Leste fuel prices',
   creg: 'CREG, Colombia fuel prices',
   ursea: 'URSEA, Uruguay fuel prices',
+  fuelwatch: 'FuelWatch, Western Australia pump prices',
+  searg: 'Secretaría de Energía, Argentina pump prices',
+  oil111: 'MOEA Energy Administration, Taiwan county fuel surveys',
+  ems: 'EMS, Serbia transmission system operator',
+  nosbih: 'NOS BiH, Bosnia and Herzegovina system operator',
+  mepso: 'MEPSO, North Macedonia transmission system operator',
+  osinergmin: 'Osinergmin, Peru distributor fuel prices',
 };
 
 const METRIC_LABELS: Record<string, string> = {
@@ -52,6 +60,8 @@ const METRIC_LABELS: Record<string, string> = {
   'fuel.retail_price.low': 'Lowest retail price',
   'fuel.retail_price.high': 'Highest retail price',
   'fuel.wholesale_price': 'Wholesale price',
+  'fuel.distributor_price': 'Distributor price',
+  'fuel.price_floor': 'Price floor',
   'fuel.reference_price': 'Reference retail price',
   'fuel.import_parity_price': 'Import parity price',
   'fuel.fob_price': 'FOB price',
@@ -137,6 +147,19 @@ const AREA_LABELS: Record<string, string> = {
   'GLP Envasado': 'Bottled LPG',
   Queroseno: 'Kerosene',
   'PPI, before taxes': 'import parity, before taxes',
+  // Western Australia FuelWatch product codes
+  ULP: 'Unleaded 91 (ULP)',
+  PULP: 'Premium unleaded 95 (PULP)',
+  '98 RON': 'Premium unleaded 98',
+  // Argentina Secretaría de Energía (Spanish product names)
+  'Nafta (súper) entre 92 y 95 Ron': 'Super gasoline (92–95 RON)',
+  'Nafta (premium) de más de 95 Ron': 'Premium gasoline (over 95 RON)',
+  'Gas Oil Grado 2': 'Diesel grade 2',
+  'Gas Oil Grado 3': 'Diesel grade 3 (premium)',
+  // Peru Osinergmin (Spanish distributor product names)
+  'DIESEL B5': 'Diesel B5',
+  'PETRÓLEO INDUSTRIAL Nº 6': 'Industrial fuel oil No. 6',
+  'PETRÓLEO INDUSTRIAL Nº 500': 'Industrial fuel oil No. 500',
   'in ZWG': 'in Zimbabwe gold',
   // KOREM (Russian zone names)
   'Запад': 'West zone',
@@ -205,7 +228,7 @@ function unitLabel(unit: string): { text: string; currency: boolean } {
 
 export function formatRegionalValue(value: number, unit: string, signed = false): string {
   const { text, currency } = unitLabel(unit);
-  const number = value.toLocaleString('en-US', {
+  const number = value.toLocaleString(getLocale(), {
     minimumFractionDigits: currency ? 2 : 0,
     // Large grid figures read better whole; prices keep cents.
     maximumFractionDigits: currency ? 2 : Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 100 ? 1 : 2,

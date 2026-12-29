@@ -222,6 +222,38 @@ describe('layers', () => {
     const suez = features.find((f) => f.id === 'cp:suez');
     assert.match(suez.info.find(([k]) => k === 'Status')[1], /yellow/);
   });
+  it('keeps a datacenter chip count bound and leaves an unreported count out', () => {
+    const base = { id: 'x', name: 'X', lat: 10, lon: 20, owner: 'O', country: 'C', status: 'planned', chipType: 'NVIDIA H100' };
+    const rows = [
+      { ...base, id: 'max', chipCount: 150000, chipCountBasis: 'maximum' },
+      { ...base, id: 'min', chipCount: 1000, chipCountBasis: 'minimum' },
+      { ...base, id: 'est', chipCount: 4000, chipCountBasis: 'estimated' },
+      { ...base, id: 'exact', chipCount: 464 },
+      { ...base, id: 'none', chipType: '' },
+    ];
+    const layer = LAYERS.find((l) => l.id === 'datacenters');
+    const chips = Object.fromEntries(layer.build({ catalog: { layers: { datacenters: rows } }, t: theme }).map((f) => [f.id, f.info.find(([k]) => k === 'Chips')?.[1]]));
+    assert.match(chips['dc:max'], /^≤150,000 × NVIDIA H100$/);
+    assert.match(chips['dc:min'], /^≥1,000 × /);
+    assert.match(chips['dc:est'], /^~4,000 × /);
+    assert.match(chips['dc:exact'], /^464 × /);
+    assert.equal(chips['dc:none'], undefined);
+    const shipped = catalog.layers.datacenters.find((d) => d.id === 'sai-humain-aws-ai-zone');
+    assert.equal(shipped?.chipCountBasis, 'maximum', 'the generated catalog carries the count basis');
+  });
+  it('shows an unavailable radiation z-score as unavailable, not zero', () => {
+    const station = bootstrap.data.radiationWatch.observations[0];
+    const observations = [
+      { ...station, id: 'unavailable', zScore: 0, zScoreAvailable: false },
+      { ...station, id: 'available', zScore: 2.08, zScoreAvailable: true },
+      { ...station, id: 'legacy', zScore: 2.08 },
+    ];
+    const { features } = buildFeatures({ ...ctx(), data: { radiationWatch: { observations } } }, { radiation: true });
+    const baseline = (id) => features.find((f) => f.id === `rad:${id}`).info.find(([k]) => k === 'Baseline')[1];
+    assert.match(baseline('unavailable'), /z —\)$/);
+    assert.match(baseline('available'), /z 2\.08\)$/);
+    assert.match(baseline('legacy'), /z 2\.08\)$/);
+  });
   it('reports lazy sources only for enabled layers', () => {
     const state = defaultLayerState();
     assert.ok(layerSources(state).includes('flights'));

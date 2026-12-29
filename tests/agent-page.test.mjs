@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { STATIC_ROUTE_MANIFEST } from '../scripts/build-sitemap.mjs';
 import { UMAMI_SCRIPT_TAG } from '../scripts/build-research-reports.mjs';
+import { FIRST_TOUCH_SCRIPT_TAG } from '../scripts/first-touch-script.mjs';
 import { TOOL_LIST_RESPONSE } from '../api/mcp/registry/index.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,11 +34,13 @@ describe('/agent page content', () => {
   });
 
   it('has a setup section for every client the page names', () => {
-    for (const id of ['claude', 'chatgpt', 'cursor', 'gemini', 'grok-bot', 'generic']) {
+    for (const id of ['claude', 'chatgpt', 'cursor', 'codex', 'gemini', 'grok-bot', 'generic']) {
       assert.match(PAGE, new RegExp(`<article class="client" id="${id}">`), id);
     }
     assert.match(PAGE, /claude mcp add --transport http worldmonitor https:\/\/worldmonitor\.app\/mcp/);
     assert.match(PAGE, /gemini mcp add --transport http worldmonitor https:\/\/worldmonitor\.app\/mcp/);
+    assert.match(PAGE, /codex mcp add worldmonitor --url https:\/\/worldmonitor\.app\/mcp/);
+    assert.match(PAGE, /<code>codex mcp login worldmonitor<\/code>/);
     assert.match(PAGE, /&quot;url&quot;: &quot;https:\/\/worldmonitor\.app\/mcp&quot;/);
   });
 
@@ -68,7 +71,8 @@ describe('/agent page content', () => {
     assert.doesNotMatch(PAGE, /href="[^"]*[?&]ref=/, 'same-site links carry no query tag');
     assert.ok(PAGE.includes(UMAMI_SCRIPT_TAG), 'the shared first-party Umami tag');
     const scripts = [...PAGE.matchAll(/<script\b[^>]*>/gi)].map((match) => match[0]);
-    assert.equal(scripts.length, 2, 'only the page script and Umami');
+    assert.ok(PAGE.includes(FIRST_TOUCH_SCRIPT_TAG), 'the shared first-touch tag');
+    assert.equal(scripts.length, 3, 'only the page script, first touch and Umami');
     for (const tag of scripts) assert.match(tag, /nonce="wm-static-bootstrap"/);
     assert.ok((PAGE.match(/data-umami-event="agent-copy-command"/g) ?? []).length >= 8);
   });
@@ -81,7 +85,7 @@ describe('/agent page SEO registration', () => {
     assert.ok(description, 'meta description');
     assert.ok(description.length >= 150 && description.length <= 160, `meta description is ${description.length} chars`);
     assert.ok(description.endsWith('.'));
-    assert.notEqual(description, APPROVED_DESCRIPTION, 'the approved line is the homepage meta; reuse would duplicate it');
+    assert.notEqual(description, APPROVED_DESCRIPTION, 'the approved line is the lede and the home.md description; the meta must not repeat it');
     const committedHtml = execFileSync('git', ['ls-files', '*.html'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
     for (const file of committedHtml) {
       if (file === 'public/agent/index.html') continue;

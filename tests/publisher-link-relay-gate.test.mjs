@@ -47,8 +47,8 @@ describe('publisher-link relay gate (#8398)', () => {
     assert.equal(gateRelayStoryLink('javascript:alert(1)', 'reuters'), '');
   });
 
-  it('stays in sync with PUBLISHER_FAMILY_DOMAINS in shared/publisher-families.js', () => {
-    const src = readFileSync(new URL('../shared/publisher-families.js', import.meta.url), 'utf8');
+  it('stays in sync with PUBLISHER_FAMILY_DOMAINS in scripts/shared/publisher-families.js', () => {
+    const src = readFileSync(new URL('../scripts/shared/publisher-families.js', import.meta.url), 'utf8');
     const tableMatch = src.match(/const PUBLISHER_FAMILY_DOMAINS = Object\.freeze\(\{([\s\S]*?)\n\}\);/);
     assert.ok(tableMatch, 'curated domain table found in shared/publisher-families.js');
     const sharedTable = {};
@@ -79,7 +79,7 @@ describe('publisher-link relay gate (#8398)', () => {
     // ingest allows it — a silent divergence. Parse both tables from the
     // shared source and require full label coverage.
     const relay = require('../scripts/lib/publisher-link-relay-gate.cjs');
-    const src = readFileSync(new URL('../shared/publisher-families.js', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('../scripts/shared/publisher-families.js', import.meta.url), 'utf8');
     const dataMatch = src.match(/const PUBLISHER_FAMILY_DATA = \{([\s\S]*?)\n\};/);
     assert.ok(dataMatch, 'curated family data found in shared/publisher-families.js');
     // Simpler: extract family ids that have a domain-table entry.
@@ -125,6 +125,44 @@ describe('publisher-link relay gate (#8398)', () => {
     for (const [link, hosts, expected] of cases) {
       assert.equal(shared.isPublisherLink(link, hosts), expected, `shared: ${link}`);
       assert.equal(relay.isPublisherLink(link, hosts), expected, `relay: ${link}`);
+    }
+  });
+});
+
+describe('publishers moved to their own feeds (#10937)', () => {
+  // Watchlist alerts and unstamped digest rows reach the relay gate with only
+  // the feed label, so each label must name a family with the article's domain.
+  it('keeps the article link for every migrated feed label', () => {
+    for (const [label, link] of [
+      ['CNN World', 'https://www.cnn.com/2026/11/17/world/story/index.html'],
+      ['New York Times World', 'https://www.nytimes.com/2026/11/17/world/europe/story.html'],
+      ['Washington Post World', 'https://www.washingtonpost.com/world/2026/11/17/story/'],
+      ['The Independent', 'https://www.independent.co.uk/news/world/story-b2000000.html'],
+      ['Sky News', 'https://news.sky.com/story/story-13000000'],
+      ['Kyiv Independent', 'https://kyivindependent.com/story/'],
+      ['Ukrinform', 'https://www.ukrinform.net/rubric-ato/4000000-story.html'],
+      ['NV EN', 'https://english.nv.ua/nation/story-50000000.html'],
+    ]) {
+      assert.equal(gateRelayStoryLink(link, label), link, label);
+    }
+  });
+});
+
+describe('publishers added with their own feeds in #10941', () => {
+  // Watchlist alerts reach the relay gate with only the feed label. A label
+  // with no family resolves to a domainless singleton, and the link is blanked.
+  it('keeps the article link for each new publisher feed label', () => {
+    for (const [label, link] of [
+      ['ProPublica', 'https://www.propublica.org/article/story'],
+      ['The Atlantic', 'https://www.theatlantic.com/politics/archive/2026/11/story/600000/'],
+      ['Channel 4 News', 'https://www.channel4.com/news/story'],
+      ['Nexo Jornal', 'https://www.nexojornal.com.br/expresso/2026/11/17/story'],
+      ['Le Figaro', 'https://www.lefigaro.fr/international/story-20261117'],
+      ["L'Express", 'https://www.lexpress.fr/monde/story-ABCDEF/'],
+      ['TV5Monde Info', 'https://information.tv5monde.com/international/story-2700000'],
+    ]) {
+      assert.equal(gateRelayStoryLink(link, label), link, label);
+      assert.equal(gateRelayStoryLink('https://evil.example/phish', label), '', `${label}: foreign host`);
     }
   });
 });

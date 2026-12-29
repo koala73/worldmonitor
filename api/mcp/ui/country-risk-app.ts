@@ -32,6 +32,7 @@
 // keep the outer literal un-escaped and readable.
 
 import { PANEL_USAGE_BRIDGE } from './shell';
+import { INLINE_MCP_REFUSAL_UI_SCRIPT, MCP_REFUSAL_CARD_STYLES } from '../../../shared/mcp-refusal-ui';
 
 export const COUNTRY_RISK_UI_PROTOCOL_VERSION = '2026-01-26';
 
@@ -97,6 +98,7 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
   .empty { color: var(--muted); padding: 8px 0; }
   #panel-usage { margin: 0 0 10px; font-size: 11px; color: var(--muted); }
   a { color: var(--accent); text-decoration: none; }
+${MCP_REFUSAL_CARD_STYLES}
 </style>
 </head>
 <body>
@@ -136,6 +138,9 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
 (function () {
   "use strict";
   var parentWin = window.parent;
+  var hostCapabilities = {};
+  var refusalLinkRequest = null;
+  var refusalLinkSerial = 0;
 
   function post(msg) {
     // Opaque sandbox origin: the host expects "*" and validates on its side.
@@ -144,6 +149,37 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
   function notify(method, params) {
     post({ jsonrpc: "2.0", method: method, params: params || {} });
   }
+  function hasOpenLinksCapability() {
+    return Boolean(hostCapabilities.openLinks && typeof hostCapabilities.openLinks === "object" && !Array.isArray(hostCapabilities.openLinks));
+  }
+  function finishRefusalLink(id, ok) {
+    if (!refusalLinkRequest || refusalLinkRequest.id !== id) return;
+    clearTimeout(refusalLinkRequest.timer);
+    var done = refusalLinkRequest.done;
+    refusalLinkRequest = null;
+    if (typeof done === "function") done(ok);
+  }
+  function openRefusalLink(url, done) {
+    if (refusalLinkRequest) return;
+    if (!hasOpenLinksCapability()) { done(false); return; }
+    var id = "refusal-link-" + ++refusalLinkSerial;
+    refusalLinkRequest = { id: id, done: done, timer: null };
+    refusalLinkRequest.timer = setTimeout(function () { finishRefusalLink(id, false); }, 30000);
+    try {
+      parentWin.postMessage({ jsonrpc: "2.0", id: id, method: "ui/open-link", params: { url: url } }, "*");
+    } catch (e) {
+      finishRefusalLink(id, false);
+    }
+  }
+  function showError(msg) {
+    document.getElementById("card").style.display = "none";
+    var empty = document.getElementById("empty");
+    empty.textContent = msg;
+    empty.style.display = "block";
+  }
+  window.addEventListener("pagehide", function () {
+    if (refusalLinkRequest) finishRefusalLink(refusalLinkRequest.id, false);
+  });
 
   function ciiLevelFor(score) {
     if (typeof score !== "number" || !isFinite(score)) return { label: "Unknown", varName: "--muted" };
@@ -240,6 +276,7 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
   ];
 
   function render(data) {
+    wmClearRefusalActions();
     if (data && typeof data === "object" && Object.prototype.hasOwnProperty.call(data, "projection")) data = data.projection;
     if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
     document.getElementById("empty").style.display = "none";
@@ -372,6 +409,7 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
     notify("ui/notifications/size-changed", { height: h });
   }
 
+  ${INLINE_MCP_REFUSAL_UI_SCRIPT}
   ${PANEL_USAGE_BRIDGE}
   window.addEventListener("message", function (event) {
     // Trust boundary: only the embedding host (window.parent) may drive us.
@@ -379,8 +417,17 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
     var msg = event.data;
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return;
 
+    if (refusalLinkRequest && msg.id === refusalLinkRequest.id) {
+      if (msg.method && !("result" in msg) && !("error" in msg)) return;
+      var rResult = msg.result;
+      var rFailed = Boolean(msg.error || (rResult && typeof rResult === "object" && !Array.isArray(rResult) && rResult.isError === true));
+      finishRefusalLink(msg.id, !rFailed);
+      return;
+    }
+
     // Response to our ui/initialize request.
     if (msg.id === 1 && msg.result) {
+      hostCapabilities = msg.result.hostCapabilities && typeof msg.result.hostCapabilities === "object" ? msg.result.hostCapabilities : {};
       applyTheme(msg.result.hostContext);
       notify("ui/notifications/initialized", {});
       reportSize();
@@ -391,6 +438,34 @@ export const COUNTRY_RISK_APP_HTML = `<!DOCTYPE html>
       case "ui/notifications/tool-result": {
         var result = msg.params && msg.params.result ? msg.params.result : msg.params;
         showPanelUsage(result);
+        if (result && result.isError === true) {
+          var refusal = wmReadRefusalMeta(result);
+          if (refusal) {
+            showError(refusal.message || "Tool request failed.");
+            wmRenderRefusalActions(refusal, {
+              hasOpenLinks: hasOpenLinksCapability,
+              openLink: openRefusalLink,
+              reportSize: reportSize
+            });
+            reportSize();
+            break;
+          }
+          wmClearRefusalActions();
+          var errData = extractToolData(result);
+          var errMsg = errData && typeof errData.error === "string" ? cleanText(errData.error, 1000) : "";
+          if (!errMsg && Array.isArray(result.content)) {
+            for (var ei = 0; ei < result.content.length; ei++) {
+              var blk = result.content[ei];
+              if (blk && blk.type === "text" && typeof blk.text === "string") {
+                errMsg = cleanText(blk.text, 1000);
+                if (errMsg) break;
+              }
+            }
+          }
+          showError(errMsg || "Tool request failed.");
+          reportSize();
+          break;
+        }
         var data = extractToolData(result);
         render(data);
         break;

@@ -6,7 +6,6 @@ import {
   formatRegionalPeriod,
   formatRegionalValue,
   regionalAreaLabel,
-  regionalFeedTitle,
   regionalMetricLabel,
   regionalSeriesRows,
 } from '@/components/regional-energy-presentation';
@@ -65,6 +64,8 @@ describe('regional energy presentation', () => {
     expect(regionalMetricLabel('generation.solar_pv')).toBe('Solar PV generation');
     expect(regionalMetricLabel('energy.wind')).toBe('Wind output');
     expect(regionalMetricLabel('fuel.retail_price')).toBe('Retail price');
+    expect(regionalMetricLabel('fuel.distributor_price')).toBe('Distributor price');
+    expect(regionalMetricLabel('fuel.price_floor')).toBe('Price floor');
     expect(regionalMetricLabel('imports.india')).toBe('Imports from India');
     expect(regionalMetricLabel('gas.lng_share_of_supply')).toBe('LNG share of gas supply');
     expect(regionalMetricLabel('price.day_ahead')).toBe('Day-ahead price');
@@ -74,18 +75,15 @@ describe('regional energy presentation', () => {
   it('translates source-language areas and drops grid codes', () => {
     expect(regionalAreaLabel('Gasolina Regular; Guatemala City')).toBe('Regular gasoline, Guatemala City');
     expect(regionalAreaLabel('GASOLINA COMUM')).toBe('Regular gasoline');
+    expect(regionalAreaLabel('ULP; median of stations')).toBe('Unleaded 91 (ULP), Median of stations');
     expect(regionalAreaLabel('Север - Юг')).toBe('North–South zone');
     expect(regionalAreaLabel('LPG 12 Kg Cylinder; LPG Schedule 1')).toBe('LPG 12 kg cylinder, Price zone 1');
     expect(regionalAreaLabel('Motor Spirit; Schedule 3')).toBe('Petrol, Price zone 3');
+    expect(regionalAreaLabel('Gas Oil Grado 2; median of stations')).toBe('Diesel grade 2, Median of stations');
+    expect(regionalAreaLabel('PETRÓLEO INDUSTRIAL Nº 6; median of distributors')).toBe('Industrial fuel oil No. 6, Median of distributors');
     expect(regionalAreaLabel('SADI')).toBe('');
     expect(regionalAreaLabel('Eskom; week starting')).toBe('Week starting');
     expect(regionalAreaLabel('evening peak; gas and diesel oil')).toBe('Evening peak, Gas and diesel oil');
-  });
-
-  it('names feeds in plain words and keeps the registry name as a fallback', () => {
-    expect(regionalFeedTitle(feed())).toBe('Ministry of Energy and Mines, Guatemala');
-    expect(regionalFeedTitle(feed({ sourceId: 'cammesa', name: 'CAMMESA SADI' }))).toBe('CAMMESA, Argentina grid operator');
-    expect(regionalFeedTitle(feed({ sourceId: 'future', name: 'Future feed' }))).toBe('Future feed');
   });
 
   it('formats values with readable units', () => {
@@ -223,11 +221,4 @@ describe('country deep-dive regional energy block', () => {
     expect(blocks[1]?.querySelector('summary')?.textContent).toContain('12 series');
   });
 
-  it('places the block after the other energy sections and before the source notes', () => {
-    const { panel, body } = fixture();
-    panel.updateEnergyProfile({ ...profile([feed()]), emberAvailable: true, emberDataMonth: '2026-09', emberRenewShare: 40, emberFossilShare: 60 });
-    const text = body.textContent ?? '';
-    expect(text.indexOf('Monthly Generation Mix')).toBeLessThan(text.indexOf('National energy data'));
-    expect(text.indexOf('National energy data')).toBeLessThan(text.indexOf('JODI oil data not supplied'));
-  });
 });

@@ -271,7 +271,7 @@ describe('buildCountriesPayload', () => {
     assert.equal(entry.iso2, 'DE');
     assert.ok(Math.abs(entry.fillPct - 65.4) < 0.01);
     assert.equal(typeof entry.seededAt, 'string');
-    assert.ok(['injecting', 'withdrawing', 'stable'].includes(entry.trend));
+    assert.ok(['injecting', 'withdrawing', 'stable', 'unknown'].includes(entry.trend));
   });
 
   it('skips entries where fillPct is NaN', () => {
@@ -298,6 +298,31 @@ describe('buildCountriesPayload', () => {
     const change = result[0].fillPctChange1d;
     assert.ok(Math.abs(change - (-0.8)) < 0.01, `Expected ≈-0.8, got ${change}`);
     assert.equal(result[0].trend, 'withdrawing');
+  });
+
+  it('computes the 1d change across a month boundary between consecutive gas days', () => {
+    const [result] = buildCountriesPayload([{ iso2: 'DE', entries: [
+      { gasDayStart: '2026-12-01', full: '80.0', gasInStorage: '200' },
+      { gasDayStart: '2026-11-30', full: '80.4', gasInStorage: '201' },
+    ] }]);
+    assert.equal(result.fillPctChange1d, -0.4);
+    assert.equal(result.trend, 'withdrawing');
+  });
+
+  it('leaves the 1d change null when the two newest readings are not consecutive days', () => {
+    const [result] = buildCountriesPayload([{ iso2: 'DE', entries: [
+      { gasDayStart: '2026-12-06', full: '80.0', gasInStorage: '200' },
+      { gasDayStart: '2026-12-01', full: '82.5', gasInStorage: '205' },
+    ] }]);
+    assert.equal(result.fillPctChange1d, null, 'a 5-day gap must not be published as a 1-day change');
+    assert.equal(result.trend, 'unknown');
+    assert.equal(result.fillPct, 80);
+  });
+
+  it('leaves the 1d change null when only one reading exists', () => {
+    const [result] = buildCountriesPayload([makeRaw('DE', 65.4)]);
+    assert.equal(result.fillPctChange1d, null, 'a single reading has no day-over-day change, not a zero change');
+    assert.equal(result.trend, 'unknown');
   });
 
   it('processes multiple countries and skips only invalid ones', () => {

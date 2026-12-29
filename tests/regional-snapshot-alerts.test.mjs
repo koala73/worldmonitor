@@ -11,6 +11,7 @@ import {
   simpleHash,
   emitRegionalAlerts,
   publishEventWithOps,
+  publishNotificationEventOutcome,
 } from '../scripts/regional-snapshot/alert-emitter.mjs';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -634,5 +635,30 @@ describe('publishEventWithOps — dedup rollback', () => {
     };
     const outcome = await publishEventWithOps(sampleEvent, brokenOps);
     assert.deepEqual(outcome, { enqueued: false, dedupHit: false, rolledBack: false });
+  });
+});
+
+describe('installs without a notification worker (#12779)', () => {
+  it('sends nothing to Redis and settles the event so durable outboxes do not retain it', async (t) => {
+    const keys = ['RELAY_NOTIFICATIONS_ENABLED', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'];
+    const before = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    t.after(() => {
+      for (const key of keys) {
+        if (before[key] === undefined) delete process.env[key];
+        else process.env[key] = before[key];
+      }
+    });
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'fixture';
+    const requests = t.mock.method(globalThis, 'fetch', async () => Response.json({ result: 1 }));
+    const event = { eventType: 'regional_regime_shift', severity: 'high', payload: { title: 'MENA: fixture' } };
+
+    process.env.RELAY_NOTIFICATIONS_ENABLED = 'false';
+    assert.deepEqual(await publishNotificationEventOutcome(event), { enqueued: false, dedupHit: true, rolledBack: false });
+    assert.equal(requests.mock.callCount(), 0);
+
+    delete process.env.RELAY_NOTIFICATIONS_ENABLED;
+    assert.equal((await publishNotificationEventOutcome(event)).enqueued, true);
+    assert.equal(requests.mock.callCount(), 1);
   });
 });

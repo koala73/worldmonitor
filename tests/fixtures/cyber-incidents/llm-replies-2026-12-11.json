@@ -1,0 +1,16 @@
+{
+ "recordedAt": "2026-12-11T07:54:51.737Z",
+ "note": "Replies of the live provider chain to the seeder prompt over digest-2026-12-11.json. Record again after any prompt change.",
+ "replies": [
+  {
+   "promptSha256": "9cb6ef0f42eafb98a2044a3af1057d272b7998a7ee23fcdfeee7fae1d15e3463",
+   "provider": "openrouter",
+   "reply": "{\"results\":[{\"i\":0,\"incidents\":[]},{\"i\":1,\"incidents\":[]}]}"
+  },
+  {
+   "promptSha256": "466746f3c1784cf767d330df41033407a6371663e0e3bdda18905169d5527fd7",
+   "provider": "openrouter",
+   "reply": "{\"results\":[{\"i\":0,\"incidents\":[{\"victim\":null,\"country\":\"AU\",\"kind\":\"other\"}]},{\"i\":1,\"incidents\":[]},{\"i\":2,\"incidents\":[]},{\"i\":3,\"incidents\":[{\"victim\":null,\"country\":\"AU\",\"kind\":\"other\"},{\"victim\":\"Woolworths\",\"country\":\"AU\",\"kind\":\"breach\"},{\"victim\":\"Attorney General's Department\",\"country\":\"AU\",\"kind\":\"intrusion\"}]},{\"i\":4,\"incidents\":[]},{\"i\":5,\"incidents\":[]},{\"i\":6,\"incidents\":[]},{\"i\":7,\"incidents\":[{\"victim\":\"Nigeria Immigration Service\",\"country\":\"NG\",\"kind\":\"breach\"}]},{\"i\":8,\"incidents\":[]},{\"i\":9,\"incidents\":[{\"victim\":null,\"country\":\"US\",\"kind\":\"intrusion\"}]},{\"i\":10,\"incidents\":[]},{\"i\":11,\"incidents\":[{\"victim\":\"College Board\",\"country\":\"US\",\"kind\":\"breach\"}]},{\"i\":12,\"incidents\":[]},{\"i\":13,\"incidents\":[]},{\"i\":14,\"incidents\":[{\"victim\":\"Changi Airport\",\"country\":\"SG\",\"kind\":\"breach\"}]},{\"i\":15,\"incidents\":[]},{\"i\":16,\"incidents\":[]},{\"i\":17,\"incidents\":[]},{\"i\":18,\"incidents\":[]},{\"i\":19,\"incidents\":[]},{\"i\":20,\"incidents\":[]},{\"i\":21,\"incidents\":[{\"victim\":\"Emperador\",\"country\":\"PH\",\"kind\":\"ransomware\"}]},{\"i\":22,\"incidents\":[]},{\"i\":23,\"incidents\":[]},{\"i\":24,\"incidents\":[]}]}"
+  }
+ ]
+}

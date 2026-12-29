@@ -32,6 +32,8 @@ function feature(eventtype, eventid, alertlevel, extra = {}) {
       description: `${eventtype} event`,
       fromdate: new Date(NOW - eventid * 60_000).toISOString(),
       url: { report: `https://www.gdacs.org/report.aspx?eventid=${eventid}&eventtype=${eventtype}` },
+      // TC comes from SEARCH, which lists ended storms too; only current ones count.
+      ...(eventtype === 'TC' ? { iscurrent: true } : {}),
       ...extra,
     },
   };
@@ -69,8 +71,8 @@ test('requests one list per GDACS event type and merges the non-green events', a
     [...GDACS_TYPES].sort(),
     'one request per known GDACS event type',
   );
-  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/MAP')).length, 5);
-  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/SEARCH')).length, 1);
+  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/MAP')).length, 4);
+  assert.equal(requests.filter((u) => u.pathname.endsWith('/geteventlist/SEARCH')).length, 2);
   assert.deepEqual(failedTypes, []);
   assert.deepEqual(events.map((e) => e.id).sort(), ['gdacs-EQ-1', 'gdacs-FL-2', 'gdacs-TC-4']);
   assert.equal(events.find((e) => e.id === 'gdacs-FL-2').category, 'floods');
@@ -325,4 +327,29 @@ test('identifies itself honestly so the GDACS bot defense serves JSON', async ()
   assert.deepEqual(result.failedTypes, []);
   assert.equal(userAgents.length, GDACS_TYPES.length);
   for (const ua of userAgents) assert.match(ua, /^WorldMonitor\//);
+});
+
+test('a multi-country title drops the empty slots GDACS leaves in its country list (#12045)', async () => {
+  // The live drought record on 2026-12-07, name verbatim.
+  const name = 'Drought in Aruba, , Brazil, Colombia, Costa Rica, , French Guiana, Guyana, Panama, Suriname, Venezuela';
+  const clean = 'Drought in Aruba, Brazil, Colombia, Costa Rica, French Guiana, Guyana, Panama, Suriname, Venezuela';
+  // The live description carries the same list, and the map popup shows it as its heading.
+  const { fetchFn } = gdacsStub({
+    DR: [
+      feature('DR', 7, 'Orange', { name, description: name }),
+      feature('DR', 9, 'Orange', { name: 'Drought in , Brazil, Colombia', description: 'Drought in Ukraine, ' }),
+    ],
+    EQ: [feature('EQ', 8, 'Red', { name: 'Earthquake in Japan', description: 'Earthquake affecting 1,200 people, Japan' })],
+  });
+
+  const { events } = await fetchGdacs(fetchFn);
+  const byId = (id) => events.find((e) => e.id === id);
+
+  assert.equal(byId('gdacs-DR-7').title, `\u{1F7E0} ${clean}`);
+  assert.equal(byId('gdacs-DR-7').categoryTitle, clean);
+  assert.equal(byId('gdacs-DR-7').description, clean);
+  assert.equal(byId('gdacs-DR-9').title, '\u{1F7E0} Drought in Brazil, Colombia', 'an empty first slot leaves no comma after "in"');
+  assert.equal(byId('gdacs-DR-9').categoryTitle, 'Drought in Ukraine', 'a trailing empty slot is dropped');
+  assert.equal(byId('gdacs-EQ-8').title, '\u{1F534} Earthquake in Japan', 'a clean name is unchanged');
+  assert.equal(byId('gdacs-EQ-8').categoryTitle, 'Earthquake affecting 1,200 people, Japan', 'a thousands separator is not a list slot');
 });

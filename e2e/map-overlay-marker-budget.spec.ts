@@ -94,7 +94,7 @@ const DRAG_STEP_DX = 10;
 const DRAG_STEP_DY = 5;
 // Left of centre in the harness viewport, clear of the control rail, legend and
 // time slider that `shouldIgnoreInteractionStart` refuses to start a drag from.
-const DRAG_ORIGIN = { x: 300, y: 400 };
+const DRAG_ORIGIN = { x: 500, y: 400 };
 // MapComponent.OVERLAY_BUDGET_REPLAN_SETTLE_MS.
 const REPLAN_SETTLE_MS = 200;
 // MapComponent.MARKER_SETTLE_MS — how long after the last overlay rebuild the

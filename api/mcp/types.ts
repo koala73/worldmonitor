@@ -13,27 +13,12 @@ import type { SpokenNarrator } from './spoken';
 // Pro) from a single point.
 // ---------------------------------------------------------------------------
 
-export type McpAuthContext =
+export type McpAuthContext = (
   | { kind: 'env_key'; apiKey: string }
-  | { kind: 'pro'; userId: string; mcpTokenId: string }
-  // Customer-issued dashboard key (Convex userApiKeys, #4859). Carries BOTH
-  // the presented inbound key (auth-resolution identity) AND the resolved
-  // owner userId (per-user rate limit + daily quota + the mcpAccess
-  // entitlement pre-check — a user_key context must NEVER skip that gate the
-  // way env_key does). Downstream `_execute` fetches sign as this userId via
-  // the same internal HMAC as the OAuth door, so the gateway does not
-  // increment the shared daily account meter a second time.
-  // OAuth resolves the stored hash without recovering the plaintext key.
-  | { kind: 'user_key'; apiKey?: string; userId: string }
-  // U7 (R7): an uncredentialed caller admitted to the always-free tool subset.
-  // Carries NO identity by construction — it is the absence of a principal,
-  // modelled as its own kind rather than a synthesised `env_key`/`pro` so every
-  // kind-switch is forced by the compiler to decide what it means instead of
-  // silently inheriting an authenticated arm's behaviour. Two arms that would
-  // have been wrong by default: `setUsageContext` labelled the fallthrough
-  // `enterprise_api_key` (free traffic would have reported as enterprise in
-  // Axiom) and `buildAuthHeaders` fell through to HMAC-signing as `pro`.
-  | { kind: 'free' };
+  | { kind: 'pro'; userId: string; mcpTokenId: string; scope?: string }
+  | { kind: 'user_key'; apiKey?: string; userId: string; scope?: string }
+  | { kind: 'free' }
+) & { claude?: boolean };
 
 export type McpInboundHostClass =
   | 'canonical_api'
@@ -58,12 +43,9 @@ export type ConflictSourceObservation = {
 
 export interface McpToolExecutionContext {
   readAccountAllowance?: () => Promise<import('./_account-allowance').McpAllowanceStatus>;
-  // The checkout session dispatch already created for `start_upgrade` (#9144).
-  startUpgradeResult?: import('./checkout').StartUpgradeResult;
-  // Set only by dispatch for a host that must not see these tools (ChatGPT,
-  // host-policy.ts). describe_tool treats them as unknown.
+  // describe_tool treats tools hidden by host-policy.ts as unknown.
   hiddenTools?: ReadonlySet<string>;
-  // Set with hiddenTools: describe_tool returns the same inform-only schema
+  // For inform-only hosts, describe_tool returns the same inform-only schema
   // copy that host's tools/list carries.
   informOnly?: true;
   panelRequest?: import('./panel-requests').PaidPanelAdmission;
@@ -76,6 +58,10 @@ export interface McpToolExecutionContext {
   // Set only by dispatch for a signed-in free account on the paid-funnel
   // allowance (#6716). Cache tools then never read their `_subscriptionCacheKeys`.
   freeAccountAllowance?: true;
+  // Set beside `freeAccountAllowance` when paid access is paused after a failed
+  // renewal so locked cache responses point to the billing portal instead of
+  // `/mcp-upgrade`.
+  pausedAfterPaymentFailure?: true;
   // Set only by dispatch, and only for `report_issue` (#8721): who is
   // reporting, derived from the request (the same getClientIp rules
   // applyFreeTierLimit uses) and the auth context, never from `params`.
@@ -98,6 +84,9 @@ export interface McpToolExecutionContext {
 // ---------------------------------------------------------------------------
 // Tool registry types
 // ---------------------------------------------------------------------------
+/** Entitlement flags a single tool can require beyond MCP access (#10451). */
+export type McpPlanFeature = 'travelRiskAssessment';
+
 export interface BaseToolDef {
   // Pure caller-input checks that must run before any allowance reservation.
   _validateArgs?: (params: Record<string, unknown>) => void;
@@ -109,7 +98,14 @@ export interface BaseToolDef {
     properties: Record<string, unknown>;
     required: string[];
     oneOf?: Array<Record<string, unknown>>;
+    additionalProperties?: false;
   };
+  // Properties that replace the same-named inputSchema properties in
+  // tools/list, where the top-level `oneOf` is then left out. For a tool whose
+  // per-branch schemas are too large or too deep for the list budgets
+  // (constants.ts TOOL_LIST_MAX_BYTES); each replacement must still tell an
+  // agent how to fill the argument. describe_tool returns the full schema.
+  _listInputProperties?: Record<string, unknown>;
   // Per-tool output budget. When serialised tool output exceeds this AFTER
   // _postFilter + summary + JMESPath, the server returns a `_budget_exceeded`
   // envelope instead of the oversized payload. Required so a new tool can't
@@ -162,6 +158,13 @@ export interface BaseToolDef {
   _freeTier?: true;
   // Cache-backed tools can require the same paid access as their REST route.
   _subscriptionOnly?: true;
+  // User-scoped write tools require an explicit `mcp:write` OAuth scope (or a
+  // direct user-bound `user_key`) and reject operator `env_key` and `free_account`.
+  _requiresWriteScope?: true;
+  // A named plan flag the caller's entitlement must carry on top of MCP access
+  // (#10451). Dispatch refuses the call before validation and metering unless
+  // the pre-check read the flag as true; operator keys are exempt.
+  _planFeature?: McpPlanFeature;
   // Budget units this tool charges, overriding the class default in
   // `registry/index.ts::toolWeight`. Set it only when the tool's downstream
   // maximum downstream fan-out differs from its class. A tool that adds a
@@ -212,8 +215,8 @@ export interface BaseToolDef {
   //          analyze_situation) — the model output is
   //          non-deterministic across calls.
   //       2. Live external-API reads with rapidly-changing content
-  //          (get_airspace, get_maritime_activity, search_flights,
-  //          search_flight_prices_by_date) — flight prices and live
+  //          (get_airspace, get_maritime_activity, search_flights) —
+  //          flight prices and live
   //          positions drift minute-to-minute, so a client that dedupes
   //          on `idempotentHint: true` would silently serve stale data
   //          as authoritative.
@@ -243,6 +246,7 @@ export interface BaseToolDef {
   // an interactive UI surface set it.
   _uiResourceUri?: string;
   _openaiEntrypoints?: Array<{ type: 'global' | 'thread' }>;
+  _antigravityEntrypoints?: Array<{ type: 'aux_pane' | 'global'; title: string }>;
 }
 
 // Per-entity content-freshness contract (#6080). `maxStaleMin` and
@@ -263,6 +267,8 @@ export interface FreshnessCheck {
   key: string;
   maxStaleMin: number;
   minRecordCount?: number;
+  // A producer can publish a current snapshot with incomplete source coverage.
+  honorSourceError?: boolean;
   // When true, `stale` additionally reflects the seed-meta content-age trio
   // (newestItemAt / oldestItemAt / maxContentAgeMin) via the shared assessor
   // in api/_content-age.js — the same rule api/health.js classifyKey applies,
@@ -286,6 +292,13 @@ export interface FreshnessCheck {
   // Grace covers ABSENCE ONLY — a malformed block, or one that disappears
   // after activation, still fails closed.
   contentFreshnessActivationKey?: string;
+  // A reference table on a long cadence (an annual baselines registry, a
+  // weekly coordinates list). It still counts toward `stale`, but it does not
+  // set the envelope's `cached_at`, which reports the oldest of the other
+  // checks. Without this a 10-minute bundle reported its 400-day registry's
+  // April stamp while `stale` was false. A read of reference tables only
+  // reports their own stamp.
+  referenceData?: boolean;
 }
 
 // Cache-read tool: reads one or more Redis keys and returns them with staleness info.
@@ -298,6 +311,10 @@ export interface CacheToolDef extends BaseToolDef {
   // element) — every cache tool must declare at least one freshness budget, and
   // the dispatcher reads this list directly with no synthesized fallback.
   _freshnessChecks: [FreshnessCheck, ...FreshnessCheck[]];
+  // Optional `dataset` value → the cache and seed-meta keys it owns. When a
+  // call names datasets, keys owned only by unselected datasets are neither
+  // read nor judged for staleness. Keys no dataset owns are always read.
+  _datasetKeys?: Readonly<Record<string, readonly string[]>>;
   // Keys of a free-account tool that hold subscription datasets, each mapped to
   // the tier-gated REST path that sells the same data. For a free-account
   // caller the dispatcher never reads these keys or their
@@ -414,8 +431,10 @@ export interface PublicToolShape {
     properties: Record<string, unknown>;
     required: string[];
     oneOf?: Array<Record<string, unknown>>;
+    additionalProperties?: false;
   };
-  outputSchema: object;
+  // Absent in tools/list (constants.ts TOOL_LIST_MAX_BYTES); describe_tool carries it.
+  outputSchema?: object;
   annotations: {
     title: string;
     readOnlyHint: boolean;
@@ -444,6 +463,11 @@ export interface PublicToolShape {
     ui?: { resourceUri: string };
     'ui/resourceUri'?: string;
     'openai/ui'?: { entrypoints: Array<{ type: 'global' | 'thread' }> };
+    'com.google.antigravity/ui'?: { entrypoints: Array<{ type: 'aux_pane' | 'global'; title: string }> };
+    // Present-tense status labels ChatGPT shows while a UI-rendering tool runs / after it finishes.
+    'openai/toolInvocation'?: { invoking: string; invoked: string };
+    'openai/toolInvocation/invoking'?: string;
+    'openai/toolInvocation/invoked'?: string;
     'worldmonitor/access': McpAccessClass;
     'worldmonitor/weight': number;
   };
@@ -491,18 +515,20 @@ export type QuotaRejected =
 // ---------------------------------------------------------------------------
 export interface McpHandlerDeps {
   resolveBearerToContext: (token: string) => Promise<McpAuthContext | null>;
-  validateProMcpToken: (tokenId: string) => Promise<
-    | { userId: string }
-    | { ok: 'valid'; userId: string }
+  validateProMcpToken: (tokenId: string, options?: { recordUsage?: boolean; includeHostPolicy?: boolean }) => Promise<
+    | { userId: string; claude?: boolean }
+    | { ok: 'valid'; userId: string; claude?: boolean }
     | { ok: 'revoked' }
     | { ok: 'transient' }
     | null
   >;
-  getEntitlements: (userId: string) => Promise<{
+  getEntitlements: (userId: string, options?: { requireTravelRiskShape?: boolean }) => Promise<{
     planKey?: string;
     features: {
       tier: number;
       mcpAccess?: boolean;
+      // #10451: read only for prepare_travel_risk_assessment; absent is false.
+      travelRiskAssessment?: boolean;
       // Mirrors `CachedEntitlements.features.planLimits`. The MCP daily
       // allowance and the MCP minute burst are read here (plan 2026-07-25-001
       // U3); the siblings are declared so the shape stays recognisable against
@@ -541,9 +567,9 @@ export interface McpHandlerDeps {
   // contacting Redis.
   guardUserApiKeyValidation: (request: Request, corsHeaders: Record<string, string>) => Promise<Response | null>;
   redisPipeline: PipelineFn;
-  // `start_upgrade` checkout relay (#9144). Optional so existing fixtures keep
-  // compiling; dispatch falls back to the production Convex relay.
-  createCheckout?: import('./checkout').McpCreateCheckout;
+  // Best-effort unprefixed Redis marker (`mcp:eligible-user:<userId>`) written
+  // on confirmed free non-ChatGPT refusal/offer paths for `/mcp-upgrade`.
+  markMcpEligibleUser?: (userId: string) => Promise<void>;
 }
 
 export interface AuthResolution {
@@ -590,14 +616,43 @@ export interface McpPreCheckPassed {
    */
   freeAccountAllowance?: true;
   /**
+   * Set beside `freeAccountAllowance` when the owner's subscription is paused
+   * after a failed renewal (#11213). Denials then point at the billing portal,
+   * never at a pricing page: checkout is blocked while the hold lasts.
+   */
+  paymentFailed?: true;
+  /**
+   * Numeric entitlement tier from the same read (`0` for free, `>= 1` for paid).
+   */
+  tier?: number;
+  /**
    * The entitlement's plan key, from the same read. Lets a denial recommend
    * the plan one step up (#9144). Omitted when the row carries none.
    */
   planKey?: string;
+  /**
+   * The plan includes `prepare_travel_risk_assessment` (#10451), read from the
+   * same entitlement row as `budget`. Never set on the free-account allowance.
+   */
+  travelRiskAssessment?: true;
+}
+
+/** What the caller is about to do, when it changes which entitlement shape a pre-check needs. */
+export interface McpPreCheckOptions {
+  /** Refetch a cached entitlement that predates `travelRiskAssessment` instead of reading it as false. */
+  requireTravelRiskShape?: boolean;
 }
 export interface McpPreCheckRejected {
   ok: false;
   response: Response;
+  /** True when a `wm_` API key lacked `apiAccess` (e.g. a Pro desktop key). */
+  apiPlanRequired?: true;
+  /** True when the rejected `wm_` key owner already has active Pro MCP access via OAuth. */
+  hasProMcpAccess?: boolean;
+  /** Numeric entitlement tier from the pre-check read, when resolved. */
+  tier?: number;
+  /** Entitlement plan key from the pre-check read, when resolved. */
+  planKey?: string;
 }
 export type McpPreCheckResult = McpPreCheckPassed | McpPreCheckRejected;
 
@@ -639,6 +694,12 @@ export interface McpPromptDef {
   steps: McpPromptStep[];
   intro: string;
   intro_substitutions?: Record<string, McpPromptIntroSubstitution>;
+  /**
+   * Copy for a host that hides the headline-summary tools (ChatGPT; see
+   * host-policy.ts). Required when a step calls one of them or the copy names
+   * one; the steps that call a hidden tool are dropped for that host.
+   */
+  without_summary_tools?: { description: string; intro: string };
 }
 
 // ---------------------------------------------------------------------------

@@ -134,6 +134,18 @@ it('preserves a genuine PizzINT miss as a cacheable empty response', async () =>
   assert.match(response.headers.get('Cache-Control') ?? '', /^private, max-age=300(?:,|$)/);
   assert.deepEqual(await response.json(), { tensionPairs: [] });
 });
+it('serves a reading the relay kept as stale with its stale marker and real updatedAt', async () => {
+  mode = 'hit';
+  const updatedAt = Date.now() - 6 * 60 * 60_000;
+  const pizzint = { defconLevel: 4, locationsMonitored: 6, locationsOpen: 2, updatedAt, dataFreshness: 'DATA_FRESHNESS_STALE', locations: [] };
+  cache.set('intelligence:pizzint:seed:v1', {
+    _seed: { fetchedAt: updatedAt, recordCount: 2, sourceVersion: 'besttime-live', schemaVersion: 1, state: 'OK' },
+    data: { pizzint, tensionPairs: [] },
+  });
+  const body = await (await request('intelligence/v1/get-pizzint-status')).json();
+  assert.equal(body.pizzint.dataFreshness, 'DATA_FRESHNESS_STALE');
+  assert.equal(Number(body.pizzint.updatedAt), updatedAt);
+});
 it('never serves legacy PizzINT tension scores as World Monitor scores', async () => {
   mode = 'hit';
   const payload = { pizzint: { locations: [], defconLevel: 5 }, tensionPairs: [{ pair: 'usa_china' }] };
@@ -235,6 +247,43 @@ function itRejectsRequiredSeedFailures(path: string, key: string, payload: unkno
 for (const [path, key, payload, field] of requiredCases) {
   itRejectsRequiredSeedFailures(path, key, payload, body => assert.deepEqual((body as Record<string, unknown>)[field], payload[field]));
 }
+
+it('list-security-advisories shares one public body for 15 minutes, 30 while the origin fails, and keeps the session read private', async () => {
+  const path = 'intelligence/v1/list-security-advisories';
+  const send = (search: string, headers: Record<string, string>) => gateway(new Request(`https://api.worldmonitor.app/api/${path}${search}`, { headers }));
+  const browser = { Origin: 'https://www.worldmonitor.app' };
+  mode = 'hit';
+  cache.set('intelligence:advisories:v1', { advisories: [], byCountry: {} });
+
+  const session = await send('', { ...browser, 'X-WorldMonitor-Key': token });
+  const shared = await send('?public=1', browser);
+  assert.equal(session.status, 200);
+  assert.equal(shared.status, 200);
+  assert.equal(await shared.text(), await session.text());
+  assert.match(session.headers.get('Cache-Control') ?? '', /^private, /);
+  assert.equal(session.headers.get('CDN-Cache-Control'), null);
+
+  // The seed is hourly, so a shared copy must stay short-lived. The two stale
+  // windows both start when the copy expires, so they overlap.
+  const maxAge = (header: string | null, staleWindow: 'stale-while-revalidate' | 'stale-if-error') => ['s-maxage', staleWindow]
+    .reduce((sum, name) => sum + Number(new RegExp(`${name}=(\\d+)`).exec(header ?? '')?.[1] ?? NaN), 0);
+  // The /tools/travel-advisory-map/ middleware sends no Origin and has only Cache-Control.
+  const middleware = await send('?public=1', {});
+  assert.equal(middleware.headers.get('CDN-Cache-Control'), null);
+  for (const header of [shared.headers.get('CDN-Cache-Control'), middleware.headers.get('Cache-Control')]) {
+    assert.ok(maxAge(header, 'stale-while-revalidate') <= 900, `healthy origin: ${header}`);
+    assert.ok(maxAge(header, 'stale-if-error') <= 1800, `failing origin: ${header}`);
+  }
+
+  assert.equal((await send('', browser)).status, 401);
+  assert.equal((await send('?public=1&country=MX', browser)).status, 401);
+
+  mode = 'miss';
+  const failed = await send('?public=1', browser);
+  assert.equal(failed.status, 503);
+  assert.equal(failed.headers.get('Cache-Control'), 'no-store');
+  assert.equal(failed.headers.get('CDN-Cache-Control'), null);
+});
 
 // #8424: get-bls-series reads the canonical key api/health.js vouches for. The
 // per-series keys it used to read were overwritten by their own seed-meta record
@@ -452,9 +501,58 @@ const aircraft = { channel: 'military_aircraft', value: 9, baseline: 2.21, count
 const closure = { channel: 'airports', value: 1, baseline: null, countries: [],
   airports: [{ name: 'Tehran Imam Khomeini', status: 'closed' }], notable: true, observedAt: 1_792_926_076_895 };
 
-it('attaches only valid notable evidence to fresh tension rows', async () => {
+it('reads fresh scores without fetching the history and falls back when scores expire', async () => {
+  mode = 'hit';
+  const scores = 'gdelt:bulk:dyad-scores:v1';
+  const history = 'gdelt:bulk:dyad-tension:v1';
+  const path = 'intelligence/v1/get-pizzint-status?include_gdelt=true';
+  const reads: string[] = [];
+  const redisFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    reads.push(decodeURIComponent(String(input)));
+    return redisFetch(input, init);
+  };
+  cache.set(history, { updatedAt: Date.now(), tensionPairs: [usaIran] });
+  cache.set(scores, { updatedAt: Date.now(), tensionPairs: [] });
+  assert.deepEqual((await (await request(path)).json()).tensionPairs, []);
+  assert.ok(reads.some(url => url.includes(scores)));
+  assert.ok(!reads.some(url => url.includes(history)));
+  cache.set(scores, { updatedAt: Date.now() - 46 * 60_000, tensionPairs: [] });
+  assert.deepEqual((await (await request(path)).json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
+});
+
+it('falls back when compact scores expire while evidence is in flight', async (t) => {
+  mode = 'hit';
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  cache.set('gdelt:bulk:dyad-scores:v1', { updatedAt: now - 45 * 60_000 + 100, tensionPairs: [] });
+  cache.set('gdelt:bulk:dyad-tension:v1', { updatedAt: now, tensionPairs: [usaIran] });
+  const redisFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (decodeURIComponent(String(input)).includes('intelligence:tension-evidence:v1')) {
+      await new Promise(resolve => setImmediate(resolve));
+      now += 200;
+    }
+    return redisFetch(input, init);
+  };
+  const response = await request('intelligence/v1/get-pizzint-status?include_gdelt=true');
+  assert.deepEqual((await response.json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
+});
+
+it('uses history when the compact score read fails', async () => {
   mode = 'hit';
   cache.set('gdelt:bulk:dyad-tension:v1', { updatedAt: Date.now(), tensionPairs: [usaIran] });
+  const redisFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => decodeURIComponent(String(input)).includes('gdelt:bulk:dyad-scores:v1')
+    ? new Response('', { status: 503 }) : redisFetch(input, init);
+  const response = await request('intelligence/v1/get-pizzint-status?include_gdelt=true');
+  assertNoStore(response);
+  assert.deepEqual((await response.json()).tensionPairs, [{ ...usaIran, evidence: [] }]);
+});
+
+it('attaches only valid notable evidence to fresh tension rows', async () => {
+  mode = 'hit';
+  cache.set('gdelt:bulk:dyad-scores:v1', { updatedAt: Date.now(), tensionPairs: [usaIran] });
   cache.set('intelligence:tension-evidence:v1', { updatedAt: Date.now() - 10 * 60_000, days: {}, live: {
     usa_iran: [
       aircraft,
@@ -509,4 +607,5 @@ it('does not read the evidence for the pizza-only request', async () => {
   await request('intelligence/v1/get-pizzint-status?include_gdelt=false');
   assert.ok(keysRead.length > 0);
   assert.ok(keysRead.every(url => !url.includes('intelligence:tension-evidence:v1')));
+  assert.ok(keysRead.every(url => !url.includes('gdelt:bulk:dyad-')));
 });

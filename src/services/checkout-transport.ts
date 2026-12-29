@@ -76,6 +76,13 @@ export interface CreateCheckoutTransportDeps {
 
 export interface CreateCheckoutArgs {
   url: string;
+  /**
+   * Optional alternate host URL (e.g. same-origin `/api/create-checkout` when
+   * `api.worldmonitor.app` is blocked by a proxy, VPN, or extension, or vice
+   * versa). Reuses the same `Idempotency-Key` so the shared Redis store dedupes
+   * across hosts.
+   */
+  fallbackUrl?: string;
   token: string;
   payload: unknown;
 }
@@ -97,18 +104,23 @@ function isTimeoutOrAbort(err: unknown): boolean {
 
 /**
  * POST the create-checkout payload with one idempotent retry on
- * transient failure. Resolves with whatever Response the final attempt
- * produced (including non-ok ones — status classification stays with
- * the caller); rethrows the final attempt's network/timeout error.
+ * transient failure (or cross-host failover when `fallbackUrl` is set).
+ * Resolves with whatever Response the final attempt produced (including
+ * non-ok ones — status classification stays with the caller); rethrows the
+ * final attempt's network/timeout error.
  */
 export async function postCreateCheckout(
   deps: CreateCheckoutTransportDeps,
   args: CreateCheckoutArgs,
 ): Promise<Response> {
   const idempotencyKey = deps.generateIdempotencyKey();
+  const fallbackUrl =
+    typeof args.fallbackUrl === 'string' && args.fallbackUrl.length > 0 && args.fallbackUrl !== args.url
+      ? args.fallbackUrl
+      : undefined;
 
-  const attempt = (): Promise<Response> =>
-    deps.fetch(args.url, {
+  const attempt = (targetUrl: string): Promise<Response> =>
+    deps.fetch(targetUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -119,14 +131,27 @@ export async function postCreateCheckout(
       signal: deps.createTimeoutSignal(CHECKOUT_ATTEMPT_TIMEOUT_MS),
     });
 
+  let immediateFailover = false;
   try {
-    const resp = await attempt();
-    if (!RETRYABLE_CHECKOUT_STATUSES.has(resp.status)) return resp;
+    const resp = await attempt(args.url);
+    // An edge/WAF/proxy 403 on one host (never emitted by api/create-checkout.ts
+    // or Convex — auth failures are 401 and account/plan gates are 409) is
+    // host-specific, so fail over immediately when an alternate host exists.
+    if (resp.status === 403 && fallbackUrl) {
+      immediateFailover = true;
+    } else if (!RETRYABLE_CHECKOUT_STATUSES.has(resp.status)) {
+      return resp;
+    }
   } catch (err) {
     if (isTimeoutOrAbort(err)) throw err;
-    // Fast network failure — fall through to the single retry.
+    // Fast network failure (e.g. host blocked by extension/VPN/DNS). When a
+    // distinct fallback host is configured, fail over immediately; otherwise
+    // keep the standard backoff before retrying the same URL.
+    if (fallbackUrl) immediateFailover = true;
   }
 
-  await deps.delay(CHECKOUT_RETRY_DELAY_MS);
-  return attempt();
+  if (!immediateFailover) {
+    await deps.delay(CHECKOUT_RETRY_DELAY_MS);
+  }
+  return attempt(fallbackUrl ?? args.url);
 }

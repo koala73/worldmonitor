@@ -2,6 +2,7 @@ import type { TransitDayCount } from '../generated/client/worldmonitor/supply_ch
 import { getCSSColor } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
+import { getLocale } from '@/utils/ui-locale';
 
 
 type ZoomWindow = 30 | 90 | 180;
@@ -69,7 +70,7 @@ export class TransitChart {
       position: 'absolute', display: 'none', pointerEvents: 'none', zIndex: '10',
       background: 'var(--surface, #1a1a2e)', border: '1px solid var(--border-subtle, #444)',
       borderRadius: '4px', padding: '6px 9px',
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))', color: 'var(--text-primary, #eee)',
+      fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))', color: 'var(--text-primary, #eee)',
       whiteSpace: 'nowrap', lineHeight: '1.6',
     });
     container.appendChild(this.tooltip);
@@ -82,7 +83,7 @@ export class TransitChart {
 
     this.source = document.createElement('div');
     Object.assign(this.source.style, {
-      fontSize: 'calc(10px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim, #888)', paddingTop: '4px',
     });
     this.source.textContent = 'Source: IMF PortWatch · 180d history';
@@ -137,7 +138,7 @@ export class TransitChart {
     const bgColor = getCSSColor('--bg') || '#000';
 
     const btnStyle = (active: boolean) =>
-      `font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 7px;border-radius:3px;cursor:pointer;border:1px solid ${borderSubtle};` +
+      `font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));padding:2px 7px;border-radius:3px;cursor:pointer;border:1px solid ${borderSubtle};` +
       `background:${active ? accentColor : 'transparent'};` +
       `color:${active ? bgColor : textDim};transition:background 0.15s`;
 
@@ -182,7 +183,7 @@ export class TransitChart {
       const key = this.tab === 'calls' ? VESSEL_KEYS[i]! : CAP_KEYS[i]!;
       const val = last ? (last[key as keyof TransitDayCount] as number) : 0;
       const display = this.tab === 'dwt' ? fmtDWT(val) : String(val);
-      return `<span style="display:flex;align-items:center;gap:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${textDim}">` +
+      return `<span style="display:flex;align-items:center;gap:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:${textDim}">` +
         `<span style="width:7px;height:7px;border-radius:1px;background:${VESSEL_COLORS[i]}"></span>` +
         `${label} <b style="color:${VESSEL_COLORS[i]}">${display}</b></span>`;
     }).join(''), "legacy direct innerHTML migration"));
@@ -249,7 +250,7 @@ export class TransitChart {
       const d = new Date(data[i]!.date + 'T00:00:00Z');
       const lx = xBar(i) + barW / 2;
       ctx.fillStyle = textColor;
-      ctx.fillText(d.toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }), lx, H - 5);
+      ctx.fillText(d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', timeZone: 'UTC' }), lx, H - 5);
     }
 
     // Stacked bars

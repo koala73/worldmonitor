@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
@@ -93,7 +93,7 @@ function settingsName(key: string): string {
 
 beforeAll(async () => {
   await initTestI18n();
-  i18next.addResourceBundle('fr', 'translation', fr, true, true);
+  i18nEngine.addResourceBundle('fr', fr, true, true);
 });
 
 beforeEach(() => {
@@ -108,20 +108,10 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   variant.value = 'full';
-  await i18next.changeLanguage('en');
+  i18nEngine.changeLanguage('en');
 });
 
 describe('variant panel name overrides', () => {
-  it('covers the finance and energy insights rename', () => {
-    expect(OVERRIDES).toContainEqual({ variant: 'finance', key: 'insights', name: 'AI Market Insights' });
-    expect(OVERRIDES).toContainEqual({ variant: 'energy', key: 'insights', name: 'AI Energy Insights' });
-  });
-
-  it.each(OVERRIDES)('ships the $variant $key name in the English catalog', ({ variant: variantName, key, name }) => {
-    const camelKey = key.replace(/-([a-z])/g, (_match, group: string) => group.toUpperCase());
-    expect(Reflect.get(Reflect.get(en.panelVariants, variantName) ?? {}, camelKey)).toBe(name);
-  });
-
   it.each(OVERRIDES.filter(({ key }) => key in PANEL_CONSTRUCTORS))(
     'renders the $variant $key header as "$name"',
     ({ variant: variantName, key, name }) => {
@@ -129,11 +119,6 @@ describe('variant panel name overrides', () => {
       expect(headerOf(key)).toBe(name);
     },
   );
-
-  it.each(OVERRIDES)('lists the $variant $key panel as "$name" in Settings', ({ variant: variantName, key, name }) => {
-    variant.value = variantName;
-    expect(settingsName(key)).toBe(name);
-  });
 
   it.each(OVERRIDES)('labels the $variant $key search command "$name"', ({ variant: variantName, key, name }) => {
     variant.value = variantName;
@@ -157,7 +142,7 @@ describe('variant panel name overrides', () => {
   });
 
   it('localizes the override name, not the generic panel name', async () => {
-    await i18next.changeLanguage('fr');
+    i18nEngine.changeLanguage('fr');
     variant.value = 'finance';
     const header = headerOf('insights');
     expect(header).not.toBe('AI Market Insights');

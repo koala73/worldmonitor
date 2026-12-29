@@ -16,9 +16,9 @@ import { extractFirstJsonObject, cleanJsonText } from '../_llm-json.mjs';
 import { buildLlmCallEvent, emitLlmEvents } from '../lib/llm-telemetry.cjs';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from '../_llm-model-timeouts.mjs';
+import { formatBalanceForPrompt } from './_helpers.mjs';
 
 const CHROME_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -40,21 +40,6 @@ const DEFAULT_PROVIDERS = [
     apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
     model: 'deepseek/deepseek-v4-flash',
     timeout: 35_000,
-    headers: (key) => ({
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://worldmonitor.app',
-      'X-Title': 'World Monitor',
-      'User-Agent': CHROME_UA,
-    }),
-    extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING },
-  },
-  {
-    name: 'openrouter-free',
-    envKey: 'OPENROUTER_API_KEY',
-    apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: OPENROUTER_FREE_PRIMARY_MODEL,
-    timeout: 25_000,
     headers: (key) => ({
       Authorization: `Bearer ${key}`,
       'Content-Type': 'application/json',
@@ -111,16 +96,7 @@ export function emptyBrief(regionId) {
  */
 export function buildBriefPrompt(region, snapshot, transitions) {
   const balance = snapshot?.balance ?? {};
-  const balanceLine = [
-    `coercive=${num(balance.coercive_pressure)}`,
-    `fragility=${num(balance.domestic_fragility)}`,
-    `capital=${num(balance.capital_stress)}`,
-    `energy_vuln=${num(balance.energy_vulnerability)}`,
-    `alliance=${num(balance.alliance_cohesion)}`,
-    `maritime=${num(balance.maritime_access)}`,
-    `energy_lev=${num(balance.energy_leverage)}`,
-    `net=${num(balance.net_balance)}`,
-  ].join(' ');
+  const balanceLine = formatBalanceForPrompt(balance);
 
   const regimeLabel = snapshot?.regime?.label ?? 'unknown';
   const activeTriggers = (snapshot?.triggers?.active ?? [])
@@ -182,11 +158,6 @@ export function buildBriefPrompt(region, snapshot, transitions) {
   ].filter(Boolean).join('\n');
 
   return { systemPrompt, userPrompt };
-}
-
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n.toFixed(2) : '0.00';
 }
 
 /**
