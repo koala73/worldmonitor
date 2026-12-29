@@ -1440,6 +1440,14 @@ function getAisPositionFreshness(nowMs = Date.now()) {
     });
 }
 
+/**
+ * True when any feed delivered a position within the freshness budget, on any
+ * socket. A periodic job uses this so a momentary reconnect is not an outage.
+ */
+function hasRecentAisPositions() {
+  return aisFeeds.some((feed) => feed.lastObservedMono && monoNow() - feed.lastObservedMono <= AIS_POSITION_FRESHNESS_MS);
+}
+
 /** Providers that can have supplied a vessel row the relay still publishes. */
 function getAisSources() {
   return aisFeeds
@@ -7854,8 +7862,8 @@ async function seedTheaterPosture() {
   // The relay seeds the USNI roster itself (seedUsniFleet); a missing or stale
   // roster only means the AIS count stands alone.
   const usniReport = await envelopeRead(USNI_REDIS_KEY);
-  // Without a live AIS feed the vessel counts are a floor, not an observation.
-  const aisAvailable = getAisPositionFreshness().currentPositionReady;
+  // Without recent AIS the vessel counts are a floor, not an observation.
+  const aisAvailable = hasRecentAisPositions();
   const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : [], aisAvailable);
   const theaters = scoreTheaterPostures(flights, vesselCounts.totals);
   const totalVessels = theaters.reduce((sum, t) => sum + t.trackedVessels, 0);
@@ -8915,13 +8923,13 @@ function parseGscpiCsv(text) {
     const cols = lines[i].split(',');
     const dateStr = cols[0]?.trim();
     if (!dateStr) continue;
-    // Find last non-empty, non-#N/A value (latest vintage estimate)
+    // Find the latest vintage with a complete, finite decimal value.
     let value = null;
     for (let j = cols.length - 1; j >= 1; j--) {
       const v = cols[j]?.trim();
-      if (v && v !== '#N/A' && v !== '') {
-        const num = parseFloat(v);
-        if (!Number.isNaN(num)) { value = num; break; }
+      if (v && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v)) {
+        const num = Number(v);
+        if (Number.isFinite(num)) { value = num; break; }
       }
     }
     if (value === null) continue;
@@ -8977,7 +8985,11 @@ async function seedGscpi() {
       return;
     }
     const latest = observations[observations.length - 1];
-    const monthsBehind = gscpiMonthsBehind(latest.date, Date.now());
+    const now = Date.now();
+    const monthsBehind = gscpiMonthsBehind(latest.date, now);
+    if (monthsBehind < 0) {
+      throw new Error(`latest observation ${latest.date} is in the future`);
+    }
     if (!(monthsBehind <= GSCPI_MAX_MONTHS_BEHIND)) {
       throw new Error(`latest observation ${latest.date} is ${monthsBehind} months old`);
     }
@@ -8990,8 +9002,13 @@ async function seedGscpi() {
         observations,
       },
     };
-    await envelopeWrite(GSCPI_REDIS_KEY, payload, GSCPI_SEED_TTL, { recordCount: observations.length, sourceVersion: 'nyfed-gscpi' });
-    await upstashSet('seed-meta:economic:gscpi', { fetchedAt: Date.now(), recordCount: observations.length }, 604800);
+    const accepted = await envelopeWrite(GSCPI_REDIS_KEY, payload, GSCPI_SEED_TTL, {
+      fetchedAt: now,
+      recordCount: observations.length,
+      sourceVersion: 'nyfed-gscpi',
+    });
+    if (!accepted) throw new Error('Redis rejected the GSCPI series write');
+    await upstashSet('seed-meta:economic:gscpi', { fetchedAt: now, recordCount: observations.length }, 604800);
     console.log(`[GSCPI] Seeded ${observations.length} months; latest ${latest.date} = ${latest.value.toFixed(2)}`);
   } catch (e) {
     console.warn('[GSCPI] Seed error:', e?.message, '— extending TTL, retrying in 20min');

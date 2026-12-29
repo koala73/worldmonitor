@@ -45,6 +45,9 @@ const ALLOWED_REDIRECT_URIS = new Set([
   // Meta Muse custom connectors (sent as agent.meta.ai, which 302s to the
   // Meta-owned muse.ai; issue #9527)
   'https://agent.meta.ai/api/hatch/oauth/callback',
+  // Viktor (AI coworker for teams): callback sent by Viktor's integrations
+  // team; api.viktor.com serves it as a live OAuth callback handler
+  'https://api.viktor.com/api/mcp/callback',
   // The clients below publish CIMD documents (the cited URL) and prefer CIMD,
   // which api/oauth/_client-metadata.js accepts. These entries remain for
   // clients that still register through DCR.

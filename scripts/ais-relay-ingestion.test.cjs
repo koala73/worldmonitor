@@ -1126,6 +1126,55 @@ test('theater-posture rejects Wingbits rows without usable theater coordinates',
   }
 });
 
+test('theater-posture keeps AIS ships through a reconnect, and says so once AIS is really down', async () => {
+  const upstash = await createUpstashMock();
+  const aisstream = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(aisstream, 'listening');
+  aisstream.on('connection', (socket) => socket.on('message', () => socket.send(JSON.stringify({
+    MessageType: 'PositionReport',
+    MetaData: { MMSI: 338123456, ShipName: 'USS TEST', latitude: 30, longitude: 45 },
+    Message: { PositionReport: { Latitude: 30, Longitude: 45, TrueHeading: 90, Sog: 12, Cog: 91 } },
+  }))));
+  const { child, ready } = spawnRelay({
+    RELAY_TEST_ADSB_MODE_SEQUENCE: 'flight,flight',
+    AIS_FEED_PROVIDER: 'aisstream',
+    AIS_SECONDARY_FEED_PROVIDER: '',
+    AISSTREAM_API_KEY: 'as_test',
+    AISSTREAM_URL: `ws://127.0.0.1:${aisstream.address().port}`,
+    AIS_POSITION_FRESHNESS_MS: '4000',
+    AIS_RECONNECT_BASE_MS: '60000',
+    AIS_RECONNECT_MAX_MS: '60000',
+    ...upstash.env,
+  });
+  try {
+    const { port } = await ready;
+    const until = async (check, what) => {
+      const deadline = Date.now() + 10_000;
+      while (!(await check())) {
+        assert.ok(Date.now() < deadline, what);
+        await sleep(25);
+      }
+    };
+    const aisReady = async () => JSON.parse((await get(port, '/ais/snapshot')).body).status?.currentPositionReady === true;
+    const publish = async () => {
+      assert.equal((await get(port, '/__test/seed-theater-posture')).status, 200);
+      const payload = JSON.parse(upstash.setsFor('theater-posture:sebuf:v1').at(-1).command[2]).data;
+      return { aisAvailable: payload.aisAvailable, vessels: payload.theaters.reduce((sum, t) => sum + t.trackedVessels, 0) };
+    };
+    await until(aisReady, 'the relay never saw the mock AIS position');
+    for (const socket of aisstream.clients) socket.terminate();
+    await until(async () => !(await aisReady()), 'the relay never noticed the dropped socket');
+    assert.deepEqual(await publish(), { aisAvailable: true, vessels: 1 }, 'a position seconds old still counts');
+    await sleep(4_100);
+    assert.deepEqual(await publish(), { aisAvailable: false, vessels: 0 }, 'past the freshness budget only the roster counts');
+  } finally {
+    await stop(child);
+    for (const socket of aisstream.clients) socket.terminate();
+    await new Promise((resolve) => aisstream.close(resolve));
+    await upstash.close();
+  }
+});
+
 test('theater-posture publishes valid vessel-only evidence', async () => {
   const upstash = await createUpstashMock();
   // Vessel counts need a live feed: contacts kept from before an outage are not scored.
@@ -1163,6 +1212,9 @@ test('theater-posture publishes valid vessel-only evidence', async () => {
     assert.equal(upstash.setsFor('theater-posture:sebuf:v1').length, 1);
     assert.equal(upstash.setsFor('theater_posture:sebuf:stale:v1').length, 1);
     assert.equal(upstash.setsFor('theater-posture:sebuf:backup:v1').length, 1);
+    const live = JSON.parse(upstash.setsFor('theater-posture:sebuf:v1')[0].command[2]).data;
+    assert.equal(live.aisAvailable, true);
+    assert.deepEqual(live.aisSources, ['aisstream']);
 
     const metrics = JSON.parse((await get(port, '/metrics')).body);
     assert.equal(metrics.theaterPosture.lastRun.source, 'vessel-only');

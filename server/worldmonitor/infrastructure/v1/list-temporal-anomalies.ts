@@ -359,8 +359,8 @@ export async function listTemporalAnomalies(
         // contract — the strict clock fail-closes on any configured source
         // that was not read this cycle.
         countPayloads[type as keyof CountSourcePayloads] = data;
-        // A posture published without AIS counts zero vessels because nothing
-        // was watching. Folding that zero in would corrupt the baseline.
+        // A posture published without AIS counts only the USNI roster. Folding
+        // that lower total in would corrupt the baseline.
         if (type === 'vessels' && data.aisAvailable === false) continue;
         counts[type] = COUNT_EXTRACTORS[type as keyof CountSourcePayloads](data);
       }

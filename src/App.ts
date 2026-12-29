@@ -292,7 +292,7 @@ import {
   reserveD0Prompt,
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
-import { getClerkToken, isClerkAuthEnabled, isClerkReady, openSignIn } from '@/services/clerk';
+import { getClerkToken, isClerkAuthEnabled, isClerkReady, openSignIn, registerDashboardReloadGuard } from '@/services/clerk';
 import { getLastViewedCountry } from '@/services/soft-wall';
 import { followBeatWithRetry, followCountryWithRetry } from '@/app/soft-wall-controller';
 import type { BeatId } from '../shared/beats';
@@ -309,6 +309,7 @@ import {
   installFollowedCountriesAuthListener,
 } from '@/services/followed-countries';
 import {
+  canResumeCheckoutAfterReload,
   capturePendingCheckoutIntentFromUrl,
   initCheckoutWatchers,
   loadPendingCheckoutIntent,
@@ -394,6 +395,7 @@ export class App {
     openSettings: () => this.state.unifiedSettings?.open(),
     openSignIn: () => this.state.authModal?.open(),
   });
+  private removeDashboardReloadGuard?: () => void;
   private unsubAccountSettingsIntent: (() => void) | null = null;
   private disposeTelegramNotice: (() => void) | null = null;
 
@@ -2657,10 +2659,12 @@ export class App {
     // the first await so a failed init unregisters those tools through destroy().
     this.webMcpController = webMcpController;
 
-    // Take a Business seat invite out of the URL before the map URL sync
-    // rewrites the query string. The accept hook in the auth subscription
-    // reads it from here, including after a sign-up that happens later.
+    // Take URL intents out of the address bar before async boot or map URL
+    // sync rewrites the query string, and before hosted sign-in recovery can
+    // navigate away from this document.
     captureBusinessInviteFromUrl();
+    this.accountSettingsIntent.capture();
+    this.digestTrialIntent.capture();
 
     // Self-hosted installs: ask the sidecar for the desktop-key verdict. Never
     // awaited; a no-op on worldmonitor.app and in the desktop app.
@@ -3315,6 +3319,13 @@ export class App {
     if (captureBillingPortalIntentFromUrl()) {
       void this.resumeBillingPortal(true);
     }
+    // Register the hosted sign-in reload guard only after all URL intents and
+    // checkout watchers are in place, so an early redirect cannot strip params.
+    this.removeDashboardReloadGuard = registerDashboardReloadGuard(() =>
+      this.accountSettingsIntent.canResumeAfterReload()
+      && this.digestTrialIntent.canResumeAfterReload()
+      && canResumeCheckoutAfterReload(),
+    );
 
     // Phase 4: MapLayerHandlers, CountryIntel. SearchManager is lazy-loaded
     // on first CMD+K/search-button open so its modal catalog stays off startup.
@@ -3338,7 +3349,6 @@ export class App {
     // ?settings=account, or an intent stored before a sign-in redirect. It
     // waits for the session (Clerk loads on idle), so act on every auth
     // emission until it opens.
-    this.accountSettingsIntent.capture();
     if (this.accountSettingsIntent.isPending()) {
       this.unsubAccountSettingsIntent = subscribeAuthState(() => {
         if (this.accountSettingsIntent.resume() !== 'opened') return;
@@ -3349,7 +3359,6 @@ export class App {
         });
       });
     }
-    this.digestTrialIntent.capture();
     if (this.digestTrialIntent.isPending()) {
       this.digestTrialD0Reservation = reserveD0Prompt();
       this.unsubDigestTrialIntent = subscribeAuthState(() => {
@@ -4039,6 +4048,8 @@ export class App {
       // Clean up subscriptions, map, AIS, and breaking news
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
+      this.removeDashboardReloadGuard?.();
+      this.removeDashboardReloadGuard = undefined;
       this.unsubAccountSettingsIntent?.();
       this.disposeTelegramNotice?.();
       this.unsubDigestTrialIntent?.();

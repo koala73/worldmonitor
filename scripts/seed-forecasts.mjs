@@ -2945,6 +2945,8 @@ const CRITICAL_NEWS_ULTIMATUM_RE = /\b(ultimatum|deadline|final warning|48-hour|
 const CRITICAL_NEWS_POWER_RE = /\b(power station|power plant|grid|substation|electricity|blackout)\b/i;
 const CRITICAL_NEWS_SOURCE_TYPES = new Set(['critical_news', 'critical_news_llm', 'iran_events', 'sanctions_pressure', 'thermal_escalation']);
 const CRITICAL_SIGNAL_LLM_MAX_ITEMS = 8;
+// A frame costs up to about 200 tokens, so 8 candidates need about 1,600.
+const CRITICAL_SIGNAL_LLM_MAX_TOKENS = 2500;
 const CRITICAL_SIGNAL_CACHE_TTL_SECONDS = 20 * 60;
 const IMPACT_EXPANSION_SOURCE_TYPE = 'impact_expansion';
 
@@ -3743,7 +3745,7 @@ async function extractCriticalSignalBundle(inputs) {
   const llmOptions = {
     ...criticalLlmOptions,
     stage: 'critical_signals',
-    maxTokens: 1200,
+    maxTokens: CRITICAL_SIGNAL_LLM_MAX_TOKENS,
     temperature: 0.1,
   };
   const result = await callForecastLLM(
@@ -15404,11 +15406,13 @@ function getForecastLlmCallOptions(stage = 'default') {
         // probability-coupled stage either (review finding on #4965).
         openrouter: process.env.FORECAST_LLM_CRITICAL_MODEL_OPENROUTER || 'google/gemini-3.5-flash',
       },
-      // Legacy request-body parity: the pinned models predate the
-      // reasoning-off extraBody on the table's openrouter entry. Keep that
-      // omission, but never drop the mandatory provider-routing policy: this
-      // probability-bearing prompt still goes to OpenRouter.
-      extraBodyOverrides: { openrouter: { provider: OPENROUTER_PROVIDER_ROUTING } },
+      // Reasoning is mandatory on gemini-3.5-flash: the table entry's
+      // `enabled: false` returns HTTP 400, and leaving it unset means "medium",
+      // which used about 1,150 of the old 1,200-token cap and cut off every
+      // reply (#13111). "minimal" spent no reasoning tokens on stored inputs.
+      // OpenRouter maps an effort a model lacks to its nearest one, so a
+      // stage-scoped model override still works. Never drop the provider policy.
+      extraBodyOverrides: { openrouter: { reasoning: { effort: 'minimal' }, provider: OPENROUTER_PROVIDER_ROUTING } },
     };
   }
 

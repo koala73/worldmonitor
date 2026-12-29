@@ -177,7 +177,8 @@ const PROVIDER_NAMES = Object.keys(PROVIDERS).map((id) => `"${id}"`).join(', ');
 function resolveSlot(slot, requested, env, testMode) {
   const provider = Object.hasOwn(PROVIDERS, requested) ? PROVIDERS[requested] : null;
   if (!provider) return { slot, id: null, label: null, enabled: false, allowRawForward: false };
-  const apiKey = provider.keyEnvs.map((name) => env[name]).find(Boolean) || '';
+  // Trimmed: `ws` throws on a header value that ends in a pasted newline.
+  const apiKey = provider.keyEnvs.map((name) => env[name]?.trim()).find(Boolean) || '';
   return {
     slot,
     id: requested,

@@ -1750,6 +1750,19 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(healthy.immediateAlerts).toHaveLength(0);
     expect(healthy.guardrails.every((g) => !g.triggered)).toBe(true);
 
+    // Interrupted checks can leave delays without a recorded outcome.
+    const delayed = evaluateCheckoutAvailability(
+      makeUmamiResult({ "auth-form-delayed": 9, "auth-form-recovered": 3 }),
+      makeSessions(),
+      { period: "2026-12-08", now },
+    );
+    expect(delayed.verdict).toBe("PASS");
+    expect(delayed.needsAction).toBe(false);
+    expect(delayed.detailSlots.find((s) => s.kind === "facts")?.rows).toContainEqual({
+      label: "Dashboard sign-in and signup forms",
+      value: "Delayed=9 · recovered=3 · still unavailable=0 (independent event counts)",
+    });
+
     // 2. Single buyer hits 2 unavailable errors (below red threshold) -> INCONCLUSIVE + needsAction amber
     const amber = evaluateCheckoutAvailability(
       makeUmamiResult(
@@ -1804,13 +1817,14 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     // 5. Auth-unavailable amber (2) & red (>=5), entitlement-timeout amber (1) & red (>=3), and Dodo checkout-failed spike
     const authAmber = evaluateCheckoutAvailability(
       makeUmamiResult(
-        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 2 },
+        { "checkout-start": 30, "checkout-unavailable": 0, "auth-unavailable": 2, "auth-form-persistent": 1 },
         { "auth-unavailable": { surface: { "pro-page": 1, dashboard: 1 }, reason: { clerk_load_timeout: 2 } } },
       ),
       makeSessions(),
       { period: "2026-12-08", now },
     );
     expect(authAmber.verdict).toBe("INCONCLUSIVE");
+    expect(authAmber.snapshot).toMatchObject({ authFormPersistent: 1, actionableAuthUnavailable: 2 });
     expect(authAmber.needsAction).toBe(true);
     expect(authAmber.guardrails.find((g) => g.id === "auth_unavailable_any")?.triggered).toBe(true);
 
@@ -1948,9 +1962,15 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
         if (url.includes("/event-data/values")) {
           return new Response(JSON.stringify([]), { status: 200 });
         }
-        return new Response(JSON.stringify([{ x: "checkout-start", y: 3 }]), { status: 200 });
+        // Some forms were already delayed when the rolling window opened.
+        const metrics = [{ x: "checkout-start", y: 3 }];
+        if (url.includes(`startAt=${now - 86_400_000}`)) {
+          metrics.push({ x: "auth-form-delayed", y: 2 }, { x: "auth-form-recovered", y: 3 });
+        }
+        return new Response(JSON.stringify(metrics), { status: 200 });
       },
     });
+    expect(liveEval.snapshot).toMatchObject({ authFormDelayed: 2, authFormRecovered: 3, authFormPersistent: 0 });
     expect(liveEval.verdict).toBe("PASS");
     expect(liveEval.primaryValue).toBe("0 errors (1 sessions)");
   });

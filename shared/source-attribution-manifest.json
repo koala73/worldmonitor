@@ -4139,6 +4139,20 @@
       ]
     },
     {
+      "host": "data.fieldmaps.io",
+      "provider": "data.fieldmaps.io",
+      "kind": "structured",
+      "observed": true,
+      "license": "Provider terms for this upstream API/dataset; verify before redistribution",
+      "attribution": "Credit \"OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps\" and link to https://fieldmaps.io/.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/build-dtm-admin1-points.mjs"
+        }
+      ]
+    },
+    {
       "host": "data.gmanews.tv",
       "provider": "data.gmanews.tv",
       "kind": "feed",

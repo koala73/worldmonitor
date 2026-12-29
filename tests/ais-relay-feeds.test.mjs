@@ -339,6 +339,29 @@ describe('ais-relay feed selection', { concurrency: 3 }, () => {
     assert.equal(aisstream.connections.length, 1, 'losing one feed never touches the other');
   });
 
+  test('a secondary feed keeps AIS available while the primary is down', async (t) => {
+    let primarySocket;
+    const aisstream = await fakeProvider(t, (socket) => {
+      primarySocket = socket;
+      socket.send(aisstreamPosition(230000001, 1.2, 103.8));
+    });
+    const openwaters = await fakeProvider(t, (socket) => socket.send(aisstreamPosition(230000002, 26.5, 56.5)));
+    const relay = await startRelay(t, {
+      AISSTREAM_API_KEY: 'as_test', AISSTREAM_URL: aisstream.url,
+      AIS_SECONDARY_FEED_PROVIDER: 'openwaters', OPENWATERS_API_KEY: 'ow_test', OPENWATERS_STREAM_URL: openwaters.url,
+      AIS_RECONNECT_BASE_MS: '60000', AIS_RECONNECT_MAX_MS: '60000',
+    });
+    await until(async () => (await relay.snapshot()).status?.vessels === 2, 'both feeds to deliver');
+    primarySocket.close();
+    const health = await until(async () => {
+      const current = await relay.upstreamHealth();
+      return current.feeds[0].connected ? null : current;
+    }, 'the primary to drop');
+    assert.equal(health.feeds[1].connected, true);
+    assert.equal(health.currentPositionReady, true, 'the secondary still serves');
+    assert.equal((await relay.snapshot()).status.currentPositionReady, true);
+  });
+
   test('an unknown provider connects nowhere and reports AIS as not ready', async (t) => {
     const aisstream = await fakeProvider(t, () => {});
     const relay = await startRelay(t, {
