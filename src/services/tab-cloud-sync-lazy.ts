@@ -304,14 +304,14 @@ export async function startTabSyncForUser(options: {
   const hadLocalChange = pendingLocalChangeGen === gen;
   if (pendingSignInGen === gen) clearPendingSignInMutations();
 
-  const { willSync } = mod.prepareTabSyncSignIn(options.userId, options.cloudSyncEnabled, options.host);
+  const { willSync, windowsShareTabs } = mod.prepareTabSyncSignIn(options.userId, options.cloudSyncEnabled, options.host);
   for (const tabId of queuedDeletes) {
     mod.recordTabDeleted(tabId);
   }
   if (!willSync) {
     mod.stopTabSync();
     // With sync on, a refusal can mean the stored tabs are not this page's.
-    if (!options.cloudSyncEnabled) unsyncedAccount = options.userId;
+    if (!options.cloudSyncEnabled || windowsShareTabs) unsyncedAccount = options.userId;
     options.onSyncDisabledOrStopped();
     return;
   }

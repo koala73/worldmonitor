@@ -208,4 +208,18 @@ describe('world clock in two windows', () => {
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['london', 'tokyo', 'dubai']);
     mine.destroy();
   });
+
+  it('shows no cities when the other window removed the last one', () => {
+    localStorage.clear();
+    const mine = new WorldClockPanel();
+    const key = 'worldmonitor-world-clock-cities';
+    localStorage.setItem(key, '[]');
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: '[]' }));
+    expect((mine as unknown as { selectedCities: string[] }).selectedCities).toEqual([]);
+    mine.destroy();
+    const reloaded = new WorldClockPanel();
+    expect((reloaded as unknown as { selectedCities: string[] }).selectedCities).toEqual([]);
+    reloaded.destroy();
+    localStorage.clear();
+  });
 });

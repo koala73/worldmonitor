@@ -73,8 +73,11 @@ export function keywordMatcher(lowercaseText: string): (keyword: string) => bool
 /** One monitor holds a few keywords; a pasted article would match everything and bury the list. */
 const MONITOR_INPUT_MAX_LENGTH = 300;
 
-const sameKeywords = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.every((keyword) => b.includes(keyword));
+/** Older saves can hold repeated and blank keywords. */
+const sameKeywords = (saved: readonly string[], entered: readonly string[]): boolean => {
+  const unique = new Set(saved.filter(Boolean));
+  return unique.size === entered.length && entered.every((keyword) => unique.has(keyword));
+};
 
 export class MonitorPanel extends Panel {
   private monitors: Monitor[] = [];
@@ -118,7 +121,11 @@ export class MonitorPanel extends Panel {
 
     if (keywords.length === 0) return;
     input.value = '';
-    if (this.monitors.some((monitor) => sameKeywords(monitor.keywords, keywords))) return;
+    if (this.monitors.some((monitor) => sameKeywords(monitor.keywords, keywords))) {
+      // Entered again after "try again".
+      if (this.saveError.textContent) this.saveMonitors();
+      return;
+    }
 
     const monitor: Monitor = {
       id: generateId(),

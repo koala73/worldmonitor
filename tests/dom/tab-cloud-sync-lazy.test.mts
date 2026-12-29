@@ -32,12 +32,12 @@ describe('tab-cloud-sync-lazy race guards', () => {
 
   it('leaves tabs to account sync only while it runs for the signed-in account', async () => {
     let stop!: (reason: string) => void;
-    const willSync = { value: true };
+    const willSync = { value: true, windowsShareTabs: false };
     vi.doMock('@/services/tab-cloud-sync', () => ({
       notePageTabsLoaded: vi.fn(),
       notifyTabsChangedLocally: vi.fn(),
       recordTabDeleted: vi.fn(),
-      prepareTabSyncSignIn: vi.fn(() => ({ willSync: willSync.value })),
+      prepareTabSyncSignIn: vi.fn(() => ({ willSync: willSync.value, windowsShareTabs: willSync.windowsShareTabs })),
       startTabSync: vi.fn((_user: string, _host: TabSyncHost, onStopped: typeof stop) => { stop = onStopped; }),
       stopTabSync: vi.fn(),
       signOutTabSync: vi.fn(),
@@ -69,6 +69,10 @@ describe('tab-cloud-sync-lazy race guards', () => {
     willSync.value = false;
     await start(true);
     expect(lazy.tabsBelongToAccount()).toBe(true);
+    willSync.windowsShareTabs = true;
+    await start(true);
+    expect(lazy.tabsBelongToAccount()).toBe(false);
+    willSync.windowsShareTabs = false;
     await start(false);
     expect(lazy.tabsBelongToAccount()).toBe(false);
   });

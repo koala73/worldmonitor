@@ -271,6 +271,57 @@ describe('dashboard tabs in two windows', () => {
     expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
   });
 
+  it.each([
+    ['panels', PANELS_KEY],
+    ['order', 'panel-order'],
+  ])('keeps the tab\'s newer layout when only its %s were refused', async (_part, refusedKey) => {
+    const a = await openWindow();
+    a.toggle('markets', true);
+    a.savePanelOrder();
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === refusedKey) throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    a.toggle('insights', false);
+    a.order = ['politics', 'markets', 'insights'];
+    a.savePanelOrder();
+    a.toggle('markets', true);
+    a.switchToTab('tab-a2-energy');
+    spy.mockRestore();
+    expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+    expect(storedTab('Main')!.panelOrder).toEqual(['politics', 'markets', 'insights']);
+  });
+
+  it('does not leave another tab\'s order under panels the account applied', async () => {
+    const a = await openWindow();
+    const b = await openWindow();
+    inWindow(a, () => a.switchToTab('tab-a2-energy'));
+    inWindow(b, () => { b.order = ['insights', 'markets', 'politics']; b.savePanelOrder(); });
+    localStorage.setItem(PANELS_KEY, JSON.stringify(a.ctx.panelSettings));
+    const setItem = localStorage.setItem.bind(localStorage);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === 'panel-order') throw new DOMException('full', 'QuotaExceededError');
+      setItem(key, value);
+    });
+    (a.ctx as unknown as { liveLayout: { claimApplied(order: boolean): void } }).liveLayout.claimApplied(false);
+    spy.mockRestore();
+    expect(localStorage.getItem('panel-order')).toBeNull();
+  });
+
+  it('keeps a filter choice made here when the other window had changed it', async () => {
+    const a = await openWindow();
+    const b = await openWindow() as TestWindow & { onPanelFilterChanged(key: string, value: string | null): void };
+    const choice = { forecast: '' };
+    const panel = { setFilterChoice: (value: string | null) => { choice.forecast = value ?? ''; } };
+    (b.ctx as unknown as { panels: Record<string, unknown> }).panels = { forecast: panel };
+    (a as unknown as typeof b).onPanelFilterChanged('forecast', 'EU');
+    choice.forecast = 'ASIA';
+    b.onPanelFilterChanged('forecast', 'ASIA');
+    expect(choice.forecast).toBe('ASIA');
+    expect(storedTab('Main')!.panelFilters).toEqual({ forecast: 'ASIA' });
+  });
+
   it('keeps both windows\' tabs when an account is signed in with sync turned off', async () => {
     const { startTabSyncForUser } = await import('@/services/tab-cloud-sync-lazy');
     const a = await openWindow();

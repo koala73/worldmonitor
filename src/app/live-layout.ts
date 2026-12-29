@@ -14,12 +14,10 @@ export interface LiveValues {
 const liveKeys = (panelOrderKey: string): [string, string, string] =>
   [STORAGE_KEYS.panels, panelOrderKey, `${panelOrderKey}-bottom-set`];
 
-/** Attempts every given value. False when the browser refused any of them. */
-function writeLiveValues(panelOrderKey: string, { panels, order, bottomSet }: LiveValues): boolean {
+/** Attempts every given value. Returns the keys the browser refused. */
+function writeLiveValues(panelOrderKey: string, { panels, order, bottomSet }: LiveValues): string[] {
   const values = [panels, order, bottomSet];
-  return liveKeys(panelOrderKey)
-    .map((key, i) => values[i] === undefined || saveToStorage(key, values[i]))
-    .every(Boolean);
+  return liveKeys(panelOrderKey).filter((key, i) => values[i] !== undefined && !saveToStorage(key, values[i]));
 }
 
 type LiveContext = { liveLayout?: LiveLayout; PANEL_ORDER_KEY: string };
@@ -33,8 +31,8 @@ type LiveContext = { liveLayout?: LiveLayout; PANEL_ORDER_KEY: string };
  * another tab does not read them as its own.
  */
 export class LiveLayout {
-  /** The tab whose last save from here was refused: the live keys are older than its snapshot. */
-  private refusedFor: string | null = null;
+  /** Live keys older than `tab`'s snapshot, because its last save of them from here was refused. */
+  private refused: { tab: string; keys: string[] } | null = null;
 
   constructor(
     private readonly activeTabId: () => string | null,
@@ -70,17 +68,23 @@ export class LiveLayout {
     const mine = this.activeTabId();
     const owner = this.owner();
     if (mine === null || owner === mine) {
-      const stored = writeLiveValues(this.panelOrderKey, values);
-      this.refusedFor = stored ? null : mine;
-      return stored;
+      const refused = writeLiveValues(this.panelOrderKey, values);
+      if (mine !== null) {
+        const written = liveKeys(this.panelOrderKey)
+          .filter((_, i) => [values.panels, values.order, values.bottomSet][i] !== undefined);
+        const earlier = this.refused?.tab === mine ? this.refused.keys.filter((key) => !written.includes(key)) : [];
+        const keys = [...earlier, ...refused];
+        this.refused = keys.length > 0 ? { tab: mine, keys } : null;
+      }
+      return refused.length === 0;
     }
-    if (owner !== null && owner !== this.refusedFor && !this.keepLayoutOf(owner)) return false;
+    if (owner !== null && owner !== this.refused?.tab && !this.keepLayoutOf(owner)) return false;
 
     const before = [LIVE_LAYOUT_TAB_KEY, ...liveKeys(this.panelOrderKey)].map((key) => [key, safeStorageGet(key)] as const);
     const saved = safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine)
-      && writeLiveValues(this.panelOrderKey, owner === null ? values : { ...this.capture(), ...values });
+      && writeLiveValues(this.panelOrderKey, owner === null ? values : { ...this.capture(), ...values }).length === 0;
     if (saved) {
-      this.refusedFor = null;
+      this.refused = null;
       return true;
     }
     // Last written first, so each step is a state that already fitted.
@@ -98,7 +102,8 @@ export class LiveLayout {
     const foreign = this.isForeign();
     if (!safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine) || !foreign || orderApplied) return;
     const { order, bottomSet } = this.capture();
-    writeLiveValues(this.panelOrderKey, { order, bottomSet });
+    // The default order is better than the other tab's under these panels.
+    for (const key of writeLiveValues(this.panelOrderKey, { order, bottomSet })) safeStorageRemove(key);
   }
 }
 
@@ -110,7 +115,7 @@ export function loadLivePanels(ctx: { liveLayout?: LiveLayout; panelSettings: Re
 
 /** Save part of this window's layout to the live keys. False when storage refused it. */
 export function saveLiveLayout(ctx: LiveContext, values: LiveValues): boolean {
-  return ctx.liveLayout ? ctx.liveLayout.save(values) : writeLiveValues(ctx.PANEL_ORDER_KEY, values);
+  return ctx.liveLayout ? ctx.liveLayout.save(values) : writeLiveValues(ctx.PANEL_ORDER_KEY, values).length === 0;
 }
 
 /** Save this window's panels to the live key. False when storage refused them. */

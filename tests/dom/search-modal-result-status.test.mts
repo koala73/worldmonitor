@@ -110,6 +110,22 @@ describe('SearchModal recent searches', () => {
     save('suez');
     expect(JSON.parse(localStorage.getItem('worldmonitor_recent_searches')!)).toEqual(['suez', 'taiwan', 'ukraine']);
   });
+
+  it('keeps searches the browser refused to save until one is saved', () => {
+    const key = 'worldmonitor_recent_searches';
+    localStorage.setItem(key, JSON.stringify(['saved']));
+    openModal('desktop', []);
+    const save = (term: string) => Reflect.get(modal!, 'saveRecentSearch').call(modal, term);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    save('alpha');
+    save('bravo');
+    modal!.close();
+    modal!.open();
+    expect(Reflect.get(modal!, 'recentSearches')).toEqual(['bravo', 'alpha', 'saved']);
+    spy.mockRestore();
+    save('charlie');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['charlie', 'bravo', 'alpha', 'saved']);
+  });
 });
 
 describe('SearchModal result-status announcements', () => {

@@ -177,6 +177,8 @@ export class SearchModal {
   private selectedIndex = 0;
   private emptySuggestionIndex = -1;
   private recentSearches: string[] = [];
+  /** Newest first; searches the browser refused to store. */
+  private unsavedSearches: string[] = [];
   private onSelect?: (result: SearchResult) => void;
   private onCommand?: (command: Command) => void;
   private onHumanInteraction?: () => void;
@@ -1530,6 +1532,7 @@ export class SearchModal {
     } catch {
       this.recentSearches = [];
     }
+    this.recentSearches = [...new Set([...this.unsavedSearches, ...this.recentSearches])].slice(0, MAX_RECENT);
   }
 
   private saveRecentSearch(term: string): void {
@@ -1544,8 +1547,9 @@ export class SearchModal {
 
     try {
       localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(this.recentSearches));
+      this.unsavedSearches = [];
     } catch {
-      // Storage full, ignore
+      this.unsavedSearches = [term, ...this.unsavedSearches.filter(t => t !== term)].slice(0, MAX_RECENT);
     }
   }
 }

@@ -116,6 +116,26 @@ describe('monitor input', () => {
     expect(input.value).toBe('');
   });
 
+  it('adds a different monitor beside one saved with a repeated keyword', () => {
+    const panel = createPanel([{ id: 'old', keywords: ['oil', 'oil'], color: '#ff0000' }]);
+    add(panel, 'oil');
+    add(panel, 'oil, gas');
+    expect(panel.getMonitors().map(monitor => monitor.keywords)).toEqual([['oil', 'oil'], ['oil', 'gas']]);
+  });
+
+  it('saves a refused monitor when it is entered again', () => {
+    const panel = createPanel([]);
+    let saved = false;
+    const writes: number[] = [];
+    panel.onChanged((monitors) => { writes.push(monitors.length); return saved; });
+    add(panel, 'oil');
+    saved = true;
+    add(panel, 'oil');
+    expect(alert(panel)).toBe('');
+    add(panel, 'oil');
+    expect(writes).toEqual([1, 1]);
+  });
+
   it('limits how much can be pasted', () => {
     const input = createPanel([]).getElement().querySelector<HTMLInputElement>('.monitor-input')!;
     expect(input.maxLength).toBeGreaterThan(0);
