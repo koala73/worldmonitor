@@ -9619,6 +9619,22 @@ a.prediction-link:hover {
   margin-top: 2px;
 }
 
+.panel-error-reload {
+  /* The shell of a panel whose code never arrived ignores the pointer. */
+  pointer-events: auto;
+  padding: 6px 12px;
+  background: var(--overlay-medium);
+  border: 1px solid var(--overlay-heavy);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.panel-error-reload:hover {
+  background: var(--overlay-heavy);
+}
+
 .panel-error-icon {
   font-size: calc(18px * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);

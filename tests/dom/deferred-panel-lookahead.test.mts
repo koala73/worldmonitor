@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 import { PanelLayoutManager } from '@/app/panel-layout';
-import { installChunkReloadGuard, restoreFailedStylesheets } from '@/bootstrap/chunk-reload';
+import { CHUNK_RELOAD_STORAGE_KEY, installChunkReloadGuard, restoreFailedStylesheets } from '@/bootstrap/chunk-reload';
 import { Panel } from '@/components/Panel';
 
 /**
@@ -161,6 +161,13 @@ describe('deferred panel whose code cannot be downloaded', () => {
     return context;
   }
   const fail = async () => { throw new Error('offline'); };
+  const noNetwork = async (): Promise<Response> => { throw new TypeError('Failed to fetch'); };
+  const answer = async () => new Response('');
+  /** What the server says to the guard and to a panel that asks before it loads. */
+  const server = (respond: () => Promise<Response>, options: { storages?: Storage[]; reload?: () => void } = {}) =>
+    installChunkReloadGuard('build-A', { storages: [localStorage], reload: () => {}, ...options, fetch: respond });
+  beforeEach(() => { server(noNetwork); });
+  afterEach(() => localStorage.clear());
 
   it('shows the panel error, and tries again after a growing countdown', async () => {
     const { loadPanel } = await failUntilGivenUp(fail);
@@ -175,16 +182,18 @@ describe('deferred panel whose code cannot be downloaded', () => {
     expect(countdown()).toBe('Retrying... (29s)');
   });
 
-  // Chromium never requests a module again once its import failed.
+  // Older Chromium never requests a module again once its import failed.
   it('imports nothing while offline, and loads when the connection returns', async () => {
     vi.useFakeTimers();
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     try {
       const { loadPanel } = setup(['a']);
       live()[0]!.fire();
+      await vi.advanceTimersByTimeAsync(0);
       expect(countdown()).toBe('Retrying... (15s)');
       await vi.advanceTimersByTimeAsync(15_000);
       live()[0]!.fire();
+      await vi.advanceTimersByTimeAsync(0);
       expect(countdown()).toBe('Retrying... (30s)');
       expect(loadPanel).not.toHaveBeenCalled();
 
@@ -195,6 +204,80 @@ describe('deferred panel whose code cannot be downloaded', () => {
     } finally {
       onLine.mockRestore();
     }
+  });
+
+  it('loads when the server answers a browser that wrongly reports offline', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.useFakeTimers();
+    try {
+      server(answer);
+      const { loadPanel } = setup(['a']);
+      live()[0]!.fire();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+      expect(countdown()).toBeUndefined();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+
+  it('loads when the connection returns while the server is still being asked', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.useFakeTimers();
+    let drop!: () => void;
+    try {
+      server(() => new Promise((_resolve, reject) => { drop = () => reject(new TypeError('Failed to fetch')); }));
+      const { loadPanel } = setup(['a']);
+      live()[0]!.fire();
+      onLine.mockReturnValue(true);
+      window.dispatchEvent(new Event('online'));
+      drop();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+
+  // Older Chromium cannot request the file again until the page reloads, and the
+  // automatic reload runs once per build.
+  describe('once the one automatic reload is used', () => {
+    const button = () => document.querySelector<HTMLButtonElement>('.panel-error-state button');
+
+    it('offers a reload while the server answers', async () => {
+      const reload = vi.fn();
+      server(answer, { reload });
+      localStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, 'build-A');
+      await failUntilGivenUp(fail);
+      expect(button()?.textContent).toBe('Reload now');
+      expect(countdown()).toBe('Retrying... (14s)');
+      button()!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the page when the server stops answering before the click', async () => {
+      const reload = vi.fn();
+      server(answer, { reload });
+      localStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, 'build-A');
+      await failUntilGivenUp(fail);
+      server(noNetwork, { reload });
+      button()!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).not.toHaveBeenCalled();
+      expect(button()).toBeNull();
+    });
+
+    it.each([
+      ['the server cannot be reached', noNetwork, 'build-A'],
+      ['the automatic reload is still available', answer, 'build-older'],
+    ])('offers none while %s', async (_case, respond, spent) => {
+      server(respond);
+      localStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, spent);
+      await failUntilGivenUp(fail);
+      expect(countdown()).toBe('Retrying... (14s)');
+      expect(button()).toBeNull();
+    });
   });
 
   it('leaves a dropped download to the retry loop, but reloads for a panel added once', async () => {
@@ -239,11 +322,12 @@ describe('deferred panel whose code cannot be downloaded', () => {
       return context;
     }
 
-    it('says so offline, and loads when the connection returns', () => {
+    it('says so offline, and loads when the connection returns', async () => {
       vi.useFakeTimers();
       const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
       try {
         const { loadPanel } = turnOn();
+        await vi.advanceTimersByTimeAsync(0);
         expect(countdown()).toBe('Retrying... (15s)');
         expect(loadPanel).not.toHaveBeenCalled();
 
@@ -262,6 +346,49 @@ describe('deferred panel whose code cannot be downloaded', () => {
       await vi.advanceTimersByTimeAsync(1_000);
       live()[0]!.fire();
       expect(loadPanel).toHaveBeenCalledTimes(2);
+    });
+
+    /** Turns the panel off and on again before it loaded, then fails its download. */
+    async function turnOffAndOn(manager: ReturnType<typeof setup>['manager']) {
+      manager.updateAddPanelBlockLabel = manager.syncAllMissionPreviews = () => {};
+      manager.ctx.panelSettings.a = { name: 'A', enabled: false, priority: 1 };
+      manager.applyPanelSettings();
+      expect(document.querySelector('[data-panel="a"]')?.classList.contains('hidden')).toBe(true);
+      manager.ctx.panelSettings.a.enabled = true;
+      manager.applyPanelSettings();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('stays on the dashboard when its download fails after it was turned off and on', async () => {
+      vi.useFakeTimers();
+      const { manager, loadPanel } = setup(['a'], fail);
+      await turnOffAndOn(manager);
+      expect(loadPanel).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[data-panel="a"]')?.classList.contains('hidden')).toBe(false);
+    });
+
+    it('stays hidden when it is turned off while its download fails', async () => {
+      vi.useFakeTimers();
+      const { manager } = setup(['a'], fail);
+      manager.updateAddPanelBlockLabel = manager.syncAllMissionPreviews = () => {};
+      manager.ctx.panelSettings.a = { name: 'A', enabled: false, priority: 1 };
+      live()[0]!.fire();
+      manager.applyPanelSettings();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelector('[data-panel="a"]')?.classList.contains('hidden')).toBe(true);
+    });
+
+    it('shows the War Room again for an open investigation although the panel is off', async () => {
+      vi.useFakeTimers();
+      const key = 'investigation-war-room';
+      const { manager } = setup([key], fail);
+      manager.updateAddPanelBlockLabel = manager.syncAllMissionPreviews = () => {};
+      manager.ctx.panelSettings[key] = { name: 'War Room', enabled: false, priority: 1 };
+      manager.applyPanelSettings();
+      manager.ctx.activeInvestigationOverlayId = 'investigation-1';
+      manager.applyPanelSettings();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(document.querySelector(`[data-panel="${key}"]`)?.classList.contains('hidden')).toBe(false);
     });
 
     it('retries Live News when a channel change is what asked for it', async () => {
@@ -475,6 +602,33 @@ describe('lazy stylesheet that failed to download', () => {
       settings.handleDisabledFileLoadingAsSuccess = false;
       current()?.remove();
       vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['still there keeps the page', new Response('', { headers: { 'content-type': 'text/css' } }), 0],
+    ['gone reloads once', new Response('', { status: 404 }), 1],
+  ])('that is %s after a failed retry', async (_case, response, expected) => {
+    const { settings } = (window as unknown as { happyDOM: { settings: { handleDisabledFileLoadingAsSuccess: boolean } } }).happyDOM;
+    const reload = vi.fn();
+    vi.useFakeTimers();
+    try {
+      installChunkReloadGuard('build-A', { storages: [localStorage], reload, fetch: async () => response });
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `/assets/retry-${expected}-AbC12345.css`;
+      settings.handleDisabledFileLoadingAsSuccess = false;
+      document.head.append(link);
+      await restoreFailedStylesheets();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(expected);
+    } finally {
+      settings.handleDisabledFileLoadingAsSuccess = true;
+      await restoreFailedStylesheets();
+      settings.handleDisabledFileLoadingAsSuccess = false;
+      document.head.querySelector('link[href*="/assets/retry-"]')?.remove();
+      vi.useRealTimers();
+      localStorage.clear();
     }
   });
 

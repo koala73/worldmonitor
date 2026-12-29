@@ -1,4 +1,10 @@
-import { readChunkModule, restoreFailedStylesheets } from '@/bootstrap/chunk-reload';
+import {
+  isChunkReloadSpent,
+  readChunkModule,
+  reloadIfServerAnswers,
+  restoreFailedStylesheets,
+  serverAnswers,
+} from '@/bootstrap/chunk-reload';
 import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
@@ -185,7 +191,9 @@ import type { TabCapVerdict } from '@/services/gates/export-resolver';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import type { Panel } from '@/components/Panel';
 import type { SupplyChainPanel } from '@/components/SupplyChainPanel';
-import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { h, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { panelErrorState } from '@/utils/panel-error-state';
+import { retryBackoffSeconds } from '@/utils/retry-backoff';
 import {
   clearPanelColSpanEntry,
   clearPanelSpanEntry,
@@ -342,8 +350,16 @@ function scrollElementTo(element: HTMLElement, top: number): void {
 }
 
 /** The desktop app reads its code from disk, so it needs no connection. */
-function cannotDownloadPanelCode(): boolean {
+function browserReportsNoPanelCode(): boolean {
   return navigator.onLine === false && !isDesktopRuntime();
+}
+
+/** The browser can report offline by mistake, so a server that answers overrules it. */
+async function canDownloadPanelCode(): Promise<boolean> {
+  return !browserReportsNoPanelCode()
+    || await serverAnswers()
+    // The connection can return while the server is being asked.
+    || !browserReportsNoPanelCode();
 }
 
 function readRowSpanClass(element: HTMLElement): number {
@@ -1412,6 +1428,7 @@ export class PanelLayoutManager implements AppModule {
     actions.append(retryBtn, exitBtn);
     wrap.append(msg, actions);
     content.append(wrap);
+    this.offerReload(actions);
   }
 
   public getActiveTabId(): string | null {
@@ -3847,8 +3864,7 @@ export class PanelLayoutManager implements AppModule {
         }
         return;
       }
-      const effectiveEnabled = config.enabled
-        || (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && Boolean(this.ctx.activeInvestigationOverlayId));
+      const effectiveEnabled = this.isPanelEffectivelyEnabled(key);
       const deferred = this.deferredPanelMounts.get(key);
       const placeholderWasHidden = deferred?.placeholder?.classList.contains('hidden') ?? false;
       let mountedFromDeferred = false;
@@ -4315,12 +4331,21 @@ export class PanelLayoutManager implements AppModule {
     deferred.onlineListener = null;
   }
 
+  /** On in the settings, or the War Room of an open investigation. */
+  private isPanelEffectivelyEnabled(key: string): boolean {
+    return Boolean(this.ctx.panelSettings[key]?.enabled)
+      || (key === INVESTIGATION_WAR_ROOM_PANEL_KEY && Boolean(this.ctx.activeInvestigationOverlayId));
+  }
+
   private scheduleDeferredPanelRetry(key: string, deferred: DeferredPanelMount): void {
     if (this.ctx.isDestroyed || deferred.mounted || deferred.failed || deferred.retryTimer !== null) return;
     if (!deferred.panel && !this.lazyPanelRegistrations.has(key)) return;
     // A panel turned on after start-up has no shell to show the error or to retry from.
     if (this.ctx.panelSettings[key]?.enabled) this.ensureDeferredPanelShell(key, deferred);
     if (!deferred.placeholder?.parentNode) return;
+    // A panel turned off and on again can still have a hidden shell here. A hidden
+    // shell never intersects, so its retries would never run.
+    if (this.isPanelEffectivelyEnabled(key)) deferred.placeholder.classList.remove('hidden');
     if (deferred.retryAttempts >= DEFERRED_PANEL_MAX_RETRY_ATTEMPTS) {
       // Stop the 1s retries after a bounded number of attempts, so a permanently
       // failing dynamic import (offline, stale chunk) cannot spin forever. The
@@ -4355,27 +4380,22 @@ export class PanelLayoutManager implements AppModule {
     }, DEFERRED_PANEL_RETRY_DELAY_MS);
   }
 
-  /** The markup and backoff of Panel.showError(), for a panel whose code never arrived. */
+  /** Panel.showError(), for a panel whose code never arrived. */
   private renderDeferredPanelFailure(key: string, deferred: DeferredPanelMount): void {
     const { placeholder } = deferred;
     const content = placeholder?.querySelector<HTMLElement>('.panel-content');
     if (!placeholder || !content) return;
-    let remaining = Math.min(15 * 2 ** deferred.failures, 180);
+    let remaining = retryBackoffSeconds(deferred.failures);
     deferred.failures += 1;
-    const countdown = document.createElement('div');
+    const countdown = h('div', { className: 'panel-error-countdown' });
     const showRemaining = () => { countdown.textContent = `${t('common.retrying')} (${remaining}s)`; };
     // Headlines carried over from the boot skeleton are worth more than an error.
     if (content.dataset.shellHeadlines === undefined) {
       placeholder.removeAttribute('aria-hidden');
-      const state = document.createElement('div');
-      state.className = 'panel-error-state';
-      const message = document.createElement('div');
-      message.className = 'panel-error-msg';
-      message.textContent = t('common.failedToLoad');
-      countdown.className = 'panel-error-countdown';
       showRemaining();
-      state.append(message, countdown);
+      const state = panelErrorState(t('common.failedToLoad'), countdown);
       content.replaceChildren(state);
+      this.offerReload(state);
     }
     deferred.retryTimer = setInterval(() => {
       remaining -= 1;
@@ -4385,6 +4405,23 @@ export class PanelLayoutManager implements AppModule {
       deferred.retryAttempts = 0;
       this.observeDeferredPanelShell(key, deferred);
     }, 1_000);
+  }
+
+  /**
+   * Older Chromium cannot request a failed file again until the page reloads, and
+   * the automatic reload runs once per build. After that, only the user can
+   * reload, and only while the server answers: offline it would lose the page.
+   */
+  private offerReload(container: HTMLElement): void {
+    if (!isChunkReloadSpent()) return;
+    void serverAnswers().then((answers) => {
+      if (!answers || !container.isConnected || this.ctx.isDestroyed) return;
+      const button = h('button', { type: 'button', className: 'panel-error-reload' }, t('components.settings.reloadNow'));
+      button.addEventListener('click', () => {
+        void reloadIfServerAnswers().then((reloading) => { if (!reloading) button.remove(); });
+      });
+      container.append(button);
+    });
   }
 
   private mountDeferredPanel(key: string): boolean {
@@ -4399,17 +4436,26 @@ export class PanelLayoutManager implements AppModule {
       clearTimeout(deferred.retryTimer);
       deferred.retryTimer = null;
     }
-    // Chromium never requests a module again once its import failed, so an import
-    // that cannot succeed would cost this panel until the next page load.
-    if (!deferred.panel && cannotDownloadPanelCode()) {
-      deferred.retryAttempts = DEFERRED_PANEL_MAX_RETRY_ATTEMPTS;
-      this.scheduleDeferredPanelRetry(key, deferred);
-      return false;
-    }
-
-    markLcpDebug('wm:panel:deferred-mount-start', { panel: key });
     this.clearDeferredOnlineListener(deferred);
     const targetGrid = grid ?? (deferred.placeholder!.parentNode as HTMLElement);
+    // Older Chromium never requests a module again once its import failed, so an
+    // import that cannot succeed would cost this panel until the next page load.
+    if (!deferred.panel && browserReportsNoPanelCode()) {
+      deferred.loading = canDownloadPanelCode().then((can) => {
+        if (this.deferredPanelMounts.get(key) !== deferred || deferred.mounted || this.ctx.isDestroyed) return;
+        if (can) return this.loadDeferredPanel(key, deferred, targetGrid);
+        deferred.loading = null;
+        deferred.retryAttempts = DEFERRED_PANEL_MAX_RETRY_ATTEMPTS;
+        this.scheduleDeferredPanelRetry(key, deferred);
+      });
+      return false;
+    }
+    void this.loadDeferredPanel(key, deferred, targetGrid);
+    return true;
+  }
+
+  private loadDeferredPanel(key: string, deferred: DeferredPanelMount, targetGrid: HTMLElement): Promise<void> {
+    markLcpDebug('wm:panel:deferred-mount-start', { panel: key });
     const finish = (panel: Panel | null): void => {
       const current = this.deferredPanelMounts.get(key);
       if (current !== deferred || deferred.mounted) return;
@@ -4440,10 +4486,10 @@ export class PanelLayoutManager implements AppModule {
 
     if (deferred.panel) {
       finish(deferred.panel);
-      return true;
+      return Promise.resolve();
     }
     deferred.loading = this.loadRegisteredPanel(key).then(finish, () => finish(null));
-    return true;
+    return deferred.loading;
   }
 
   private mountLazyPanel(key: string, grid: HTMLElement): void {
@@ -4973,7 +5019,7 @@ export class PanelLayoutManager implements AppModule {
     );
 
     this.lazyPanel('gcc-investments', async () => {
-      const { focusInvestmentOnMap } = await import('@/services/investments-focus');
+      const { focusInvestmentOnMap } = await readChunkModule(import('@/services/investments-focus'), { retries: true });
       return this.importPanel('gcc-investments', () => import('@/components/InvestmentsPanel'), 'InvestmentsPanel', (InvestmentsPanel) =>
         new InvestmentsPanel((inv) => {
           focusInvestmentOnMap(this.ctx.map, this.ctx.mapLayers, inv.lat, inv.lon);
@@ -6047,7 +6093,7 @@ export class PanelLayoutManager implements AppModule {
       const restoredStyles = restoreFailedStylesheets();
       registration.loading = (restoredStyles
         // The connection can drop during the wait.
-        ? restoredStyles.then(() => (cannotDownloadPanelCode() ? null : registration.load()))
+        ? restoredStyles.then(canDownloadPanelCode).then((can) => (can ? registration.load() : null))
         : registration.load())
         .then((panel) => {
           if (panel) {

@@ -238,8 +238,8 @@ function assertGccInvestmentsFocusHelperIsLoadedOnce(source: string) {
   const registration = source.slice(start, end);
   assert.match(
     registration,
-    /const \{ focusInvestmentOnMap \} = await import\('@\/services\/investments-focus'\);[\s\S]*?this\.importPanel\('gcc-investments'/,
-    'gcc-investments should load the map focus helper once during panel load before constructing the click handler',
+    /const \{ focusInvestmentOnMap \} = await readChunkModule\(import\('@\/services\/investments-focus'\), \{ retries: true \}\);[\s\S]*?this\.importPanel\('gcc-investments'/,
+    'gcc-investments should load the map focus helper once during panel load, as an import that retries, before constructing the click handler',
   );
   assert.doesNotMatch(
     registration,

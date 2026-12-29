@@ -516,11 +516,12 @@ describe('a chunk that failed for another reason than a deploy', () => {
 
   for (const path of ['preloadError', 'readChunkModule'] as const) {
     it(`${path}: offline keeps the page and the one reload, which a later deploy can still use`, async () => {
-      const { state, paths } = await guarded(gone);
+      const { state, paths } = await guarded(noNetwork);
       setOnline(false);
       await paths[path]();
       assert.equal(state.reloads, 0);
       setOnline(true);
+      state.respond = gone;
       await paths[path]();
       assert.equal(state.reloads, 1);
       await paths[path]();
@@ -537,6 +538,13 @@ describe('a chunk that failed for another reason than a deploy', () => {
       assert.equal(state.reloads, 1);
     });
 
+    it(`${path}: a server that answers overrules a browser that wrongly reports offline`, async () => {
+      setOnline(false);
+      const { state, paths } = await guarded(gone);
+      await paths[path]();
+      assert.equal(state.reloads, 1);
+    });
+
     it(`${path}: a server error keeps the page`, async () => {
       const { state, paths } = await guarded(async () => new Response('', { status: 503 }));
       await paths[path]();
@@ -549,6 +557,46 @@ describe('a chunk that failed for another reason than a deploy', () => {
       assert.equal(state.reloads, 1);
     });
   }
+
+  // Safari names no file, so the guard asks for the build hash instead.
+  describe('an error that names no file (Safari)', () => {
+    const safari = (): TypeError => new TypeError('Load failed');
+    const buildHash = async (): Promise<Response> => new Response('', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+
+    it('reloads once when the server is healthy', async () => {
+      const { state, readChunkModule } = await guarded(buildHash);
+      for (let i = 0; i < 3; i += 1) await assert.rejects(readChunkModule(Promise.reject(safari()), { retries: true }));
+      assert.deepEqual(state.asked[0], '/build-hash.txt');
+      assert.equal(state.reloads, 1);
+    });
+
+    for (const [name, respond] of [
+      ['answers with an error', async () => new Response('', { status: 503 })],
+      ['cannot be reached', noNetwork],
+    ] as const) {
+      it(`keeps the page when the server ${name}`, async () => {
+        const { state, readChunkModule } = await guarded(respond);
+        await assert.rejects(readChunkModule(Promise.reject(safari()), { retries: true }));
+        assert.equal(state.reloads, 0);
+      });
+    }
+  });
+
+  it('a stylesheet the server still has gets the same 2.5 seconds as a script', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'] });
+    const { state, readChunkModule } = await guarded(async () => new Response('', { headers: { 'content-type': 'text/css; charset=utf-8' } }));
+    const load = () => assert.rejects(readChunkModule(
+      Promise.reject(new Error('Unable to preload CSS for /assets/grid-disruption-clock-AbC12345.css')),
+      { retries: true },
+    ));
+    await load();
+    t.mock.timers.tick(2_499);
+    await load();
+    assert.equal(state.reloads, 0);
+    t.mock.timers.tick(1);
+    await load();
+    assert.equal(state.reloads, 1);
+  });
 
   // Vite reports a failure as an event, then rejects the import with the same error.
   it('a dropped download is left to a caller that retries, and reloads once if it keeps failing', async (t) => {
@@ -635,7 +683,10 @@ describe('a chunk that failed for another reason than a deploy', () => {
 // The inline script in index.html clears the caches and reloads when the page's
 // own files are gone. A lazy panel's stylesheet belongs to the guard above.
 describe('index.html recovery from a stale entry graph', () => {
-  function pageWith(link: object, onLine = true) {
+  function pageWith(link: object, onLine = true, { cachesReset = false, respond = async () => { throw new TypeError('Failed to fetch'); } }: {
+    cachesReset?: boolean;
+    respond?: () => Promise<Response>;
+  } = {}) {
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((s) => s.includes('wm-sw-nuke'));
     assert.ok(script, 'the recovery script is in index.html');
@@ -643,10 +694,13 @@ describe('index.html recovery from a stale entry graph', () => {
     let recoveries = 0;
     let reloads = 0;
     const onReconnect = new Set<() => void>();
+    const sessionStorage = fakeStorage();
+    if (cachesReset) sessionStorage.setItem('wm-sw-nuke', '1');
     const navigator = { onLine, serviceWorker: { getRegistrations: () => { recoveries += 1; return new Promise(() => {}); } } };
     runInNewContext(script, {
       navigator,
-      sessionStorage: fakeStorage(),
+      sessionStorage,
+      fetch: respond,
       document: { querySelectorAll: () => [link] },
       location: { reload: () => { reloads += 1; } },
       window: {
@@ -685,6 +739,34 @@ describe('index.html recovery from a stale entry graph', () => {
     page.reconnect();
     assert.equal(page.reloads(), 1);
     assert.equal(page.recoveries(), 0);
+  });
+
+  it('reloads on reconnect in a tab that already reset its caches, and never resets them twice', () => {
+    const own = stylesheet();
+    const offline = pageWith(own, false, { cachesReset: true });
+    offline.fail(own);
+    offline.reconnect();
+    assert.equal(offline.reloads(), 1);
+    assert.equal(offline.recoveries(), 0);
+
+    const online = pageWith(own, true, { cachesReset: true });
+    online.fail(own);
+    assert.equal(online.reloads(), 0);
+    assert.equal(online.recoveries(), 0);
+  });
+
+  it('recovers at once when the server answers a browser that wrongly reports offline', async () => {
+    const own = stylesheet();
+    const reachable = pageWith(own, false, { respond: async () => new Response('') });
+    reachable.fail(own);
+    reachable.fail({ tagName: 'SCRIPT', src: '/assets/main-AbC12345.js' });
+    await settle();
+    assert.equal(reachable.recoveries(), 1);
+
+    const failing = pageWith(own, false, { respond: async () => new Response('', { status: 503 }) });
+    failing.fail(own);
+    await settle();
+    assert.equal(failing.recoveries(), 0);
   });
 
   it("does not reload on reconnect for a lazy panel's stylesheet", () => {

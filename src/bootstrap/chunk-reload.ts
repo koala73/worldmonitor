@@ -13,9 +13,12 @@
 // page and the unspent reload. 404, or HTML in place of the file: reload. The
 // file is there: the download was cut short, so a caller that retries keeps the
 // page for SERVED_CHUNK_GRACE_MS, and the reload covers a failure that lasts.
-// In Chromium an import that failed keeps failing without a new request until
-// the page reloads, so there the reload is what brings the chunk back.
+// In older Chromium versions (153, but not 161) an import that failed keeps
+// failing without a new request until the page reloads, so there the reload is
+// what brings the chunk back.
 // Safari does not name the file, so there any answer from the server reloads.
+// The guard asks even when the browser reports offline: that report can be
+// wrong, and a server that answers overrules it.
 //
 // The record of that reload must outlive the reload itself. It lives in
 // sessionStorage, or in localStorage where sessionStorage is missing (Android
@@ -52,6 +55,7 @@
 // scripts/enforce-overlay-reload-policy.mjs (#8662).
 
 import { clearPageUnloading, markPageUnloading } from '@/bootstrap/page-unload-signal';
+import { retryBackoffSeconds } from '@/utils/retry-backoff';
 
 interface EventTargetLike {
   addEventListener: (type: string, listener: EventListenerOrEventListenerObject) => void;
@@ -289,13 +293,40 @@ function isOffline(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
+/** Whether the server can be reached, whatever `navigator.onLine` says. */
+export async function serverAnswers(): Promise<boolean> {
+  return await chunkState(undefined, installed?.fetch ?? fetchBeforeWindowPatches) !== 'unreachable';
+}
+
+/** True when the guard will not reload again for this build, so only the user can. */
+export function isChunkReloadSpent(): boolean {
+  if (!installed) return false;
+  const { storages, version } = installed;
+  return storages.length === 0 || storages.some((storage) => {
+    try {
+      return storage.getItem(CHUNK_RELOAD_STORAGE_KEY) === version;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A reload the user asked for. Resolves false, keeping the page, when the server does not answer. */
+export async function reloadIfServerAnswers(): Promise<boolean> {
+  if (!installed || !await serverAnswers()) return false;
+  markPageUnloading();
+  installed.reload();
+  return true;
+}
+
 async function reloadIfChunkIsGone(error: unknown, callerRetries: boolean): Promise<void> {
   if (!installed) return;
-  if (isOffline()) return;
   const { storages, version, reload, fetch: fetchImpl } = installed;
+  const reportedOffline = isOffline();
   const url = chunkUrlOf(error);
   const state = await chunkState(url, fetchImpl);
-  if (state === 'unreachable' || isOffline()) return;
+  // A connection that dropped after the answer would turn the reload into an error page.
+  if (state === 'unreachable' || (isOffline() && !reportedOffline)) return;
   if (state === 'served' && callerRetries && url) {
     const since = servedSince.get(url) ?? Date.now();
     servedSince.set(url, since);
@@ -350,7 +381,7 @@ function scheduleStylesheetRetry(): void {
   stylesheetRetryTimer = setTimeout(() => {
     stylesheetRetryTimer = null;
     void restoreFailedStylesheets();
-  }, Math.min(15 * 2 ** stylesheetFailures, 180) * 1_000);
+  }, retryBackoffSeconds(stylesheetFailures) * 1_000);
   stylesheetFailures += 1;
 }
 
