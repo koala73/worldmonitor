@@ -55,12 +55,14 @@ const DEFAULT_CHOKEPOINT_IDS = new Set<string>([
 interface CacheSlot {
   data: SnapshotCandidateReport[];
   fetchedAt: number;
+  /** Upstream snapshot timestamp, so server + client stale windows do not compound. */
+  dataAt: number;
 }
 
 const cache = new Map<string, CacheSlot>();
 
 // Read the clock at the point of use: a slow fetch can outlast the limit.
-const isServable = (slot: CacheSlot): boolean => Date.now() - slot.fetchedAt < MAX_STALE_MS;
+const isServable = (slot: CacheSlot): boolean => Date.now() - slot.dataAt < MAX_STALE_MS;
 
 export interface ChokepointTankers {
   chokepoint: ChokepointRegistryEntry;
@@ -84,7 +86,7 @@ function bboxFor(c: ChokepointRegistryEntry): {
   };
 }
 
-async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promise<SnapshotCandidateReport[]> {
+async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promise<{ tankers: SnapshotCandidateReport[]; dataAt: number }> {
   const bbox = bboxFor(c);
   const resp = await client.getVesselSnapshot(
     {
@@ -96,7 +98,15 @@ async function fetchOne(c: ChokepointRegistryEntry, signal?: AbortSignal): Promi
   );
   // An unavailable snapshot is not a zone without tankers.
   if (!resp.dataAvailable || !resp.snapshot) throw new Error('AIS snapshot unavailable');
-  return resp.snapshot.tankerReports;
+  const now = Date.now();
+  const rawAt = Number.isFinite(resp.snapshot.snapshotAt) && resp.snapshot.snapshotAt > 0
+    ? resp.snapshot.snapshotAt
+    : Number.isFinite(resp.fetchedAt) && resp.fetchedAt > 0
+      ? resp.fetchedAt
+      : now;
+  const dataAt = Math.min(rawAt, now);
+  if (now - dataAt >= MAX_STALE_MS) throw new Error('AIS snapshot stale');
+  return { tankers: resp.snapshot.tankerReports, dataAt };
 }
 
 /**
@@ -125,7 +135,7 @@ export async function fetchLiveTankers(
   const results = await Promise.allSettled(
     targets.map(async (c) => {
       const slot = cache.get(c.id);
-      if (slot && now - slot.fetchedAt < CACHE_TTL_MS) {
+      if (slot && now - slot.fetchedAt < CACHE_TTL_MS && isServable(slot)) {
         return { chokepoint: c, tankers: slot.data, stale: false };
       }
       // Bail early if already aborted before the per-zone fetch starts —
@@ -135,14 +145,14 @@ export async function fetchLiveTankers(
         throw new DOMException('aborted before fetch', 'AbortError');
       }
       try {
-        const tankers = await fetchOne(c, signal);
+        const { tankers, dataAt } = await fetchOne(c, signal);
         // Re-check abort after the fetch resolves: prevents a slow
         // resolver from clobbering cache after the caller cancelled.
         if (signal?.aborted) {
           if (slot && isServable(slot)) return { chokepoint: c, tankers: slot.data, stale: true };
           throw new DOMException('aborted after fetch', 'AbortError');
         }
-        cache.set(c.id, { data: tankers, fetchedAt: now });
+        cache.set(c.id, { data: tankers, fetchedAt: now, dataAt });
         return { chokepoint: c, tankers, stale: false };
       } catch (err) {
         // Per-zone failure: serve last-known data if any. The layer

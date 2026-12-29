@@ -374,4 +374,39 @@ describe('ais-relay feed selection', { concurrency: 3 }, () => {
     const health = await relay.upstreamHealth();
     assert.deepEqual([health.provider, health.feeds[0].enabled], [null, false]);
   });
+
+  test('a stale cross-feed replay does not advance feed liveness or overwrite a fresher peer fix', async (t) => {
+    const nowIso = new Date().toISOString().replace('T', ' ').replace('Z', ' +0000 UTC');
+    const oldIso = new Date(Date.now() - 10 * 60_000).toISOString().replace('T', ' ').replace('Z', ' +0000 UTC');
+    let secondarySocket;
+    const aisstream = await fakeProvider(t, (socket) => {
+      socket.send(aisstreamStatic(230000099, 80, 'FRESH TANKER'));
+      socket.send(aisstreamPosition(230000099, 26.5, 56.5, { time_utc: nowIso }));
+    });
+    const openwaters = await fakeProvider(t, (socket) => {
+      secondarySocket = socket;
+    });
+    const relay = await startRelay(t, {
+      AISSTREAM_API_KEY: 'as_test', AISSTREAM_URL: aisstream.url,
+      AIS_SECONDARY_FEED_PROVIDER: 'openwaters', OPENWATERS_API_KEY: 'ow_test', OPENWATERS_STREAM_URL: openwaters.url,
+    });
+    await until(async () => {
+      const snap = await relay.snapshot('?tankers=true');
+      return snap.tankerReports?.some((r) => r.mmsi === '230000099' && r.source === 'aisstream') ? snap : null;
+    }, 'primary tanker fix');
+    const sec = await until(() => secondarySocket, 'secondary socket');
+    // 1. Replaying a >5m stale timestamped fix must neither overwrite nor credit liveness:
+    sec.send(aisstreamPosition(230000099, 10.0, 10.0, { time_utc: oldIso }));
+    await new Promise((r) => setTimeout(r, 250));
+    const healthAfterStale = await relay.upstreamHealth();
+    const secondaryHealth = healthAfterStale.feeds.find((f) => f.slot === 'secondary');
+    assert.equal(secondaryHealth?.currentPositionReady, false, 'stale replay must not credit feed liveness');
+    // 2. An untimestamped fix must not overwrite a peer feed's recent explicit timestamp:
+    sec.send(aisstreamPosition(230000099, 11.0, 11.0));
+    await new Promise((r) => setTimeout(r, 250));
+    const snap = await relay.snapshot('?tankers=true');
+    const tanker = snap.tankerReports.find((r) => r.mmsi === '230000099');
+    assert.equal(tanker?.source, 'aisstream', 'fresher peer fix must not be overwritten by stale or untimestamped replay');
+    assert.equal(tanker?.lat, 26.5);
+  });
 });

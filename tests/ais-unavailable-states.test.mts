@@ -124,6 +124,15 @@ describe('live tanker layer', () => {
     assert.deepEqual(await fetchLiveTankers(zone), []);
     assert.deepEqual(await fetchLiveTankers(zone, { signal: AbortSignal.abort() }), []);
   });
+
+  it('bounds staleness by upstream snapshotAt so server and client stale windows do not compound', async () => {
+    const agedSnapshotAt = clock - 8 * MINUTE;
+    serve({ dataAvailable: true, fetchedAt: agedSnapshotAt, snapshot: { snapshotAt: agedSnapshotAt, tankerReports: [tanker] } });
+    assert.equal((await fetchLiveTankers(zone))[0]?.tankers.length, 1);
+    serve({ dataAvailable: false });
+    clock += 3 * MINUTE; // 11 minutes after upstream snapshotAt, even though only 3 minutes since client fetch
+    assert.deepEqual(await fetchLiveTankers(zone), []);
+  });
 });
 
 describe('military CII job', { concurrency: 4 }, () => {

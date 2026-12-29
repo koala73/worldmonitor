@@ -324,4 +324,17 @@ describe('dark-ship returns across a feed outage', () => {
     h.processAisPosition(buildAisRecord({ mmsi: 211123442, lat: 25, lon: 55 }), feed);
     assert.equal(h.darkShipReturns.size, 1);
   });
+
+  it('still counts a dark-ship return during a single-feed outage when the peer feed stayed live', () => {
+    const primary = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+    const secondary = { id: 'openwaters', enabled: true, lastObservedMono: 0 };
+    const h = harness({ feeds: [primary, secondary] });
+    h.processAisPosition(buildAisRecord({ mmsi: 211123446, lat: 25, lon: 55 }), primary);
+    primary.lastObservedMono = h.clock.now;
+    h.clock.now += 1.5 * HOURS;
+    // Secondary stayed live the whole time; primary was down for 1.5h.
+    secondary.lastObservedMono = h.clock.now - 1_000;
+    h.processAisPosition(buildAisRecord({ mmsi: 211123446, lat: 25.1, lon: 55.1 }), secondary);
+    assert.equal(h.darkShipReturns.size, 1, 'live peer feed watched the silence, so dark-ship return must fire');
+  });
 });
