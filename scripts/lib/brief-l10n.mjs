@@ -516,8 +516,11 @@ const WORD_NUMBERS = {
       { re: `(?<!\\p{L})[وفبلك]?(?:ال)?${word}(?:يات|ات)(?!\\p{L})(?!\\s+(?:من\\s+)?القرن\\s+(?!الماضي|العشرين))(?!\\s+من\\s+(?:ال)?عمر)`, number: { ...plainNumber(1920 + i * 10), decade: true }, spelled: new RegExp(`\\b${EN_TENS[i].slice(0, -1)}ies\\b`, 'gi') })),
     ...AR_ORDINALS.map((word, i) => (
       { re: `(?<=المادة\\s)${word}(?!\\p{L})(?!\\s+(?:و(?:ال)?)?(?:${AR_NUMBER_STEMS}))`, number: plainNumber(i + 1), needs: new RegExp(`\\bArticle ${i + 1}\\b`, 'i') })),
+    // The league's Arabic name is "the French league", without its number.
+    { re: '(?<!\\p{L})(?:[وفبك]?ال|لل)دوري الفرنسي(?!\\p{L})', number: plainNumber(1), needs: /\bLigue 1\b/g },
   ],
   de: [
+    { re: '(?<!\\p{L})Nachkriegs', number: plainNumber(1945), needs: /\bpost-1945\b/i },
     { re: '(?<!\\p{L})(?:eine Person|einen? Mensch(?:en)?|eine[nr]? Toten?r?)(?!\\p{L})', number: plainNumber(1), spelled: EN_ONE },
     ...DE_SMALL.map((word, i) => (
       { re: `(?<!\\p{L})(?<!(?:bis|oder|und)\\s)${word}jährig`, number: plainNumber(i + 2), spelled: i === 0 ? EN_TWO : enWord(EN_UNITS[i + 2]) })),
@@ -542,7 +545,9 @@ function wordNumbersIn(text, lang, source) {
     const entry = byValue.get(number.values[0]) ?? { number, spans: [], usable: 0, left: -(spelled ? source.match(spelled)?.length ?? 0 : 0) };
     entry.spans.push(...matches.map((m) => ({ start: m.index, end: m.index + m[0].length })));
     entry.left += matches.length;
-    if (!needs || needs.test(source)) entry.usable += matches.length;
+    // A global `needs` names what the word stands for: one word for each time the source has it.
+    if (needs?.global) entry.usable += Math.min(matches.length, source.match(needs)?.length ?? 0);
+    else if (!needs || needs.test(source)) entry.usable += matches.length;
     byValue.set(number.values[0], entry);
   }
   return [...byValue.values()].flatMap(({ number, spans, usable, left }) => (
@@ -763,14 +768,15 @@ function numbersIn(text, english = false, lang = undefined) {
     // is not a sign.
     const sign = /(?:^|[\s([:=])[-\u2212][$\u20AC\u00A3\u00A5\u20B9]?$/u.test(t.slice(Math.max(0, m.index - 3), m.index).padStart(m.index >= 3 ? 4 : 0, ' ')) ? -1 : 1;
     const decade = english && /^s\b/.test(rest);
-    // "1:30 PM" may become 13:30: the hour only, with the same minutes after it.
+    // "1:30 PM" may become 13:30, and "12:01 a.m." 00:01: the hour only, with the same minutes after it.
     const clock = t[m.index - 1] === ':' ? undefined : rest.match(/^:\d{2}(?!\d)/)?.[0];
     const afternoon = english && clock && /^(?:1[01]|[1-9])$/.test(m[0]) && /^:\d{2} ?p\.?m\b/i.test(rest);
+    const midnight = english && clock && m[0] === '12' && /^:\d{2} ?a\.?m\b/i.test(rest);
     const hours = countsHours(t.slice(0, m.index), rest, lang);
     for (const parsed of parseNumber(m[0], english)) {
       const mantissas = parsed.map((v) => sign * v);
       const values = known ? mantissas.map((v) => v * factor) : mantissas;
-      out.push({ values, mantissas, scaled, known, decade, clock, hours, start: m.index, end: m.index + m[0].length, digit: true, ...(afternoon ? { afternoon: [values[0] + 12] } : {}) });
+      out.push({ values, mantissas, scaled, known, decade, clock, hours, start: m.index, end: m.index + m[0].length, digit: true, ...(afternoon ? { hour24: [values[0] + 12] } : {}), ...(midnight ? { hour24: [0] } : {}) });
     }
   }
   return out;
@@ -785,7 +791,7 @@ const overlaps = (a, b) => a.some((x) => b.some((y) => sameValue(x, y)));
 /** Whether a source number and an output number are the same number. */
 function sameNumber(w, o) {
   if ((o.decade && !w.decade) || (w.hours && !o.hours)) return false;
-  if (w.afternoon && w.clock === o.clock && overlaps(w.afternoon, o.values)) return true;
+  if (w.hour24 && w.clock === o.clock && overlaps(w.hour24, o.values)) return true;
   return (!unknownScale(w) && !unknownScale(o) && overlaps(w.values, o.values))
     || (w.scaled && o.scaled && !(w.known && o.known) && overlaps(w.mantissas, o.mantissas));
 }
@@ -807,6 +813,7 @@ function asCheckNumber(n, text, lang) {
     event: n.event,
     entity: n.entity,
     spelled: true,
+    ordinal: n.ordinal,
     hours: text && n.end != null ? countsHours(text.slice(0, n.start), text.slice(n.end), lang) : undefined,
   };
 }
@@ -820,9 +827,11 @@ function sameBound(w, o) {
  * A spelled output number stands for a source digit only when both name a
  * role and the roles agree. The prompt asks for the source's digits as digits,
  * so "drei Boote" for "3 killed ... two boats" is a swap, not the 3 written out.
+ * An ordinal ("السابعة والأربعين") stands for a digit that ranks or counts years
+ * ("47th", "47 years since"), never for a count such as "47 killed".
  */
 function sameNamed(w, o) {
-  return sameNumber(w, o) && rolesAgree(w, o);
+  return sameNumber(w, o) && (o.ordinal ? w.rank === true : rolesAgree(w, o));
 }
 
 // English words that stand for a number without spelling it: "an attack" may
@@ -891,7 +900,8 @@ function allPaired(from, to, same) {
 function numbersKept(sourceText, outText, lang) {
   // The numbers of a link are not the text's; URLs are compared on their own.
   const [source, text] = [sourceText, outText].map((t) => t.replace(URL_RE, (url) => ' '.repeat(url.length)));
-  const want = withDigitRole(source, numbersIn(source, true), 'en');
+  const want = withDigitRole(source, numbersIn(source, true), 'en')
+    .map((n) => ({ ...n, rank: /^(?:st|nd|rd|th|[- ]years?)\b/i.test(source.slice(n.end)) }));
   const got = withDigitRole(text, numbersIn(text, false, lang), lang);
   const months = [...source.matchAll(MONTH_RE)].map((m) => plainNumber(MONTH_NUMBER[m[1].slice(0, 3).toLowerCase()]));
   const outSpelled = extractSpelledNumbers(text, lang).map((n) => asCheckNumber(n, text, lang));
@@ -958,7 +968,9 @@ function numbersKept(sourceText, outText, lang) {
   // A source with no spelled number still licenses output digits from the whole pool.
   const overlapsSpan = (a, b) => a.start != null && b.start != null && a.start < b.end && b.start < a.end;
   const coverageWords = words.filter((word) => !outSpelled.some((spelled) => overlapsSpan(word, spelled)));
-  const coverage = sourceSpelled.length ? [...got, ...coverageWords, ...outSpelled] : outputPool;
+  const coverage = sourceSpelled.length
+    ? [...got, ...coverageWords, ...outSpelled]
+    : [...outputPool, ...outSpelled.filter((n) => n.ordinal)];
   return allPaired(want, coverage, (w, o) => (o.spelled ? sameNamed(w, o) : sameBound(w, o)))
     && (sourceSpelled.length || allPaired(got, sourcePool, licensesDigit));
 }
