@@ -31,7 +31,9 @@ const COMPONENTS_DIR = 'src/components';
 // Alert titles, which are stored when an alert is created, add 862 (#12766).
 // The notices for code that could not be downloaded and for a refused save add
 // 163: both can show before, or without, the full dictionary.
-const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862 + 163;
+// 51: common.openFailedOther, for a failure that is not the connection, and the
+// not-saved notice naming full storage as well as blocked storage.
+const SHELL_BUDGET_BYTES = 52 * 1024 + 379 + 413 + 61 + 492 + 80 + 49 + 10 + 47 + 36 + 75 + 128 + 381 + 23 + 45 + 125 + 54 + 9 + 520 + 622 + 48 + 71 + 239 + 1390 + 862 + 163 + 51;
 
 function tsFilesUnder(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

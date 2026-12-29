@@ -1243,13 +1243,13 @@ canvas,
   padding: 9px 16px;
   padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid rgba(217, 119, 6, 0.32);
-  background: linear-gradient(0deg, rgba(217, 119, 6, 0.14), rgba(217, 119, 6, 0.08));
+  background: linear-gradient(0deg, rgba(217, 119, 6, 0.14), rgba(217, 119, 6, 0.08)), var(--bg);
   color: var(--text);
 }
 
 .cached-mode-banner--unavailable {
   border-top-color: rgba(239, 68, 68, 0.32);
-  background: linear-gradient(0deg, rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.08));
+  background: linear-gradient(0deg, rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.08)), var(--bg);
 }
 
 /* Clear the bottom-right search FAB (56px @ right:16px, mobile only) so the

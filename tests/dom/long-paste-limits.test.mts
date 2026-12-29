@@ -57,8 +57,18 @@ describe('free-text fields refuse a pasted article', () => {
     ['deduction context', '.deduction-geo-input', 2000, () => mount(new DeductionPanel())],
     ['widget request', '.widget-chat-input', 2000, () => openWidgetChatModal({ mode: 'create', tier: 'pro', onComplete: vi.fn() })],
     ['connected panel title', '.mcp-panel-title', 100, () => openMcpConnectModal({ onComplete: vi.fn() })],
+    ['connected panel server', '.mcp-server-url', 2048, () => openMcpConnectModal({ onComplete: vi.fn() })],
+    ['connected panel key', '.mcp-api-key', 8192, () => openMcpConnectModal({ onComplete: vi.fn() })],
+    ['connected panel headers', '.mcp-auth-header', 8192, () => openMcpConnectModal({ onComplete: vi.fn() })],
+    ['connected panel arguments', '.mcp-tool-args', 20000, () => openMcpConnectModal({ onComplete: vi.fn() })],
     ['Telegram channel', '.telegram-intel-input', 200, () => mount(new TelegramIntelPanel())],
     ['new live channel name', '#liveChannelsName', 100, openChannels],
+    ['new live channel link', '#liveChannelsHandle', 2048, openChannels],
+    ['new live channel stream', '#liveChannelsHlsUrl', 2048, openChannels],
+    ['edited live channel link', '.live-news-manage-edit-handle', 2048, async () => {
+      await openChannels();
+      document.querySelector<HTMLElement>('.live-news-manage-row-name')!.click();
+    }],
     ['edited live channel name', '.live-news-manage-edit-name', 100, async () => {
       await openChannels();
       document.querySelector<HTMLElement>('.live-news-manage-row-name')!.click();

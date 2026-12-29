@@ -19,6 +19,7 @@ vi.mock('@/services/team-dashboards-store', async (importOriginal) => ({
 
 beforeAll(initTestI18n);
 afterEach(() => {
+  vi.unstubAllGlobals();
   localStorage.clear();
   __resetTabSyncForTests();
   document.querySelectorAll('.toast-notification').forEach((el) => el.remove());
@@ -54,7 +55,9 @@ describe('PanelLayoutManager tab sync host', () => {
         return method<() => string[]>('panelOrderForSync').call(this);
       },
     };
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    // happy-dom's localStorage does not route through Storage.prototype, so a spy there sees nothing.
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: setItem });
 
     const captured = method<() => TabsState | null>('captureTabsForSync').call(self)!;
 

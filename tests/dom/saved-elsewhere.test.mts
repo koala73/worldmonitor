@@ -8,16 +8,20 @@ import { initTestI18n } from './helpers/i18n.mts';
 
 vi.mock('@/utils/user-location', () => ({ resolveUserCountryCode: async () => null }));
 
+import type { AppContext } from '@/app/app-context';
+import { EventHandlerManager } from '@/app/event-handlers';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import { STORAGE_KEYS } from '@/config';
 import { initLiveChannelsWindow } from '@/live-channels-window';
-import { loadFrameworkLibrary, saveImportedFramework } from '@/services/analysis-framework-store';
+import { deleteImportedFramework, loadFrameworkLibrary, renameImportedFramework, saveImportedFramework, setActiveFrameworkForPanel } from '@/services/analysis-framework-store';
 import type { McpPanelSpec } from '@/services/mcp-store';
 import { suppressTrendingTerm } from '@/services/trending-keywords';
 import { saveWidget, type CustomWidgetSpec } from '@/services/widget-store';
 
-const NOT_SAVED = "Couldn't save. This browser is blocking site storage.";
+const NOT_SAVED = "Couldn't save. Allow site data for this site or free up browser storage, then try again.";
 const framework = { id: 'f1', name: 'Mine', description: '', systemPromptAppend: 'Think twice.' };
+
+const toast = (): string | null => document.querySelector('.toast-notification')?.textContent ?? null;
 
 beforeAll(() => initTestI18n());
 /** Own the store: happy-dom's localStorage does not route through Storage.prototype. */
@@ -63,14 +67,49 @@ describe('a save the browser refuses', () => {
     }) as { addMcpPanel(spec: McpPanelSpec): void };
     storage.refuseWrites = true;
     layout.addMcpPanel({ id: 'mcp-1', title: 'Data', refreshIntervalMs: 60_000 } as McpPanelSpec);
-    expect(document.querySelector('.toast-notification')?.textContent).toBe(NOT_SAVED);
+    expect(toast()).toBe(NOT_SAVED);
+  });
+
+  it.each(['cw-1', 'mcp-1', 'markets'])('is reported when closing %s, which returns on the next load', (panelId) => {
+    vi.stubGlobal('confirm', () => true);
+    const container = document.createElement('div');
+    const manager = new EventHandlerManager(
+      { container, isDestroyed: false, panels: {}, panelSettings: { [panelId]: { name: 'P', enabled: true, priority: 1 } } } as unknown as AppContext,
+      {} as never,
+    ) as unknown as { setupEventListeners(): void; applyPanelSettings(): void };
+    manager.applyPanelSettings = () => {};
+    manager.setupEventListeners();
+    storage.refuseWrites = true;
+    container.dispatchEvent(new CustomEvent('wm:panel-close', { detail: { panelId } }));
+    expect(toast()).toBe(NOT_SAVED);
+  });
+
+  it('fails for every change to an imported framework', () => {
+    saveImportedFramework(framework);
+    storage.refuseWrites = true;
+    expect(() => renameImportedFramework('f1', 'Other')).toThrow(NOT_SAVED);
+    expect(() => deleteImportedFramework('f1')).toThrow(NOT_SAVED);
+    expect(() => setActiveFrameworkForPanel('insights', 'f1')).toThrow(NOT_SAVED);
+  });
+
+  it('is reported for a live channel change', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    await initLiveChannelsWindow(container);
+    storage.refuseWrites = true;
+    container.querySelector<HTMLElement>('.live-news-manage-row-remove-x')!.click();
+    expect(toast()).toBe(NOT_SAVED);
   });
 });
 
 it('an imported framework with a pasted article for a name keeps a usable name', () => {
-  saveImportedFramework({ ...framework, name: 'long '.repeat(5000) });
-  const saved = loadFrameworkLibrary().find((f) => f.id === 'f1')!;
-  expect(saved.name.length).toBeLessThanOrEqual(100);
+  const novel = 'long '.repeat(5000);
+  const saved = () => loadFrameworkLibrary().find((f) => f.id === 'f1')!;
+  saveImportedFramework({ ...framework, name: novel, description: novel });
+  expect(saved().name.length).toBeLessThanOrEqual(100);
+  expect(saved().description.length).toBeLessThanOrEqual(500);
+  renameImportedFramework('f1', novel);
+  expect(saved().name.length).toBeLessThanOrEqual(100);
 });
 
 describe('two windows', () => {

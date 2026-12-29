@@ -7,9 +7,17 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
-const { cut } = vi.hoisted(() => ({
-  cut: (): never => { throw new TypeError('Failed to fetch dynamically imported module'); },
-}));
+const { cut, cutError } = vi.hoisted(() => {
+  const cutError = new TypeError('Failed to fetch dynamically imported module');
+  // Throwing from the factory would reach the app wrapped in vitest's own message.
+  const cut = () => new Proxy({}, {
+    has: (_module, name) => name !== 'then',
+    get: (_module, name) => { if (name !== 'then') throw cutError; },
+  });
+  return { cut, cutError };
+});
+vi.mock('@/components/AnalystFloatingHud', cut);
+vi.mock('@/services/webcams', cut);
 vi.mock('@/components/UnifiedSettings', cut);
 vi.mock('@/components/mission-picker-popover', cut);
 vi.mock('@/components/McpConnectModal', cut);
@@ -32,9 +40,11 @@ import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
 import { scheduleOrbitalShareLink } from '@/app/orbital-share-link';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import { SearchSelectionDispatcher } from '@/app/search-selection-dispatcher';
+import { MapComponent } from '@/components/Map';
 import { LiveNewsPanel } from '@/components/LiveNewsPanel';
 import { dismissMapContextMenu } from '@/components/MapContextMenu';
 import { OrbitalWatchPage } from '@/components/OrbitalWatchPage';
+import { reportOpenFailure } from '@/services/open-failure';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT } from '@/services/orbital/evidence-event';
 
 const NOTICE = "Couldn't open this. Check your connection and try again.";
@@ -89,8 +99,13 @@ describe('a click whose code cannot be downloaded', () => {
     };
 
     it('says so when the map stays flat', async () => {
-      press({ isGlobeMode: () => false, isDeckGLActive: () => true, switchToGlobe: async () => ({ fallback: true }) }, 'globe');
+      press({ isGlobeMode: () => false, isDeckGLActive: () => true, switchToGlobe: async () => ({ fallback: true, error: cutError }) }, 'globe');
       await expectNotice();
+    });
+
+    it('does not blame the connection when the device cannot draw a globe', async () => {
+      press({ isGlobeMode: () => false, isDeckGLActive: () => true, switchToGlobe: async () => ({ fallback: true, error: new Error('no WebGL') }) }, 'globe');
+      await vi.waitFor(() => expect(toast()).toBe("Couldn't open this."));
     });
 
     it('says nothing when the globe opens', async () => {
@@ -208,5 +223,55 @@ describe('a click whose code cannot be downloaded', () => {
     }) as { openImageViewer(trigger: HTMLElement, compareKey: string | null): void };
     page.openImageViewer(document.createElement('button'), null);
     await expectNotice();
+  });
+
+  it('the analyst from search', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const layout = Object.assign(Object.create(PanelLayoutManager.prototype), {
+      ctx: { isDestroyed: false, container, panelSettings: {}, panels: {} },
+      analystFloatingHud: null,
+      analystHudReadyPromise: null,
+      analystHudInitGeneration: 0,
+      analystHudOpenEpoch: 0,
+    }) as { setupAnalystFloatingHud(): void; boundOpenAnalystHandler: EventListener };
+    layout.setupAnalystFloatingHud();
+    await Promise.resolve();
+    expect(toast()).toBeNull();
+    window.dispatchEvent(new CustomEvent('wm:open-analyst', { detail: { surface: 'command-palette' }, cancelable: true }));
+    await expectNotice();
+    window.removeEventListener('wm:open-analyst', layout.boundOpenAnalystHandler);
+  });
+
+  it.each([
+    ['one webcam', 'showWebcamTooltip', { webcamId: 'w1', title: 'Cam', lat: 0, lng: 0 }, 'Preview unavailable'],
+    ['a webcam group', 'showWebcamClusterPopup', { lat: 0, lng: 0, count: 3 }, 'Failed to load webcam list'],
+  ])('%s on the map stops saying it is loading', async (_name, method, cam, text) => {
+    const tooltip = document.createElement('div');
+    document.body.append(tooltip);
+    const map = Object.assign(Object.create(MapComponent.prototype), {
+      state: { zoom: 3 },
+      makeWebcamTooltipShell: () => ({ tooltip }),
+      placeWebcamTooltip: () => {},
+    }) as Record<string, (...args: unknown[]) => void>;
+    map[method]!(cam, 10, 10);
+    await vi.waitFor(() => expect(tooltip.textContent).toContain(text));
+  });
+});
+
+describe('a failure that is not the connection', () => {
+  it('is not blamed on it, and still reaches error monitoring', () => {
+    const monitored = vi.fn();
+    vi.stubGlobal('reportError', monitored);
+    const bug = new Error('x is not a function');
+    reportOpenFailure('test')(bug);
+    expect(toast()).toBe("Couldn't open this.");
+    expect(monitored).toHaveBeenCalledWith(bug);
+
+    monitored.mockClear();
+    reportOpenFailure('test')(cutError);
+    expect(toast()).toBe(NOTICE);
+    expect(monitored).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

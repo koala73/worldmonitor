@@ -318,11 +318,13 @@ export function saveMcpPanel(spec: McpPanelSpec): boolean {
   return saveToStorage(STORAGE_KEY, updated);
 }
 
-export function deleteMcpPanel(id: string): void {
+/** Returns false when the browser refused the write, so it comes back on the next load. */
+export function deleteMcpPanel(id: string): boolean {
   const updated = loadMcpPanels().filter(p => p.id !== id);
-  saveToStorage(STORAGE_KEY, updated);
+  const saved = saveToStorage(STORAGE_KEY, updated);
   clearPanelSpanEntry(id);
   clearPanelColSpanEntry(id);
+  return saved;
 }
 
 export function getMcpPanel(id: string): McpPanelSpec | null {

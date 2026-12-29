@@ -6,7 +6,7 @@ import {
   serverAnswers,
 } from '@/bootstrap/chunk-reload';
 import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
-import { reportOpenFailure } from '@/services/open-failure';
+import { reportOpenFailure, showOpenFailure } from '@/services/open-failure';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
 import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
@@ -1099,6 +1099,7 @@ export class PanelLayoutManager implements AppModule {
       }
     };
 
+    let hudLoadError: unknown;
     const loadHud = (): Promise<AnalystFloatingHud | null> => {
       if (this.analystFloatingHud) return Promise.resolve(this.analystFloatingHud);
       if (this.analystHudReadyPromise) return this.analystHudReadyPromise;
@@ -1178,6 +1179,7 @@ export class PanelLayoutManager implements AppModule {
             this.analystHudReadyPromise = null;
           }
           console.warn('[AnalystFloatingHud] Failed to initialize:', err);
+          hudLoadError = err;
           return null;
         });
       this.analystHudReadyPromise = loadPromise;
@@ -1199,6 +1201,10 @@ export class PanelLayoutManager implements AppModule {
       const ready = this.analystFloatingHud
         ? null
         : (this.ctx.isDestroyed || generation !== this.analystHudInitGeneration ? null : loadHud());
+      void ready?.then((hud) => {
+        if (hud || this.ctx.isDestroyed || generation !== this.analystHudInitGeneration || openEpoch !== this.analystHudOpenEpoch) return;
+        showOpenFailure(hudLoadError);
+      });
       const presentation = this.analystFloatingHud
         ? this.analystFloatingHud.open({ surface, angle: 'open', signal: detail?.signal })
         : (ready?.then((hud) => (
@@ -2517,15 +2523,12 @@ export class PanelLayoutManager implements AppModule {
       ? resolveBillingAwareGateReason(PanelGateReason.FREE_TIER)
       : PanelGateReason.ANONYMOUS;
     const onAction = resolveGateAction(reason, { openAuthModal: () => this.ctx.authModal?.open() });
-    loadFocusUi().then(
-      (ui) => {
-        if (this.ctx.isDestroyed) return;
-        const copy = ui.focusGateCopy(reason);
-        if (from === 'bar' && this.focusBar) this.focusBar.showGate(copy, onAction);
-        else this.panelTabBar?.showFocusGateNotice(copy, onAction);
-      },
-      reportOpenFailure('focus'),
-    );
+    loadFocusUi().then((ui) => {
+      if (this.ctx.isDestroyed) return;
+      const copy = ui.focusGateCopy(reason);
+      if (from === 'bar' && this.focusBar) this.focusBar.showGate(copy, onAction);
+      else this.panelTabBar?.showFocusGateNotice(copy, onAction);
+    }).catch(reportOpenFailure('focus'));
   }
 
   private openFocusEditor(from: 'tabs' | 'bar', onComplete?: () => void): void {
@@ -5792,7 +5795,7 @@ export class PanelLayoutManager implements AppModule {
   async addCustomWidget(spec: CustomWidgetSpec): Promise<void> {
     await saveWidget(spec);
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
-    saveLivePanels(this.ctx, this.ctx.panelSettings);
+    if (!saveLivePanels(this.ctx, this.ctx.panelSettings)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
     void this.importPanel(
       spec.id,
       () => import('@/components/CustomWidgetPanel'),
@@ -5804,9 +5807,10 @@ export class PanelLayoutManager implements AppModule {
   }
 
   addMcpPanel(spec: McpPanelSpec): void {
-    if (!saveMcpPanel(spec)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
+    const specSaved = saveMcpPanel(spec);
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
-    saveLivePanels(this.ctx, this.ctx.panelSettings);
+    const panelsSaved = saveLivePanels(this.ctx, this.ctx.panelSettings);
+    if (!specSaved || !panelsSaved) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
     void this.importPanel(
       spec.id,
       () => import('@/components/McpDataPanel'),
