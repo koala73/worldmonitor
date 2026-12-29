@@ -176,7 +176,11 @@ export async function searchImagery(
 
         const data = (await resp.json()) as StacSearchResponse;
         if (!Array.isArray(data?.features)) return null;
-        const scenes = data.features.map(mapFeature);
+        const validFeatures = data.features.filter(
+          f => f != null && typeof f === 'object' && typeof f.id === 'string' && f.id.length > 0 && f.geometry !== undefined,
+        );
+        if (data.features.length > 0 && validFeatures.length === 0) return null;
+        const scenes = validFeatures.map(mapFeature);
         const totalResults = data.numberMatched ?? data.context?.matched ?? scenes.length;
 
         return { scenes, totalResults };

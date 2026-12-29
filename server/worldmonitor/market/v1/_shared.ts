@@ -226,7 +226,7 @@ export async function fetchCoinPaprikaMarkets(
   const matched = await fetchCoinPaprikaTickersById(paprikaIds);
   const reverseMap = new Map(Object.entries(COINPAPRIKA_ID_MAP).map(([g, p]) => [p, g]));
 
-  return matched.flatMap(t => {
+  const items = matched.flatMap(t => {
     const q = t?.quotes?.USD;
     if (!q || typeof t.symbol !== 'string') return [];
     return [{
@@ -242,6 +242,10 @@ export async function fetchCoinPaprikaMarkets(
       sparkline_in_7d: undefined,
     }];
   });
+  if (matched.length > 0 && items.length === 0) {
+    throw new Error('CoinPaprika returned no usable market tickers');
+  }
+  return items;
 }
 
 // ========================================================================
