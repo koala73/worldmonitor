@@ -228,7 +228,7 @@ export async function fetchCoinPaprikaMarkets(
 
   const items = matched.flatMap(t => {
     const q = t?.quotes?.USD;
-    if (!q || typeof t.symbol !== 'string') return [];
+    if (!q || typeof q.price !== 'number' || !Number.isFinite(q.price) || q.price <= 0 || typeof t.symbol !== 'string') return [];
     return [{
       id: reverseMap.get(t.id) || t.id,
       current_price: q.price,
