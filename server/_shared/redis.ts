@@ -102,7 +102,7 @@ async function readCachedJsonInternal(
   try {
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
     if (timing) timing.headersAt = performance.now();
@@ -169,7 +169,7 @@ export async function getRawJson(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis credentials not configured');
   const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
     signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -232,7 +232,7 @@ export async function getCachedRawString(key: string): Promise<string | null> {
   if (!url || !token) return null;
   try {
     const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
     if (!resp.ok) return null;
@@ -826,7 +826,12 @@ export async function runRedisPipeline(
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
       return [];
     }
-    return (await response.json()) as RedisCommandResult[];
+    const data = await response.json();
+    if (!Array.isArray(data)) {
+      console.warn('[redis] runRedisPipeline returned non-array payload');
+      return [];
+    }
+    return data as RedisCommandResult[];
   } catch (err) {
     // sentry-coverage-ok: callers treat an empty result as a failed pipeline and
     // report it where it matters. Hundreds of these a day would flood Sentry.
@@ -911,6 +916,7 @@ export async function compareAndDeleteRedisKey(key: string, expectedValue: strin
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', finalKey, expectedValue]),
       signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
@@ -1007,6 +1013,8 @@ function withFetcherTimeout<T>(
   // Start the fetcher before the timer. A synchronous throw must leave no
   // timer behind, matching the previous call-site order.
   const fetcherPromise = fetcher(controller.signal);
+  // Prevent unhandled rejection if the timeout wins and aborts the fetcher.
+  fetcherPromise.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -1419,11 +1427,12 @@ export async function deleteRedisKey(key: string, raw = false): Promise<void> {
 
   try {
     const finalKey = raw ? key : prefixKey(key);
-    await fetch(`${url}/del/${encodeURIComponent(finalKey)}`, {
+    const resp = await fetch(`${url}/del/${encodeURIComponent(finalKey)}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
+    await resp.body?.cancel().catch(() => {});
   } catch (err) {
     console.warn('[redis] deleteRedisKey failed:', errMsg(err));
   }
