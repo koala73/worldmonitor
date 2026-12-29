@@ -1202,7 +1202,7 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
 
-    const body = await parseJsonObjectBody<{ userId?: string; channelType?: string }>(request);
+    const body = await parseJsonObjectBody<{ userId?: string; channelType?: string; channelId?: unknown; linkedAt?: unknown }>(request);
     if (!body) {
       return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
         status: 400,
@@ -1220,9 +1220,17 @@ http.route({
       });
     }
 
+    const { channelId, linkedAt } = body;
+    if ((channelId !== undefined && typeof channelId !== "string")
+      || (linkedAt !== undefined && typeof linkedAt !== "number")) {
+      return Response.json({ error: "INVALID_LINK" }, { status: 400 });
+    }
+
     await ctx.runMutation((internal as any).notificationChannels.deactivateChannelForUser, {
       userId: body.userId,
       channelType: body.channelType,
+      channelId,
+      linkedAt,
     });
 
     return new Response(JSON.stringify({ ok: true }), {
