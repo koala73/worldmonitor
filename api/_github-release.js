@@ -25,20 +25,21 @@ export async function fetchLatestRelease(userAgent, timeoutMs = 5000) {
   // degraded paths (/api/version -> 502, /api/download -> releases-page
   // redirect) (#7211). The Redis read above and every sibling upstash call
   // were already bounded; this was the gap.
-  let res;
+  let release;
   try {
-    res = await fetch(RELEASES_URL, {
+    const res = await fetch(RELEASES_URL, {
       headers: {
         'Accept': 'application/vnd.github+json',
         'User-Agent': userAgent,
       },
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (!res.ok) return null;
+    release = await res.json();
   } catch {
     return null;
   }
-  if (!res.ok) return null;
-  const release = await res.json();
+  if (!release || typeof release !== 'object') return null;
 
   try {
     await setCachedData(CACHE_KEY, release, CACHE_TTL_SECONDS);

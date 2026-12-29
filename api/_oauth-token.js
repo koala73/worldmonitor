@@ -58,13 +58,16 @@ async function fetchOAuthValue(key) {
   // prefix even though the shared pipeline helpers now prefix app-owned keys
   // by default.
   const resp = await fetch(`${creds.url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${creds.token}` },
+    headers: { Authorization: `Bearer ${creds.token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   // Throw on HTTP error so callers can distinguish Redis failure (→ 503) from missing token (→ 401).
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
 
   const data = await resp.json();
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Redis malformed response');
+  }
   if (!data.result) return null;
   try { return JSON.parse(data.result); } catch { return null; }
 }
