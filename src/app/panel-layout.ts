@@ -4420,6 +4420,8 @@ export class PanelLayoutManager implements AppModule {
       button.addEventListener('click', () => {
         void reloadIfServerAnswers().then((reloading) => { if (!reloading) button.remove(); });
       });
+      // A short panel has no room for both.
+      container.querySelector('.panel-error-radar')?.remove();
       container.append(button);
     });
   }

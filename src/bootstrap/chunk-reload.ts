@@ -325,8 +325,9 @@ async function reloadIfChunkIsGone(error: unknown, callerRetries: boolean): Prom
   const reportedOffline = isOffline();
   const url = chunkUrlOf(error);
   const state = await chunkState(url, fetchImpl);
-  // A connection that dropped after the answer would turn the reload into an error page.
-  if (state === 'unreachable' || (isOffline() && !reportedOffline)) return;
+  // A connection that changed meanwhile explains the failure: one that dropped
+  // would turn the reload into an error page, one that returned needs no reload.
+  if (state === 'unreachable' || isOffline() !== reportedOffline) return;
   if (state === 'served' && callerRetries && url) {
     const since = servedSince.get(url) ?? Date.now();
     servedSince.set(url, since);

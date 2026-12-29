@@ -251,6 +251,7 @@ describe('deferred panel whose code cannot be downloaded', () => {
       await failUntilGivenUp(fail);
       expect(button()?.textContent).toBe('Reload now');
       expect(countdown()).toBe('Retrying... (14s)');
+      expect(document.querySelector('.panel-error-radar')).toBeNull();
       button()!.click();
       await vi.advanceTimersByTimeAsync(0);
       expect(reload).toHaveBeenCalledTimes(1);
