@@ -8,6 +8,7 @@ import { openExternalUrl } from '@/services/external-navigation';
 import { normalizeExclusiveChoropleths } from '@/components/exclusive-choropleths';
 import type { AppContext } from '@/app/app-context';
 import type { LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
+import { loadLivePanels, saveLivePanels } from '@/app/live-layout';
 import { applyVisibleMapDimension } from '@/app/map-dimension-control';
 import { localizeShellMeta } from '@/app/shell-meta';
 import {
@@ -664,6 +665,20 @@ export class App {
     }
   };
 
+  /** Another window saved a list this one keeps in memory and would otherwise write back over it. */
+  private readonly handleSharedPreferenceStorage = (ev: Pick<StorageEvent, 'key' | 'newValue'>): void => {
+    if (!ev.newValue) return;
+    if (ev.key === STORAGE_KEYS.monitors) {
+      const monitorPanel = this.state.panels['monitors'] as MonitorPanel | undefined;
+      if (monitorPanel?.hasUnsavedChanges()) return;
+      this.applyCloudSyncedPrefsToRuntime([ev.key]);
+      return;
+    }
+    if (ev.key === STORAGE_KEYS.disabledFeeds) {
+      this.applyCloudSyncedPrefsToRuntime([ev.key]);
+    }
+  };
+
   private applyCloudSyncedPrefsToRuntime(keys: readonly string[], cloudSyncVersion?: number): void {
     if (keys.length === 0) return;
 
@@ -708,6 +723,11 @@ export class App {
       this.state.panelSettings = loadFromStorage<Record<string, PanelConfig>>(
         STORAGE_KEYS.panels,
         this.state.panelSettings,
+      );
+      // The account's layout replaced whatever tab the live keys held, and this window now shows it.
+      this.state.liveLayout?.claimApplied(
+        keySet.has(this.state.PANEL_ORDER_KEY),
+        keySet.has(`${this.state.PANEL_ORDER_KEY}-bottom-set`),
       );
       // Reconcile the freshly applied snapshot against the current
       // entitlement: a cloud blob written while the tier was unknown can carry
@@ -2885,6 +2905,7 @@ export class App {
     installSignUpResume(createSignUpResumeOverlay());
     installCloudPrefsSync(SITE_VARIANT);
     window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, this.handleCloudPrefsApplied);
+    window.addEventListener('storage', this.handleSharedPreferenceStorage);
     window.addEventListener(
       CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
       this.handleCloudPrefsSignInTerminal,
@@ -3654,7 +3675,7 @@ export class App {
    * pre-date the `proGated` marker, so they need the sweep).
    */
   private restoreProGatedPanelsForTier(cloudSyncVersion?: number): boolean {
-    const panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    const panelSettings = loadLivePanels(this.state);
     let restored = restoreProGatedPanels(panelSettings);
 
     // ── One-time recovery for pre-`proGated` damage ───────────────────
@@ -3721,7 +3742,7 @@ export class App {
 
     if (!panelGateStateChanged(panelSettings, restored)) return false;
 
-    saveToStorage(STORAGE_KEYS.panels, restored);
+    saveLivePanels(this.state, restored);
     this.state.panelSettings = restored;
     this.panelLayout.applyPanelSettings();
     this.state.unifiedSettings?.refreshPanelToggles();
@@ -3943,7 +3964,7 @@ export class App {
     // the dashboard-tab add/switch/load paths stay in lockstep (same cw-* and
     // count rules). isPro is false here — the isProUser() early-return above
     // already short-circuited pro users.
-    let panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    let panelSettings = loadLivePanels(this.state);
     let panelsChanged = false;
     try {
       if (!localStorage.getItem(FREE_MAP_PANEL_ACCESS_KEY)) {
@@ -3965,7 +3986,7 @@ export class App {
       }
     }
     if (panelsChanged) {
-      saveToStorage(STORAGE_KEYS.panels, clampedPanels);
+      saveLivePanels(this.state, clampedPanels);
       this.state.panelSettings = clampedPanels;
       // Auth and entitlement callbacks can reach this path after the layout
       // has mounted. Persisting the clamp is not enough in that case: remove
@@ -4015,6 +4036,7 @@ export class App {
     window.removeEventListener(I18N_RESOURCES_LOADED_EVENT, this.handleI18nResourcesLoaded);
     window.removeEventListener(WM_FOLLOWED_COUNTRIES_CAP_DROP, this.handleFollowedCountriesCapDrop);
     window.removeEventListener(CLOUD_PREFS_APPLIED_EVENT, this.handleCloudPrefsApplied);
+    window.removeEventListener('storage', this.handleSharedPreferenceStorage);
     window.removeEventListener(
       CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
       this.handleCloudPrefsSignInTerminal,

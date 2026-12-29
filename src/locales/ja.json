@@ -4693,6 +4693,8 @@
   "common": {
     "loading": "読み込み中...",
     "error": "エラー",
+    "openFailed": "開けませんでした。接続を確認して、もう一度お試しください。",
+    "openFailedOther": "開けませんでした。",
     "noData": "データなし",
     "noDataAvailable": "データなし",
     "retrying": "再試行中...",
@@ -4969,7 +4971,7 @@
     "newTabOptionsHint": "既に作成したタブは変わりません。",
     "useThisTabPanels": "このタブのパネルを使用",
     "useDefaultPanels": "デフォルトパネルを使用",
-    "newTabPanelsNotSaved": "保存できませんでした。このブラウザはサイトストレージをブロックしています。",
+    "newTabPanelsNotSaved": "保存できません。このサイトのサイトデータを許可するか、ブラウザストレージを解放してからもう一度お試しください。",
     "team": "チーム",
     "teamDashboards": "チームダッシュボード"
   },
@@ -5458,7 +5460,7 @@
     "cancel": "キャンセル",
     "saved": "このタブは{{countries}}にフォーカスされています。",
     "cleared": "フォーカスがクリアされました。このタブは世界全体を表示します。",
-    "notSaved": "保存できませんでした。このブラウザはサイトストレージをブロックしています。",
+    "notSaved": "保存できません。このサイトのサイトデータを許可するか、ブラウザストレージを解放してからもう一度お試しください。",
     "plusNeighbours_other": "+ {{count}}個の隣国",
     "filter": {
       "showing": "{{countries}}を表示中",

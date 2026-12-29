@@ -5,6 +5,7 @@ import type { IranEvent } from '@/generated/client/worldmonitor/conflict/v1/serv
 import type { ConflictEvent } from '@/services/conflict';
 import type { GpsJamHex } from '@/services/gps-interference';
 import type { OverlayId } from '@/utils/overlay-history';
+import type { LiveLayout } from './live-layout';
 
 // Geometry-resolved satellite-fire shape ingested into CII. Mirrors the inline
 // projection built in DataLoaderManager.loadFirmsData so the cache can replay it
@@ -183,6 +184,8 @@ export interface AppContext {
    */
   readonly initialCheckoutOrProFlow?: boolean;
   readonly PANEL_ORDER_KEY: string;
+  /** Set once the dashboard tabs load. Save panels through `saveLivePanels`. */
+  liveLayout?: LiveLayout;
   readonly PANEL_SPANS_KEY: string;
 }
 

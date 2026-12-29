@@ -4759,6 +4759,8 @@
   "common": {
     "loading": "Se încarcă...",
     "error": "Eroare",
+    "openFailed": "Nu s-a putut deschide. Verificați conexiunea și încercați din nou.",
+    "openFailedOther": "Nu s-a putut deschide.",
     "noData": "Nu există date disponibile",
     "noDataAvailable": "Nu există date disponibile",
     "retrying": "Se reîncercă...",
@@ -5035,7 +5037,7 @@
     "newTabOptionsHint": "Filele pe care le ai deja nu se schimbă.",
     "useThisTabPanels": "Folosiți panourile acestei file",
     "useDefaultPanels": "Folosiți panourile implicite",
-    "newTabPanelsNotSaved": "Nu s-a putut salva. Acest browser blochează stocarea pentru site.",
+    "newTabPanelsNotSaved": "Nu s-a putut salva. Permiteți datele site-ului pentru acest site sau eliberați spațiul de stocare al browserului, apoi încercați din nou.",
     "team": "Echipă",
     "teamDashboards": "Dashboard-uri de echipă"
   },
@@ -5524,7 +5526,7 @@
     "cancel": "Anulează",
     "saved": "Această filă este focalizată pe {{countries}}.",
     "cleared": "Focus șters. Această filă afișează întreaga lume.",
-    "notSaved": "Nu s-a putut salva. Browserul tău blochează stocarea site-ului.",
+    "notSaved": "Nu s-a putut salva. Permiteți datele site-ului pentru acest site sau eliberați spațiul de stocare al browserului, apoi încercați din nou.",
     "plusNeighbours_one": "+ {{count}} vecin",
     "plusNeighbours_few": "+ {{count}} vecini",
     "plusNeighbours_other": "+ {{count}} vecini",

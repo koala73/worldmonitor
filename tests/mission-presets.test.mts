@@ -412,7 +412,7 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
         return wrapped;
       }
       export function saveToStorage(key, value) {
-        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+        try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
       }
       export function loadFromStorage(key, fallback) {
         try {
@@ -2246,6 +2246,27 @@ describe('mission preset Undo and WebMCP mapCenter tracking (#12519)', () => {
 
     await waitForMissionTimers();
     assert.equal(callbacks.loadAllDataCalls, 0, 'Undo must cancel the pending mission data refresh timer');
+  });
+
+  it('undoes to the order on screen when the stored order is another window\'s tab', async () => {
+    const { ctx, callbacks, manager } = createMissionHarness();
+    localStorage.setItem('panel-order', JSON.stringify(['conflicts', 'markets']));
+    localStorage.setItem('panel-order-bottom-set', JSON.stringify(['conflicts']));
+    (ctx as { liveLayout?: unknown }).liveLayout = { isForeign: () => true, save: () => true };
+    const panelsGrid = document.createElement('div');
+    panelsGrid.id = 'panelsGrid';
+    for (const key of ['markets', 'live-news', 'conflicts']) {
+      const el = document.createElement('div');
+      el.dataset.panel = key;
+      panelsGrid.appendChild(el);
+    }
+    document.body.appendChild(panelsGrid);
+
+    manager.applyMissionPreset('macro-market-watch');
+    readToasts().at(-1)!.action!.onClick();
+    assert.deepEqual(callbacks.appliedOrderArgs.at(-1), ['markets', 'live-news', 'conflicts']);
+    assert.deepEqual(callbacks.appliedBottomArgs.at(-1), []);
+    await waitForMissionTimers();
   });
 
   it('guards Undo across tab switches, supports resetMissionPreset Undo, and ignores destroyed instances', async () => {

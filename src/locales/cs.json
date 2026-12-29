@@ -4792,6 +4792,8 @@
   "common": {
     "loading": "Načítání...",
     "error": "Chyba",
+    "openFailed": "Nepodařilo se to otevřít. Zkontrolujte připojení a zkuste to znovu.",
+    "openFailedOther": "Nepodařilo se to otevřít.",
     "noData": "Data nejsou k dispozici",
     "noDataAvailable": "Nejsou k dispozici žádná data",
     "retrying": "Opakuji pokus...",
@@ -5068,7 +5070,7 @@
     "newTabOptionsHint": "Karty, které již máte, se nemění.",
     "useThisTabPanels": "Použít panely této karty",
     "useDefaultPanels": "Použít výchozí panely",
-    "newTabPanelsNotSaved": "Nepodařilo se uložit. Tento prohlížeč blokuje ukládání dat na webu.",
+    "newTabPanelsNotSaved": "Nepodařilo se uložit. Povolte data webu pro tento web nebo uvolněte úložiště prohlížeče a zkuste to znovu.",
     "team": "Tým",
     "teamDashboards": "Týmové dashboardy"
   },
@@ -5557,7 +5559,7 @@
     "cancel": "Zrušit",
     "saved": "Tato karta je zaměřena na {{countries}}.",
     "cleared": "Zaměření vymazáno. Tato karta ukazuje celý svět.",
-    "notSaved": "Nelze uložit. Tento prohlížeč blokuje ukládání na webu.",
+    "notSaved": "Nepodařilo se uložit. Povolte data webu pro tento web nebo uvolněte úložiště prohlížeče a zkuste to znovu.",
     "plusNeighbours_one": "+ {{count}} sousední země",
     "plusNeighbours_few": "+ {{count}} sousední země",
     "plusNeighbours_many": "+ {{count}} sousedů",

@@ -419,13 +419,13 @@ export class CircuitBreaker<T> {
     this.lastDataState = { mode: 'live', timestamp, offline: false };
   }
 
-  private writeCacheEntry(data: T, cacheKey: string, timestamp: number): void {
+  private writeCacheEntry(data: T, cacheKey: string, timestamp: number, persist = this.persistEnabled): void {
     // Delete first so re-insert moves key to most-recent position
     this.cache.delete(cacheKey);
     this.cache.set(cacheKey, { data, timestamp });
     this.evictIfNeeded();
 
-    if (this.persistEnabled) {
+    if (persist) {
       this.writePersistentCache(data, cacheKey);
     }
   }
@@ -537,6 +537,13 @@ export class CircuitBreaker<T> {
        * entries until they are replaced.
        */
       maxServeAgeMs?: number;
+      /**
+       * Override persistent storage for this cacheKey (default: true when the
+       * breaker has `persistCache: true`). Set false for keys whose responses
+       * carry `Cache-Control: no-store` or caller-scoped data that must stay
+       * in memory only.
+       */
+      persist?: boolean;
     } = {},
   ): Promise<R> {
     const offline = isDesktopOfflineMode();
@@ -546,6 +553,7 @@ export class CircuitBreaker<T> {
     const staleRefreshMode = options.staleRefreshMode ?? 'background';
     const forceRefresh = options.forceRefresh ?? false;
     const maxServeAgeMs = options.maxServeAgeMs;
+    const shouldPersist = this.persistEnabled && (options.persist ?? true);
     const isServable = (entry: CacheEntry<T>): boolean => (
       maxServeAgeMs === undefined
       || (Number.isFinite(entry.timestamp) && Date.now() - entry.timestamp < maxServeAgeMs)
@@ -554,7 +562,7 @@ export class CircuitBreaker<T> {
 
     try {
       // Hydrate from persistent storage on first call (~1-5ms IndexedDB read)
-      if (this.persistEnabled && !this.persistentLoadedKeys.has(cacheKey)) {
+      if (this.persistEnabled && shouldPersist && !this.persistentLoadedKeys.has(cacheKey)) {
         await this.hydratePersistentCache(cacheKey);
       }
 
@@ -570,7 +578,7 @@ export class CircuitBreaker<T> {
         const entry = this.getCacheEntry(cacheKey);
         if (entry !== null && (!shouldCache(entry.data as R) || !isServable(entry))) {
           this.evictCacheKey(cacheKey);
-          if (this.persistEnabled) this.deletePersistentCache(cacheKey);
+          if (shouldPersist) this.deletePersistentCache(cacheKey);
           return null;
         }
         return entry;
@@ -662,7 +670,7 @@ export class CircuitBreaker<T> {
               this.markSuccess(now);
               if (shouldCache(result)) {
                 if (!this.isCacheClearedSince(cacheKey, startSeq)) {
-                  this.writeCacheEntry(result, cacheKey, now);
+                  this.writeCacheEntry(result, cacheKey, now, shouldPersist);
                 }
                 return { kind: 'cacheable', data: result };
               }
@@ -676,7 +684,7 @@ export class CircuitBreaker<T> {
                 // the same condition and silently skips writing again.
                 // Opt-in by design — see option doc. (#3795 review-2 P1.)
                 this.evictCacheKey(cacheKey);
-                if (this.persistEnabled) this.deletePersistentCache(cacheKey);
+                if (shouldPersist) this.deletePersistentCache(cacheKey);
               }
               // Else: preserve the stale entry across transient upstream
               // blips so the user keeps seeing valid (if old) data. This is
@@ -746,7 +754,7 @@ export class CircuitBreaker<T> {
           const now = Date.now();
           this.markSuccess(now);
           if (shouldCache(result) && !this.isCacheClearedSince(cacheKey, startSeq)) {
-            this.writeCacheEntry(result, cacheKey, now);
+            this.writeCacheEntry(result, cacheKey, now, shouldPersist);
           }
           return { kind: 'success', data: result };
         } catch (e) {

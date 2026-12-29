@@ -2023,7 +2023,7 @@
         "hoursAgo": "{{count}}小時前",
         "daysAgo": "{{count}}天前"
       },
-      "breakingAlertsNotSaved": "無法儲存。請允許此網站儲存資料或清理瀏覽器儲存空間，然後重試。"
+      "breakingAlertsNotSaved": "無法儲存。請允許此網站儲存資料或釋放瀏覽器儲存空間，然後重試。"
     },
     "countryTimeline": {
       "now": "現在",
@@ -4693,6 +4693,8 @@
   "common": {
     "loading": "載入中...",
     "error": "錯誤",
+    "openFailed": "無法開啟。請檢查網路連線後重試。",
+    "openFailedOther": "無法開啟。",
     "noData": "無可用資料",
     "noDataAvailable": "無可用資料",
     "retrying": "正在重試...",
@@ -4969,7 +4971,7 @@
     "newTabOptionsHint": "已有的標籤頁不會改變。",
     "useThisTabPanels": "使用此標籤頁的面板",
     "useDefaultPanels": "使用預設面板",
-    "newTabPanelsNotSaved": "無法儲存。瀏覽器阻止了網站儲存。",
+    "newTabPanelsNotSaved": "無法儲存。請允許此網站儲存資料或釋放瀏覽器儲存空間，然後重試。",
     "team": "團隊",
     "teamDashboards": "團隊儀表盤"
   },
@@ -5458,7 +5460,7 @@
     "cancel": "取消",
     "saved": "此標籤頁聚焦於 {{countries}}。",
     "cleared": "聚焦已清除。此標籤頁顯示整個世界。",
-    "notSaved": "無法儲存。此瀏覽器阻止了網站儲存。",
+    "notSaved": "無法儲存。請允許此網站儲存資料或釋放瀏覽器儲存空間，然後重試。",
     "plusNeighbours_other": "+ {{count}} 個相鄰國家",
     "filter": {
       "showing": "顯示 {{countries}}",
