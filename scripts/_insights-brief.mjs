@@ -104,6 +104,16 @@ export const BRIEF_REJECTIONS = Object.freeze({
 // no-unbounded-payload rule applies.
 const REJECTION_FEEDBACK_MAX_DETAIL_CHARS = 80;
 
+/**
+ * The Railway log line for a lead repair. Fixed words only: the rejection
+ * detail can quote model output, so the line names the gate and what happened
+ * to the new opener, never the text.
+ */
+export function briefRepairLogLine(brief, validatorMode) {
+  const opener = brief.leadOpener ?? 'original';
+  return `  [brief_repair ${String(validatorMode).toUpperCase()}] dropped ${brief.droppedLeadSentences} lead sentence(s) (first: ${brief.droppedLeadRejection}, opener: ${opener}) — published the surviving lead`;
+}
+
 export function synthesisRejectionFeedback(rejection) {
   const code = rejection?.code;
   if (!code) return null;
@@ -686,6 +696,9 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   }
   const survivors = leadDecisions.filter((decision) => decision.accepted);
   const survivingSentences = survivors.map((decision) => decision.text);
+  // Which repair the opener got, for the repair log: null when the first
+  // sentence survived, else 'clean', 'connective-stripped' or 'connective-kept'.
+  let leadOpener = null;
   // #13101: the opening sentence was dropped, so a connective on the new first
   // sentence points at nothing. Only the opener: a later connective still has
   // an accepted sentence before it.
@@ -704,6 +717,8 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
     );
     const namedInHeadline = asName !== null && citedTitles.some((title) => asName.test(title));
     const stripped = namedInHeadline ? opener : opener.replace(LEADING_CONNECTIVE, '');
+    if (connective === undefined) leadOpener = 'clean';
+    else leadOpener = namedInHeadline ? 'connective-kept' : 'connective-stripped';
     if (stripped !== opener) {
       // Capitalize a plain lowercase word ("the"), never a mixed-case name
       // ("eBay", "iPhone") that the proper-noun gate accepted as written.
@@ -794,6 +809,7 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
       strippedCitations,
       sourceAttributions,
       droppedLeadSentences,
+      leadOpener,
       // What the first dropped sentence tripped on, for the repair log and the
       // resample-feedback path — null on a clean compose.
       droppedLeadRejection: firstDrop?.rejection ?? null,
