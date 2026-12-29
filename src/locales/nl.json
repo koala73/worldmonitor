@@ -4307,6 +4307,7 @@
   "common": {
     "loading": "Laden...",
     "error": "Er is een fout opgetreden",
+    "openFailed": "Openen is niet gelukt. Controleer je verbinding en probeer het opnieuw.",
     "retrying": "Opnieuw proberen...",
     "failedToLoad": "Laden van gegevens mislukt",
     "noDataShort": "Geen gegevens",

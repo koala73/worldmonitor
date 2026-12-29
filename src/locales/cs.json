@@ -4792,6 +4792,7 @@
   "common": {
     "loading": "Načítání...",
     "error": "Chyba",
+    "openFailed": "Nepodařilo se to otevřít. Zkontrolujte připojení a zkuste to znovu.",
     "noData": "Data nejsou k dispozici",
     "noDataAvailable": "Nejsou k dispozici žádná data",
     "retrying": "Opakuji pokus...",

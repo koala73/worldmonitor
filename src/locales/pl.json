@@ -4792,6 +4792,7 @@
   "common": {
     "loading": "Ładowanie...",
     "error": "Błąd",
+    "openFailed": "Nie udało się tego otworzyć. Sprawdź połączenie i spróbuj ponownie.",
     "noData": "Brak danych",
     "retrying": "Ponawiam próbę...",
     "failedToLoad": "Nie udało się załadować danych",

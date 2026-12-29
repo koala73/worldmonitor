@@ -307,14 +307,15 @@ export function loadMcpPanels(): McpPanelSpec[] {
   return loadFromStorage<McpPanelSpec[]>(STORAGE_KEY, []);
 }
 
-export function saveMcpPanel(spec: McpPanelSpec): void {
+/** Returns false when the browser refused the write. */
+export function saveMcpPanel(spec: McpPanelSpec): boolean {
   const existing = loadMcpPanels().filter(p => p.id !== spec.id);
   const normalizedSpec = {
     ...spec,
     refreshIntervalMs: normalizeMcpRefreshIntervalMs(spec.refreshIntervalMs),
   };
   const updated = [...existing, normalizedSpec].slice(-MAX_PANELS);
-  saveToStorage(STORAGE_KEY, updated);
+  return saveToStorage(STORAGE_KEY, updated);
 }
 
 export function deleteMcpPanel(id: string): void {

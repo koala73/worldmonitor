@@ -4795,6 +4795,7 @@
   "common": {
     "loading": "Betöltés...",
     "error": "Hiba",
+    "openFailed": "Nem sikerült megnyitni. Ellenőrizd a kapcsolatot, és próbáld újra.",
     "noData": "Nincs elérhető adat",
     "noDataAvailable": "Nincs elérhető adat",
     "retrying": "Újra próbálkozás...",

@@ -153,7 +153,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
         </div>
         <div class="mcp-form-group">
           <label class="mcp-label">${escapeHtml(t('mcp.panelTitle'))}</label>
-          <input class="mcp-input mcp-panel-title" type="text"
+          <input class="mcp-input mcp-panel-title" type="text" maxlength="100"
             placeholder="${escapeHtml(t('mcp.panelTitlePlaceholder'))}"
             value="${escapeHtml(existing?.title ?? '')}" />
         </div>

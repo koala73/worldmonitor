@@ -1,3 +1,4 @@
+import { reportOpenFailure } from '@/services/open-failure';
 import { countrySignalsFromMilitary, recoverCountrySignals } from '@/services/country-signals';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { CountrySectionError } from '@/services/country-brief-error';
@@ -459,7 +460,8 @@ export class CountryIntelManager implements AppModule {
         action: () => {
           this.closeBriefForSatelliteSheet();
           void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
-            openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map));
+            openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map))
+            .catch(reportOpenFailure('orbital-watch'));
         },
       });
       items.push({
@@ -522,7 +524,8 @@ export class CountryIntelManager implements AppModule {
       action: () => {
         this.closeBriefForSatelliteSheet();
         void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
-          openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }));
+          openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }))
+          .catch(reportOpenFailure('orbital-watch'));
       },
     });
     return items;

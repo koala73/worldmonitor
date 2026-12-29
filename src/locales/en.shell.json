@@ -225,6 +225,7 @@
     "dismiss": "Dismiss",
     "loading": "Loading...",
     "error": "Error",
+    "openFailed": "Couldn't open this. Check your connection and try again.",
     "noData": "No data available",
     "noDataAvailable": "No data available",
     "retrying": "Retrying...",

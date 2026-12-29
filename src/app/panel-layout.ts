@@ -6,6 +6,7 @@ import {
   serverAnswers,
 } from '@/bootstrap/chunk-reload';
 import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
+import { reportOpenFailure } from '@/services/open-failure';
 import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
 import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
@@ -2523,7 +2524,7 @@ export class PanelLayoutManager implements AppModule {
         if (from === 'bar' && this.focusBar) this.focusBar.showGate(copy, onAction);
         else this.panelTabBar?.showFocusGateNotice(copy, onAction);
       },
-      (err: unknown) => console.error('[focus] focus UI failed to load', err),
+      reportOpenFailure('focus'),
     );
   }
 
@@ -2575,11 +2576,11 @@ export class PanelLayoutManager implements AppModule {
         },
       });
     }).catch((err) => {
-      console.error('[focus] editor failed to load', err);
       if (onComplete) {
+        console.error('[focus] editor failed to load', err);
         if (!this.ctx.isDestroyed) finish();
       } else {
-        showToast(t('teamDashboards.failed'));
+        reportOpenFailure('focus')(err);
       }
     });
   }
@@ -5496,7 +5497,7 @@ export class PanelLayoutManager implements AppModule {
     mcpBlock.addEventListener('click', () => {
       void import('@/components/McpConnectModal').then((m) => m.openMcpConnectModal({
         onComplete: (spec) => this.addMcpPanel(spec),
-      })).catch((err) => console.error('[mcp-connect] failed to lazy-load McpConnectModal', err));
+      })).catch(reportOpenFailure('mcp-connect'));
     });
     panelsGrid.appendChild(mcpBlock);
 
@@ -5803,7 +5804,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   addMcpPanel(spec: McpPanelSpec): void {
-    saveMcpPanel(spec);
+    if (!saveMcpPanel(spec)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
     saveLivePanels(this.ctx, this.ctx.panelSettings);
     void this.importPanel(

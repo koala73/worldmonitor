@@ -4759,6 +4759,7 @@
   "common": {
     "loading": "Se încarcă...",
     "error": "Eroare",
+    "openFailed": "Nu s-a putut deschide. Verificați conexiunea și încercați din nou.",
     "noData": "Nu există date disponibile",
     "noDataAvailable": "Nu există date disponibile",
     "retrying": "Se reîncercă...",

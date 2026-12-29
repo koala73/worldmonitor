@@ -4838,6 +4838,7 @@
   "common": {
     "loading": "Učitavanje...",
     "error": "Greška",
+    "openFailed": "Otvaranje nije uspjelo. Provjerite vezu i pokušajte ponovno.",
     "noData": "Nema dostupnih podataka",
     "noDataAvailable": "Nema dostupnih podataka",
     "retrying": "Pokušaj ponovno...",

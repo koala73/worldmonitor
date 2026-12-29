@@ -4759,6 +4759,7 @@
   "common": {
     "loading": "Chargement...",
     "error": "Erreur",
+    "openFailed": "Ouverture impossible. Vérifiez votre connexion et réessayez.",
     "noData": "Aucune donnée disponible",
     "retrying": "Nouvelle tentative...",
     "failedToLoad": "Échec du chargement des données",

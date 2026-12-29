@@ -4693,6 +4693,7 @@
   "common": {
     "loading": "読み込み中...",
     "error": "エラー",
+    "openFailed": "開けませんでした。接続を確認して、もう一度お試しください。",
     "noData": "データなし",
     "noDataAvailable": "データなし",
     "retrying": "再試行中...",

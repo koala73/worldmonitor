@@ -4795,6 +4795,7 @@
   "common": {
     "loading": "Inapakia...",
     "error": "Hitilafu",
+    "openFailed": "Imeshindwa kufungua. Angalia muunganisho wako na ujaribu tena.",
     "noData": "Hakuna data inayopatikana",
     "noDataAvailable": "Hakuna data inayopatikana",
     "retrying": "Inajaribu tena...",

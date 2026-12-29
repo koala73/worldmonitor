@@ -4726,6 +4726,7 @@
   "common": {
     "loading": "Yükleniyor...",
     "error": "Hata",
+    "openFailed": "Açılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
     "noData": "Veri mevcut değil",
     "noDataAvailable": "Veri mevcut değil",
     "retrying": "Tekrar deneniyor...",

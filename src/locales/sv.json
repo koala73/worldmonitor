@@ -4307,6 +4307,7 @@
   "common": {
     "loading": "Laddar...",
     "error": "Ett fel inträffade",
+    "openFailed": "Det gick inte att öppna. Kontrollera anslutningen och försök igen.",
     "retrying": "Försöker igen...",
     "failedToLoad": "Kunde inte ladda data",
     "noDataShort": "Inga data",

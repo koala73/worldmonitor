@@ -4726,6 +4726,7 @@
   "common": {
     "loading": "Laden...",
     "error": "Fehler",
+    "openFailed": "Das konnte nicht geöffnet werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "noData": "Keine Daten verfügbar",
     "retrying": "Wird wiederholt...",
     "failedToLoad": "Vorübergehend nicht verfügbar – wird wiederholt",

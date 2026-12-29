@@ -4693,6 +4693,7 @@
   "common": {
     "loading": "Đang tải...",
     "error": "Lỗi",
+    "openFailed": "Không thể mở. Hãy kiểm tra kết nối và thử lại.",
     "noData": "Không có dữ liệu",
     "noDataAvailable": "Không có dữ liệu",
     "retrying": "Đang thử lại...",

@@ -11,6 +11,7 @@ import { applyVisibleMapDimension } from '@/app/map-dimension-control';
 import type { UnifiedSettingsConfig } from '@/components/UnifiedSettings';
 import type { AirlineIntelPanel } from '@/components/AirlineIntelPanel';
 import type { CustomWidgetPanel } from '@/components/CustomWidgetPanel';
+import { reportOpenFailure } from '@/services/open-failure';
 import { deleteWidget, getWidget, saveWidget, isProUser, isProTierResolved } from '@/services/widget-store';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { isOrbitalLookupOpen } from '@/services/orbital/lookup-host';
@@ -295,9 +296,8 @@ class LazyUnifiedSettings implements UnifiedSettingsController {
       // rejects; that cancellation is also an expected teardown path.
       const actionWasCancelled = pendingGate !== null && !pendingGate.isCurrent();
       if (this.destroyed || actionWasCancelled) return false;
-      console.warn('[settings] Failed to load settings window:', error);
       pendingGate?.cancel();
-      showToast(t('common.error'));
+      reportOpenFailure('settings')(error);
       return false;
     });
   }
@@ -1133,10 +1133,10 @@ export class EventHandlerManager implements AppModule {
       void import('@/components/McpConnectModal').then((m) => m.openMcpConnectModal({
         existingSpec: spec,
         onComplete: (updated) => {
-          saveMcpPanel(updated);
+          if (!saveMcpPanel(updated)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
           (this.ctx.panels[updated.id] as McpDataPanel | undefined)?.updateSpec(updated);
         },
-      })).catch((err) => console.error('[mcp-connect] failed to lazy-load McpConnectModal', err));
+      })).catch(reportOpenFailure('mcp-connect'));
     }) as EventListener);
 
     // undo via Ctrl/Cmd+Z
@@ -1825,10 +1825,13 @@ export class EventHandlerManager implements AppModule {
         }, 0);
       })
       .catch((err) => {
-        if (openToken === this.missionPopoverOpenToken) {
-          this.missionPopoverOpening = false;
+        const superseded = openToken !== this.missionPopoverOpenToken;
+        if (!superseded) this.missionPopoverOpening = false;
+        if (superseded || trigger === 'auto' || this.ctx.isDestroyed) {
+          console.warn('[mission-picker] failed to load popover module', err);
+          return;
         }
-        console.warn('[mission-picker] failed to load popover module', err);
+        reportOpenFailure('mission-picker')(err);
       });
   }
 
@@ -3870,6 +3873,7 @@ export class EventHandlerManager implements AppModule {
   private setupMapDimensionToggle(): void {
     const toggle = document.getElementById('mapDimensionToggle');
     if (!toggle) return;
+    let latestSwitch = 0;
     toggle.querySelectorAll<HTMLButtonElement>('.map-dim-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mode;
@@ -3877,7 +3881,11 @@ export class EventHandlerManager implements AppModule {
         const isGlobe = mode === 'globe';
         const alreadyGlobe = this.ctx.map?.isGlobeMode() ?? false;
         if (isGlobe === alreadyGlobe) return;
-        void applyVisibleMapDimension(this.ctx, isGlobe ? '3d' : '2d');
+        const thisSwitch = ++latestSwitch;
+        void applyVisibleMapDimension(this.ctx, isGlobe ? '3d' : '2d').then((result) => {
+          if (thisSwitch !== latestSwitch || this.ctx.isDestroyed || !result.fellBack) return;
+          reportOpenFailure('map-dimension')(result);
+        });
       });
     });
   }

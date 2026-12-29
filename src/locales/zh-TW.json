@@ -4693,6 +4693,7 @@
   "common": {
     "loading": "載入中...",
     "error": "錯誤",
+    "openFailed": "無法開啟。請檢查網路連線後重試。",
     "noData": "無可用資料",
     "noDataAvailable": "無可用資料",
     "retrying": "正在重試...",

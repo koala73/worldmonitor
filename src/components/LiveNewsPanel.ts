@@ -1,4 +1,5 @@
 import { Panel } from './Panel';
+import { reportOpenFailure } from '@/services/open-failure';
 import { isDesktopRuntime } from '@/services/runtime';
 import { t } from '../services/i18n';
 import { getPanelDisplayName } from '@/services/panel-display-name';
@@ -640,7 +641,11 @@ export class LiveNewsPanel extends Panel {
 
     import('@/live-channels-window').then(async ({ initLiveChannelsWindow }) => {
       await initLiveChannelsWindow(container);
-    }).catch(console.error);
+    }).catch((error: unknown) => {
+      if (!overlay.isConnected) return;
+      dismiss();
+      reportOpenFailure('live-channels')(error);
+    });
 
     const dismiss = () => {
       focusTrap.deactivate();
