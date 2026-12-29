@@ -3940,11 +3940,22 @@ function buildImpactExpansionContinuityRecord(stateUnit, priorStateUnits = []) {
   };
 }
 
+let cachedImpactRouteMatchers = null;
+function getImpactRouteMatchers() {
+  if (!cachedImpactRouteMatchers) {
+    cachedImpactRouteMatchers = Object.keys(CHOKEPOINT_MARKET_REGIONS)
+      .sort((a, b) => b.length - a.length)
+      .map((route) => ({
+        route,
+        pattern: new RegExp(`\\b${route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'),
+      }));
+  }
+  return cachedImpactRouteMatchers;
+}
+
 function extractImpactRouteFacilityKey(texts = [], dominantRegion = '') {
   const joined = texts.filter(Boolean).join(' ');
-  const knownRoutes = Object.keys(CHOKEPOINT_MARKET_REGIONS).sort((a, b) => b.length - a.length);
-  for (const route of knownRoutes) {
-    const pattern = new RegExp(`\\b${route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+  for (const { route, pattern } of getImpactRouteMatchers()) {
     if (pattern.test(joined)) return route;
   }
   const facilityMatch = joined.match(IMPACT_FACILITY_RE);

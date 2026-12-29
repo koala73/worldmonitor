@@ -1295,9 +1295,16 @@ const TELEGRAM_MAX_LEN = 4096;
 
 function sanitizeTelegramHtml(html) {
   let out = html.replace(/<[^>]*$/, '');
-  for (const tag of ['b', 'i', 'u', 's', 'code', 'pre']) {
-    const opens = (out.match(new RegExp(`<${tag}>`, 'g')) || []).length;
-    const closes = (out.match(new RegExp(`</${tag}>`, 'g')) || []).length;
+  for (const [tag, openRe, closeRe] of [
+    ['b', /<b>/g, /<\/b>/g],
+    ['i', /<i>/g, /<\/i>/g],
+    ['u', /<u>/g, /<\/u>/g],
+    ['s', /<s>/g, /<\/s>/g],
+    ['code', /<code>/g, /<\/code>/g],
+    ['pre', /<pre>/g, /<\/pre>/g],
+  ]) {
+    const opens = (out.match(openRe) || []).length;
+    const closes = (out.match(closeRe) || []).length;
     for (let i = closes; i < opens; i++) out += `</${tag}>`;
   }
   // Digest titles are <a href> links (#9214); a cut inside one must close it.

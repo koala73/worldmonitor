@@ -235,9 +235,10 @@ function usniParseArticle(html, articleUrl, articleDate, articleTitle) {
   }
 
   for (const sg of strikeGroups) {
-    const wingMatch = html.match(new RegExp(sg.name + '[\\s\\S]{0,500}Carrier Air Wing\\s*(\\w+)', 'i'));
+    const escapedName = sg.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wingMatch = html.match(new RegExp(escapedName + '[\\s\\S]{0,500}Carrier Air Wing\\s*(\\w+)', 'i'));
     if (wingMatch) sg.airWing = `Carrier Air Wing ${wingMatch[1]}`;
-    const desronMatch = html.match(new RegExp(sg.name + '[\\s\\S]{0,500}Destroyer Squadron\\s*(\\w+)', 'i'));
+    const desronMatch = html.match(new RegExp(escapedName + '[\\s\\S]{0,500}Destroyer Squadron\\s*(\\w+)', 'i'));
     if (desronMatch) sg.destroyerSquadron = `Destroyer Squadron ${desronMatch[1]}`;
     sg.escorts = [...new Set(sg.escorts)];
   }

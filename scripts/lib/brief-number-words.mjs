@@ -853,8 +853,6 @@ function extractLatin(text, spec) {
         usedScale = n;
       } else if (n === 100) {
         current = (current || 1) * 100;
-      } else if (n >= 20 && n < 100) {
-        current += n;
       } else {
         current += n;
       }

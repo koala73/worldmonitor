@@ -4458,11 +4458,14 @@ async function seedCommodityQuotes() {
   const missing = [];
   // Last trade (unix seconds) per quote: a move's session key (#10873).
   const lastTradeAtBySymbol = new Map();
-  const toQuote = async (symbol, meta, yahoo) => (lastTradeAtBySymbol.set(symbol, yahoo.lastTradeAt), {
-    symbol, name: meta.name, display: meta.display, price: yahoo.price, change: yahoo.change,
-    ...(await _commoditySparkline(symbol, yahoo)),
-    ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
-  });
+  const toQuote = async (symbol, meta, yahoo) => {
+    lastTradeAtBySymbol.set(symbol, yahoo.lastTradeAt);
+    return {
+      symbol, name: meta.name, display: meta.display, price: yahoo.price, change: yahoo.change,
+      ...(await _commoditySparkline(symbol, yahoo)),
+      ...energyQuoteProvenance(symbol, 'Yahoo Finance', 'futures', yahoo.lastTradeAt * 1000),
+    };
+  };
   for (const s of COMMODITY_SYMBOLS) {
     const meta = COMMODITY_META.get(s) || { name: s, display: s };
     const yahoo = await fetchYahooChartDirect(s);
@@ -15986,7 +15989,10 @@ function compactWidgetToolJson(text, symbols = []) {
       const hit = x => wanted.includes(String(x?.symbol).toUpperCase());
       if (wanted.length && path.endsWith('.quotes') && v.some(hit)) {
         filtered.push(path);
-        return v.filter(hit).map((x, i) => (found.add(String(x.symbol).toUpperCase()), shrink(x, `${path}.${i}`)));
+        return v.filter(hit).map((x, i) => {
+          found.add(String(x.symbol).toUpperCase());
+          return shrink(x, `${path}.${i}`);
+        });
       }
       return v.map((x, i) => shrink(x, `${path}.${i}`));
     }
@@ -16254,7 +16260,11 @@ async function performWidgetWebSearch(query) {
     try {
       const res = await fetch('https://api.exa.ai/search', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': WIDGET_EXA_KEY },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': WIDGET_EXA_KEY,
+          'User-Agent': 'worldmonitor-relay/1.0',
+        },
         body: JSON.stringify({
           query,
           numResults: 8,
