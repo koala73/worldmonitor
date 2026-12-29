@@ -25,10 +25,18 @@ const DEPARTED_KEY = `worldmonitor-tabs-departed-v1:${SITE_VARIANT}`;
 /** Must match `UNKNOWN_ACCOUNT` in `tab-cloud-sync.ts`. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
-/** An account is signed in, so account sync carries tab changes between windows. */
+/** The signed-in account this page runs no tab sync for (turned off, not loaded, or given up). */
+let unsyncedAccount: string | null = null;
+
+/**
+ * An account is signed in and account sync carries tab changes between
+ * windows. With sync not running for it, the windows share the stored tabs
+ * themselves, as they do signed out.
+ */
 export function tabsBelongToAccount(): boolean {
   const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
-  return !signedIn.ok || Boolean(signedIn.value);
+  if (!signedIn.ok) return true;
+  return Boolean(signedIn.value) && markerAccount(signedIn.value) !== unsyncedAccount;
 }
 
 let loadPromise: Promise<TabCloudSyncRuntime> | null = null;
@@ -260,6 +268,7 @@ export async function startTabSyncForUser(options: {
   isCurrent: () => boolean;
 }): Promise<void> {
   const gen = ++authGeneration;
+  unsyncedAccount = null;
   clearPendingSignInMutations();
   pendingSignInGen = gen;
   pendingSignInUserId = options.userId;
@@ -281,6 +290,7 @@ export async function startTabSyncForUser(options: {
     console.warn('[tab-sync] Failed to load tab-cloud-sync chunk:', err);
     if (pendingSignInGen === gen) clearPendingSignInMutations();
     if (gen === authGeneration && options.isCurrent()) {
+      unsyncedAccount = options.userId;
       options.onSyncDisabledOrStopped();
     }
     return;
@@ -300,11 +310,16 @@ export async function startTabSyncForUser(options: {
   }
   if (!willSync) {
     mod.stopTabSync();
+    // With sync on, a refusal can mean the stored tabs are not this page's.
+    if (!options.cloudSyncEnabled) unsyncedAccount = options.userId;
     options.onSyncDisabledOrStopped();
     return;
   }
   options.onSyncReady();
-  mod.startTabSync(options.userId, options.host, options.onSyncDisabledOrStopped);
+  mod.startTabSync(options.userId, options.host, (reason) => {
+    if (gen === authGeneration && reason !== 'wrong-account') unsyncedAccount = options.userId;
+    options.onSyncDisabledOrStopped();
+  });
   if (hadLocalChange) {
     mod.notifyTabsChangedLocally();
   }
@@ -319,6 +334,7 @@ export async function startTabSyncForUser(options: {
  */
 export function signOutTabSync(host: TabSyncHost, userId?: string | null): void {
   authGeneration += 1;
+  unsyncedAccount = null;
   const departingDeletesAccount = (
     pendingSignInUserId !== null
     && (!userId || userId === pendingSignInUserId)

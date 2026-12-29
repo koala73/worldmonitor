@@ -30,6 +30,49 @@ describe('tab-cloud-sync-lazy race guards', () => {
     localStorage.clear();
   });
 
+  it('leaves tabs to account sync only while it runs for the signed-in account', async () => {
+    let stop!: (reason: string) => void;
+    const willSync = { value: true };
+    vi.doMock('@/services/tab-cloud-sync', () => ({
+      notePageTabsLoaded: vi.fn(),
+      notifyTabsChangedLocally: vi.fn(),
+      recordTabDeleted: vi.fn(),
+      prepareTabSyncSignIn: vi.fn(() => ({ willSync: willSync.value })),
+      startTabSync: vi.fn((_user: string, _host: TabSyncHost, onStopped: typeof stop) => { stop = onStopped; }),
+      stopTabSync: vi.fn(),
+      signOutTabSync: vi.fn(),
+    }));
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const marker = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    const start = (cloudSyncEnabled: boolean) => lazy.startTabSyncForUser({
+      userId: 'user-a',
+      cloudSyncEnabled,
+      host: makeHost(() => null),
+      onSyncReady: () => {},
+      onSyncDisabledOrStopped: () => {},
+      isCurrent: () => true,
+    });
+
+    expect(lazy.tabsBelongToAccount()).toBe(false);
+    localStorage.setItem(marker, 'user-a#1');
+    await start(true);
+    expect(lazy.tabsBelongToAccount()).toBe(true);
+    stop('wrong-account');
+    expect(lazy.tabsBelongToAccount()).toBe(true);
+    stop('unavailable');
+    expect(lazy.tabsBelongToAccount()).toBe(false);
+    localStorage.setItem(marker, 'user-b#1');
+    expect(lazy.tabsBelongToAccount()).toBe(true);
+
+    localStorage.setItem(marker, 'user-a#2');
+    willSync.value = false;
+    await start(true);
+    expect(lazy.tabsBelongToAccount()).toBe(true);
+    await start(false);
+    expect(lazy.tabsBelongToAccount()).toBe(false);
+  });
+
   it('replays tab deletes made while the first tab-cloud-sync import is still pending', async () => {
     let releaseImport!: () => void;
     const importGate = new Promise<void>((resolve) => {

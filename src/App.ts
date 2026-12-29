@@ -719,7 +719,7 @@ export class App {
         this.state.panelSettings,
       );
       // The account's layout replaced whatever tab the live keys held, and this window now shows it.
-      if (this.state.liveLayout?.claim() && !keySet.has(this.state.PANEL_ORDER_KEY)) this.state.liveLayout.writePanelOrder();
+      this.state.liveLayout?.claimApplied(keySet.has(this.state.PANEL_ORDER_KEY));
       // Reconcile the freshly applied snapshot against the current
       // entitlement: a cloud blob written while the tier was unknown can carry
       // a stale free-tier clamp, and `proGated` markers travel with it, so the

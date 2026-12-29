@@ -4,12 +4,18 @@
  * construct, so each window is the real PanelLayoutManager prototype over a
  * minimal state, and `inWindow` hands it the storage events a browser would.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { saveLivePanels } from '@/app/live-layout';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import type { TabsState } from '@/services/tab-store';
 import type { PanelConfig } from '@/types';
 import { initTestI18n } from './helpers/i18n.mts';
+
+vi.mock('@/services/team-dashboards', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/team-dashboards')>()),
+  removeTeamDashboard: vi.fn(async () => {}),
+}));
 
 const TABS_KEY = 'worldmonitor-tabs-v1:full';
 const PANELS_KEY = 'worldmonitor-panels';
@@ -51,8 +57,6 @@ function inWindow(self: TestWindow, act: () => void): void {
 }
 
 async function openWindow(): Promise<TestWindow> {
-  const { LiveLayout, saveLivePanels } = await import('@/app/live-layout')
-    .catch(() => ({ LiveLayout: null, saveLivePanels: null })) as Partial<typeof import('@/app/live-layout')>;
   const self = Object.create(PanelLayoutManager.prototype) as TestWindow & Record<string, unknown>;
   const ctx: Record<string, unknown> = {
     panelSettings: read<Panels>(PANELS_KEY), PANEL_ORDER_KEY: 'panel-order', panels: {}, isDestroyed: false,
@@ -74,11 +78,10 @@ async function openWindow(): Promise<TestWindow> {
     isProTierResolvedOrFallback: () => false,
     toggle(key: string, enabled: boolean) {
       self.ctx.panelSettings[key]!.enabled = enabled;
-      if (saveLivePanels) saveLivePanels(ctx as never, self.ctx.panelSettings);
-      else localStorage.setItem(PANELS_KEY, JSON.stringify(self.ctx.panelSettings));
+      saveLivePanels(ctx as never, self.ctx.panelSettings);
     },
   });
-  if (LiveLayout) ctx.liveLayout = new LiveLayout(() => self.tabsState?.activeTabId ?? null, () => self.savePanelOrder());
+  ctx.liveLayout = (self.createLiveLayout as () => unknown).call(self);
   self.tabsState = (self.loadInitialTabs as (() => TabsState) | undefined)?.call(self) ?? read<TabsState>(TABS_KEY);
   windows.push(self);
   return self;
@@ -187,10 +190,132 @@ describe('dashboard tabs in two windows', () => {
     expect(storedTab('Main')!.panelOrder).toEqual(['politics', 'insights', 'markets']);
   });
 
+  it('takes the newer layout when a suspended window comes back after the other one moved on', async () => {
+    const a = await openWindow();
+    const b = await openWindow();
+    // Window B is suspended: its events arrive after all of this.
+    a.toggle('insights', false);
+    a.order = ['politics', 'insights', 'markets'];
+    a.savePanelOrder();
+    a.switchToTab('tab-a2-energy');
+    for (const key of [PANELS_KEY, 'panel-order', TABS_KEY, PANELS_KEY]) {
+      b.handleTabsStorage?.({ key, newValue: localStorage.getItem(key) });
+    }
+    expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+    expect(shown(b.ctx.panelSettings)).toEqual(['markets', 'politics']);
+    expect(b.order).toEqual(['politics', 'insights', 'markets']);
+    // Catching up must not take the live keys from the window that has them.
+    expect(shown(read<Panels>(PANELS_KEY))).toEqual(['markets']);
+    b.switchToTab('tab-a2-energy');
+    expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+  });
+
+  it('keeps the last layout of a tab whose window is suspended or closed', async () => {
+    const a = await openWindow();
+    const b = await openWindow();
+    inWindow(a, () => a.switchToTab('tab-a2-energy'));
+    inWindow(b, () => b.toggle('insights', false));
+    windows.splice(windows.indexOf(b), 1);
+    inWindow(a, () => a.toggle('politics', true));
+    expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+    inWindow(a, () => a.createAndActivateTab('Third'));
+    expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+  });
+
+  describe.each([
+    ['panels', (key: string) => key === PANELS_KEY],
+    ['panel order', (key: string) => key === 'panel-order'],
+    ['tab marker', (key: string) => key === 'worldmonitor-live-layout-tab'],
+  ])('when the browser refuses the %s', (_name, refuses) => {
+    it.each([
+      ['a panel toggle', (w: TestWindow) => w.toggle('politics', true)],
+      ['a panel move', (w: TestWindow) => w.savePanelOrder()],
+    ])('%s leaves the live layout under the tab it belongs to', async (_change, change) => {
+      const a = await openWindow();
+      const b = await openWindow();
+      inWindow(a, () => a.switchToTab('tab-a2-energy'));
+      inWindow(b, () => b.toggle('insights', false));
+      const before = localStorage.getItem(PANELS_KEY);
+      const setItem = localStorage.setItem.bind(localStorage);
+      let refused = 0;
+      const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+        // Only the new value is over the limit; putting the old one back fits.
+        if (refuses(key) && refused++ === 0) throw new DOMException('full', 'QuotaExceededError');
+        setItem(key, value);
+      });
+      change(a);
+      spy.mockRestore();
+      expect(refused).toBeGreaterThan(0);
+      expect(localStorage.getItem(PANELS_KEY)).toBe(before);
+      windows.length = 0;
+      const reloaded = await openWindow();
+      expect(reloaded.tabsState.activeTabId).toBe('tab-a1-main');
+      expect(shown(reloaded.ctx.panelSettings)).toEqual(['markets', 'politics']);
+      expect(reloaded.order).toEqual(['markets', 'insights', 'politics']);
+    });
+  });
+
+  it('does not put an older live layout over the tab when the live save was refused', async () => {
+    const a = await openWindow();
+    a.toggle('markets', true);
+    const setItem = localStorage.setItem.bind(localStorage);
+    let full = true;
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (full && key !== TABS_KEY) throw new DOMException('full', 'QuotaExceededError');
+      full = key !== TABS_KEY && full;
+      setItem(key, value);
+    });
+    a.toggle('insights', false);
+    a.switchToTab('tab-a2-energy');
+    spy.mockRestore();
+    expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+  });
+
+  it('keeps both windows\' tabs when an account is signed in with sync turned off', async () => {
+    const { startTabSyncForUser } = await import('@/services/tab-cloud-sync-lazy');
+    const a = await openWindow();
+    const b = await openWindow();
+    await startTabSyncForUser({
+      userId: 'user_1',
+      cloudSyncEnabled: false,
+      host: (a as unknown as { getTabSyncHost(): never }).getTabSyncHost(),
+      onSyncReady: () => {},
+      onSyncDisabledOrStopped: () => {},
+      isCurrent: () => true,
+    });
+    expect(localStorage.getItem(SIGNED_IN_KEY)).toMatch(/^user_1#/);
+    inWindow(a, () => a.createAndActivateTab('Iran desk'));
+    inWindow(b, () => b.renameTab('tab-a1-main', 'Home'));
+    expect(read<TabsState>(TABS_KEY).tabs.map((tab) => tab.name)).toEqual(['Home', 'Energy', 'Iran desk']);
+    // A delete stays recorded for the account's next sync, whichever window adopts it.
+    localStorage.setItem('worldmonitor-tabs-sync-v1:full', JSON.stringify({
+      userId: 'user_1', base: { 'tab-a2-energy': { version: 1, hash: 'x' } }, tombstones: [], carried: {},
+    }));
+    inWindow(a, () => a.deleteTab('tab-a2-energy'));
+    inWindow(b, () => b.renameTab('tab-a1-main', 'Base'));
+    expect(read<TabsState>(TABS_KEY).tabs.map((tab) => tab.name)).toEqual(['Base', 'Iran desk']);
+    expect(read<{ tombstones: string[] }>('worldmonitor-tabs-sync-v1:full').tombstones).toEqual(['tab-a2-energy']);
+  });
+
+  it('keeps the other window\'s new tab when a team dashboard stops being shared', async () => {
+    vi.stubGlobal('confirm', () => true);
+    const a = await openWindow();
+    const b = await openWindow() as TestWindow & { team: unknown; stopSharingTeamDashboard(id: string): Promise<void> };
+    b.tabsState.tabs[0]!.team = { id: 'dash1', version: 1 };
+    localStorage.setItem(TABS_KEY, JSON.stringify(b.tabsState));
+    a.createAndActivateTab('Iran desk');
+    b.team = { userId: 'user_1', dashboards: { dashboards: [{ id: 'dash1', name: 'Shared' }] }, reload: async () => {} };
+    await b.stopSharingTeamDashboard('dash1');
+    vi.unstubAllGlobals();
+    expect(read<TabsState>(TABS_KEY).tabs.map((tab) => [tab.name, tab.team])).toEqual([
+      ['Main', undefined], ['Energy', undefined], ['Iran desk', undefined],
+    ]);
+  });
+
   it('leaves signed-in tabs to account sync', async () => {
     const a = await openWindow();
     const b = await openWindow();
-    localStorage.setItem(SIGNED_IN_KEY, 'user_1#abc');
+    localStorage.setItem(SIGNED_IN_KEY, 'user_2#abc');
     inWindow(a, () => a.deleteTab('tab-a2-energy'));
     expect(b.tabsState.tabs.map((tab) => tab.name)).toEqual(['Main', 'Energy']);
   });

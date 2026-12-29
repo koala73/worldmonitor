@@ -225,7 +225,7 @@ import {
 } from '@/services/checkout-return-state';
 import { resolveCheckoutContext, type CheckoutContext } from '../../shared/checkout-attribution';
 import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, tabsBelongToAccount, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
-import { LiveLayout, saveLivePanels } from './live-layout';
+import { LiveLayout, saveLiveLayout, saveLivePanels } from './live-layout';
 
 /** The last save was refused: this window's tabs are newer than the stored ones. */
 let tabsUnsaved = false;
@@ -237,6 +237,9 @@ function saveTabsState(state: TabsState): TabsPersistReceipt {
   notifyTabsChangedLocally();
   return receipt;
 }
+
+const tabLayoutJson = ({ panelSettings, panelOrder, bottomSet }: PanelTab): string =>
+  JSON.stringify([panelSettings, panelOrder, bottomSet]);
 
 function readSessionStorageValue(key: string): string | null {
   try {
@@ -2268,7 +2271,10 @@ export class PanelLayoutManager implements AppModule {
     const isPanels = event.key === STORAGE_KEYS.panels;
     if (!isPanels && event.key !== this.ctx.PANEL_ORDER_KEY && event.key !== `${this.ctx.PANEL_ORDER_KEY}-bottom-set`) return;
     if (this.ctx.liveLayout?.isForeign()) {
-      // The live keys were the only place this tab's latest changes were saved.
+      this.adoptStoredTabs();
+      // Account sync carries the layouts; a copy from here could be the older one.
+      if (tabsBelongToAccount()) return;
+      // The stored tab did not change, so this window's layout is the latest.
       const active = this.captureTabsForSync()?.tabs.find((tab) => tab.id === this.tabsState!.activeTabId);
       if (active) {
         const { panelSettings, panelOrder, bottomSet } = active;
@@ -2280,11 +2286,10 @@ export class PanelLayoutManager implements AppModule {
       this.applySavedPanelOrder();
       return;
     }
-    try {
-      this.ctx.panelSettings = JSON.parse(event.newValue) as Record<string, PanelConfig>;
-    } catch {
-      return;
-    }
+    // Not the event's value: a delayed event can carry another tab's panels.
+    const panels = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    if (Object.keys(panels).length === 0) return;
+    this.ctx.panelSettings = panels;
     this.applyPanelSettings();
     this.ctx.unifiedSettings?.refreshPanelToggles();
   }
@@ -2295,8 +2300,11 @@ export class PanelLayoutManager implements AppModule {
    * back its deleted ones. Also called before each change here, because a
    * frozen window gets no storage events.
    *
-   * Not while an account is signed in: account sync merges the windows, and
-   * a delete taken from storage without its record would read as a tab lost.
+   * While the live keys hold another tab, this window's stored tab is newer
+   * than its screen if it changed since this window last read it.
+   *
+   * Not while account sync runs: it merges the windows, and a delete taken
+   * from storage without its record would read as a tab lost.
    */
   private adoptStoredTabs(): void {
     const mine = this.tabsState;
@@ -2321,6 +2329,8 @@ export class PanelLayoutManager implements AppModule {
     if (removed) {
       this.applyTabPanelState(active.panelSettings, active.panelOrder, active.bottomSet);
       if (before) showToast(t('dashboardTabs.tabDeleted', { name: before.name }));
+    } else if (this.ctx.liveLayout?.isForeign() && before && tabLayoutJson(before) !== tabLayoutJson(active)) {
+      this.applyTabPanelState(active.panelSettings, active.panelOrder, active.bottomSet, false);
     }
     this.panelTabBar?.refresh();
     this.updateTabCapLock();
@@ -2334,6 +2344,30 @@ export class PanelLayoutManager implements AppModule {
     tab.panelSettings = panelSettings;
     tab.panelOrder = this.getSavedPanelOrder();
     tab.bottomSet = [...this.getSavedBottomSet()];
+  }
+
+  private createLiveLayout(): LiveLayout {
+    return new LiveLayout(
+      () => this.tabsState?.activeTabId ?? null,
+      this.ctx.PANEL_ORDER_KEY,
+      () => ({
+        panels: this.ctx.panelSettings,
+        order: this.livePanelOrder() ?? this.resolvedPanelOrder,
+        bottomSet: Array.from(this.bottomSetMemory),
+      }),
+      (tabId) => {
+        const stored = readStoredTabs();
+        const tab = stored.ok ? stored.state?.tabs.find((candidate) => candidate.id === tabId) : undefined;
+        if (!tab) return stored.ok;
+        this.readLiveLayoutInto(tab);
+        const { panelSettings, panelOrder, bottomSet } = tab;
+        const layout = { panelSettings, panelOrder, bottomSet };
+        // This window's next save writes every tab from memory.
+        const mine = this.tabsState?.tabs.find((candidate) => candidate.id === tabId);
+        if (mine) Object.assign(mine, structuredClone(layout));
+        return storeTabLayout(tabId, layout);
+      },
+    );
   }
 
   private initPanelTabs(): void {
@@ -2356,7 +2390,7 @@ export class PanelLayoutManager implements AppModule {
       saveTabsState(state);
     }
     this.tabsState = state;
-    this.ctx.liveLayout = new LiveLayout(() => this.tabsState?.activeTabId ?? null, () => { this.savePanelOrder(); });
+    this.ctx.liveLayout = this.createLiveLayout();
     if (!this.boundTabsStorageHandler) {
       this.boundTabsStorageHandler = (event) => this.handleTabsStorage(event);
       window.addEventListener('storage', this.boundTabsStorageHandler);
@@ -2738,6 +2772,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private updateActiveTabFromTeam(): void {
+    this.adoptStoredTabs();
     const tab = this.activeTab();
     const dashboard = tab?.team && this.team.dashboards?.dashboards.find((d) => d.id === tab.team!.id);
     if (!tab || !dashboard || !this.tabsState) return;
@@ -2811,7 +2846,8 @@ export class PanelLayoutManager implements AppModule {
         { name: tab.name, layout, dashboardId: linkedId, baseVersion },
       );
       if (this.team.userId !== userId || this.ctx.isDestroyed) return;
-      // Tab sync can replace the tab objects during the round trip.
+      // Tab sync or another window can replace the tab objects during the round trip.
+      this.adoptStoredTabs();
       const current = this.tabsState?.tabs.find((candidate) => candidate.id === tab.id);
       if (current) current.team = link;
       if (this.tabsState) saveTabsState(this.tabsState);
@@ -2846,6 +2882,7 @@ export class PanelLayoutManager implements AppModule {
       await removeTeamDashboard(userId, id);
       if (this.team.userId !== userId || this.ctx.isDestroyed) return;
       // Tabs opened from it keep their panels; they are just no longer linked.
+      this.adoptStoredTabs();
       let unlinked = false;
       for (const tab of this.tabsState?.tabs ?? []) {
         if (tab.team?.id !== id) continue;
@@ -3736,6 +3773,7 @@ export class PanelLayoutManager implements AppModule {
     panelSettings: Record<string, PanelConfig>,
     panelOrder: string[],
     bottomSet: string[],
+    store = true,
   ): boolean {
     this.analystHudOpenEpoch += 1;
     this.analystFloatingHud?.close('control');
@@ -3777,13 +3815,8 @@ export class PanelLayoutManager implements AppModule {
       : next;
 
     this.ctx.panelSettings = capped;
-    this.ctx.liveLayout?.claim();
-    // Each write is attempted; the result says whether the next load builds this layout.
-    const stored = [
-      saveToStorage(STORAGE_KEYS.panels, capped),
-      saveToStorage(this.ctx.PANEL_ORDER_KEY, panelOrder),
-      saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', bottomSet),
-    ].every(Boolean);
+    // Whether the next load builds this layout.
+    const stored = !store || saveLiveLayout(this.ctx, { panels: capped, order: panelOrder, bottomSet });
 
     this.applyPanelSettings();
     // The tab's own order, not a read-back: a failed write must not leave the old order on screen.
@@ -5900,10 +5933,7 @@ export class PanelLayoutManager implements AppModule {
     const allOrder = this.livePanelOrder();
     if (!allOrder) return { persisted: false };
     this.resolvedPanelOrder = allOrder;
-    if (this.ctx.liveLayout?.claim()) saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
-    const orderPersisted = saveToStorage(this.ctx.PANEL_ORDER_KEY, allOrder);
-    const bottomPersisted = saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', Array.from(this.bottomSetMemory));
-    return { persisted: orderPersisted && bottomPersisted };
+    return { persisted: saveLiveLayout(this.ctx, { order: allOrder, bottomSet: Array.from(this.bottomSetMemory) }) };
   }
 
   private buildUnifiedOrder(sidebarIds: string[], bottomIds: string[]): string[] {

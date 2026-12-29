@@ -150,14 +150,19 @@ export function saveTabsState(state: TabsState): TabsPersistReceipt {
   }
 }
 
-/** Write one tab's layout over its stored copy, leaving every other stored tab as it is. */
-export function storeTabLayout(id: string, layout: Pick<PanelTab, 'panelSettings' | 'panelOrder' | 'bottomSet'>): void {
+/**
+ * Write one tab's layout over its stored copy, leaving every other stored tab
+ * as it is. False when the browser refused the write; a tab that is not stored
+ * has nothing to keep.
+ */
+export function storeTabLayout(id: string, layout: Pick<PanelTab, 'panelSettings' | 'panelOrder' | 'bottomSet'>): boolean {
   const read = readStoredTabs();
   const stored = read.ok ? read.state?.tabs.find((tab) => tab.id === id) : undefined;
-  if (!read.ok || !read.state || !stored) return;
+  if (!read.ok) return false;
+  if (!read.state || !stored) return true;
   const before = JSON.stringify(stored);
   Object.assign(stored, layout);
-  if (JSON.stringify(stored) !== before) saveTabsState(read.state);
+  return JSON.stringify(stored) === before || saveTabsState(read.state).persisted;
 }
 
 export type TabPanels = Pick<PanelTab, 'panelSettings' | 'panelOrder'>;

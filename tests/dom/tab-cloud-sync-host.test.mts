@@ -259,6 +259,7 @@ describe('PanelLayoutManager tab sync host', () => {
       tabsState: { activeTabId: 'tab-a1-b1', tabs: [original] } as TabsState,
       ctx: { map: null, isDestroyed: false },
       panelTabBar: { refresh: vi.fn() },
+      adoptStoredTabs: () => {},
       captureCurrentTabState: () => ({ snapshot: { panelSettings: original.panelSettings, panelOrder: ['markets'], bottomSet: [] }, persisted: true }),
       activeTab(): PanelTab | undefined { return this.tabsState.tabs.find((t) => t.id === this.tabsState.activeTabId); },
     };

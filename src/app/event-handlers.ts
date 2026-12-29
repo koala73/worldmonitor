@@ -6,7 +6,7 @@ import type {
   UnifiedSettingsController,
 } from '@/app/app-context';
 import type { SettingsSectionId } from '@/config/settings-sections';
-import { saveLivePanels } from '@/app/live-layout';
+import { saveLiveLayout, saveLivePanels } from '@/app/live-layout';
 import { applyVisibleMapDimension } from '@/app/map-dimension-control';
 import type { UnifiedSettingsConfig } from '@/components/UnifiedSettings';
 import type { AirlineIntelPanel } from '@/components/AirlineIntelPanel';
@@ -1905,8 +1905,7 @@ export class EventHandlerManager implements AppModule {
   }
 
   private persistMissionPanelOrder(panelOrder: string[], bottomPanelIds: string[] = []): void {
-    saveToStorage(this.ctx.PANEL_ORDER_KEY, panelOrder);
-    saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', bottomPanelIds);
+    saveLiveLayout(this.ctx, { order: panelOrder, bottomSet: bottomPanelIds });
     try {
       localStorage.removeItem(this.ctx.PANEL_ORDER_KEY + '-bottom');
     } catch {
@@ -1915,6 +1914,8 @@ export class EventHandlerManager implements AppModule {
   }
 
   private readStoredPanelIds(key: string): string[] | null {
+    // Another window's tab: this window's own order is only on its screen.
+    if (this.ctx.liveLayout?.isForeign()) return null;
     try {
       const raw = localStorage.getItem(key);
       if (!raw) return null;
@@ -3208,9 +3209,12 @@ export class EventHandlerManager implements AppModule {
         saveToStorage(STORAGE_KEYS.mapLayers, reset.mapLayers);
         saveToStorage(STORAGE_KEYS.mapLayerGateOwnership, []);
         clearMissionPreset();
-        removeStorageValue(this.ctx.PANEL_ORDER_KEY);
-        removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom');
-        removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
+        // A refused save leaves another tab's order in these keys.
+        if (!this.ctx.liveLayout?.isForeign()) {
+          removeStorageValue(this.ctx.PANEL_ORDER_KEY);
+          removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom');
+          removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
+        }
         removeStorageValue('map-height');
         removeStorageValue('map-height-mode');
         removeStorageValue('map-split-height');

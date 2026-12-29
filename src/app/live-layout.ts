@@ -1,8 +1,28 @@
 import { STORAGE_KEYS } from '@/config/variants/base';
 import type { PanelConfig } from '@/types';
 import { loadFromStorage, saveToStorage } from '@/utils';
-import { safeStorageGet, safeStorageSet } from '@/utils/safe-storage';
+import { safeStorageGet, safeStorageRemove, safeStorageSet, safeStorageSetChecked } from '@/utils/safe-storage';
 import { LIVE_LAYOUT_TAB_KEY } from '@/utils/sync-keys';
+
+/** The parts of a layout the live keys hold. */
+export interface LiveValues {
+  panels?: Record<string, PanelConfig>;
+  order?: string[];
+  bottomSet?: string[];
+}
+
+const liveKeys = (panelOrderKey: string): [string, string, string] =>
+  [STORAGE_KEYS.panels, panelOrderKey, `${panelOrderKey}-bottom-set`];
+
+/** Attempts every given value. False when the browser refused any of them. */
+function writeLiveValues(panelOrderKey: string, { panels, order, bottomSet }: LiveValues): boolean {
+  const values = [panels, order, bottomSet];
+  return liveKeys(panelOrderKey)
+    .map((key, i) => values[i] === undefined || saveToStorage(key, values[i]))
+    .every(Boolean);
+}
+
+type LiveContext = { liveLayout?: LiveLayout; PANEL_ORDER_KEY: string };
 
 /**
  * Whose layout the live panel keys hold (`LIVE_LAYOUT_TAB_KEY`).
@@ -13,10 +33,20 @@ import { LIVE_LAYOUT_TAB_KEY } from '@/utils/sync-keys';
  * another tab does not read them as its own.
  */
 export class LiveLayout {
+  /** The tab whose last save from here was refused: the live keys are older than its snapshot. */
+  private refusedFor: string | null = null;
+
   constructor(
     private readonly activeTabId: () => string | null,
-    /** Writes this window's panel order over the previous tab's. */
-    readonly writePanelOrder: () => void,
+    private readonly panelOrderKey: string,
+    /** This window's whole layout, written when it takes the keys from another tab. */
+    private readonly capture: () => Required<LiveValues>,
+    /**
+     * Copies the live keys into the stored tab they describe, before they are
+     * overwritten: they can be the only place its latest layout was saved, and
+     * its window can be closed. False when the browser refused the copy.
+     */
+    private readonly keepLayoutOf: (tabId: string) => boolean,
   ) {}
 
   /** The tab the live keys describe, or null before any window has said. */
@@ -31,13 +61,44 @@ export class LiveLayout {
     return mine !== null && owner !== null && owner !== mine;
   }
 
-  /** Call before writing a live key. True when the keys held another tab, so all of them must be written. */
-  claim(): boolean {
+  /**
+   * Save part of this window's layout. When the keys held another tab, all of
+   * them are written, and if any write is refused they are all put back: a
+   * marker over another tab's panels would open them under this tab on reload.
+   */
+  save(values: LiveValues): boolean {
     const mine = this.activeTabId();
-    if (mine === null) return false;
+    const owner = this.owner();
+    if (mine === null || owner === mine) {
+      const stored = writeLiveValues(this.panelOrderKey, values);
+      this.refusedFor = stored ? null : mine;
+      return stored;
+    }
+    if (owner !== null && owner !== this.refusedFor && !this.keepLayoutOf(owner)) return false;
+
+    const before = [LIVE_LAYOUT_TAB_KEY, ...liveKeys(this.panelOrderKey)].map((key) => [key, safeStorageGet(key)] as const);
+    const saved = safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine)
+      && writeLiveValues(this.panelOrderKey, owner === null ? values : { ...this.capture(), ...values });
+    if (saved) {
+      this.refusedFor = null;
+      return true;
+    }
+    // Last written first, so each step is a state that already fitted.
+    for (const [key, value] of before.reverse()) {
+      if (value === null) safeStorageRemove(key);
+      else safeStorageSet(key, value);
+    }
+    return false;
+  }
+
+  /** The account's preferences wrote the panels key and this window now shows them. */
+  claimApplied(orderApplied: boolean): void {
+    const mine = this.activeTabId();
+    if (mine === null || this.owner() === mine) return;
     const foreign = this.isForeign();
-    if (this.owner() !== mine) safeStorageSet(LIVE_LAYOUT_TAB_KEY, mine);
-    return foreign;
+    if (!safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine) || !foreign || orderApplied) return;
+    const { order, bottomSet } = this.capture();
+    writeLiveValues(this.panelOrderKey, { order, bottomSet });
   }
 }
 
@@ -47,10 +108,12 @@ export function loadLivePanels(ctx: { liveLayout?: LiveLayout; panelSettings: Re
   return loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
 }
 
+/** Save part of this window's layout to the live keys. False when storage refused it. */
+export function saveLiveLayout(ctx: LiveContext, values: LiveValues): boolean {
+  return ctx.liveLayout ? ctx.liveLayout.save(values) : writeLiveValues(ctx.PANEL_ORDER_KEY, values);
+}
+
 /** Save this window's panels to the live key. False when storage refused them. */
-export function saveLivePanels(ctx: { liveLayout?: LiveLayout }, settings: Record<string, PanelConfig>): boolean {
-  const tookOver = ctx.liveLayout?.claim() ?? false;
-  const saved = saveToStorage(STORAGE_KEYS.panels, settings);
-  if (tookOver) ctx.liveLayout!.writePanelOrder();
-  return saved;
+export function saveLivePanels(ctx: LiveContext, settings: Record<string, PanelConfig>): boolean {
+  return saveLiveLayout(ctx, { panels: settings });
 }
