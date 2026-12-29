@@ -420,6 +420,12 @@ const DESCRIPTION_CONTINUATION_ABBREVIATIONS = new Set([
 const DESCRIPTION_TERMINAL_ABBREVIATIONS = new Set([
   'inc', 'ltd', 'co', 'corp', 'etc', 'jr', 'sr',
 ]);
+// A company suffix can also introduce an executive title ("Acme Inc. CEO
+// Jane Smith"); that is still the same noun phrase, not a sentence break.
+const DESCRIPTION_TITLE_CONTINUATIONS = new Set([
+  'ceo', 'cfo', 'coo', 'cto', 'cmo', 'chief', 'chair', 'chairman', 'chairwoman',
+  'president', 'founder', 'director', 'manager', 'spokesman', 'spokeswoman', 'spokesperson',
+]);
 // The shared set covers common sentence-opening function words. "officials"
 // is a frequent newsroom subject that follows sentence-ending abbreviations
 // in this feed and is not in that conservative list.
@@ -445,10 +451,15 @@ function descriptionPeriodEndsSentence(text, periodIndex) {
   ) {
     return false;
   }
-  const next = /^[^\p{L}\p{N}]*([\p{L}\p{N}]+)/u.exec(text.slice(periodIndex + 1))?.[1] ?? '';
+  const nextMatch = /^[^\p{L}\p{N}]*([\p{L}\p{N}]+)(\.)?/u.exec(text.slice(periodIndex + 1));
+  const next = nextMatch?.[1] ?? '';
+  const nextIsInitial = nextMatch?.[2] === '.' && next.length === 1;
   if (!next) return true;
   if (!/^\p{Lu}/u.test(next)) return false;
-  if (DESCRIPTION_TERMINAL_ABBREVIATIONS.has(lower)) return true;
+  if (DESCRIPTION_TERMINAL_ABBREVIATIONS.has(lower)) {
+    return !DESCRIPTION_TITLE_CONTINUATIONS.has(next.toLowerCase());
+  }
+  if (nextIsInitial) return false;
   return DESCRIPTION_SENTENCE_STARTERS.has(next.toLowerCase());
 }
 

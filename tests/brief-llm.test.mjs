@@ -1537,6 +1537,11 @@ describe('parseStoryDescription', () => {
     assert.equal(parseStoryDescription(raw), 'The government awarded the satellite contract to Acme Inc.');
   });
 
+  it('keeps a title after a terminal company abbreviation in the same sentence (#13062)', () => {
+    const raw = 'The government confirmed on Monday that Acme Inc. CEO Jane Smith signed the satellite contract.';
+    assert.equal(parseStoryDescription(raw), raw);
+  });
+
   it('stops after a sentence-final single-letter label (#13062)', () => {
     const raw = 'The council rejected the proposed housing plan B. Officials will vote again on Monday.';
     assert.equal(parseStoryDescription(raw), 'The council rejected the proposed housing plan B.');
@@ -1549,6 +1554,16 @@ describe('parseStoryDescription', () => {
 
   it('keeps initials after lowercase words inside the sentence (#13062)', () => {
     const first = 'The report was prepared by J. Smith and released to the committee on Thursday.';
+    assert.equal(parseStoryDescription(`${first} A response is expected later.`), first);
+  });
+
+  it('does not stop between consecutive initials (#13062)', () => {
+    const raw = 'The committee selected a new representative named John A. A. Smith for the housing board.';
+    assert.equal(parseStoryDescription(raw), raw);
+  });
+
+  it('still stops before a new sentence that starts with the word A (#13062)', () => {
+    const first = 'The committee selected a new representative named John A.';
     assert.equal(parseStoryDescription(`${first} A response is expected later.`), first);
   });
 
