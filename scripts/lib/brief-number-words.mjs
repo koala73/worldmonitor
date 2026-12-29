@@ -41,7 +41,7 @@ const SPEECH_ADVERBS = new Set([
 const ROLE_EVENTS = {
   en: {
     death: ['killed', 'killing', 'kill', 'kills', 'dead', 'died', 'dies', 'death', 'deaths', 'fatality', 'fatalities', 'slain'],
-    injury: ['injured', 'injuring', 'injures', 'injury', 'injuries', 'wounded', 'wounding', 'wounds', 'hurt'],
+    injury: ['injured', 'injuring', 'injures', 'injury', 'injuries', 'wounded', 'wounding', 'hurt'],
     missing: ['missing'], arrested: ['arrested', 'detained'], displaced: ['displaced', 'evacuated'],
     rescued: ['pulled', 'rescued', 'saved'],
   },
