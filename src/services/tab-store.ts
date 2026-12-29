@@ -59,7 +59,7 @@ export const DASHBOARD_TAB_ID_RE = new RegExp(DASHBOARD_TAB_ID_PATTERN);
 
 // Per-variant key: each variant has its own default panel set, so tabs
 // built on one variant must not leak into another.
-const TABS_STORAGE_KEY = `worldmonitor-tabs-v1:${SITE_VARIANT}`;
+export const TABS_STORAGE_KEY = `worldmonitor-tabs-v1:${SITE_VARIANT}`;
 
 export function generateTabId(): string {
   return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -148,6 +148,16 @@ export function saveTabsState(state: TabsState): TabsPersistReceipt {
     // Storage unavailable (private mode / quota) — tabs still work this session.
     return { persisted: false };
   }
+}
+
+/** Write one tab's layout over its stored copy, leaving every other stored tab as it is. */
+export function storeTabLayout(id: string, layout: Pick<PanelTab, 'panelSettings' | 'panelOrder' | 'bottomSet'>): void {
+  const read = readStoredTabs();
+  const stored = read.ok ? read.state?.tabs.find((tab) => tab.id === id) : undefined;
+  if (!read.ok || !read.state || !stored) return;
+  const before = JSON.stringify(stored);
+  Object.assign(stored, layout);
+  if (JSON.stringify(stored) !== before) saveTabsState(read.state);
 }
 
 export type TabPanels = Pick<PanelTab, 'panelSettings' | 'panelOrder'>;

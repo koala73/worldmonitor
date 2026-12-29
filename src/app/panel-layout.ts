@@ -55,6 +55,7 @@ import {
 } from '@/config/dashboard-reference-links';
 import { dashboardReferenceAnchorsHtml } from '@/utils/dashboard-site-links';
 import { safeStorageGet } from '@/utils/safe-storage';
+import { LIVE_LAYOUT_TAB_KEY } from '@/utils/sync-keys';
 import {
   STORAGE_KEYS,
   SITE_VARIANT,
@@ -129,7 +130,10 @@ import {
 import { planPanelFilterApply, setPanelFilter, type PanelFilters } from '@/services/panel-filters';
 import {
   loadTabsState,
+  readStoredTabs,
   saveTabsState as storeTabsState,
+  storeTabLayout,
+  TABS_STORAGE_KEY,
   generateTabId,
   buildNewTabPanels,
   clearNewTabPanels,
@@ -219,11 +223,16 @@ import {
   settleCheckoutReturnFocus,
 } from '@/services/checkout-return-state';
 import { resolveCheckoutContext, type CheckoutContext } from '../../shared/checkout-attribution';
-import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
+import { notePageTabsLoaded, notifyTabsChangedLocally, recordTabDeleted, tabsBelongToAccount, type TabSyncHost } from '@/services/tab-cloud-sync-lazy';
+import { LiveLayout, saveLivePanels } from './live-layout';
+
+/** The last save was refused: this window's tabs are newer than the stored ones. */
+let tabsUnsaved = false;
 
 /** Every tab save is a possible edit to push to the account's synced tabs (#11141). */
 function saveTabsState(state: TabsState): TabsPersistReceipt {
   const receipt = storeTabsState(state);
+  tabsUnsaved = !receipt.persisted;
   notifyTabsChangedLocally();
   return receipt;
 }
@@ -603,6 +612,7 @@ export class PanelLayoutManager implements AppModule {
   // without its constructor (test harnesses) still dispatches scopes.
   private focusMapSync: FocusMapSync | null = null;
   private unregisterExportFlush: (() => void) | null = null;
+  private boundTabsStorageHandler: ((event: StorageEvent) => void) | null = null;
   private aviationCommandBar: AviationCommandBar | null = null;
   private readonly applyTimeRangeFilterDebounced: (() => void) & { cancel(): void };
   private unsubscribeRuntimeConfig: (() => void) | null = null;
@@ -1644,6 +1654,10 @@ export class PanelLayoutManager implements AppModule {
     this.focusBar = null;
     this.unregisterExportFlush?.();
     this.unregisterExportFlush = null;
+    if (this.boundTabsStorageHandler) {
+      window.removeEventListener('storage', this.boundTabsStorageHandler);
+      this.boundTabsStorageHandler = null;
+    }
     // Clean up happy variant panels
     destroyOnce(this.ctx.tvMode);
     this.ctx.tvMode = null;
@@ -2224,11 +2238,102 @@ export class PanelLayoutManager implements AppModule {
     return stored?.tabs.length ?? 1;
   }
 
+  /**
+   * The stored tabs, opened on the tab the live panel keys describe. Another
+   * window can have written those keys last, for a tab other than the one
+   * stored as active; showing them under the stored tab would save one tab's
+   * layout as another's.
+   */
+  private loadInitialTabs(): TabsState | null {
+    const state = loadTabsState();
+    const owner = safeStorageGet(LIVE_LAYOUT_TAB_KEY);
+    if (state && owner && state.tabs.some((tab) => tab.id === owner)) state.activeTabId = owner;
+    return state;
+  }
+
+  /** Another window wrote a key this one also keeps in memory. */
+  private handleTabsStorage(event: Pick<StorageEvent, 'key' | 'newValue'>): void {
+    if (this.ctx.isDestroyed || !this.tabsState || !event.newValue) return;
+    if (event.key === TABS_STORAGE_KEY) {
+      this.adoptStoredTabs();
+      return;
+    }
+    const isPanels = event.key === STORAGE_KEYS.panels;
+    if (!isPanels && event.key !== this.ctx.PANEL_ORDER_KEY && event.key !== `${this.ctx.PANEL_ORDER_KEY}-bottom-set`) return;
+    if (this.ctx.liveLayout?.isForeign()) {
+      // The live keys were the only place this tab's latest changes were saved.
+      const active = this.captureTabsForSync()?.tabs.find((tab) => tab.id === this.tabsState!.activeTabId);
+      if (active) {
+        const { panelSettings, panelOrder, bottomSet } = active;
+        storeTabLayout(active.id, { panelSettings, panelOrder, bottomSet });
+      }
+      return;
+    }
+    if (!isPanels) {
+      this.applySavedPanelOrder();
+      return;
+    }
+    try {
+      this.ctx.panelSettings = JSON.parse(event.newValue) as Record<string, PanelConfig>;
+    } catch {
+      return;
+    }
+    this.applyPanelSettings();
+    this.ctx.unifiedSettings?.refreshPanelToggles();
+  }
+
+  /**
+   * Take the tabs another window stored. Every save writes all tabs, so a
+   * window that kept its own copy would erase the other's new tabs and bring
+   * back its deleted ones. Also called before each change here, because a
+   * frozen window gets no storage events.
+   *
+   * Not while an account is signed in: account sync merges the windows, and
+   * a delete taken from storage without its record would read as a tab lost.
+   */
+  private adoptStoredTabs(): void {
+    const mine = this.tabsState;
+    if (!mine || tabsUnsaved || tabsBelongToAccount()) return;
+    const read = readStoredTabs();
+    if (!read.ok || !read.state) return;
+    const next = read.state;
+    const before = mine.tabs.find((tab) => tab.id === mine.activeTabId);
+    let active = next.tabs.find((tab) => tab.id === mine.activeTabId);
+    const removed = !active;
+    if (!active) {
+      const index = mine.tabs.findIndex((tab) => tab.id === mine.activeTabId);
+      const left = mine.tabs.slice(0, Math.max(0, index)).reverse();
+      active = left.map((tab) => next.tabs.find((candidate) => candidate.id === tab.id)).find(Boolean) ?? next.tabs[0]!;
+      if (this.ctx.activeInvestigationOverlayId) this.exitInvestigationOverlay();
+    }
+    next.activeTabId = active.id;
+    if (removed) this.readLiveLayoutInto(active);
+    this.tabsState = next;
+    if (removed || JSON.stringify(before?.scope) !== JSON.stringify(active.scope)) restoreActiveScope(active.scope ?? null);
+    if (removed || JSON.stringify(before?.panelFilters) !== JSON.stringify(active.panelFilters)) this.applyTabPanelFilters(active.panelFilters);
+    if (removed) {
+      this.applyTabPanelState(active.panelSettings, active.panelOrder, active.bottomSet);
+      if (before) showToast(t('dashboardTabs.tabDeleted', { name: before.name }));
+    }
+    this.panelTabBar?.refresh();
+    this.updateTabCapLock();
+  }
+
+  /** A tab another window has open is newer in the live keys than in its snapshot. */
+  private readLiveLayoutInto(tab: PanelTab): void {
+    if (this.ctx.liveLayout?.owner() !== tab.id) return;
+    const panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    if (Object.keys(panelSettings).length === 0) return;
+    tab.panelSettings = panelSettings;
+    tab.panelOrder = this.getSavedPanelOrder();
+    tab.bottomSet = [...this.getSavedBottomSet()];
+  }
+
   private initPanelTabs(): void {
     const mount = document.getElementById('panelTabsMount');
     if (!mount) return;
 
-    let state = loadTabsState();
+    let state = this.loadInitialTabs();
     // Tab sync tells this page's tabs from another account's work by the
     // account they were loaded under; a first-run tab is no account's.
     const loadedFromStorage = state !== null;
@@ -2244,6 +2349,11 @@ export class PanelLayoutManager implements AppModule {
       saveTabsState(state);
     }
     this.tabsState = state;
+    this.ctx.liveLayout = new LiveLayout(() => this.tabsState?.activeTabId ?? null, () => { this.savePanelOrder(); });
+    if (!this.boundTabsStorageHandler) {
+      this.boundTabsStorageHandler = (event) => this.handleTabsStorage(event);
+      window.addEventListener('storage', this.boundTabsStorageHandler);
+    }
     if (loadedFromStorage) notePageTabsLoaded(this.captureTabsForSync());
     // A settings export reads storage, where the active tab's snapshot is only
     // refreshed on switch-away. Write the live layout into it first so the
@@ -2251,6 +2361,7 @@ export class PanelLayoutManager implements AppModule {
     this.unregisterExportFlush?.();
     this.unregisterExportFlush = registerSettingsExportFlush(() => {
       if (!this.tabsState) return;
+      this.adoptStoredTabs();
       if (!this.snapshotActiveTab().persisted || !saveTabsState(this.tabsState).persisted) {
         throw new Error('Settings export could not save the current dashboard layout');
       }
@@ -2510,6 +2621,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private onPanelFilterChanged(key: string, value: string | null): void {
+    this.adoptStoredTabs();
     const tab = this.activeTab();
     if (!tab || !this.tabsState) return;
     const next = setPanelFilter(tab.panelFilters, key, value);
@@ -2521,6 +2633,7 @@ export class PanelLayoutManager implements AppModule {
 
   /** Set (or with null, clear) the active tab's focus and persist it with the tab. */
   private setActiveTabFocus(scope: TabScope | null, options?: { suppressSuccessToast?: boolean }): void {
+    this.adoptStoredTabs();
     const tab = this.activeTab();
     if (!tab || !this.tabsState) return;
     if (!setActiveScope(scope, scope === null || this.focusAllowed())) {
@@ -3258,6 +3371,7 @@ export class PanelLayoutManager implements AppModule {
     if (this.ctx.activeInvestigationOverlayId) {
       this.exitInvestigationOverlay();
     }
+    this.adoptStoredTabs();
     this.snapshotActiveTab();
     const defaults = preset ?? buildNewTabPanels(this.ctx.panelSettings);
     const tab: PanelTab = {
@@ -3298,6 +3412,7 @@ export class PanelLayoutManager implements AppModule {
    * applyTabPanelState re-clamps on switch.
    */
   public healStoredTabSnapshots(): void {
+    this.adoptStoredTabs();
     const state = this.tabsState;
     if (!state || !this.isProTierResolvedOrFallback()) return;
 
@@ -3496,6 +3611,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private switchToTab(tabId: string): TabsPersistReceipt {
+    this.adoptStoredTabs();
     if (!this.tabsState || tabId === this.tabsState.activeTabId) return { persisted: true };
     const target = this.tabsState.tabs.find((t) => t.id === tabId);
     if (!target) return { persisted: true };
@@ -3503,6 +3619,8 @@ export class PanelLayoutManager implements AppModule {
     if (this.ctx.activeInvestigationOverlayId) {
       this.exitInvestigationOverlay();
     }
+    // Before the snapshot below writes this window's tab over the live keys.
+    this.readLiveLayoutInto(target);
     this.snapshotActiveTab();
     this.tabsState.activeTabId = tabId;
     const persist = saveTabsState(this.tabsState);
@@ -3562,6 +3680,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private renameTab(tabId: string, name: string): TabsPersistReceipt {
+    this.adoptStoredTabs();
     if (!this.tabsState) return { persisted: true };
     const tab = this.tabsState.tabs.find((t) => t.id === tabId);
     if (!tab) return { persisted: true };
@@ -3572,6 +3691,7 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private deleteTab(tabId: string): TabsPersistReceipt {
+    this.adoptStoredTabs();
     if (!this.tabsState || this.tabsState.tabs.length <= 1) return { persisted: true };
     const idx = this.tabsState.tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return { persisted: true };
@@ -3587,6 +3707,7 @@ export class PanelLayoutManager implements AppModule {
     let persist: TabsPersistReceipt;
     if (wasActive) {
       const fallback = this.tabsState.tabs[Math.max(0, idx - 1)]!;
+      this.readLiveLayoutInto(fallback);
       this.tabsState.activeTabId = fallback.id;
       persist = saveTabsState(this.tabsState);
       restoreActiveScope(fallback.scope ?? null);
@@ -3652,6 +3773,7 @@ export class PanelLayoutManager implements AppModule {
       : next;
 
     this.ctx.panelSettings = capped;
+    this.ctx.liveLayout?.claim();
     // Each write is attempted; the result says whether the next load builds this layout.
     const stored = [
       saveToStorage(STORAGE_KEYS.panels, capped),
@@ -5668,7 +5790,7 @@ export class PanelLayoutManager implements AppModule {
   async addCustomWidget(spec: CustomWidgetSpec): Promise<void> {
     await saveWidget(spec);
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    saveLivePanels(this.ctx, this.ctx.panelSettings);
     void this.importPanel(
       spec.id,
       () => import('@/components/CustomWidgetPanel'),
@@ -5682,7 +5804,7 @@ export class PanelLayoutManager implements AppModule {
   addMcpPanel(spec: McpPanelSpec): void {
     saveMcpPanel(spec);
     this.ctx.panelSettings[spec.id] = { name: spec.title, enabled: true, priority: 3 };
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    saveLivePanels(this.ctx, this.ctx.panelSettings);
     void this.importPanel(
       spec.id,
       () => import('@/components/McpDataPanel'),
@@ -5772,6 +5894,7 @@ export class PanelLayoutManager implements AppModule {
     const allOrder = this.livePanelOrder();
     if (!allOrder) return { persisted: false };
     this.resolvedPanelOrder = allOrder;
+    if (this.ctx.liveLayout?.claim()) saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
     const orderPersisted = saveToStorage(this.ctx.PANEL_ORDER_KEY, allOrder);
     const bottomPersisted = saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', Array.from(this.bottomSetMemory));
     return { persisted: orderPersisted && bottomPersisted };

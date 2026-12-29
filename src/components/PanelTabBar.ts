@@ -98,6 +98,7 @@ export function tabCapGateCopy(reason: PanelGateReason, cap: number): GateCopy {
  * a CTA. Existing tabs are never touched: the cap blocks creation only.
  */
 export class PanelTabBar {
+  private renaming = false;
   private element: HTMLElement;
   private tablistEl: HTMLElement;
   private getState: () => TabsState;
@@ -203,7 +204,8 @@ export class PanelTabBar {
   }
 
   refresh(): void {
-    this.render();
+    // Closing the rename field renders the bar, so a change made elsewhere shows then.
+    if (!this.renaming) this.render();
   }
 
   destroy(): void {
@@ -622,16 +624,19 @@ export class PanelTabBar {
 
     // `done` guards the blur that fires when commit/cancel re-renders the bar.
     let done = false;
+    this.renaming = true;
     const commit = () => {
       if (done) return;
       done = true;
+      this.renaming = false;
       const name = input.value.trim();
       if (name && name !== tab.name) this.callbacks.onRename(tab.id, name);
-      else this.render();
+      this.render();
     };
     const cancel = () => {
       if (done) return;
       done = true;
+      this.renaming = false;
       this.render();
     };
     input.addEventListener('keydown', (e) => {

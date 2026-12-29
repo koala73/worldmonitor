@@ -25,6 +25,12 @@ const DEPARTED_KEY = `worldmonitor-tabs-departed-v1:${SITE_VARIANT}`;
 /** Must match `UNKNOWN_ACCOUNT` in `tab-cloud-sync.ts`. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
+/** An account is signed in, so account sync carries tab changes between windows. */
+export function tabsBelongToAccount(): boolean {
+  const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
+  return !signedIn.ok || Boolean(signedIn.value);
+}
+
 let loadPromise: Promise<TabCloudSyncRuntime> | null = null;
 let pageTabsOwnerCaptured = false;
 let capturedPageTabsOwner: string | null = null;

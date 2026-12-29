@@ -195,6 +195,7 @@ describe('PanelLayoutManager tab sync host', () => {
     prepareTabSyncSignIn('user_1', false); // auth settled on user_1, sync off
     const self = {
       tabsState: { activeTabId: 'tab-a1-b1', tabs: [tab('tab-a1-b1', 'Main', false), tab('tab-a2-b2', 'Energy', true)] } as TabsState,
+      adoptStoredTabs: vi.fn(),
       panelTabBar: { refresh: vi.fn() },
       updateTabCapLock: vi.fn(),
     };
@@ -214,6 +215,7 @@ describe('PanelLayoutManager tab sync host', () => {
     }));
     const self = {
       tabsState: { activeTabId: 'tab-a1-b1', tabs: [tab('tab-a1-b1', 'Main', false), tab('tab-a2-b2', 'Energy', true)] } as TabsState,
+      adoptStoredTabs: vi.fn(),
       panelTabBar: { refresh: vi.fn() },
       updateTabCapLock: vi.fn(),
     };

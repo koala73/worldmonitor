@@ -8,6 +8,7 @@ import { openExternalUrl } from '@/services/external-navigation';
 import { normalizeExclusiveChoropleths } from '@/components/exclusive-choropleths';
 import type { AppContext } from '@/app/app-context';
 import type { LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
+import { loadLivePanels, saveLivePanels } from '@/app/live-layout';
 import { applyVisibleMapDimension } from '@/app/map-dimension-control';
 import { localizeShellMeta } from '@/app/shell-meta';
 import {
@@ -709,6 +710,8 @@ export class App {
         STORAGE_KEYS.panels,
         this.state.panelSettings,
       );
+      // The account's layout replaced whatever tab the live keys held, and this window now shows it.
+      if (this.state.liveLayout?.claim() && !keySet.has(this.state.PANEL_ORDER_KEY)) this.state.liveLayout.writePanelOrder();
       // Reconcile the freshly applied snapshot against the current
       // entitlement: a cloud blob written while the tier was unknown can carry
       // a stale free-tier clamp, and `proGated` markers travel with it, so the
@@ -3654,7 +3657,7 @@ export class App {
    * pre-date the `proGated` marker, so they need the sweep).
    */
   private restoreProGatedPanelsForTier(cloudSyncVersion?: number): boolean {
-    const panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    const panelSettings = loadLivePanels(this.state);
     let restored = restoreProGatedPanels(panelSettings);
 
     // ── One-time recovery for pre-`proGated` damage ───────────────────
@@ -3721,7 +3724,7 @@ export class App {
 
     if (!panelGateStateChanged(panelSettings, restored)) return false;
 
-    saveToStorage(STORAGE_KEYS.panels, restored);
+    saveLivePanels(this.state, restored);
     this.state.panelSettings = restored;
     this.panelLayout.applyPanelSettings();
     this.state.unifiedSettings?.refreshPanelToggles();
@@ -3943,7 +3946,7 @@ export class App {
     // the dashboard-tab add/switch/load paths stay in lockstep (same cw-* and
     // count rules). isPro is false here — the isProUser() early-return above
     // already short-circuited pro users.
-    let panelSettings = loadFromStorage<Record<string, PanelConfig>>(STORAGE_KEYS.panels, {});
+    let panelSettings = loadLivePanels(this.state);
     let panelsChanged = false;
     try {
       if (!localStorage.getItem(FREE_MAP_PANEL_ACCESS_KEY)) {
@@ -3965,7 +3968,7 @@ export class App {
       }
     }
     if (panelsChanged) {
-      saveToStorage(STORAGE_KEYS.panels, clampedPanels);
+      saveLivePanels(this.state, clampedPanels);
       this.state.panelSettings = clampedPanels;
       // Auth and entitlement callbacks can reach this path after the layout
       // has mounted. Persisting the clamp is not enough in that case: remove

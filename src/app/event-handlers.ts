@@ -6,6 +6,7 @@ import type {
   UnifiedSettingsController,
 } from '@/app/app-context';
 import type { SettingsSectionId } from '@/config/settings-sections';
+import { saveLivePanels } from '@/app/live-layout';
 import { applyVisibleMapDimension } from '@/app/map-dimension-control';
 import type { UnifiedSettingsConfig } from '@/components/UnifiedSettings';
 import type { AirlineIntelPanel } from '@/components/AirlineIntelPanel';
@@ -569,7 +570,7 @@ export class EventHandlerManager implements AppModule {
       trackPanelToggled(panelId, true);
       this.maybeShowWorkspaceSavePill('toggle');
     }
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    saveLivePanels(this.ctx, this.ctx.panelSettings);
     this.applyPanelSettings();
     this.ctx.unifiedSettings?.refreshPanelToggles();
 
@@ -599,7 +600,7 @@ export class EventHandlerManager implements AppModule {
       {
         variant: SITE_VARIANT,
         isPro,
-        persist: (settings) => saveToStorage(STORAGE_KEYS.panels, settings),
+        persist: (settings) => saveLivePanels(this.ctx, settings),
         applyPanelSettings: () => this.applyPanelSettings(),
         trackToggle: trackPanelToggled,
         beforeApply: (committedPanelId, committedEnabled) => {
@@ -913,13 +914,6 @@ export class EventHandlerManager implements AppModule {
     this.initFooterDownload();
 
     this.boundStorageHandler = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEYS.panels && e.newValue) {
-        try {
-          this.ctx.panelSettings = JSON.parse(e.newValue) as Record<string, PanelConfig>;
-          this.applyPanelSettings();
-          this.ctx.unifiedSettings?.refreshPanelToggles();
-        } catch (_) { }
-      }
       if (e.key === STORAGE_KEYS.liveChannels && e.newValue) {
         const panel = this.ctx.panels['live-news'];
         if (panel) {
@@ -984,7 +978,7 @@ export class EventHandlerManager implements AppModule {
       const config = this.ctx.panelSettings['investigation-war-room'];
       if (config && !config.enabled) {
         userSetPanelEnabled(config, true);
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        saveLivePanels(this.ctx, this.ctx.panelSettings);
       }
       const matchesActiveOverlay = Boolean(this.ctx.activeInvestigationOverlayId)
         && Boolean(pinnedId)
@@ -1081,7 +1075,7 @@ export class EventHandlerManager implements AppModule {
         panel?.destroy();
         delete this.ctx.panels[panelId];
         delete this.ctx.panelSettings[panelId];
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        saveLivePanels(this.ctx, this.ctx.panelSettings);
         panel?.getElement()?.remove();
         return;
       }
@@ -1093,7 +1087,7 @@ export class EventHandlerManager implements AppModule {
         panel?.destroy();
         delete this.ctx.panels[panelId];
         delete this.ctx.panelSettings[panelId];
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        saveLivePanels(this.ctx, this.ctx.panelSettings);
         panel?.getElement()?.remove();
         return;
       }
@@ -1106,7 +1100,7 @@ export class EventHandlerManager implements AppModule {
       // double-fired the lifecycle hook for live-news / live-webcams.
       trackPanelToggled(panelId, false);
       this.maybeShowWorkspaceSavePill('toggle');
-      saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+      saveLivePanels(this.ctx, this.ctx.panelSettings);
       this.applyPanelSettings();
       this.ctx.unifiedSettings?.refreshPanelToggles();
       // push to undo stack (cap size for memory safety)
@@ -2042,7 +2036,7 @@ export class EventHandlerManager implements AppModule {
     const panelSettings = this.limitMissionPanels(applied.panelSettings);
     this.ctx.panelSettings = panelSettings;
     this.ctx.mapLayers = mapLayers;
-    saveToStorage(STORAGE_KEYS.panels, panelSettings);
+    saveLivePanels(this.ctx, panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, mapLayers);
     this.persistMissionPanelOrder(applied.panelOrder);
     saveMissionPreset(applied.preset.id);
@@ -2188,7 +2182,7 @@ export class EventHandlerManager implements AppModule {
     const previousMapLayers = { ...this.ctx.mapLayers };
     this.ctx.panelSettings = this.limitMissionPanels(structuredClone(snapshot.panelSettings));
     this.ctx.mapLayers = { ...snapshot.mapLayers };
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    saveLivePanels(this.ctx, this.ctx.panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
     this.persistMissionPanelOrder(snapshot.panelOrder, snapshot.bottomPanelIds);
     if (snapshot.presetId) {
@@ -2257,7 +2251,7 @@ export class EventHandlerManager implements AppModule {
     const panelSettings = this.limitMissionPanels(reset.panelSettings);
     this.ctx.panelSettings = panelSettings;
     this.ctx.mapLayers = mapLayers;
-    saveToStorage(STORAGE_KEYS.panels, panelSettings);
+    saveLivePanels(this.ctx, panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, mapLayers);
     this.persistMissionPanelOrder(reset.panelOrder);
     clearMissionPreset();
@@ -3126,7 +3120,7 @@ export class EventHandlerManager implements AppModule {
           // survive a settings-driven toggle. Re-apply through the owner helper.
           if (enabledChanged) userSetPanelEnabled(current, nextConfig.enabled);
         });
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        saveLivePanels(this.ctx, this.ctx.panelSettings);
         this.applyPanelSettings();
         this.callbacks.updateSearchIndex();
         for (let i = 0; i < enabledChangedCount; i += 1) {
@@ -3194,7 +3188,7 @@ export class EventHandlerManager implements AppModule {
         for (const panel of Object.values(reset.panelSettings)) delete panel.fontScale;
         this.ctx.panelSettings = reset.panelSettings;
         this.ctx.mapLayers = reset.mapLayers;
-        saveToStorage(STORAGE_KEYS.panels, reset.panelSettings);
+        saveLivePanels(this.ctx, reset.panelSettings);
         saveToStorage(STORAGE_KEYS.mapLayers, reset.mapLayers);
         saveToStorage(STORAGE_KEYS.mapLayerGateOwnership, []);
         clearMissionPreset();
