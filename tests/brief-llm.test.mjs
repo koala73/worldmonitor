@@ -1532,6 +1532,31 @@ describe('parseStoryDescription', () => {
     assert.equal(parseStoryDescription(`${first} The vote is expected later.`), first);
   });
 
+  it('stops after a sentence-final company abbreviation (#13062)', () => {
+    const raw = 'The government awarded the satellite contract to Acme Inc. It will launch next year.';
+    assert.equal(parseStoryDescription(raw), 'The government awarded the satellite contract to Acme Inc.');
+  });
+
+  it('stops after a sentence-final single-letter label (#13062)', () => {
+    const raw = 'The council rejected the proposed housing plan B. Officials will vote again on Monday.';
+    assert.equal(parseStoryDescription(raw), 'The council rejected the proposed housing plan B.');
+  });
+
+  it('stops after a sentence-final dotted initialism (#13062)', () => {
+    const raw = 'The security agreement was signed by the U.S. It will take effect next year.';
+    assert.equal(parseStoryDescription(raw), 'The security agreement was signed by the U.S.');
+  });
+
+  it('keeps initials after lowercase words inside the sentence (#13062)', () => {
+    const first = 'The report was prepared by J. Smith and released to the committee on Thursday.';
+    assert.equal(parseStoryDescription(`${first} A response is expected later.`), first);
+  });
+
+  it('does not split at abbreviations that introduce a continuation (#13062)', () => {
+    const first = 'The court considered Smith vs. The State of New York during its Wednesday session.';
+    assert.equal(parseStoryDescription(`${first} A ruling is expected later.`), first);
+  });
+
   it('rejects output that is a verbatim echo of the headline', () => {
     const headline = 'Iran threatens to close Strait of Hormuz if US blockade continues';
     assert.equal(parseStoryDescription(headline, headline), null);
