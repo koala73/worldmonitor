@@ -1945,11 +1945,12 @@ export const CACHE_TOOLS: ToolDef[] = [
       theater_posture: {
         type: ['object', 'null'],
         properties: {
+          aisAvailable: { type: 'boolean', description: 'False when AIS was down: vessel counts and levels then rest on the USNI fleet roster alone, so a drop is not a withdrawal.' },
           theaters: { type: 'array', description: 'One row per theater; empty when the snapshot lacks a redistributable provider.', items: { type: 'object', properties: {
             theater: { type: 'string', description: 'Theater id, e.g. "iran" or "taiwan".' },
             postureLevel: { type: 'string', description: 'normal, elevated or critical.' },
             activeFlights: { type: 'number', description: 'Military flights currently inside the theater bounds.' },
-            trackedVessels: { type: 'number', description: 'Military vessels inside the theater bounds; 0 when the producer has no vessel feed.' },
+            trackedVessels: { type: 'number', description: 'Military vessels inside the theater bounds, from AIS and the USNI fleet roster.' },
             activeOperations: { type: 'array', items: T_STR, description: 'Operation flags such as strike_capable, aerial_refueling, airborne_early_warning and naval_presence.' },
             assessedAt: { type: 'number', description: 'Assessment time, epoch milliseconds.' },
           } } },

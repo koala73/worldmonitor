@@ -125,6 +125,12 @@ describe('fail closed', () => {
     }
   });
 
+  test('a key pasted with a trailing newline still makes a valid header', () => {
+    const { feeds } = resolveAisFeeds({ AIS_FEED_PROVIDER: 'pelyr', PELYR_API_KEY: ' pk_test\n' });
+    assert.equal(feeds[0].headers.Authorization, 'Bearer pk_test');
+    assert.equal(resolveAisFeeds({ AIS_FEED_PROVIDER: 'pelyr', PELYR_API_KEY: '\n' }).feeds[0].enabled, false);
+  });
+
   test('a missing key disables the slot and names the variable', () => {
     const { feeds, problems } = resolveAisFeeds({ AIS_FEED_PROVIDER: 'openwaters', AISSTREAM_API_KEY: 'as' });
     assert.equal(feeds[0].enabled, false);

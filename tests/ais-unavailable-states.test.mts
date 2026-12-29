@@ -143,13 +143,14 @@ describe('military CII job', { concurrency: 4 }, () => {
   }
 
   /** Run the real job once and return the payload it left in Redis. */
-  async function run(t: TestContext, { ready, storedAgeMin, flights = [flight], failStoredRead = false }: {
-    ready: boolean; storedAgeMin?: number; flights?: object[]; failStoredRead?: boolean;
+  async function run(t: TestContext, { ready, storedAgeMin, stored, flights = [flight], failStoredRead = false }: {
+    ready: boolean; storedAgeMin?: number; stored?: object; flights?: object[]; failStoredRead?: boolean;
   }) {
     const store = new Map<string, string>([['military:flights:v1', JSON.stringify({ flights })]]);
     if (storedAgeMin !== undefined) {
       store.set(KEY, JSON.stringify({ assessedAt: originalNow() - storedAgeMin * MINUTE, byCountry: { IR: row }, stats: {} }));
     }
+    if (stored) store.set(KEY, JSON.stringify(stored));
     const redis = await listen(t, async (req, res) => {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -193,6 +194,15 @@ describe('military CII job', { concurrency: 4 }, () => {
     assert.equal(payload.aisAvailable, false);
     assert.deepEqual(payload.byCountry.IR, { ownFlights: 0, foreignFlights: 1 });
     assert.doesNotMatch(JSON.stringify(payload), /vessel|disruption/i);
+  });
+
+  it('keeps publishing fresh flights on every later run of the same outage', async (t) => {
+    const first = await run(t, { ready: false, storedAgeMin: 41, flights: [] });
+    assert.equal(first.aisAvailable, false);
+    assert.equal(first.byCountry.IR.foreignFlights, 7);
+    const second = await run(t, { ready: false, stored: { ...first, assessedAt: originalNow() } });
+    assert.deepEqual(second.byCountry.IR, { ownFlights: 0, foreignFlights: 1 });
+    assert.equal(second.aisAvailable, false);
   });
 
   it('leaves the stored counts alone when it cannot read them during an outage', async (t) => {

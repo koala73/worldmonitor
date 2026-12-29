@@ -1440,6 +1440,14 @@ function getAisPositionFreshness(nowMs = Date.now()) {
     });
 }
 
+/**
+ * True when any feed delivered a position within the freshness budget, on any
+ * socket. A periodic job uses this so a momentary reconnect is not an outage.
+ */
+function hasRecentAisPositions() {
+  return aisFeeds.some((feed) => feed.lastObservedMono && monoNow() - feed.lastObservedMono <= AIS_POSITION_FRESHNESS_MS);
+}
+
 /** Providers that can have supplied a vessel row the relay still publishes. */
 function getAisSources() {
   return aisFeeds
@@ -7854,8 +7862,8 @@ async function seedTheaterPosture() {
   // The relay seeds the USNI roster itself (seedUsniFleet); a missing or stale
   // roster only means the AIS count stands alone.
   const usniReport = await envelopeRead(USNI_REDIS_KEY);
-  // Without a live AIS feed the vessel counts are a floor, not an observation.
-  const aisAvailable = getAisPositionFreshness().currentPositionReady;
+  // Without recent AIS the vessel counts are a floor, not an observation.
+  const aisAvailable = hasRecentAisPositions();
   const vesselCounts = theaterVesselCounts(Array.isArray(usniReport?.vessels) ? usniReport.vessels : [], aisAvailable);
   const theaters = scoreTheaterPostures(flights, vesselCounts.totals);
   const totalVessels = theaters.reduce((sum, t) => sum + t.trackedVessels, 0);
