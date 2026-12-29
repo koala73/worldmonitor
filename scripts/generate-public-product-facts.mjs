@@ -25,6 +25,7 @@ import { UNDERSEA_CABLES } from '../src/config/geo-map.ts';
 import { getCompleteLayerCatalogKeys } from '../src/config/map-layer-definitions.ts';
 import { INTEL_HOTSPOTS } from '../shared/geo-data.ts';
 import { PIPELINES } from '../shared/pipelines-data.ts';
+import { planReviewPath } from '../shared/plan-review.ts';
 import { ORBITAL_WATCH_PLAN_LINES, orbitalWatchAccess } from '../shared/orbital-watch-pricing.ts';
 import { LISTED_TOOL_REGISTRY, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import { MCP_DOMAIN_SUMMARY, MCP_TAGS, MCP_TOOL_CATEGORIES } from '../api/mcp/domains.ts';
@@ -663,6 +664,10 @@ function pricingSummary() {
   };
   const TRAVEL_RISK_SUMMARY = 'travel risk assessment drafts in the dashboard and over MCP';
   const TIER_BY_PLAN_KEY = { free: 'free', pro_monthly: 'pro', pro_business_monthly: 'proBusiness', api_starter: 'api', api_business: 'apiBusiness', enterprise: 'enterprise' };
+  const reviewLinks = (planKey) => ({
+    monthly: new URL(planReviewPath(TIER_BY_PLAN_KEY[planKey], 'monthly'), PUBLIC_PRODUCT_METADATA.pricingUrl).href,
+    annual: new URL(planReviewPath(TIER_BY_PLAN_KEY[planKey], 'annual'), PUBLIC_PRODUCT_METADATA.pricingUrl).href,
+  });
   const withOrbitalWatch = (planKey, features) => {
     const access = orbitalWatchAccess(TIER_BY_PLAN_KEY[planKey]);
     return access ? [...features, ORBITAL_WATCH_PLAN_LINES[access]] : features;
@@ -687,6 +692,7 @@ function pricingSummary() {
       },
       {
         name: 'Pro',
+        review_urls: reviewLinks('pro_monthly'),
         api_key_included: PRODUCT_CATALOG.pro_monthly.features.apiAccess,
         price_usd_monthly: byKey.pro_monthly.price,
         price_usd_yearly: byKey.pro_annual.price,
@@ -694,6 +700,7 @@ function pricingSummary() {
       },
       {
         name: 'Pro Business',
+        review_urls: reviewLinks('pro_business_monthly'),
         api_key_included: PRODUCT_CATALOG.pro_business_monthly.features.apiAccess,
         price_usd_monthly: byKey.pro_business_monthly.price,
         price_usd_yearly: byKey.pro_business_annual.price,
@@ -701,6 +708,7 @@ function pricingSummary() {
       },
       {
         name: 'API',
+        review_urls: reviewLinks('api_starter'),
         api_key_included: PRODUCT_CATALOG.api_starter.features.apiAccess,
         price_usd_monthly: byKey.api_starter.price,
         price_usd_yearly: byKey.api_starter_annual.price,
@@ -708,6 +716,7 @@ function pricingSummary() {
       },
       {
         name: 'API Business',
+        review_urls: reviewLinks('api_business'),
         api_key_included: PRODUCT_CATALOG.api_business.features.apiAccess,
         price_usd_monthly: byKey.api_business.price,
         price_usd_yearly: byKey.api_business_annual.price,

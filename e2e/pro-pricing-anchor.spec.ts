@@ -75,6 +75,44 @@ async function expectPricingInView(page: Page) {
   expect(top, '#pricing drifted after the page settled').toBeLessThanOrEqual(80);
 }
 
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`a shared plan opens for review before sign-in at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await serveBuiltPro(page);
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        Clerk: { user: null, load: async () => {}, addListener: () => () => {} },
+        __internal_ClerkUICtor: class {},
+      });
+    });
+    const checkoutRequests: string[] = [];
+    page.on('request', req => {
+      if (req.method() === 'POST' && req.url().includes('checkout')) checkoutRequests.push(req.url());
+    });
+    await page.goto(`${ORIGIN}/pro?ref=example&discount=private#pricing`);
+    await page.locator('#pricing').getByRole('button', { name: /^Annual/ }).click();
+    const card = page.locator('#plan-pro');
+    const link = card.getByRole('link', { name: 'Copy plan link · Pro', exact: true });
+    await expect(link).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await link.click();
+    await expect(link).toHaveText('Link copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(ORIGIN + '/pro?billing=annual#plan-pro');
+    await page.goto(copied);
+    await expect(card.getByRole('heading')).toBeInViewport();
+    await expect(card).toHaveAttribute('aria-current', 'true');
+    await expect(card.locator('[data-price-amount]')).toHaveText('$359.99');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Get Started' }).click();
+    const review = page.getByRole('dialog', { name: 'Continue to checkout' });
+    await expect(review).toContainText('Pro · $359.99/yr USD');
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await expect(review).toHaveCount(0);
+    expect(checkoutRequests).toEqual([]);
+  });
+}
+
 test.describe('/pro#pricing lands on the pricing section', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
