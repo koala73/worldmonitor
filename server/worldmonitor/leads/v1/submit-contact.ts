@@ -13,6 +13,7 @@ import { ApiError, ValidationError } from '../../../../src/generated/server/worl
 import { getClientIp, verifyTurnstile } from '../../../_shared/turnstile';
 import { EMAIL_ACCENT, emailCard, emailFactRow, emailFacts, emailFrame, emailHeading } from '../../../../shared/email-frame';
 import { FREE_EMAIL_DOMAINS } from '../../../../shared/free-email-domains';
+import { sendLeadEmail } from './_resend';
 
 export { FREE_EMAIL_DOMAINS };
 
@@ -87,20 +88,10 @@ async function sendNotificationEmail(
   const notifyEmail = process.env.CONTACT_NOTIFY_EMAIL || 'elie@worldmonitor.app';
   const emailDomain = (email.split('@')[1] || '').toLowerCase();
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      signal: AbortSignal.timeout(10_000),
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-leads/1.0',
-        'Authorization': `Bearer ${resendKey}`,
-      },
-      body: JSON.stringify({
-        from: 'World Monitor <noreply@worldmonitor.app>',
-        to: [notifyEmail],
-        subject: `[WM Enterprise] ${sanitizeForSubject(name)} from ${sanitizeForSubject(organization)}`,
-        html: contactNotificationHtml({ name, email, emailDomain, organization, phone, message, ip, country }),
-      }),
+    const res = await sendLeadEmail(resendKey, {
+      to: [notifyEmail],
+      subject: `[WM Enterprise] ${sanitizeForSubject(name)} from ${sanitizeForSubject(organization)}`,
+      html: contactNotificationHtml({ name, email, emailDomain, organization, phone, message, ip, country }),
     });
     if (!res.ok) {
       const body = await res.text();

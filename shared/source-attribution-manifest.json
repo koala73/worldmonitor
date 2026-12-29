@@ -1528,10 +1528,7 @@
           "path": "server/_shared/internal-mcp/readers/resend.ts"
         },
         {
-          "path": "server/worldmonitor/leads/v1/register-interest.ts"
-        },
-        {
-          "path": "server/worldmonitor/leads/v1/submit-contact.ts"
+          "path": "server/worldmonitor/leads/v1/_resend.ts"
         }
       ]
     },

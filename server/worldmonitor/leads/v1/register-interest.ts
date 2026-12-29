@@ -12,6 +12,7 @@ import type {
 import { ApiError, ValidationError } from '../../../../src/generated/server/worldmonitor/leads/v1/service_server';
 import { getClientIp, verifyTurnstile } from '../../../_shared/turnstile';
 import { validateEmail } from '../../../_shared/email-validation';
+import { sendLeadEmail } from './_resend';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 320;
@@ -63,20 +64,12 @@ async function sendConfirmationEmail(email: string, referralCode: string): Promi
     return;
   }
   try {
-    const resendRes = await fetch('https://api.resend.com/emails', {
-      signal: AbortSignal.timeout(10_000),
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${resendKey}`,
-      },
-      body: JSON.stringify({
-        from: 'World Monitor <noreply@worldmonitor.app>',
-        to: [email],
-        // noreply@ is unattended; route replies to a human inbox.
-        reply_to: 'support@worldmonitor.app',
-        subject: "You\u2019re on the World Monitor Pro waitlist",
-        html: `
+    const resendRes = await sendLeadEmail(resendKey, {
+      to: [email],
+      // noreply@ is unattended; route replies to a human inbox.
+      reply_to: 'support@worldmonitor.app',
+      subject: "You\u2019re on the World Monitor Pro waitlist",
+      html: `
           <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; background: #0a0a0a; color: #e0e0e0;">
             <div style="background: #4ade80; height: 4px;"></div>
             <div style="padding: 40px 32px 0;">
@@ -191,16 +184,14 @@ async function sendConfirmationEmail(email: string, referralCode: string): Promi
               </p>
             </div>
           </div>`,
-      }),
     });
     if (!resendRes.ok) {
-      const body = await resendRes.text();
-      console.error(`[register-interest] Resend ${resendRes.status}:`, body);
+      console.error(`[register-interest] Resend ${resendRes.status}`);
     } else {
-      console.log(`[register-interest] Email sent to ${email}`);
+      console.log('[register-interest] Email sent');
     }
-  } catch (err) {
-    console.error('[register-interest] Resend error:', err);
+  } catch {
+    console.error('[register-interest] Resend request failed');
   }
 }
 
@@ -289,7 +280,7 @@ export async function registerInterest(
     if (!result.emailSuppressed) {
       await sendConfirmationEmail(email, result.referralCode);
     } else {
-      console.log(`[register-interest] Skipped email to suppressed address: ${email}`);
+      console.log('[register-interest] Skipped email to suppressed address');
     }
   }
 
