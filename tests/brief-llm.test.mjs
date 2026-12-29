@@ -2339,6 +2339,15 @@ describe('stitching-phrase gate on the email brief (Sep 20 "This development com
     assert.equal(out.lead, iranLead);
   });
 
+  it('keeps a sentence ending in a street abbreviation before a stitch', () => {
+    const address = 'Police closed the road after emergency crews responded to a report of flooding on Cedar Dr.';
+    const lead = `${address} Meanwhile, another storm made landfall.`;
+    const threads = [{ tag: 'Weather', teaser: 'Police closed the road after flooding on Cedar Drive.' }];
+    const out = validateDigestProseShape({ lead, threads }, [{ headline: address }]);
+    assert.ok(out);
+    assert.equal(out.lead, address);
+  });
+
   it('drops each remaining stem as its own sentence', () => {
     const cases = [
       'Meanwhile former President Trump returns to the UN.',
