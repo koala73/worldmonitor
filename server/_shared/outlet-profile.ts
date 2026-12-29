@@ -11,7 +11,7 @@
  * Server and MCP code only. shared/source-provenance.ts is bundled into the
  * browser through src/config/feeds.ts, so the profile is joined here instead.
  */
-import outletProfileData from '../../shared/outlet-profile.json';
+import outletProfileData from '../../scripts/shared/outlet-profile.json';
 
 export const OUTLET_AUDIENCES = ['domestic', 'international', 'diaspora'] as const;
 export type OutletAudience = typeof OUTLET_AUDIENCES[number];
@@ -47,10 +47,6 @@ const PROFILES: Readonly<Record<string, OutletProfile>> = Object.freeze(
 
 export function getOutletProfile(sourceName: string): OutletProfile | null {
   return Object.prototype.hasOwnProperty.call(PROFILES, sourceName) ? PROFILES[sourceName]! : null;
-}
-
-export function outletProfileNames(): string[] {
-  return Object.keys(PROFILES);
 }
 
 /** Profile facts as served next to provenance. Null when the outlet has no reviewed profile. */

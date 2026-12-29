@@ -36,13 +36,13 @@
  * research and welcome CTAs use.
  */
 
-import { haversineKm } from '../shared/geo-distance.ts';
+import { haversineKm } from '../shared/geo-distance.js';
 
 export const MIN_RELATED_COUNTRIES = 3;
 export const MAX_RELATED_COUNTRIES = 5;
 export const NEARBY_GAP_DEGREES = 1.5;
 export const NEARBY_CENTROID_KM = 600;
-export const TENSION_PAIRS_PATH = 'shared/gdelt-tension-pairs.json';
+export const TENSION_PAIRS_PATH = 'scripts/shared/gdelt-tension-pairs.json';
 export const COUNTRY_CENTROIDS_PATH = 'scripts/data/country-centroids.json';
 
 export const COUNTRY_PRO_LINK_HREF = '/pro#pricing';

@@ -8,7 +8,7 @@
 // six months of self-host debugging at REDIS_TOKEN.
 //
 // Verified against the real library (the version docker/Dockerfile.redis-rest
-// installs, `npm install redis@4` → 4.7.1):
+// installs from docker/redis-rest/package-lock.json, redis@4.7.1):
 //
 //   const m = createClient().multi();
 //   typeof m.sendCommand  // 'undefined'
@@ -40,7 +40,7 @@ const TOKEN = 'a'.repeat(64);
 
 // The only two members of node-redis v4's RedisClientMultiCommand the proxy is
 // allowed to touch. Captured from redis@4.7.1, the version
-// docker/Dockerfile.redis-rest installs via `npm install redis@4`:
+// docker/redis-rest/package-lock.json pins (docker/Dockerfile.redis-rest installs it with npm ci):
 //
 //   const m = createClient().multi();
 //   typeof m.addCommand   // 'function'   (queues a raw command, returns the chain)

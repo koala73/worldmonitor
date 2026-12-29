@@ -5,6 +5,8 @@
 //
 // Tenor keys are lowercase maturity labels ("3m", "1y", "10y", …).
 
+import { calendarIsoDate } from '../../_calendar-date.mjs';
+
 /** Parse 'YYYY-MM-DD' or 'YYYY/M/D' into 'YYYY-MM-DD', or null. */
 export function normalizeDateLabel(raw) {
   const token = String(raw ?? '').trim();
@@ -12,7 +14,7 @@ export function normalizeDateLabel(raw) {
   if (!match) return null;
   const [, y, m, d] = match;
   const iso = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-  return Number.isFinite(Date.parse(`${iso}T00:00:00Z`)) ? iso : null;
+  return calendarIsoDate(iso) || null;
 }
 
 /** Number coercion that treats European decimal commas and missing markers. */

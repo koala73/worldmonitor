@@ -11,12 +11,6 @@
 //
 // Deliberately has NO top-level side effects: no env guards, no
 // process.exit, no main(). Import anywhere.
-//
-// History: this file used to include a stand-alone Railway cron
-// (`seed-brief-composer.mjs`). That path was retired in the
-// consolidation PR — the digest cron now owns the compose+send
-// pipeline so there is exactly one cron writing brief:{userId}:
-// {issueDate} keys.
 
 import {
   assembleStubbedBriefEnvelope,
@@ -25,6 +19,9 @@ import {
 } from '../../shared/brief-filter.js';
 import { classifyEphemeralLiveCoverage } from '../../shared/ephemeral-live-classifier.js';
 import { sanitizeForPrompt, sanitizeHeadline } from '../../server/_shared/llm-sanitize.js';
+import beatClassifier from './beat-classifier.cjs';
+
+const { classifyStoryBeats, normalizeBeatId } = beatClassifier;
 
 // ── Rule dedupe (one brief per user, not per variant) ───────────────────────
 
@@ -358,9 +355,11 @@ function severityLaneOf(threatLevel) {
  * @param {Set<string>} followedSet  Uppercased ISO-2 codes.
  * @returns {T[]}
  */
-export function reorderForFollowedBias(stories, followedSet) {
+export function reorderForFollowedBias(stories, followedSet, followedBeatsSet = null) {
   if (!Array.isArray(stories) || stories.length === 0) return stories;
-  if (!followedSet || followedSet.size === 0) return stories;
+  const hasCountries = Boolean(followedSet && followedSet.size > 0);
+  const hasBeats = Boolean(followedBeatsSet && followedBeatsSet.size > 0);
+  if (!hasCountries && !hasBeats) return stories;
   // Cheap pre-check: if zero stories match the watchlist, bias is a
   // no-op — returning the input ref preserves the rare-case
   // perf win AND avoids reordering by severity lane in the
@@ -374,7 +373,9 @@ export function reorderForFollowedBias(stories, followedSet) {
     const country = typeof story?.countryCode === 'string'
       ? story.countryCode.toUpperCase()
       : '';
-    const followed = country.length > 0 && followedSet.has(country) ? 1 : 0;
+    const countryMatched = hasCountries && country.length > 0 && followedSet.has(country);
+    const beatMatched = !countryMatched && hasBeats && classifyStoryBeats(story).some((b) => followedBeatsSet.has(b));
+    const followed = countryMatched || beatMatched ? 1 : 0;
     if (followed === 1) anyMatch = true;
     return { story, originalIndex, lane, followed };
   });
@@ -384,7 +385,7 @@ export function reorderForFollowedBias(stories, followedSet) {
     if (a.followed !== b.followed) return b.followed - a.followed; // followed first
     return a.originalIndex - b.originalIndex;             // stable on ties
   });
-  return annotated.map((a) => a.story);
+  return annotated.map((a) => (a.followed === 1 ? { ...a.story, followedBoost: true } : a.story));
 }
 
 // ── Compose from digest-accumulator stories (the live path) ─────────────────
@@ -802,7 +803,7 @@ export function digestStoryToSynthesisShape(s) {
  *
  * @param {object} s — digest-shaped story from buildDigest()
  */
-function digestStoryToUpstreamTopStory(s) {
+export function digestStoryToUpstreamTopStory(s) {
   const sources = Array.isArray(s?.sources) ? s.sources : [];
   const primarySource = sources.length > 0 ? sources[0] : 'Multiple wires';
   const rawTitle = typeof s?.title === 'string' ? s.title : '';
@@ -934,7 +935,7 @@ function digestStoryToUpstreamTopStory(s) {
  *   When `synthesis.rankedStoryHashes` is supplied, that LLM-driven
  *   editorial ranking takes priority over the followed-country bias.
  */
-export function composeBriefFromDigestStories(rule, digestStories, insightsNumbers, { nowMs = Date.now(), onDrop, onOrder, synthesis, followedCountries } = {}) {
+export function composeBriefFromDigestStories(rule, digestStories, insightsNumbers, { nowMs = Date.now(), onDrop, onOrder, synthesis, followedCountries, followedBeats } = {}) {
   if (!Array.isArray(digestStories) || digestStories.length === 0) return null;
   // Default to 'high' (NOT 'all') for undefined sensitivity, aligning
   // with buildDigest at scripts/seed-digest-notifications.mjs:392 and
@@ -949,20 +950,22 @@ export function composeBriefFromDigestStories(rule, digestStories, insightsNumbe
   const tz = rule.digestTimezone ?? 'UTC';
   const upstreamLike = digestStories.map(digestStoryToUpstreamTopStory);
 
-  // PR C / U10: lift followed-country stories within their severity
-  // lane BEFORE filterTopStories runs its rankedStoryHashes sort. When
-  // synthesis.rankedStoryHashes is supplied, that LLM editorial
-  // ranking wins (filterTopStories' applyRankedOrder runs after this
-  // and re-orders by hash); when absent, the followed-country bias
-  // sets the input order. Critical-severity stories always sort first
-  // — the SEVERITY_LANE_MULTIPLIER spread (1_000_000 vs 1_000) makes
-  // it impossible for any FOLLOWED_BIAS_MULTIPLIER inside [1, 2] to
-  // promote a non-critical story over a critical one (R10 hard
+  // PR C / U10 + Horizontal Beats: lift followed-country and followed-beat
+  // stories within their severity lane BEFORE filterTopStories runs its
+  // rankedStoryHashes sort. When synthesis.rankedStoryHashes is supplied,
+  // that LLM editorial ranking wins (filterTopStories' applyRankedOrder runs
+  // after this and re-orders by hash); when absent, the followed bias sets
+  // the input order. Critical-severity stories always sort first (R10 hard
   // contract: bias is soft, never displaces critical news).
   const followedSet = Array.isArray(followedCountries) && followedCountries.length > 0
     ? new Set(followedCountries.filter((c) => typeof c === 'string').map((c) => c.toUpperCase()))
     : null;
-  const orderedUpstream = followedSet ? reorderForFollowedBias(upstreamLike, followedSet) : upstreamLike;
+  const followedBeatsSet = Array.isArray(followedBeats) && followedBeats.length > 0
+    ? new Set(followedBeats.map((b) => normalizeBeatId(b)).filter(Boolean))
+    : null;
+  const orderedUpstream = (followedSet || (followedBeatsSet && followedBeatsSet.size > 0))
+    ? reorderForFollowedBias(upstreamLike, followedSet, followedBeatsSet)
+    : upstreamLike;
 
   const stories = filterTopStories({
     stories: orderedUpstream,
@@ -1040,13 +1043,13 @@ export function composeBriefFromDigestStories(rule, digestStories, insightsNumbe
  * sentence; the filter-stage `description = rawDescription || headline`
  * fallback guarantees a non-empty string either way.
  *
- * @param {Array<{ clusterId?: string; category?: string; headline?: string; description?: string }>} stories
+ * @param {Array<{ clusterId?: string; category?: string; headline?: string; description?: string; lang?: 'en' }>} stories
  *   the FINAL ordered `envelope.data.stories[]`
- * @returns {Array<{ tag: string; teaser: string }>}
+ * @returns {Array<{ tag: string; teaser: string; lang?: 'en' }>}
  */
 export function deriveThreadsFromOrderedStories(stories) {
   if (!Array.isArray(stories)) return [];
-  /** @type {Array<{ tag: string; teaser: string }>} */
+  /** @type {Array<{ tag: string; teaser: string; lang?: 'en' }>} */
   const threads = [];
   let lastClusterId;
   let started = false;
@@ -1067,7 +1070,8 @@ export function deriveThreadsFromOrderedStories(stories) {
     const teaser = description.length > 0 ? description : headline;
     // Skip a cluster lead with no usable text rather than emit an
     // invalid `{tag, teaser:''}` the renderer's assert would reject.
-    if (teaser.length > 0) threads.push({ tag, teaser });
+    // An English story in a localized brief leads an English thread.
+    if (teaser.length > 0) threads.push(s?.lang === 'en' ? { tag, teaser, lang: 'en' } : { tag, teaser });
     lastClusterId = clusterId;
     started = true;
   }

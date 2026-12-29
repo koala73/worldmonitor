@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 import { PRODUCT_CATALOG } from '../convex/config/productCatalog.ts';
 import {
   ACQUISITION_CLAIM_ROOTS,
@@ -21,8 +21,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
 const readJson = (path) => JSON.parse(read(path));
 
-const registryToolNames = () => TOOL_REGISTRY.map((tool) => tool.name);
-const registryToolCount = () => TOOL_REGISTRY.length;
+const registryToolNames = () => LISTED_TOOL_REGISTRY.map((tool) => tool.name);
+const registryToolCount = () => LISTED_TOOL_REGISTRY.length;
 const advertisedAgentCardToolCount = () => {
   const routingSkill = readJson('public/.well-known/agent-card.json').skills
     ?.find((skill) => skill.id === 'route-to-tool');
@@ -355,12 +355,18 @@ describe('public product facts generation contract', () => {
 
     const localePaths = readdirSync(join(ROOT, 'pro-test/src/locales'))
       .filter((name) => name.endsWith('.json'));
+    // The comparison table prints prices from the generated tiers, so no
+    // locale string may carry a hand-typed price that could drift.
+    assert.match(
+      read('pro-test/src/components/PlanComparisonTable.tsx'),
+      /import tiersJson from '\.\.\/generated\/tiers\.json'/,
+      'comparison table must read prices from the generated tiers',
+    );
     for (const name of localePaths) {
       const table = readJson(`pro-test/src/locales/${name}`).pricingTable;
-      const proPrice = Number(table.proHeader.match(/\$([0-9.,]+)/)?.[1].replace(',', '.'));
-      const apiPrice = Number(table.apiHeader.match(/\$([0-9.,]+)/)?.[1].replace(',', '.'));
-      assert.equal(proPrice, plans.pro_monthly.price, `${name}: visible Pro table price`);
-      assert.equal(apiPrice, plans.api_starter.price, `${name}: visible API table price`);
+      for (const [key, value] of Object.entries(table)) {
+        assert.doesNotMatch(String(value), /\$\s?[0-9]/, `${name}: pricingTable.${key} must not hard-code a price`);
+      }
     }
 
     const proMonthly = displayPrice(plans.pro_monthly.price);
@@ -445,8 +451,8 @@ describe('public product facts generation contract', () => {
     const providers = `${stats.providerCount} attributed providers`;
     const hosts = `${stats.activeHosts} observed source hosts`;
     const surfaces = [
-      ['index.html', [`${stats.feedHosts} news and OSINT feeds from ${providers} across ${hosts}`]],
-      ['docs/about.mdx', [`${stats.feedHosts} news and OSINT feeds from ${providers}`, `all ${providers}`]],
+      ['index.html', [`${stats.feedHosts} news and OSINT feed hosts from ${providers} across ${hosts}`]],
+      ['docs/about.mdx', [`${stats.feedHosts} news and OSINT feed hosts from ${providers}`, `all ${providers}`]],
       ['ARCHITECTURE.md', [hosts]],
       ['public/llms-full.txt', [`${providers} across ${hosts}`]],
       ['blog-site/src/content/blog/what-is-worldmonitor-real-time-global-intelligence.md', [`${providers} across ${hosts}`]],
@@ -501,7 +507,7 @@ describe('public product facts generation contract', () => {
     assert.equal(depth.aiDatacenters, AI_DATA_CENTERS.length);
     assert.equal(depth.hotspots, INTEL_HOTSPOTS.length);
     assert.equal(depth.stockExchanges, stats.stockExchangeCount);
-    assert.equal(depth.mcpTools, TOOL_REGISTRY.length);
+    assert.equal(depth.mcpTools, LISTED_TOOL_REGISTRY.length);
     assert.equal(depth.commands, commandPaletteCommandCount());
     assert.equal(
       readJson('pro-test/src/locales/en.json').welcome.depth.s13l,

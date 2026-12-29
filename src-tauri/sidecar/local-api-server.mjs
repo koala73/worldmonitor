@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import http, { createServer } from 'node:http';
 import https from 'node:https';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -9,9 +9,71 @@ import { isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { brotliCompress, gzipSync } from 'node:zlib';
+import { brotliCompress, constants as zlibConstants, gunzip, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// The desktop shell sends LOCAL_API_TOKEN and the keychain secrets as one JSON
+// object on stdin, then closes the pipe. They never go in the spawn
+// environment, because any process of the same OS user can read that
+// (`ps eww`, /proc/<pid>/environ) without the macOS keychain prompt. Setting
+// process.env here does not change the kernel's copy of the spawn environment.
+// This runs before any module-level read of process.env below.
+const STDIN_BOOTSTRAP_FLAG = 'LOCAL_API_BOOTSTRAP_STDIN';
+const STDIN_BOOTSTRAP_KEY = /^[A-Z][A-Z0-9_]*$/;
+
+async function readStdinBootstrap(stream, { maxBytes = 256 * 1024, timeoutMs = 10_000 } = {}) {
+  const chunks = [];
+  let total = 0;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('stdin bootstrap timed out')), timeoutMs);
+  });
+  const read = (async () => {
+    for await (const chunk of stream) {
+      total += chunk.length;
+      if (total > maxBytes) throw new Error('stdin bootstrap too large');
+      chunks.push(chunk);
+    }
+  })();
+  try {
+    await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+    stream.destroy?.();
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new Error('stdin bootstrap is not valid JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('stdin bootstrap must be a JSON object');
+  }
+  const values = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!STDIN_BOOTSTRAP_KEY.test(key)) throw new Error('stdin bootstrap has an invalid key');
+    if (typeof value !== 'string') throw new Error(`stdin bootstrap value for ${key} must be a string`);
+    values[key] = value;
+  }
+  if (!values.LOCAL_API_TOKEN) throw new Error('stdin bootstrap is missing LOCAL_API_TOKEN');
+  return values;
+}
+
+function applyStdinBootstrap(values, env = process.env) {
+  for (const [key, value] of Object.entries(values)) env[key] = value;
+}
+
+if (process.env[STDIN_BOOTSTRAP_FLAG] === '1' && isMainModule()) {
+  delete process.env[STDIN_BOOTSTRAP_FLAG];
+  try {
+    applyStdinBootstrap(await readStdinBootstrap(process.stdin));
+  } catch (error) {
+    console.error(`[local-api] startup failed: ${error.message}`);
+    process.exit(1);
+  }
+}
 
 const sharedResourceRoot = process.env.LOCAL_API_RESOURCE_DIR
   || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -21,8 +83,17 @@ const { getConfiguredLlmHealthProviders } = await import(
 const { isSelfHostRelayPath } = await import(
   pathToFileURL(path.join(sharedResourceRoot, 'shared/selfhost-relay-paths.js')).href
 );
+// The hosted /api/rss-proxy feed allowlist, so Docker mode enforces the same
+// host set. api/ ships next to shared/ in both the Docker image and the bundle.
+const { isAllowedDomain: isAllowedRssDomain } = await import(
+  pathToFileURL(path.join(sharedResourceRoot, 'api/_rss-allowed-domain-match.js')).href
+);
 
 const brotliCompressAsync = promisify(brotliCompress);
+// Node defaults to quality 11, which is meant for build-time files and takes
+// about half a second on a 677 KB response.
+const BROTLI_RESPONSE_OPTIONS = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
+const gunzipAsync = promisify(gunzip);
 const LOCAL_API_TRANSPORT_HEADER = 'x-worldmonitor-local-token';
 const MAX_REGISTRATION_BODY_BYTES = 16 * 1024;
 const MAX_REGISTRATION_EMAIL_LENGTH = 254;
@@ -35,19 +106,31 @@ const MAX_REGISTRATION_EMAIL_LENGTH = 254;
 const _originalFetch = globalThis.fetch;
 const ALLOW_PRIVATE_NETWORK_FETCH = Symbol('worldmonitor.allowPrivateNetworkFetch');
 // Resolve at response headers with a streaming body instead of buffering the
-// whole response. Only the self-host relay asks for it: /api/chat-analyst
-// answers text/event-stream, which a buffered fetch would hold until the end.
+// whole response. Used by the self-host relay and desktop SSE cloud routes
+// (/api/chat-analyst, /api/widget-agent): text/event-stream responses would
+// otherwise buffer inside the short headers timeout until the stream closes.
 const STREAM_RESPONSE_FETCH = Symbol('worldmonitor.streamResponseFetch');
+// Per-request socket idle timeout floor for buffered cloud routes whose outer
+// deadline exceeds the generic 12s _upstreamIdleTimeoutMs (e.g. slow LLM RPCs).
+const UPSTREAM_IDLE_TIMEOUT_MS_FETCH = Symbol('worldmonitor.upstreamIdleTimeoutMs');
 // Socket inactivity bound for a streamed body. An SSE answer can pause while
 // the model thinks; this matches nginx's 120s proxy_read_timeout on /api/.
 const STREAM_BODY_IDLE_TIMEOUT_MS = 120_000;
 const sidecarAllowedPrivateFetchOrigins = new Set();
-// The sidecar's own listen origins. A fetch to one of these is a nested call
-// into this same process (MCP registry tools call sibling /api routes this
-// way), not an upstream request, so it must not hold an upstream slot: the
-// nested handler's own upstream fetches draw from the same pool, and six
-// concurrent self-calls would otherwise wedge until their timeouts fire.
-const sidecarSelfFetchOrigins = new Set();
+// Origins exempt from the global 6-slot external upstream semaphore:
+// - The sidecar's own listen origins: nested calls into this same process
+//   (MCP registry tools calling sibling /api routes) must not hold an upstream
+//   slot while the nested handler needs one, or six concurrent self-calls wedge
+//   until their timeouts fire (#5449).
+// - Docker's configured Redis REST origin (UPSTASH_REDIS_REST_URL): every
+//   fail-closed rate-limit check and cache read depends on local Redis, so
+//   queuing it behind slow external RSS/API fetches starves the 1s non-Lua
+//   rate-limit fallback into HTTP 503s while redis-rest itself is idle (#12452).
+// - The configured cloud origin, only while cloud fallback is on: a dashboard
+//   load has 24-29 cloud calls in flight, and time spent queued for a slot
+//   counts against each call's deadline (CLOUD_PROXY_TIMEOUT_MS), so queued
+//   calls fell back to local handlers that have no data.
+const sidecarSlotExemptOrigins = new Set();
 
 function normalizeRequestBody(body) {
   if (body == null) return null;
@@ -117,12 +200,32 @@ let _upstreamIdleTimeoutMs = 12000;
 // LLM deadline (60s), so the caller's own deadline ends a slow completion and
 // this only reclaims a slot from a server that truly hangs.
 let _ollamaIdleTimeoutMs = 90000;
-function acquireUpstreamSlot() {
+function acquireUpstreamSlot(signal) {
+  if (signal?.aborted) {
+    return Promise.reject(new Error('aborted by signal'));
+  }
   if (_activeUpstream < MAX_CONCURRENT_UPSTREAM) {
     _activeUpstream++;
     return Promise.resolve();
   }
-  return new Promise(resolve => _upstreamQueue.push(resolve));
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      const idx = _upstreamQueue.indexOf(grant);
+      if (idx !== -1) _upstreamQueue.splice(idx, 1);
+      reject(new Error('aborted by signal'));
+    };
+    const grant = () => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    _upstreamQueue.push(grant);
+  });
 }
 function releaseUpstreamSlot() {
   if (_upstreamQueue.length > 0) {
@@ -207,7 +310,7 @@ function makePinnedLookup(address, family = 4) {
   };
 }
 
-function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = []) {
+function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = [], extraSlotExemptOrigins = []) {
   // Normalize through URL so a default port (80) compares equal to
   // `url.origin`, which omits it: `http://127.0.0.1:80` never matches
   // `new URL('http://127.0.0.1:80/x').origin === 'http://127.0.0.1'`.
@@ -216,11 +319,12 @@ function registerSidecarAllowedPrivateFetchOrigins(port, extraOrigins = []) {
     new URL(`http://localhost:${port}`).origin,
   ];
   const origins = [...selfOrigins, ...extraOrigins];
+  const slotExemptOrigins = [...selfOrigins, ...extraSlotExemptOrigins];
   for (const origin of origins) sidecarAllowedPrivateFetchOrigins.add(origin);
-  for (const origin of selfOrigins) sidecarSelfFetchOrigins.add(origin);
+  for (const origin of slotExemptOrigins) sidecarSlotExemptOrigins.add(origin);
   return () => {
     for (const origin of origins) sidecarAllowedPrivateFetchOrigins.delete(origin);
-    for (const origin of selfOrigins) sidecarSelfFetchOrigins.delete(origin);
+    for (const origin of slotExemptOrigins) sidecarSlotExemptOrigins.delete(origin);
   };
 }
 
@@ -263,8 +367,8 @@ globalThis.fetch = async function ipv4Fetch(input, init) {
     ? { safe: true, resolvedAddresses: [url.hostname] }
     : await assertSafeSidecarFetchUrl(url);
   if (isYahooFinanceHost(url.hostname)) await sidecarYahooGate();
-  const holdsUpstreamSlot = !sidecarSelfFetchOrigins.has(url.origin);
-  if (holdsUpstreamSlot) await acquireUpstreamSlot();
+  const holdsUpstreamSlot = !sidecarSlotExemptOrigins.has(url.origin);
+  if (holdsUpstreamSlot) await acquireUpstreamSlot(init?.signal);
   try {
     const mod = url.protocol === 'https:' ? https : http;
     const method = init?.method || (isRequest ? input.method : 'GET');
@@ -351,11 +455,20 @@ globalThis.fetch = async function ipv4Fetch(input, init) {
       // Catches a peer that accepts the connection and then goes silent
       // forever (no error, no close, no data) -- the only stall shape none
       // of the listeners above ever observe.
-      // A streamed (relay) request carries its own time-to-headers deadline in
-      // init.signal, so the generic 12s idle limit must not cut it short.
+      // A streamed (relay/SSE) request carries its own time-to-headers deadline
+      // in init.signal, and slow buffered cloud routes carry their own outer
+      // deadline in UPSTREAM_IDLE_TIMEOUT_MS_FETCH, so the generic 12s idle
+      // limit must not cut either short.
+      const requestedIdleTimeoutMs =
+        Number.isFinite(init?.[UPSTREAM_IDLE_TIMEOUT_MS_FETCH]) && init[UPSTREAM_IDLE_TIMEOUT_MS_FETCH] > 0
+          ? init[UPSTREAM_IDLE_TIMEOUT_MS_FETCH]
+          : 0;
       const idleTimeoutMs = init?.[STREAM_RESPONSE_FETCH] === true
         ? STREAM_BODY_IDLE_TIMEOUT_MS
-        : isConfiguredOllamaOrigin(url) ? _ollamaIdleTimeoutMs : _upstreamIdleTimeoutMs;
+        : Math.max(
+            isConfiguredOllamaOrigin(url) ? _ollamaIdleTimeoutMs : _upstreamIdleTimeoutMs,
+            requestedIdleTimeoutMs,
+          );
       req.setTimeout(idleTimeoutMs, () => {
         req.destroy();
         settle(reject, new Error('upstream request idle-timed out'));
@@ -382,6 +495,82 @@ const ALLOWED_ENV_KEYS = new Set([
 ]);
 
 const CHROME_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// Matches api/rss-proxy.js MAX_FEED_BYTES.
+const RSS_PROXY_MAX_BODY_BYTES = 5 * 1024 * 1024;
+// Bounds buffered feed memory to RSS_PROXY_MAX_CONCURRENT * RSS_PROXY_MAX_BODY_BYTES.
+const RSS_PROXY_MAX_CONCURRENT = 12;
+// Docker mode only: nginx authenticates every caller, so limit each client IP.
+// A dashboard boot loads every enabled feed at once; this leaves room for
+// several viewers behind one NAT.
+const RSS_PROXY_CLIENT_LIMIT = 300;
+const RSS_PROXY_CLIENT_WINDOW_MS = 60_000;
+// Waiting requests are bounded in number and time so one client cannot build
+// a backlog that delays every other viewer's feeds.
+const RSS_PROXY_MAX_QUEUED = 48;
+const RSS_PROXY_QUEUE_WAIT_MS = 10_000;
+// Docker mode only: one client key may hold at most half the slots, so a
+// single caller cannot keep every viewer's feeds waiting.
+const RSS_PROXY_CLIENT_MAX_ACTIVE = 6;
+let _rssProxyQueueWaitMs = RSS_PROXY_QUEUE_WAIT_MS;
+let _activeRssProxyFetches = 0;
+const _rssProxyQueue = [];
+const _rssProxyClientActive = new Map();
+function rssProxyQueueError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+function rssProxyClientAtShare(client) {
+  return client != null && (_rssProxyClientActive.get(client) || 0) >= RSS_PROXY_CLIENT_MAX_ACTIVE;
+}
+function takeRssProxyClientShare(client) {
+  if (client != null) _rssProxyClientActive.set(client, (_rssProxyClientActive.get(client) || 0) + 1);
+}
+// `client` is the caller's rate-limit key in Docker mode and null otherwise.
+function acquireRssProxySlot(req, client = null) {
+  if (_activeRssProxyFetches < RSS_PROXY_MAX_CONCURRENT && !rssProxyClientAtShare(client)) {
+    _activeRssProxyFetches++;
+    takeRssProxyClientShare(client);
+    return Promise.resolve();
+  }
+  if (_rssProxyQueue.length >= RSS_PROXY_MAX_QUEUED) {
+    return Promise.reject(rssProxyQueueError('ERSSQUEUEFULL', 'RSS proxy queue full'));
+  }
+  return new Promise((resolve, reject) => {
+    const waiter = { req, client, resolve, reject };
+    waiter.timer = setTimeout(() => {
+      _rssProxyQueue.splice(_rssProxyQueue.indexOf(waiter), 1);
+      reject(rssProxyQueueError('ERSSQUEUETIMEOUT', 'RSS proxy queue wait timed out'));
+    }, _rssProxyQueueWaitMs);
+    _rssProxyQueue.push(waiter);
+  });
+}
+function releaseRssProxySlot(client = null) {
+  if (client != null) {
+    const held = (_rssProxyClientActive.get(client) || 1) - 1;
+    if (held > 0) _rssProxyClientActive.set(client, held);
+    else _rssProxyClientActive.delete(client);
+  }
+  for (let i = 0; i < _rssProxyQueue.length;) {
+    const waiter = _rssProxyQueue[i];
+    if (waiter.req.destroyed || waiter.req.socket?.destroyed) {
+      _rssProxyQueue.splice(i, 1);
+      clearTimeout(waiter.timer);
+      waiter.reject(rssProxyQueueError('ERSSCLIENTGONE', 'Client disconnected while queued'));
+      continue;
+    }
+    if (rssProxyClientAtShare(waiter.client)) {
+      i++;
+      continue;
+    }
+    _rssProxyQueue.splice(i, 1);
+    clearTimeout(waiter.timer);
+    takeRssProxyClientShare(waiter.client);
+    waiter.resolve();
+    return;
+  }
+  _activeRssProxyFetches--;
+}
 const RSS_PROXY_SECURITY_HEADERS = Object.freeze({
   // RSS publishers are untrusted. The response must not become a same-origin
   // document if a caller navigates to or frames the proxy URL.
@@ -498,6 +687,38 @@ function isPrivateIP(ip) {
   });
 }
 
+function isOllamaLanAddress(ip) {
+  // The desktop setup exception covers private LAN addresses only, including
+  // the 100.64.0.0/10 range that Tailscale assigns to tailnet devices.
+  return /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd][0-9a-f]{2}:)/i.test(ip);
+}
+
+function classifyResolvedAddresses(addresses) {
+  const blockedAddresses = addresses.filter(isPrivateIP);
+  if (blockedAddresses.length > 0) {
+    return {
+      safe: false,
+      privateLan: blockedAddresses.every(isOllamaLanAddress),
+      reason: 'Hostname resolves to a private/reserved IP address',
+    };
+  }
+  return { safe: true, resolvedAddresses: addresses };
+}
+
+// Public DNS cannot see mDNS (.local) or /etc/hosts names. On the desktop the
+// user's own resolver decides what the Ollama host they typed points to.
+async function isSafeUrlWithSystemResolver(url, safety) {
+  if (!safety.unresolved || isIP(url.hostname.replace(/^\[|\]$/g, ''))) return safety;
+  let records;
+  try {
+    records = await dns.lookup(url.hostname, { all: true, verbatim: true });
+  } catch {
+    return safety;
+  }
+  const addresses = (Array.isArray(records) ? records : [records]).map((record) => record.address).filter(Boolean);
+  return addresses.length > 0 ? classifyResolvedAddresses(addresses) : safety;
+}
+
 async function isSafeUrl(urlString) {
   let parsed;
   try {
@@ -526,7 +747,7 @@ async function isSafeUrl(urlString) {
   // Check if the hostname is already an IP literal
   const ipLiteral = hostname.replace(/^\[|\]$/g, '');
   if (isPrivateIP(ipLiteral)) {
-    return { safe: false, reason: 'Requests to private/reserved IP addresses are not allowed' };
+    return { safe: false, privateLan: isOllamaLanAddress(ipLiteral), reason: 'Requests to private/reserved IP addresses are not allowed' };
   }
   if (isIP(ipLiteral)) {
     return { safe: true, resolvedAddresses: [ipLiteral] };
@@ -547,19 +768,13 @@ async function isSafeUrl(urlString) {
     } catch { /* no AAAA records */ }
 
     if (addresses.length === 0) {
-      return { safe: false, reason: 'Could not resolve hostname' };
-    }
-
-    for (const addr of addresses) {
-      if (isPrivateIP(addr)) {
-        return { safe: false, reason: 'Hostname resolves to a private/reserved IP address' };
-      }
+      return { safe: false, unresolved: true, reason: 'Could not resolve hostname' };
     }
   } catch {
-    return { safe: false, reason: 'DNS resolution failed' };
+    return { safe: false, unresolved: true, reason: 'DNS resolution failed' };
   }
 
-  return { safe: true, resolvedAddresses: addresses };
+  return classifyResolvedAddresses(addresses);
 }
 
 function json(data, status = 200, extraHeaders = {}) {
@@ -616,7 +831,7 @@ async function maybeCompressResponseBody(body, headers, acceptEncoding = '') {
 
   if (acceptEncoding.includes('br')) {
     headers['content-encoding'] = 'br';
-    return brotliCompressAsync(body);
+    return brotliCompressAsync(body, BROTLI_RESPONSE_OPTIONS);
   }
 
   if (acceptEncoding.includes('gzip')) {
@@ -725,13 +940,38 @@ const REQUEST_BODY_CACHE = Symbol('requestBodyCache');
 // Leave time for local fallback within the frontend's 5s request budgets.
 const CLOUD_PROXY_TIMEOUT_MS = 3000;
 
-async function readBody(req) {
+const DEFAULT_MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
+
+async function readBody(req, maxBytes = DEFAULT_MAX_REQUEST_BODY_BYTES) {
   if (Object.prototype.hasOwnProperty.call(req, REQUEST_BODY_CACHE)) {
-    return req[REQUEST_BODY_CACHE];
+    const cached = req[REQUEST_BODY_CACHE];
+    if (maxBytes != null && cached && cached.length > maxBytes) {
+      const error = new Error(`Request body exceeds ${maxBytes} bytes`);
+      error.code = 'EBODYTOOLARGE';
+      throw error;
+    }
+    return cached;
   }
 
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let receivedBytes = 0;
+  let tooLarge = false;
+  for await (const chunk of req) {
+    receivedBytes += chunk.length;
+    if (maxBytes != null && receivedBytes > maxBytes) {
+      // Drain remaining chunks without buffering so the underlying socket stays
+      // open and the handler can send a clean 400 response before closing.
+      tooLarge = true;
+      chunks.length = 0;
+      continue;
+    }
+    chunks.push(chunk);
+  }
+  if (tooLarge) {
+    const error = new Error(`Request body exceeds ${maxBytes} bytes`);
+    error.code = 'EBODYTOOLARGE';
+    throw error;
+  }
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   req[REQUEST_BODY_CACHE] = body;
   return body;
@@ -826,8 +1066,9 @@ function pickCloudSessionCookies(raw) {
 
 // `relayKey` (self-host relay, KTD7): send exactly this key and no other
 // credential. `signal` replaces the default 3s deadline; `streamResponse`
-// resolves at headers with a streaming body.
-async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal = null, streamResponse = false } = {}) {
+// resolves at headers with a streaming body; `idleTimeoutMs` raises the socket
+// idle floor for slow buffered routes whose outer deadline exceeds 12s.
+async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal = null, streamResponse = false, idleTimeoutMs = null } = {}) {
   // One budget covers session minting and the fetch, so a cold session cannot
   // stretch a request past the renderer's fallback timeout.
   const deadline = signal ?? AbortSignal.timeout(CLOUD_PROXY_TIMEOUT_MS);
@@ -884,21 +1125,39 @@ async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal 
     ]);
     if (session) headers.set('X-WorldMonitor-Key', session);
   }
+  // The renderer's hop through Rust carries no Accept-Encoding, and without one
+  // the cloud sends JSON at 4-6x its gzip size. A caller that states its own
+  // encoding gets the cloud's bytes as they are.
+  const decodeBody = !streamResponse && req.method !== 'HEAD' && !headers.has('Accept-Encoding');
+  if (decodeBody) headers.set('Accept-Encoding', 'gzip');
   const clientAbort = new AbortController();
   const onClientClose = () => clientAbort.abort();
   req.socket.once('close', onClientClose);
   if (req.socket.destroyed) clientAbort.abort();
   try {
-    return await fetch(target, {
+    const response = await fetch(target, {
       method: req.method,
       headers,
       body,
       signal: AbortSignal.any([clientAbort.signal, deadline]),
       ...(streamResponse ? { [STREAM_RESPONSE_FETCH]: true } : {}),
+      ...(idleTimeoutMs != null ? { [UPSTREAM_IDLE_TIMEOUT_MS_FETCH]: idleTimeoutMs } : {}),
     });
+    return decodeBody ? await decodeCloudResponse(response) : response;
   } finally {
     req.socket.off('close', onClientClose);
   }
+}
+
+// Decodes a gzip body the sidecar asked for on behalf of a caller that did not.
+// A truncated, corrupt or oversized body throws, so the call counts as failed.
+async function decodeCloudResponse(response) {
+  if (!response.body || response.headers.get('content-encoding')?.trim().toLowerCase() !== 'gzip') return response;
+  const body = await gunzipAsync(await response.arrayBuffer(), { maxOutputLength: DEFAULT_MAX_REQUEST_BODY_BYTES });
+  const headers = new Headers(response.headers);
+  headers.delete('Content-Encoding');
+  headers.delete('Content-Length');
+  return buildSafeResponse(response.status, response.statusText, headers, body);
 }
 
 async function proxyRegisterInterestToCloud(requestUrl, req, context) {
@@ -933,10 +1192,13 @@ async function proxyRegisterInterestToCloud(requestUrl, req, context) {
   headers.set('Content-Type', 'application/json');
   headers.set('Content-Length', String(Buffer.byteLength(body)));
 
+  const safety = await assertSafeSidecarFetchUrl(new URL(target));
+  const pinned = pickPinnedAddress(safety.resolvedAddresses);
   return fetchWithTimeout(target, {
     method: 'POST',
     headers: Object.fromEntries(headers.entries()),
     body,
+    ...(pinned ? { resolvedAddress: pinned.address, resolvedFamily: pinned.family } : {}),
   }, 15000);
 }
 
@@ -1124,21 +1386,45 @@ function selfHostKeyJson(body, status = 200, extraHeaders = {}) {
   return json(body, status, { 'Cache-Control': 'no-store', ...extraHeaders });
 }
 
-function selfHostClientAllowed(req, context) {
-  const client = String(req.headers['x-real-ip'] || req.socket.remoteAddress || 'unknown');
+const CLIENT_LIMIT_MAX_KEYS = 10_000;
+
+// nginx sets X-Real-IP from the connection (or a trusted proxy's header), so
+// the browser cannot choose its own key. One IPv6 /64 is one client: a single
+// host commonly owns the whole prefix.
+function clientLimitKey(req) {
+  const client = String(req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown');
+  const groups = ipv6Hextets(client);
+  if (!groups) return client;
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+  }
+  return `${groups.slice(0, 4).map((group) => group.toString(16)).join(':')}::/64`;
+}
+
+// Fixed-window count per client. Every window in one map has the same length
+// and is re-inserted when it starts, so the map stays ordered by expiry:
+// expired entries are dropped from the front and, past CLIENT_LIMIT_MAX_KEYS,
+// the oldest window is evicted. Each call does constant amortized work.
+function clientWithinLimit(req, limits, limit, windowMs) {
+  const client = clientLimitKey(req);
   const now = Date.now();
-  const limits = context.selfHostPostLimits;
-  if (limits.size > SELFHOST_VERDICT_CACHE_MAX) {
-    for (const [ip, window] of limits) if (window.resetAt <= now) limits.delete(ip);
+  for (const [key, window] of limits) {
+    if (window.resetAt > now) break;
+    limits.delete(key);
   }
   let window = limits.get(client);
-  if (!window || window.resetAt <= now) {
-    window = { count: 0, resetAt: now + SELFHOST_POST_WINDOW_MS };
+  if (!window) {
+    window = { count: 0, resetAt: now + windowMs };
     limits.set(client, window);
+    if (limits.size > CLIENT_LIMIT_MAX_KEYS) limits.delete(limits.keys().next().value);
   }
   window.count += 1;
-  if (window.count <= SELFHOST_POST_LIMIT) return { ok: true };
+  if (window.count <= limit) return { ok: true };
   return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((window.resetAt - now) / 1000)) };
+}
+
+function selfHostClientAllowed(req, context) {
+  return clientWithinLimit(req, context.selfHostPostLimits, SELFHOST_POST_LIMIT, SELFHOST_POST_WINDOW_MS);
 }
 
 // GET reports the browser's key status; POST stores a key the cloud vouches
@@ -1190,7 +1476,13 @@ async function handleSelfHostKey(req, context, cookieKey) {
   if (!allowed.ok) {
     return selfHostKeyJson({ error: 'Too many key checks' }, 429, { 'Retry-After': String(allowed.retryAfterSeconds) });
   }
-  const raw = await readBody(req);
+  let raw;
+  try {
+    raw = await readBody(req, SELFHOST_MAX_BODY_BYTES);
+  } catch (err) {
+    if (err?.code !== 'EBODYTOOLARGE') throw err;
+    raw = null;
+  }
   let key = null;
   if (raw && raw.length <= SELFHOST_MAX_BODY_BYTES) {
     try {
@@ -1292,8 +1584,13 @@ const cloudPreferredPrefixes = !process.env.WS_RELAY_URL
 // generated route tables and fails when an entry is not a real RPC path, when
 // its handler reaches an upstream itself, or when a seed-only route is missing.
 const cloudPreferredExact = new Set([
+  // Orbital reads that only read seed-owned Redis; get-point-passes searches the archives live.
+  '/api/orbital/v1/list-imaging-satellites',
+  '/api/orbital/v1/get-country-imagery-evidence',
+  '/api/orbital/v1/get-watched-site-imagery',
   '/api/cyber/v1/list-cyber-threats',
   '/api/maritime/v1/list-ukmto-incidents',
+  '/api/supply-chain/v1/get-hormuz-monitor',
   '/api/bootstrap',
   '/api/aviation/v1/get-airport-ops-summary',
   '/api/displacement/v1/get-displacement-summary',
@@ -1340,6 +1637,7 @@ const cloudPreferredExact = new Set([
   '/api/forecast/v1/get-simulation-package',
   '/api/infrastructure/v1/get-bootstrap-data',
   '/api/infrastructure/v1/get-temporal-baseline',
+  '/api/infrastructure/v1/list-internet-connectivity',
   '/api/infrastructure/v1/list-internet-ddos-attacks',
   '/api/infrastructure/v1/list-internet-outages',
   '/api/infrastructure/v1/list-internet-traffic-anomalies',
@@ -1357,6 +1655,7 @@ const cloudPreferredExact = new Set([
   '/api/intelligence/v1/get-social-velocity',
   '/api/intelligence/v1/list-cross-source-signals',
   '/api/intelligence/v1/list-gps-interference',
+  '/api/intelligence/v1/list-ukraine-alerts',
   '/api/intelligence/v1/list-market-implications',
   '/api/intelligence/v1/list-material-events',
   '/api/intelligence/v1/list-satellites',
@@ -1382,14 +1681,23 @@ const cloudPreferredExact = new Set([
   '/api/military/v1/get-theater-posture',
   '/api/military/v1/get-usni-fleet-report',
   '/api/military/v1/list-defense-patents',
+  '/api/military/v1/list-military-bases',
+  '/api/news/v1/list-media-perspective',
   '/api/news/v1/list-news-pool',
+  // Alert history is written by the cloud relay; the desktop holds none.
+  '/api/news/v1/list-sent-alerts',
   '/api/news/v1/list-source-items',
   '/api/news/v1/summarize-article-cache',
+  '/api/news/v1/verify-claim-physical',
   '/api/research/v1/list-arxiv-papers',
   '/api/research/v1/list-hackernews-items',
   '/api/research/v1/list-trending-repos',
   '/api/resilience/v1/get-demographics-capability',
   '/api/resilience/v1/get-food-stocks',
+  '/api/investigations/v1/get-investigation',
+  '/api/investigations/v1/get-sensor-health',
+  '/api/investigations/v1/list-investigations',
+  '/api/investigations/v1/list-zero-day-sensors',
   '/api/resilience/v1/get-runtime-manifest',
   '/api/scenario/v1/get-scenario-status',
   '/api/supply-chain/v1/get-bypass-options',
@@ -1409,6 +1717,7 @@ const cloudPreferredExact = new Set([
   '/api/supply-chain/v1/list-storage-facilities',
   '/api/supply-chain/v1/list-vulnerability-rankings',
   '/api/trade/v1/get-customs-revenue',
+  '/api/trade/v1/get-monthly-sitc-trade',
   '/api/trade/v1/get-tariff-trends',
   '/api/trade/v1/get-trade-barriers',
   '/api/trade/v1/get-trade-flows',
@@ -1416,6 +1725,33 @@ const cloudPreferredExact = new Set([
   '/api/trade/v1/list-comtrade-flows',
   '/api/v2/shipping/route-intelligence',
   '/api/webcam/v1/list-webcams',
+]);
+// Cloud routes whose server handler budget exceeds the default 3s proxy deadline
+// (SSE streams, LLM completions, and remote proxy/multi-source routes).
+// Keep numeric literals because tests evaluate the cloudPreferred slice standalone
+// via vm.runInNewContext.
+const cloudPreferredTimeoutMs = new Map([
+  ['/api/chat-analyst', 30_000],
+  ['/api/widget-agent', 30_000],
+  ['/api/mcp-proxy', 30_000],
+  ['/api/travel-risk-assessment', 30_000],
+  ['/api/news/v1/verify-claim-physical', 13_000],
+  ['/api/intelligence/v1/deduct-situation', 35_000],
+  ['/api/intelligence/v1/get-country-intel-brief', 30_000],
+  ['/api/intelligence/v1/get-regional-brief', 30_000],
+  ['/api/intelligence/v1/classify-event', 15_000],
+  ['/api/market/v1/analyze-stock', 30_000],
+  ['/api/market/v1/backtest-stock', 30_000],
+  ['/api/news/v1/summarize-article', 30_000],
+  ['/api/scenario/v1/run-scenario', 30_000],
+  ['/api/forecast/v1/trigger-simulation', 30_000],
+]);
+// Cloud routes that answer text/event-stream SSE. Their timeout bounds only
+// time to response headers; once headers arrive, the body streams under
+// STREAM_BODY_IDLE_TIMEOUT_MS instead of buffering inside the headers budget.
+const cloudStreamedRoutes = new Set([
+  '/api/chat-analyst',
+  '/api/widget-agent',
 ]);
 // Route families whose EVERY handler only reads seed-owned Redis (#5906). The
 // sidecar never holds Upstash credentials (UPSTASH_* is not in
@@ -1452,11 +1788,15 @@ const cloudPreferredAlwaysPrefixes = ['/api/scorecard/v1/'];
 const cloudPreferredServerStateRoutes = new Set([
   '/api/cyber/v1/get-network-info',
   '/api/analytics-health',
+  '/api/chat-analyst',
+  '/api/mcp-proxy',
   '/api/notification-suppressions',
   '/api/oauth/authorize',
   '/api/oauth/register',
   '/api/reverse-geocode',
   '/api/security/report',
+  '/api/travel-risk-assessment',
+  '/api/widget-agent',
   '/api/wm-session',
 ]);
 
@@ -1611,6 +1951,7 @@ function resolveConfig(options = {}) {
     selfHostVerdicts: new Map(),
     selfHostVerdictChecks: new Map(),
     selfHostPostLimits: new Map(),
+    rssProxyLimits: new Map(),
     allowPrivateRemoteBase,
     allowPrivateFetchOrigins,
     logger,
@@ -1635,7 +1976,19 @@ async function handleLocalServiceStatus(context) {
   });
 }
 
-async function tryCloudFallback(requestUrl, req, context, reason) {
+function startCloudRequestLog() {
+  const startedAt = Date.now();
+  const load = `upstream ${_activeUpstream}/${MAX_CONCURRENT_UPSTREAM} active, ${_upstreamQueue.length} queued`;
+  return {
+    prefix: `[local-api] ${new Date(startedAt).toISOString()}`,
+    timing: () => `in ${Date.now() - startedAt}ms (${load})`,
+  };
+}
+
+let _cloudFallbackTimeoutOverrideMs = null;
+
+async function tryCloudFallback(requestUrl, req, context, reason, failureOut = null) {
+  const { prefix, timing } = startCloudRequestLog();
   if (reason) {
     const route = requestUrl.pathname;
     const count = (fallbackCounts.get(route) || 0) + 1;
@@ -1644,18 +1997,38 @@ async function tryCloudFallback(requestUrl, req, context, reason) {
       const brief = reason instanceof Error
         ? (reason.code === 'ERR_MODULE_NOT_FOUND' ? 'missing npm dependency' : reason.message)
         : reason;
-      context.logger.warn(`[local-api] ${route} → cloud (${brief})`);
+      context.logger.warn(`${prefix} ${route} → cloud (${brief})`);
     } else if (count === 5 || count % 100 === 0) {
-      context.logger.warn(`[local-api] ${route} → cloud x${count}`);
+      context.logger.warn(`${prefix} ${route} → cloud x${count}`);
     }
   }
+  const streamResponse = cloudStreamedRoutes.has(requestUrl.pathname);
+  const timeoutMs = _cloudFallbackTimeoutOverrideMs
+    ?? cloudPreferredTimeoutMs.get(requestUrl.pathname)
+    ?? (streamResponse ? DEFAULT_SELFHOST_RELAY_TIMEOUT_MS : CLOUD_PROXY_TIMEOUT_MS);
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), timeoutMs);
   try {
-    const resp = await proxyToCloud(requestUrl, req, context);
+    const resp = await proxyToCloud(
+      requestUrl,
+      req,
+      context,
+      {
+        signal: deadline.signal,
+        // Give the socket idle timer 1s of headroom past the outer deadline so
+        // the deadline signal always wins the race and classifies timeouts as 504.
+        ...(streamResponse ? { streamResponse: true } : { idleTimeoutMs: timeoutMs + 1000 }),
+      },
+    );
     if (!resp.ok) {
-      context.logger.warn(`[local-api] cloud returned ${resp.status} for ${requestUrl.pathname}`);
+      context.logger.warn(`${prefix} cloud returned ${resp.status} for ${requestUrl.pathname} ${timing()}`);
     }
+    if (streamResponse) streamedResponses.add(resp);
     return resp;
   } catch (error) {
+    if (failureOut) {
+      failureOut.timedOut = deadline.signal.aborted;
+    }
     if (error?.code === 'ERR_SSRF_BLOCKED') {
       // error.message already carries "SSRF blocked: <reason> (url=<redacted>)".
       // Surface the actionable remediation so a misconfigured LOCAL_API_REMOTE_BASE
@@ -1665,9 +2038,11 @@ async function tryCloudFallback(requestUrl, req, context, reason) {
         'If remoteBase intentionally points at a private/loopback host, pass allowPrivateRemoteBase=true programmatically.'
       );
     } else {
-      context.logger.error('[local-api] cloud fallback failed', requestUrl.pathname, error);
+      context.logger.error(`${prefix} cloud fallback failed for ${requestUrl.pathname} ${timing()}`, error);
     }
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1710,8 +2085,10 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
   delete fetchOptions.allowPrivateNetwork;
   const resolvedAddress = fetchOptions.resolvedAddress;
   const requestedFamily = fetchOptions.resolvedFamily;
+  const maxBodyBytes = fetchOptions.maxBodyBytes;
   delete fetchOptions.resolvedAddress;
   delete fetchOptions.resolvedFamily;
+  delete fetchOptions.maxBodyBytes;
   const resolvedFamily = resolvedAddress ? isIP(resolvedAddress) : 0;
   if (resolvedAddress && resolvedFamily === 0) {
     throw new TypeError('resolvedAddress must be an IPv4 or IPv6 address');
@@ -1719,12 +2096,15 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
   if (requestedFamily != null && requestedFamily !== resolvedFamily) {
     throw new TypeError('resolvedFamily must match resolvedAddress');
   }
-  if (u.protocol === 'https:') {
+  // A body cap needs the streaming request below, so capped plain-HTTP
+  // fetches take it too instead of the buffering fetch() fallback.
+  if (u.protocol === 'https:' || (maxBodyBytes != null && u.protocol === 'http:')) {
+    const mod = u.protocol === 'https:' ? https : http;
     return new Promise((resolve, reject) => {
       const reqOpts = {
         signal,
         hostname: u.hostname,
-        port: u.port || 443,
+        port: u.port || (u.protocol === 'https:' ? 443 : 80),
         path: u.pathname + u.search,
         method: fetchOptions.method || 'GET',
         headers: fetchOptions.headers || {},
@@ -1735,10 +2115,28 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
       if (resolvedAddress) {
         reqOpts.lookup = makePinnedLookup(resolvedAddress, resolvedFamily);
       }
-      const req = https.request(reqOpts, (res) => {
+      const req = mod.request(reqOpts, (res) => {
         const chunks = [];
+        let receivedBytes = 0;
+        const rejectOversized = () => {
+          const error = new Error(`Response body exceeds ${maxBodyBytes} bytes`);
+          error.code = 'EBODYTOOLARGE';
+          reject(error);
+          req.destroy(error);
+        };
+        if (maxBodyBytes != null && Number(res.headers['content-length']) > maxBodyBytes) {
+          rejectOversized();
+          return;
+        }
         res.on('error', reject);
-        res.on('data', (c) => chunks.push(c));
+        res.on('data', (c) => {
+          receivedBytes += c.length;
+          if (maxBodyBytes != null && receivedBytes > maxBodyBytes) {
+            rejectOversized();
+            return;
+          }
+          chunks.push(c);
+        });
         res.on('end', () => {
           const body = Buffer.concat(chunks);
           const headers = new Headers();
@@ -2006,21 +2404,43 @@ async function validateSecretAgainstProvider(key, rawValue, context = {}) {
     }
 
     case 'OLLAMA_API_URL': {
-      let probeUrl;
+      let parsed;
       try {
-        const parsed = new URL(value);
+        parsed = new URL(value);
         if (!['http:', 'https:'].includes(parsed.protocol)) return fail('Must be an http(s) URL');
-        // Probe the OpenAI-compatible models endpoint
-        probeUrl = new URL('/v1/models', value).toString();
       } catch {
         return fail('Invalid URL');
       }
-      const response = await fetchWithTimeout(probeUrl, { method: 'GET', allowPrivateNetwork: true }, 8000);
+      if (parsed.username || parsed.password) return fail('URLs with credentials are not allowed');
+      // Permit loopback or the already-configured Ollama origin to reach a
+      // private address; require public-host validation and IP pinning for any
+      // other caller-supplied URL so secret validation cannot scan LAN/metadata.
+      const isDesktop = process.env.LOCAL_API_MODE === 'tauri-sidecar';
+      let safety = await isSafeUrl(parsed.toString());
+      if (isDesktop) safety = await isSafeUrlWithSystemResolver(parsed, safety);
+      const isLoopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsed.hostname.toLowerCase());
+      if (!safety.safe && !isLoopback && !isConfiguredOllamaOrigin(parsed)) {
+        // Settings saves only after validation. Let it save a LAN URL without
+        // making an outbound request before the user has configured that origin.
+        if (safety.privateLan && isDesktop) {
+          return ok('Private Ollama URL accepted for configuration without a connection check');
+        }
+        return fail(`Ollama URL blocked: ${safety.reason}`);
+      }
+      const pinned = safety.safe ? pickPinnedAddress(safety.resolvedAddresses) : null;
+      if (safety.safe && !pinned) {
+        return fail('Ollama URL blocked: Could not resolve hostname');
+      }
+      const probeOptions = pinned
+        ? { method: 'GET', resolvedAddress: pinned.address, resolvedFamily: pinned.family }
+        : { method: 'GET', allowPrivateNetwork: true };
+      const probeUrl = new URL('/v1/models', parsed).toString();
+      const response = await fetchWithTimeout(probeUrl, probeOptions, 8000);
       if (!response.ok) {
         // Fall back to native Ollama /api/tags endpoint
         try {
-          const tagsUrl = new URL('/api/tags', value).toString();
-          const tagsResponse = await fetchWithTimeout(tagsUrl, { method: 'GET', allowPrivateNetwork: true }, 8000);
+          const tagsUrl = new URL('/api/tags', parsed).toString();
+          const tagsResponse = await fetchWithTimeout(tagsUrl, probeOptions, 8000);
           if (!tagsResponse.ok) return fail(`Ollama probe failed (${tagsResponse.status})`);
           return ok('Ollama endpoint verified (native API)');
         } catch {
@@ -2038,7 +2458,15 @@ async function validateSecretAgainstProvider(key, rawValue, context = {}) {
     case 'VITE_OPENSKY_RELAY_URL': {
       const probeUrl = relayToHttpUrl(value);
       if (!probeUrl) return fail('Relay URL is invalid');
-      const response = await fetchWithTimeout(probeUrl, { method: 'GET' });
+      const safety = await isSafeUrl(probeUrl);
+      if (!safety.safe) return fail(`Relay URL blocked: ${safety.reason}`);
+      const pinned = pickPinnedAddress(safety.resolvedAddresses);
+      if (!pinned) return fail('Relay URL blocked: Could not resolve hostname');
+      const response = await fetchWithTimeout(probeUrl, {
+        method: 'GET',
+        resolvedAddress: pinned.address,
+        resolvedFamily: pinned.family,
+      });
       if (response.status >= 500) return fail(`Relay probe failed (${response.status})`);
       return ok('Relay URL is reachable');
     }
@@ -2296,14 +2724,15 @@ async function dispatch(requestUrl, req, routes, context) {
     if (!convexUrl) {
       const cloudUrl = new URL(requestUrl);
       cloudUrl.pathname = '/api/leads/v1/register-interest';
+      const { prefix, timing } = startCloudRequestLog();
       try {
         const cloudResponse = await proxyRegisterInterestToCloud(cloudUrl, req, context);
         if (!cloudResponse.ok) {
-          context.logger.warn(`[local-api] cloud returned ${cloudResponse.status} for ${cloudUrl.pathname}`);
+          context.logger.warn(`${prefix} cloud returned ${cloudResponse.status} for ${cloudUrl.pathname} ${timing()}`);
         }
         return cloudResponse;
       } catch (error) {
-        context.logger.error('[local-api] register-interest cloud fallback failed', error);
+        context.logger.error(`${prefix} register-interest cloud fallback failed ${timing()}`, error);
       }
       return json({ error: 'Registration service unavailable' }, 503);
     }
@@ -2398,6 +2827,28 @@ async function dispatch(requestUrl, req, routes, context) {
     const feedUrl = requestUrl.searchParams.get('url');
     if (!feedUrl) return rssProxyJson({ error: 'Missing url parameter' }, 400);
 
+    // In Docker mode nginx adds the local token to every caller's request, so
+    // the token does not identify the user: hold the route to the hosted
+    // proxy's feed allowlist, default ports and a per-client rate limit.
+    if (context.mode === 'docker') {
+      const allowed = clientWithinLimit(req, context.rssProxyLimits, RSS_PROXY_CLIENT_LIMIT, RSS_PROXY_CLIENT_WINDOW_MS);
+      if (!allowed.ok) {
+        return json({ error: 'Too many requests' }, 429, {
+          ...RSS_PROXY_SECURITY_HEADERS,
+          'Retry-After': String(allowed.retryAfterSeconds),
+        });
+      }
+      let target;
+      try {
+        target = new URL(feedUrl);
+      } catch {
+        return rssProxyJson({ error: 'Invalid URL' }, 400);
+      }
+      if (!isAllowedRssDomain(target.hostname) || target.port !== '') {
+        return rssProxyJson({ error: 'Domain not allowed' }, 403);
+      }
+    }
+
     // SSRF protection: block private IPs, reserved ranges, and DNS rebinding
     const safety = await isSafeUrl(feedUrl);
     if (!safety.safe) {
@@ -2415,18 +2866,47 @@ async function dispatch(requestUrl, req, routes, context) {
         context.logger.warn(`[local-api] rss-proxy SSRF blocked: no validated address (url=${JSON.stringify(feedUrl)})`);
         return rssProxyJson({ error: 'Could not resolve hostname' }, 403);
       }
-      const response = await fetchWithTimeout(feedUrl, {
-        headers: {
-          'User-Agent': CHROME_UA,
-          'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-        resolvedAddress: pinned.address,
-        resolvedFamily: pinned.family,
-      }, parsed.hostname === 'news.google.com' ? 20000 : 12000);
-      const rssBody = await response.text();
-      return rssProxyResponse(rssBody || '', response.status);
+      const client = context.mode === 'docker' ? clientLimitKey(req) : null;
+      await acquireRssProxySlot(req, client);
+      // nginx closes its upstream connection when the viewer goes away; stop the
+      // feed fetch then instead of holding the slot until it times out.
+      const clientGone = new AbortController();
+      const onClientGone = () => clientGone.abort();
+      req.socket?.once('close', onClientGone);
+      let rssBody;
+      let status;
+      try {
+        const response = await fetchWithTimeout(feedUrl, {
+          headers: {
+            'User-Agent': CHROME_UA,
+            'Accept': 'application/rss+xml, application/xml, text/xml, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+          resolvedAddress: pinned.address,
+          resolvedFamily: pinned.family,
+          maxBodyBytes: RSS_PROXY_MAX_BODY_BYTES,
+          signal: clientGone.signal,
+        }, parsed.hostname === 'news.google.com' ? 20000 : 12000);
+        status = response.status;
+        rssBody = await response.text();
+      } finally {
+        req.socket?.off('close', onClientGone);
+        releaseRssProxySlot(client);
+      }
+      return rssProxyResponse(rssBody || '', status);
     } catch (e) {
+      if (e.code === 'EBODYTOOLARGE') {
+        return rssProxyJson({ error: 'Feed too large', url: feedUrl }, 502);
+      }
+      if (e.code === 'ERSSQUEUEFULL') {
+        return json({ error: 'Too many feed requests in progress' }, 503, {
+          ...RSS_PROXY_SECURITY_HEADERS,
+          'Retry-After': String(Math.ceil(RSS_PROXY_QUEUE_WAIT_MS / 1000)),
+        });
+      }
+      if (e.code === 'ERSSQUEUETIMEOUT' || e.code === 'ERSSCLIENTGONE') {
+        return rssProxyJson({ error: 'Feed timeout', url: feedUrl }, 504);
+      }
       const isTimeout = e.name === 'AbortError' || e.message?.includes('timeout');
       return rssProxyJson({ error: isTimeout ? 'Feed timeout' : 'Failed to fetch feed', url: feedUrl }, isTimeout ? 504 : 502);
     }
@@ -2511,10 +2991,12 @@ async function dispatch(requestUrl, req, routes, context) {
     }
   }
 
+  const cloudFailure = { attempted: false, timedOut: false };
   const localOnly = await isLocalOnlyRequest(req, requestUrl.pathname);
   const cloudPreferredAttempted = !localOnly && context.cloudFallback && isCloudPreferred(requestUrl.pathname);
   if (cloudPreferredAttempted) {
-    const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'cloud-preferred');
+    cloudFailure.attempted = true;
+    const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'cloud-preferred', cloudFailure);
     if (cloudResponse) return cloudResponse;
   }
   const allowCloudFallback = !localOnly && context.cloudFallback && !cloudPreferredAttempted;
@@ -2522,8 +3004,14 @@ async function dispatch(requestUrl, req, routes, context) {
   const modulePath = pickModule(requestUrl.pathname, routes);
   if (!modulePath || !existsSync(modulePath)) {
     if (allowCloudFallback) {
-      const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'handler missing');
+      cloudFailure.attempted = true;
+      const cloudResponse = await tryCloudFallback(requestUrl, req, context, 'handler missing', cloudFailure);
       if (cloudResponse) return cloudResponse;
+    }
+    if (cloudFailure.attempted) {
+      const status = cloudFailure.timedOut ? 504 : 502;
+      const error = cloudFailure.timedOut ? 'Cloud upstream timed out' : 'Cloud upstream unavailable';
+      return json({ error, endpoint: requestUrl.pathname }, status, { 'Cache-Control': 'no-store' });
     }
     logOnce(context.logger, requestUrl.pathname, 'no local handler');
     return json({ error: 'No local handler for this endpoint', endpoint: requestUrl.pathname }, 404);
@@ -2596,6 +3084,8 @@ async function dispatch(requestUrl, req, routes, context) {
 // test doesn't have to wait out the real production values.
 // Production code never calls this.
 export const __testing__ = {
+  readStdinBootstrap,
+  applyStdinBootstrap,
   isCloudPreferred,
   canCompress,
   jsonForScript,
@@ -2611,12 +3101,23 @@ export const __testing__ = {
   setSelfHostVerdictTtlMs(ms) {
     selfHostVerdictTtlMs = ms;
   },
+  clientWithinLimit,
+  setRssProxyQueueWaitMs(ms) {
+    _rssProxyQueueWaitMs = ms;
+  },
   setSelfHostRelayTimeoutMs(ms) {
     selfHostRelayTimeoutMs = ms;
+  },
+  setCloudFallbackTimeoutOverrideMs(ms) {
+    _cloudFallbackTimeoutOverrideMs = ms;
+  },
+  getCloudPreferredTimeoutMs(pathname) {
+    return cloudPreferredTimeoutMs.get(pathname) ?? null;
   },
   resetSelfHostTimings() {
     selfHostVerdictTtlMs = DEFAULT_SELFHOST_VERDICT_TTL_MS;
     selfHostRelayTimeoutMs = DEFAULT_SELFHOST_RELAY_TIMEOUT_MS;
+    _cloudFallbackTimeoutOverrideMs = null;
   },
 };
 
@@ -2781,12 +3282,20 @@ export async function createLocalApiServer(options = {}) {
       const boundPort = typeof address === 'object' && address?.port ? address.port : context.port;
       context.port = boundPort;
       const extraAllowedPrivateOrigins = [];
+      const extraSlotExemptOrigins = [];
       if (context.mode === 'docker') {
-        const addConfiguredPrivateOrigin = (envKey, blockedService, toFetchUrl = (url) => url) => {
+        const addConfiguredPrivateOrigin = (
+          envKey,
+          blockedService,
+          toFetchUrl = (url) => url,
+          { exemptFromUpstreamSlots = false } = {},
+        ) => {
           const rawUrl = process.env[envKey];
           if (!rawUrl) return;
           try {
-            extraAllowedPrivateOrigins.push(new URL(toFetchUrl(rawUrl)).origin);
+            const origin = new URL(toFetchUrl(rawUrl)).origin;
+            extraAllowedPrivateOrigins.push(origin);
+            if (exemptFromUpstreamSlots) extraSlotExemptOrigins.push(origin);
           } catch (err) {
             context.logger.warn(
               `[local-api] ${envKey} is not a valid URL; not added to the private-fetch allowlist (${blockedService}): ${err.message}`,
@@ -2797,10 +3306,17 @@ export async function createLocalApiServer(options = {}) {
         // Docker self-host ONLY: the Redis REST proxy (UPSTASH_REDIS_REST_URL)
         // points at an internal private host (e.g. http://redis-rest:80 on a
         // docker network). Without trusting it the SSRF guard blocks every Redis
-        // call and all /api/* return 503 REDIS_DOWN. On desktop,
+        // call and all /api/* return 503 REDIS_DOWN. Also exempt it from the
+        // 6-slot external upstream semaphore so slow RSS/API fan-outs cannot
+        // starve local Redis rate-limit and cache calls (#12452). On desktop,
         // UPSTASH_REDIS_REST_URL is a public Upstash https origin that already
         // passes the SSRF check, so this path is docker-only.
-        addConfiguredPrivateOrigin('UPSTASH_REDIS_REST_URL', 'Redis calls will be SSRF-blocked');
+        addConfiguredPrivateOrigin(
+          'UPSTASH_REDIS_REST_URL',
+          'Redis calls will be SSRF-blocked',
+          (url) => url,
+          { exemptFromUpstreamSlots: true },
+        );
 
         // docker-compose.yml points WS_RELAY_URL at the compose-internal relay
         // (http://ais-relay:3004). Without trusting it, every relay-backed route
@@ -2819,17 +3335,32 @@ export async function createLocalApiServer(options = {}) {
           addConfiguredPrivateOrigin(envKey, 'LLM calls will be SSRF-blocked');
         }
       }
+      if (context.cloudFallback) {
+        try { extraSlotExemptOrigins.push(new URL(context.remoteBase).origin); } catch {}
+      }
       if (context.allowPrivateRemoteBase) {
         try { extraAllowedPrivateOrigins.push(new URL(context.remoteBase).origin); } catch {}
       }
       for (const origin of context.allowPrivateFetchOrigins) {
         try { extraAllowedPrivateOrigins.push(new URL(origin).origin); } catch {}
       }
-      unregisterSelfFetchOrigins = registerSidecarAllowedPrivateFetchOrigins(boundPort, extraAllowedPrivateOrigins);
+      unregisterSelfFetchOrigins = registerSidecarAllowedPrivateFetchOrigins(
+        boundPort,
+        extraAllowedPrivateOrigins,
+        extraSlotExemptOrigins,
+      );
 
-      const portFile = process.env.LOCAL_API_PORT_FILE;
-      if (portFile) {
-        try { writeFileSync(portFile, String(boundPort)); } catch {}
+      // The desktop shell learns the bound port from this stdout line, a pipe
+      // it owns, never from a file other processes could write. The HMAC over
+      // the shell's per-launch nonce and the port, keyed by LOCAL_API_TOKEN,
+      // stops a same-user process that writes into the pipe (Linux
+      // /proc/<pid>/fd/1) from steering the token to its own listener.
+      const portNonce = process.env.LOCAL_API_PORT_NONCE;
+      if (portNonce && process.env.LOCAL_API_TOKEN) {
+        const proof = createHmac('sha256', process.env.LOCAL_API_TOKEN)
+          .update(`worldmonitor-sidecar-port:${portNonce}:${boundPort}`)
+          .digest('hex');
+        process.stdout.write(`\nWM_LOCAL_API_PORT=${boundPort} ${proof}\n`);
       }
 
       context.logger.log(`[local-api] listening on http://127.0.0.1:${boundPort} (apiDir=${context.apiDir}, routes=${routes.length}, cloudFallback=${context.cloudFallback})`);

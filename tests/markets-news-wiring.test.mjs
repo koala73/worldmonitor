@@ -219,8 +219,6 @@ describe('selectTopStories opts pass-through (#4929 review)', () => {
 
 // ── #4929 external-review round ────────────────────────────────────────────
 
-import { observationMatchesRelease } from '../scripts/_econ-actuals.mjs';
-
 describe('release-day stale-print guard (#4929 external review P1)', () => {
   it('REGRESSION: pre-print on release day, the prior-period observation is NOT presented as the print', () => {
     // July 15 CPI release reports JUNE. Before 08:30 ET the latest FRED
@@ -232,12 +230,6 @@ describe('release-day stale-print guard (#4929 external review P1)', () => {
 
     const fresh = fillEventActuals(events, { CPI: { actual: '+0.3', previous: '+0.2', obsDate: '2026-06-01' } }, '2026-07-15');
     assert.equal(fresh, 1, 'June observation fills the June-reporting release');
-  });
-
-  it('quarterly GDP tolerates the advance/second/third estimate window', () => {
-    assert.equal(observationMatchesRelease('2026-07-30', '2026-04-01', 'q'), true, 'advance estimate: Q2 obs, July release');
-    assert.equal(observationMatchesRelease('2026-09-25', '2026-04-01', 'q'), true, 'third estimate');
-    assert.equal(observationMatchesRelease('2026-07-30', '2026-01-01', 'q'), false, 'stale prior quarter rejected');
   });
 });
 

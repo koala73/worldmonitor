@@ -29,6 +29,31 @@ describe("filterPageForEligibility — pure helper", () => {
     expect(result.pageExcludedByLocale).toEqual({});
   });
 
+  test("reserved test domains never take a deliverable slot", () => {
+    const result = filterPageForEligibility({
+      page: [
+        { normalizedEmail: "reader@gmail.com" },
+        { normalizedEmail: "qa@example.com" },
+        { normalizedEmail: "Sub.User@Example.COM" },
+        { normalizedEmail: "person@example.com.au" },
+        { normalizedEmail: "mine@myexample.com" },
+      ],
+      suppressedSet: new Set(),
+      paidSet: new Set(),
+      usersByEmail: new Map(),
+      excludeNonEnglish: true,
+    });
+    expect(result.eligible).toEqual([
+      "reader@gmail.com",
+      "person@example.com.au",
+      "mine@myexample.com",
+    ]);
+    expect(result.pageEligibleCount).toBe(3);
+    expect(result.reservedSkipped).toBe(2);
+    expect(result.reservedDomains).toEqual({ "example.com": 2 });
+    expect(result.pageExcludedTotal).toBe(0);
+  });
+
   test("users-table beats heuristic — qq.com user with localePrimary=en kept", () => {
     const result = filterPageForEligibility({
       page: [

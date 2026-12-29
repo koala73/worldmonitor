@@ -1,0 +1,937 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { afterEach, test } from 'node:test';
+import { ingestionGaps } from '../scripts/shared/report-retention.mjs';
+import { runFranceShadow, publishIncidentSnapshot, produceIncidents, RECONCILE_STATE_KEY, STORE_KEY } from '../scripts/seed-public-safety-incidents.mjs';
+import { SEED_LOCK_FENCED_PAIR_SCRIPT, SeedLockLostError } from '../scripts/_seed-utils.mjs';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
+import { shadowTrial } from '../scripts/lib/france-jev-shadow.mjs';
+import { readFranceShadow } from '../scripts/report-france-jev-shadow.mjs';
+
+const {
+  RedisIncidentDataSource,
+  INCIDENTS_STORE_REDIS_KEY,
+  INCIDENTS_SEED_META_KEY,
+  reportCheckpointKey,
+  resetIncidentSnapshotMemoForTests,
+} = await import('../server/worldmonitor/incidents/v1/store.ts');
+const { __resetRevocationMemoForTest } = await import('../server/_shared/digest-revocations.ts');
+const { EXPECTED_INCIDENT_SOURCES } = await import('../server/worldmonitor/incidents/v1/coverage.ts');
+
+const now = Date.UTC(2026, 11, 13, 12);
+const hour = 3_600_000;
+const day = 86_400_000;
+const report = {
+  reportId: 'ouest-france:abc', sourceId: 'Ouest-France', revision: 1,
+  language: 'fr', canonicalUrl: 'https://www.ouest-france.fr/item',
+  title: 'Évacuation à la gare de Lyon à Paris après la découverte d’un colis suspect',
+  sourcePublishedAt: now - day, ingestedAt: now - day, retainedFrom: 'scheduled-ingestion',
+  geographicScope: ['FR'], permittedSnippet: 'Privileged text',
+  rights: { commercialRedistribution: true, retentionDays: 7, snippetAllowed: false },
+};
+
+afterEach(() => {
+  resetIncidentSnapshotMemoForTests();
+});
+
+function envelope(data, fetchedAt = now) {
+  return JSON.stringify(buildEnvelope({ fetchedAt, state: 'OK', recordCount: 1, schemaVersion: 1, sourceVersion: 'v1', data }));
+}
+
+function reader(rows, prior, revoked = [], opts = {}) {
+  const priorStore = prior?.store ?? (prior?.incidents ? prior : null);
+  const priorReconcile = opts.omitReconcileState ? null : (prior?.reconcileState ?? null);
+  return async (command, key, cursor) => {
+    if (key === 'news:report-retention:v1:last-run') {
+      return envelope({ finishedAt: opts.finishedAt ?? now, sources: (opts.sources ?? [report.sourceId]).map(sourceId => ({ sourceId, status: 'ok' })) });
+    }
+    if (key === STORE_KEY) return priorStore ? envelope(priorStore) : null;
+    if (key === RECONCILE_STATE_KEY) return priorReconcile ? JSON.stringify(priorReconcile) : null;
+    if (key === 'news:digest:revoked-urls:v1') return revoked;
+    assert.equal(command, 'HSCAN');
+    assert.equal(cursor, '0');
+    const pairs = rows
+      .filter(row => {
+        if (row && typeof row === 'object' && typeof row.__rawKey === 'string') {
+          return key === row.__rawKey;
+        }
+        return key === 'news:report-retention:v1:day:' + new Date(row.sourcePublishedAt).toISOString().slice(0, 10);
+      })
+      .flatMap(row => {
+        if (row && typeof row === 'object' && typeof row.__rawKey === 'string') {
+          return [row.__field, row.__value];
+        }
+        return [row.reportId, JSON.stringify(row)];
+      });
+    return ['0', pairs];
+  };
+}
+
+function mockRedisPipeline(t, handler) {
+  // Each fixture owns its SMEMBERS result, including successive mocks in one test.
+  __resetRevocationMemoForTest();
+  const env = process.env;
+  process.env = {
+    ...env,
+    UPSTASH_REDIS_REST_URL: 'https://redis.invalid',
+    UPSTASH_REDIS_REST_TOKEN: 'fixture',
+    LOCAL_API_MODE: '',
+  };
+  t.after(() => { process.env = env; });
+  return t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.ok(String(url).endsWith('/pipeline'), `expected /pipeline call, got ${url}`);
+    const commands = JSON.parse(String(init.body));
+    return Response.json(handler(commands));
+  });
+}
+
+test('France shadow observes included and rejected reports without changing the published snapshot', async () => {
+  const trial = shadowTrial('2026-12-13T11:00:00Z');
+  const recent = { ...report, ingestedAt: now, sourcePublishedAt: now };
+  const rows = [
+    recent,
+    { ...recent, reportId: 'business', title: 'Fermeture du site : 90 emplois seront supprimés',
+      rights: { ...recent.rights, snippetAllowed: true, maxSnippetChars: 5 } },
+    { ...recent, reportId: 'revoked', canonicalUrl: 'https://example.org/gone' },
+    { ...recent, reportId: 'restricted', rights: { ...recent.rights, commercialRedistribution: false } },
+    { ...recent, reportId: 'foreign', sourceId: 'EU Civil Protection' },
+    { ...recent, reportId: 'english', language: 'en' },
+    { ...recent, reportId: 'previous', ingestedAt: now - 2 * hour },
+  ];
+  const read = reader(rows, null, ['https://example.org/gone'], { sources: [report.sourceId, 'EU Civil Protection'] });
+  const baseline = await produceIncidents(read, now);
+  let batch;
+  const observed = await produceIncidents(read, now, (reports, results) => { batch = { reports, results }; });
+  const requests = [];
+  const saved = [];
+  const redis = async (cmd, script, count, key, ...args) => {
+    if (cmd === 'SMEMBERS') return [];
+    assert.deepEqual([cmd, count, key], ['EVAL', 1, trial.key]);
+    if (script.includes('HSETNX')) return args.slice(3);
+    saved.push(...args);
+    return 1;
+  };
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push({ url, body });
+    const choice = body.state.startsWith('Fermeture') ? 'security_threat' : 'none';
+    return Response.json({ answers: { incident: { choice, confidence: 0.8 } }, usage: { cost: 0.00003 } });
+  };
+  const stats = await runFranceShadow({ ...batch, redis, trial, apiKey: 'secret', fetchFn, now: () => now });
+  assert.deepEqual(stats, { reserved: 2, completed: 2 });
+  assert.deepEqual(requests.map(r => r.body.state).sort(), [report.title, rows[1].title + '\nPrivi'].sort());
+  for (const { url, body } of requests) {
+    assert.equal(url, 'https://openrouter.ai/api/v1/decisions');
+    assert.equal(body.model, 'typesafe/jev-1.14');
+    assert.deepEqual(Object.keys(body).sort(), ['model', 'questions', 'state']);
+  }
+  assert.doesNotMatch(JSON.stringify(saved), /secret|Privi|emplois|https:|ouest-france|Paris/);
+  const summary = await readFranceShadow(async () => ['0', saved], trial);
+  assert.equal(summary.compared, 2);
+  assert.equal(summary.jevOnly, 1);
+  assert.equal(summary.rulesOnly, 1);
+  assert.equal(summary.reportedUsd, 0.00006);
+  assert.deepEqual(observed, baseline);
+});
+
+test('paired France shadow uses the revised Gemini prompt and isolates each model failure', async () => {
+  const start = '2026-12-13T11:00:00Z';
+  const trial = shadowTrial(start, start);
+  const reports = ['agree', 'additional', 'jev-fails', 'gemini-fails', 'different', 'jev-only'].map(title => ({
+    title, reportId: title, source: report.sourceId, language: 'fr', ingestedAt: now, url: report.canonicalUrl,
+  }));
+  const requests = [];
+  const saved = [];
+  const stats = await runFranceShadow({
+    trial, reports, apiKey: 'secret', now: () => now,
+    results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
+    redis: async (cmd, script, _count, _key, ...args) => {
+      if (cmd === 'SMEMBERS') return [];
+      if (script.includes('HSETNX')) return args.slice(3);
+      saved.push(...args);
+      return 1;
+    },
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push(body);
+      const { state, model } = body;
+      const gemini = model === 'google/gemini-decision-2';
+      if (state === 'jev-fails' && !gemini) throw new Error('secret');
+      if (state === 'gemini-fails' && gemini) return new Response(null, { status: 429 });
+      let choice = 'none';
+      if (state === 'additional' && gemini) choice = 'security_threat';
+      if (state === 'jev-only' && !gemini) choice = 'unknown';
+      if (state === 'different') choice = gemini ? 'industrial_accident' : 'unknown';
+      return Response.json({ answers: { incident: { choice, confidence: 0.9 } }, usage: { cost: gemini ? 2 : 1 } });
+    },
+  });
+  assert.deepEqual(stats, { reserved: 6, completed: 6 });
+  assert.equal(requests.length, 12);
+  for (const { title } of reports) {
+    const pair = requests.filter(r => r.state === title);
+    assert.deepEqual(pair.map(r => r.model), ['typesafe/jev-1.14', 'google/gemini-decision-2']);
+    const [jev, gemini] = pair.map(r => r.questions.incident);
+    assert.deepEqual(gemini.criteria, jev.criteria);
+    assert.equal(gemini.instructions, jev.instructions.replace('current or imminent public safety incident',
+      'newly reported, ongoing or imminent public safety incident (including serious violence that has already ended)'));
+    assert.match(gemini.instructions, /newly reported/);
+  }
+  assert.doesNotMatch(JSON.stringify(saved), /secret|additional|https:|jev-fails/);
+  const summary = await readFranceShadow(async () => ['0', saved], trial);
+  assert.equal(summary.reportedUsd, 5);
+  assert.equal(summary.gemini.reportedUsd, 10);
+  assert.equal(summary.gemini.compared, 5);
+  assert.equal(summary.compared, 5);
+  assert.deepEqual(summary.errors, { request: 1 });
+  assert.deepEqual(summary.gemini.errors, { http_429: 1 });
+  assert.deepEqual(summary.paired, { compared: 4, exact: 1, jevOnly: 1, geminiOnly: 1,
+    differentClass: 1, jevMatchesRules: 2, geminiMatchesRules: 2 });
+  assert.equal(summary.disagreements.length, 3);
+});
+
+test('France shadow redacts before clipping and hashing and checks revocations at dispatch', async () => {
+  const start = '2026-12-13T11:00:00Z';
+  const trial = shadowTrial(start, start);
+  const prefix = 'A'.repeat(495);
+  const recent = { ...report, ingestedAt: now, sourcePublishedAt: now,
+    rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 320 } };
+  const rows = [
+    { ...recent, title: prefix + ' 12 rue Pasteur', permittedSnippet: 'Incendie au 34 avenue Victor Hugo' },
+    { ...recent, reportId: 'split', title: 'Accident au 15', permittedSnippet: 'rue Lafayette' },
+    { ...recent, reportId: 'removed', canonicalUrl: 'https://example.org/removed' },
+  ];
+  let batch;
+  await produceIncidents(reader(rows), now, (reports, results) => { batch = { reports, results }; });
+  assert.equal(batch.reports.length, 3);
+  const sent = [];
+  const saved = [];
+  const redis = async (cmd, script, _count, _key, ...args) => {
+    if (cmd === 'SMEMBERS') {
+      assert.equal(script, 'news:digest:revoked-urls:v1');
+      return ['https://example.org/removed?utm_source=test'];
+    }
+    if (script.includes('HSETNX')) return args.slice(3);
+    saved.push(...args);
+    return 1;
+  };
+  const fetchFn = async (_url, init) => {
+    sent.push(JSON.parse(init.body).state);
+    return Response.json({ answers: { incident: { choice: 'none' } } });
+  };
+  const stats = await runFranceShadow({ ...batch, trial, redis, apiKey: 'test', fetchFn, now: () => now });
+  assert.deepEqual(stats, { reserved: 2, completed: 2 });
+  assert.deepEqual(sent, Array(2).fill(prefix + '\nIncendie au'));
+  assert.ok(saved.includes(createHash('sha256').update(JSON.stringify([report.reportId, sent[0]])).digest('hex')));
+  assert.doesNotMatch(JSON.stringify(saved), /Pasteur|Victor|Lafayette|example.org/);
+  assert.deepEqual((await readFranceShadow(async () => ['0', saved], trial)).errors, { revoked: 1 });
+});
+
+test('France shadow rechecks queued reports and fails closed on invalid or unavailable revocations', async () => {
+  const start = '2026-12-13T11:00:00Z';
+  const trial = shadowTrial(start, start);
+  const reports = Array.from({ length: 13 }, (_, i) => ({
+    ...report, source: report.sourceId, reportId: String(i), title: String(i), ingestedAt: now, url: report.canonicalUrl,
+  }));
+  const sent = [];
+  let reads = 0;
+  const saved = [];
+  const redis = async (cmd, script, _count, _key, ...args) => {
+    if (cmd === 'SMEMBERS') {
+      reads++;
+      if (reads === 1) return [];
+      if (reads === 2) return [report.canonicalUrl];
+      if (reads === 3) return [null];
+      throw new Error('private');
+    }
+    if (script.includes('HSETNX')) return args.slice(3);
+    saved.push(...args);
+    return 1;
+  };
+  await runFranceShadow({ reports, trial, redis, apiKey: 'test', now: () => now,
+    results: reports.map(() => ({ classified: { inclusion: { included: false } } })),
+    fetchFn: async (_url, init) => {
+      sent.push(JSON.parse(init.body).state);
+      return Response.json({ answers: { incident: { choice: 'none' } } });
+    },
+  });
+  assert.deepEqual(sent, ['12', '12', '11', '11', '10', '10', '9', '9']);
+  assert.deepEqual((await readFranceShadow(async () => ['0', saved], trial)).errors,
+    { revoked: 4, revocation_unavailable: 5 });
+});
+
+test('France shadow stays off outside an explicit seven-day trial and isolates failures', async () => {
+  const trial = shadowTrial('2026-12-13T12:00:00Z');
+  assert.equal(trial.end, now + 7 * day);
+  assert.equal(shadowTrial('2026-02-30T12:00:00Z'), null);
+  assert.equal(shadowTrial(undefined), null);
+  let calls = 0;
+  let saved;
+  const options = {
+    trial, apiKey: 'secret', now: () => now,
+    reports: ['bad', 'network', 'quota'].map(reportId => ({ ...report, reportId, title: reportId, url: report.canonicalUrl, source: report.sourceId, ingestedAt: now })),
+    results: Array(3).fill({ classified: { inclusion: { included: false } } }),
+    redis: async (_cmd, script, _count, _key, ...args) => {
+      calls++;
+      if (_cmd === 'SMEMBERS') return [];
+      if (script.includes('HSETNX')) return args.slice(3);
+      saved = args;
+      return 1;
+    },
+    fetchFn: async (_url, init) => {
+      const { state } = JSON.parse(init.body);
+      if (state === 'network') throw new Error('secret');
+      if (state === 'quota') return new Response('secret', { status: 429 });
+      return Response.json({ answers: { incident: { choice: 'secret' } } });
+    },
+  };
+  for (const off of [{ trial: null }, { apiKey: '' }, { now: () => now - 1 }, { now: () => trial.end }]) {
+    await runFranceShadow({ ...options, ...off });
+  }
+  assert.equal(calls, 0);
+  await runFranceShadow(options);
+  assert.doesNotMatch(JSON.stringify(saved), /secret/);
+  const summary = await readFranceShadow(async () => ['0', saved], trial);
+  assert.equal(summary.compared, 0);
+  assert.deepEqual(summary.errors, { invalid: 1, request: 1, http_429: 1 });
+  await assert.doesNotReject(runFranceShadow({ ...options, redis: async () => { throw new Error('secret'); } }));
+});
+
+test('retained reports publish a lean serving store + compact hashed reconcile state and same-ID corrections replace prior evidence once', async t => {
+  const initial = await produceIncidents(reader([report]), now);
+  assert.equal(initial.store.version, 1);
+  assert.equal(initial.store.incidents.length, 1);
+  // Lean serving payload must omit seeder-only fields.
+  assert.equal('reportSnapshots' in initial.store, false);
+  assert.equal('reportToIncident' in initial.store, false);
+  assert.equal('ingestedReportIds' in initial.store, false);
+  assert.ok(!JSON.stringify(initial).includes('Privileged text'));
+  assert.match(initial.reconcileState.reportHashes[report.reportId], /^[0-9a-f]{64}$/);
+  assert.equal(initial.reconcileState.reportToIncident[report.reportId], initial.store.incidents[0].id);
+
+  const correction = {
+    ...report, revision: 2, sourcePublishedAt: now, ingestedAt: now,
+    title: 'Évacuation à Marseille après la découverte d’un colis suspect',
+  };
+  const updated = await produceIncidents(reader([report, correction], initial), now);
+  assert.equal(updated.store.incidents[0].id, initial.store.incidents[0].id);
+  assert.equal(updated.store.incidents[0].revision, 2);
+  assert.equal(updated.store.incidents[0].sources.length, 1);
+  assert.equal(updated.store.incidents[0].title, correction.title);
+  assert.deepEqual(await produceIncidents(reader([correction], updated), now + 1000), updated);
+
+  // Legacy first-run fallback: when reconcile-state key is absent, migrate from legacy reportSnapshots on STORE_KEY.
+  const legacyPriorStore = {
+    version: 1,
+    incidents: initial.store.incidents,
+    reportToIncident: { [report.reportId]: initial.store.incidents[0].id },
+    reportSnapshots: { [report.reportId]: { legacy: true } },
+  };
+  const migrated = await produceIncidents(reader([correction], legacyPriorStore, [], { omitReconcileState: true }), now);
+  assert.equal(migrated.store.incidents[0].id, initial.store.incidents[0].id);
+  assert.equal(migrated.store.incidents[0].revision, 2);
+
+  assert.equal(STORE_KEY, INCIDENTS_STORE_REDIS_KEY);
+  const cpMap = new Map([
+    [
+      reportCheckpointKey('Ouest-France'),
+      JSON.stringify({
+        sourceId: 'Ouest-France',
+        lastRunAt: now - 5 * 60_000,
+        lastSuccessAt: now - 5 * 60_000,
+        lastPublishedAt: now - 15 * 60_000,
+        consecutiveFailures: 0,
+        lastErrorCode: null,
+      }),
+    ],
+  ]);
+  const fetchMock = mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [report.canonicalUrl + '?utm_source=feed#story'] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: envelope(updated.store) };
+    if (cmd[0] === 'MGET') return { result: cmd.slice(1).map(k => cpMap.get(k) ?? null) };
+    return { result: null };
+  }));
+
+  const snapshot = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(snapshot.storeUnavailable, false);
+  assert.ok(snapshot.revokedUrls.has(report.canonicalUrl));
+  assert.equal(snapshot.records[0].title, correction.title);
+  const ofObs = snapshot.sourceObservations.get('Ouest-France');
+  assert.deepEqual(ofObs, {
+    locatedByClass: new Map(),
+    sourceId: 'Ouest-France',
+    lastCheckAt: now - 5 * 60_000,
+    lastSuccessAt: now - 5 * 60_000,
+    lastFeedPublishedAt: now - 15 * 60_000,
+    lastUsableContentAt: null,
+    consecutiveFailures: 0,
+    lastErrorCode: null,
+  });
+
+  // In-isolate 10s memoization serves repeat calls without extra Redis round-trips.
+  const callCountAfterFirst = fetchMock.mock.callCount();
+  const cached = await new RedisIncidentDataSource().loadSnapshot(now + 1000);
+  assert.equal(fetchMock.mock.callCount(), callCountAfterFirst);
+  assert.equal(cached.records[0].title, correction.title);
+});
+
+test('accepts beyond-feed-cap rows, skips single malformed row with warning, and rejects unknown retainedFrom', async () => {
+  const beyondCap = { ...report, reportId: 'ouest-france:cap-1', retainedFrom: 'beyond-feed-cap' };
+  const res = await produceIncidents(reader([beyondCap]), now);
+  assert.equal(res.store.incidents.length, 1);
+
+  const dayKey = 'news:report-retention:v1:day:' + new Date(report.sourcePublishedAt).toISOString().slice(0, 10);
+  // One valid row + one corrupt JSON row + one unknown retainedFrom row -> skips malformed, keeps valid.
+  const partial = await produceIncidents(reader([
+    report,
+    { __rawKey: dayKey, __field: 'bad-json', __value: '{not-json' },
+    { __rawKey: dayKey, __field: 'unknown-origin', __value: JSON.stringify({ ...report, reportId: 'unknown-origin', retainedFrom: 'rogue-import' }) },
+  ]), now);
+  assert.equal(partial.store.incidents.length, 1);
+  assert.equal(partial.store.incidents[0].sources[0].reportId, report.reportId);
+
+  // Every row in a non-empty bucket malformed (or unknown retainedFrom) -> throws fail-closed.
+  await assert.rejects(
+    produceIncidents(reader([
+      { __rawKey: dayKey, __field: 'unknown-origin', __value: JSON.stringify({ ...report, reportId: 'unknown-origin', retainedFrom: 'rogue-import' }) },
+    ]), now),
+    /malformed/i,
+  );
+});
+
+test('handles malformed revocation URLs and malformed row canonicalUrls without crashing the batch', async () => {
+  const badRow = { ...report, reportId: 'ouest-france:bad-url', canonicalUrl: 'not a valid url' };
+  const result = await produceIncidents(
+    reader([report, badRow], null, ['::malformed-revoked-url::', 'https://other.example/revoked']),
+    now,
+  );
+  assert.equal(result.store.incidents.length, 1);
+  assert.equal(result.store.incidents[0].sources[0].reportId, report.reportId);
+
+  // A valid revocation still applies even alongside a malformed revocation entry.
+  const revokedRes = await produceIncidents(
+    reader([report], null, ['::malformed-revoked-url::', report.canonicalUrl + '?utm_medium=social']),
+    now,
+  );
+  assert.equal(revokedRes.store.incidents.length, 0);
+});
+
+test('applyExpiry ages >48h local_media reports to unknown while keeping recent reports active', async () => {
+  const recent = await produceIncidents(reader([report]), now);
+  assert.ok(['new', 'developing'].includes(recent.store.incidents[0].lifecycle));
+
+  const staleReport = {
+    ...report,
+    reportId: 'ouest-france:old-72h',
+    sourcePublishedAt: now - 72 * hour,
+    ingestedAt: now - 72 * hour,
+  };
+  const expired = await produceIncidents(reader([staleReport]), now);
+  assert.equal(expired.store.incidents.length, 1);
+  assert.equal(expired.store.incidents[0].lifecycle, 'unknown');
+
+  // Reconciling an incident that crossed the 48h horizon transitions lifecycle to unknown and bumps revision.
+  const borderline = {
+    ...report,
+    reportId: 'ouest-france:borderline',
+    sourcePublishedAt: now - 47 * hour,
+    ingestedAt: now - 47 * hour,
+  };
+  const beforeExpiry = await produceIncidents(reader([borderline]), now);
+  assert.ok(['new', 'developing'].includes(beforeExpiry.store.incidents[0].lifecycle));
+  const afterExpiry = await produceIncidents(
+    reader([borderline], beforeExpiry, [], { finishedAt: now + 2 * hour }),
+    now + 2 * hour,
+  );
+  assert.equal(afterExpiry.store.incidents[0].id, beforeExpiry.store.incidents[0].id);
+  assert.equal(afterExpiry.store.incidents[0].lifecycle, 'unknown');
+  assert.equal(afterExpiry.store.incidents[0].revision, beforeExpiry.store.incidents[0].revision + 1);
+});
+
+test('expired, restricted and revoked reports leave no prior snapshots or lineage', async () => {
+  const prior = await produceIncidents(reader([report]), now);
+  for (const read of [
+    reader([report], prior, [report.canonicalUrl + '?utm_source=feed#story']),
+    reader([{ ...report, rights: { ...report.rights, commercialRedistribution: false } }], prior),
+    reader([{ ...report, sourcePublishedAt: now - 7 * day }], prior),
+    reader([{ ...report, sourcePublishedAt: now - 7 * day + 3600_000 }], prior),
+    reader([{ ...report, sourceId: 'Not in the last report run' }], prior),
+  ]) {
+    const result = await produceIncidents(read, now);
+    assert.equal(result.store.incidents.length, 0);
+    assert.ok(!JSON.stringify(result).includes(report.reportId));
+  }
+});
+
+test('unavailable upstream, malformed hash and unreadable revocations cannot publish an empty store', async () => {
+  const read = reader([]);
+  for (const [target, bad] of [['HSCAN', null], ['HSCAN', ['0', ['field']]], ['SMEMBERS', null], ['GET', null]]) {
+    await assert.rejects(produceIncidents((cmd, key, cursor) => cmd === target ? bad : read(cmd, key, cursor), now));
+  }
+  await assert.rejects(produceIncidents((cmd, key, cursor) => key.endsWith(':last-run')
+    ? envelope({ finishedAt: now, sources: [{ sourceId: report.sourceId, status: 'ok' }], storedCount: 1 })
+    : read(cmd, key, cursor), now), /all day hashes/);
+  await assert.rejects(produceIncidents(read, now + day), /stale/);
+  await assert.rejects(produceIncidents((cmd, key, cursor) => key === STORE_KEY ? 'bad' : read(cmd, key, cursor), now), /previous/);
+});
+
+test('RedisIncidentDataSource fails closed on revocation failure, missing/corrupt/stale store, and validates the serving payload for coverage', async t => {
+  // 1. Failed revocation SMEMBERS -> storeUnavailable: true.
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { error: 'ERR redis down' };
+    return { result: null };
+  }));
+  const revFailed = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(revFailed.storeUnavailable, true);
+
+  // 2. Missing store -> storeUnavailable: true.
+  resetIncidentSnapshotMemoForTests();
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: null };
+    if (cmd[0] === 'MGET') return { result: EXPECTED_INCIDENT_SOURCES.map(() => null) };
+    return { result: null };
+  }));
+  const missingStore = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(missingStore.storeUnavailable, true);
+
+  // 3. Corrupt store JSON -> storeUnavailable: true.
+  resetIncidentSnapshotMemoForTests();
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: '{corrupt-json' };
+    if (cmd[0] === 'MGET') return { result: EXPECTED_INCIDENT_SOURCES.map(() => null) };
+    return { result: null };
+  }));
+  const corruptStore = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(corruptStore.storeUnavailable, true);
+
+  // 4. Stale store (_seed.fetchedAt > 90m) -> storeUnavailable: true.
+  resetIncidentSnapshotMemoForTests();
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) {
+      return { result: envelope({ version: 1, incidents: [] }, now - 95 * 60_000) };
+    }
+    if (cmd[0] === 'MGET') return { result: EXPECTED_INCIDENT_SOURCES.map(() => null) };
+    return { result: null };
+  }));
+  const staleStore = await new RedisIncidentDataSource().loadSnapshot(now);
+  assert.equal(staleStore.storeUnavailable, true);
+
+  // A present key and fresh metadata cannot establish readability.
+  resetIncidentSnapshotMemoForTests();
+  const seenCommands = [];
+  mockRedisPipeline(t, commands => {
+    seenCommands.push(...commands);
+    return commands.map(cmd => {
+      if (cmd[0] === 'SMEMBERS') return { result: [] };
+      if (cmd[0] === 'GET' && cmd[1] === INCIDENTS_SEED_META_KEY) {
+        return { result: JSON.stringify({ fetchedAt: now - 10 * 60_000, recordCount: 4, sourceVersion: 'public-safety-v1' }) };
+      }
+      if (cmd[0] === 'GET' && cmd[1] === STORE_KEY) return { result: envelope({ version: 1 }) };
+      if (cmd[0] === 'EXISTS' && cmd[1] === STORE_KEY) return { result: 1 };
+      if (cmd[0] === 'MGET') {
+        return {
+          result: cmd.slice(1).map(k => (k === reportCheckpointKey('CERT-FR')
+            ? JSON.stringify({ sourceId: 'CERT-FR', lastRunAt: now - 60_000, lastSuccessAt: now - 60_000, lastPublishedAt: now - hour, consecutiveFailures: 0 })
+            : null)),
+        };
+      }
+      return { result: null };
+    });
+  });
+  const coverageSnap = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
+  assert.equal(coverageSnap.storeUnavailable, true);
+  assert.deepEqual(coverageSnap.records, []);
+  assert.ok(coverageSnap.sourceObservations.has('CERT-FR'));
+  assert.ok(
+    seenCommands.some(cmd => cmd[0] === 'GET' && cmd[1] === STORE_KEY),
+    'coverage must validate the same snapshot as listing',
+  );
+});
+
+test('fences both generations and rejects a lost lease at publication', async t => {
+  const result = await produceIncidents(reader([report]), now);
+  const payload = envelope(result.store);
+  const env = process.env;
+  process.env = { ...env, UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture', LOCAL_API_MODE: '' };
+  t.after(() => { process.env = env; });
+  const lockFence = { lockKey: 'seed-lock:incidents', runId: 'a', ttlMs: 120000 };
+  let reply = [1, ''];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.deepEqual(JSON.parse(init.body), [
+      'EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, 3, lockFence.lockKey, STORE_KEY, RECONCILE_STATE_KEY,
+      'a', 120000, payload, JSON.stringify(result.reconcileState), 7200,
+    ]);
+    return Response.json({ result: reply });
+  });
+  const context = { canonicalKey: STORE_KEY, payload, ttlSeconds: 7200, lockFence };
+  await publishIncidentSnapshot(result, context);
+  reply = [0, 'b'];
+  await assert.rejects(publishIncidentSnapshot(result, context), SeedLockLostError);
+});
+
+test('recovered source retains a bounded gap and uses eligible evidence instead of a revoked publication', async t => {
+  const recent = { ...report, reportId: 'recent', sourcePublishedAt: now - 1000, canonicalUrl: 'https://example.org/revoked' };
+  const { store } = await produceIncidents(reader([{ ...report, canonicalUrl: 'https://www.ouest-france.fr/eligible' }, recent], null, [recent.canonicalUrl]), now);
+  const failure = { consecutiveFailures: 1, lastRunAt: now - hour,
+    gaps: ingestionGaps({ lastRunAt: now - 2 * hour }, now - hour, true) };
+  const gaps = ingestionGaps(failure, now, false);
+  assert.deepEqual(ingestionGaps({ gaps }, now + 8 * day, false), []);
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [] };
+    if (cmd[0] === 'GET') return { result: envelope(store) };
+    return { result: cmd.slice(1).map(k => k === reportCheckpointKey(report.sourceId)
+      ? JSON.stringify({ gaps, lastSuccessAt: now, lastRunAt: now, lastPublishedAt: recent.sourcePublishedAt }) : null) };
+  }));
+  const source = new RedisIncidentDataSource();
+  const coverage = await source.loadSnapshot(now, { includeRecords: false });
+  assert.equal(coverage.sourceObservations.get(report.sourceId).lastUsableContentAt, report.sourcePublishedAt);
+  assert.deepEqual(coverage.unavailableIntervals, [{ from: now - 2 * hour, to: now, reason: 'source_unavailable:' + report.sourceId }]);
+  assert.equal((await source.loadSnapshot(now)).records.length, 1);
+});
+
+test('excluded reports cannot refresh source coverage', async () => {
+  const excluded = { ...report, reportId: 'excluded', sourcePublishedAt: now - 1000,
+    canonicalUrl: 'https://www.ouest-france.fr/sports', title: 'Fausse alerte à la gare de Lyon à Paris' };
+  const only = await produceIncidents(reader([excluded]), now);
+  assert.deepEqual(only.store.contentBySource, {});
+  const mixed = await produceIncidents(reader([report, excluded]), now);
+  assert.equal(mixed.store.contentBySource[report.sourceId].publishedAt, report.sourcePublishedAt);
+});
+
+test('French places come from event evidence, including department disambiguation and nearby-city qualifiers', async () => {
+  const regional = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz à Orange en Occitanie' }]), now);
+  assert.equal(regional.store.incidents[0].location.precision, 'region');
+  assert.equal(regional.store.incidents[0].location.eligibleForPreciseMapQuery, false);
+  for (const [text, expected] of [
+    ['à Seysses, au sud de Toulouse', 'Seysses'],
+    ['à la prison de Lille-Annœullin', 'Annœullin'],
+    ['à Saint-Étienne, Loire : trafic perturbé entre Nice et Marseille', 'Saint-Étienne'],
+    ['à Orange, Vaucluse : trafic perturbé entre Nice et Marseille', 'Orange'],
+    ['à Èze : trafic perturbé entre Nice et Monaco', 'Èze'],
+    ['à Kiev, sa famille est à l’abri en Bretagne', null],
+    ['à Laval : trafic perturbé au Canada entre Montréal et Québec', null],
+    ['signalée par les secours en Essonne : intervention à Grigny', null],
+    ['à Grigny après le départ de renforts venus de l’Essonne', null],
+    ['à Grigny. Essonne : autre intervention', null],
+    ['à Grigny (Essonne)', 'Grigny'], ['à Grigny, dans l’Essonne', 'Grigny'],
+    ['Métropole de Lyon. Évacuation à Saint-Genis-Laval', 'Saint-Genis-Laval'],
+    ['à Montauban', 'Montauban'], ['au port de Hyères', 'Hyères'],
+    ['à Samatan dans le Gers', 'Samatan'], ['à Lafrançaise', 'Lafrançaise'],
+    ['dans le tunnel de Toulon', 'Toulon'], ['. Essonne : évacuation à Grigny', 'Grigny'],
+    ['à Paris, dans le quartier de Strasbourg-Saint-Denis', 'Paris'],
+    ['à Paris dans le quartier de Strasbourg-S', 'Paris'],
+    ['à Montauban sur la ligne POLT (Paris-Orléans-Limoges-Toulouse)', 'Montauban'],
+    ['à Montauban (Canada)', null], ['à Laval, au Québec', null],
+    ['signalée. Loire. Départ des secours', null], ['à Loiré', 'Loiré'],
+    ['à Granville', 'Granville'], ['à Port Said', null], ['à Port', 'Port'], ['à Port (Ain)', 'Port'],
+    ['à Lagos', null], ['à Cologne', null], ['à Sion, dans le canton du Valais', null],
+    ['à Lagos (Pyrénées-Atlantiques)', 'Lagos'], ['à Cologne dans le Gers', 'Cologne'],
+    ['à Orange, dans la province de Mendoza', null],
+    ['à Orange dans la province de Québec', null], ['à Orange, canton du Valais', null],
+    ['à Montauban, dans le nord du Canada', null],
+    ['à Orange dans le Gers et intervention des pompiers', null],
+    ['à Orange dans le Vaucluse et intervention des pompiers', 'Orange'],
+    ['à Orange dans le Gers', null], ['à Orange, en Isère', null],
+    ['à Orange dans le Vaucluse après une alerte', 'Orange'], ['à Orange en pleine rue', 'Orange'],
+    ['. Gers : intervention à Orange', null],
+    ['à Orange (New Jersey)', null], ['à Orange (84)', 'Orange'],
+    ['à Orange (Californie)', null], ['à Orange (Vaucluse)', 'Orange'],
+    ['à Brest en Biélorussie', null], ['à Vienne (Autriche)', null],
+    ['à Vienne en Autriche', null], ['à Montauban au Canada', null],
+    ['à Brest', null], ['à Vienne', null],
+    ['à Solesmes', null], ['à Venise', null], ['à Venise sur la place Saint-Marc', null],
+    ['à Venise en Italie', null], ['à Venise (Doubs)', 'Venise'],
+    ['à Brest dans le Finistère', 'Brest'], ['à Vienne en Isère', 'Vienne'],
+    ['à Grigny', null], ['à la gare de Lyon', null], ['à New York', null],
+    ['au sud de Toulouse', null], ['à la suite de travaux', null],
+  ]) {
+    const result = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz ' + text }]), now);
+    const loc = result.store.incidents[0].location;
+    if (!expected) assert.equal(loc.precision, 'unknown', text);
+    else {
+      if (expected === 'Granville') {
+        assert.deepEqual(loc.coordinates, { latitude: 48.8376, longitude: -1.5971 });
+        assert.ok(loc.uncertaintyRadiusKm >= 13);
+      }
+      assert.equal(loc.label, expected, text);
+      assert.equal(loc.precision, 'locality');
+      assert.ok(loc.approximate);
+      assert.ok(loc.adminCodes.inseeCode);
+    }
+  }
+});
+
+test('French locality matching preserves full commune names and distinguishes Nord from a direction', async () => {
+  for (const [site, code] of [
+    ['Aure sur Mer', '14591'], ['Aure', '08031'], ['Aure sur Seine', null], ['Aure en Meuse', null],
+    ['Solesmes dans le nord de la Sarthe', '72336'], ['Solesmes dans le Nord', '59571'],
+    ['Solesmes dans le nord du pays', null],
+  ]) {
+    const { store } = await produceIncidents(reader([{ ...report, title: 'Fuite de gaz à ' + site }]), now);
+    const loc = store.incidents[0].location;
+    if (code) assert.equal(loc.adminCodes.inseeCode, code, site);
+    else assert.equal(loc.precision, 'unknown', site);
+  }
+});
+
+test('multi-area reports retain distinct INSEE codes for same-name communes', async () => {
+  const title = 'Fuite de gaz à Saint-Aubin (Aisne) et Saint-Aubin (Jura) : trafic perturbé entre Nice et Marseille';
+  const { store } = await produceIncidents(reader([{ ...report, title }]), now);
+  const location = store.incidents[0].location;
+  assert.equal(location.precision, 'multi_area');
+  assert.deepEqual(location.areas.map(area => area.adminCodes.inseeCode).sort(), ['02671', '39476']);
+});
+
+test('French site clauses retain both affected towns without pinning route endpoints', async () => {
+  for (const [site, expected] of [
+    ['Paris et Lyon', ['Lyon', 'Paris']], ['Paris, Lyon', ['Lyon', 'Paris']], ['Lyon, Paris', ['Lyon', 'Paris']],
+    ['Paris et à Lyon', ['Lyon', 'Paris']], ['Èze et Lyon', ['Lyon', 'Èze']],
+    ['Strasbourg et Kehl', ['Kehl', 'Strasbourg']],
+  ]) {
+    const title = 'Fuite de gaz à ' + site + ' : trafic perturbé entre Nice et Marseille';
+    const { store } = await produceIncidents(reader([{ ...report, title }]), now);
+    const location = store.incidents[0].location;
+    assert.equal(location.precision, 'multi_area', site);
+    assert.deepEqual(location.areas.map(area => area.name).sort(), expected);
+    assert.equal(location.eligibleForPreciseMapQuery, false);
+  }
+});
+
+test('oversized durations remain unknown and stable across a JSON storage round trip', async () => {
+  for (const duration of ['9'.repeat(307) + ' jours', '9'.repeat(307) + ' heures', '2147483648 minutes']) {
+    const rows = [{ ...report, title: 'Fuite de gaz à Lyon depuis ' + duration }];
+    const first = await produceIncidents(reader(rows), now);
+    const stored = JSON.parse(JSON.stringify(first));
+    const second = await produceIncidents(reader(rows, stored), now + 1);
+    assert.equal(second.store.incidents[0].revision, first.store.incidents[0].revision);
+    assert.equal(first.store.incidents[0].impact.durationMinutes, 'unknown');
+  }
+});
+
+test('unchanged inputs reprocess stale location and class once, keeping the incident ID', async () => {
+  const prior = await produceIncidents(reader([report]), now);
+  const old = prior.store.incidents[0];
+  old.location.label = 'Lyon';
+  old.incidentClass = 'unknown';
+  const fixed = await produceIncidents(reader([report], prior), now + 1);
+  const current = fixed.store.incidents[0];
+  assert.equal(current.id, old.id);
+  assert.equal(current.location.label, 'Paris');
+  assert.equal(current.incidentClass, 'security_threat');
+  assert.equal(current.revision, old.revision + 1);
+  const stable = await produceIncidents(reader([report], fixed), now + 2);
+  assert.deepEqual(stable.store.incidents, fixed.store.incidents);
+});
+
+test('road direction does not override the commune named at the accident site', async () => {
+  for (const [site, direction] of [
+    ['Guémar', 'Colmar vers Strasbourg'],
+    ['La Ferté-Bernard', 'Le Mans vers Paris'],
+    ['Guémar', 'Colmar vers Porte de Paris'],
+    ['Guémar', 'le Havre vers Paris'],
+    ['Guémar', 'Strasbourg vers la Rochelle'],
+    ['Guémar', 'Colmar-Strasbourg'],
+    ['Guémar', 'Colmar – Strasbourg'],
+    ['La Ferté-Bernard', 'Le Mans-Paris'],
+    ['Guémar', 'province-Paris'],
+    ['Guémar', 'province vers Paris'],
+    ['Guémar', 'Strasbourg'],
+  ]) {
+    const { store } = await produceIncidents(reader([{ ...report,
+      title: site + '. Accident sur la route',
+      permittedSnippet: 'Accident au niveau de la commune de ' + site + ', dans le sens ' + direction + '.',
+      rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 240 },
+    }]), now);
+    assert.equal(store.incidents[0].location.label, site, direction);
+  }
+  const { store } = await produceIncidents(reader([{ ...report,
+    title: 'Fuite de gaz dans le sens Le Havre vers Porte de Paris à Strasbourg',
+  }]), now);
+  assert.equal(store.incidents[0].location.label, 'Strasbourg');
+  for (const cue of ['À', 'Commune de', 'Ville de']) {
+    const upper = await produceIncidents(reader([{ ...report,
+      title: 'Fuite de gaz dans le sens Colmar vers Strasbourg ' + cue + ' Guémar',
+    }]), now);
+    assert.equal(upper.store.incidents[0].location.label, 'Guémar', cue);
+  }
+  const foreign = await produceIncidents(reader([{ ...report,
+    title: 'Accident à Montreux : la route est coupée dans le sens Lausanne vers Sion en Suisse',
+  }]), now);
+  assert.notEqual(foreign.store.incidents[0].location.countryCode, 'FR');
+});
+
+test('ICI local assault advances freshness while newer unrelated news does not', async () => {
+  const sourceId = 'ICI (France Bleu)';
+  const rows = ["Nantes : la présidente de l'université agressée en centre-ville par un individu masqué",
+    'Euro de handball : les Bleues arrachent le nul'].map((title, i) => ({ ...report, sourceId, title,
+    reportId: 'ici:' + i, canonicalUrl: 'https://www.ici.fr/' + i, sourcePublishedAt: now - (2 - i) * hour, ingestedAt: now }));
+  const { store } = await produceIncidents(reader(rows, null, [], { sources: [sourceId] }), now);
+  assert.equal(store.contentBySource[sourceId]?.publishedAt, now - 2 * hour);
+  assert.deepEqual(store.incidents.map(x => [x.location.label, x.incidentClass]), [['Nantes', 'security_threat']]);
+});
+
+test('a negated assault does not corroborate a different incident in the same city', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  for (const denial of ['la victime n’a pas été agressée dans la rue', 'aucune agression',
+    'la présidente n’a pas été victime d’une agression',
+    'pas d’agression dans la rue', 'l’agression n’a pas eu lieu', 'elle affirme ne pas avoir été agressée']) {
+    const rows = ['Nantes : la présidente agressée en centre-ville', 'Braquage à Nantes : ' + denial]
+      .map((title, i) => ({ ...report, title, sourceId: sources[i], reportId: 'distinct:' + i,
+        canonicalUrl: i ? 'https://www.leprogres.fr/item' : report.canonicalUrl }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources }), now);
+    assert.deepEqual(store.incidents.map(x => x.confidence), ['single_source', 'single_source'], denial);
+  }
+});
+
+test('late shooting updates require matching district and victim evidence within a day', async () => {
+  const first = 'Des coups de feu dans le 10e arrondissement de Paris, un policier touché par balle';
+  const recap = 'Un homme ouvre le feu dans le Xe arrondissement de Paris : policier blessé… Ce que l’on sait';
+  for (const [second, delay, count] of [
+    [recap, 19, 1], [recap.replace('Xe', 'XIe'), 19, 2],
+    [recap.replace('policier', 'passant'), 19, 2], [recap, 25, 2],
+    [recap.replace('Ce que l’on sait', 'Ce qu’on sait'), 19, 1],
+    [recap.split('…')[0], 19, 2],
+    ['Nouvelle fusillade dans le Xe arrondissement de Paris : policier blessé par balle, ce que l’on sait', 19, 2],
+    ['Un autre policier blessé par balle dans le Xe arrondissement de Paris : ce que l’on sait', 19, 2],
+    ['Un second policier blessé par balle dans le Xe arrondissement de Paris : ce que l’on sait', 19, 2],
+  ]) {
+    const rows = [first, second]
+      .map((title, i) => ({ ...report, title, reportId: 'case:' + i, canonicalUrl: report.canonicalUrl + i,
+        sourcePublishedAt: now - (1 - i) * delay * hour, ingestedAt: now - (1 - i) * delay * hour }));
+    const { store } = await produceIncidents(reader(rows), now);
+    assert.equal(store.incidents.length, count, rows[1].title);
+  }
+});
+
+test('street assaults in one city merge only when a second detail matches', async () => {
+  const president = 'Nantes : la présidente de l’université agressée en centre-ville par un individu masqué';
+  for (const [first, second, count, snippet] of [
+    [president, 'Nantes : un livreur à vélo agressé dans la rue, il perd trois dents', 2],
+    [president, 'Nantes : une femme agressée en centre-ville par un individu', 2],
+    ['Nantes : un homme agressé dans la rue mardi soir', 'Nantes : mardi soir, un homme violemment agressé dans la rue', 2],
+    ['Loire-Atlantique. À Nantes, un lycéen agressé dans la rue', 'Loire-Atlantique. À Nantes, une retraitée agressée dans la rue', 2],
+    [president, 'Repérée par un individu masqué, la présidente de l’université de Nantes agressée en plein centre-ville', 1],
+    ['Nantes : deux lycéens agressés dans la rue', 'Nantes : une lycéenne agressée en centre-ville', 1],
+    [president, 'Nantes : Carine Bernault agressée en centre-ville', 1, 'Carine Bernault préside l’université.'],
+  ]) {
+    const rows = [first, second].map((title, i) => ({ ...report, title, reportId: 'assault:' + i,
+      sourceId: ['Ouest-France', 'Le Progrès'][i], canonicalUrl: i ? 'https://www.leprogres.fr/item' : report.canonicalUrl,
+      ...(snippet ? { permittedSnippet: snippet, rights: { ...report.rights, snippetAllowed: true, maxSnippetChars: 240 } } : {}),
+      sourcePublishedAt: now - (5 - i) * hour, ingestedAt: now - (5 - i) * hour }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources: ['Ouest-France', 'Le Progrès'] }), now);
+    assert.equal(store.incidents.length, count, second);
+    if (count === 2) assert.deepEqual(store.incidents.map(x => x.confidence), ['single_source', 'single_source'], second);
+  }
+});
+
+test('a district recap joins its own shooting when another district had one the same day', async () => {
+  const titles = ['Des coups de feu dans le 10e arrondissement de Paris, un policier touché par balle',
+    'Fusillade dans le 19e arrondissement de Paris : un mort et deux blessés',
+    'Un homme ouvre le feu dans le Xe arrondissement de Paris : policier blessé… Ce que l’on sait'];
+  // Incident IDs are hashes, so several dates cover both candidate orders.
+  for (let i = 0; i < 12; i += 1) {
+    const at = now - i * day;
+    const rows = titles.map((title, n) => ({ ...report, title, reportId: 'district:' + i + ':' + n,
+      canonicalUrl: report.canonicalUrl + i + '-' + n, sourcePublishedAt: at - [20, 1.5, 1][n] * hour, ingestedAt: at - [20, 1.5, 1][n] * hour }));
+    const { store } = await produceIncidents(reader(rows, null, [], { finishedAt: at }), at);
+    const groups = store.incidents.map(x => x.sources.map(s => s.reportId.split(':')[2]).sort().join()).sort();
+    assert.deepEqual(groups, ['0,2', '1'], String(i));
+  }
+});
+
+test('French replay groups independent reports without merging other events or nearby communes', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  const rows = [
+    'Un policier blessé par balle à Paris dans le quartier de Strasbourg-Saint-Denis',
+    'Des coups de feu à Paris, un policier blessé',
+    'Braquage d’une bijouterie à Paris',
+    'Plusieurs bateaux détruits par les flammes au port de Hyères',
+    'Un incendie ravage trois bateaux à Hyères',
+    'Un incendie ravage trois bateaux à Toulon',
+    'Strasbourg. Grève pour une « prime canicule »',
+  ].map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i % 2],
+    canonicalUrl: (i % 2 ? 'https://www.leprogres.fr/' : 'https://www.ouest-france.fr/') + i }));
+  const run = prior => produceIncidents(reader(rows, prior, [], { sources }), now);
+  const result = await run();
+  const incidents = result.store.incidents;
+  assert.deepEqual(incidents.map(r => [r.location.label, r.sources.length]).sort(), [
+    ['Hyères', 2], ['Paris', 1], ['Paris', 2], ['Toulon', 1],
+  ]);
+  assert.equal(incidents.find(r => r.location.label === 'Paris' && r.sources.length === 2).confidence, 'corroborated');
+  assert.deepEqual((await run(JSON.parse(JSON.stringify(result)))).store.incidents, incidents);
+});
+
+test('coverage separates located classes and ignores later revocation and unlocated reports', async t => {
+  const weather = { ...report, reportId: 'weather', title: 'Tempête à Paris', canonicalUrl: 'https://www.ouest-france.fr/weather' };
+  const other = { ...report, reportId: 'other', title: 'Fusillade en pleine rue', canonicalUrl: 'https://www.ouest-france.fr/other' };
+  const { store } = await produceIncidents(reader([report, weather, other]), now);
+  mockRedisPipeline(t, commands => commands.map(cmd => {
+    if (cmd[0] === 'SMEMBERS') return { result: [report.canonicalUrl] };
+    if (cmd[0] === 'GET') return { result: envelope(store) };
+    return { result: cmd.slice(1).map(() => JSON.stringify({ lastSuccessAt: now, lastRunAt: now })) };
+  }));
+  const coverage = await new RedisIncidentDataSource().loadSnapshot(now, { includeRecords: false });
+  assert.deepEqual([...coverage.sourceObservations.get(report.sourceId).locatedByClass], [['hazard_weather', weather.sourcePublishedAt]]);
+});
+
+test('a robbery and a shooting can describe the same incident in either report order', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  const titles = ['Braquage à Paris : un homme ouvre le feu', 'Des coups de feu à Paris'];
+  for (const ordered of [titles, titles.toReversed()]) {
+    const rows = ordered.map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i],
+      canonicalUrl: i ? 'https://www.leprogres.fr/local' : report.canonicalUrl }));
+    const { store } = await produceIncidents(reader(rows, null, [], { sources }), now);
+    assert.equal(store.incidents.length, 1);
+    assert.equal(store.incidents[0].confidence, 'corroborated');
+  }
+});
+
+test('French grouping requires event evidence and considers every supporting headline', async () => {
+  const sources = ['Ouest-France', 'Le Progrès'];
+  async function replay(titles) {
+    const rows = titles.map((title, i) => ({ ...report, reportId: String(i), title, sourceId: sources[i % 2],
+      canonicalUrl: (i % 2 ? 'https://www.leprogres.fr/' : 'https://www.ouest-france.fr/') + i }));
+    return (await produceIncidents(reader(rows, null, [], { sources }), now)).store.incidents;
+  }
+  const shooting = 'Des coups de feu à Paris';
+  const robbery = 'Braquage à Paris';
+  for (const pair of [
+    ['Fusillade à Paris', 'Un homme blessé par balles à Paris'],
+    [robbery, 'Un homme braqué puis séquestré à Paris'],
+  ]) {
+    const events = await replay(pair);
+    assert.equal(events.length, 1, pair[1]);
+    assert.equal(events[0].confidence, 'corroborated', pair[1]);
+  }
+  const [question] = await replay([shooting, shooting + ' ?']);
+  assert.equal(question.sources.length, 2);
+  assert.equal(question.confidence, 'single_source');
+  assert.equal((await replay([shooting, 'Prise d’otage à Paris'])).length, 2);
+  assert.equal((await replay([robbery, 'Braquage à Paris : un homme ouvre le feu', shooting])).length, 1);
+  const border = ['Des coups de feu à Strasbourg', 'Prise d’otage à Kehl'];
+  for (const titles of [border, border.toReversed()]) {
+    const events = await replay(titles);
+    assert.deepEqual(events.map(event => event.location.countryCode).sort(), ['DE', 'FR']);
+    assert.ok(events.every(event => event.confidence === 'single_source'));
+  }
+  const multi = 'Des coups de feu à Paris et Lyon';
+  const unrelated = 'Prise d’otage à Paris et Marseille';
+  for (const titles of [[multi, unrelated], [unrelated, multi]]) {
+    const events = await replay(titles);
+    assert.equal(events.length, 2);
+    assert.ok(events.every(event => event.location.precision === 'multi_area' && event.confidence === 'single_source'));
+  }
+  assert.equal((await replay([multi, 'Fusillade à Paris et Marseille'])).length, 2);
+  assert.equal((await replay([multi, 'Prise d’otage à Lyon et Paris'])).length, 2);
+  const related = await replay([multi, 'Fusillade à Lyon et Paris']);
+  assert.equal(related.length, 1);
+  assert.equal(related[0].sources.length, 2);
+  const collision = 'Accident à Paris : 3 blessés dans la collision';
+  const copies = await replay([collision, collision]);
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0].sources.length, 2);
+  assert.equal(copies[0].corroboration.independentFamilyCount, 1);
+  assert.equal(copies[0].confidence, 'single_source');
+});

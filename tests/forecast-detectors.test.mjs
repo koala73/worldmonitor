@@ -248,8 +248,8 @@ describe('calibrateWithMarkets', () => {
       geopolitical: [{ title: 'Will Iran conflict escalate in MENA?', yesPrice: 30, source: 'polymarket', volume: 50000, endDate: IN_HORIZON_MARKET_END }],
     };
     calibrateWithMarkets([pred], markets);
-    const expected = +(0.4 * 0.3 + 0.6 * 0.7).toFixed(3);
-    assert.equal(pred.probability, expected);
+    // 40% market price (0.30) + 60% model probability (0.70).
+    assert.equal(pred.probability, 0.54);
     assert.ok(pred.calibration !== null);
     assert.equal(pred.calibration.source, 'polymarket');
   });
@@ -322,7 +322,7 @@ describe('calibrateWithMarkets', () => {
       finance: [{ title: 'United States recession by end of 2026?', yesPrice: 30, source: 'polymarket', volume: 50000, endDate: IN_HORIZON_MARKET_END }],
     });
     assert.ok(pred.calibration !== null, 'a finance-pool market must still calibrate');
-    assert.equal(pred.probability, +(0.4 * 0.3 + 0.6 * 0.7).toFixed(3));
+    assert.equal(pred.probability, 0.54);
   });
 
   it('calibrates from an anchor that lives in the tech pool', () => {
@@ -369,7 +369,7 @@ describe('calibrateWithMarkets', () => {
       geopolitical: [{ title: 'Will Sudan de-escalate into a ceasefire by 2026?', yesPrice: 80, source: 'polymarket', volume: 50000, endDate: IN_HORIZON_MARKET_END }],
     });
     assert.ok(pred.calibration !== null);
-    assert.equal(pred.probability, +(0.4 * 0.8 + 0.6 * 0.55).toFixed(3));
+    assert.equal(pred.probability, 0.65);
   });
 
   it('does not treat destabilize as a stabilizing outcome stem', () => {
@@ -381,7 +381,7 @@ describe('calibrateWithMarkets', () => {
       geopolitical: [{ title: 'Will Sudan destabilize further amid renewed war?', yesPrice: 80, source: 'polymarket', volume: 50000, endDate: IN_HORIZON_MARKET_END }],
     });
     assert.ok(pred.calibration !== null);
-    assert.equal(pred.probability, +(0.4 * 0.8 + 0.6 * 0.45).toFixed(3));
+    assert.equal(pred.probability, 0.59);
   });
 
   it('does not calibrate de-escalation forecasts from adverse conjugations', () => {
@@ -537,7 +537,7 @@ describe('market anchor event-class equivalence (#7071)', () => {
     const marketTitle = 'Will the U.S. strike Iran by October 20?';
     const pred = anchorFor('conflict', 'Iran', 'Escalation risk: Iran', marketTitle, { yesPrice: 30, endDate: new Date(EMITTED_AT + 14 * DAY).toISOString() });
     assert.equal(pred.calibration?.marketTitle, marketTitle);
-    assert.equal(pred.probability, +(0.4 * 0.3 + 0.6 * 0.35).toFixed(3));
+    assert.equal(pred.probability, 0.33);
   });
 
   it('does not anchor a market that settles past the horizon window or before emission', () => {
@@ -587,7 +587,7 @@ describe('market anchor event-class equivalence (#7071)', () => {
     const marketTitle = 'Will Russia launch a new offensive on Kharkiv in Ukraine by June 30?';
     const pred = anchorFor('conflict', 'Ukraine', 'Escalation risk: Ukraine', marketTitle, { yesPrice: 40 });
     assert.equal(pred.calibration?.marketTitle, marketTitle);
-    assert.equal(pred.probability, +(0.4 * 0.4 + 0.6 * 0.35).toFixed(3));
+    assert.equal(pred.probability, 0.37);
   });
 
   it('does not anchor a cyber threat-count forecast to a cyberattack event market', () => {
@@ -728,7 +728,7 @@ describe('market anchor event-class equivalence (#7071)', () => {
     it(`pins the event-class anchor "${title}" <= "${marketTitle}"`, () => {
       const pred = anchorFor(domain, region, title, marketTitle, { yesPrice: 20 });
       assert.equal(pred.calibration?.marketTitle, marketTitle);
-      assert.equal(pred.probability, +(0.4 * 0.2 + 0.6 * 0.35).toFixed(3));
+      assert.equal(pred.probability, 0.29);
     });
   }
 
@@ -747,7 +747,7 @@ describe('market anchor event-class equivalence (#7071)', () => {
     it(`anchors the region forecast "${title}" to the member-subject market "${marketTitle}"`, () => {
       const pred = anchorFor(domain, region, title, marketTitle, { yesPrice: 20 });
       assert.equal(pred.calibration?.marketTitle, marketTitle);
-      assert.equal(pred.probability, +(0.4 * 0.2 + 0.6 * 0.35).toFixed(3));
+      assert.equal(pred.probability, 0.29);
     });
   }
 
@@ -987,7 +987,7 @@ describe('word-boundary term matching: no substring false positives (#4933)', ()
       geopolitical: [{ title: 'Will Nigeria elections trigger unrest in 2026?', yesPrice: 80, source: 'polymarket', volume: 50000, endDate: IN_HORIZON_MARKET_END }],
     });
     assert.ok(pred.calibration !== null);
-    assert.equal(pred.probability, +(0.4 * 0.8 + 0.6 * 0.7).toFixed(3));
+    assert.equal(pred.probability, 0.74);
   });
 
   it('getSearchTermsForRegion: DR Congo resolves to DR Congo, not Congo-Brazzaville', () => {
@@ -1087,13 +1087,6 @@ describe('computeTrends', () => {
     assert.equal(pred.priorProbability, 0.5);
   });
 
-  it('falling: delta < -0.05', () => {
-    const pred = makePrediction('conflict', 'Iran', 'Test', 0.3, 0.5, '7d', []);
-    const prior = { predictions: [{ id: pred.id, probability: 0.5 }] };
-    computeTrends([pred], prior);
-    assert.equal(pred.trend, 'falling');
-  });
-
   it('stable: delta within +/- 0.05', () => {
     const pred = makePrediction('conflict', 'Iran', 'Test', 0.52, 0.5, '7d', []);
     const prior = { predictions: [{ id: pred.id, probability: 0.5 }] };
@@ -1129,9 +1122,17 @@ describe('computeTrends', () => {
     assert.equal(pred.trend, 'falling');
   });
 
-  it('delta exactly at boundary: uses strict comparison (> 0.05)', () => {
-    const pred = makePrediction('conflict', 'Iran', 'Test', 0.549, 0.5, '7d', []);
-    const prior = { predictions: [{ id: pred.id, probability: 0.5 }] };
+  // 0.1 - 0.05 is exactly 0.05 in floating point; 0.55 - 0.5 is not.
+  it('delta exactly at +0.05: stable (strict > 0.05)', () => {
+    const pred = makePrediction('conflict', 'Iran', 'Test', 0.1, 0.5, '7d', []);
+    const prior = { predictions: [{ id: pred.id, probability: 0.05 }] };
+    computeTrends([pred], prior);
+    assert.equal(pred.trend, 'stable');
+  });
+
+  it('delta exactly at -0.05: stable (strict < -0.05)', () => {
+    const pred = makePrediction('conflict', 'Iran', 'Test', 0.05, 0.5, '7d', []);
+    const prior = { predictions: [{ id: pred.id, probability: 0.1 }] };
     computeTrends([pred], prior);
     assert.equal(pred.trend, 'stable');
   });
@@ -1915,8 +1916,9 @@ describe('forecast change tracking', () => {
 describe('forecast llm overrides', () => {
   it('parses provider order safely', () => {
     assert.equal(parseForecastProviderOrder(''), null);
-    assert.deepEqual(parseForecastProviderOrder('openrouter, openrouter-free, openrouter, invalid'), ['openrouter', 'openrouter-free']);
+    assert.deepEqual(parseForecastProviderOrder('openrouter, openrouter-free-backup, openrouter, invalid'), ['openrouter', 'openrouter-free-backup']);
     assert.equal(parseForecastProviderOrder('groq'), null, 'a removed provider name is ignored, never a chain');
+    assert.equal(parseForecastProviderOrder('openrouter-free'), null, 'the removed gemma leg (#12696) is ignored too');
   });
 
   it('keeps default provider order when no override is set', () => {
@@ -1928,7 +1930,7 @@ describe('forecast llm overrides', () => {
     const options = getForecastLlmCallOptions('combined');
     const providers = resolveForecastLlmProviders(options);
 
-    assert.deepEqual(options.providerOrder, ['openrouter', 'openrouter-free', 'openrouter-free-backup']);
+    assert.deepEqual(options.providerOrder, ['openrouter', 'openrouter-free-backup']);
     assert.equal(providers[0]?.name, 'openrouter');
     assert.equal(providers[0]?.model, 'deepseek/deepseek-v4-flash');
     // Was 15_000: a 'stall cutoff' that treated the SYMPTOM of unrouted OpenRouter
@@ -1939,11 +1941,9 @@ describe('forecast llm overrides', () => {
     // every market_implications run wrote a SEED_ERROR. Flash now gets a completion
     // deadline that covers its measured distribution.
     assert.equal(providers[0]?.timeout, 40_000, 'Flash gets its measured completion deadline under pinned routing');
-    assert.equal(providers[1]?.name, 'openrouter-free');
-    assert.equal(providers[1]?.model, 'google/gemma-4-26b-a4b-it:free');
-    assert.equal(providers[2]?.name, 'openrouter-free-backup');
-    assert.equal(providers[2]?.model, 'nvidia/nemotron-3.5-super-vl:free');
-    assert.equal(providers.length, 3);
+    assert.equal(providers[1]?.name, 'openrouter-free-backup');
+    assert.equal(providers[1]?.model, 'nvidia/nemotron-3.5-super-vl:free');
+    assert.equal(providers.length, 2);
   });
 
   it('pins critical_signals to paid OpenRouter Gemini (probability-coupled stage)', () => {
@@ -1961,12 +1961,12 @@ describe('forecast llm overrides', () => {
     assert.deepEqual(options.providerOrder, ['openrouter']);
     assert.equal(providers.length, 1);
     assert.equal(providers[0]?.name, 'openrouter');
-    assert.equal(providers[0]?.model, 'google/gemini-2.5-flash');
+    assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
     assert.equal(providers[0]?.timeout, 25_000, 'the DeepSeek stall cutoff must not change the pinned Gemini model');
     assert.deepEqual(
       providers[0]?.extraBody,
-      { provider: OPENROUTER_PROVIDER_ROUTING },
-      'pinned OpenRouter entry keeps the mandatory provider policy without adding a reasoning override',
+      { reasoning: { effort: 'minimal' }, provider: OPENROUTER_PROVIDER_ROUTING },
+      'pinned OpenRouter entry keeps the provider policy and asks for the least reasoning Gemini allows (#13111)',
     );
   });
 
@@ -1995,7 +1995,7 @@ describe('forecast llm overrides', () => {
     const providers = resolveForecastLlmProviders(options);
 
     assert.deepEqual(options.providerOrder, ['openrouter']);
-    assert.equal(providers[0]?.model, 'google/gemini-2.5-flash');
+    assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
 
     delete process.env.FORECAST_LLM_PROVIDER_ORDER;
   });
@@ -2011,8 +2011,8 @@ describe('forecast llm overrides', () => {
     const options = getForecastLlmCallOptions('critical_signals');
     const providers = resolveForecastLlmProviders(options);
 
-    assert.equal(providers[0]?.model, 'google/gemini-2.5-flash');
-    assert.deepEqual(providers[0]?.extraBody, { provider: OPENROUTER_PROVIDER_ROUTING });
+    assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
+    assert.deepEqual(providers[0]?.extraBody, { reasoning: { effort: 'minimal' }, provider: OPENROUTER_PROVIDER_ROUTING });
 
     // The stage-scoped model env DOES reach the pinned slot.
     process.env.FORECAST_LLM_CRITICAL_MODEL_OPENROUTER = 'google/gemini-2.5-pro';
@@ -2038,13 +2038,12 @@ describe('forecast llm overrides', () => {
     assert.equal(combinedProviders[0]?.model, 'google/gemini-2.5-pro');
     assert.equal(combinedProviders[0]?.timeout, 25_000, 'model overrides outside DeepSeek Flash keep the original timeout');
 
-    assert.deepEqual(scenarioOptions.providerOrder, ['openrouter', 'openrouter-free', 'openrouter-free-backup']);
+    assert.deepEqual(scenarioOptions.providerOrder, ['openrouter', 'openrouter-free-backup']);
     assert.equal(scenarioProviders[0]?.name, 'openrouter');
     assert.equal(scenarioProviders[0]?.model, 'deepseek/deepseek-v4-flash');
     assert.equal(scenarioProviders[0]?.timeout, 40_000, 'Flash completion deadline (see above); non-Flash overrides keep 25s');
-    assert.equal(scenarioProviders[1]?.model, 'google/gemma-4-26b-a4b-it:free');
-    assert.equal(scenarioProviders[2]?.model, 'nvidia/nemotron-3.5-super-vl:free');
-    assert.equal(scenarioProviders.length, 3);
+    assert.equal(scenarioProviders[1]?.model, 'nvidia/nemotron-3.5-super-vl:free');
+    assert.equal(scenarioProviders.length, 2);
   });
 
   it('lets a global provider order and openrouter model apply to non-combined stages', () => {
@@ -2068,11 +2067,11 @@ describe('forecast llm overrides', () => {
     const scenarioOptions = getForecastLlmCallOptions('scenario');
     assert.deepEqual(
       scenarioOptions.providerOrder,
-      ['openrouter', 'openrouter-free', 'openrouter-free-backup'],
+      ['openrouter', 'openrouter-free-backup'],
     );
     assert.deepEqual(
       resolveForecastLlmProviders(scenarioOptions).map(provider => provider.apiUrl),
-      Array(3).fill('https://openrouter.ai/api/v1/chat/completions'),
+      Array(2).fill('https://openrouter.ai/api/v1/chat/completions'),
     );
     assert.deepEqual(
       getForecastLlmCallOptions('critical_signals').providerOrder,
@@ -2105,7 +2104,7 @@ describe('forecast llm overrides', () => {
     delete process.env.FORECAST_LLM_PROVIDER_ORDER;
     assert.deepEqual(
       getForecastLlmCallOptions('combined').providerOrder,
-      ['openrouter', 'openrouter-free', 'openrouter-free-backup'],
+      ['openrouter', 'openrouter-free-backup'],
       'an order naming only removed providers falls back to the default chain',
     );
     delete process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER;
@@ -2138,8 +2137,8 @@ describe('forecast llm overrides', () => {
 
     const result = await __callForecastLlmForTests('system', 'user', { stage: 'scenario', retryDelayMs: 0 });
 
-    assert.equal(result?.provider, 'openrouter-free');
-    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
+    assert.equal(result?.provider, 'openrouter-free-backup');
+    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'nvidia/nemotron-3.5-super-vl:free']);
   });
 
   it('retries a 429 Retry-After response on the same provider', async () => {
@@ -2265,7 +2264,7 @@ describe('forecast llm overrides', () => {
 
       const result = await __callForecastLlmForTests('system', 'user', {
         stage: 'scenario',
-        providerOrder: ['openrouter', 'openrouter-free'],
+        providerOrder: ['openrouter', 'openrouter-free-backup'],
         retryDelayMs: 0,
         stageBudgetMs: 17_000,
       });
@@ -2313,7 +2312,7 @@ describe('forecast llm overrides', () => {
 
       const result = await __callForecastLlmForTests('system', 'user', {
         stage: 'scenario',
-        providerOrder: ['openrouter', 'openrouter-free'],
+        providerOrder: ['openrouter', 'openrouter-free-backup'],
         retryDelayMs: 0,
         stageBudgetMs: 120_000,
       });
@@ -2327,7 +2326,7 @@ describe('forecast llm overrides', () => {
     }
   });
 
-  it('falls back through the free rungs after exhausting paid retries and preserves provider/model', async () => {
+  it('falls back to the free model after exhausting paid retries and preserves provider/model', async () => {
     process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
     const models = [];
 
@@ -2358,7 +2357,6 @@ describe('forecast llm overrides', () => {
 
     assert.deepEqual(models, [
       ...Array(4).fill('deepseek/deepseek-v4-flash'),
-      'google/gemma-4-26b-a4b-it:free',
       'nvidia/nemotron-3.5-super-vl:free',
     ]);
     assert.deepEqual(result, {
@@ -2397,11 +2395,11 @@ describe('forecast llm overrides', () => {
 
     const result = await __callForecastLlmForTests('system', 'user', { stage: 'scenario', retryDelayMs: 0 });
 
-    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
+    assert.deepEqual(models, ['deepseek/deepseek-v4-flash', 'nvidia/nemotron-3.5-super-vl:free']);
     assert.deepEqual(result, {
       text: 'Free fallback after non retryable status has enough content.',
       model: 'fixture/no-retry-test',
-      provider: 'openrouter-free',
+      provider: 'openrouter-free-backup',
     });
   });
 

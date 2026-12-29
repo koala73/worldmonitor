@@ -22,6 +22,19 @@ function buildDedupMaterial(eventType, title, coalesceKey) {
   return coalesceKey ? `coalesce:${coalesceKey}` : `${eventType}:${title ?? ''}`;
 }
 
+/**
+ * Whether this install queues notification events. Installs that run no
+ * notification-relay worker set RELAY_NOTIFICATIONS_ENABLED to false, 0 or off,
+ * so publishers do not fill wm:events:queue, which nothing drains (#12779).
+ * Unset or blank means enabled.
+ *
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {boolean}
+ */
+function notificationQueueingEnabled(env = process.env) {
+  return !['false', '0', 'off'].includes(String(env.RELAY_NOTIFICATIONS_ENABLED ?? '').trim().toLowerCase());
+}
+
 const failOpenFallbackDedup = new Map();
 const MAX_FAIL_OPEN_FALLBACK_KEYS = 10_000;
 
@@ -190,7 +203,32 @@ function releaseFailOpenFallback(key) {
   return failOpenFallbackDedup.delete(key);
 }
 
+/**
+ * Atomically claim a notification dedup key and push the serialized event onto
+ * wm:events:queue so a process exit between claim and push can never leave a
+ * claimed key with no queued alert (#12785).
+ *
+ * KEYS[1]: dedup key (wm:notif:scan-dedup:...)
+ * KEYS[2]: event queue key (wm:events:queue)
+ * ARGV[1]: serialized JSON event message
+ * ARGV[2]: dedup TTL in seconds (positive integer)
+ * ARGV[3]: token unique to this publish, stored as the claim
+ *
+ * Returns 'OK' when this publish's event is queued, or 'DUP' when another
+ * publish holds KEYS[1]. Safe to send again when the reply was lost: a claim
+ * holding ARGV[3] means the first attempt ran, so nothing is pushed twice.
+ */
+const CLAIM_AND_PUSH_NOTIFICATION_SCRIPT = [
+  "local held = redis.call('GET', KEYS[1])",
+  "if held == ARGV[3] then return 'OK' end",
+  "if held then return 'DUP' end",
+  "redis.call('LPUSH', KEYS[2], ARGV[1])",
+  "redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[2])",
+  "return 'OK'",
+].join('\n');
+
 module.exports = {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
   classifySetNxResult,
   normalizeNotificationSeverity,
@@ -198,4 +236,5 @@ module.exports = {
   buildSetNxErrorTelemetryLine,
   recordDedupOutcome,
   releaseFailOpenFallback,
+  notificationQueueingEnabled,
 };

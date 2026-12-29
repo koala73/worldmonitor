@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 
 import { __testing__ } from '../api/health.js';
 import { BUNDLE_HEARTBEAT_TTL_SECONDS, bundleHeartbeatKey } from '../scripts/_bundle-runner.mjs';
+import { regionalEnergySeedOptions } from '../scripts/_regional-energy-source.mjs';
 
 // The actionable data-problem set health alerts on and reports as `dataStatus`.
 const dataProblems = (checks) => __testing__.collectFailureLogProblems(checks, NOW).sigKeys;
@@ -67,6 +68,16 @@ test('country archive health activates once and detects a stopped daily cron', (
       metaValues: { [SEED_META[name].key]: seedMeta({ fetchedAt: NOW - age * ONE_MIN_MS, recordCount: 196 }) },
     })).status, status);
   }
+});
+
+test('CII prior health is pending only before its first publication', () => {
+  const name = 'ciiStructuralPrior', key = STANDALONE_KEYS[name];
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({ activationStates: { [name]: false } })).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({ activationStates: { [name]: true } })).status, 'EMPTY');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+    activationStates: { [name]: true }, strens: { [key]: 256 },
+    metaValues: { [SEED_META[name].key]: seedMeta({ fetchedAt: NOW - 50401 * ONE_MIN_MS, recordCount: 208 }) },
+  })).status, 'STALE_SEED');
 });
 
 test('daily CII health is pending only before its first confirmed publication', () => {
@@ -174,7 +185,8 @@ test('NHC first-failure pending is bounded by its original complete snapshot', (
     lastSourceFailureCode: 'NHC_POINT_REQUEST_FAILED',
     firstSourceFailureAt: NOW,
     lastSourceAttemptAt: NOW,
-    lastSourceSuccessAt: NOW - 539 * ONE_MIN_MS,
+    // One minute inside the key's stale budget, so that budget is the binding bound.
+    lastSourceSuccessAt: NOW - (SEED_META[name].maxStaleMin - 1) * ONE_MIN_MS,
   };
   const classify = (over = {}, now = NOW) => classifyKey(name, key, { allowOnDemand: false }, {
     ...makeCtx({ strens: { [key]: 1024 }, metaValues: { [SEED_META[name].key]: { ...meta, ...over } } }),
@@ -1896,7 +1908,7 @@ test('classifyKey: empty bootstrap key (no cascade) → EMPTY (crit)', () => {
 
 const ISSUE_5055_HEALTH_REGISTRATIONS = [
   ['energyPrices', 'economic:energy:v1:all', 'seed-meta:economic:energy-prices', 150],
-  ['researchArxivHnTrending', 'research:arxiv:v1:cs.AI::50', 'seed-meta:research:arxiv-hn-trending', 150],
+  ['researchArxivHnTrending', 'seed-meta:research:arxiv-hn-trending', 'seed-meta:research:arxiv-hn-trending', 150],
   ['defensePatents', 'patents:defense:latest', 'seed-meta:military:defense-patents', 25200],
   ['acledIntel', 'conflict:acled:v1:all:0:0', 'seed-meta:conflict:acled-intel', 38],
   ['portwatchDisruptions', 'portwatch:disruptions:active:v1', 'seed-meta:portwatch:disruptions', 150],
@@ -1910,6 +1922,53 @@ test('issue #5055: validated seed-meta writers are registered in /api/health', (
     assert.equal(STANDALONE_KEYS[name], dataKey, `${name} data key`);
     assert.equal(SEED_META[name]?.key, metaKey, `${name} seed-meta key`);
     assert.equal(SEED_META[name]?.maxStaleMin, maxStaleMin, `${name} maxStaleMin`);
+  }
+});
+
+test('regional energy tolerates observed publication delays and still flags stale content', () => {
+  for (const [name, source, observedAge] of [
+    ['regionalEnergyNosbih', 'nosbih', 11 * 60 + 46],
+    ['regionalEnergyDoe', 'doe', 14 * 24 * 60 + 6 * 60],
+  ]) {
+    const key = STANDALONE_KEYS[name];
+    const { maxContentAgeMin } = regionalEnergySeedOptions(source);
+    const config = SEED_META[name];
+    assert.equal(config.maxContentAgeMin, maxContentAgeMin, name);
+    for (const [age, status] of [[observedAge, 'OK'], [maxContentAgeMin + 1, 'STALE_CONTENT']]) {
+      const newestItemAt = NOW - age * ONE_MIN_MS;
+      const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+        strens: { [key]: 256 },
+        metaValues: { [config.key]: seedMeta({ newestItemAt, oldestItemAt: newestItemAt, maxContentAgeMin }) },
+      }));
+      assert.equal(entry.status, status, name);
+    }
+  }
+});
+
+test('tariff reporter count tolerates the observed low run and flags a larger loss', () => {
+  const name = 'tariffTrendsUs';
+  const key = STANDALONE_KEYS[name];
+  for (const [recordCount, status] of [[149, 'OK'], [139, 'COVERAGE_PARTIAL']]) {
+    const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 256 },
+      metaValues: { [key]: seedMeta({ recordCount }) },
+    }));
+    assert.equal(entry.status, status);
+  }
+});
+
+test('arXiv health tracks the aggregate publication even when cs.AI is absent', () => {
+  const name = 'researchArxivHnTrending';
+  const key = STANDALONE_KEYS[name];
+  for (const [age, status] of [[0, 'OK'], [151, 'STALE_SEED']]) {
+    const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { 'seed-meta:research:arxiv-hn-trending': 256 },
+      metaValues: { 'seed-meta:research:arxiv-hn-trending': seedMeta({
+        fetchedAt: NOW - age * ONE_MIN_MS, recordCount: 2,
+      }) },
+    }));
+    assert.equal(entry.status, status);
+    assert.equal(entry.records, 2);
   }
 });
 
@@ -2138,7 +2197,7 @@ test('classifyKey: digestNotifications heartbeat goes stale when the cron stops'
       strens: { [STANDALONE_KEYS.digestNotifications]: 256 },
       metaValues: {
         'seed-meta:digest:last-run': seedMeta({
-          fetchedAt: NOW - 120 * ONE_MIN_MS,
+          fetchedAt: NOW - 180 * ONE_MIN_MS,
           sentCount: 0,
         }),
       },
@@ -2146,8 +2205,21 @@ test('classifyKey: digestNotifications heartbeat goes stale when the cron stops'
 
   assert.equal(STANDALONE_KEYS.digestNotifications, 'digest:last-run');
   assert.equal(entry.status, 'STALE_SEED');
-  assert.equal(entry.maxStaleMin, 90);
+  assert.equal(entry.maxStaleMin, 120);
   assert.equal(STATUS_COUNTS[entry.status], 'warn');
+});
+
+// Heartbeats land about hourly. A deploy that stops one run before its
+// heartbeat leaves a ~2h gap, which must not alarm (#11970, WORLDMONITOR-1FD).
+test('classifyKey: digestNotifications tolerates one run stopped before its heartbeat', () => {
+  const entry = classifyKey('digestNotifications', STANDALONE_KEYS.digestNotifications, { allowOnDemand: true },
+    makeCtx({
+      strens: { [STANDALONE_KEYS.digestNotifications]: 256 },
+      metaValues: {
+        'seed-meta:digest:last-run': seedMeta({ fetchedAt: NOW - 118 * ONE_MIN_MS, sentCount: 5 }),
+      },
+    }));
+  assert.equal(entry.status, 'OK');
 });
 
 test('classifyKey: expired transitional producers fail closed when missing or empty', () => {
@@ -2181,8 +2253,8 @@ test('classifyKey: expired transitional producers fail closed when missing or em
 });
 
 test('classifyKey: suppressed retailer-spread (present key, 0 records) while fresh → OK, not EMPTY_DATA', () => {
-  // The consumer-prices aggregate job writes retailer_spread_pct: 0 ("spread
-  // suppressed (N/4 common items)") when a market's retailers share < 4 common
+  // computeRetailerSpread (consumer-prices-core/src/basket-observations.ts)
+  // publishes a spread of 0 when a market's retailers share < 4 common
   // basket items — a valid data-coverage state, not an outage. The key exists
   // (296-byte payload → hasData=true) with metaCount=0, so without the
   // zero-record exemption it would wrongly classify EMPTY_DATA (crit) and
@@ -2454,6 +2526,24 @@ test('containment has no source-specific denylist', () => {
     assert.equal(entry.records, 1000, name);
     assert.equal(isContainedHealthWarning(entry, evidence, NOW), true, name);
   }
+});
+
+test('invalid prior coverage removes stale containment before overall health is computed', () => {
+  const name = 'ciiStructuralPrior';
+  const { entry, evidence } = classifyContainment(name, {
+    fetchedAt: NOW - 50401 * ONE_MIN_MS, recordCount: 208,
+  });
+  assert.equal(entry.status, 'STALE_SEED');
+  assert.equal(isContainedHealthWarning(entry, evidence, NOW), true);
+  const proofs = new Map([[name, evidence]]);
+  const checked = __testing__.composeCiiStructuralPriorHealth(entry, JSON.stringify({
+    indicator: 'GOV_WGI_PV.EST', year: SEED_META[name].year,
+    countries: Object.fromEntries(SEED_META[name].requiredCountries.filter((c) => c !== 'US')
+      .map((c) => [c, { pv: 0, year: SEED_META[name].year, source: 'https://api.worldbank.org/' }])),
+  }), false, proofs);
+  const containedWarn = Number(isContainedHealthWarning(checked, proofs.get(name), NOW));
+  assert.equal(computeOverallStatus({ warn: 1, onDemandWarn: 0, containedWarn, crit: 0 }, 417).overall, 'WARNING');
+  assert.deepEqual(checked.missingCountries, ['US']);
 });
 
 test('containment rejects missing proof even when an earlier diagnostic wins', () => {
@@ -3016,4 +3106,68 @@ test('calibration activation does not hide missing data, stale publications, err
     metaValues: { [SEED_META[name].key]: seedMeta({ recordCount: 1 }) },
   }));
   assert.equal(fresh.status, 'OK');
+});
+
+test('tpsMci and gdeltIntel absorb one degraded tick and warn on two consecutive failures', () => {
+  for (const [name, key, code] of [
+    ['tpsMci', STANDALONE_KEYS.tpsMci, 'TPS_SOURCE_FAILED'],
+    ['gdeltIntel', BOOTSTRAP_KEYS.gdeltIntel, 'GDELT_BULK_CURSOR_WRITE_FAILED'],
+  ]) {
+    const first = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 512 },
+      metaValues: {
+        [SEED_META[name].key]: JSON.stringify({
+          fetchedAt: NOW - 5 * ONE_MIN_MS,
+          recordCount: 50,
+          sourceState: 'degraded',
+          errorCode: code,
+          lastSourceFailureCode: code,
+          consecutiveSourceFailures: 1,
+        }),
+      },
+    }));
+    assert.equal(first.status, 'OK', `${name} single degraded tick stays pending`);
+    assert.equal(first.lastSourceFailureCode, code);
+    assert.equal(first.consecutiveSourceFailures, 1);
+
+    const second = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 512 },
+      metaValues: {
+        [SEED_META[name].key]: JSON.stringify({
+          fetchedAt: NOW - 5 * ONE_MIN_MS,
+          recordCount: 50,
+          sourceState: 'degraded',
+          errorCode: code,
+          lastSourceFailureCode: code,
+          consecutiveSourceFailures: 2,
+        }),
+      },
+    }));
+    assert.equal(second.status, 'SEED_ERROR', `${name} warns on two consecutive failures`);
+    assert.equal(second.lastSourceFailureCode, code);
+    assert.equal(second.consecutiveSourceFailures, 2);
+  }
+});
+
+test('demographicsCapability projects coverage.failedStages on partial coverage', () => {
+  const key = STANDALONE_KEYS.demographicsCapability;
+  const entry = classifyKey('demographicsCapability', key, { allowOnDemand: false }, makeCtx({
+    strens: { [key]: 512 },
+    metaValues: {
+      [SEED_META.demographicsCapability.key]: JSON.stringify({
+        fetchedAt: NOW - ONE_MIN_MS,
+        recordCount: 229,
+        coverage: {
+          status: 'partial',
+          completedPages: 2,
+          failedPages: 1,
+          completionRatio: 2 / 3,
+          rejectedCount: 0,
+          failedStages: ['ilostat', 'bad stage!'],
+        },
+      }),
+    },
+  }));
+  assert.equal(entry.status, 'COVERAGE_PARTIAL');
+  assert.deepEqual(entry.coverage?.failedStages, ['ilostat']);
 });

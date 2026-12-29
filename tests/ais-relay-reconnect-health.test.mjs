@@ -5,7 +5,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 
@@ -142,6 +142,7 @@ function createUpgradeGate(heldAttempts) {
   };
 }
 
+describe('ais-relay reconnect health', { concurrency: 6 }, () => {
 test('AISstream 429 keeps one reconnect cooldown under snapshot traffic and degrades top-level health', async (t) => {
   let upstreamAttempts = 0;
   const upstream = http.createServer((_req, res) => {
@@ -1369,3 +1370,4 @@ for (const rejection of ['error frame', 'close reason', 'generic policy close', 
     }
   });
 }
+});

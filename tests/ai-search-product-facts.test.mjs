@@ -9,12 +9,14 @@
 // and the AI briefings carry a machine-readable version header.
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { copyFiles, copyWorkingTree } from './helpers/copy-working-tree.mjs';
 
 import {
   AI_SEARCH_PATH,
@@ -80,31 +82,95 @@ describe('#6038 ai-search.md data coverage', () => {
   });
 });
 
+function runCommand(command, args, { cwd, env, timeoutMs, signal }) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    if (signal?.aborted) {
+      resolvePromise({ status: null, signal: 'SIGKILL', stdout: '', stderr: '', timedOut: true });
+      return;
+    }
+    const useProcessGroup = process.platform !== 'win32';
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      detached: useProcessGroup,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdout = [];
+    const stderr = [];
+    let timedOut = false;
+    let settled = false;
+
+    const killTree = () => {
+      if (child.pid && useProcessGroup) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+          return;
+        } catch {
+          // Process group may already have exited; fall back to direct child kill.
+        }
+      }
+      child.kill('SIGKILL');
+    };
+
+    const onTimeout = () => {
+      timedOut = true;
+      killTree();
+    };
+    const timer = setTimeout(onTimeout, timeoutMs);
+    timer.unref?.();
+    signal?.addEventListener('abort', onTimeout, { once: true });
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onTimeout);
+    };
+
+    child.stdout.on('data', (chunk) => stdout.push(chunk));
+    child.stderr.on('data', (chunk) => stderr.push(chunk));
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(err);
+    });
+    child.on('close', (status, termSignal) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolvePromise({
+        status,
+        signal: termSignal,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+        timedOut,
+      });
+    });
+  });
+}
+
 describe('#6038 ai-search.md is generated, not hand-maintained', () => {
-  it('publishes changed registry counts and OpenAPI bytes through the real build pipelines', { timeout: 120_000 }, () => {
+  it('publishes changed registry counts and OpenAPI bytes through the real build pipelines', { timeout: 120_000 }, async (t) => {
     const sandbox = mkdtempSync(join(tmpdir(), 'wm-publication-'));
     const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot };
-    const run = (script) => spawnSync('npm', ['run', script], {
-      cwd: sandbox, env, encoding: 'utf8', timeout: 45_000,
+    const run = (script) => runCommand('npm', ['run', script], {
+      cwd: sandbox, env, timeoutMs: 45_000, signal: t.signal,
     });
-    const succeeds = (script) => {
-      const result = run(script);
+    const succeeds = async (script) => {
+      const result = await run(script);
+      assert.equal(result.timedOut, false, `${script} timed out:\n${result.stdout}\n${result.stderr}`);
+      assert.equal(result.signal, null, `${script} terminated by ${result.signal}:\n${result.stdout}\n${result.stderr}`);
       assert.equal(result.status, 0, `${script}: ${result.stdout}\n${result.stderr}`);
     };
     const fixtureRead = (path) => readFileSync(join(sandbox, path), 'utf8');
     try {
-      const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, env, encoding: 'utf8' });
-      for (const path of tracked.split('\0').filter(Boolean)) {
-        mkdirSync(dirname(join(sandbox, path)), { recursive: true });
-        cpSync(join(repoRoot, path), join(sandbox, path), { recursive: true, verbatimSymlinks: true });
-      }
+      copyWorkingTree(repoRoot, sandbox, { env });
       symlinkSync(join(repoRoot, 'node_modules'), join(sandbox, 'node_modules'), 'dir');
       const originalLocales = loadStatsForInventoryFacts().locales;
       writeFileSync(join(sandbox, 'src/locales/zz.json'), '{}\n');
       const yaml = `${fixtureRead('docs/api/worldmonitor.openapi.yaml')}\nx-publication-fixture: café\n`;
       writeFileSync(join(sandbox, 'docs/api/worldmonitor.openapi.yaml'), yaml);
-      succeeds('product:facts');
-      succeeds('build:openapi');
+      await succeeds('product:facts');
+      await succeeds('build:openapi');
 
       const ai = fixtureRead(AI_SEARCH_PATH);
       assert.ok(ai.includes(`${originalLocales + 1} supported interface languages`));
@@ -115,23 +181,32 @@ describe('#6038 ai-search.md is generated, not hand-maintained', () => {
       assert.equal(JSON.parse(fixtureRead('public/openapi.json'))['x-publication-fixture'], 'café');
       const outputs = [AI_SEARCH_PATH, 'public/product-facts.json', 'public/llms.txt', 'public/openapi.json'];
       const before = outputs.map(fixtureRead);
-      succeeds('product:facts');
-      succeeds('build:openapi');
+      await succeeds('product:facts');
+      await succeeds('build:openapi');
       assert.deepEqual(outputs.map(fixtureRead), before);
-      succeeds('build:ai-search:check');
+      await succeeds('build:ai-search:check');
 
       writeFileSync(join(sandbox, AI_SEARCH_PATH), ai.replace(`${originalLocales + 1} supported interface languages`, '999 supported interface languages'));
-      assert.notEqual(run('build:ai-search:check').status, 0);
+      const staleCheck = await run('build:ai-search:check');
+      assert.equal(staleCheck.timedOut, false);
+      assert.equal(staleCheck.signal, null);
+      assert.notEqual(staleCheck.status, 0);
       const prose = fixtureRead('public/llms.txt');
       writeFileSync(join(sandbox, 'public/llms.txt'), prose.replace(`${expectedBytes} bytes`, '999 bytes'));
-      const freshness = spawnSync(process.execPath, ['--test', '--test-name-pattern=annotates the oversized', 'tests/llms-txt-mcp-tools.test.mjs'], {
-        cwd: sandbox, env, encoding: 'utf8', timeout: 10_000,
-      });
+      const freshness = await runCommand(
+        process.execPath,
+        ['--test', '--test-name-pattern=annotates the oversized', 'tests/llms-txt-mcp-tools.test.mjs'],
+        { cwd: sandbox, env, timeoutMs: 10_000, signal: t.signal },
+      );
+      assert.equal(freshness.timedOut, false);
+      assert.equal(freshness.signal, null);
       assert.notEqual(freshness.status, 0);
       assert.match(freshness.stdout, /annotates the oversized/);
       assert.ok(fixtureRead('public/llms.txt').includes('999 bytes'));
       writeFileSync(join(sandbox, 'public/llms.txt'), prose.replace(`${expectedBytes} bytes`, 'unknown size'));
-      const broken = run('build:openapi');
+      const broken = await run('build:openapi');
+      assert.equal(broken.timedOut, false);
+      assert.equal(broken.signal, null);
       assert.notEqual(broken.status, 0);
       assert.match(broken.stderr, /exactly one OpenAPI YAML byte-size annotation/);
     } finally {
@@ -257,7 +332,8 @@ describe('#6038 ai-search.md is generated, not hand-maintained', () => {
     // and the drift test above turns red on main.
     const workflow = read('.github/workflows/resilience-snapshot-refresh.yml');
     assert.match(workflow, /npm run build:ai-search/);
-    assert.match(workflow, /git add "\$snapshot_path".*public\/ai-search\.md/);
+    // ai-search.md is tracked, so the commit step's `git add --update` carries it.
+    assert.match(workflow, /git add --update/);
   });
 
   it('re-dates only when the figures move, so regeneration is idempotent', () => {
@@ -414,5 +490,95 @@ describe('#6038 AI briefing version headers', () => {
 
     assert.throws(() => withVersionHeader('', header), /must exist with its hand-authored brief/);
     assert.throws(() => withVersionHeader('# T\n\nNo blockquote.', header), /summary blockquote/);
+  });
+});
+
+describe('#12124 working-tree sandbox copy', () => {
+  it('mirrors deleted tracked files, untracked captures, and working-tree edits while skipping gitignored files', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    const gitLocalEnvVars = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+    const gitEnv = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    };
+    for (const name of gitLocalEnvVars) delete gitEnv[name];
+    const git = (...args) => execFileSync('git', args, { cwd: source, env: gitEnv, encoding: 'utf8' });
+    try {
+      git('init', '-q');
+      writeFileSync(join(source, '.gitignore'), 'ignored.log\n');
+      mkdirSync(join(source, 'docs', 'snapshots'), { recursive: true });
+      writeFileSync(join(source, 'docs', 'snapshots', 'old-capture.json'), '{"old":true}\n');
+      writeFileSync(join(source, 'docs', 'snapshots', 'pruned-capture.json'), '{"pruned":true}\n');
+      writeFileSync(join(source, 'tracked.txt'), 'before\n');
+      git('add', '.');
+      git('commit', '-q', '-m', 'init');
+
+      writeFileSync(join(source, 'docs', 'snapshots', 'new-capture.json'), '{"new":true}\n');
+      rmSync(join(source, 'docs', 'snapshots', 'old-capture.json'));
+      git('rm', '-q', 'docs/snapshots/pruned-capture.json');
+      writeFileSync(join(source, 'tracked.txt'), 'after\n');
+      writeFileSync(join(source, 'ignored.log'), 'skip\n');
+      const nestedRepo = join(source, 'nested-repo');
+      mkdirSync(nestedRepo, { recursive: true });
+      execFileSync('git', ['init', '-q'], { cwd: nestedRepo, env: gitEnv, encoding: 'utf8' });
+      writeFileSync(join(nestedRepo, '.env'), 'SECRET=1\n');
+
+      copyWorkingTree(source, target, { env: gitEnv });
+
+      assert.equal(existsSync(join(target, 'docs', 'snapshots', 'old-capture.json')), false);
+      assert.equal(existsSync(join(target, 'docs', 'snapshots', 'pruned-capture.json')), false);
+      assert.equal(readFileSync(join(target, 'docs', 'snapshots', 'new-capture.json'), 'utf8'), '{"new":true}\n');
+      assert.equal(readFileSync(join(target, 'tracked.txt'), 'utf8'), 'after\n');
+      assert.equal(existsSync(join(target, 'ignored.log')), false);
+      assert.equal(existsSync(join(target, 'nested-repo')), false);
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  // A concurrent test file (bundle-runner) writes and removes
+  // scripts/fixtures/_bundle-fixture-*.mjs inside the repo. When one is listed
+  // and then removed before the copy reaches it, the sandbox must skip it.
+  it('skips a listed file that another process deleted before the copy reached it', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'scripts', 'fixtures'), { recursive: true });
+      writeFileSync(join(source, 'kept.txt'), 'kept\n');
+      const listed = ['scripts/fixtures/_bundle-fixture-gone.mjs', 'kept.txt'];
+
+      copyFiles(source, target, listed);
+
+      assert.equal(existsSync(join(target, 'scripts', 'fixtures', '_bundle-fixture-gone.mjs')), false);
+      assert.equal(readFileSync(join(target, 'kept.txt'), 'utf8'), 'kept\n');
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it('still throws copy errors other than a source that is gone', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'dir-in-source'), { recursive: true });
+      writeFileSync(join(source, 'dir-in-source', 'a.txt'), 'a\n');
+      writeFileSync(join(target, 'dir-in-source'), 'a file where the copy needs a directory\n');
+
+      assert.throws(() => copyFiles(source, target, ['dir-in-source']), (error) => error?.code !== 'ENOENT');
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
   });
 });

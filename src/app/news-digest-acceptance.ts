@@ -69,6 +69,14 @@ export function countDigestCategories(digest: DigestCategoryCarrier | null | und
   return Object.keys(digest?.categories ?? {}).length;
 }
 
+/** A covered bucket can still contribute nothing to an outage fallback. */
+export function countPopulatedCategories(digest: DigestCategoryCarrier): number {
+  return Object.values(digest.categories ?? {}).filter(bucket =>
+    bucket && typeof bucket === 'object' && 'items' in bucket &&
+    Array.isArray(bucket.items) && bucket.items.length > 0,
+  ).length;
+}
+
 /** The persistent and in-memory scope shared by a digest request. */
 export function digestCacheKey(variant: string, language: string): string {
   return `digest:last-good:${variant}:${language}`;
@@ -95,7 +103,7 @@ export function retainRicherScopedDigest<T extends DigestCategoryCarrier>(
 ): ScopedDigest<T> {
   if (
     retained?.key === key
-    && countDigestCategories(retained.data) > countDigestCategories(fetched)
+    && countPopulatedCategories(retained.data) > countPopulatedCategories(fetched)
   ) {
     return retained;
   }
@@ -111,8 +119,7 @@ export function retainRicherScopedDigest<T extends DigestCategoryCarrier>(
  * unable to refresh the entry it already outlives. The upper boundary matches
  * the reader exactly: expired is `age > max`, so `age === max` is still live.
  *
- * The window is bounded on BOTH sides, which the reader's one-sided age check
- * is not. A device whose clock ran ahead when it wrote, then corrected, leaves
+ * Both reads and writes use the same bounds. A clock correction can leave
  * an entry dated arbitrarily far in the future: a lower-bound-free rule would
  * read it as live for as long as the skew lasts, so every smaller-but-real
  * digest would be refused for weeks and the reader would keep serving news that
@@ -120,8 +127,8 @@ export function retainRicherScopedDigest<T extends DigestCategoryCarrier>(
  * the next successful fetch replace it — which repairs the bad timestamp too.
  * Ordinary sub-max-age skew (another tab, another device) still counts as live.
  */
-function isCachedEntryLive(cached: CachedDigestSummary, cacheMaxAgeMs: number): boolean {
-  return cached.ageMs <= cacheMaxAgeMs && cached.ageMs >= -cacheMaxAgeMs;
+export function isDigestAgeLive(ageMs: number, cacheMaxAgeMs: number): boolean {
+  return Math.abs(ageMs) <= cacheMaxAgeMs;
 }
 
 /**
@@ -152,7 +159,7 @@ export function evaluateFetchedDigest({
     return { accept: false, persist: false, rejectReason: 'no-categories', skipPersistReason: null };
   }
 
-  if (cached && isCachedEntryLive(cached, cacheMaxAgeMs) && cached.categoryCount > fetchedCategoryCount) {
+  if (cached && isDigestAgeLive(cached.ageMs, cacheMaxAgeMs) && cached.categoryCount > fetchedCategoryCount) {
     return {
       accept: true,
       persist: false,
@@ -192,10 +199,10 @@ export class DigestPersistenceQueue<T extends DigestCategoryCarrier> {
           // must not suppress all future writes.
         }
 
-        const fetchedCategoryCount = countDigestCategories(data);
+        const fetchedCategoryCount = countPopulatedCategories(data);
         const cachedSummary = cached
           ? {
-              categoryCount: countDigestCategories(cached.data),
+              categoryCount: countPopulatedCategories(cached.data),
               ageMs: this.now() - cached.updatedAt,
             }
           : null;
@@ -214,6 +221,12 @@ export class DigestPersistenceQueue<T extends DigestCategoryCarrier> {
         await this.options.write(key, data);
       })
       .catch(() => {});
+  }
+
+  /** Serialize removal after any pending writes for the same browser. */
+  invalidate(remove: () => Promise<void>): Promise<void> {
+    this.chain = this.chain.then(remove).catch(() => {});
+    return this.chain;
   }
 
   whenIdle(): Promise<void> {

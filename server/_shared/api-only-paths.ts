@@ -27,15 +27,18 @@ export const API_ONLY_PATH_PREFIXES: readonly string[] = Object.freeze(['/api/v2
 export const API_ONLY_EXACT_PATHS: ReadonlySet<string> = new Set([
   '/mcp',
   '/api/mcp',
+  '/api/mcp-near-redis',
   '/.well-known/mcp',
   '/.well-known/mcp.json',
   '/oauth/authorize',
   '/oauth/authorize-pro',
   '/oauth/token',
+  '/oauth/revoke',
   '/oauth/register',
   '/api/oauth/authorize',
   '/api/oauth/authorize-pro',
   '/api/oauth/token',
+  '/api/oauth/revoke',
   '/api/oauth/register',
 ]);
 

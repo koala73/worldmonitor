@@ -98,7 +98,8 @@ function projectItems(xml: string) {
 }
 
 // Expected values were produced by the regex implementation (origin/main
-// edd67c893) and are identical under the scanners.
+// edd67c893) and are identical under the scanners. Items are newest first
+// since #10978 ranks every feed by date.
 describe('digest feed parser: output on fixture feeds is unchanged', () => {
   it('RSS 2.0 (CDATA, mixed-case tags, attributes, dc dates, U+00A0, İ)', () => {
     assert.deepEqual(projectItems(RSS_FIXTURE), {
@@ -106,10 +107,10 @@ describe('digest feed parser: output on fixture feeds is unchanged', () => {
       droppedUndated: 1,
       items: [
         {
-          title: 'Ceasefire talks resume in Cairo',
-          link: 'https://example.com/a',
-          publishedAt: 1704103200000,
-          description: 'Negotiators from both sides met on Monday & agreed to continue.',
+          title: 'İstanbul summit opens',
+          link: 'https://example.com/c',
+          publishedAt: 1704240000000,
+          description: 'Leaders gathered in İstanbul for the opening session of the summit.',
         },
         {
           title: 'Markets & oil prices rise sharply',
@@ -118,10 +119,10 @@ describe('digest feed parser: output on fixture feeds is unchanged', () => {
           description: 'Brent crude climbed above ninety dollars a barrel on supply fears.',
         },
         {
-          title: 'İstanbul summit opens',
-          link: 'https://example.com/c',
-          publishedAt: 1704240000000,
-          description: 'Leaders gathered in İstanbul for the opening session of the summit.',
+          title: 'Ceasefire talks resume in Cairo',
+          link: 'https://example.com/a',
+          publishedAt: 1704103200000,
+          description: 'Negotiators from both sides met on Monday & agreed to continue.',
         },
       ],
     });
@@ -133,16 +134,16 @@ describe('digest feed parser: output on fixture feeds is unchanged', () => {
       droppedUndated: 0,
       items: [
         {
-          title: 'Flood warnings issued & roads closed',
-          link: 'https://example.com/e',
-          publishedAt: 1706788800000,
-          description: 'Heavy rain forced closures across the region overnight.',
-        },
-        {
           title: 'Election results certified',
           link: 'https://example.com/f',
           publishedAt: 1706864400000,
           description: 'The commission certified the results after a final count.',
+        },
+        {
+          title: 'Flood warnings issued & roads closed',
+          link: 'https://example.com/e',
+          publishedAt: 1706788800000,
+          description: 'Heavy rain forced closures across the region overnight.',
         },
       ],
     });
@@ -157,11 +158,11 @@ describe('digest feed parser: output on fixture feeds is unchanged', () => {
     assert.deepEqual(
       projected.items.map((item) => [item.title, new Date(item.publishedAt).toISOString()]),
       [
-        ['No travel advice', '2026-10-07T12:00:00.000Z'],
         ['Guam', '2026-10-20T12:00:00.000Z'],
+        ['No travel advice', '2026-10-07T12:00:00.000Z'],
+        ['Libya', '2026-08-13T12:00:00.000Z'],
         ['Armenia', '2026-06-17T12:00:00.000Z'],
         ['Mauritania', '2026-05-14T12:00:00.000Z'],
-        ['Libya', '2026-08-13T12:00:00.000Z'],
       ],
     );
   });
@@ -306,10 +307,16 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
   const CAP_FEED = { name: 'Big Feed', url: 'https://big.example.org/feed.xml' };
   const envKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'LOCAL_API_MODE', 'WS_RELAY_URL'] as const;
 
-  function streamedFeed(totalBytes: number, onPull: (bytes: number) => void): Response {
+  function streamedFeed(
+    totalBytes: number,
+    onPull: (bytes: number) => void,
+    opts?: { head?: string; contentLength?: number },
+  ): Response {
     const encoder = new TextEncoder();
-    const head = encoder.encode('<?xml version="1.0"?><rss><channel><item><title>Big story</title>'
-      + '<link>https://big.example.org/a</link><pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate></item>');
+    const head = encoder.encode(
+      opts?.head ?? ('<?xml version="1.0"?><rss><channel><item><title>Big story</title>'
+        + '<link>https://big.example.org/a</link><pubDate>Mon, 01 Jan 2024 10:00:00 GMT</pubDate></item>'),
+    );
     const tail = encoder.encode('</channel></rss>');
     const pad = encoder.encode(`<!--${'x'.repeat(64 * 1024 - 7)}-->`);
     let sent = 0;
@@ -322,10 +329,12 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
         if (chunk === tail) controller.close();
       },
     });
-    return new Response(body, { status: 200, headers: { 'content-type': 'application/rss+xml' } });
+    const headers: Record<string, string> = { 'content-type': 'application/rss+xml' };
+    if (opts?.contentLength !== undefined) headers['content-length'] = String(opts.contentLength);
+    return new Response(body, { status: 200, headers });
   }
 
-  async function fetchWith(totalBytes: number) {
+  async function fetchWith(totalBytes: number, opts?: { head?: string; contentLength?: number }) {
     const oldEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
     const originalFetch = globalThis.fetch;
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
@@ -337,7 +346,7 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const href = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (new URL(href).host === 'redis.example') return redis.fetchImpl(input, init);
-      if (href === CAP_FEED.url) return streamedFeed(totalBytes, (n) => { pulled = n; });
+      if (href === CAP_FEED.url) return streamedFeed(totalBytes, (n) => { pulled = n; }, opts);
       throw new Error(`unexpected fetch ${href}`);
     }) as typeof fetch;
     try {
@@ -358,8 +367,17 @@ describe('digest direct feed fetch: 5 MiB body cap', () => {
     assert.equal(result.items[0]?.title, 'Big story');
   });
 
-  it('rejects a feed over the cap without reading the rest of the body', async () => {
-    const { result, pulled } = await fetchWith(64 * MiB);
+  it('truncates an oversized feed at 5 MiB without reading the rest of the body and parses its leading items', async () => {
+    const { result, pulled } = await fetchWith(64 * MiB, { contentLength: 64 * MiB });
+    assert.equal(result.items[0]?.title, 'Big story');
+    assert.equal(result.attempt?.failure, null);
+    assert.ok(pulled <= 5 * MiB + 128 * 1024, `read ${pulled} bytes past a 5 MiB cap`);
+  });
+
+  it('rejects an oversized feed that contains no complete item within the 5 MiB prefix', async () => {
+    const { result, pulled } = await fetchWith(64 * MiB, {
+      head: '<?xml version="1.0"?><rss><channel>',
+    });
     assert.equal(result.items.length, 0);
     assert.equal(result.attempt?.failure, 'direct-error');
     assert.ok(pulled <= 5 * MiB + 128 * 1024, `read ${pulled} bytes past a 5 MiB cap`);

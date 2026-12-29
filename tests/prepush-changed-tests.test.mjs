@@ -36,6 +36,13 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(REPO_ROOT, 'scripts', 'prepush-changed-tests.sh');
 
+// A sync child blocks the event loop, so node:test's per-test timeout cannot
+// fire while it runs. Without a deadline, a child that never exits hangs the
+// whole file until run-data-tests' 300s watchdog aborts it unnamed (#10334).
+// SIGKILL, because the default SIGTERM leaves the call blocked until a child
+// that ignores it exits on its own.
+const CHILD_TIMEOUT_MS = 60_000;
+
 // Every mkdtemp below funnels through here so the run leaves nothing behind.
 // These fixtures used to accumulate one directory per call in $TMPDIR forever.
 const FIXTURE_DIRS = [];
@@ -106,16 +113,29 @@ function partition(mode, { cwd, changed = CHANGED } = {}) {
     // gate that failed. `err.stderr` is still populated, which is what the
     // loud-failure assertions match on.
     stdio: ['pipe', 'pipe', 'pipe'],
+    timeout: CHILD_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
   });
   return out.split('\0').filter(Boolean);
 }
 
+// The probe catches a config error and prints it rather than dying on it. On
+// Linux, a tsx child that exits on an uncaught error sometimes deadlocks in
+// exit with its loader thread (futex_wait, 5 in 4000 runs on Node 24.22.2;
+// none in 2400 with the error caught), and the call then sits out the full
+// CHILD_TIMEOUT_MS (CI runs 43812543197, 43737436237).
 function loadDomTestConfig(env = {}) {
   const probe = join(fixtureDir('wm-dom-config-probe-'), 'probe.mts');
   writeFileSync(
     probe,
-    `const m = await import(${JSON.stringify(join(REPO_ROOT, 'vitest.dom.config.mts'))});\n` +
-      'console.log(JSON.stringify(m.default?.test ?? null));\n',
+    'let result;\n' +
+      'try {\n' +
+      `  const m = await import(${JSON.stringify(join(REPO_ROOT, 'vitest.dom.config.mts'))});\n` +
+      '  result = { test: m.default?.test ?? null };\n' +
+      '} catch (error) {\n' +
+      '  result = { error: error instanceof Error ? error.message : String(error) };\n' +
+      '}\n' +
+      'console.log(JSON.stringify(result));\n',
   );
   const childEnv = { ...process.env };
   delete childEnv.VITEST_MAX_THREADS;
@@ -125,8 +145,12 @@ function loadDomTestConfig(env = {}) {
     encoding: 'utf8',
     env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: CHILD_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
   });
-  return JSON.parse(out.trim().split('\n').at(-1));
+  const result = JSON.parse(out.trim().split('\n').at(-1));
+  if ('error' in result) throw new Error(result.error);
+  return result.test;
 }
 
 describe('pre-push changed-test partition', () => {
@@ -337,8 +361,11 @@ describe('runner dispatch', () => {
           ...(concurrency ? { WM_PREPUSH_TEST_CONCURRENCY: concurrency } : {}),
           ...env,
         },
+        timeout: CHILD_TIMEOUT_MS,
+        killSignal: 'SIGKILL',
       });
     } catch (err) {
+      if (err.code === 'ETIMEDOUT') throw err;
       status = err.status;
     }
 
@@ -349,8 +376,8 @@ describe('runner dispatch', () => {
     };
   }
 
-  // The DOM half runs the whole vitest project, not the changed files, under
-  // the hook's 2-worker cap. Measured 2026-10-20 at 269 files: 129s on an idle
+  // Broad DOM runs still use the hook's 2-worker cap.
+  // Measured 2026-10-20 at 269 files: 129s on an idle
   // machine, so the 120s budget the node half uses killed every push that
   // touched tests/dom/ with no test having failed.
   test('the DOM suite gets its own budget, sized for the whole project', () => {
@@ -395,10 +422,23 @@ describe('runner dispatch', () => {
     assert.equal(padded.budget, '0600');
   });
 
-  test('a changed DOM test runs the vitest project', () => {
-    const { status, invocations } = runDispatch('run-dom', ['tests/dom/gate-action.test.mts']);
+  test('forwards all changed DOM tests to the vitest project in one run', () => {
+    const files = ['tests/dom/gate-action.test.mts', 'tests/dom/nested/deep-panel.test.mjs'];
+    const { status, invocations } = runDispatch('run-dom', files);
     assert.equal(status, 0);
-    assert.equal(invocations, 'npm run test:dom');
+    assert.equal(invocations, `npm run test:dom -- ${files.join(' ')}`);
+  });
+
+  test('shared changes and ambiguous filters keep the full DOM suite', () => {
+    const files = ['tests/dom/gate-action.test.mts'];
+    for (const result of [
+      runDispatch('run-dom', files, { env: { WM_PREPUSH_DOM_FULL: 'true' } }),
+      runDispatch('run-dom', [...files, 'tests/dom/panel:42.test.mjs']),
+      runDispatch('run-dom', [...files, 'tests/dom/panel with spaces.test.mts']),
+    ]) {
+      assert.equal(result.status, 0);
+      assert.equal(result.invocations, 'npm run test:dom');
+    }
   });
 
   test('an empty DOM list runs nothing and does not fail the push', () => {

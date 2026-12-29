@@ -300,6 +300,28 @@ test('precedence: EMPTY (no data key) outranks STALE_CONTENT', () => {
   assert.equal(entry.status, 'EMPTY', 'EMPTY outranks STALE_CONTENT');
 });
 
+test('chokepoints distinguish usable rows from full coverage without softening empty or stale data', () => {
+  const key = 'supply_chain:chokepoints:v4';
+  const classify = (data, size = 5000) => classifyKey('chokepoints', key, { allowOnDemand: true }, makeCtx({
+    keyStrens: new Map([[key, size]]),
+    keyMetaValues: new Map([['seed-meta:supply_chain:chokepoints', metaValueOf({
+      fetchedAt: NOW, recordCount: 0, ...data,
+    })]]),
+  }));
+  const partial = { usableCount: 13, missingInputs: ['navigationalWarnings'] };
+  const entry = classify(partial);
+  assert.equal(entry.status, 'COVERAGE_PARTIAL');
+  assert.equal(healthStatusBucket(entry), 'warn');
+  assert.equal(entry.usableCount, 13);
+  assert.equal(entry.fullyCoveredCount, 0);
+  assert.deepEqual(entry.missingInputs, partial.missingInputs);
+  assert.equal(classify({ ...partial, fetchedAt: NOW - 2 * ONE_HOUR_MS }).status, 'STALE_SEED');
+  assert.equal(classify(partial, 0).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classify({ usableCount: 0 }).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classify({}).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classify({ recordCount: 13, usableCount: 13, missingInputs: [] }).status, 'OK');
+});
+
 test('precedence: COVERAGE_PARTIAL outranks STALE_CONTENT (when minRecordCount declared)', () => {
   // We need a seedCfg with minRecordCount set. Use chokepoints which has one.
   const ctx = makeCtx({

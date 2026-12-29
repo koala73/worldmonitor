@@ -8,7 +8,22 @@
 
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
-import * as d3 from 'd3';
+import { extent, max } from 'd3-array';
+import { easeCubicOut } from 'd3-ease';
+import { interpolate as d3Interpolate } from 'd3-interpolate';
+import { scaleLinear } from 'd3-scale';
+import { select } from 'd3-selection';
+import {
+  arc as d3Arc,
+  area as d3Area,
+  curveMonotoneX,
+  line as d3Line,
+  stack as d3Stack,
+  stackOffsetNone,
+  stackOrderNone,
+  type SeriesPoint,
+} from 'd3-shape';
+import 'd3-transition';
 import type {
   RenewableEnergyFetchResult,
   RegionRenewableData,
@@ -18,15 +33,67 @@ import { describeFreshness } from '@/services/persistent-cache';
 import { getCSSColor } from '@/utils';
 import { replaceChildren } from '@/utils/dom-utils';
 
+const CHART_MIN_WIDTH = 200;
+const CHART_DEFAULT_WIDTH = 240;
+
 export class RenewableEnergyPanel extends Panel {
+  private sparkTarget: {
+    container: HTMLElement;
+    data: Array<{ year: number; value: number }>;
+    width: number;
+  } | null = null;
+  private capacityTarget: {
+    container: HTMLElement;
+    series: CapacitySeries[];
+    width: number;
+  } | null = null;
+  private chartResize: ResizeObserver | null = null;
+
   constructor() {
     super({ id: 'renewable', title: 'Renewable Energy', trackActivity: false, infoTooltip: t('components.renewable.infoTooltip') });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitCharts());
+      this.chartResize.observe(this.content);
+    }
+  }
+
+  private measureChartWidth(container: HTMLElement, contentInset: number): number {
+    const hostWidth = Math.floor(container.getBoundingClientRect().width);
+    if (hostWidth > 0) return Math.max(CHART_MIN_WIDTH, hostWidth);
+    const contentWidth = this.content.clientWidth - contentInset;
+    if (contentWidth > 0) return Math.max(CHART_MIN_WIDTH, Math.round(contentWidth));
+    return CHART_DEFAULT_WIDTH;
+  }
+
+  private refitCharts(): void {
+    if (this.sparkTarget && this.sparkTarget.container.isConnected) {
+      const hostWidth = Math.floor(this.sparkTarget.container.getBoundingClientRect().width);
+      if (hostWidth > 0) {
+        const nextWidth = Math.max(CHART_MIN_WIDTH, hostWidth);
+        if (Math.abs(nextWidth - this.sparkTarget.width) >= 2) {
+          this.sparkTarget.width = nextWidth;
+          this.renderSparkline(this.sparkTarget.container, this.sparkTarget.data, nextWidth);
+        }
+      }
+    }
+    if (this.capacityTarget && this.capacityTarget.container.isConnected) {
+      const hostWidth = Math.floor(this.capacityTarget.container.getBoundingClientRect().width);
+      if (hostWidth > 0) {
+        const nextWidth = Math.max(CHART_MIN_WIDTH, hostWidth);
+        if (Math.abs(nextWidth - this.capacityTarget.width) >= 2) {
+          this.capacityTarget.width = nextWidth;
+          this.renderCapacityChart(this.capacityTarget.container, this.capacityTarget.series, nextWidth);
+        }
+      }
+    }
   }
 
   /**
    * Set data and render the full panel: gauge + sparkline + regional breakdown.
    */
   public setData(result: RenewableEnergyFetchResult): void {
+    this.sparkTarget = null;
+    this.capacityTarget = null;
     replaceChildren(this.content);
     const { data, state, cachedAt } = result;
 
@@ -44,7 +111,7 @@ export class RenewableEnergyPanel extends Panel {
         padding: '24px 16px',
         color: 'var(--text-dim)',
         textAlign: 'center',
-        fontSize: 'calc(13px * var(--wm-panel-effective-scale, 1))',
+        fontSize: 'calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))',
       });
       empty.textContent = 'No renewable energy data available';
       this.content.appendChild(empty);
@@ -76,7 +143,9 @@ export class RenewableEnergyPanel extends Panel {
       Object.assign(sparkSection.style, {
         marginBottom: '12px',
       });
-      this.renderSparkline(sparkSection, data.historicalData);
+      const width = this.measureChartWidth(sparkSection, 32);
+      this.sparkTarget = { container: sparkSection, data: data.historicalData, width };
+      this.renderSparkline(sparkSection, data.historicalData, width);
       container.appendChild(sparkSection);
     }
 
@@ -104,7 +173,7 @@ export class RenewableEnergyPanel extends Panel {
     const innerRadius = radius * 0.7;
     const outerRadius = radius;
 
-    const svg = d3.select(container)
+    const svg = select(container)
       .append('svg')
       .attr('viewBox', `0 0 ${size} ${size}`)
       .attr('width', size)
@@ -115,10 +184,10 @@ export class RenewableEnergyPanel extends Panel {
       .attr('transform', `translate(${radius},${radius})`);
 
     // Arc generator
-    const arc = d3.arc()
+    const arc = d3Arc()
       .innerRadius(innerRadius)
       .outerRadius(outerRadius)
-      .cornerRadius(4)
+      .cornerRadius(0)
       .startAngle(0);
 
     // Background arc (full circle) -- theme-aware track color
@@ -135,10 +204,10 @@ export class RenewableEnergyPanel extends Panel {
       .attr('fill', getCSSColor('--green'));
 
     // Animate the arc from 0 to target percentage
-    const interpolate = d3.interpolate(0, targetAngle);
+    const interpolate = d3Interpolate(0, targetAngle);
     foreground.transition()
       .duration(1500)
-      .ease(d3.easeCubicOut)
+      .ease(easeCubicOut)
       .attrTween('d', () => (t: number) => {
         return (arc as any)({ endAngle: interpolate(t) });
       });
@@ -150,8 +219,8 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dominant-baseline', 'central')
       .attr('dy', '-0.15em')
       .attr('fill', getCSSColor('--text'))
-      .style('font-size', 'calc(22px * var(--wm-panel-effective-scale, 1))')
-      .attr('font-weight', '700')
+      .style('font-size', 'calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1))')
+      .style('font-weight', 'var(--fw-numeral)')
       .text(`${percentage.toFixed(1)}%`);
 
     // Center text: "Renewable" label
@@ -161,7 +230,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('dominant-baseline', 'central')
       .attr('dy', '1.4em')
       .attr('fill', getCSSColor('--text-dim'))
-      .style('font-size', 'calc(10px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .text('Renewable');
 
     // Data year label below gauge
@@ -169,7 +238,7 @@ export class RenewableEnergyPanel extends Panel {
     yearLabel.className = 'gauge-year';
     Object.assign(yearLabel.style, {
       textAlign: 'center',
-      fontSize: 'calc(10px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim)',
       marginTop: '4px',
     });
@@ -183,40 +252,43 @@ export class RenewableEnergyPanel extends Panel {
   private renderSparkline(
     container: HTMLElement,
     historicalData: Array<{ year: number; value: number }>,
+    containerWidth = this.measureChartWidth(container, 32),
   ): void {
-    const containerWidth = this.content.clientWidth - 16 || 200;
+    replaceChildren(container);
     const height = 40;
     const margin = { top: 4, right: 8, bottom: 4, left: 8 };
     const width = containerWidth - margin.left - margin.right;
 
     if (width <= 0) return;
 
-    const svg = d3.select(container)
+    const totalHeight = height + margin.top + margin.bottom;
+    const svg = select(container)
       .append('svg')
-      .attr('width', containerWidth)
-      .attr('height', height + margin.top + margin.bottom)
+      .attr('width', '100%')
+      .attr('height', totalHeight)
+      .attr('viewBox', `0 0 ${containerWidth} ${totalHeight}`)
       .style('display', 'block');
 
     const g = svg.append('g')
       .attr('transform', `translate(${margin.left},${margin.top})`);
 
-    const xExtent = d3.extent(historicalData, d => d.year) as [number, number];
-    const yExtent = d3.extent(historicalData, d => d.value) as [number, number];
+    const xExtent = extent(historicalData, d => d.year) as [number, number];
+    const yExtent = extent(historicalData, d => d.value) as [number, number];
     const yPadding = (yExtent[1] - yExtent[0]) * 0.1;
 
-    const x = d3.scaleLinear().domain(xExtent).range([0, width]);
-    const y = d3.scaleLinear()
+    const x = scaleLinear().domain(xExtent).range([0, width]);
+    const y = scaleLinear()
       .domain([yExtent[0] - yPadding, yExtent[1] + yPadding])
       .range([height, 0]);
 
     const greenColor = getCSSColor('--green');
 
     // Area fill
-    const area = d3.area<{ year: number; value: number }>()
+    const area = d3Area<{ year: number; value: number }>()
       .x(d => x(d.year))
       .y0(height)
       .y1(d => y(d.value))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     g.append('path')
       .datum(historicalData)
@@ -225,10 +297,10 @@ export class RenewableEnergyPanel extends Panel {
       .attr('opacity', 0.15);
 
     // Line stroke
-    const line = d3.line<{ year: number; value: number }>()
+    const line = d3Line<{ year: number; value: number }>()
       .x(d => x(d.year))
       .y(d => y(d.value))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     g.append('path')
       .datum(historicalData)
@@ -263,7 +335,7 @@ export class RenewableEnergyPanel extends Panel {
       const nameSpan = document.createElement('span');
       nameSpan.className = 'region-name';
       Object.assign(nameSpan.style, {
-        fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+        fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
         color: 'var(--text-dim)',
         minWidth: '120px',
         flexShrink: '0',
@@ -277,7 +349,7 @@ export class RenewableEnergyPanel extends Panel {
         flex: '1',
         height: '8px',
         background: 'var(--bg-secondary)',
-        borderRadius: '4px',
+        borderRadius: '0',
         overflow: 'hidden',
       });
 
@@ -293,7 +365,7 @@ export class RenewableEnergyPanel extends Panel {
         height: '100%',
         background: getCSSColor('--green'),
         opacity: String(opacity),
-        borderRadius: '4px',
+        borderRadius: '0',
         transition: 'width 0.6s ease-out',
       });
       barContainer.appendChild(bar);
@@ -302,8 +374,8 @@ export class RenewableEnergyPanel extends Panel {
       const valueSpan = document.createElement('span');
       valueSpan.className = 'region-value';
       Object.assign(valueSpan.style, {
-        fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
-        fontWeight: '600',
+        fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
+        fontWeight: 'var(--fw-strong)',
         color: 'var(--text)',
         minWidth: '42px',
         textAlign: 'right',
@@ -327,6 +399,7 @@ export class RenewableEnergyPanel extends Panel {
    */
   public setCapacityData(series: CapacitySeries[]): void {
     // Remove any existing capacity section (idempotent re-render)
+    this.capacityTarget = null;
     this.content.querySelector('.capacity-section')?.remove();
 
     if (!series || series.length === 0) return;
@@ -340,9 +413,16 @@ export class RenewableEnergyPanel extends Panel {
     header.textContent = 'US Installed Capacity (EIA)';
     section.appendChild(header);
 
-    // Build the chart
-    this.renderCapacityChart(section, series);
+    const chartHost = document.createElement('div');
+    chartHost.className = 'capacity-chart-host';
+    section.appendChild(chartHost);
+
     this.content.appendChild(section);
+
+    // Build the chart after appending so the host width is measurable.
+    const width = this.measureChartWidth(chartHost, 16);
+    this.capacityTarget = { container: chartHost, series, width };
+    this.renderCapacityChart(chartHost, series, width);
   }
 
   /**
@@ -355,7 +435,9 @@ export class RenewableEnergyPanel extends Panel {
   private renderCapacityChart(
     container: HTMLElement,
     series: CapacitySeries[],
+    containerWidth = this.measureChartWidth(container, 16),
   ): void {
+    replaceChildren(container);
     // Extract series by source
     const solarSeries = series.find(s => s.source === 'SUN');
     const windSeries = series.find(s => s.source === 'WND');
@@ -383,7 +465,6 @@ export class RenewableEnergyPanel extends Panel {
     }));
 
     // Chart dimensions
-    const containerWidth = this.content.clientWidth - 16 || 200;
     const height = 100;
     const margin = { top: 4, right: 8, bottom: 16, left: 8 };
     const innerWidth = containerWidth - margin.left - margin.right;
@@ -392,30 +473,30 @@ export class RenewableEnergyPanel extends Panel {
     if (innerWidth <= 0) return;
 
     // D3 stack for solar + wind
-    const stack = d3.stack<{ year: number; solar: number; wind: number }>()
+    const stack = d3Stack<{ year: number; solar: number; wind: number }>()
       .keys(['solar', 'wind'])
-      .order(d3.stackOrderNone)
-      .offset(d3.stackOffsetNone);
+      .order(stackOrderNone)
+      .offset(stackOffsetNone);
 
     const stacked = stack(combinedData);
 
     // Scales
-    const xScale = d3.scaleLinear()
+    const xScale = scaleLinear()
       .domain([sortedYears[0]!, sortedYears[sortedYears.length - 1]!])
       .range([0, innerWidth]);
 
-    const stackedMax = d3.max(stacked, layer => d3.max(layer, d => d[1])) ?? 0;
-    const coalMax = d3.max(combinedData, d => d.coal) ?? 0;
+    const stackedMax = max(stacked, layer => max(layer, d => d[1])) ?? 0;
+    const coalMax = max(combinedData, d => d.coal) ?? 0;
     const yMax = Math.max(stackedMax, coalMax) * 1.1; // 10% padding
 
-    const yScale = d3.scaleLinear()
+    const yScale = scaleLinear()
       .domain([0, yMax])
       .range([innerHeight, 0]);
 
     // Create SVG
-    const svg = d3.select(container)
+    const svg = select(container)
       .append('svg')
-      .attr('width', containerWidth)
+      .attr('width', '100%')
       .attr('height', height)
       .attr('viewBox', `0 0 ${containerWidth} ${height}`)
       .style('display', 'block');
@@ -429,11 +510,11 @@ export class RenewableEnergyPanel extends Panel {
     const coalColor = getCSSColor('--red');
 
     // Area generator for stacked layers
-    const areaGen = d3.area<d3.SeriesPoint<{ year: number; solar: number; wind: number }>>()
+    const areaGen = d3Area<SeriesPoint<{ year: number; solar: number; wind: number }>>()
       .x(d => xScale(d.data.year))
       .y0(d => yScale(d[0]))
       .y1(d => yScale(d[1]))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     const fillColors = [solarColor, windColor];
 
@@ -447,11 +528,11 @@ export class RenewableEnergyPanel extends Panel {
     });
 
     // Render coal as declining area + line
-    const coalArea = d3.area<{ year: number; coal: number }>()
+    const coalArea = d3Area<{ year: number; coal: number }>()
       .x(d => xScale(d.year))
       .y0(innerHeight)
       .y1(d => yScale(d.coal))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     g.append('path')
       .datum(combinedData)
@@ -459,10 +540,10 @@ export class RenewableEnergyPanel extends Panel {
       .attr('fill', coalColor)
       .attr('opacity', 0.2);
 
-    const coalLine = d3.line<{ year: number; coal: number }>()
+    const coalLine = d3Line<{ year: number; coal: number }>()
       .x(d => xScale(d.year))
       .y(d => yScale(d.coal))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     g.append('path')
       .datum(combinedData)
@@ -481,7 +562,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('y', innerHeight + 12)
       .attr('text-anchor', 'start')
       .attr('fill', getCSSColor('--text-dim'))
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .text(String(firstYear));
 
     g.append('text')
@@ -489,7 +570,7 @@ export class RenewableEnergyPanel extends Panel {
       .attr('y', innerHeight + 12)
       .attr('text-anchor', 'end')
       .attr('fill', getCSSColor('--text-dim'))
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))')
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))')
       .text(String(lastYear));
 
     // Compact inline legend below chart
@@ -525,6 +606,10 @@ export class RenewableEnergyPanel extends Panel {
    * Clean up and call parent destroy.
    */
   public destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    this.sparkTarget = null;
+    this.capacityTarget = null;
     super.destroy();
   }
 }

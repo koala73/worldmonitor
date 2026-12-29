@@ -100,7 +100,7 @@ export const STATIC_ROUTE_MANIFEST = Object.freeze([
   )),
   route(`${SITE_ORIGIN}/dashboard`, 'dashboard', [
     ...DASHBOARD_MATERIAL_SOURCES,
-    'src/config/variants/full.ts',
+    'src/config/panels.ts',
   ]),
   route(`${SITE_ORIGIN}/pro`, 'product', [
     'pro-test/index.html',
@@ -112,33 +112,37 @@ export const STATIC_ROUTE_MANIFEST = Object.freeze([
     'pro-test/src/locales',
     'src/config/products.ts',
   ]),
-  route('https://worldmonitor.app/mcp', 'mcp', [
-    'api/mcp.ts',
-    'api/mcp',
-    'public/mcp-server.md',
-  ]),
+  // No /mcp entry: https://worldmonitor.app/mcp is the bare-apex Streamable
+  // HTTP transport endpoint (Cache-Control: no-store), not a www content page.
+  // Human/search discovery belongs on /agent/ and /docs/mcp-overview; agents
+  // discover /mcp via /.well-known/mcp/server-card.json, Link headers, and
+  // llms.txt. Keep the www sitemap restricted to indexable site pages.
   route(`${SITE_ORIGIN}/agent/`, 'agent', [
     'public/agent/index.html',
   ]),
+  route(`${SITE_ORIGIN}/trust/`, 'trust', [
+    'public/trust/index.html',
+    'public/trust/trust.js',
+  ]),
   route('https://tech.worldmonitor.app/dashboard', 'dashboard-variant', [
     ...DASHBOARD_MATERIAL_SOURCES,
-    'src/config/variants/tech.ts',
+    'src/config/panels.ts',
   ]),
   route('https://finance.worldmonitor.app/dashboard', 'dashboard-variant', [
     ...DASHBOARD_MATERIAL_SOURCES,
-    'src/config/variants/finance.ts',
+    'src/config/panels.ts',
   ]),
   route('https://commodity.worldmonitor.app/dashboard', 'dashboard-variant', [
     ...DASHBOARD_MATERIAL_SOURCES,
-    'src/config/variants/commodity.ts',
+    'src/config/panels.ts',
   ]),
   route('https://happy.worldmonitor.app/dashboard', 'dashboard-variant', [
     ...DASHBOARD_MATERIAL_SOURCES,
-    'src/config/variants/happy.ts',
+    'src/config/panels.ts',
   ]),
   route('https://energy.worldmonitor.app/dashboard', 'dashboard-variant', [
     ...DASHBOARD_MATERIAL_SOURCES,
-    'src/config/variants/energy.ts',
+    'src/config/panels.ts',
   ]),
 ]);
 

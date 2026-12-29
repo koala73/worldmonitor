@@ -14,6 +14,11 @@ export function localYmd(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Calendar-day difference relative to the viewer's date. */
+export function localCalendarDaysUntil(day: string, now: Date): number {
+  return (Date.parse(day) - Date.parse(localYmd(now))) / 86_400_000;
+}
+
 export function addLocalDays(date: Date, days: number): Date {
   const shifted = new Date(date);
   shifted.setDate(shifted.getDate() + days);

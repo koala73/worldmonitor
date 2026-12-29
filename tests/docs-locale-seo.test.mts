@@ -9,7 +9,9 @@ import {
   DOCS_ZH_HREFLANG,
   ROUTING_MIDDLEWARE_RESPONSE_DEADLINE_MS,
   buildDocsHreflangLinkTags,
+  filterDocsSitemapXml,
   isDocsFullDocumentRequest,
+  isDocsGeneratedApiEndpointPath,
   isDocsHtmlDocumentPath,
   resolveDocsLocalePair,
   rewriteDocsEntityGraph,
@@ -33,6 +35,16 @@ describe('docs locale SEO path gating', () => {
     assert.equal(isDocsHtmlDocumentPath('/docs/sitemap.xml'), false);
     assert.equal(isDocsHtmlDocumentPath('/docs/about.md'), false);
     assert.equal(isDocsHtmlDocumentPath('/docs/mcp'), false);
+  });
+
+  it('classifies generated OpenAPI endpoint leaves separately from curated guides', () => {
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/api-reference/marketservice/getfeargreedindex'), true);
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/zh/api-reference/marketservice/getfeargreedindex/'), true);
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/api-reference'), false);
+    assert.equal(isDocsGeneratedApiEndpointPath('/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed'), false);
+    const filtered = filterDocsSitemapXml('<urlset><url><loc>https://www.worldmonitor.app/docs/api-reference</loc></url><url><loc>https://www.worldmonitor.app/docs/api-reference/marketservice/getfeargreedindex</loc></url></urlset>');
+    assert.match(filtered, /\/docs\/api-reference</);
+    assert.doesNotMatch(filtered, /getfeargreedindex/);
   });
 
   it('skips RSC / flight requests', () => {
@@ -88,6 +100,37 @@ describe('docs locale pair + hreflang cluster', () => {
       buildDocsHreflangLinkTags('/docs/about'),
       tags,
     );
+  });
+
+  it('keeps the cluster for a methodology page and its zh twin', () => {
+    const tags = buildDocsHreflangLinkTags('/docs/methodology/cii-risk-scores');
+    assert.deepEqual(tags, [
+      `<link rel="alternate" hreflang="x-default" href="${DOCS_PUBLIC_ORIGIN}/docs/methodology/cii-risk-scores" />`,
+      `<link rel="alternate" hreflang="en" href="${DOCS_PUBLIC_ORIGIN}/docs/methodology/cii-risk-scores" />`,
+      `<link rel="alternate" hreflang="${DOCS_ZH_HREFLANG}" href="${DOCS_PUBLIC_ORIGIN}/docs/zh/methodology/cii-risk-scores" />`,
+    ]);
+    assert.deepEqual(buildDocsHreflangLinkTags('/docs/zh/methodology/cii-risk-scores'), tags);
+  });
+
+  it('emits no alternates for English pages without a zh twin', () => {
+    for (const pathname of [
+      '/docs/api-reference/aviationservice/getairportopssummary',
+      '/docs/methodology/known-limitations',
+      '/docs/no-such-page',
+    ]) {
+      assert.deepEqual(buildDocsHreflangLinkTags(pathname), [], pathname);
+    }
+  });
+
+  it('keeps lang="en" but strips upstream alternates on a page without a zh twin', () => {
+    const pathname = '/docs/api-reference/aviationservice/getairportopssummary';
+    const seed = `<!DOCTYPE html><html lang="zh"><head>
+<link rel="alternate" hreflang="zh-Hans" href="${DOCS_PUBLIC_ORIGIN}/docs/zh${pathname.slice('/docs'.length)}"/>
+<title>Airport ops</title></head><body></body></html>`;
+    const html = rewriteDocsLocaleHtml(seed, pathname);
+    assert.match(html, /<html[^>]*\blang="en"/);
+    assert.doesNotMatch(html, /hreflang=/);
+    assert.match(html, new RegExp(`rel="canonical" href="${DOCS_PUBLIC_ORIGIN}${pathname}"`));
   });
 });
 

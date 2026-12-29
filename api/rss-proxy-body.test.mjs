@@ -232,3 +232,51 @@ test('cancels an unused redirect body before rejecting its forbidden destination
   assert.equal(canceled, true);
   assert.equal(calls.length, 1);
 });
+
+test('decodes direct and relayed feeds in the charset the publisher declares', async () => {
+  process.env.WS_RELAY_URL = 'wss://relay.example.com';
+  const feed = (title, prolog = '<?xml version="1.0"?>') => `${prolog}<rss><channel><item><title>${title}</title></item></channel></rss>`;
+  const latin1Prolog = '<?xml version="1.0" encoding="ISO-8859-1"?>';
+  const utf16 = feed('Tin tức Việt Nam');
+  const cases = [
+    ['BOM-less UTF-16 header', Buffer.from(utf16, 'utf16le'), 'application/xml; charset=utf-16', utf16],
+    ['Latin-1 prolog only', Buffer.from(feed('alemães', latin1Prolog), 'latin1'), 'text/xml', feed('alemães', latin1Prolog)],
+    ['UTF-8 mislabelled as Latin-1', Buffer.from(feed('Alzheimer’s', latin1Prolog)), 'application/xml; charset=ISO-8859-1', feed('Alzheimer’s', latin1Prolog)],
+    ['charset text inside another parameter', Buffer.from(feed('café')), 'text/xml; other="; charset=utf-16"; Charset="utf-8"', feed('café')],
+    ['escaped quote before the charset', Buffer.from(utf16, 'utf16le'), 'text/xml; other="a\\"; note="; charset="utf-16"', utf16],
+    ['charset text under a dotted parameter name', Buffer.from(feed('café')), 'text/xml; x.y="a;charset=utf-16"', feed('café')],
+    ['label that is only valid without its space', Buffer.from(feed('café')), 'text/xml; charset="shift _jis"', feed('café')],
+    ['UTF-8 mislabelled as UTF-16', Buffer.from(feed('café')), 'text/xml; charset=utf-16', feed('café')],
+    ['UTF-8 with a UTF-16 prolog', Buffer.from(feed('café', '<?xml version="1.0" encoding="UTF-16"?>')), 'text/xml', feed('café', '<?xml version="1.0" encoding="UTF-16"?>')],
+    ['unknown label', Buffer.from(feed('café')), 'text/xml; charset=nope', feed('café')],
+  ];
+  for (const url of ['https://techcrunch.com/feed', 'https://rss.cnn.com/rss/edition.rss']) {
+    for (const [name, bytes, contentType, expected] of cases) {
+      // One-byte chunks: the declaration and every character arrive split.
+      spyFetch(() => new Response(new ReadableStream({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }), { headers: { 'Content-Type': contentType } }));
+      const response = await handler(makeRequest(url));
+      assert.equal(response.status, 200, name);
+      assert.equal(await response.text(), expected, `${name} ${url}`);
+    }
+  }
+});
+
+test('bounds legacy and mislabelled feeds at the same item, without cutting a character', async () => {
+  const xml = (count) => `<rss><channel>${'<item><title>à l’été</title></item>'.repeat(count)}`;
+  const expected = `${xml(20)}</channel></rss>`;
+  const cp1252 = Buffer.from(xml(30).replaceAll('’', '\x92'), 'latin1');
+  for (const [bytes, contentType] of [
+    [cp1252, 'text/xml; charset=windows-1252'],
+    [Buffer.from(xml(30)), 'text/xml; charset=windows-1252'],
+    [Buffer.from(xml(30), 'utf16le'), 'text/xml; charset=utf-16'],
+  ]) {
+    spyFetch(() => new Response(bytes, { headers: { 'Content-Type': contentType } }));
+    const response = await handler(makeRequest('https://techcrunch.com/feed'));
+    assert.equal(await response.text(), expected);
+  }
+});

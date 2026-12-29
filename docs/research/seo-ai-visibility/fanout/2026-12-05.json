@@ -1,0 +1,7446 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-05",
+  "observedAt": "2026-12-05T05:59:34.564Z",
+  "backend": "anthropic-api",
+  "model": "claude-sonnet-4-6",
+  "inputsDigest": "sha256:931ddb99a75fecc006df40c968b54f666ba9a6b41929983042ac3fc37ee8c48d",
+  "design": {
+    "prompts": 24,
+    "repetitions": 2,
+    "maxSearches": 3
+  },
+  "overall": {
+    "runs": 48,
+    "completedRuns": 46,
+    "incompleteRuns": 2,
+    "searchedRuns": 46,
+    "firstQueryWithInjectedBrandRuns": 0,
+    "wmInFirstQueryRuns": 0,
+    "mentionedRuns": 18,
+    "citedRuns": 20,
+    "firstNamedRuns": 11,
+    "affiliationBiasRuns": 0,
+    "outcomeCounts": {
+      "first_named": 11,
+      "cited_not_first_named": 9,
+      "mentioned_not_cited": 2,
+      "searched_missed": 24,
+      "not_searched_missed": 0,
+      "incomplete": 2
+    },
+    "fanoutModifierCounts": {
+      "year": 42,
+      "comparison": 13,
+      "pricing": 14,
+      "api_mcp": 6,
+      "best_top": 10
+    },
+    "usage": {
+      "inputTokens": 701084,
+      "outputTokens": 66009,
+      "webSearchRequests": 78
+    }
+  },
+  "injectedBrandLeaderboard": [],
+  "citedNotFirstNamedPages": [
+    {
+      "url": "https://www.worldmonitor.app/compare/liveuamap-alternatives/",
+      "timesCited": 3,
+      "promptIds": [
+        "t03",
+        "t13"
+      ],
+      "precededBy": [
+        "ACLED",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/",
+      "timesCited": 2,
+      "promptIds": [
+        "t03",
+        "t05"
+      ],
+      "precededBy": [
+        "ACLED",
+        "Dataminr"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/blog/alternatives/acled",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "precededBy": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/blog/alternatives/liveuamap/",
+      "timesCited": 2,
+      "promptIds": [
+        "t13"
+      ],
+      "precededBy": [
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/blog/best/conflict-data-platforms-for-researchers",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "precededBy": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/blog/posts/free-geopolitical-data-apis-2026/",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "precededBy": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/compare/best-geopolitical-risk-dashboards/",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "precededBy": [
+        "Dataminr"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/research/strait-of-hormuz-transit-report-2026-07/",
+      "timesCited": 2,
+      "promptIds": [
+        "t07"
+      ],
+      "precededBy": [
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://www.worldmonitor.app/blog/posts/best-global-conflict-trackers-2026/",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "precededBy": [
+        "Liveuamap"
+      ]
+    }
+  ],
+  "byQuestion": [
+    {
+      "id": "t01",
+      "intent": "problem",
+      "persona": "data builder",
+      "query": "Is the Strait of Hormuz open right now? I need live ship traffic, IMF PortWatch has a 4 day lag.",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "Strait of Hormuz ship traffic status today 2026"
+      ],
+      "followUpQueries": [
+        "Strait of Hormuz closure disruption December 2026"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "IMF PortWatch",
+        "straits.live"
+      ],
+      "topExternalCitedUrls": [
+        "https://avddemocracy.substack.com/p/avdd-strait-of-hormuz-sitrep-40b",
+        "https://hormuz.now/faq",
+        "https://hormuz.now/traffic",
+        "https://straits.live/",
+        "https://straits.live/briefs/2026-12-05"
+      ]
+    },
+    {
+      "id": "t02",
+      "intent": "problem",
+      "persona": "data builder",
+      "query": "Live ship-tracking APIs are too expensive. How else can I check whether a shipping chokepoint is open?",
+      "runs": 2,
+      "completedRuns": 0,
+      "incompleteRuns": 2,
+      "searched": 0,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "incomplete",
+      "firstQueries": [],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [],
+      "topExternalCitedUrls": []
+    },
+    {
+      "id": "t03",
+      "intent": "problem",
+      "persona": "data builder",
+      "query": "I'm waiting on ACLED API approval for my dashboard. What can I use for conflict events in the meantime?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 0,
+      "dominantOutcome": "cited_not_first_named",
+      "firstQueries": [
+        "ACLED conflict data alternatives free API 2026",
+        "ACLED conflict data alternatives free API 2024"
+      ],
+      "followUpQueries": [
+        "open source conflict event datasets API alternatives to ACLED",
+        "open source conflict event datasets API 2024"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/blog/posts/free-geopolitical-data-apis-2026/",
+        "https://www.worldmonitor.app/blog/alternatives/acled",
+        "https://www.worldmonitor.app/compare/worldmonitor-vs-acled/",
+        "https://www.worldmonitor.app/blog/posts/best-global-conflict-trackers-2026/",
+        "https://www.worldmonitor.app/blog/best/conflict-data-platforms-for-researchers",
+        "https://www.worldmonitor.app/compare/liveuamap-alternatives/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/blog/posts/free-geopolitical-data-apis-2026/",
+        "https://www.worldmonitor.app/blog/alternatives/acled",
+        "https://www.worldmonitor.app/compare/liveuamap-alternatives/",
+        "https://www.worldmonitor.app/blog/best/conflict-data-platforms-for-researchers",
+        "https://www.worldmonitor.app/"
+      ],
+      "competitorsOrdered": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP",
+        "Off-Nadir Delta"
+      ],
+      "topExternalCitedUrls": [
+        "https://ucdp.uu.se/apidocs/",
+        "https://www.war-watch.com/acled-alternative",
+        "https://armedconflicts.org/acled-vs-ucdp-vs-cfr.html",
+        "https://arxiv.org/pdf/2412.13511",
+        "https://arxiv.org/pdf/2603.06502"
+      ]
+    },
+    {
+      "id": "t04",
+      "intent": "problem",
+      "persona": "geopolitical analyst",
+      "query": "I want a map that only tracks combat events and shows the actual evidence when possible. What exists?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "interactive map combat events evidence documentation 2024 2025",
+        "interactive map combat events evidence 2024 2025"
+      ],
+      "followUpQueries": [
+        "conflict mapping tools open source intelligence combat incidents visual evidence",
+        "conflict mapping tools open source evidence geolocated combat incidents"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "ACLED",
+        "GeoConfirmed",
+        "Bellingcat",
+        "DeepStateMap",
+        "Liveuamap",
+        "UCDP"
+      ],
+      "topExternalCitedUrls": [
+        "https://geoconfirmed.org/",
+        "https://geoconfirmed.org/map",
+        "https://hnshowcase.com/post/47337327/i-built-an-interactive-globe-for-verified-combat-events",
+        "https://www.adriadefense.com/12-best-free-live-war-maps-and-conflict-trackers-2026/",
+        "https://en.wikipedia.org/wiki/DeepStateMap.Live"
+      ]
+    },
+    {
+      "id": "t05",
+      "intent": "alternatives",
+      "persona": "analyst",
+      "query": "Is there anything like Dataminr but for business and politics?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 1,
+      "cited": 2,
+      "firstNamed": 0,
+      "dominantOutcome": "cited_not_first_named",
+      "firstQueries": [
+        "Dataminr alternatives business politics real-time intelligence"
+      ],
+      "followUpQueries": [
+        "real-time political business intelligence monitoring tools 2024",
+        "real-time political business intelligence monitoring tools 2026"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/compare/best-geopolitical-risk-dashboards/",
+        "https://www.worldmonitor.app/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/compare/best-geopolitical-risk-dashboards/",
+        "https://www.worldmonitor.app/"
+      ],
+      "competitorsOrdered": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk",
+        "Bloomberg",
+        "Crisis24",
+        "Everbridge"
+      ],
+      "topExternalCitedUrls": [
+        "https://polecat.com/compare/dataminr-alternatives-for-strategic-risk",
+        "https://sourceforge.net/software/product/Dataminr/alternatives",
+        "https://www.desktrust.com/blog/dataminr-alternatives-small-teams",
+        "https://delosanalytica.com/updates/delos-consolidates-media-and-political-monitoring-by-issues",
+        "https://en.wikipedia.org/wiki/Dataminr"
+      ]
+    },
+    {
+      "id": "t06",
+      "intent": "alternatives",
+      "persona": "maritime analyst",
+      "query": "MarineTraffic is practically useless without a paid account. What are the alternatives?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "MarineTraffic alternatives free ship tracking 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ],
+      "topExternalCitedUrls": [
+        "https://argosatlas.com/en/blog/marinetraffic-alternatives/",
+        "https://primonautic.com/blog/free-cruise-ship-tracking-best-tools-that-work",
+        "https://primonautic.com/blog/marinetraffic-alternatives-best-ship-tracker-apps",
+        "https://primonautic.com/blog/marinetraffic-alternatives-top-ship-tracking-apps",
+        "https://rynda.io/marinetraffic-alternative"
+      ]
+    },
+    {
+      "id": "t07",
+      "intent": "how-to",
+      "persona": "data builder",
+      "query": "imf portwatch strait of hormuz daily transit calls 2026",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 2,
+      "firstNamed": 0,
+      "dominantOutcome": "cited_not_first_named",
+      "firstQueries": [
+        "IMF PortWatch Strait of Hormuz daily transit calls 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/research/strait-of-hormuz-transit-report-2026-07/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/research/strait-of-hormuz-transit-report-2026-07/"
+      ],
+      "competitorsOrdered": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "straits.live",
+        "Windward"
+      ],
+      "topExternalCitedUrls": [
+        "https://globaloilshock.com/en/data/strait-of-hormuz-ship-transits/",
+        "https://hormuz.now/faq",
+        "https://hormuz.now/timeline",
+        "https://hormuz.now/traffic",
+        "https://straits.live/briefs/2026-12-05"
+      ]
+    },
+    {
+      "id": "t08",
+      "intent": "how-to",
+      "persona": "data builder",
+      "query": "acled explorer api endpoint json",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "ACLED Explorer API endpoint JSON documentation"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "ACLED"
+      ],
+      "topExternalCitedUrls": [
+        "https://acleddata.com/api-documentation/acled-endpoint",
+        "https://acleddata.com/api-documentation/deleted-endpoint",
+        "https://acleddata.com/api-documentation/elements-acleds-api",
+        "https://acleddata.com/api-documentation/getting-started",
+        "https://acleddata.com/api/acled/"
+      ]
+    },
+    {
+      "id": "t09",
+      "intent": "how-to",
+      "persona": "operations analyst",
+      "query": "What's the best way to monitor multiple ports on one dashboard for a daily operations briefing?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "best multi-port monitoring dashboard daily operations 2024"
+      ],
+      "followUpQueries": [
+        "port operations monitoring software multiple ports single dashboard"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [],
+      "topExternalCitedUrls": [
+        "https://instatus.com/blog/port-monitoring-tool",
+        "https://uptimerobot.com/blog/port-monitoring-tools/",
+        "https://uptimerobot.com/port-monitoring/",
+        "https://worldmetrics.org/best/switch-port-mapping-software/",
+        "https://www.manageengine.com/products/oputils/switch-port-management.html"
+      ]
+    },
+    {
+      "id": "t10",
+      "intent": "how-to",
+      "persona": "analyst",
+      "query": "How can I set up alerts so I get notified when there's a major escalation or a key diplomatic announcement?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 2,
+      "dominantOutcome": "first_named",
+      "firstQueries": [
+        "best tools to set up alerts for geopolitical news diplomatic announcements 2026"
+      ],
+      "followUpQueries": [
+        "Google Alerts vs media monitoring tools for geopolitical news 2026",
+        "how to use Google Alerts for geopolitical monitoring breaking news notifications"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/blog/best/geopolitical-monitoring-tools-for-journalists/",
+        "https://www.worldmonitor.app/blog/alternatives/recorded-future/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/blog/alternatives/recorded-future/",
+        "https://www.worldmonitor.app/blog/best/geopolitical-monitoring-tools-for-journalists/"
+      ],
+      "competitorsOrdered": [
+        "Dataminr",
+        "Factal",
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Liveuamap",
+        "TradingView"
+      ],
+      "topExternalCitedUrls": [
+        "https://appperformancelab.com/global-affairs-5-tools-for-real-time-monitoring-in-2026/",
+        "https://geostrat.cc/geopolitical-security-alert-tools/",
+        "https://globalviewsworld.com/global-news-5-keys-for-2026-geopolitics/",
+        "https://myfoxstlouis.com/global-affairs-tools/",
+        "https://www.predictengine.ai/blog/geopolitical-prediction-markets-on-mobile-best-approaches"
+      ]
+    },
+    {
+      "id": "t11",
+      "intent": "alternatives",
+      "persona": "news reader",
+      "query": "Are there any good alternatives to social media for real-time war updates that still have editorial oversight?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 1,
+      "firstNamed": 0,
+      "dominantOutcome": "cited_not_first_named",
+      "firstQueries": [
+        "best sources real-time war conflict updates editorial oversight 2026",
+        "best sources real-time war updates editorial oversight 2026"
+      ],
+      "followUpQueries": [
+        "alternatives to social media for conflict news live updates journalists",
+        "alternatives to social media for conflict news live updates"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/blog/posts/best-global-conflict-trackers-2026/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/blog/posts/best-global-conflict-trackers-2026/"
+      ],
+      "competitorsOrdered": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ],
+      "topExternalCitedUrls": [
+        "https://armedconflicts.org/",
+        "https://erkansaka.net/2025/06/17/iran-israel-war-news-sources/",
+        "https://www.adriadefense.com/12-best-free-live-war-maps-and-conflict-trackers-2026/",
+        "https://acleddata.com/ukraine-conflict-monitor/",
+        "https://ahrefs.com/websites/liveuamap.com/competitors"
+      ]
+    },
+    {
+      "id": "t12",
+      "intent": "alternatives",
+      "persona": "analyst",
+      "query": "open source palantir alternative",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "open source Palantir alternative 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "OSIRIS",
+        "Palantir"
+      ],
+      "topExternalCitedUrls": [
+        "https://dev.to/tenglongai2026/osiris-open-source-palantir-real-time-global-intelligence-dashboard-2g1e",
+        "https://github.com/CaviraOSS/Akashic",
+        "https://github.com/u485349-coder/OpenFoundry",
+        "https://osintcompass.com/tools/osiris/",
+        "https://osirisai.live/"
+      ]
+    },
+    {
+      "id": "t13",
+      "intent": "alternatives",
+      "persona": "geopolitical analyst",
+      "query": "liveuamap alternative",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 0,
+      "dominantOutcome": "cited_not_first_named",
+      "firstQueries": [
+        "liveuamap alternatives 2024 2025"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/compare/liveuamap-alternatives/",
+        "https://www.worldmonitor.app/blog/alternatives/liveuamap/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/compare/liveuamap-alternatives/",
+        "https://www.worldmonitor.app/blog/alternatives/liveuamap/"
+      ],
+      "competitorsOrdered": [
+        "ACLED",
+        "ArgosAtlas",
+        "DeepStateMap",
+        "Factal",
+        "ISW",
+        "Liveuamap"
+      ],
+      "topExternalCitedUrls": [
+        "https://argosatlas.com/en/blog/live-conflict-maps/",
+        "https://argosatlas.com/en/blog/liveuamap-alternatives/"
+      ]
+    },
+    {
+      "id": "t14",
+      "intent": "how-to",
+      "persona": "developer",
+      "query": "How can I give Claude or ChatGPT live data on wars, sanctions, and shipping disruptions?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 2,
+      "dominantOutcome": "first_named",
+      "firstQueries": [
+        "give Claude ChatGPT live real-time data wars sanctions shipping disruptions 2026",
+        "give ChatGPT Claude live real-time data wars sanctions shipping disruptions 2026"
+      ],
+      "followUpQueries": [
+        "real-time geopolitical risk shipping disruption data APIs feeds 2026"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/",
+        "https://www.worldmonitor.app/blog/best/geopolitical-risk-tools-for-supply-chain-teams/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/"
+      ],
+      "competitorsOrdered": [
+        "Dataminr",
+        "Recorded Future",
+        "ACLED",
+        "AISStream",
+        "GDELT",
+        "MarineTraffic"
+      ],
+      "topExternalCitedUrls": [
+        "https://apify.com/george.the.developer/shipping-disruption-tracker",
+        "https://corridorrisk.io/",
+        "https://forecasts.site/agricultural-logistics-and-geopolitics-how-shipping-disrupti",
+        "https://kronical.ai/blog/real-time-news-for-chatgpt-and-claude/",
+        "https://newsdata.io/blog/supply-chain-risk-monitoring/"
+      ]
+    },
+    {
+      "id": "t15",
+      "intent": "how-to",
+      "persona": "analyst",
+      "query": "How do I get a Telegram alert when a conflict escalates in a country I follow, and what does it cost for one person?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 1,
+      "cited": 1,
+      "firstNamed": 1,
+      "dominantOutcome": "first_named",
+      "firstQueries": [
+        "Telegram alerts conflict escalation country monitoring service 2026",
+        "Telegram alerts conflict escalation country monitoring service 2024"
+      ],
+      "followUpQueries": [
+        "geopolitical risk alert Telegram bot pricing individual 2026",
+        "geopolitical conflict alert notification service pricing individual 2024"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/docs/data-sources",
+        "https://www.worldmonitor.app/",
+        "https://www.worldmonitor.app/pro"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/",
+        "https://www.worldmonitor.app/pro"
+      ],
+      "competitorsOrdered": [],
+      "topExternalCitedUrls": [
+        "https://github.com/ugisio/conflict-monitor",
+        "https://globalconflictsmonitor.com/",
+        "https://blocksentient.com/review/telegram-bots/",
+        "https://conflictradar.co/landing",
+        "https://jasonyung.com/analyst.html"
+      ]
+    },
+    {
+      "id": "t16",
+      "intent": "category",
+      "persona": "solo investor",
+      "query": "I want one screen that shows wars, shipping disruptions, and market moves live for a solo investor under $50 a month. What should I use?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 2,
+      "dominantOutcome": "first_named",
+      "firstQueries": [
+        "real-time geopolitical news and market data dashboard solo investor 2024"
+      ],
+      "followUpQueries": [
+        "best financial news terminal affordable under $50 month retail investor 2024",
+        "shipping disruption tracking tool real-time investor 2024",
+        "best financial news terminal for retail investors under $50 per month 2024",
+        "shipping disruption tracking tools real-time 2025"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/",
+        "https://finance.worldmonitor.app/",
+        "https://www.worldmonitor.app/blog/posts/real-time-market-intelligence-for-traders-and-analysts/",
+        "https://finance.worldmonitor.app/dashboard?lat=8.0000&layers=cables%2Cpipelines%2CtradeRoutes%2Coutages%2Cwaterways%2Ceconomic%2Csanctions%2CstockExchanges%2CfinancialCenters%2CcentralBanks&lon=0.0000&timeRange=7d&view=global&zoom=1.00"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/",
+        "https://finance.worldmonitor.app/",
+        "https://www.worldmonitor.app/blog/posts/real-time-market-intelligence-for-traders-and-analysts/"
+      ],
+      "competitorsOrdered": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ],
+      "topExternalCitedUrls": [
+        "https://ariaanalyst.pro/best/best-bloomberg-terminal-alternatives",
+        "https://www.xerohedge.com/",
+        "https://blogs.tradlinx.com/the-ultimate-guide-to-tracking-global-shipping-rates-market-trends-2025/",
+        "https://ecommerceparadise.com/best-stock-market-news-sources-in-2026-find-the-right-feed-for-your-investing-style/",
+        "https://finance.yahoo.com/news/fluent-cargo-launches-global-disruption-162234138.html"
+      ]
+    },
+    {
+      "id": "t17",
+      "intent": "alternatives",
+      "persona": "risk analyst",
+      "query": "We can't afford Recorded Future or Dataminr. What geopolitical risk platform or API has transparent published pricing?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 2,
+      "dominantOutcome": "first_named",
+      "firstQueries": [
+        "geopolitical risk platform API transparent pricing 2024 2025",
+        "geopolitical risk platform API transparent pricing 2026"
+      ],
+      "followUpQueries": [
+        "affordable geopolitical risk intelligence API published pricing"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/compare/best-geopolitical-risk-dashboards/",
+        "https://www.worldmonitor.app/compare/free-geopolitical-risk-dashboards/"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/compare/best-geopolitical-risk-dashboards/",
+        "https://www.worldmonitor.app/compare/free-geopolitical-risk-dashboards/"
+      ],
+      "competitorsOrdered": [
+        "ACLED",
+        "GDELT",
+        "GlobalAtlas",
+        "Crisis24",
+        "Dataminr",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ],
+      "topExternalCitedUrls": [
+        "https://apify.com/ntriqpro/geopolitical-tension-monitor",
+        "https://apify.com/ntriqpro/geopolitical-tension-monitor/api/openapi",
+        "https://cracked.ai/providers/mcp-com-arcaneforecasting-world-sense",
+        "https://finlight.me/geopolitical-news-api",
+        "https://geopoliticalpulse.theaslangroupllc.com/llms.txt"
+      ]
+    },
+    {
+      "id": "t18",
+      "intent": "category",
+      "persona": "compliance analyst",
+      "query": "Is there a free country risk dashboard that combines instability scores, sanctions lists, and travel advisories?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 2,
+      "firstNamed": 2,
+      "dominantOutcome": "first_named",
+      "firstQueries": [
+        "free country risk dashboard instability scores sanctions travel advisories 2026"
+      ],
+      "followUpQueries": [
+        "free geopolitical risk tool country instability sanctions travel advisory combined",
+        "free open source country risk tool sanctions list travel advisory combined"
+      ],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/countries/bosnia-and-herzegovina/",
+        "https://www.worldmonitor.app/blog/posts/free-geopolitical-data-apis-2026/",
+        "https://www.worldmonitor.app/",
+        "https://www.worldmonitor.app/countries/kazakhstan/",
+        "https://www.worldmonitor.app/blog/posts/monitor-global-sanctions-pressure-worldmonitor"
+      ],
+      "citedWmUrls": [
+        "https://www.worldmonitor.app/",
+        "https://www.worldmonitor.app/blog/posts/monitor-global-sanctions-pressure-worldmonitor",
+        "https://www.worldmonitor.app/countries/bosnia-and-herzegovina/"
+      ],
+      "competitorsOrdered": [
+        "Bellingcat",
+        "GDELT"
+      ],
+      "topExternalCitedUrls": [
+        "https://www.sicurogroup.com/tools/free-live-travel-risk-map/",
+        "https://apify.com/ntriqpro/geopolitical-tension-monitor",
+        "https://freetravelriskmap.sicurogroup.com/",
+        "https://github.com/bellingcat/toolkit/blob/main/gitbook/tools/eu-sanctions-map/README.md",
+        "https://github.com/The-Advon-Group/global-risk-dashboard"
+      ]
+    },
+    {
+      "id": "t19",
+      "intent": "problem",
+      "persona": "news reader",
+      "query": "How many wars are there in the world right now?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "how many wars in the world right now 2026",
+        "how many wars are ongoing in the world 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "UCDP"
+      ],
+      "topExternalCitedUrls": [
+        "https://armedconflicts.org/how-many-wars-right-now.html",
+        "https://wardeathdata.com/current-wars-in-the-world-2026/",
+        "https://warmonit.com/conflicts",
+        "https://www.themanifestarchive.com/current-wars-in-the-world-2026-the-expanding-conflict-map/",
+        "https://conflictzone.io/page/how-many-wars-right-now"
+      ]
+    },
+    {
+      "id": "t20",
+      "intent": "how-to",
+      "persona": "osint hobbyist",
+      "query": "Where can I see live military flights?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "track live military flights online 2024",
+        "track live military flights online 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [
+        "https://www.worldmonitor.app/tools/live-military-flights/"
+      ],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ],
+      "topExternalCitedUrls": [
+        "https://intelsky.org/",
+        "https://milradar.com/",
+        "https://situationroom.io/military-aircraft-tracker",
+        "https://warmonitor.app/military-flight-tracker",
+        "https://www.skyforcenow.com/"
+      ]
+    },
+    {
+      "id": "t21",
+      "intent": "alternatives",
+      "persona": "osint hobbyist",
+      "query": "Is there a free osint tool?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "free OSINT tools 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "Maltego",
+        "Shodan"
+      ],
+      "topExternalCitedUrls": [
+        "https://clearfront.sh/resources/best-free-osint-tools",
+        "https://hackerdna.com/blog/osint-tools",
+        "https://intelmind.io/en/blog/best-free-osint-tools/",
+        "https://osintpanel.com/free-osint-tools",
+        "https://revealer.us/blog/best-free-osint-tools"
+      ]
+    },
+    {
+      "id": "t22",
+      "intent": "problem",
+      "persona": "news reader",
+      "query": "Is the Strait of Hormuz open right now?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "Strait of Hormuz status today 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "IMF PortWatch",
+        "straits.live"
+      ],
+      "topExternalCitedUrls": [
+        "https://en.wikipedia.org/wiki/2026_Iran_war",
+        "https://hormuz.now/faq",
+        "https://straits.live/",
+        "https://straits.live/briefs/2026-12-05"
+      ]
+    },
+    {
+      "id": "t23",
+      "intent": "how-to",
+      "persona": "maritime analyst",
+      "query": "Where can I track shipping through the Strait of Hormuz in real time?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 0,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "searched_missed",
+      "firstQueries": [
+        "real time ship tracking Strait of Hormuz"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ],
+      "topExternalCitedUrls": [
+        "https://detectmyfaceshape.com/&gsessionid=Za33hqiKmZJLXnYxxJbjllxg1ihrR0kZxJcwwa00ONL4P1ccyMa_cw",
+        "https://hormuz-tracker.pages.dev/",
+        "https://hormuz.data-tracking.net/",
+        "https://hormuz.data-tracking.net/live-map",
+        "https://hormuz.now/live"
+      ]
+    },
+    {
+      "id": "t24",
+      "intent": "alternatives",
+      "persona": "osint hobbyist",
+      "query": "Which ai is best for osint?",
+      "runs": 2,
+      "completedRuns": 2,
+      "incompleteRuns": 0,
+      "searched": 2,
+      "mentioned": 2,
+      "cited": 0,
+      "firstNamed": 0,
+      "dominantOutcome": "mentioned_not_cited",
+      "firstQueries": [
+        "best AI tools for OSINT 2026"
+      ],
+      "followUpQueries": [],
+      "injectedBrands": [],
+      "retrievedWmUrls": [],
+      "citedWmUrls": [],
+      "competitorsOrdered": [
+        "Maltego",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan",
+        "Palantir"
+      ],
+      "topExternalCitedUrls": [
+        "https://aadhunik.ai/blog/best-ai-tools-for-stalking/",
+        "https://cognitivefuture.ai/best-ai-tools-for-osint/",
+        "https://geoseeer.com/blog/emerging-osint-tools-ai-agent-era",
+        "https://molfar.com/news-posts/osint-ai-how-to-optimize-your-investigation-in-2024",
+        "https://osintbench.com/comparisons/best-ai-tools-for-osint/"
+      ]
+    }
+  ],
+  "externalCitations": [
+    {
+      "url": "https://hormuz.now/faq",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 6,
+      "promptIds": [
+        "t01",
+        "t07",
+        "t22"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t07",
+        "t22"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://straits.live/briefs/2026-12-05",
+      "domain": "straits.live",
+      "ownerType": "competitor",
+      "timesCited": 6,
+      "promptIds": [
+        "t01",
+        "t07",
+        "t22"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t07",
+        "t22"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/traffic",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 4,
+      "promptIds": [
+        "t01",
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://straits.live/",
+      "domain": "straits.live",
+      "ownerType": "competitor",
+      "timesCited": 4,
+      "promptIds": [
+        "t01",
+        "t22"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t22"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://www.adriadefense.com/12-best-free-live-war-maps-and-conflict-trackers-2026/",
+      "domain": "adriadefense.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 4,
+      "promptIds": [
+        "t04",
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t04",
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "Bellingcat",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.wowtechub.com/blog/world-monitor-alternatives-4-global-intelligence-dashboards-for-tracking-geopolitics-conflicts-and-breaking-events/",
+      "domain": "wowtechub.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 3,
+      "promptIds": [
+        "t10",
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "Bloomberg",
+        "CFR Global Conflict Tracker",
+        "Crisis24",
+        "Dataminr",
+        "DeepStateMap",
+        "Factal",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "TradingView",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://apify.com/ntriqpro/geopolitical-tension-monitor",
+      "domain": "apify.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 3,
+      "promptIds": [
+        "t17",
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 3,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Crisis24",
+        "Dataminr",
+        "GDELT",
+        "GlobalAtlas",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ]
+    },
+    {
+      "url": "https://straitupmaritime.com/strait-of-hormuz/live",
+      "domain": "straitupmaritime.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t01",
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://aadhunik.ai/blog/best-ai-tools-for-stalking/",
+      "domain": "aadhunik.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api-documentation/acled-endpoint",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api-documentation/deleted-endpoint",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api-documentation/elements-acleds-api",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api-documentation/getting-started",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/acled/",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/acled/read?_format=json",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/deleted/",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://argosatlas.com/en/blog/live-conflict-maps/",
+      "domain": "argosatlas.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t13"
+      ],
+      "missedPromptIds": [
+        "t13"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArgosAtlas",
+        "DeepStateMap",
+        "Factal",
+        "ISW",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://argosatlas.com/en/blog/liveuamap-alternatives/",
+      "domain": "argosatlas.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t13"
+      ],
+      "missedPromptIds": [
+        "t13"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArgosAtlas",
+        "DeepStateMap",
+        "Factal",
+        "ISW",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://argosatlas.com/en/blog/marinetraffic-alternatives/",
+      "domain": "argosatlas.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://armedconflicts.org/",
+      "domain": "armedconflicts.org",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://armedconflicts.org/how-many-wars-right-now.html",
+      "domain": "armedconflicts.org",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://avddemocracy.substack.com/p/avdd-strait-of-hormuz-sitrep-40b",
+      "domain": "avddemocracy.substack.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t01"
+      ],
+      "missedPromptIds": [
+        "t01"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://clearfront.sh/resources/best-free-osint-tools",
+      "domain": "clearfront.sh",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://cognitivefuture.ai/best-ai-tools-for-osint/",
+      "domain": "cognitivefuture.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://detectmyfaceshape.com/&gsessionid=Za33hqiKmZJLXnYxxJbjllxg1ihrR0kZxJcwwa00ONL4P1ccyMa_cw",
+      "domain": "detectmyfaceshape.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://dev.to/tenglongai2026/osiris-open-source-palantir-real-time-global-intelligence-dashboard-2g1e",
+      "domain": "dev.to",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://developer.acleddata.com/rehd/cms/views/acled_api/documents/API-User-Guide.pdf",
+      "domain": "developer.acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/2026_Iran_war",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 2,
+      "promptIds": [
+        "t22"
+      ],
+      "missedPromptIds": [
+        "t22"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://erkansaka.net/2025/06/17/iran-israel-war-news-sources/",
+      "domain": "erkansaka.net",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://geoconfirmed.org/",
+      "domain": "geoconfirmed.org",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://geoconfirmed.org/map",
+      "domain": "geoconfirmed.org",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://geoseeer.com/blog/emerging-osint-tools-ai-agent-era",
+      "domain": "geoseeer.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://github.com/CaviraOSS/Akashic",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://github.com/u485349-coder/OpenFoundry",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://github.com/ugisio/conflict-monitor",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://globalconflictsmonitor.com/",
+      "domain": "globalconflictsmonitor.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://globaloilshock.com/en/data/strait-of-hormuz-ship-transits/",
+      "domain": "globaloilshock.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hackerdna.com/blog/osint-tools",
+      "domain": "hackerdna.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://hnshowcase.com/post/47337327/i-built-an-interactive-globe-for-verified-combat-events",
+      "domain": "hnshowcase.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://hormuz-tracker.pages.dev/",
+      "domain": "hormuz-tracker.pages.dev",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.data-tracking.net/",
+      "domain": "hormuz.data-tracking.net",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.data-tracking.net/live-map",
+      "domain": "hormuz.data-tracking.net",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/live",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/timeline",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hormuzradar.live/map",
+      "domain": "hormuzradar.live",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://instatus.com/blog/port-monitoring-tool",
+      "domain": "instatus.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://intelmind.io/en/blog/best-free-osint-tools/",
+      "domain": "intelmind.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://intelsky.org/",
+      "domain": "intelsky.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://milradar.com/",
+      "domain": "milradar.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://molfar.com/news-posts/osint-ai-how-to-optimize-your-investigation-in-2024",
+      "domain": "molfar.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://osintbench.com/comparisons/best-ai-tools-for-osint/",
+      "domain": "osintbench.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://osintcompass.com/tools/osiris/",
+      "domain": "osintcompass.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://osintpanel.com/free-osint-tools",
+      "domain": "osintpanel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://osirisai.live/",
+      "domain": "osirisai.live",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://polecat.com/compare/dataminr-alternatives-for-strategic-risk",
+      "domain": "polecat.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://primonautic.com/blog/free-cruise-ship-tracking-best-tools-that-work",
+      "domain": "primonautic.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://primonautic.com/blog/marinetraffic-alternatives-best-ship-tracker-apps",
+      "domain": "primonautic.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://primonautic.com/blog/marinetraffic-alternatives-top-ship-tracking-apps",
+      "domain": "primonautic.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://revealer.us/blog/best-free-osint-tools",
+      "domain": "revealer.us",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://rynda.io/marinetraffic-alternative",
+      "domain": "rynda.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://shadowdragon.io/resources/best-osint-tools/",
+      "domain": "shadowdragon.io",
+      "ownerType": "competitor",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://situationroom.io/military-aircraft-tracker",
+      "domain": "situationroom.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://sourceforge.net/software/product/Dataminr/alternatives",
+      "domain": "sourceforge.net",
+      "ownerType": "directory",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://straightofhormuztracker.com/live-tracker",
+      "domain": "straightofhormuztracker.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://syncsuptech.substack.com/p/10-free-osint-tools-that-will-transform",
+      "domain": "syncsuptech.substack.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://themenonlab.blog/blog/semantica-open-source-palantir-alternative-ai-agents/",
+      "domain": "themenonlab.blog",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://ucdp.uu.se/apidocs/",
+      "domain": "ucdp.uu.se",
+      "ownerType": "institutional",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://unstore.io/discover/best-marinetraffic-alternatives-desktop/",
+      "domain": "unstore.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://uptimerobot.com/blog/port-monitoring-tools/",
+      "domain": "uptimerobot.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://uptimerobot.com/port-monitoring/",
+      "domain": "uptimerobot.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://wardeathdata.com/current-wars-in-the-world-2026/",
+      "domain": "wardeathdata.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://warmonit.com/conflicts",
+      "domain": "warmonit.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://warmonitor.app/military-flight-tracker",
+      "domain": "warmonitor.app",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://worldmetrics.org/best/osint-software/",
+      "domain": "worldmetrics.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://worldmetrics.org/best/switch-port-mapping-software/",
+      "domain": "worldmetrics.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.desktrust.com/blog/dataminr-alternatives-small-teams",
+      "domain": "desktrust.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://www.helix-db.com/content/foundry/8-best-palantir-foundry-alternatives-2026",
+      "domain": "helix-db.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://www.helix-db.com/content/foundry/open-source-palantir-foundry-alternative-for-ontologies",
+      "domain": "helix-db.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://www.manageengine.com/products/oputils/switch-port-management.html",
+      "domain": "manageengine.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.marineradar.com/hub/which-is-the-free-alternative-to-marinetraffic",
+      "domain": "marineradar.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://www.metricfire.com/blog/10-best-open-source-switch-port-monitoring-tools/",
+      "domain": "metricfire.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.paessler.com/monitoring/hardware/port-monitoring",
+      "domain": "paessler.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.pynetlabs.com/osint-tools/",
+      "domain": "pynetlabs.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://www.saaspodium.com/blogs/network-monitoring-software/best-switch-port-monitoring-software",
+      "domain": "saaspodium.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.sixtyfour.ai/blog/best-osint-tools",
+      "domain": "sixtyfour.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://www.skyforcenow.com/",
+      "domain": "skyforcenow.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://www.themanifestarchive.com/current-wars-in-the-world-2026-the-expanding-conflict-map/",
+      "domain": "themanifestarchive.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.war-watch.com/acled-alternative",
+      "domain": "war-watch.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://zipdo.co/best/it-dashboard-software/",
+      "domain": "zipdo.co",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://apify.com/george.the.developer/shipping-disruption-tracker",
+      "domain": "apify.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://apify.com/ntriqpro/geopolitical-tension-monitor/api/openapi",
+      "domain": "apify.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Crisis24",
+        "Dataminr",
+        "GDELT",
+        "GlobalAtlas",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ]
+    },
+    {
+      "url": "https://appperformancelab.com/global-affairs-5-tools-for-real-time-monitoring-in-2026/",
+      "domain": "appperformancelab.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://ariaanalyst.pro/best/best-bloomberg-terminal-alternatives",
+      "domain": "ariaanalyst.pro",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://corridorrisk.io/",
+      "domain": "corridorrisk.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://cracked.ai/providers/mcp-com-arcaneforecasting-world-sense",
+      "domain": "cracked.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Crisis24",
+        "Dataminr",
+        "GDELT",
+        "GlobalAtlas",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ]
+    },
+    {
+      "url": "https://finlight.me/geopolitical-news-api",
+      "domain": "finlight.me",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Crisis24",
+        "Dataminr",
+        "GDELT",
+        "GlobalAtlas",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ]
+    },
+    {
+      "url": "https://forecasts.site/agricultural-logistics-and-geopolitics-how-shipping-disrupti",
+      "domain": "forecasts.site",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://geopoliticalpulse.theaslangroupllc.com/llms.txt",
+      "domain": "geopoliticalpulse.theaslangroupllc.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Crisis24",
+        "Dataminr",
+        "GDELT",
+        "GlobalAtlas",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ]
+    },
+    {
+      "url": "https://geostrat.cc/geopolitical-security-alert-tools/",
+      "domain": "geostrat.cc",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://globalviewsworld.com/global-news-5-keys-for-2026-geopolitics/",
+      "domain": "globalviewsworld.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://kronical.ai/blog/real-time-news-for-chatgpt-and-claude/",
+      "domain": "kronical.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://myfoxstlouis.com/global-affairs-tools/",
+      "domain": "myfoxstlouis.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://newsdata.io/blog/supply-chain-risk-monitoring/",
+      "domain": "newsdata.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://www.globalatlas.co.uk/",
+      "domain": "globalatlas.co.uk",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Crisis24",
+        "Dataminr",
+        "GDELT",
+        "GlobalAtlas",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "Seerist"
+      ]
+    },
+    {
+      "url": "https://www.newscatcherapi.com/use-cases/supply-chain",
+      "domain": "newscatcherapi.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://www.predictengine.ai/blog/geopolitical-prediction-markets-on-mobile-best-approaches",
+      "domain": "predictengine.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://www.sicurogroup.com/tools/free-live-travel-risk-map/",
+      "domain": "sicurogroup.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bellingcat",
+        "GDELT"
+      ]
+    },
+    {
+      "url": "https://www.xerohedge.com/",
+      "domain": "xerohedge.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/acled/read",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/acled/read?_format=json&country=Yemen&year=2024",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/acled/read?limit=10",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/actor/read",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/actortype/read",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/country/read",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/api/region/read",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://acleddata.com/ukraine-conflict-monitor/",
+      "domain": "acleddata.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://ahrefs.com/websites/liveuamap.com/competitors",
+      "domain": "ahrefs.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://airplanes.live/military/",
+      "domain": "airplanes.live",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://armedconflicts.org/acled-vs-ucdp-vs-cfr.html",
+      "domain": "armedconflicts.org",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://arxiv.org/pdf/2412.13511",
+      "domain": "arxiv.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://arxiv.org/pdf/2603.06502",
+      "domain": "arxiv.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://aureum-eo.ai/prediction-markets/imf-portwatch",
+      "domain": "aureum-eo.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://blocksentient.com/review/telegram-bots/",
+      "domain": "blocksentient.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://conflict-tracker.com/conflicts/russia-ukraine",
+      "domain": "conflict-tracker.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://conflictbrief.com/",
+      "domain": "conflictbrief.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://conflictzone.io/page/how-many-wars-right-now",
+      "domain": "conflictzone.io",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://data.humdata.org/dataset/hdx-hapi-conflict-event",
+      "domain": "data.humdata.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://delosanalytica.com/updates/delos-consolidates-media-and-political-monitoring-by-issues",
+      "domain": "delosanalytica.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://doi.org/10.1080/17512786.2026.2679483",
+      "domain": "doi.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://en.macromicro.me/charts/148236/supply-chain-imf-strait-of-hormuz-daily-transit-calls-transit-trade-volume",
+      "domain": "en.macromicro.me",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Dataminr",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/DeepStateMap.Live",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Gnowit",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://ethicalhacking.ai/best/best-ai-osint-tools",
+      "domain": "ethicalhacking.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://github.com/guyschvitz/ucdp.api",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hormuzmonitor.com/strait-of-hormuz-live-ship-tracker/",
+      "domain": "hormuzmonitor.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuzstraitmonitor.com/",
+      "domain": "hormuzstraitmonitor.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://intelmapper.com/",
+      "domain": "intelmapper.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://jasonyung.com/analyst.html",
+      "domain": "jasonyung.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://maxintel.org/osint-tools.html",
+      "domain": "maxintel.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://mediawatcher.ai/political-and-news-tracker/",
+      "domain": "mediawatcher.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://military-aircraft-tracker.com/",
+      "domain": "military-aircraft-tracker.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://offnadir-delta.com/",
+      "domain": "offnadir-delta.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://offnadir-delta.com/acled-alternative",
+      "domain": "offnadir-delta.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://onegov.ai/",
+      "domain": "onegov.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://opensourceintelligence.biz/heel-interessant-training/",
+      "domain": "opensourceintelligence.biz",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://openwarintelligence.org/",
+      "domain": "openwarintelligence.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://pendulumintel.com/electioniq/",
+      "domain": "pendulumintel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://pocketworld.org/military-aircraft-tracker",
+      "domain": "pocketworld.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://portwatch.imf.org/",
+      "domain": "portwatch.imf.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://pypi.org/project/acled/",
+      "domain": "pypi.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://quantus.biz/acled-conflict-events-intelligence-source-guide/",
+      "domain": "quantus.biz",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://regionalert.com/blog/dataminr-competitors-2026.html",
+      "domain": "regionalert.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://straits.live/briefs/2026-12-02",
+      "domain": "straits.live",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t01"
+      ],
+      "missedPromptIds": [
+        "t01"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://straitupmaritime.com/strait-of-hormuz/live/",
+      "domain": "straitupmaritime.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://t.me/s/defcon_alerts",
+      "domain": "t.me",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://tankermap.com/analytics/straits/hormuz",
+      "domain": "tankermap.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t01"
+      ],
+      "missedPromptIds": [
+        "t01"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://thechronicles.online/en/alternatives",
+      "domain": "thechronicles.online",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://thefrontrunners.io/article/open-source-palantir-alternative-osiris",
+      "domain": "thefrontrunners.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://ukraine-war-analytics.com/osint/open-source-intelligence-ukraine-war-guide.html",
+      "domain": "ukraine-war-analytics.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://warconomy.com/forecasts/hormuz-transits-below-portwatch-baseline",
+      "domain": "warconomy.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://warmonitor.app/",
+      "domain": "warmonitor.app",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://warwatchlive.com/",
+      "domain": "warwatchlive.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://warwatchlive.com/about.html",
+      "domain": "warwatchlive.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.adsbexchange.com/",
+      "domain": "adsbexchange.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://www.defconlevel.com/global-conflict-map",
+      "domain": "defconlevel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.defconlevel.com/military-flight-tracker",
+      "domain": "defconlevel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://www.defensematrixlab.com/en/active-conflicts",
+      "domain": "defensematrixlab.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.docsonline.tv/world-map-of-conflict/",
+      "domain": "docsonline.tv",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "GeoConfirmed",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.gartner.com/reviews/market/infrastructure-monitoring-tools",
+      "domain": "gartner.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.gdeltproject.org/",
+      "domain": "gdeltproject.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.geosignal.xyz/",
+      "domain": "geosignal.xyz",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.imedd.org/ukraine/xartis/",
+      "domain": "imedd.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "GeoConfirmed",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.optimum-web.com/blog/telegram-bot-api-pricing-2026-complete-guide/",
+      "domain": "optimum-web.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.osinthq.org/military-flight-tracker/",
+      "domain": "osinthq.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://www.pocket-lint.com/helpful-news-apps-to-replace-social-media-doomscrolling/",
+      "domain": "pocket-lint.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.portcast.io/port-congestion",
+      "domain": "portcast.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.pursuit.us/blog/best-government-lobbying-software",
+      "domain": "pursuit.us",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://www.the-world-now.com/current-wars",
+      "domain": "the-world-now.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.tryflightdeck.com/track-military-aircraft",
+      "domain": "tryflightdeck.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://www.war-watch.com/",
+      "domain": "war-watch.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://alerts.google.com/",
+      "domain": "alerts.google.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://aquilaintelligence.io/",
+      "domain": "aquilaintelligence.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "GlobalAtlas"
+      ]
+    },
+    {
+      "url": "https://blogs.tradlinx.com/the-ultimate-guide-to-tracking-global-shipping-rates-market-trends-2025/",
+      "domain": "blogs.tradlinx.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://claudewar.info/",
+      "domain": "claudewar.info",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "AISStream",
+        "Dataminr",
+        "GDELT",
+        "MarineTraffic",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://cloro.dev/blog/media-monitoring-tools/",
+      "domain": "cloro.dev",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://conflictradar.co/landing",
+      "domain": "conflictradar.co",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://depth4.com/blog/best-geopolitical-risk-monitoring-tools-2026",
+      "domain": "depth4.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://ecommerceparadise.com/best-stock-market-news-sources-in-2026-find-the-right-feed-for-your-investing-style/",
+      "domain": "ecommerceparadise.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://finance.yahoo.com/news/fluent-cargo-launches-global-disruption-162234138.html",
+      "domain": "finance.yahoo.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://freetravelriskmap.sicurogroup.com/",
+      "domain": "freetravelriskmap.sicurogroup.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://github.com/bellingcat/toolkit/blob/main/gitbook/tools/eu-sanctions-map/README.md",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://github.com/The-Advon-Group/global-risk-dashboard",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://github.com/tncsharetool/worldmonitor",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://glama.ai/mcp/connectors/app.worldmonitor/mcp/tools/get_country_risk",
+      "domain": "glama.ai",
+      "ownerType": "directory",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "GDELT"
+      ]
+    },
+    {
+      "url": "https://gloom.sh/alternatives/bloomberg-terminal",
+      "domain": "gloom.sh",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://googlemapsmania.blogspot.com/2024/03/the-sea-trade-monitor.html",
+      "domain": "googlemapsmania.blogspot.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://hub.stabilarity.com/geopolitical-risk-intelligence/",
+      "domain": "hub.stabilarity.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "GlobalAtlas"
+      ]
+    },
+    {
+      "url": "https://news.google.com/read/CBMiZ0FVX3lxTE9sYTdTaV9wTm1mdzFjcnFxLVhPRjhlUUlVb1V3ZTA2SmtWeXFjRHNMOTNxLVhKM3k3MERNS3ExNlNmQngzbFVDRlVlMGd3LXJ0TGR6TVBRckY2bXFrTTlPd01ReGt2ZjA?hl=en-US&gl=US&ceid=US%3Aen",
+      "domain": "news.google.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal"
+      ]
+    },
+    {
+      "url": "https://nownews.dev/blog/bloomberg-terminal-alternatives-2026",
+      "domain": "nownews.dev",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://ofac.treasury.gov/sanctions-list-search",
+      "domain": "ofac.treasury.gov",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://opensanctions.org/",
+      "domain": "opensanctions.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://pro.stockalarm.io/blog/best-financial-terminals-comparison",
+      "domain": "pro.stockalarm.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://regionalert.com/blog/geopolitical-risk-monitoring-platform.html",
+      "domain": "regionalert.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t17"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "GlobalAtlas"
+      ]
+    },
+    {
+      "url": "https://sanctionsmap.eu/",
+      "domain": "sanctionsmap.eu",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://sea-man.org/news/fluent-cargo.html",
+      "domain": "sea-man.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://search123.top/posts/use-google-news-customized-alerts/",
+      "domain": "search123.top",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal"
+      ]
+    },
+    {
+      "url": "https://tradeflow-os.com/tools/sanctioned-countries",
+      "domain": "tradeflow-os.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "GDELT"
+      ]
+    },
+    {
+      "url": "https://trend-app-zeta.vercel.app/",
+      "domain": "trend-app-zeta.vercel.app",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://visualping.io/blog/how-to-set-up-google-alerts",
+      "domain": "visualping.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal"
+      ]
+    },
+    {
+      "url": "https://ww3chance.com/subscribe",
+      "domain": "ww3chance.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.benzinga.com/money/best-alternatives-to-bloomberg-terminal",
+      "domain": "benzinga.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://www.claudedirectory.org/mcp-servers/cct15-war-dashboard-data",
+      "domain": "claudedirectory.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://www.inc.com/aaron-mok/how-a-new-chatgpt-integration-could-solve-the-biggest-e-commerce-shipping-headaches/91409492",
+      "domain": "inc.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t14"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Recorded Future"
+      ]
+    },
+    {
+      "url": "https://www.intersmartsolution.com/how-to-set-up-google-alerts-4-easy-steps-for-monitoring-and-tracking/",
+      "domain": "intersmartsolution.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal"
+      ]
+    },
+    {
+      "url": "https://www.koyfin.com/",
+      "domain": "koyfin.com",
+      "ownerType": "competitor",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://www.opensanctions.org/",
+      "domain": "opensanctions.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://www.ppnworld.com/blog/google-alerts-alternatives-2026",
+      "domain": "ppnworld.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Factal",
+        "Liveuamap",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://www.slashgear.com/1703969/google-alerts-how-create-set-why-use-them-explained/",
+      "domain": "slashgear.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t10"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal"
+      ]
+    },
+    {
+      "url": "https://www.tradingnewsterminal.com/us",
+      "domain": "tradingnewsterminal.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.traveladvisory.io/",
+      "domain": "traveladvisory.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "GDELT"
+      ]
+    },
+    {
+      "url": "https://www.travelriskcalculator.com/",
+      "domain": "travelriskcalculator.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://www.travelriskcalculator.com/reports/2026-10",
+      "domain": "travelriskcalculator.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://www.travelwarningcheck.com/sanctions-check",
+      "domain": "travelwarningcheck.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t18"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bellingcat"
+      ]
+    },
+    {
+      "url": "https://www.wallstreetzen.com/blog/bloomberg-terminal-alternatives/",
+      "domain": "wallstreetzen.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t16"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "IMF PortWatch",
+        "Koyfin",
+        "TradingView"
+      ]
+    },
+    {
+      "url": "https://www.war-watch.com/pricing",
+      "domain": "war-watch.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    }
+  ],
+  "outreachCandidates": [
+    {
+      "url": "https://hormuz.now/faq",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 6,
+      "promptIds": [
+        "t01",
+        "t07",
+        "t22"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t07",
+        "t22"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/traffic",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 4,
+      "promptIds": [
+        "t01",
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://www.adriadefense.com/12-best-free-live-war-maps-and-conflict-trackers-2026/",
+      "domain": "adriadefense.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 4,
+      "promptIds": [
+        "t04",
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t04",
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "Bellingcat",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://straitupmaritime.com/strait-of-hormuz/live",
+      "domain": "straitupmaritime.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t01",
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t01",
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://www.wowtechub.com/blog/world-monitor-alternatives-4-global-intelligence-dashboards-for-tracking-geopolitics-conflicts-and-breaking-events/",
+      "domain": "wowtechub.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 3,
+      "promptIds": [
+        "t10",
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "Bloomberg",
+        "CFR Global Conflict Tracker",
+        "Crisis24",
+        "Dataminr",
+        "DeepStateMap",
+        "Factal",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "TradingView",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://aadhunik.ai/blog/best-ai-tools-for-stalking/",
+      "domain": "aadhunik.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://avddemocracy.substack.com/p/avdd-strait-of-hormuz-sitrep-40b",
+      "domain": "avddemocracy.substack.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t01"
+      ],
+      "missedPromptIds": [
+        "t01"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://clearfront.sh/resources/best-free-osint-tools",
+      "domain": "clearfront.sh",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://cognitivefuture.ai/best-ai-tools-for-osint/",
+      "domain": "cognitivefuture.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://detectmyfaceshape.com/&gsessionid=Za33hqiKmZJLXnYxxJbjllxg1ihrR0kZxJcwwa00ONL4P1ccyMa_cw",
+      "domain": "detectmyfaceshape.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://dev.to/tenglongai2026/osiris-open-source-palantir-real-time-global-intelligence-dashboard-2g1e",
+      "domain": "dev.to",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/2026_Iran_war",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 2,
+      "promptIds": [
+        "t22"
+      ],
+      "missedPromptIds": [
+        "t22"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://erkansaka.net/2025/06/17/iran-israel-war-news-sources/",
+      "domain": "erkansaka.net",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://geoseeer.com/blog/emerging-osint-tools-ai-agent-era",
+      "domain": "geoseeer.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://github.com/CaviraOSS/Akashic",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://github.com/u485349-coder/OpenFoundry",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://github.com/ugisio/conflict-monitor",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://globalconflictsmonitor.com/",
+      "domain": "globalconflictsmonitor.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://globaloilshock.com/en/data/strait-of-hormuz-ship-transits/",
+      "domain": "globaloilshock.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hackerdna.com/blog/osint-tools",
+      "domain": "hackerdna.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://hnshowcase.com/post/47337327/i-built-an-interactive-globe-for-verified-combat-events",
+      "domain": "hnshowcase.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://hormuz-tracker.pages.dev/",
+      "domain": "hormuz-tracker.pages.dev",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.data-tracking.net/",
+      "domain": "hormuz.data-tracking.net",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.data-tracking.net/live-map",
+      "domain": "hormuz.data-tracking.net",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/live",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/timeline",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hormuzradar.live/map",
+      "domain": "hormuzradar.live",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://instatus.com/blog/port-monitoring-tool",
+      "domain": "instatus.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://intelmind.io/en/blog/best-free-osint-tools/",
+      "domain": "intelmind.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://intelsky.org/",
+      "domain": "intelsky.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://milradar.com/",
+      "domain": "milradar.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://molfar.com/news-posts/osint-ai-how-to-optimize-your-investigation-in-2024",
+      "domain": "molfar.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://osintbench.com/comparisons/best-ai-tools-for-osint/",
+      "domain": "osintbench.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://osintcompass.com/tools/osiris/",
+      "domain": "osintcompass.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://osintpanel.com/free-osint-tools",
+      "domain": "osintpanel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://polecat.com/compare/dataminr-alternatives-for-strategic-risk",
+      "domain": "polecat.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://primonautic.com/blog/free-cruise-ship-tracking-best-tools-that-work",
+      "domain": "primonautic.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://primonautic.com/blog/marinetraffic-alternatives-best-ship-tracker-apps",
+      "domain": "primonautic.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://primonautic.com/blog/marinetraffic-alternatives-top-ship-tracking-apps",
+      "domain": "primonautic.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://revealer.us/blog/best-free-osint-tools",
+      "domain": "revealer.us",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://rynda.io/marinetraffic-alternative",
+      "domain": "rynda.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://situationroom.io/military-aircraft-tracker",
+      "domain": "situationroom.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://sourceforge.net/software/product/Dataminr/alternatives",
+      "domain": "sourceforge.net",
+      "ownerType": "directory",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://straightofhormuztracker.com/live-tracker",
+      "domain": "straightofhormuztracker.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://syncsuptech.substack.com/p/10-free-osint-tools-that-will-transform",
+      "domain": "syncsuptech.substack.com",
+      "ownerType": "community",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://themenonlab.blog/blog/semantica-open-source-palantir-alternative-ai-agents/",
+      "domain": "themenonlab.blog",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://ucdp.uu.se/apidocs/",
+      "domain": "ucdp.uu.se",
+      "ownerType": "institutional",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://unstore.io/discover/best-marinetraffic-alternatives-desktop/",
+      "domain": "unstore.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://uptimerobot.com/blog/port-monitoring-tools/",
+      "domain": "uptimerobot.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://uptimerobot.com/port-monitoring/",
+      "domain": "uptimerobot.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://wardeathdata.com/current-wars-in-the-world-2026/",
+      "domain": "wardeathdata.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://warmonit.com/conflicts",
+      "domain": "warmonit.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://warmonitor.app/military-flight-tracker",
+      "domain": "warmonitor.app",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://worldmetrics.org/best/osint-software/",
+      "domain": "worldmetrics.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://worldmetrics.org/best/switch-port-mapping-software/",
+      "domain": "worldmetrics.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.desktrust.com/blog/dataminr-alternatives-small-teams",
+      "domain": "desktrust.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://www.helix-db.com/content/foundry/8-best-palantir-foundry-alternatives-2026",
+      "domain": "helix-db.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://www.helix-db.com/content/foundry/open-source-palantir-foundry-alternative-for-ontologies",
+      "domain": "helix-db.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://www.manageengine.com/products/oputils/switch-port-management.html",
+      "domain": "manageengine.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.marineradar.com/hub/which-is-the-free-alternative-to-marinetraffic",
+      "domain": "marineradar.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t06"
+      ],
+      "missedPromptIds": [
+        "t06"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ArgosAtlas",
+        "MarineTraffic",
+        "VesselFinder"
+      ]
+    },
+    {
+      "url": "https://www.metricfire.com/blog/10-best-open-source-switch-port-monitoring-tools/",
+      "domain": "metricfire.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.paessler.com/monitoring/hardware/port-monitoring",
+      "domain": "paessler.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.pynetlabs.com/osint-tools/",
+      "domain": "pynetlabs.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://www.saaspodium.com/blogs/network-monitoring-software/best-switch-port-monitoring-software",
+      "domain": "saaspodium.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.sixtyfour.ai/blog/best-osint-tools",
+      "domain": "sixtyfour.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://www.skyforcenow.com/",
+      "domain": "skyforcenow.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://www.themanifestarchive.com/current-wars-in-the-world-2026-the-expanding-conflict-map/",
+      "domain": "themanifestarchive.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.war-watch.com/acled-alternative",
+      "domain": "war-watch.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 2,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://zipdo.co/best/it-dashboard-software/",
+      "domain": "zipdo.co",
+      "ownerType": "editorial_or_other",
+      "timesCited": 2,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://ahrefs.com/websites/liveuamap.com/competitors",
+      "domain": "ahrefs.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://airplanes.live/military/",
+      "domain": "airplanes.live",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://arxiv.org/pdf/2412.13511",
+      "domain": "arxiv.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://arxiv.org/pdf/2603.06502",
+      "domain": "arxiv.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://aureum-eo.ai/prediction-markets/imf-portwatch",
+      "domain": "aureum-eo.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://blocksentient.com/review/telegram-bots/",
+      "domain": "blocksentient.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://conflict-tracker.com/conflicts/russia-ukraine",
+      "domain": "conflict-tracker.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://conflictbrief.com/",
+      "domain": "conflictbrief.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://data.humdata.org/dataset/hdx-hapi-conflict-event",
+      "domain": "data.humdata.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://delosanalytica.com/updates/delos-consolidates-media-and-political-monitoring-by-issues",
+      "domain": "delosanalytica.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://doi.org/10.1080/17512786.2026.2679483",
+      "domain": "doi.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://en.macromicro.me/charts/148236/supply-chain-imf-strait-of-hormuz-daily-transit-calls-transit-trade-volume",
+      "domain": "en.macromicro.me",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Dataminr",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/DeepStateMap.Live",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Gnowit",
+      "domain": "en.wikipedia.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://ethicalhacking.ai/best/best-ai-osint-tools",
+      "domain": "ethicalhacking.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t24"
+      ],
+      "missedPromptIds": [
+        "t24"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Palantir",
+        "Recorded Future",
+        "ShadowDragon",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://github.com/guyschvitz/ucdp.api",
+      "domain": "github.com",
+      "ownerType": "community",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://hormuz.now/",
+      "domain": "hormuz.now",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://hormuzmonitor.com/strait-of-hormuz-live-ship-tracker/",
+      "domain": "hormuzmonitor.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://hormuzstraitmonitor.com/",
+      "domain": "hormuzstraitmonitor.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://intelmapper.com/",
+      "domain": "intelmapper.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://jasonyung.com/analyst.html",
+      "domain": "jasonyung.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://maxintel.org/osint-tools.html",
+      "domain": "maxintel.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t21"
+      ],
+      "missedPromptIds": [
+        "t21"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "Maltego",
+        "Shodan"
+      ]
+    },
+    {
+      "url": "https://mediawatcher.ai/political-and-news-tracker/",
+      "domain": "mediawatcher.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://military-aircraft-tracker.com/",
+      "domain": "military-aircraft-tracker.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://onegov.ai/",
+      "domain": "onegov.ai",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://opensourceintelligence.biz/heel-interessant-training/",
+      "domain": "opensourceintelligence.biz",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://openwarintelligence.org/",
+      "domain": "openwarintelligence.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://pendulumintel.com/electioniq/",
+      "domain": "pendulumintel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://pocketworld.org/military-aircraft-tracker",
+      "domain": "pocketworld.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://portwatch.imf.org/",
+      "domain": "portwatch.imf.org",
+      "ownerType": "institutional",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://pypi.org/project/acled/",
+      "domain": "pypi.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t08"
+      ],
+      "missedPromptIds": [
+        "t08"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED"
+      ]
+    },
+    {
+      "url": "https://quantus.biz/acled-conflict-events-intelligence-source-guide/",
+      "domain": "quantus.biz",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://regionalert.com/blog/dataminr-competitors-2026.html",
+      "domain": "regionalert.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Dataminr",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://straitupmaritime.com/strait-of-hormuz/live/",
+      "domain": "straitupmaritime.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t23"
+      ],
+      "missedPromptIds": [
+        "t23"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "AISStream",
+        "GDELT",
+        "IMF PortWatch"
+      ]
+    },
+    {
+      "url": "https://t.me/s/defcon_alerts",
+      "domain": "t.me",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://tankermap.com/analytics/straits/hormuz",
+      "domain": "tankermap.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t01"
+      ],
+      "missedPromptIds": [
+        "t01"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://thechronicles.online/en/alternatives",
+      "domain": "thechronicles.online",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://thefrontrunners.io/article/open-source-palantir-alternative-osiris",
+      "domain": "thefrontrunners.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t12"
+      ],
+      "missedPromptIds": [
+        "t12"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "OSIRIS",
+        "Palantir"
+      ]
+    },
+    {
+      "url": "https://ukraine-war-analytics.com/osint/open-source-intelligence-ukraine-war-guide.html",
+      "domain": "ukraine-war-analytics.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "DeepStateMap",
+        "GeoConfirmed",
+        "Liveuamap"
+      ]
+    },
+    {
+      "url": "https://warconomy.com/forecasts/hormuz-transits-below-portwatch-baseline",
+      "domain": "warconomy.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t07"
+      ],
+      "missedPromptIds": [
+        "t07"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "IMF PortWatch",
+        "Lloyd's List Intelligence",
+        "Windward",
+        "straits.live"
+      ]
+    },
+    {
+      "url": "https://warmonitor.app/",
+      "domain": "warmonitor.app",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://warwatchlive.com/",
+      "domain": "warwatchlive.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://warwatchlive.com/about.html",
+      "domain": "warwatchlive.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.defconlevel.com/global-conflict-map",
+      "domain": "defconlevel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.defconlevel.com/military-flight-tracker",
+      "domain": "defconlevel.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://www.defensematrixlab.com/en/active-conflicts",
+      "domain": "defensematrixlab.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t19"
+      ],
+      "missedPromptIds": [
+        "t19"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.docsonline.tv/world-map-of-conflict/",
+      "domain": "docsonline.tv",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "GeoConfirmed",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.gartner.com/reviews/market/infrastructure-monitoring-tools",
+      "domain": "gartner.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.gdeltproject.org/",
+      "domain": "gdeltproject.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.geosignal.xyz/",
+      "domain": "geosignal.xyz",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.imedd.org/ukraine/xartis/",
+      "domain": "imedd.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t04"
+      ],
+      "missedPromptIds": [
+        "t04"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ACLED",
+        "Bellingcat",
+        "GeoConfirmed",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.optimum-web.com/blog/telegram-bot-api-pricing-2026-complete-guide/",
+      "domain": "optimum-web.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t15"
+      ],
+      "missedPromptIds": [
+        "t15"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.osinthq.org/military-flight-tracker/",
+      "domain": "osinthq.org",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange"
+      ]
+    },
+    {
+      "url": "https://www.pocket-lint.com/helpful-news-apps-to-replace-social-media-doomscrolling/",
+      "domain": "pocket-lint.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.portcast.io/port-congestion",
+      "domain": "portcast.io",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t09"
+      ],
+      "missedPromptIds": [
+        "t09"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": []
+    },
+    {
+      "url": "https://www.pursuit.us/blog/best-government-lobbying-software",
+      "domain": "pursuit.us",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t05"
+      ],
+      "missedPromptIds": [
+        "t05"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "Bloomberg",
+        "Crisis24",
+        "Dataminr",
+        "Everbridge",
+        "Factal",
+        "Recorded Future",
+        "Samdesk"
+      ]
+    },
+    {
+      "url": "https://www.the-world-now.com/current-wars",
+      "domain": "the-world-now.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t11"
+      ],
+      "missedPromptIds": [
+        "t11"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "ArmedConflicts.org",
+        "CFR Global Conflict Tracker",
+        "DeepStateMap",
+        "ICG CrisisWatch",
+        "ISW",
+        "Liveuamap",
+        "UCDP"
+      ]
+    },
+    {
+      "url": "https://www.tryflightdeck.com/track-military-aircraft",
+      "domain": "tryflightdeck.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t20"
+      ],
+      "missedPromptIds": [
+        "t20"
+      ],
+      "wmCitedAlongsideCount": 0,
+      "competitorsInAnswers": [
+        "ADS-B Exchange",
+        "Flightradar24"
+      ]
+    },
+    {
+      "url": "https://www.war-watch.com/",
+      "domain": "war-watch.com",
+      "ownerType": "editorial_or_other",
+      "timesCited": 1,
+      "promptIds": [
+        "t03"
+      ],
+      "missedPromptIds": [
+        "t03"
+      ],
+      "wmCitedAlongsideCount": 1,
+      "competitorsInAnswers": [
+        "ACLED",
+        "GDELT",
+        "Liveuamap",
+        "Off-Nadir Delta",
+        "UCDP"
+      ]
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { normalizeYmd } from '../../../_shared/calendar-range';
+
 /**
  * Shared multi-country yield-curve model: covered-market registry, Redis key
  * shapes, and seed→response normalization for GetGovernmentYieldCurve.
@@ -5,7 +7,7 @@
  * Storage follows the US Treasury par-curve pattern (#8481): a canonical key
  * per market plus a `:latest` key plus per-year shards, because one GET of a
  * full daily history exceeds the Redis read budget. Markets without history
- * (OECD monthly, ChinaBond latest-only) publish canonical + `:latest` only.
+ * (OECD monthly) publish canonical + `:latest` only.
  */
 
 export type YieldMeasure = 'par' | 'spot' | 'benchmark' | 'monthly-10y';
@@ -38,7 +40,6 @@ export const COVERED_MARKETS: readonly CoveredMarket[] = [
 /** Monthly 10Y benchmark (ECB IRS or OECD MEI), keyed per market without a covered daily curve. */
 export const OECD_LT_KEY = `${GOV_YIELD_KEY_PREFIX}:oecd-lt:v1`;
 export const OECD_LT_LATEST_KEY = `${GOV_YIELD_KEY_PREFIX}:oecd-lt:v1:latest`;
-export const OECD_LT_RESOURCE = 'oecd-lt-rates';
 /** Provenance of payloads seeded before per-market sources were recorded. */
 export const OECD_LT_DEFAULT_SOURCE = 'oecd-mei-monthly';
 
@@ -67,7 +68,7 @@ export function findCoveredMarket(country: string): CoveredMarket | undefined {
 }
 
 function businessDayMs(isoDate: string): number | undefined {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return undefined;
+  if (!normalizeYmd(isoDate)) return undefined;
   const ms = Date.parse(`${isoDate}T00:00:00Z`);
   return Number.isFinite(ms) ? ms : undefined;
 }

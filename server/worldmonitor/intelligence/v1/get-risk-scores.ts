@@ -9,7 +9,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
 import { CROSS_BORDER_SOURCES, projectCrossBorderSnapshots } from '../../displacement/v1/cross-border-data';
-import iso3ToIso2Json from '../../../../shared/iso3-to-iso2.json';
+import iso3ToIso2Json from '../../../../scripts/shared/iso3-to-iso2.json';
 import { getCachedJson, readCachedJson, readCachedEnvelopeJson, setCachedJson, cachedFetchJsonWithMeta, runRedisPipeline } from '../../../_shared/redis';
 import { CLIMATE_ANOMALIES_KEY, CII_RISK_SCORE_CACHE_KEYS } from '../../../_shared/cache-keys';
 import { CII_DAY_MS, parseCiiDailyPoints } from '../../../../shared/cii-daily-history';
@@ -20,6 +20,7 @@ import {
   WILDFIRE_FIRES_SUMMARY_KEY,
   type WildfireFireIntensity,
 } from '../../../../scripts/shared/wildfire-fires-summary.mjs';
+import { parsePartyMonths } from '../../../../scripts/shared/ucdp-state-parties.cjs';
 import { TIER1_COUNTRIES } from './_shared';
 import { fetchAcledCached } from '../../../_shared/acled';
 import { isAcledConfigured } from '../../../_shared/acled-auth';
@@ -836,6 +837,8 @@ export function strikePressureBoost(pressure: number): number {
 
 export interface AuxiliarySources {
   ucdpEvents: any[];
+  // Full-window facts retained for v15; released v14 does not score this table.
+  ucdpPartyMonths?: ReturnType<typeof parsePartyMonths>;
   outages: any[];
   climate: any[];
   // Detections inside each Tier-1 country, from wildfire:fires-summary:v1
@@ -974,7 +977,7 @@ async function readRiskInputs(inputs: ReadonlyArray<RiskInput | null>): Promise<
 }
 
 async function fetchAuxiliarySources(): Promise<AuxiliarySources> {
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   const [ucdpRaw, outagesRaw, climateRaw, firesSummaryRaw, gpsRaw, iranRaw, orefRaw, advisoriesRaw, displacementCurrentRaw, insightsRaw, threatSummaryRaw, aviationRaw, earthquakesRaw, sanctionsRaw, sanctionsCountsRaw, temporalRaw, militaryCiiRaw, countryEventsRaw, strikePressureRaw] = await readRiskInputs([
     { key: 'conflict:ucdp-events:v1', raw: true },
     { key: 'infra:outages:v1', raw: true },
@@ -1202,6 +1205,7 @@ export function buildCiiAuxiliarySources(
 
   return {
     ucdpEvents: arr(ucdpRaw, 'events'),
+    ucdpPartyMonths: parsePartyMonths((ucdpRaw as { partyMonths?: unknown } | null)?.partyMonths),
     outages: arr(outagesRaw, 'outages'),
     climate: arr(climateRaw, 'anomalies'),
     fires: parseWildfireFiresSummary(firesRaw)?.byCountry ?? null,
@@ -1366,10 +1370,11 @@ export interface CiiCountryTerms {
 
 export function computeCIIScores(
   acled: Array<{ country: string; event_type: string; fatalities: number; daysAgo?: number }>,
-  aux: AuxiliarySources,
+  auxInput: Partial<AuxiliarySources>,
   trendOptions: CiiTrendComparisonOptions = {},
   termsSink?: Record<string, CiiCountryTerms>,
 ): CiiScore[] {
+  const aux: AuxiliarySources = { ...emptyAuxiliarySources(), ...auxInput };
   const computedAt = Number.isFinite(trendOptions.nowMs) ? Number(trendOptions.nowMs) : Date.now();
   const priorByRegion = buildPriorCiiScoreMap(trendOptions.priorScores);
   const data: Record<string, CountrySignals> = {};
@@ -1936,8 +1941,16 @@ export function countCiiRealtimeSignalDensityCoverage(
   const acledCoversTier1 = (acled ?? []).some((ev) => isTier1CountryCode(normalizeCountryName(ev.country)));
   const ucdpCoversTier1 = deriveUcdpIntensityByRegion(aux?.ucdpEvents, nowMs).size > 0;
   // GDELT stands in for ACLED only while the ACLED path is empty, as in computeCIIScores.
+  // Global summaries also retain article-only rows; those are availability,
+  // not conflict signal density. Preserve the pre-expansion signal test.
   const gdeltCoversTier1 = !(acled ?? []).length
-    && Object.keys(aux?.gdeltCountryEvents?.byCountry ?? {}).some(isTier1CountryCode);
+    && Object.entries(aux?.gdeltCountryEvents?.byCountry ?? {}).some(([code, row]) => (
+      isTier1CountryCode(code)
+      && ((row.conflict?.current ?? 0) > 0 || (row.conflict?.baselineMedian ?? 0) > 0
+        || (row.protest?.current ?? 0) > 0 || (row.protest?.baselineMedian ?? 0) > 0
+        || (row.week?.conflict ?? 0) > 0 || (row.week?.protest ?? 0) > 0
+        || row.strikes != null)
+    ));
   if (acledCoversTier1 || ucdpCoversTier1 || gdeltCoversTier1) {
     coveredFamilies.add('conflict');
   }

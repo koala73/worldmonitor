@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
-const after = <T>(ms: number, value: T): Promise<T> => new Promise((resolve) => setTimeout(() => resolve(value), ms));
+const after = <T>(ms: number, value: T): Promise<T> => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(value), ms);
+  timer.unref?.();
+});
 
 /**
  * Deadlock detector, not a latency budget.
@@ -19,9 +22,20 @@ const HANG_DEADLINE_MS = 15_000;
 
 async function settlesWithoutHanging<T>(work: Promise<T>, label: string): Promise<T> {
   const pending = Symbol('pending');
-  const outcome = await Promise.race([work, after(HANG_DEADLINE_MS, pending)]);
-  assert.notEqual(outcome, pending, `${label} never settled — the abort path did not fire`);
-  return outcome as T;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([
+      work,
+      new Promise<typeof pending>((resolve) => {
+        timer = setTimeout(() => resolve(pending), HANG_DEADLINE_MS);
+        timer.unref?.();
+      }),
+    ]);
+    assert.notEqual(outcome, pending, `${label} never settled — the abort path did not fire`);
+    return outcome as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Captured at module load, before any test swaps globalThis.fetch for a stub.

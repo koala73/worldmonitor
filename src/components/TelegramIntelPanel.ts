@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { validateUrl } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { isDesktopRuntime } from '@/services/runtime';
 import { hasPremiumAccess, PanelGateReason } from '@/services/panel-gating';
 import { h, replaceChildren, safeHtml } from '@/utils/dom-utils';
@@ -115,7 +115,6 @@ export class TelegramIntelPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.telegramIntel.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.createTabs();
     this.createControls();
@@ -144,7 +143,7 @@ export class TelegramIntelPanel extends Panel {
 
   private createControls(): void {
     this.inputEl = h('input', {
-      className: 'telegram-intel-input',
+      className: 'telegram-intel-input panel-input',
       type: 'text',
       disabled: true,
       placeholder: t('components.telegramIntel.watchlistPlaceholder'),
@@ -320,7 +319,7 @@ export class TelegramIntelPanel extends Panel {
     const memberCopy = channel.memberCount == null
       ? ''
       : t('components.telegramIntel.previewMembers', {
-        count: new Intl.NumberFormat().format(channel.memberCount),
+        count: new Intl.NumberFormat(getLocale()).format(channel.memberCount),
       });
 
     replaceChildren(this.previewEl,
@@ -484,7 +483,7 @@ export class TelegramIntelPanel extends Panel {
     const timeAgo = formatTelegramTime(item.ts);
     const itemDate = new Date(item.ts).getTime();
     const isLive = !Number.isNaN(itemDate) && (Date.now() - itemDate) < LIVE_THRESHOLD_MS;
-    const raw = item.text || '';
+    const raw = item.textTruncated ? `${item.text}…` : item.text || '';
     const escaped = raw
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')

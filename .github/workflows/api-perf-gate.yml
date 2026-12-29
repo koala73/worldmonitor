@@ -1,0 +1,56 @@
+name: API Perf Gate
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'server/**'
+      - 'shared/**'
+      - 'scripts/shared/rss-feed-codec.mjs'
+      - 'perf/**'
+      - '.github/workflows/api-perf-gate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'server/**'
+      - 'shared/**'
+      - 'scripts/shared/rss-feed-codec.mjs'
+      - 'perf/**'
+      - '.github/workflows/api-perf-gate.yml'
+
+concurrency:
+  group: api-perf-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  api-perf-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: '24'
+      - uses: ./.github/actions/install-root-deps
+      - name: Install k6 (pinned v1.0.0)
+        run: |
+          set -euo pipefail
+          K6_VERSION="v1.0.0"
+          K6_TAR="k6-${K6_VERSION}-linux-amd64.tar.gz"
+          K6_URL="https://github.com/grafana/k6/releases/download/${K6_VERSION}/${K6_TAR}"
+          for attempt in 1 2 3; do
+            if curl -fsSL --retry 2 --max-time 60 -o "/tmp/${K6_TAR}" "${K6_URL}"; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            sleep 3
+          done
+          tar -xzf "/tmp/${K6_TAR}" -C /tmp
+          sudo mv "/tmp/k6-${K6_VERSION}-linux-amd64/k6" /usr/local/bin/k6
+          k6 version
+      - name: Run API contract lock and k6 p95 regression gate
+        run: npm run perf:gate

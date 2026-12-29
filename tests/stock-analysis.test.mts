@@ -21,7 +21,15 @@ import {
   selectEarningsForSymbol,
   type AnalystData,
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
+import { __resetFetcherTimeoutForTests, __setFetcherTimeoutForTests } from '../server/_shared/redis.ts';
+import { drainLlmProviderAccepted } from '../server/_shared/response-headers.ts';
 import { MarketServiceClient } from '../src/generated/client/worldmonitor/market/v1/service_client.ts';
+
+// The gateway always hands the handler its Request; the handler marks
+// provider acceptance on it for the direct-LLM quota.
+function handlerCtx() {
+  return { request: new Request('https://www.worldmonitor.app/api/market/v1/analyze-stock') } as never;
+}
 
 const originalFetch = globalThis.fetch;
 
@@ -138,7 +146,7 @@ describe('analyzeStock handler', () => {
       throw new Error(`Unexpected URL: ${url}`);
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, {
+    const response = await analyzeStock(handlerCtx(), {
       symbol: 'AAPL',
       name: 'Apple',
       includeNews: true,
@@ -240,8 +248,8 @@ describe('analyzeStock handler', () => {
     let first;
     let second;
     try {
-      first = await analyzeStock({} as never, request);
-      second = await analyzeStock({} as never, request);
+      first = await analyzeStock(handlerCtx(), request);
+      second = await analyzeStock(handlerCtx(), request);
     } finally {
       console.warn = originalWarn;
       delete process.env.UPSTASH_REDIS_REST_URL;
@@ -469,13 +477,16 @@ describe('fetchYahooAnalystData', () => {
       throw new Error(`Unexpected URL: ${url}`);
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, {
+    const request = new Request('https://www.worldmonitor.app/api/market/v1/analyze-stock?symbol=BABA');
+    const response = await analyzeStock({ request } as never, {
       symbol: 'BABA',
       name: 'Alibaba',
       includeNews: true,
     });
 
     assert.equal(response.provider, 'openrouter');
+    // The provider billed this call; the gateway keeps its quota slot charged.
+    assert.equal(drainLlmProviderAccepted(request), true);
     assert.equal(response.fallback, false);
     assert.equal(response.fundamentals?.debtToEquity, 1.5);
     assert.equal(response.fundamentals?.financialCurrency, 'CNY');
@@ -565,7 +576,7 @@ describe('fetchYahooAnalystData', () => {
           }), { status: 200 });
         }) as typeof fetch;
 
-        const response = await analyzeStock({} as never, {
+        const response = await analyzeStock(handlerCtx(), {
           symbol: 'BABA',
           name: 'Alibaba',
           includeNews: true,
@@ -593,10 +604,61 @@ describe('fetchYahooAnalystData', () => {
     }
   }
 
+  // Production replies run to ~800 completion tokens at p99, so an 800-token cap
+  // cut ~1% of them off mid-JSON and served the rules template instead.
+  for (const { replyTokens, provider } of [
+    { replyTokens: 1_000, provider: 'openrouter' },
+    { replyTokens: 1_000_000, provider: 'generic' },
+  ]) {
+    it(`serves a ${replyTokens}-token model reply from ${provider}`, async () => {
+      process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+      process.env.LLM_API_URL = 'https://generic.example/v1/chat/completions';
+      process.env.LLM_API_KEY = 'test-generic-key';
+      process.env.LLM_MODEL = 'test-generic-model';
+      const narrative = { summary: 'Model summary.', action: 'Model action.' };
+      const reply = JSON.stringify({ technical: narrative, rating: narrative, newsSentiment: 0.2 });
+
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+        if (url.hostname === 'query1.finance.yahoo.com') {
+          const payload = url.pathname.startsWith('/v8/finance/chart/') ? mockChartPayload : mockQuoteSummaryPayload;
+          return new Response(JSON.stringify(payload), { status: 200 });
+        }
+        if (url.hostname === 'news.google.com') return new Response(mockNewsXml, { status: 200 });
+        if ((init?.method || 'GET') === 'GET') return new Response('ok', { status: 200 });
+
+        const maxTokens = (JSON.parse(String(init?.body)) as { max_tokens: number }).max_tokens;
+        const truncated = url.hostname === 'openrouter.ai' && maxTokens < replyTokens;
+        return new Response(JSON.stringify({
+          choices: [{
+            message: { content: truncated ? reply.slice(0, -20) : reply },
+            finish_reason: truncated ? 'length' : 'stop',
+          }],
+          usage: { completion_tokens: truncated ? maxTokens : 1_000 },
+        }), { status: 200 });
+      }) as typeof fetch;
+
+      const warnings: string[] = [];
+      const originalWarn = console.warn;
+      console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')); };
+      try {
+        const response = await analyzeStock(handlerCtx(), { symbol: 'BABA', name: 'Alibaba', includeNews: true });
+        assert.equal(response.provider, provider);
+        assert.equal(response.fallback, false);
+        assert.equal(response.summary, 'Model summary.');
+      } finally {
+        console.warn = originalWarn;
+      }
+      // A capped reply is reported as a token limit, not as bad model output.
+      assert.equal(warnings.some((line) => line.includes('Token-limited completion')), provider === 'generic');
+    });
+  }
+
   it('falls through to the next provider when headline sentiment is missing', async () => {
     process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
     process.env.LLM_API_URL = 'https://generic.example/v1/chat/completions';
     process.env.LLM_API_KEY = 'test-generic-key';
+    process.env.LLM_MODEL = 'test-generic-model';
     const llmPostUrls: string[] = [];
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -636,7 +698,7 @@ describe('fetchYahooAnalystData', () => {
       }), { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, {
+    const response = await analyzeStock(handlerCtx(), {
       symbol: 'BABA',
       name: 'Alibaba',
       includeNews: true,
@@ -648,6 +710,213 @@ describe('fetchYahooAnalystData', () => {
       'https://openrouter.ai/api/v1/chat/completions',
       'https://generic.example/v1/chat/completions',
     ]);
+  });
+});
+
+describe('analyzeStock request scheduling', () => {
+  type Leg = 'history' | 'analyst' | 'dividend' | 'payout' | 'extended' | 'news' | 'model' | 'other';
+  const YAHOO_LEGS: Leg[] = ['history', 'analyst', 'dividend', 'payout', 'extended'];
+  const preMarket = { now: new Date('2026-07-08T11:00:00Z') };
+  const narrative = {
+    summary: 'Model summary.', action: 'Hold.', confidence: 'Medium', whyNow: 'Now.',
+    technicalSummary: 'Trend.', newsSummary: 'News.', bullishFactors: ['Up'], riskFactors: ['Down'],
+  };
+
+  function legOf(url: string): Leg {
+    if (url.includes('range=6mo&interval=1d')) return 'history';
+    if (url.includes('modules=recommendationTrend')) return 'analyst';
+    if (url.includes('range=5y&interval=1mo')) return 'dividend';
+    if (url.includes('modules=summaryDetail')) return 'payout';
+    if (url.includes('range=1d&interval=5m')) return 'extended';
+    if (url.includes('news.google.com')) return 'news';
+    if (url.endsWith('/chat/completions')) return 'model';
+    return 'other';
+  }
+
+  function defaultReply(leg: Leg): Response {
+    if (leg === 'news') return new Response(mockNewsXml, { status: 200 });
+    if (leg === 'model') {
+      return new Response(JSON.stringify({
+        choices: [{
+          message: { content: JSON.stringify({ technical: narrative, rating: narrative, newsSentiment: 0.4 }) },
+          finish_reason: 'stop',
+        }],
+        usage: { total_tokens: 10 },
+      }), { status: 200 });
+    }
+    if (leg === 'analyst' || leg === 'payout') {
+      return new Response(JSON.stringify(mockQuoteSummaryPayload), { status: 200 });
+    }
+    return new Response(JSON.stringify(mockChartPayload), { status: 200 });
+  }
+
+  /**
+   * Serves every leg from fixtures. A held leg stays pending until released,
+   * so a test observes what starts while it waits without depending on timers.
+   */
+  function installLegs(options: { hold?: Leg[]; replies?: Partial<Record<Leg, () => Response>> } = {}) {
+    process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+    const started: Leg[] = [];
+    const gates = new Map((options.hold ?? []).map((leg) => {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      return [leg, { released, release }] as const;
+    }));
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const leg = legOf(url);
+      started.push(leg);
+      await gates.get(leg)?.released;
+      return options.replies?.[leg]?.() ?? defaultReply(leg);
+    }) as typeof fetch;
+    releaseAll = () => { for (const gate of gates.values()) gate.release(); };
+    return {
+      started,
+      release: (leg: Leg) => gates.get(leg)!.release(),
+      count: (leg: Leg) => started.filter((entry) => entry === leg).length,
+      yahooOrder: () => started.filter((leg) => YAHOO_LEGS.includes(leg)),
+    };
+  }
+
+  async function waitUntil(condition: () => boolean, message: string) {
+    const deadline = Date.now() + 2_000;
+    while (!condition()) {
+      if (Date.now() > deadline) assert.fail(message);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
+
+  // A request left running by a failed assertion would call the next test's mock.
+  let inFlight: Promise<unknown> = Promise.resolve();
+  let releaseAll = () => {};
+  afterEach(async () => {
+    releaseAll();
+    await inFlight.catch(() => {});
+  });
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const analyze = (symbol: string) => {
+    const request = analyzeStock(handlerCtx(), { symbol, name: symbol, includeNews: true }, preMarket);
+    inFlight = request;
+    return request;
+  };
+  const comparable = (response: Awaited<ReturnType<typeof analyze>>) => (
+    { ...response, generatedAt: '', analysisId: '' }
+  );
+
+  it('starts the news search once history succeeds, without waiting for analyst data', async () => {
+    const legs = installLegs({ hold: ['analyst'] });
+    const pending = analyze('SCHEDA');
+    await waitUntil(() => legs.count('news') === 1, 'news search waited for analyst data');
+    await settle();
+    // The prompt does use analyst fundamentals.
+    assert.equal(legs.count('model'), 0);
+    legs.release('analyst');
+    const response = await pending;
+    assert.equal(response.provider, 'openrouter');
+    assert.equal(response.headlines.length, 2);
+  });
+
+  for (const held of ['dividend', 'extended'] as const) {
+    it(`runs the model while ${held} data is pending, and still waits for it`, async () => {
+      const legs = installLegs({ hold: [held] });
+      let settled = false;
+      const pending = analyze(`SCHED${held[0]}`).finally(() => { settled = true; });
+      await waitUntil(() => legs.count('model') === 1, `model waited for ${held} data`);
+      await settle();
+      assert.equal(settled, false, 'the response must include the late data');
+      legs.release(held);
+      await pending;
+    });
+  }
+
+  it('returns the same response and Yahoo order whichever leg finishes last', async () => {
+    const expected = ['history', 'analyst', 'dividend', 'payout', 'extended'];
+    const baselineLegs = installLegs();
+    const baseline = comparable(await analyze('SCHEDC'));
+    assert.deepEqual([...baselineLegs.yahooOrder()].sort(), [...expected].sort());
+    assert.deepEqual(baselineLegs.yahooOrder().slice(0, 3), expected.slice(0, 3));
+
+    for (const held of ['analyst', 'dividend', 'extended', 'news', 'model'] as const) {
+      const legs = installLegs({ hold: [held] });
+      const pending = analyze('SCHEDC');
+      // The news search result is cached per symbol only when Redis is set, so
+      // each run starts every leg.
+      await waitUntil(() => legs.count(held) === 1, `${held} never started`);
+      await settle();
+      legs.release(held);
+      assert.deepEqual(comparable(await pending), baseline, `held ${held}`);
+      assert.deepEqual(legs.yahooOrder(), baselineLegs.yahooOrder(), `held ${held}`);
+      assert.equal(legs.count('news'), 1);
+      assert.equal(legs.count('model'), 1);
+    }
+  });
+
+  for (const [name, reply] of [
+    ['a failed', () => new Response('upstream error', { status: 503 })],
+    ['an unknown-symbol', () => new Response('{}', { status: 404 })],
+    ['an empty', () => new Response(JSON.stringify({ chart: { result: [] } }), { status: 200 })],
+  ] as const) {
+    it(`spends no news search or model call on ${name} history`, async () => {
+      const legs = installLegs({ hold: ['analyst'], replies: { history: reply } });
+      const pending = analyze('SCHEDH');
+      await waitUntil(() => legs.count('analyst') === 1, 'analyst never started');
+      await settle();
+      legs.release('analyst');
+      const response = await pending;
+      await settle();
+      assert.equal(response.available, false);
+      assert.deepEqual(legs.started, ['history', 'analyst']);
+    });
+  }
+
+  it('keeps the model result when every side fetch fails', async () => {
+    const fail = () => { throw new TypeError('fetch failed'); };
+    const legs = installLegs({ replies: { dividend: fail, payout: fail, extended: fail } });
+    const response = await analyze('SCHEDS');
+    assert.equal(response.provider, 'openrouter');
+    assert.equal(response.summary, 'Model summary.');
+    assert.equal(response.dividendYield, 0);
+    assert.equal(response.extendedPrice, undefined);
+    assert.equal(legs.count('model'), 1);
+  });
+
+  it('falls back to rules when the model fails before side data arrives', async () => {
+    const legs = installLegs({
+      hold: ['extended'],
+      replies: { model: () => new Response('{}', { status: 400 }) },
+    });
+    const pending = analyze('SCHEDM');
+    await waitUntil(() => legs.count('model') >= 1 && legs.count('extended') === 1, 'model or extended never started');
+    await settle();
+    legs.release('extended');
+    const response = await pending;
+    assert.equal(response.available, true);
+    assert.equal(response.provider, 'rules');
+    assert.equal(response.fallback, true);
+  });
+
+  it('surfaces a news timeout to the caller, handled, with no model call', async () => {
+    const legs = installLegs({ hold: ['news', 'analyst'] });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    __setFetcherTimeoutForTests(10);
+    try {
+      const pending = analyze('SCHEDN');
+      const rejected = assert.rejects(pending, { name: 'CachedFetchTimeoutError' });
+      await waitUntil(() => legs.count('news') === 1, 'news never started');
+      // The news search rejects here, while analyst data is still pending.
+      await settle();
+      legs.release('analyst');
+      await rejected;
+      await settle();
+      assert.deepEqual(unhandled, []);
+      assert.equal(legs.count('model'), 0);
+    } finally {
+      __resetFetcherTimeoutForTests();
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 });
 
@@ -938,6 +1207,30 @@ describe('buildAnalysisResponse risk-analytics surfacing', () => {
   });
 });
 
+describe('buildTechnicalSnapshot factor classification', () => {
+  const downtrend = (amplitude: number, slope: number) => buildTechnicalSnapshot(Array.from({ length: 80 }, (_, i) => {
+    const close = 200 - i * slope + (i % 4 < 2 ? amplitude : -amplitude);
+    return { timestamp: 1_700_000_000_000 + i * 86_400_000, open: close, high: close + 1, low: close - 1, close, volume: 1_000_000 };
+  }));
+
+  it('lists bearish MACD as a risk and keeps neutral RSI out of both lists', () => {
+    const technical = downtrend(5, 0.3);
+    assert.equal(technical.macdStatus, 'Bearish');
+    assert.equal(technical.rsiStatus, 'Neutral');
+    assert.ok(technical.riskFactors.includes(technical.macdSignal));
+    assert.ok(!technical.bullishFactors.includes(technical.macdSignal));
+    assert.ok(!technical.bullishFactors.includes(technical.rsiSignal));
+    assert.ok(!technical.riskFactors.includes(technical.rsiSignal));
+  });
+
+  it('lists weak RSI as a risk', () => {
+    const technical = downtrend(2, 0.5);
+    assert.equal(technical.rsiStatus, 'Weak');
+    assert.ok(technical.riskFactors.includes(technical.rsiSignal));
+    assert.ok(!technical.bullishFactors.includes(technical.rsiSignal));
+  });
+});
+
 describe('deriveSignal', () => {
   it('keeps the technicals-only thresholds and trend gates', () => {
     assert.equal(deriveSignal(80, 'Strong bull'), 'Strong buy');
@@ -1118,7 +1411,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
+    const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
 
     assert.equal(response.available, true);
     assert.equal(typeof response.compositeScore, 'number');
@@ -1140,7 +1433,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
+    const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
     const trendStatus = response.trendStatus as Parameters<typeof deriveSignal>[1];
 
     assert.equal(response.available, true);
@@ -1180,7 +1473,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
+    const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
 
     assert.equal(response.available, true);
     assert.equal(response.fundamentalScore, undefined);

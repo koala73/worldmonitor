@@ -389,19 +389,11 @@ async function readLedgerEntry(entryKey) {
 
 async function listRunIdsForDay(storageConfig, generatedAt) {
   if (storageConfig.mode !== 's3') throw new Error('locating a run without a runId needs the S3 trace credentials');
-  const { getR2StorageClient } = await import('./_r2-storage.mjs');
-  const { ListObjectsV2Command } = await import('@aws-sdk/client-s3');
-  const client = await getR2StorageClient(storageConfig);
+  const { listR2CommonPrefixes } = await import('./_r2-storage.mjs');
   const day = new Date(generatedAt).toISOString().slice(0, 10).replace(/-/g, '/');
   const prefix = `${storageConfig.basePrefix}/${day}/`;
-  const runIds = [];
-  let token;
-  do {
-    const page = await client.send(new ListObjectsV2Command({ Bucket: storageConfig.bucket, Prefix: prefix, Delimiter: '/', ContinuationToken: token }));
-    for (const item of page.CommonPrefixes || []) runIds.push(item.Prefix.slice(prefix.length).replace(/\/$/, ''));
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
-  return runIds;
+  const commonPrefixes = await listR2CommonPrefixes(storageConfig, prefix, '/');
+  return commonPrefixes.map((item) => item.slice(prefix.length).replace(/\/$/, ''));
 }
 
 /** Run ids minted shortly before `generatedAt`, latest first. */

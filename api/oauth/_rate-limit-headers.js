@@ -33,15 +33,14 @@ export function oauthRateLimitHeaders(result, windowSec = OAUTH_RATE_LIMIT_WINDO
     ? Number(result.reset)
     : now + windowSec * 1000;
   const retryAfterSec = Math.max(1, Math.ceil((limiterResetMs - now) / 1000));
-  // Hand rateLimitHeaders a reset on a whole second from this one clock read.
-  // It reads the clock again for RateLimit-Reset, and ceil() of the same
-  // whole-second delta stays put under sub-second drift, so Retry-After and
-  // RateLimit-Reset agree, including the one-second floor.
+  // Hand rateLimitHeaders this same clock read, so Retry-After and
+  // RateLimit-Reset agree however late it runs.
   return rateLimitHeaders({
     limit,
     remaining: 0,
     resetMs: now + retryAfterSec * 1000,
     retryAfterSec,
     windowSec,
+    nowMs: now,
   });
 }

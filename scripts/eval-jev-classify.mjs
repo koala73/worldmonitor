@@ -27,6 +27,7 @@ import {
   jevEndpoint, JEV_MODEL, THREAT_LEVELS, buildJevRequest, parseJevAnswers, hasNonLatinLetters,
 } from '../shared/jev-classify.js';
 import { isAcceptableDigest } from './shared/digest-acceptance.mjs';
+import { classifyCacheIdentity } from '../shared/story-identity.js';
 
 const args = Object.fromEntries(
   process.argv.slice(2).join(' ').split('--').filter(Boolean).map((a) => {
@@ -67,14 +68,17 @@ async function redis(command) {
 
 const parseMaybe = (v) => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return null; } };
 const cacheKey = (title) =>
-  `classify:sebuf:v6:${crypto.createHash('sha256').update(title.toLowerCase()).digest('hex').slice(0, 16)}`;
+  `classify:sebuf:v6:${crypto.createHash('sha256').update(classifyCacheIdentity(title)).digest('hex').slice(0, 16)}`;
 
 async function shadowReport() {
   const rows = (await redis(['LRANGE', 'classify:jev-shadow:v1', 0, LIMIT - 1]) ?? []).map(parseMaybe).filter(Boolean);
-  if (rows.length === 0) { console.log('shadow log is empty (is TYPESAFE_API_KEY set on the ais-relay Railway service?)'); return; }
+  if (rows.length === 0) { console.log('shadow log is empty (does the ais-relay Railway service have TYPESAFE_API_KEY, or JEV_SHADOW_ROUTE=openrouter with OPENROUTER_API_KEY? Its logs name the failure when the shadow pauses)'); return; }
   const flips = rows.filter((r) => r.alertFlip);
   const span = `${new Date(rows.at(-1).at).toISOString()} .. ${new Date(rows[0].at).toISOString()}`;
   console.log(`${rows.length} disagreements, ${flips.length} alert flips, ${span}`);
+  // Rows before #12625 carry no model: they are jev-1.13.0 on TypeSafe direct.
+  const models = Map.groupBy(rows, (r) => r.model ?? 'jev-1.13.0');
+  console.log(`  by model: ${[...models].map(([model, list]) => `${model} ${list.length}`).join(', ')}`);
   console.log(`  Jev alerts, LLM does not: ${flips.filter((r) => r.jev === 'critical' || r.jev === 'high').length}`);
   console.log(`  LLM alerts, Jev does not: ${flips.filter((r) => r.llm === 'critical' || r.llm === 'high').length}`);
   for (const r of [...flips, ...rows.filter((x) => !x.alertFlip)]) {
@@ -103,7 +107,8 @@ async function loadLabelledTitles() {
     }
     console.error(`  ${variant}: ${titles.size - before} new titles`);
   }
-  const all = [...titles.keys()];
+  // One title per cache key: copies of a story share one label.
+  const all = [...new Map([...titles.keys()].map((title) => [cacheKey(title), title])).values()];
   const labelled = [];
   for (let i = 0; i < all.length; i += 200) {
     const chunk = all.slice(i, i + 200);

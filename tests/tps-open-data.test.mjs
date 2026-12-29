@@ -22,6 +22,7 @@ import {
   buildTpsMciSnapshot,
   fetchTpsCallsAttended,
   fetchTpsMci,
+  fetchTpsMciNewestReportDate,
   fetchTpsOpenData,
   interpretArcGisPage,
   isAllowedTpsCkanUrl,
@@ -161,6 +162,75 @@ function stableFetch(features, metadata = null, objectIdField = 'OBJECTID') {
 }
 
 describe('TPS Open Data pagination and semantics (#7012, #7036)', () => {
+  it('retries only the timed-out ArcGIS read with a fresh deadline and the same frozen IDs', async () => {
+    const rows = [feature(mciAttrs()), feature(mciAttrs({ OBJECTID: 2, EVENT_UNIQUE_ID: 'GO-2026-101' }))];
+    const respond = stableFetch(rows, metadataBody({
+      maxRecordCount: TPS_MCI_PAGE_CAP, fields: TPS_MCI_REQUIRED_FIELDS, serviceItemId: TPS_MCI_SERVICE_ITEM_ID,
+    }));
+    const reads = [];
+    const result = await fetchTpsMci({
+      pageSize: 1,
+      fetchImpl: async (url, init) => {
+        const params = requestParams(url, init);
+        const stage = params.get('objectIds') ?? (params.has('returnIdsOnly') ? 'ids' : params.has('outStatistics') ? 'newest' : 'metadata');
+        reads.push({ stage, init });
+        if (stage === '2' && reads.length === 5) throw new DOMException('timed out', 'TimeoutError');
+        return respond(url, init);
+      },
+    });
+    assert.deepEqual(reads.map(r => r.stage), ['metadata', 'newest', 'ids', '1', '2', '2']);
+    assert.notEqual(reads[4].init.signal, reads[5].init.signal);
+    assert.equal(reads[4].init.body, reads[5].init.body);
+    assert.equal(result.ok, true);
+    assert.equal(result.snapshot.records.length, 2);
+  });
+
+  it('retries a stalled ArcGIS body once but rejects malformed JSON immediately', async () => {
+    let reads = 0;
+    const fetchImpl = async () => {
+      reads++;
+      if (reads === 1) {
+        const stalled = new Response();
+        stalled.arrayBuffer = async () => { throw new DOMException('timed out', 'TimeoutError'); };
+        return stalled;
+      }
+      return jsonResponse({ features: [feature({ newestReportDate: REPORT })] });
+    };
+    assert.equal(await fetchTpsMciNewestReportDate({ fetchImpl }), REPORT);
+    assert.equal(reads, 2);
+    await assert.rejects(fetchTpsMciNewestReportDate({
+      fetchImpl: async () => { reads++; return new Response('{'); },
+    }), /malformed_json:mci:newest/);
+    assert.equal(reads, 3);
+  });
+
+  it('caps both ArcGIS attempts and stays inside smaller caller budgets', async (t) => {
+    const deadlines = [];
+    t.mock.method(AbortSignal, 'timeout', ms => {
+      deadlines.push(ms);
+      return AbortSignal.abort(new DOMException('timed out', 'TimeoutError'));
+    });
+    const fetchImpl = async (_url, { signal }) => signal.throwIfAborted();
+    for (const [timeoutMs, expected] of [[undefined, [10_000, 10_000]], [5001, [2501, 2500]], [1, [1]]]) {
+      await assert.rejects(fetchTpsMciNewestReportDate({ fetchImpl, timeoutMs }), /timeout:mci:newest/);
+      assert.deepEqual(deadlines.splice(0), expected);
+    }
+  });
+
+  it('bounds repeated metadata timeouts and never retries an HTTP rejection', async () => {
+    for (const [status, expectedCalls] of [[null, 2], [429, 1]]) {
+      let calls = 0;
+      const result = await fetchTpsMci({ fetchImpl: async () => {
+        calls++;
+        if (status) return jsonResponse({}, { status });
+        throw new DOMException('timed out', 'TimeoutError');
+      } });
+      assert.equal(calls, expectedCalls);
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, status ? 'http_429:metadata' : 'timeout:metadata');
+    }
+  });
+
   it('pages past the 2000-record MCI cap', async () => {
     const first = Array.from({ length: 2000 }, (_, i) => feature(mciAttrs({ OBJECTID: i + 1, EVENT_UNIQUE_ID: `GO-2026-${i}` })));
     const second = Array.from({ length: 250 }, (_, i) => feature(mciAttrs({ OBJECTID: 2001 + i, EVENT_UNIQUE_ID: `GO-2026-${2000 + i}` })));

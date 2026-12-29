@@ -54,6 +54,26 @@ test('Kenya requests one active page without 429 retries and drops staff and bid
   assert.doesNotMatch(JSON.stringify(result), /private-/);
 });
 
+// The portal sorts active tenders by soonest close. Keeping its first page
+// kept only notices that closed within a day, so a single 429 left the
+// three-day last-good retention with nothing to serve (2026-12-01 incident).
+test('Kenya keeps the most recently published notices, not the soonest to close', async () => {
+  let request;
+  const notice = (id, published, close) => ({ id, title: `Tender ${id}`, status_id: 1, terminated: 0, published: 1,
+    published_at: published, close_at: close, pe: { name: 'Public agency' } });
+  const closingSoon = Array.from({ length: 150 }, (_, i) => notice(i + 1, '2026-10-01 00:00:00', '2026-11-03 10:00:00'));
+  const recent = Array.from({ length: 50 }, (_, i) => notice(1000 + i, `2026-11-0${1 + (i % 2)} 00:00:00`, '2026-11-30 10:00:00'));
+  const result = await fetchKenya({ now: NOW, fetchJsonFn: async (url) => {
+    request = new URL(url);
+    return { data: [...closingSoon, ...recent] };
+  } });
+  assert.ok(Number(request.searchParams.get('perpage')) >= 500, 'requests every active notice in one page');
+  assert.equal(result.records.length, 100);
+  const kept = new Set(result.records.map((record) => record.sourceNoticeId));
+  for (const { id } of recent) assert.ok(kept.has(String(id)), `recent notice ${id} kept`);
+  assert.equal(result.records.filter((record) => record.deadline.startsWith('2026-11-30')).length, 50);
+});
+
 test('South Africa reads OCDS and excludes expired and cancelled notices', async () => {
   const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => ({ releases: [
     release(), release({ ocid: 'cancelled', tender: { ...release().tender, status: 'cancelled' } }),
@@ -63,6 +83,63 @@ test('South Africa reads OCDS and excludes expired and cancelled notices', async
   assert.equal(result.records[0].countryCode, 'ZA');
   assert.equal(result.records[0].sourceNoticeId, 'ocds-test-1');
   assert.match(result.records[0].officialUrl, /^https:\/\/www.etenders.gov.za\//);
+});
+
+test('South Africa widens the OCDS window and pages until 100 open notices fill the feed', async () => {
+  const requests = [];
+  const notice = (prefix, index, deadline = END) => release({
+    ocid: `${prefix}-${index}`, id: `${prefix}-${index}`, date: '2026-10-28T12:00:00Z',
+    tender: { ...release().tender, id: `${prefix}-${index}`, tenderPeriod: { endDate: deadline } },
+  });
+  const firstPage = [
+    ...Array.from({ length: 60 }, (_, index) => notice('open-a', index)),
+    ...Array.from({ length: 40 }, (_, index) => notice('expired-a', index, '2026-10-01T00:00:00Z')),
+  ];
+  const secondPage = Array.from({ length: 40 }, (_, index) => notice('open-b', index));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    const request = new URL(url);
+    requests.push(request);
+    return { releases: Number(request.searchParams.get('PageNumber')) === 1 ? firstPage : secondPage };
+  } });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].searchParams.get('PageNumber'), '1');
+  assert.equal(requests[0].searchParams.get('PageSize'), '100');
+  assert.equal(requests[0].searchParams.get('dateFrom'), '2026-07-31');
+  assert.equal(requests[0].searchParams.get('dateTo'), '2026-10-29');
+  assert.equal(requests[1].searchParams.get('PageNumber'), '2');
+  assert.equal(result.records.length, 100);
+  assert.equal(result.records.filter((record) => record.sourceNoticeId.startsWith('expired-a')).length, 0);
+  assert.equal(result.records.filter((record) => record.sourceNoticeId.startsWith('open-b')).length, 40);
+});
+
+test('South Africa stops paging when the latest page has no next link', async () => {
+  let requests = 0;
+  const releases = Array.from({ length: 100 }, (_, index) => release({
+    ocid: `expired-${index}`, id: `expired-${index}`,
+    tender: { ...release().tender, id: `expired-${index}`, tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } },
+  }));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => {
+    requests += 1;
+    return { releases, links: {} };
+  } });
+  assert.equal(requests, 1);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.status.state, 'ok');
+});
+
+test('South Africa stops after five pages when full pages hold no open notices', async () => {
+  let requests = 0;
+  const page = (pageNumber) => Array.from({ length: 100 }, (_, index) => release({
+    ocid: `expired-${pageNumber}-${index}`, id: `expired-${pageNumber}-${index}`,
+    tender: { ...release().tender, id: `expired-${pageNumber}-${index}`, tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } },
+  }));
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    requests += 1;
+    return { releases: page(new URL(url).searchParams.get('PageNumber')) };
+  } });
+  assert.equal(requests, 5);
+  assert.equal(result.records.length, 0);
+  assert.equal(result.status.state, 'ok');
 });
 
 test('a later OCDS cancellation suppresses an earlier active process in either response order', async () => {
@@ -134,6 +211,52 @@ test('Chile follows only the fixed official detail API and rejects incomplete de
   assert.equal(result.records[0].countryCode, 'CL');
   await assert.rejects(fetchChile({ now: NOW, fetchJsonFn: async (url) => String(url).includes('listaOCDS')
     ? { data: [{ ocid: 'ocds-70d2nz-123-LE26' }] } : { error: 'changed' } }), /releases/);
+});
+
+test('Chile reports the Mercado Público error envelope instead of a missing-data parse failure', async () => {
+  const envelope = { status: 500, detail: 'Unable to connect to the remote server   at ChileCompra.OCDS.Dato.ListadoDescarga.Obtener(String añoMes) in D:\\a\\1\\s\\ListadoDescarga.cs:line 0' };
+  await assert.rejects(fetchChile({ now: NOW, fetchJsonFn: async () => envelope }), (error) => {
+    assert.equal(error.message, 'Mercado Público returned status 500: Unable to connect to the remote server');
+    assert.equal(error.status, 500);
+    return true;
+  });
+  await assert.rejects(fetchChile({ now: NOW, fetchJsonFn: async (url) => String(url).includes('listaOCDS')
+    ? { data: [{ ocid: 'ocds-70d2nz-123-LE26' }] } : { status: 404, detail: 'No se encontraron resultados.' } }),
+  /Mercado Público returned status 404: No se encontraron resultados\./);
+});
+
+test('Chile reads the previous month while the new month has no listing yet', async () => {
+  // Observed 2026-12-01 to 12-04: the December listing answered the 404
+  // envelope while November listed 5,751 releases.
+  const empty = { status: 404, detail: 'No se encontraron resultados.' };
+  const listed = (calls, months) => async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('listaOCDS')) {
+      const month = String(url).match(/listaOCDSAgnoMes\/(\d{4}\/\d{1,2})\//)[1];
+      return months.includes(month) ? { data: [{ ocid: 'ocds-70d2nz-123-LE26' }] } : empty;
+    }
+    return { releases: [release({ tender: { ...release().tender, id: '123-LE26', tenderPeriod: { endDate: '2027-02-01T12:00:00Z' } } })] };
+  };
+  const december = [];
+  const result = await fetchChile({ now: Date.parse('2026-12-03T12:00:00Z'), fetchJsonFn: listed(december, ['2026/11']) });
+  assert.deepEqual(december.slice(0, 2).map(u => u.match(/listaOCDSAgnoMes\/(\d{4}\/\d{1,2})\//)[1]), ['2026/12', '2026/11']);
+  assert.equal(result.records.length, 1);
+  const january = [];
+  await fetchChile({ now: Date.parse('2027-01-02T12:00:00Z'), fetchJsonFn: listed(january, ['2026/12']) });
+  assert.deepEqual(january.slice(0, 2).map(u => u.match(/listaOCDSAgnoMes\/(\d{4}\/\d{1,2})\//)[1]), ['2027/1', '2026/12']);
+  // A listing that is current is read alone.
+  const current = [];
+  await fetchChile({ now: Date.parse('2026-12-20T12:00:00Z'), fetchJsonFn: listed(current, ['2026/12', '2026/11']) });
+  assert.equal(current.filter(u => u.includes('listaOCDS')).length, 1);
+  // Two empty months are a real failure, and other listing errors never fall back.
+  await assert.rejects(fetchChile({ now: Date.parse('2026-12-03T12:00:00Z'), fetchJsonFn: listed([], []) }),
+    /Mercado Público returned status 404/);
+  const failed = [];
+  await assert.rejects(fetchChile({ now: Date.parse('2026-12-03T12:00:00Z'), fetchJsonFn: async (url) => {
+    failed.push(String(url));
+    return { status: 500, detail: 'Unable to connect to the remote server' };
+  } }), /status 500/);
+  assert.equal(failed.length, 1);
 });
 
 test('Brazil reads active proposals across modalities and builds an official PNCP link', async () => {
@@ -266,7 +389,7 @@ test('each added source accepts valid empty responses and has a strict official 
   }
 });
 
-test('added sources retain last-good records only within their own 24-hour success clock', async () => {
+test('added sources retain last-good records only within their own 3-day success clock', async () => {
   const record = (await fetchKenya({ now: NOW, fetchJsonFn: async () => ({ data: [{ id: 1, title: 'Water supply',
     status_id: 1, terminated: 0, published: 1, close_at: '2026-11-09 10:00:00' }] }) })).records[0];
   const prior = { fetchedAt: NOW, dataAvailable: true, tenders: [record], sourceStatuses: [{
@@ -276,11 +399,41 @@ test('added sources retain last-good records only within their own 24-hour succe
     settled: [{ status: 'rejected', reason: new Error('HTTP 429') }], attemptedAt: new Date(now).toISOString() });
   const retained = failed(NOW + 60_000, prior);
   assert.equal(retained.sourceStatuses[0].state, 'stale');
-  const lateDay = failed(NOW + (24 * 60 - 1) * 60_000, retained);
+  const lateDay = failed(NOW + (3 * 24 * 60 - 1) * 60_000, retained);
   assert.equal(lateDay.sourceStatuses[0].state, 'stale');
   assert.equal(lateDay.tenders.length, 1);
-  const expired = failed(NOW + 24 * 60 * 60_000, lateDay);
+  const expired = failed(NOW + 3 * 24 * 60 * 60_000, lateDay);
   assert.equal(expired.tenders.length, 0);
   assert.equal(expired.sourceStatuses[0].state, 'error');
   assert.equal(expired.sourceStatuses[0].lastSuccessfulAt, new Date(NOW).toISOString());
+});
+
+test('South Africa skips a page that keeps answering HTTP 500 and reads the next one', async () => {
+  const pages = [];
+  const result = await fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    const page = new URL(url).searchParams.get('PageNumber');
+    pages.push(page);
+    if (page === '1') throw Object.assign(new Error('HTTP 500'), { status: 500 });
+    return { releases: [release()] };
+  } });
+  assert.deepEqual(pages, ['1', '2']);
+  assert.equal(result.records.length, 1);
+});
+
+test('South Africa keeps notices already read past an HTTP 500 page but rejects on any other page failure', async () => {
+  const readWithSecondPageFailing = (error) => fetchSouthAfrica({ now: NOW, fetchJsonFn: async (url) => {
+    if (new URL(url).searchParams.get('PageNumber') !== '1') throw error;
+    return { releases: Array.from({ length: 100 }, (_, i) => release({ ocid: `n-${i}`,
+      tender: { ...release().tender, id: `n-${i}`, ...(i ? { tenderPeriod: { endDate: '2026-10-01T00:00:00Z' } } : {}) } })) };
+  } });
+  const skipped = await readWithSecondPageFailing(Object.assign(new Error('HTTP 500'), { status: 500 }));
+  assert.equal(skipped.records.length, 1);
+  // A rejection lets the merge retain last-good records instead of replacing them with a partial read.
+  await assert.rejects(readWithSecondPageFailing(new Error('fetch failed')), /fetch failed/);
+});
+
+test('South Africa fails when no page yields an open notice and a page failed', async () => {
+  await assert.rejects(fetchSouthAfrica({ now: NOW, fetchJsonFn: async () => {
+    throw Object.assign(new Error('HTTP 500'), { status: 500 });
+  } }), /HTTP 500/);
 });

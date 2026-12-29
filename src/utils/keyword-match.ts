@@ -74,14 +74,28 @@ function matchSingleWord(words: Set<string>, keyword: string): boolean {
   return false;
 }
 
-export function matchKeyword(tokens: TokenizedTitle, keyword: string): boolean {
+export interface PreparedKeyword {
+  words: string[];
+  /** Words in order for a phrase; empty for a single word. */
+  phrase: string[];
+}
+
+/** Prepare a keyword once when matching it against many headlines. */
+export function prepareKeyword(keyword: string): PreparedKeyword {
   const words = normalizeForMatch(keyword)
     .split(/[^\p{L}\p{N}\p{M}']+/u)
     .map(w => w.replace(/^'+|'+$/g, ''))
     .filter((w): w is string => w.length > 0);
+  return { words, phrase: words.length > 1 ? tokenizeForMatch(keyword).ordered : [] };
+}
+
+export function matchKeyword(tokens: TokenizedTitle, keyword: string): boolean {
+  return matchPreparedKeyword(tokens, prepareKeyword(keyword));
+}
+
+export function matchPreparedKeyword(tokens: TokenizedTitle, { words, phrase: parts }: PreparedKeyword): boolean {
   if (words.length === 0) return false;
   if (words.length === 1) return matchSingleWord(tokens.words, words[0]!);
-  const { ordered: parts } = tokenizeForMatch(keyword);
   const { ordered } = tokens;
   for (let i = 0; i <= ordered.length - parts.length; i++) {
     let match = true;

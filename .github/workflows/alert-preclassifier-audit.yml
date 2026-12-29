@@ -1,0 +1,127 @@
+name: Alert Pre-classifier Audit
+
+# Temporary, for #11492: runs scripts/audit-alert-preclassifier-loss.mjs once
+# a day, posts the result on the issue, and persists the structured day summary
+# (or failure sentinel) to Redis for the unified daily readout digest. Remove
+# together with alert-reference-capture.yml.
+#
+# A day can be audited 36 hours after it ends, so the 12:15 UTC run audits the
+# day before yesterday (it settled at 12:00), leaving >2h jitter headroom before
+# the 14:35 UTC daily readout digest. The score log keeps 7 days: a dropped
+# scheduled run can be redone by a manual dispatch with that date within 5 days.
+#
+# The only writes are fresh classify-event verdicts under the
+# classify:sebuf:v6:caller: namespace (never the rows the digest and relay
+# read, roughly 250 to 550 OpenRouter calls a day) and the day's summary under
+# shadow:alert-preclassifier-audit:v1:<day> (or failure sentinel under
+# shadow:alert-preclassifier-audit-status:v1:<day>, 30-day TTL).
+on:
+  schedule:
+    - cron: '15 12 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Day to audit (YYYY-MM-DD, UTC); empty = the day before yesterday'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: alert-preclassifier-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    # Holds the production Redis token, so it runs only main's code.
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Pick the day
+        id: day
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+        run: |
+          day="${INPUT_DATE:-$(date -u -d '2 days ago' +%F)}"
+          [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "bad date: $day"; exit 1; }
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+
+      - name: Audit the day
+        env:
+          DAY: ${{ steps.day.outputs.day }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -o pipefail
+          node --import tsx scripts/audit-alert-preclassifier-loss.mjs --date "$DAY" --summary summary.json 2>&1 | tee audit.txt
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: alert-preclassifier-audit-${{ steps.day.outputs.day }}
+          path: audit.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Post the result on #11492
+        if: always() && steps.day.outputs.day != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAY: ${{ steps.day.outputs.day }}
+          OUTCOME: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Headlines come from outside feeds: a backtick in one could close
+          # the fence and post live markdown, so the comment gets none.
+          touch audit.txt
+          tr '`' "'" < audit.txt > clean.txt
+          # The Coverage and per-feed cap sections close the report and judge
+          # the counts above, so the story lines are cut first. A headline can
+          # carry its own "Coverage:" line, so the split is at the last one;
+          # the lines after the real one name catalog feeds, never headlines.
+          split=$(grep -n '^Coverage: ' clean.txt | tail -n 1 | cut -d: -f1)
+          if [ -n "$split" ]; then
+            head -n "$((split - 1))" clean.txt > body.txt
+            tail -n "+$split" clean.txt > tail.txt
+          else
+            cp clean.txt body.txt
+            : > tail.txt
+          fi
+          cut_notice() { printf '\n[... %s cut; the full report is the run artifact ...]\n\n' "$1"; }
+          {
+            echo "Daily pre-classifier audit for **$DAY** ($OUTCOME, [run]($RUN_URL))"
+            echo
+            echo '```text'
+            [ -s clean.txt ] || echo 'no output'
+            head -c 45000 body.txt
+            [ "$(wc -c < body.txt)" -le 45000 ] || cut_notice 'story lines'
+            head -c 12000 tail.txt
+            [ "$(wc -c < tail.txt)" -le 12000 ] || cut_notice 'coverage and per-feed cap lines'
+            echo '```'
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh issue comment 11492 --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+      # Persist the structured summary (or crash sentinel) after the issue
+      # comment so a Redis write failure never costs the issue its record.
+      - name: Persist summary for daily readout
+        if: always() && steps.day.outputs.day != ''
+        env:
+          DAY: ${{ steps.day.outputs.day }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: node --import tsx scripts/store-alert-preclassifier-summary.mjs --date "$DAY" --summary summary.json --run-url "$RUN_URL"

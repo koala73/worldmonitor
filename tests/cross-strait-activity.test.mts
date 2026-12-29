@@ -45,7 +45,11 @@ import {
   projectCrossStraitActivityBootstrap,
   writeSourceHealth,
 } from '../scripts/seed-cross-strait-activity.mjs';
-import { isCrossStraitActivitySnapshot } from '../src/components/cross-strait-activity-summary';
+import {
+  buildCrossStraitActivityPanelModel,
+  isCrossStraitActivitySnapshot,
+} from '../src/components/cross-strait-activity-summary';
+import { withoutContentFreshness } from './helpers/cross-strait-observations.mjs';
 
 const fixtureRoot = resolve(import.meta.dirname, 'fixtures/cross-strait-activity');
 const fixture = (name: string) => readFileSync(resolve(fixtureRoot, name), 'utf8');
@@ -1504,6 +1508,53 @@ describe('quantified cross-Strait activity (#5575)', () => {
     );
   });
 
+  it('marks reviewed Japan reports stale once they age past the content window', () => {
+    const mnd = parseTaiwanMndDetail(fixture('mnd-detail.html'), {
+      sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+      retrievedAt,
+      expectedPublicationDay: '2026-07-25',
+    });
+    const japanFreshness = (generatedAt: string) => {
+      const snapshot = buildCrossStraitActivitySnapshot({
+        generatedAt,
+        previousSnapshot: null,
+        mndOutcome: { ok: true, requestCount: 2, observations: [mnd] },
+        japanOutcome: { ok: true, requestCount: 1, availableDocumentUrls: [] },
+      });
+      const japan = snapshot.observations.filter((row: { sourceId: string }) => row.sourceId === 'japan-mod');
+      for (const row of japan) assert.equal(validateDecisionSignalProvenance(row.provenance).ok, true);
+      return {
+        snapshot,
+        states: Object.fromEntries(japan.map((row: { reportingDay: string; provenance: any }) => [
+          row.reportingDay,
+          row.provenance.claims.content_freshness.value,
+        ])),
+      };
+    };
+
+    const july = japanFreshness('2026-07-25T09:00:00.000Z');
+    assert.equal(july.states['2026-07-21'].state, 'current');
+    assert.equal(july.states['2026-07-06'].state, 'stale');
+
+    const november = japanFreshness('2026-11-25T00:20:41.404Z');
+    assert.deepEqual(november.states['2026-07-21'], {
+      state: 'stale',
+      assessedAt: '2026-11-25T00:20:41.404Z',
+      contentAsOf: '2026-07-20T21:00:00.000Z',
+    });
+    assert.equal(november.states['2026-07-06'].state, 'stale');
+
+    const model = buildCrossStraitActivityPanelModel(november.snapshot);
+    assert.deepEqual(model.japan.map((row) => row.reportingLabel), [
+      '2026-07-21 · 127 days old; not current activity',
+      '2026-07-06 · 142 days old; not current activity',
+    ]);
+    assert.equal(
+      buildCrossStraitActivityPanelModel(july.snapshot).japan[0].reportingLabel,
+      '2026-07-21',
+    );
+  });
+
   it('enforces streamed response limits and the staged request ceiling', async () => {
     await assert.rejects(
       () => readBoundedTextResponse(new Response('unavailable', { status: 503 }), 64),
@@ -1877,10 +1928,10 @@ describe('quantified cross-Strait activity (#5575)', () => {
         ?.unreviewedCandidateCount,
     );
     assert.deepEqual(
-      snapshot.observations.filter((row: { sourceId: string }) => row.sourceId === 'japan-mod'),
-      previousSnapshot.observations.filter(
+      withoutContentFreshness(snapshot.observations.filter((row: { sourceId: string }) => row.sourceId === 'japan-mod')),
+      withoutContentFreshness(previousSnapshot.observations.filter(
         (row: { sourceId: string }) => row.sourceId === 'japan-mod',
-      ),
+      )),
     );
   });
 
@@ -3159,6 +3210,39 @@ describe('quantified cross-Strait activity (#5575)', () => {
     assert.equal(mnd.requestDiagnostics[1].recoveredVia, 'direct');
   });
 
+  it('retries an MND list through the proxy when direct returns 200 with an empty body', async () => {
+    // Production since 2026-12-23: MND answers Railway egress with HTTP 200 and
+    // a zero-byte body, while the residential proxy receives the full list.
+    const transports: string[] = [];
+    const snapshot = await fetchCrossStraitActivitySnapshot({
+      now: Date.parse(retrievedAt), proxyUrl: '', mndProxyUrl: 'https://proxy.test',
+      sleepFn: async () => {},
+      fetchFn: async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes('mod.go.jp')) return new Response(usableJapanEnglishIndex);
+        transports.push(`direct:${new URL(url).pathname}`);
+        return new Response('', { status: 200 });
+      },
+      proxyRequestFn: async (url: string) => {
+        transports.push(`proxy:${new URL(url).pathname}`);
+        return { status: 200, buffer: Buffer.from(url.includes('plaactlist')
+          ? mndListWithCount(1) : fixture('mnd-detail.html')) };
+      },
+    });
+    const mnd = snapshot.sources.find(source => source.id === 'taiwan-mnd');
+
+    assert.deepEqual(transports.slice(0, 2), ['direct:/en/news/plaactlist', 'proxy:/en/news/plaactlist']);
+    assert.ok(transports.slice(2).every(row => row.startsWith('proxy:')));
+    assert.ok(transports.includes('proxy:/en/News/PLAAct/90000'));
+    assert.equal(mnd.transportStatus, 'fresh');
+    assert.deepEqual(mnd.errorCodes, []);
+    const { elapsedMs, ...listFailure } = mnd.requestDiagnostics[0];
+    assert.deepEqual(listFailure, {
+      path: '/en/news/plaactlist', purpose: 'list', attempt: 1,
+      stage: 'parse', httpStatus: 200, errorCode: 'MND_LIST_ROWS_MISSING', recoveredVia: 'proxy',
+    });
+  });
+
   it('uses direct retry when a preferred proxy later times out on an MND detail', async () => {
     const transports: string[] = [];
     const secondDetailUrl = 'https://www.mnd.gov.tw/en/News/PLAAct/90001';
@@ -4063,7 +4147,10 @@ describe('quantified cross-Strait activity (#5575)', () => {
     if (failure === 'timeout') assert.equal(detailCalls[0], original.sourceUrl);
     assert.equal(new Set(detailCalls).size, failure === 'timeout' ? MND_REFRESH_DETAIL_REQUESTS_PER_RUN : 0);
     assert.ok(mnd.requestDiagnostics.every((row: { purpose: string }) => row.purpose === 'refresh'));
-    assert.deepEqual(snapshot.observations, previousSnapshot.observations);
+    assert.deepEqual(
+      withoutContentFreshness(snapshot.observations),
+      withoutContentFreshness(previousSnapshot.observations),
+    );
   });
   }
 

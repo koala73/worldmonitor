@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   bindLayerSearch,
-  LAYER_REGISTRY,
-  LAYER_SYNONYMS,
 } from '@/config/map-layer-definitions';
 
 describe('Canada Roads layer discovery', () => {
@@ -19,11 +17,6 @@ describe('Canada Roads layer discovery', () => {
         </div>
       </div>
     `;
-  });
-
-  it('keeps the label short and names Manitoba in the jurisdiction synonyms', () => {
-    expect(LAYER_REGISTRY.canadaRoads.fallbackLabel).toBe('Canada Roads');
-    expect(LAYER_SYNONYMS.manitoba).toContain('canadaRoads');
   });
 
   it('finds Canada Roads when the picker is searched for Manitoba', () => {

@@ -20,7 +20,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 
 import { isCallerPremium } from '../../../_shared/premium-check';
-import { cachedFetchJson, getCachedJson } from '../../../_shared/redis';
+import { cachedFetchJsonWithMeta, getCachedJson } from '../../../_shared/redis';
 import { lazyFetchBilateralHs4 } from './_bilateral-hs4-lazy';
 import { ROUTE_IMPACT_KEY } from '../../../_shared/cache-keys';
 import { CHOKEPOINT_REGISTRY } from '../../../_shared/chokepoint-registry';
@@ -29,6 +29,14 @@ import { getCachedResilienceScores } from '../../resilience/v1/_shared';
 import COUNTRY_PORT_CLUSTERS from '../../../../scripts/shared/country-port-clusters.json';
 
 const CACHE_TTL_SECONDS = 86400; // 24h
+const TRANSIENT_CACHE_TTL_SECONDS = 120; // 2m negative cache for upstream unavailability
+
+class LazyFetchInFlightError extends Error {
+  constructor() {
+    super('lazy bilateral-hs4 fetch already in flight');
+    this.name = 'LazyFetchInFlightError';
+  }
+}
 
 interface PortClusterEntry { nearestRouteIds: string[]; coastSide: string; }
 
@@ -136,7 +144,7 @@ export async function readResilienceScore(iso2: string): Promise<number> {
   }
 }
 
-async function computeImpact(req: GetRouteImpactRequest): Promise<GetRouteImpactResponse | null> {
+async function computeImpact(req: GetRouteImpactRequest): Promise<GetRouteImpactResponse> {
   const fromIso2 = req.fromIso2.trim().toUpperCase();
   const toIso2 = req.toIso2.trim().toUpperCase();
   const hs2 = req.hs2.trim().replace(/\D/g, '') || '27';
@@ -151,14 +159,13 @@ async function computeImpact(req: GetRouteImpactRequest): Promise<GetRouteImpact
   if (!rawPayload) {
     const lazyResult = await lazyFetchBilateralHs4(toIso2);
     if (!lazyResult) {
-      // null = sentinel exists (permanent negative) or concurrent fetch in-flight (transient).
-      // Return null so cachedFetchJson uses short negative-TTL (120s).
-      return null;
+      // null = concurrent fetch in-flight (transient).
+      return emptyResponse(req, 'lazy');
     }
     if (lazyResult.products.length === 0) {
       if (lazyResult.comtradeSource === 'lazy' || lazyResult.rateLimited) {
-        // Transient: fetch error, timeout, or 429. Short-cache via null.
-        return null;
+        // Transient: fetch error, timeout, or 429.
+        return emptyResponse(req, 'unavailable');
       }
       // Permanent empty: country has no bilateral data in Comtrade. Safe to cache long-term.
       return emptyResponse(req, 'empty');
@@ -236,14 +243,35 @@ export async function getRouteImpact(
   }
 
   const cacheKey = ROUTE_IMPACT_KEY(fromIso2, toIso2, hs2);
+  const loadImpact = async (): Promise<GetRouteImpactResponse> => {
+    try {
+      const { data } = await cachedFetchJsonWithMeta<GetRouteImpactResponse>(
+        cacheKey,
+        CACHE_TTL_SECONDS,
+        async () => {
+          const computed = await computeImpact({ fromIso2, toIso2, hs2 });
+          if (computed.comtradeSource === 'lazy') throw new LazyFetchInFlightError();
+          if (computed.comtradeSource === 'unavailable') return null;
+          return computed;
+        },
+        TRANSIENT_CACHE_TTL_SECONDS,
+        { isCallerLocalError: (err) => err instanceof LazyFetchInFlightError },
+      );
+      if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.comtradeSource !== 'string') {
+        return emptyResponse({ fromIso2, toIso2, hs2 }, 'unavailable');
+      }
+      return data;
+    } catch (err) {
+      if (err instanceof LazyFetchInFlightError) {
+        return emptyResponse({ fromIso2, toIso2, hs2 }, 'lazy');
+      }
+      return emptyResponse({ fromIso2, toIso2, hs2 }, 'unavailable');
+    }
+  };
+
   const [result, resilienceScore] = await Promise.all([
-    cachedFetchJson<GetRouteImpactResponse>(
-      cacheKey,
-      CACHE_TTL_SECONDS,
-      async () => computeImpact({ fromIso2, toIso2, hs2 }),
-    ),
+    loadImpact(),
     readResilienceScore(toIso2),
   ]);
-  if (!result) return emptyResponse(req, 'lazy');
   return { ...result, resilienceScore };
 }

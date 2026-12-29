@@ -85,16 +85,16 @@ export function renderMaterialEvent(event: ProjectedMaterialEvent, nowMs: number
   const timeLabel = filedAtLabel(event.filedAtMs, nowMs, locale);
 
   return `
-    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04)">
+    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
       <div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0;padding-top:1px">
-        <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 5px;border-radius:3px;background:rgba(52,152,219,0.15);color:#3498db;letter-spacing:0.04em">${escapeHtml(event.form)}</span>
-        ${primary ? `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:1px 4px;border-radius:3px;background:rgba(255,255,255,0.08);color:var(--text-dim)">${escapeHtml(primary.code)}${escapeHtml(extraItems)}</span>` : ''}
+        <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);background:color-mix(in srgb, var(--semantic-info) var(--tint), transparent);color:var(--semantic-low-text, var(--semantic-info));letter-spacing:0.04em">${escapeHtml(event.form)}</span>
+        ${primary ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:1px 4px;border-radius:var(--radius-sm);background:var(--overlay-medium);color:var(--text-dim)">${escapeHtml(primary.code)}${escapeHtml(extraItems)}</span>` : ''}
       </div>
       <div style="flex:1;min-width:0">
-        <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text);overflow-wrap:break-word">${companyHtml}</div>
-        ${primary ? `<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(primary.description)}</div>` : ''}
+        <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);overflow-wrap:break-word">${companyHtml}</div>
+        ${primary ? `<div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(primary.description)}</div>` : ''}
       </div>
-      ${timeLabel ? `<div style="flex-shrink:0;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);padding-top:1px">${escapeHtml(timeLabel)}</div>` : ''}
+      ${timeLabel ? `<div style="flex-shrink:0;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);padding-top:1px">${escapeHtml(timeLabel)}</div>` : ''}
     </div>`;
 }
 

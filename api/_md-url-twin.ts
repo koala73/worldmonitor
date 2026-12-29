@@ -102,22 +102,27 @@ export function resolveMarkdownTwinPath(req: Request): string | null {
 const API_REWRITE_PAGE_PATHS = new Set([
   '/docs/mcp',
   '/mcp',
+  '/mcp/claude',
   '/a2a',
   '/ask',
   '/agent/auth',
   '/oauth/token',
+  '/oauth/revoke',
   '/oauth/register',
   '/oauth/authorize',
   '/oauth/authorize-pro',
+  '/oauth/ema/trusted-issuer',
   '/.well-known/oauth-protected-resource',
   '/.well-known/oauth-authorization-server',
   '/.well-known/mcp',
   '/.well-known/mcp.json',
   '/.well-known/http-message-signatures-directory',
+  '/data/v1/chokepoints',
 ]);
 const API_REWRITE_PAGE_PREFIXES = [
   '/.well-known/oauth-protected-resource/',
   '/.well-known/oauth-authorization-server/',
+  '/data/v1/chokepoints/',
 ] as const;
 
 function namesApiFunction(path: string): boolean {

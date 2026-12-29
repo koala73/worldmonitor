@@ -19,6 +19,7 @@ import {
   buildWesternPacificCycloneSnapshot,
   fetchHkoWarnings,
 } from './natural/western-pacific-cyclones.mjs';
+import { naturalEventHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -70,12 +71,17 @@ const DAYS = 30;
 const WILDFIRE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const SOURCE_REQUEST_TIMEOUT_MS = 15_000;
 const SOURCE_REQUEST_BUDGET_MS = 30_500;
-// GDACS MAP serves DR (~2.9 MB) and TC (~0.8 MB) in 17-32 s on a healthy day,
-// first byte alone 6-11 s, so the shared 15 s cap failed them routinely. Its
-// six per-type requests run concurrently beside EONET and NHC, so the longer
-// budget stays well inside the bundle's 180 s section timeout.
-const GDACS_REQUEST_TIMEOUT_MS = 45_000;
-const GDACS_REQUEST_BUDGET_MS = 60_500;
+// GDACS MAP can take about 80 s to send headers, so the first attempt gets
+// 100 s. A fast failure (reset, 404, 503) still retries inside the remaining
+// budget; a full-length timeout leaves ~10 s, so the budget bounds the type.
+// The six types run alongside EONET, NHC and HKO within the standalone
+// seeder's 240 s fetch phase (120 s lock TTL plus 120 s margin).
+const GDACS_REQUEST_TIMEOUT_MS = 100_000;
+const GDACS_REQUEST_BUDGET_MS = 110_000;
+// MAP has no VO route, and its TC route sends ~0.87 MB of impact polygons and
+// tracks that failed on 103 of ~336 Railway ticks in the week to 2026-12-14
+// (#12547). SEARCH returns the same storms as points in about 10 KB.
+const GDACS_SEARCH_TYPES = new Set(['VO', 'TC']);
 const SOURCE_TRANSPORT_CODES = new Set([
   'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE',
   'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
@@ -126,7 +132,8 @@ function validEonetRecords(records) {
   return Array.isArray(records) && records.every(event =>
     typeof event?.id === 'string' && event.id.length > 0
     && typeof event.title === 'string' && NATURAL_EVENT_CATEGORIES.has(event.category)
-    && validPosition(event.lon, event.lat) && Number.isFinite(event.date) && event.date > 0);
+    && validPosition(event.lon, event.lat) && Number.isFinite(event.date) && event.date > 0
+    && (event.startedAt === undefined || (Number.isFinite(event.startedAt) && event.startedAt > 0)));
 }
 
 function validGdacsFeatures(features, eventtype) {
@@ -135,7 +142,7 @@ function validGdacsFeatures(features, eventtype) {
     const coordinates = feature?.geometry?.coordinates;
     return props?.eventtype === eventtype && props.eventid != null && String(props.eventid).length > 0
       && typeof props.alertlevel === 'string' && Number.isFinite(Date.parse(props.fromdate))
-      && (eventtype !== 'VO' || [true, false, 'true', 'false'].includes(props.iscurrent))
+      && (!GDACS_SEARCH_TYPES.has(eventtype) || [true, false, 'true', 'false'].includes(props.iscurrent))
       && feature.geometry?.type === 'Point' && Array.isArray(coordinates)
       && validPosition(coordinates[0], coordinates[1]);
   });
@@ -280,6 +287,12 @@ async function fetchEventSourceJson(source, url, fetchFn, noContentValue, {
       if (!res.ok) {
         stage = 'http';
         const error = httpRetryError(res, { remainingBudgetMs: deadline - performance.now() });
+        // GDACS MAP intermittently answers backend timeouts with HTTP 404 (#12292),
+        // and SEARCH answers the same ticks with HTTP 400 (#12547); retry once
+        // inside the remaining 110 s budget instead of failing on attempt 1. A
+        // MAP 400 is its "Eventtype is required" contract error and stays final.
+        if (source.startsWith('gdacs:') && (res.status === 404
+          || (res.status === 400 && new URL(url).pathname.endsWith('/SEARCH')))) error.nonRetryable = false;
         await res.body?.cancel?.().catch(() => { throw error; });
         throw error;
       }
@@ -338,9 +351,15 @@ async function fetchEonet(days, fetchFn = globalThis.fetch, now = Date.now()) {
     if (latestGeo.type !== 'Point') continue;
 
     const eventDate = new Date(latestGeo.date);
+    const eventMs = eventDate.getTime();
+    let startedAt = eventMs;
+    for (const geo of event.geometry) {
+      const geoMs = new Date(geo?.date).getTime();
+      if (Number.isFinite(geoMs) && geoMs > 0 && geoMs < startedAt) startedAt = geoMs;
+    }
     const [lon, lat] = latestGeo.coordinates;
 
-    if (normalizedCategory === 'wildfires' && now - eventDate.getTime() > WILDFIRE_MAX_AGE_MS) continue;
+    if (normalizedCategory === 'wildfires' && now - eventMs > WILDFIRE_MAX_AGE_MS) continue;
 
     const source = event.sources?.[0];
     events.push({
@@ -351,7 +370,8 @@ async function fetchEonet(days, fetchFn = globalThis.fetch, now = Date.now()) {
       categoryTitle: category.title || '',
       lat,
       lon,
-      date: eventDate.getTime(),
+      date: eventMs,
+      startedAt,
       magnitude: latestGeo.magnitudeValue ?? 0,
       magnitudeUnit: latestGeo.magnitudeUnit || '',
       sourceUrl: source?.url || '',
@@ -439,31 +459,48 @@ function parseGdacsTcFields(props) {
 }
 
 async function fetchGdacsType(eventtype, fetchFn, now) {
-  // MAP requires one type, but its VO route returns 404. SEARCH supplies
-  // recent volcano events; their iscurrent field determines closure below.
-  // SEARCH answers an event-free date range with 204 and no body.
-  const url = new URL(eventtype === 'VO' ? GDACS_API.replace(/MAP$/, 'SEARCH') : GDACS_API);
-  if (eventtype === 'VO') {
+  // MAP requires one type. SEARCH serves VO and TC (GDACS_SEARCH_TYPES): it
+  // lists events whose last update falls in the date range, current or not,
+  // and answers an event-free range with 204 and no body. VO keeps ended
+  // volcanoes, marked closed below. TC keeps only current storms, the set MAP
+  // returned. Without alertlevel SEARCH lists Orange and Red only; TC asks for
+  // Green too so its snapshot holds every current storm, as MAP's did.
+  const search = GDACS_SEARCH_TYPES.has(eventtype);
+  const url = new URL(search ? GDACS_API.replace(/MAP$/, 'SEARCH') : GDACS_API);
+  if (search) {
     url.search = new URLSearchParams({
-      eventlist: 'VO',
+      eventlist: eventtype,
+      ...(eventtype === 'TC' ? { alertlevel: 'Green;Orange;Red' } : {}),
       fromDate: new Date(now - DAYS * 86_400_000).toISOString().slice(0, 10),
       toDate: new Date(now).toISOString().slice(0, 10),
       pageSize: '100', pageNumber: '1',
     }).toString();
   } else url.searchParams.set('eventtype', eventtype);
   const data = await fetchEventSourceJson(`gdacs:${eventtype}`, url.toString(), fetchFn,
-    eventtype === 'VO' ? { type: 'FeatureCollection', features: [] } : undefined,
+    search ? { type: 'FeatureCollection', features: [] } : undefined,
     { attemptTimeoutMs: GDACS_REQUEST_TIMEOUT_MS, budgetMs: GDACS_REQUEST_BUDGET_MS, userAgent: GDACS_USER_AGENT });
   if (!Array.isArray(data?.features) || data.features.some(feature =>
     !['Point', 'Polygon', 'MultiPolygon', 'LineString', 'MultiLineString'].includes(feature?.geometry?.type))) {
     throw new Error(`GDACS malformed response (${eventtype})`);
   }
-  if (eventtype === 'VO' && data.features.length >= 100) throw new Error('GDACS SEARCH page incomplete (VO)');
+  if (search && data.features.length >= 100) throw new Error(`GDACS SEARCH page incomplete (${eventtype})`);
   // MAP also carries impact polygons and forecast tracks. They are not event
   // records; retaining them would inflate snapshots without adding coverage.
   const points = data.features.filter(feature => feature.geometry.type === 'Point');
   if (!validGdacsFeatures(points, eventtype)) throw new Error(`GDACS malformed response (${eventtype})`);
+  if (eventtype === 'TC') return points.filter(feature => [true, 'true'].includes(feature.properties.iscurrent));
   return points;
+}
+
+// GDACS leaves empty slots in some multi-country names and descriptions:
+// "Drought in Aruba, , Brazil, …", "Drought in , Brazil", "… Ukraine, "
+// (#12045). Only empty slots go; a comma inside "1,200" has no space and stays.
+function withoutEmptyListSlots(text) {
+  return String(text || '')
+    .replace(/,\s*(?=,)/g, '')
+    .replace(/\b(in|of|for)\s*,\s*/gi, '$1 ')
+    .replace(/^\s*,\s*|\s*,\s*$/g, '')
+    .trim();
 }
 
 const GDACS_ALERT_RANK = { Red: 0, Orange: 1 };
@@ -509,14 +546,14 @@ export async function fetchGdacs(fetchFn = globalThis.fetch, { previousSources =
 
     const category = GDACS_TO_CATEGORY[props.eventtype] || 'manmade';
     const alertPrefix = props.alertlevel === 'Red' ? '\u{1F534} ' : props.alertlevel === 'Orange' ? '\u{1F7E0} ' : '';
-    const description = props.description || EVENT_TYPE_NAMES[props.eventtype] || props.eventtype;
+    const description = withoutEmptyListSlots(props.description) || EVENT_TYPE_NAMES[props.eventtype] || props.eventtype;
     const severity = props.severitydata?.severitytext || '';
 
     const tcFields = props.eventtype === 'TC' ? parseGdacsTcFields(props) : {};
 
     events.push({
       id: `gdacs-${props.eventtype}-${props.eventid}`,
-      title: `${alertPrefix}${props.name || ''}`,
+      title: `${alertPrefix}${withoutEmptyListSlots(props.name)}`,
       description: `${description}${severity ? ` - ${severity}` : ''}`,
       category,
       categoryTitle: description,
@@ -659,6 +696,20 @@ async function nhcQuery(layerId, expectedGeometryTypes, fetchFn = globalThis.fet
           nonRetryable: !bodyTransportFailure,
         },
       );
+    }
+    // ArcGIS reports a failed query as HTTP 200 with an `error` body. NOAA's
+    // "Unable to complete operation." (and any 5xx) is the server failing this
+    // one request and clears on retry (Sentry WORLDMONITOR-1AG). Any other
+    // error body, such as invalid parameters or a removed layer, stays a
+    // non-retryable invalid response so a lasting break is reported at once.
+    if (payload && typeof payload === 'object' && !('type' in payload)
+      && payload.error && typeof payload.error === 'object') {
+      const code = Number.isInteger(payload.error.code) ? payload.error.code : 'unknown';
+      const transient = (Number.isInteger(code) && code >= 500)
+        || /^unable to complete operation\.?$/i.test(String(payload.error.message ?? '').trim());
+      throw new NhcQueryError(`NHC layer ${layerId}: ArcGIS error ${code}`, transient
+        ? { code: 'NHC_POINT_REQUEST_FAILED' }
+        : { code: 'NHC_POINT_RESPONSE_INVALID', nonRetryable: true });
     }
     return parseNhcGeoJson(payload, layerId, expectedGeometryTypes);
   }, 1, 500);
@@ -1274,13 +1325,13 @@ export function runNaturalEventsSeed() {
     declareRecords,
     zeroIsValid: true,
     schemaVersion: 2,
-    maxStaleMin: 540,
+    maxStaleMin: 120,
     publishTransform: naturalEventsPublishTransform,
     beforePublish: async (data) => {
       await writeExtraKey(SOURCE_SNAPSHOT_KEY, data._sourceSnapshots, CACHE_TTL);
       await writeExtraKey(NHC_SNAPSHOT_KEY, data._nhcSnapshot, CACHE_TTL);
     },
-    afterPublish: naturalEventsAfterPublish,
+    afterPublish: withHistoryAfterPublish(naturalEventsAfterPublish, naturalEventHistoryAfterPublish),
     afterValidationSkip: async (data) => {
       await writeExtraKey(SOURCE_SNAPSHOT_KEY, data._sourceSnapshots, CACHE_TTL);
       await writeExtraKey(NHC_SNAPSHOT_KEY, data._nhcSnapshot, CACHE_TTL);

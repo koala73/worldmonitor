@@ -19,7 +19,7 @@
  */
 
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 
@@ -27,6 +27,8 @@ const modules = import.meta.glob("../**/*.ts");
 
 const USER = { subject: "user-tests-tickers", tokenIdentifier: "clerk|user-tests-tickers" };
 const VARIANT = "full";
+
+afterEach(() => vi.unstubAllEnvs());
 
 async function seedProEntitlement(t: ReturnType<typeof convexTest>) {
   await t.run(async (ctx) => {
@@ -239,4 +241,73 @@ describe("alertRules.tickers — persistence + normalization", () => {
     const row = await readRow(t);
     expect(row?.tickers).toEqual(["TSLA", "AMD"]);
   });
+
+  test("syncs tickers on an eligible free rule and preserves email opt-out", async () => {
+    const t = convexTest(schema, modules);
+    const userId = USER.subject;
+    await t.mutation(internal.alertRules.setAlertRulesForUser, {
+      userId, variant: VARIANT, enabled: true, eventTypes: ["watchlist_story_alert"],
+      sensitivity: "critical", countries: ["US"], channels: ["email"], tickers: ["NVDA"],
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { userId, alertsEmailOptOut: true, firstSeenAt: 1, lastSeenAt: 1 });
+    });
+
+    await t.mutation(internal.alertRules.syncWatchlistTickersForUser, { userId, variant: VARIANT, tickers: ["MSFT"] });
+    expect(await readRow(t)).toMatchObject({
+      enabled: true, countries: ["US"], channels: ["email"], eventTypes: ["watchlist_story_alert"], tickers: ["MSFT"],
+    });
+    expect(await t.query(internal.investigations.isAlertsEmailOptedOut, { userId })).toBe(true);
+  });
+
+  test("ticker-only repair skips newer scopes and rules that no longer opt in", async () => {
+    const t = convexTest(schema, modules);
+    const key = { userId: USER.subject, variant: VARIANT };
+    const repair = { ...key, tickers: ["NVDA"], expectedWatchlistTickers: [] };
+    expect(await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair)).toBeNull();
+    expect(await readRow(t)).toBeNull();
+
+    await t.mutation(internal.alertRules.setAlertRulesForUser, {
+      ...key, enabled: true, eventTypes: ["watchlist_story_alert"],
+      sensitivity: "critical", countries: ["US"], channels: [], tickers: ["MSFT"],
+    });
+    // A skipped compare-and-set reports the scope it kept.
+    expect(await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair)).toEqual({ tickers: ["MSFT"] });
+    expect((await readRow(t))?.tickers).toEqual(["MSFT"]);
+    vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-gateway");
+    const applied = await t.fetch("/relay/notification-channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer synthetic-gateway", "Content-Type": "application/json" },
+      body: JSON.stringify({ ...repair, action: "sync-watchlist-tickers", expectedWatchlistTickers: ["MSFT"] }),
+    });
+    expect(applied.status).toBe(200);
+    expect(await applied.json()).toEqual({ ok: true, tickers: ["NVDA"] });
+    expect((await readRow(t))?.tickers).toEqual(["NVDA"]);
+
+    await t.mutation(internal.alertRules.setNotificationConfigForUser, { ...key, eventTypes: [], tickers: [] });
+    expect(await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair)).toBeNull();
+    expect(await readRow(t)).toMatchObject({ eventTypes: [], tickers: [] });
+  });
+
+  test.each([
+    { countries: [], sensitivity: "critical" as const },
+    { countries: ["US", "CA", "MX", "BR"], sensitivity: "critical" as const },
+    { countries: ["US"], sensitivity: "all" as const },
+  ])(
+    "syncs a legacy free rule's tickers with stored scope $countries and sensitivity $sensitivity",
+    async ({ countries, sensitivity }) => {
+      const t = convexTest(schema, modules);
+      const key = { userId: USER.subject, variant: VARIANT };
+      const oldRule = {
+        ...key, enabled: true, eventTypes: ["watchlist_story_alert"],
+        sensitivity, digestMode: "realtime" as const,
+        countries, channels: ["email" as const], tickers: [],
+      };
+      await t.run(async (ctx) => { await ctx.db.insert("alertRules", { ...oldRule, updatedAt: 1 }); });
+
+      await t.mutation(internal.alertRules.syncWatchlistTickersForUser, { ...key, tickers: ["NVDA"] });
+
+      expect(await readRow(t)).toMatchObject({ ...oldRule, tickers: ["NVDA"] });
+    },
+  );
 });

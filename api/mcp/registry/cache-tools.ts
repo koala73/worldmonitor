@@ -1,11 +1,23 @@
+import { torontoSafetySourceById } from '../../../shared/toronto-safety.js';
+import { ECONOMIC_CALENDAR_KEY } from '../../../scripts/shared/economic-calendar-seed.mjs';
 import { spokenChokepointStatus, spokenForecastPredictions, spokenPredictionMarkets } from '../spoken-narrators';
 import { CROSS_BORDER_SOURCES, projectCrossBorderSnapshots } from '../../../server/worldmonitor/displacement/v1/cross-border-data';
 import { screenSanctions } from '../../../server/_shared/sanctions-screen';
+import {
+  authoritiesForSourceLists,
+  normalizeFlagRegistries,
+  normalizeSanctionsAuthority,
+  sourceListToAuthority,
+  splitSanctionsAttribution,
+} from '../../../shared/sanctions-attribution';
+import type { ListSanctionsPressureResponse } from '../../../src/generated/server/worldmonitor/sanctions/v1/service_server';
 import { COUNTRY_HISTORY_TOOL } from './country-history-tool';
 import { projectSupplyChainData } from './_shipping-freight';
+import { RESERVOIR_LEVELS_LABEL, RESERVOIR_LEVELS_OUTPUT_SCHEMA, RESERVOIR_STATUSES, projectReservoirLevels } from './_reservoir-levels';
 import { CAPITAL_FLOW_PAIR_LEG_SCHEMA, CAPITAL_FLOWS_MAX_COUNTRIES, CAPITAL_FLOWS_PAIRS_LABEL, CAPITAL_FLOWS_SORTS, projectCapitalFlows, type CapitalFlowsSort } from './_capital-flows';
 import ISO2_TO_ISO3 from '../../../shared/iso2-to-iso3.js';
 import { MARKET_ASSET_CLASSES } from '../../../shared/panel-admission';
+import { eiaWeeklySpotProvenance, isEnergyFuturesTicker, isStaleOilPrice, oilTapeMaxAgeMs } from '../../../shared/oil-price-observation';
 import { normalizeSocialVelocity } from '../../_social-velocity.js';
 // @ts-expect-error - existing Edge-safe JavaScript module has no declaration.
 import { assessContentAge } from '../../_content-age.js';
@@ -41,7 +53,6 @@ import { OUTLET_PROFILE_OUTPUT_PROPERTIES, OUTLET_PROFILE_REQUIRED, withOutletPr
 import { FLOW_SOURCE_WIRE_VALUES, narrowFlowSource } from '../../../server/_shared/flow-source';
 import { RECEIPT_FIELDS, selectMarketAlertScorecard, selectScorecardFields } from '../../../server/worldmonitor/forecast/v1/scorecard-fields';
 import { hasRedistributableProviderAttribution } from '../../../shared/provider-redistribution';
-import { torontoSafetySourceById } from '../../../shared/toronto-safety.js';
 import { accuracyAuditOverride, forecastAccuracyAudit, type ForecastAccuracyAudit } from '../../../shared/forecast-accuracy-audit.js';
 import { CII_RISK_SCORE_CACHE_KEYS } from '../../_cii-risk-cache-keys.js';
 // @ts-expect-error — generated Edge-safe JS mirror; authored types live in shared/bootstrap-tier-keys.d.ts
@@ -95,6 +106,43 @@ import {
   PREDICTION_MARKETS_UI_URI,
 } from '../ui/registry';
 
+const T_STR = { type: 'string' };
+const T_NUM = { type: 'number' };
+const T_INT = { type: 'integer' };
+const T_BOOL = { type: 'boolean' };
+const T_NULL_STR = { type: ['string', 'null'] };
+const T_NULL_NUM = { type: ['number', 'null'] };
+const T_STR_ARR = { type: 'array', items: T_STR };
+
+const IODA_SIGNAL_SCHEMA = { type: 'object', properties: {
+  band: { type: 'string', description: 'normal, degraded, outage, blackout or unknown.' },
+  ratio: { type: 'number', description: 'Latest readings over the 28-day median.' },
+  latestAt: { type: 'number', description: 'Newest reading, epoch milliseconds.' },
+  points: T_INT, reason: { type: 'string', description: 'Why the band is unknown, e.g. stale.' },
+} };
+const IODA_RANK: Record<string, number> = { normal: 1, degraded: 2, outage: 3, blackout: 4 };
+
+// Same rule as the Internet Disruptions panel: a datasource reading older than
+// 6 hours turns unknown on its own, and the country band is the worse of the
+// signals still current. Last-good data must not report an old reading as now.
+function expireIodaReadings(connectivity: unknown, nowMs: number): void {
+  const countries = (connectivity as { countries?: unknown } | null | undefined)?.countries;
+  if (!Array.isArray(countries)) return;
+  for (const country of countries as Record<string, unknown>[]) {
+    let band = 'unknown';
+    for (const name of ['activeProbing', 'bgp']) {
+      const signal = country[name] as { band?: string; latestAt?: number } | undefined;
+      if (!signal || !IODA_RANK[signal.band ?? '']) continue;
+      if (!(nowMs - Number(signal.latestAt) <= 6 * 3_600_000)) {
+        country[name] = { ...signal, band: 'unknown', reason: 'stale' };
+      } else if (band === 'unknown' || IODA_RANK[signal.band!]! > IODA_RANK[band]!) {
+        band = signal.band!;
+      }
+    }
+    country.band = band;
+  }
+}
+
 function sanctionsChangesCursor(value: unknown): { fetchedAt?: number; offset: number } {
   if (value === undefined) return { offset: 0 };
   const match = typeof value === 'string' && value.length <= 64 && /^([1-9]\d{0,15}):(0|[1-9]\d{0,4})$/.exec(value);
@@ -125,7 +173,14 @@ function sanctionsArguments(params: Record<string, unknown>) {
   if (days !== undefined && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 90)) {
     throw new RpcValidationError('get_sanctions_data', [{ field: 'changes_since_days', description: 'Expected an integer from 1 to 90.' }]);
   }
-  return { countries, days, cursor };
+  const rawAuth = params.authority;
+  const authority = rawAuth === undefined ? null
+    : typeof rawAuth === 'string' && !rawAuth.trim() ? null
+      : typeof rawAuth === 'string' ? normalizeSanctionsAuthority(rawAuth) : undefined;
+  if (rawAuth !== undefined && (typeof rawAuth !== 'string' || (rawAuth.trim() && !authority))) {
+    throw new RpcValidationError('get_sanctions_data', [{ field: 'authority', description: 'Expected US, EU, UK, UN, or CA.' }]);
+  }
+  return { countries, days, cursor, authority: authority ?? null };
 }
 
 // Eurostat uses EL for Greece and also publishes these two non-country geos.
@@ -138,8 +193,30 @@ function resolveEurostatCountryFilter(raw: unknown): string[] {
   });
 }
 
+// get_country_macro datasets; each name is also the output label of its cache key.
+const COUNTRY_MACRO_DATASETS = ['macro', 'growth', 'labor', 'external', 'house-prices', 'gov-debt-q', 'industrial-production'] as const;
+// Eurostat datasets keyed by Eurostat geo codes (EL for Greece) rather than ISO-2.
+const EUROSTAT_MACRO_KEYS: Readonly<Record<string, readonly [string, string]>> = {
+  'house-prices': ['economic:eurostat:house-prices:v1', 'seed-meta:economic:eurostat-house-prices'],
+  'gov-debt-q': ['economic:eurostat:gov-debt-q:v1', 'seed-meta:economic:eurostat-gov-debt-q'],
+  'industrial-production': ['economic:eurostat:industrial-production:v1', 'seed-meta:economic:eurostat-industrial-production'],
+};
+
+const FUEL_PRICE_SCHEMA = {
+  type: ['object', 'null'],
+  properties: {
+    usdPrice: { type: 'number', description: 'US dollars per litre.' },
+    localPrice: { type: 'number', description: 'Price per litre in the row currency (EUR for EU Weekly Oil Bulletin rows, even outside the euro area).' },
+    grade: T_STR,
+    observedAt: T_STR,
+    wowPct: { type: 'number', description: 'Percent change in usdPrice versus the stored comparison snapshot, which is at least six days old and not necessarily the latest seed.' },
+  },
+};
+
 // IDMC rows per events-view call: 100 full rows stay well inside the output budget.
 const IDU_EVENTS_MAX = 100;
+// get_aviation_status disrupted_only: severities that mean no disruption, lowercased.
+const NORMAL_DELAY_SEVERITIES = new Set(['normal', 'flight_delay_severity_normal']);
 
 // The UNHCR seeder stores `{ summary: { year, globalTotals, countries, topFlows } }`.
 // executeTool then files that value under the cache-key label `summary`, so the
@@ -324,7 +401,15 @@ export function projectConflictSourceObservation(value: unknown): ConflictSource
   return { ucdp };
 }
 
+// Per-country day aggregates the UCDP writers add for the CII's one-year term
+// (about 85 KB); they would crowd the events out of the output budget.
+const UCDP_CII_AGGREGATE_FIELDS = ['countryDays', 'dailyTotals', 'partyMonths'] as const;
+
 function filterConflictEvents(data: Record<string, unknown>, params: Record<string, unknown>): Record<string, unknown> {
+  const ucdp = data['ucdp-events'];
+  if (ucdp && typeof ucdp === 'object' && !Array.isArray(ucdp)) {
+    for (const field of UCDP_CII_AGGREGATE_FIELDS) delete (ucdp as Record<string, unknown>)[field];
+  }
   const country = argStr(params.country);
   const minFatal = argNum(params.min_fatalities);
   const limit = argNum(params.limit) ?? DEFAULT_LIST_LIMIT;
@@ -920,118 +1005,6 @@ function pageStoryPool(
 export const CACHE_TOOLS: ToolDef[] = [
   COUNTRY_HISTORY_TOOL,
   {
-    name: 'get_toronto_reported_occurrences',
-    title: 'Toronto reported crime occurrences',
-    _outputBudgetBytes: 65536,
-    // TPS rows are licensed for reuse with attribution. Extract it from the
-    // cache envelope so a projection over `records` cannot leave the rows
-    // without the licence assertion that permits redistributing them.
-    _attribution: 'data.reported_occurrences.{attribution: attribution, source: source, fetchedAt: fetchedAt}',
-    description: 'Return Toronto Police Service Major Crime Indicators rows: reported occurrences with offence, division, neighbourhood, approximate coordinates and report dates, from the seeded open-data extract (flagged stale after 2 weeks). Retrospective reported crime only; not live dispatch, and coordinates are approximate by design. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. division, neighbourhood and offence are case-insensitive substring filters; limit returns 1-100 rows (default 50). Attribution rides with every projection.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        division: { type: 'string', description: 'Case-insensitive TPS division filter.' },
-        neighbourhood: { type: 'string', description: 'Case-insensitive neighbourhood filter.' },
-        offence: { type: 'string', description: 'Case-insensitive offence filter.' },
-        limit: { type: 'number', description: 'Maximum rows to return, from 1 to 100 (default 50).' },
-      },
-      required: [],
-    },
-    outputSchema: cacheEnvelope({
-      reported_occurrences: {
-        type: ['object', 'null'],
-        properties: {
-          semantic: { type: 'string', enum: ['reported_occurrence'] },
-          source: { type: 'string', enum: ['tps-mci'] },
-          attribution: { type: 'string' },
-          fetchedAt: { type: 'string' },
-          newestContentAt: { type: ['number', 'null'] },
-          records: { type: 'array', maxItems: 100, items: { type: 'object' } },
-        },
-      },
-    }),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _postFilter: (data, params) => {
-      const division = argStr(params.division);
-      const neighbourhood = argStr(params.neighbourhood);
-      const offence = argStr(params.offence);
-      narrowNested(data, 'reported_occurrences', 'records', (row) => (
-        (!division || ciIncludes(row.division, division))
-        && (!neighbourhood || ciIncludes(row.neighbourhood158, neighbourhood))
-        && (!offence || ciIncludes(row.offence, offence))
-      ));
-      const requested = argNum(params.limit);
-      capNested(data, 'reported_occurrences', 'records', Math.min(Math.max(requested ?? 50, 1), 100));
-      return data;
-    },
-    _cacheKeys: ['safety:toronto:tps-mci:v1'],
-    _cacheLabels: { 'safety:toronto:tps-mci:v1': 'reported_occurrences' },
-    _freshnessChecks: [{ key: 'seed-meta:safety:tps-mci', maxStaleMin: 20160 }],
-    _apiPaths: ['GET /api/safety/v1/get-toronto-safety'],
-  },
-  {
-    name: 'get_toronto_calls_attended',
-    title: 'Toronto police calls attended',
-    _outputBudgetBytes: 65536,
-    // Read AFTER `_postFilter`, which rewrites `attribution` from the source
-    // descriptor — a pre-CKAN cached blob still carries the retired
-    // OGL-Ontario claim, and the rider must publish the current licence.
-    _attribution: 'data.annual_aggregates.{attribution: attribution, source: source, fetchedAt: fetchedAt}',
-    description: 'Bounded Toronto Police Service Calls for Service Attended annual aggregates. These are neighbourhood and division counts, not incident points.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        year: { type: 'number', description: 'Exact event year.' },
-        division: { type: 'string', description: 'Case-insensitive original or final TPS division filter.' },
-        neighbourhood: { type: 'string', description: 'Case-insensitive neighbourhood filter.' },
-        limit: { type: 'number', description: 'Maximum rows to return, from 1 to 100 (default 50).' },
-      },
-      required: [],
-    },
-    outputSchema: cacheEnvelope({
-      annual_aggregates: {
-        type: ['object', 'null'],
-        properties: {
-          semantic: { type: 'string', enum: ['annual_aggregate'] },
-          source: { type: 'string', enum: ['tps-calls-attended'] },
-          attribution: { type: 'string' },
-          fetchedAt: { type: 'string' },
-          newestContentYear: { type: ['number', 'null'] },
-          records: { type: 'array', maxItems: 100, items: { type: 'object' } },
-        },
-      },
-    }),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _postFilter: (data, params) => {
-      const year = argNum(params.year);
-      const division = argStr(params.division);
-      const neighbourhood = argStr(params.neighbourhood);
-      narrowNested(data, 'annual_aggregates', 'records', (row) => (
-        (year == null || row.eventYear === year)
-        && (!division || ciIncludes(row.divisionOriginal, division) || ciIncludes(row.divisionFinal, division))
-        && (!neighbourhood || ciIncludes(row.neighbourhood158, neighbourhood))
-      ));
-      const requested = argNum(params.limit);
-      capNested(data, 'annual_aggregates', 'records', Math.min(Math.max(requested ?? 50, 1), 100));
-      // Attribution is a licence assertion, so it comes from the descriptor —
-      // never from whatever snapshot happens to be cached. A pre-CKAN blob
-      // still carries the retired OGL-Ontario claim until it is overwritten.
-      const aggregates = (data as Record<string, unknown>).annual_aggregates;
-      if (aggregates && typeof aggregates === 'object') {
-        const descriptor = torontoSafetySourceById('tps-calls-attended');
-        if (descriptor?.attribution) {
-          (aggregates as Record<string, unknown>).attribution = descriptor.attribution;
-        }
-      }
-      return data;
-    },
-    _cacheKeys: ['safety:toronto:tps-calls-attended:v1'],
-    _cacheLabels: { 'safety:toronto:tps-calls-attended:v1': 'annual_aggregates' },
-    _freshnessChecks: [{ key: 'seed-meta:safety:tps-calls-attended', maxStaleMin: 20160 }],
-    _apiPaths: ['GET /api/safety/v1/get-toronto-safety'],
-  },
-  {
     // Intentionally fixed-universe, unlike the ListMarketQuotes RPC: this reads
     // and filters the seeded bootstrap snapshot and never gap-fetches an
     // unseeded ticker through a provider (#6305). An arbitrary equity the
@@ -1041,24 +1014,24 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_market_data',
     title: 'Market quotes and commodity prices',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded market snapshot: equity, commodity, crypto and Gulf-market quotes, sector performance with explicit valuation coverage, ETF flows and the Fear & Greed index; subscriptions also get SGE physical-vs-COMEX premiums and physical-divergence regimes, which a free account receives as `locked` with an upgradeUrl. Quotes are flagged stale after 30 minutes. Covers the curated symbol universe only: symbols filters that snapshot and cannot look up arbitrary tickers. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. asset_class selects classes, limit caps each per-class list (default 30, 0 for no cap). Dedicated paid plans open or reuse one market panel allocation across filters; refresh with request_id starts a new one. API plans retain per-tool billing.',
+    description: 'Return the seeded market snapshot: equity, commodity, crypto and Gulf-market quotes, sector performance with explicit valuation coverage, ETF flows and the Fear & Greed index; subscriptions also get SGE physical-vs-COMEX premiums and physical-divergence regimes, which a free account receives as `locked` with an upgradeUrl. Quotes stale after 30m. Brent/WTI/natural gas: spot 4d; futures NYMEX breaks and CME energy holidays (2026–2027) plus 30m restart grace. Curated symbols only: symbols filters this snapshot, not arbitrary tickers. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. Dedicated paid plans open or reuse one market panel allocation across filters; refresh with request_id starts a new one. API plans retain per-tool billing.',
     inputSchema: {
       type: 'object',
       properties: {
         symbols: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           description: 'Tickers to keep, e.g. ["AAPL","GC=F","BTC"]. Case-insensitive; matches equity/commodity/crypto/gulf quotes, physical-premium and divergence aliases (gold/XAU/GC=F, silver/XAG/SI=F), sector ETFs, and ETF-flow tickers. Omit for the full snapshot.',
         },
         asset_class: {
           type: 'array',
           items: { type: 'string', enum: MARKET_ASSET_CLASSES },
-          description: 'Restrict the response to one or more asset classes. Omit for all.',
+          description: 'Datasets to keep: equity (stock quotes), commodity (commodity quotes, physical premiums and divergence), crypto, sectors (sector performance), etf (ETF flows), gulf (Gulf-market quotes), sentiment (Fear & Greed). Omit for all.',
         },
         limit: { type: 'number', description: 'Cap each per-class quote list (stocks/commodities/crypto/gulf/sectors/ETF flows) to at most this many items (default 30, pass 0 for no cap).' },
         refresh: { type: 'boolean', description: 'Reload the curated snapshot with one new paid panel allocation. Default false reuses the current market panel. Requires request_id; omit panel_request when refreshing.' },
-        request_id: { type: 'string', format: 'uuid', description: 'Stable refresh ID. Retries with the same ID reuse one paid allocation and its original expiry.' },
-        panel_request: { type: 'string', maxLength: 160, description: 'Server-issued market-panel receipt token for bounded curated reads. API allowances do not accept receipts.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID that names one refresh. Retries with the same ID reuse one paid allocation and its original expiry.' },
+        panel_request: { type: 'string', maxLength: 160, description: 'panelRequest.token returned by an earlier paid opening of this tool. Reads the same curated panel with new filters without another allocation. API allowances do not accept it.' },
       },
       required: [],
     },
@@ -1073,16 +1046,22 @@ export const CACHE_TOOLS: ToolDef[] = [
       'stocks-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
-          finnhubSkipped: { type: 'boolean' },
-          skipReason: { type: 'string' },
-          rateLimited: { type: 'boolean' },
+          quotes: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          finnhubSkipped: T_BOOL,
+          skipReason: T_STR,
+          rateLimited: T_BOOL,
         },
       },
       'commodities-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          quotes: { type: 'array', items: { type: 'object', properties: {
+            symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change vs prior observation.' },
+            priceSource: { type: 'string', description: 'Price provider for Brent, WTI and natural gas, when known.' },
+            priceBasis: { type: 'string', enum: ['futures', 'spot'], description: 'Futures quote or daily spot observation for Brent, WTI and natural gas.' },
+            priceAt: { type: 'number', description: 'Provider observation time in epoch milliseconds. Daily spot dates use midnight UTC.' },
+            stale: { type: 'boolean', description: 'Brent, WTI or natural gas quote is undated or exceeds its observation age budget.' },
+          } } },
         },
       },
       'physical-premium': PHYSICAL_PREMIUM_OUTPUT_SCHEMA,
@@ -1093,35 +1072,35 @@ export const CACHE_TOOLS: ToolDef[] = [
           // Crypto trades continuously, so there is no prior close to compare
           // against: scripts/seed-crypto-quotes.mjs carries the provider's
           // rolling percent_change_24h straight into `change`.
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change over the trailing 24 hours (crypto trades continuously; this is not a prior-close comparison).' } } } },
+          quotes: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change over the trailing 24 hours (crypto trades continuously; this is not a prior-close comparison).' } } } },
         },
       },
       sectors: {
         type: ['object', 'null'],
         properties: {
-          sectors: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, name: { type: 'string' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          sectors: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, name: T_STR, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
           valuations: { type: ['object', 'array', 'null'] },
           valuationCoverage: {
             type: ['object', 'null'],
             properties: {
-              valuationCount: { type: 'number' },
-              expectedValuationCount: { type: 'number' },
+              valuationCount: T_NUM,
+              expectedValuationCount: T_NUM,
               currentValuationCount: {
                 type: 'number',
                 description: 'Valuations fetched live this cycle. Omitted when it equals valuationCount (nothing stale). When present it is lower than valuationCount, and the difference is the records replayed from the last-good snapshot -- valuationCount alone does NOT mean that many symbols are current.',
               },
               sourceStatus: { type: 'string', enum: ['ok', 'partial', 'degraded'] },
-              source: { type: 'string' },
-              fetchedAt: { type: 'number' },
-              stale: { type: 'boolean' },
+              source: T_STR,
+              fetchedAt: T_NUM,
+              stale: T_BOOL,
               staleValuationSymbols: {
                 type: 'array',
-                items: { type: 'string' },
+                items: T_STR,
                 description: 'Symbols whose valuation record was replayed from the last-good snapshot rather than fetched this cycle. These symbols DO have values in `valuations`; read lastGood.fetchedAt for their age (bounded by a 7-day snapshot TTL). Disjoint from unavailableSymbols.',
               },
               unavailableSymbols: {
                 type: 'array',
-                items: { type: 'string' },
+                items: T_STR,
                 description: 'Symbols with no valuation published at all -- absent from `valuations`. Disjoint from staleValuationSymbols.',
               },
               valuationDiagnostics: {
@@ -1130,7 +1109,7 @@ export const CACHE_TOOLS: ToolDef[] = [
                 items: {
                   type: 'object',
                   properties: {
-                    symbol: { type: 'string' },
+                    symbol: T_STR,
                     outcomes: {
                       type: 'array',
                       items: {
@@ -1138,11 +1117,11 @@ export const CACHE_TOOLS: ToolDef[] = [
                         properties: {
                           route: { type: 'string', enum: ['v7Quote', 'v7QuoteBatch', 'quoteSummary'] },
                           transport: { type: 'string', enum: ['direct', 'proxy'] },
-                          attempts: { type: 'number' },
-                          status: { type: 'number' },
-                          responseClass: { type: 'string' },
-                          missingFields: { type: 'array', items: { type: 'string' } },
-                          failure: { type: 'string' },
+                          attempts: T_NUM,
+                          status: T_NUM,
+                          responseClass: T_STR,
+                          missingFields: T_STR_ARR,
+                          failure: T_STR,
                         },
                       },
                     },
@@ -1152,9 +1131,9 @@ export const CACHE_TOOLS: ToolDef[] = [
               lastGood: {
                 type: ['object', 'null'],
                 properties: {
-                  fetchedAt: { type: 'number' },
-                  stale: { type: 'boolean' },
-                  symbols: { type: 'array', items: { type: 'string' } },
+                  fetchedAt: T_NUM,
+                  stale: T_BOOL,
+                  symbols: T_STR_ARR,
                 },
               },
             },
@@ -1166,15 +1145,15 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           timestamp: { type: ['string', 'number', 'null'] },
           summary: { type: ['object', 'null'] },
-          etfs: { type: 'array', items: { type: 'object', properties: { ticker: { type: 'string' }, estFlow: { type: 'number', description: 'Estimated net USD flow (volume x price heuristic).' } } } },
-          rateLimited: { type: 'boolean' },
+          etfs: { type: 'array', items: { type: 'object', properties: { ticker: T_STR, estFlow: { type: 'number', description: 'Estimated net USD flow (volume x price heuristic).' } } } },
+          rateLimited: T_BOOL,
         },
       },
       'gulf-quotes': {
         type: ['object', 'null'],
         properties: {
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
-          rateLimited: { type: 'boolean' },
+          quotes: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          rateLimited: T_BOOL,
         },
       },
       'fear-greed': {
@@ -1182,12 +1161,12 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           timestamp: { type: ['string', 'number', 'null'] },
           composite: { type: ['object', 'number', 'null'], properties: {
-            score: { type: 'number' }, label: { type: 'string' }, previous: { type: ['number', 'null'] },
+            score: T_NUM, label: T_STR, previous: T_NULL_NUM,
           } },
           categories: { type: ['object', 'array', 'null'] },
           headerMetrics: { type: ['object', 'array', 'null'] },
           sectorPerformance: { type: ['object', 'array', 'null'] },
-          unavailable: { type: 'boolean' },
+          unavailable: T_BOOL,
         },
       },
       }) as { properties: Record<string, unknown> };
@@ -1210,6 +1189,18 @@ export const CACHE_TOOLS: ToolDef[] = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
       normalizePhysicalDivergenceDataset(data);
+      const commodities = data['commodities-bootstrap'] as {
+        quotes?: Array<{ symbol: string; priceBasis?: string; priceAt?: number }>;
+      } | null;
+      if (Array.isArray(commodities?.quotes)) {
+        const now = Date.now();
+        data['commodities-bootstrap'] = {
+          ...commodities,
+          quotes: commodities.quotes.map(quote => isEnergyFuturesTicker(quote.symbol) ? {
+            ...quote, stale: isStaleOilPrice(quote.priceAt, oilTapeMaxAgeMs(quote.priceBasis, now), now),
+          } : quote),
+        };
+      }
       const symbols = argStrList(params.symbols);
       if (symbols.length > 0) {
         for (const label of ['stocks-bootstrap', 'commodities-bootstrap', 'crypto', 'gulf-quotes']) {
@@ -1423,7 +1414,7 @@ export const CACHE_TOOLS: ToolDef[] = [
   },
   {
     name: 'get_conflict_events',
-    title: 'Armed conflict and unrest events',
+    title: 'Conflict and unrest events',
     _uiResourceUri: CONFLICT_EVENTS_UI_URI,
     _outputBudgetBytes: CONFLICT_EVENTS_OUTPUT_BUDGET_BYTES,
     description: 'Return the seeded conflict snapshot: active armed-conflict events (UCDP and Iran tracker) and unrest events with coordinates, fatalities and dates, plus country risk scores. UCDP fetches expire after 7 hours, event content after 90 days; unrest after 2 hours. Event-level records; no narrative or forecasts. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. country matches event country names and the alpha-2 code on risk scores; min_fatalities drops events below a count; limit caps each list (default 30, 0 for no cap). Dedicated paid connections reuse one panel allocation across openings and filters; refresh with request_id starts a new one; authorized panel_request reads report current usage when confirmed. API and free allowances retain per-tool billing and reject paid controls. bbox or lat/lon/radius_km limit the area, since_days the last N days; geo_filter counts rows lacking coordinates or dates.',
@@ -1436,12 +1427,12 @@ export const CACHE_TOOLS: ToolDef[] = [
         },
         min_fatalities: {
           type: 'number',
-          description: 'Drop events below this fatality count (UCDP deathsBest / unrest fatalities).',
+          description: 'Minimum deaths per event, counted as UCDP deathsBest or unrest fatalities. Events with fewer are dropped; risk scores are unaffected.',
         },
         limit: { type: 'number', description: 'Cap each event list to at most this many items (default 30, pass 0 for no cap).' },
-        panel_request: { type: 'string', description: 'Paid conflict panel receipt for bounded internal filtered reads without another daily allocation.' },
+        panel_request: { type: 'string', description: 'panelRequest.token returned by an earlier paid opening of this tool. Re-reads that conflict panel with new filters without another daily allocation.' },
         refresh: { type: 'boolean', description: 'Request one new paid conflict panel allocation. Requires request_id and no panel_request.' },
-        request_id: { type: 'string', format: 'uuid', description: 'Retry identity for an explicit paid refresh. Reuse the ID to avoid another allocation.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID that names one paid refresh. Retrying with the same ID reuses that allocation instead of spending another.' },
         ...GEO_FILTER_PROPERTIES,
       },
       required: [],
@@ -1452,29 +1443,29 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: ['object', 'null'],
           properties: {
             events: { type: 'array', items: { type: 'object', properties: {
-              id: { type: 'string' }, dateStart: { type: ['number', 'string'] }, dateEnd: { type: ['number', 'string'] },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
-              country: { type: 'string' }, sideA: { type: 'string' }, sideB: { type: 'string' },
-              deathsBest: { type: 'number' }, deathsLow: { type: 'number' }, deathsHigh: { type: 'number' },
-              violenceType: { type: 'string' }, sourceOriginal: { type: 'string' },
+              id: T_STR, dateStart: { type: ['number', 'string'] }, dateEnd: { type: ['number', 'string'] },
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+              country: T_STR, sideA: T_STR, sideB: T_STR,
+              deathsBest: T_NUM, deathsLow: T_NUM, deathsHigh: T_NUM,
+              violenceType: T_STR, sourceOriginal: T_STR,
             } } },
             fetchedAt: { type: ['number', 'string'] },
             version: { type: ['string', 'number'] },
             // Newest merged GED Candidate release, or null when the annual base is
             // serving alone. A `+partial` suffix means the candidate was fetched
             // incompletely.
-            candidateVersion: { type: ['string', 'null'] },
-            candidateComplete: { type: 'boolean' },
-            totalRaw: { type: 'number' },
-            filteredCount: { type: 'number' },
+            candidateVersion: T_NULL_STR,
+            candidateComplete: T_BOOL,
+            totalRaw: T_NUM,
+            filteredCount: T_NUM,
           },
         },
         'iran-events': {
           type: ['object', 'null'],
           properties: {
             events: { type: 'array', items: { type: 'object', properties: {
-              id: { type: 'string' }, country: { type: 'string' },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              id: T_STR, country: T_STR,
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
             scrapedAt: { type: ['number', 'string'] },
           },
@@ -1483,8 +1474,8 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: ['object', 'null'],
           properties: {
             events: { type: 'array', items: { type: 'object', properties: {
-              country: { type: 'string' }, fatalities: { type: 'number' },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              country: T_STR, fatalities: T_NUM,
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
             clusters: { type: ['array', 'object', 'null'] },
           },
@@ -1492,7 +1483,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         scores: {
           type: ['object', 'null'],
           properties: {
-            ciiScores: { type: 'array', items: { type: 'object', properties: { region: { type: 'string' }, score: { type: 'number' } } } },
+            ciiScores: { type: 'array', items: { type: 'object', properties: { region: T_STR, score: T_NUM } } },
             strategicRisks: { type: ['array', 'object', 'null'] },
           },
         },
@@ -1500,9 +1491,9 @@ export const CACHE_TOOLS: ToolDef[] = [
         truncation: {
           type: 'object',
           properties: {
-            reason: { type: 'string' },
-            original_event_count: { type: 'number' },
-            returned_event_count: { type: 'number' },
+            reason: T_STR,
+            original_event_count: T_NUM,
+            returned_event_count: T_NUM,
           },
         },
         geo_filter: GEO_FILTER_OUTPUT_SCHEMA,
@@ -1515,9 +1506,9 @@ export const CACHE_TOOLS: ToolDef[] = [
             type: 'object',
             description: 'Actual fields copied from the already-read UCDP seed metadata. Missing fields remain absent. This observation is not an atomic dataset snapshot or proof of all upstream provider coverage.',
             properties: { ucdp: { type: 'object', properties: {
-              fetchedAt: { type: 'number' }, candidateVersion: { type: ['string', 'null'] },
-              candidateComplete: { type: 'boolean' }, annualFailedPages: { type: 'integer', minimum: 0 },
-              newestItemAt: { type: ['number', 'null'] }, maxContentAgeMin: { type: 'number' },
+              fetchedAt: T_NUM, candidateVersion: T_NULL_STR,
+              candidateComplete: T_BOOL, annualFailedPages: { type: 'integer', minimum: 0 },
+              newestItemAt: T_NULL_NUM, maxContentAgeMin: T_NUM,
             } } },
           },
         },
@@ -1556,7 +1547,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_aviation_status',
     title: 'Airport delays and airspace closures',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded airport disruption snapshot: one alert row per monitored airport (about 85 major airports worldwide) with iata, name, country and severity, built from AviationStack delay aggregates for international hubs, FAA ASWS delays for US airports and FAA NMS and ICAO NOTAM closures. Seeded about every 30 minutes and flagged stale after 90. The snapshot holds every monitored airport, so most rows are severity "normal" unless disrupted_only=true, and the default limit of 30 returns only part of it (0 for the whole list). Airport-level status only; no fares, schedules or flight tracks. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. country is a case-insensitive name substring, iata selects one airport, limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the seeded airport disruption snapshot: one alert row per monitored airport (about 85 major airports worldwide) with iata, name, country and severity, built from AviationStack delay aggregates for international hubs, FAA ASWS delays for US airports and FAA NMS and ICAO NOTAM closures. Seeded about every 30 minutes and flagged stale after 90. The snapshot holds every monitored airport, so most rows are severity "normal" unless disrupted_only=true, and the default limit of 30 returns only part of it (0 for the whole list). Airport-level status only; no fares, schedules or flight tracks. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1564,8 +1555,8 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: 'boolean',
           description: 'Drop airports with severity "normal" — keep only airports actually experiencing delays/closures. The bootstrap lists every monitored airport, so most rows are non-events without this.',
         },
-        country: { type: 'string', description: 'Filter to one country by name (case-insensitive substring, e.g. "united states").' },
-        iata: { type: 'string', description: 'Filter to a single airport by IATA code (e.g. "JFK").' },
+        country: { type: 'string', description: 'Country as the airport registry names it (e.g. "USA", "UK", "China", "Saudi Arabia"). Keeps airports whose country contains this text, ignoring case.' },
+        iata: { type: 'string', description: 'Three-letter IATA airport code (e.g. "JFK"). Keeps that airport only, ignoring case.' },
         limit: { type: 'number', description: 'Cap the alert list to at most this many items (default 30, pass 0 for no cap).' },
       },
       required: [],
@@ -1574,9 +1565,17 @@ export const CACHE_TOOLS: ToolDef[] = [
       'delays-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          alerts: { type: 'array', items: { type: 'object', properties: {
-            iata: { type: 'string' }, country: { type: 'string' },
-            severity: { type: 'string' }, name: { type: 'string' },
+          alerts: { type: 'array', description: 'One row per monitored airport, disrupted or not.', items: { type: 'object', properties: {
+            iata: T_STR, icao: T_STR, name: T_STR, city: T_STR,
+            country: { type: 'string', description: 'Country name as the airport registry writes it, e.g. "USA".' },
+            severity: { type: 'string', description: 'FLIGHT_DELAY_SEVERITY_NORMAL, _MINOR, _MODERATE, _MAJOR or _SEVERE; _UNKNOWN when no source covers the airport.' },
+            delayType: { type: 'string', description: 'FLIGHT_DELAY_TYPE_* value such as _GENERAL, _GROUND_DELAY, _GROUND_STOP or _CLOSURE.' },
+            avgDelayMinutes: { type: 'number', description: 'Average delay in minutes.' },
+            delayedFlightsPct: { type: 'number', description: 'Share of flights delayed, percent.' },
+            cancelledFlights: T_NUM, totalFlights: T_NUM,
+            reason: { type: 'string', description: 'Plain-text cause, e.g. "Normal operations" or "Airport closure (NOTAM)".' },
+            source: { type: 'string', description: 'FLIGHT_DELAY_SOURCE_* feed behind the row.' },
+            updatedAt: { type: 'number', description: 'Row update time, epoch milliseconds.' },
           } } },
         },
       },
@@ -1586,7 +1585,8 @@ export const CACHE_TOOLS: ToolDef[] = [
       const country = argStr(params.country);
       const iata = argStr(params.iata);
       if (argBool(params.disrupted_only)) {
-        narrowNested(data, 'delays-bootstrap', 'alerts', (a) => argStr(a.severity) !== 'normal');
+        // The seeder writes FLIGHT_DELAY_SEVERITY_* enums (scripts/seed-aviation.mjs SEVERITY_MAP).
+        narrowNested(data, 'delays-bootstrap', 'alerts', (a) => !NORMAL_DELAY_SEVERITIES.has(argStr(a.severity)));
       }
       if (country) narrowNested(data, 'delays-bootstrap', 'alerts', (a) => ciIncludes(a.country, country));
       if (iata) narrowNested(data, 'delays-bootstrap', 'alerts', (a) => argStr(a.iata) === iata);
@@ -1605,20 +1605,20 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Threat news stories and signals',
     _uiResourceUri: NEWS_INTELLIGENCE_UI_URI,
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded threat-news feed as items, not a brief: AI-classified news stories, GDELT intelligence signals by topic, cross-source signals, physical-premium regime transitions included, and government security advisories. With no story filter, topStories is the 8 the dashboard selects worldwide. country, category, query, alerts_only and min_importance search every scored story of the latest run, ranked by importance; insights.storyScope reports what was searched. Stale after 30 minutes; live window only. Stories carry uniqueSourceCount, corroborationSourceCount, entityCorroboration, sourceTier, outlets, member headlines, credibilityScore (0-100 source reliability, distinct from importance) and the publishers roster; corroboration.state (single-publisher, tier4-only, corroborated, unknown) describes coverage, not accuracy. Seeded-cache read: weight 1 on API plans, in the signed-in free allowance. limit caps each list (default 30, 0 = no cap). Paid panels charge one opening; repeats and filters reuse it.',
+    description: 'Return the seeded threat-news feed as items, not a brief: AI-classified news stories, GDELT intelligence signals by topic, cross-source signals, physical-premium regime transitions included, and government security advisories. With no story filter, topStories is the 8 the dashboard selects worldwide. country, category, query, alerts_only and min_importance search every scored story of the latest run, ranked by importance; insights.storyScope reports what was searched. Stale after 30 minutes; live window only. Stories carry uniqueSourceCount, corroborationSourceCount, entityCorroboration, sourceTier, outlets, member headlines, credibilityScore (0-100 source reliability, distinct from importance) and the publishers roster; corroboration.state (single-publisher, tier4-only, corroborated, unknown) describes coverage, not accuracy. Seeded-cache read: weight 1 on API plans, in the signed-in free allowance. Paid panels charge one opening; repeats and filters reuse it.',
     inputSchema: {
       type: 'object',
       properties: {
         panel_request: { type: 'string', maxLength: 160, description: 'Server-issued closed News Intelligence panel token. Omit for a paid opening; repeat and filters reuse its original source snapshot.' },
         refresh: { type: 'boolean', description: 'Paid panel only. Explicitly open a new allocation without panel_request and with a UUID request_id.' },
-        request_id: { type: 'string', format: 'uuid', description: 'Refresh identity. Retrying the same UUID reuses that allocation.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID that names one refresh. Retrying with the same UUID reuses that allocation.' },
         topic: {
           type: 'string',
           enum: ['conflict', 'economy', 'cyber', 'nuclear', 'intelligence', 'maritime'],
-          description: 'Filter GDELT intelligence to a single topic.',
+          description: 'GDELT signal topic to keep in gdelt-intel.topics. Stories, cross-source signals and advisories are not filtered by it. Omit for every topic.',
         },
         category: { type: 'string', description: 'Filter top news stories to one category (e.g. "conflict", "economy"; fallback is "general").' },
-        country: { type: 'string', description: 'Filter stories and travel advisories to one ISO 3166-1 alpha-2 country code (case-insensitive). Matches any country named in a story headline, across every scored story of the latest run, not only the top 8. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.' },
+        country: { type: 'string', description: 'Country to filter stories and travel advisories to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Matches any country named in a story headline, across every scored story of the latest run, not only the top 8. Unresolved inputs return Invalid params.' },
         alerts_only: { type: 'boolean', description: 'Keep only top stories flagged as alerts.' },
         query: { type: 'string', description: 'Keep only stories whose headline, primary source, or one of the first six clustered member headlines contains this text (case-insensitive substring), across every scored story of the latest run. This filters the LIVE news window only — it is not a historical index, so an event older than the current digest will not be found here. Use search_intel_history for that.' },
         min_importance: { type: 'number', description: 'Keep only top stories whose effectiveImportanceScore is at least this value. 0 is honoured as a real floor rather than treated as absent; a story carrying no score is excluded when this is set, never treated as scoring zero.' },
@@ -1632,10 +1632,10 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           topStories: { type: 'array', items: { type: 'object', properties: {
-            primaryTitle: { type: 'string' }, primarySource: { type: 'string' }, primaryLink: { type: 'string' },
+            primaryTitle: T_STR, primarySource: T_STR, primaryLink: T_STR,
             // Epoch milliseconds from the digest pipeline, or an ISO string when a
             // feed item carried only a text date (scripts/seed-insights.mjs).
-            pubDate: { type: ['string', 'number'] }, sourceCount: { type: 'number' }, importanceScore: { type: 'number' },
+            pubDate: { type: ['string', 'number'] }, sourceCount: T_NUM, importanceScore: T_NUM,
             credibilityScore: { type: 'number', description: '0-100 source-reliability score, distinct from importanceScore. Built from source tier, propaganda risk, and independent corroboration. State-controlled media is capped at 40.' },
             // Corroboration and clustering fields the seeder already writes
             // into every news:insights:v1 topStories entry (see the object
@@ -1645,8 +1645,8 @@ export const CACHE_TOOLS: ToolDef[] = [
             // closes a schema that was silently under-describing its own
             // payload, and left an agent unable to weigh corroboration. (#4925)
             uniqueSourceCount: { type: 'number', description: 'Distinct outlets that carried the story — the corroboration breadth signal.' },
-            sources: { type: 'array', items: { type: 'string' }, description: 'Outlet names in the cluster, tier-sorted and deduped.' },
-            memberTitles: { type: 'array', items: { type: 'string' }, description: 'Headline of every article in the cluster, primary first.' },
+            sources: { type: 'array', items: T_STR, description: 'Outlet names in the cluster, tier-sorted and deduped.' },
+            memberTitles: { type: 'array', items: T_STR, description: 'Headline of every article in the cluster, primary first.' },
             lastUpdated: { type: 'string', description: 'Timestamp of the newest article in the cluster.' },
             sourceTier: { type: 'number', description: 'Best (lowest) source tier in the cluster; 1 is a wire or primary outlet.' },
             entityCorroboration: { type: 'boolean', description: 'True when named entities were corroborated across outlets.' },
@@ -1654,27 +1654,27 @@ export const CACHE_TOOLS: ToolDef[] = [
             upstreamImportanceScore: { type: 'number', description: 'Highest per-article importance score in the cluster, before seeder re-ranking.' },
             effectiveImportanceScore: { type: 'number', description: 'Post-ranking importance score used to order topStories.' },
             velocity: { type: 'object', properties: {
-              level: { type: 'string' }, sourcesPerHour: { type: 'number' },
+              level: T_STR, sourcesPerHour: T_NUM,
             } },
-            category: { type: 'string' }, threatLevel: { type: 'string' },
-            countryCode: { type: ['string', 'null'] }, isAlert: { type: 'boolean' },
-            countryCodes: { type: 'array', items: { type: 'string' }, description: 'Every country named in the headline, primary (countryCode) first. The country filter matches any of them.' },
+            category: T_STR, threatLevel: T_STR,
+            countryCode: T_NULL_STR, isAlert: T_BOOL,
+            countryCodes: { type: 'array', items: T_STR, description: 'Every country named in the headline, primary (countryCode) first. The country filter matches any of them.' },
             sourceProvenance: {
               type: 'object',
               properties: {
                 risk: { type: 'string', enum: ['low', 'medium', 'high', 'unknown'] },
                 type: { type: 'string', enum: ['wire', 'gov', 'intel', 'mainstream', 'market', 'tech', 'other', 'unknown'] },
-                riskDeclared: { type: 'boolean' },
-                typeDeclared: { type: 'boolean' },
-                riskReviewed: { type: 'boolean' },
-                typeReviewed: { type: 'boolean' },
-                stateAffiliated: { type: 'string' },
+                riskDeclared: T_BOOL,
+                typeDeclared: T_BOOL,
+                riskReviewed: T_BOOL,
+                typeReviewed: T_BOOL,
+                stateAffiliated: T_STR,
                 knownBiases: {
                   type: 'array',
-                  items: { type: 'string' },
+                  items: T_STR,
                   description: 'Curated perspective labels. Recorded for few sources: empty means not assessed, not neutral.',
                 },
-                note: { type: 'string' },
+                note: T_STR,
                 summary: { type: 'string', description: 'Every provenance fact as short fixed-order clauses in one string; includes "Perspective: none recorded." when no label exists.' },
                 ...OUTLET_PROFILE_OUTPUT_PROPERTIES,
               },
@@ -1688,10 +1688,10 @@ export const CACHE_TOOLS: ToolDef[] = [
             description: 'Present when a story filter is set. source story-pool: topStories was searched across every scored story of the run (poolStories, from poolClusters clusters; droppedForSize lowest-ranked clusters did not fit the stored pool). source top-stories: the pool was unavailable or stale (reason), so only the global top stories were searched.',
             properties: {
               source: { type: 'string', enum: ['story-pool', 'top-stories'] },
-              poolStories: { type: 'number' },
-              poolClusters: { type: ['number', 'null'] },
-              droppedForSize: { type: ['number', 'null'] },
-              generatedAt: { type: 'string' },
+              poolStories: T_NUM,
+              poolClusters: T_NULL_NUM,
+              droppedForSize: T_NULL_NUM,
+              generatedAt: T_STR,
               matchingStories: { type: 'number', description: 'story-pool only: stories matching the filters, before paging.' },
               nextCursor: { type: 'string', description: 'story-pool only: pass as stories_cursor with the same filters for the next page; empty when complete.' },
               reason: { type: 'string', enum: ['story-pool-unavailable', 'story-pool-stale'] },
@@ -1703,27 +1703,27 @@ export const CACHE_TOOLS: ToolDef[] = [
       'gdelt-intel': {
         type: ['object', 'null'],
         properties: {
-          topics: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, signals: { type: ['array', 'object'] } } } },
+          topics: { type: 'array', items: { type: 'object', properties: { id: T_STR, signals: { type: ['array', 'object'] } } } },
         },
       },
       'cross-source-signals': {
         type: ['object', 'null'],
         properties: { signals: { type: 'array', items: { type: 'object', properties: {
-          id: { type: 'string' },
+          id: T_STR,
           type: { type: 'string', enum: [...CROSS_SOURCE_SIGNAL_TYPES] },
-          theater: { type: 'string' },
-          summary: { type: 'string' },
-          severity: { type: 'string' },
-          severityScore: { type: 'number' },
-          detectedAt: { type: 'number' },
-          contributingTypes: { type: 'array', items: { type: 'string' } },
-          signalCount: { type: 'number' },
+          theater: T_STR,
+          summary: T_STR,
+          severity: T_STR,
+          severityScore: T_NUM,
+          detectedAt: T_NUM,
+          contributingTypes: T_STR_ARR,
+          signalCount: T_NUM,
         } } } },
       },
       'advisories-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          advisories: { type: 'array', items: { type: 'object', properties: { country: { type: 'string' }, level: { type: ['string', 'number'] } } } },
+          advisories: { type: 'array', items: { type: 'object', properties: { country: T_STR, level: { type: ['string', 'number'] } } } },
         },
       },
     }),
@@ -1809,19 +1809,19 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Earthquakes, wildfires and natural hazards',
     _uiResourceUri: NATURAL_DISASTERS_UI_URI,
     _outputBudgetBytes: 131072,
-    description: 'Recent M4.5+ earthquakes (USGS and Earthquakes Canada / NRCan), active wildfires (NASA FIRMS), and natural hazard events. Pro panels charge one allocation per opening; repeated views reuse the admission. Snapshot reuse is bounded by source clocks and known health, not complete provider coverage. An oversized response simplifies or omits storm geometry and regional detail, with explicit transportCoverage counts; a jmespath projection that fits returns the original detail. bbox or lat/lon/radius_km limit the area, since_days the last N days; geo_filter counts rows lacking coordinates or dates.',
+    description: 'Recent M4.5+ earthquakes (USGS, Earthquakes Canada / NRCan and EMSC), active wildfires (NASA FIRMS), and natural hazard events. Pro panels charge one allocation per opening; repeated views reuse the admission. Snapshot reuse is bounded by source clocks and known health, not complete provider coverage. An oversized response simplifies or omits storm geometry and regional detail, with explicit transportCoverage counts; a jmespath projection that fits returns the original detail. bbox or lat/lon/radius_km limit the area, since_days the last N days; geo_filter counts rows lacking coordinates or dates.',
     inputSchema: {
       type: 'object',
       properties: {
         panel_request: { type: 'string', maxLength: 160, description: 'Server-issued Natural Disasters panel token, or the existing news token for its exact bounded map reads. Omit for an ordinary paid opening; a news token cannot widen its map scope.' },
         refresh: { type: 'boolean', description: 'Paid standalone panel only. Explicitly open one new allocation. Omit panel_request and supply a UUID request_id.' },
-        request_id: { type: 'string', format: 'uuid', description: 'Paid standalone refresh identity. Retrying the same UUID reuses that allocation.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID that names one standalone-panel refresh. Retrying with the same UUID reuses that allocation.' },
         dataset: {
           type: 'array',
           items: { type: 'string', enum: ['earthquakes', 'wildfires', 'other'] },
-          description: 'Restrict to one or more hazard datasets (earthquakes / wildfires / other natural events). Omit for all.',
+          description: 'Hazard lists to return: earthquakes (USGS, NRCan and EMSC quakes), wildfires (NASA FIRMS fire detections) or other (natural hazard events such as storms and volcanoes). Omit for all three.',
         },
-        min_magnitude: { type: 'number', description: 'Drop earthquakes and natural events below this magnitude.' },
+        min_magnitude: { type: 'number', description: 'Minimum magnitude to keep. For earthquakes this is the reported seismic magnitude (e.g. 6 keeps M6.0+); for other natural events it is compared with each event\'s magnitude in that event\'s own magnitudeUnit (tropical cyclones use maximum wind in knots). Rows without a magnitude are dropped; wildfires are unaffected.' },
         active_only: { type: 'boolean', description: 'Keep only natural events that are still active (not closed).' },
         limit: { type: 'number', description: 'Cap each hazard list to at most this many items (default 30, pass 0 for no cap).' },
         ...GEO_FILTER_PROPERTIES,
@@ -1834,13 +1834,13 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           earthquakes: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, place: { type: 'string' }, magnitude: { type: 'number' },
-            depthKm: { type: 'number' }, occurredAt: { type: 'number' }, sourceUrl: { type: 'string' }, source: { type: 'string' }, category: { type: 'string' },
+            id: T_STR, place: T_STR, magnitude: T_NUM,
+            depthKm: T_NUM, occurredAt: T_NUM, sourceUrl: T_STR, source: T_STR, category: T_STR,
             location: { type: 'object', properties: {
-              latitude: { type: 'number' }, longitude: { type: 'number' },
+              latitude: T_NUM, longitude: T_NUM,
             } },
-            nearTestSite: { type: 'boolean' }, testSiteName: { type: 'string' },
-            concernScore: { type: 'number' }, concernLevel: { type: 'string' },
+            nearTestSite: T_BOOL, testSiteName: T_STR,
+            concernScore: T_NUM, concernLevel: T_STR,
           } } },
         },
       },
@@ -1848,17 +1848,17 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           fireDetections: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' },
+            id: T_STR,
             location: { type: 'object', properties: {
-              latitude: { type: 'number' }, longitude: { type: 'number' },
+              latitude: T_NUM, longitude: T_NUM,
             } },
-            brightness: { type: 'number' }, frp: { type: 'number' },
+            brightness: T_NUM, frp: T_NUM,
             confidence: { type: 'string', enum: [
               'FIRE_CONFIDENCE_HIGH', 'FIRE_CONFIDENCE_NOMINAL',
               'FIRE_CONFIDENCE_LOW', 'FIRE_CONFIDENCE_UNSPECIFIED',
             ] },
-            satellite: { type: 'string' }, detectedAt: { type: 'number' }, region: { type: 'string' },
-            dayNight: { type: 'string' }, possibleExplosion: { type: 'boolean' },
+            satellite: T_STR, detectedAt: T_NUM, region: T_STR,
+            dayNight: T_STR, possibleExplosion: T_BOOL,
           } } },
         },
       },
@@ -1866,8 +1866,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           events: { type: 'array', items: { type: 'object', properties: {
-            magnitude: { type: ['number', 'null'] }, closed: { type: 'boolean' },
-            country: { type: 'string' }, type: { type: 'string' }, title: { type: 'string' },
+            magnitude: T_NULL_NUM, closed: T_BOOL,
+            country: T_STR, type: T_STR, title: T_STR,
           } } },
         },
       },
@@ -1880,12 +1880,12 @@ export const CACHE_TOOLS: ToolDef[] = [
             'dataset', 'collection', 'event_id', 'event_index', 'field', 'state', 'original_count',
             'returned_count', 'omitted_count', 'omission_reason', 'geometry_simplified',
           ], properties: {
-            dataset: { const: 'events' }, collection: { type: 'string' },
-            event_id: { type: ['string', 'null'] }, event_index: { type: ['integer', 'null'], minimum: 0 },
-            field: { type: 'string' }, state: { const: 'available' },
+            dataset: { const: 'events' }, collection: T_STR,
+            event_id: T_NULL_STR, event_index: { type: ['integer', 'null'], minimum: 0 },
+            field: T_STR, state: { const: 'available' },
             original_count: { type: 'integer', minimum: 0 }, returned_count: { type: 'integer', minimum: 0 },
             omitted_count: { type: 'integer', minimum: 0 },
-            omission_reason: { enum: ['geometry_simplified', 'output_budget'] }, geometry_simplified: { type: 'boolean' },
+            omission_reason: { enum: ['geometry_simplified', 'output_budget'] }, geometry_simplified: T_BOOL,
             original_ring_count: { type: 'integer', minimum: 0 }, returned_ring_count: { type: 'integer', minimum: 0 },
           } } },
         },
@@ -1931,12 +1931,12 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_military_posture',
     title: 'Theater military posture',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded theater posture assessment: for each global theater (Iran, Taiwan, Baltic, Korea and others) a posture level, military risk score and the aggregated positioning and escalation signals behind it. Flagged stale after 2 hours; theater-level summaries only, no individual aircraft or vessel tracks. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. theater is a case-insensitive id substring, posture_level filters one level exactly, limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the seeded theater posture assessment: for each global theater (Iran, Taiwan, Baltic, Korea and others) a posture level with the military flight and vessel counts and operation flags behind it. Flagged stale after 2 hours; theater-level summaries only, no individual aircraft or vessel tracks. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         theater: { type: 'string', description: 'Filter to one theater by id (case-insensitive substring, e.g. "iran", "taiwan", "baltic", "korea").' },
-        posture_level: { type: 'string', description: 'Filter to a single posture level.' },
+        posture_level: { type: 'string', description: 'Posture band to keep: normal, elevated or critical. The band reflects how many military flights, plus a capped vessel count, the theater holds against its thresholds. Exact match, ignoring case.' },
         limit: { type: 'number', description: 'Cap the theaters list to at most this many items (default 30, pass 0 for no cap).' },
       },
       required: [],
@@ -1945,9 +1945,13 @@ export const CACHE_TOOLS: ToolDef[] = [
       theater_posture: {
         type: ['object', 'null'],
         properties: {
-          theaters: { type: 'array', items: { type: 'object', properties: {
-            theater: { type: 'string' }, postureLevel: { type: 'string' },
-            summary: { type: 'string' }, signals: { type: ['array', 'object', 'null'] },
+          theaters: { type: 'array', description: 'One row per theater; empty when the snapshot lacks a redistributable provider.', items: { type: 'object', properties: {
+            theater: { type: 'string', description: 'Theater id, e.g. "iran" or "taiwan".' },
+            postureLevel: { type: 'string', description: 'normal, elevated or critical.' },
+            activeFlights: { type: 'number', description: 'Military flights currently inside the theater bounds.' },
+            trackedVessels: { type: 'number', description: 'Military vessels inside the theater bounds; 0 when the producer has no vessel feed.' },
+            activeOperations: { type: 'array', items: T_STR, description: 'Operation flags such as strike_capable, aerial_refueling, airborne_early_warning and naval_presence.' },
+            assessedAt: { type: 'number', description: 'Assessment time, epoch milliseconds.' },
           } } },
         },
       },
@@ -1983,17 +1987,17 @@ export const CACHE_TOOLS: ToolDef[] = [
     _validateArgs: params => { resolveCountryFilter(params.country, 'country'); },
     title: 'Cyber threat intelligence',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded cyber-threat snapshot: malware indicators of compromise (URLhaus, Feodo Tracker), CISA Known Exploited Vulnerabilities and active command-and-control infrastructure, each with type, severity, country when known, and first-seen time. Flagged stale after 4 hours. Indicator feeds only; no incident narratives or attribution analysis. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. threat_type is a case-insensitive substring (malware, vulnerability, c2); min_severity keeps known severities at or above a level; country drops threats without a country; limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the seeded cyber-threat snapshot: indicators of compromise (IPs, domains, URLs) from Feodo Tracker, URLhaus, C2Intel, OTX and AbuseIPDB, typed as C2 server, malware host, phishing or malicious URL, each with severity, country when known, malware family, tags and first- and last-seen times. Flagged stale after 4 hours. Indicator feeds only; no vulnerability catalog, incident narratives or attribution analysis. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
-        threat_type: { type: 'string', description: 'Filter to one threat type (case-insensitive substring, e.g. "malware", "vulnerability", "c2").' },
+        threat_type: { type: 'string', description: 'Threat type to keep, matched as a case-insensitive substring of the type value (CYBER_THREAT_TYPE_C2_SERVER, _MALWARE_HOST, _PHISHING or _MALICIOUS_URL), e.g. "c2", "malware" or "phishing".' },
         min_severity: {
           type: 'string',
           enum: ['low', 'medium', 'high', 'critical'],
-          description: 'Keep only threats with a known severity at or above this level; exclude missing or unrecognized severities.',
+          description: 'Lowest severity to keep, ranked low < medium < high < critical. Threats with a missing or unrecognized severity are excluded when this is set.',
         },
-        country: { type: 'string', description: 'Filter to one ISO 3166-1 alpha-2 country code (many threats have no country and are dropped by this filter). Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.' },
+        country: { type: 'string', description: 'Country to filter threats to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Many threats have no country and are dropped by this filter. Unresolved inputs return Invalid params.' },
         limit: { type: 'number', description: 'Cap the threat list to at most this many items (default 30, pass 0 for no cap).' },
       },
       required: [],
@@ -2002,9 +2006,19 @@ export const CACHE_TOOLS: ToolDef[] = [
       'threats-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          threats: { type: 'array', items: { type: 'object', properties: {
-            type: { type: 'string' }, severity: { type: 'string' }, country: { type: 'string' },
-            indicator: { type: 'string' }, description: { type: 'string' },
+          threats: { type: 'array', description: 'Indicators, highest severity first.', items: { type: 'object', properties: {
+            id: T_STR,
+            type: { type: 'string', description: 'CYBER_THREAT_TYPE_C2_SERVER, _MALWARE_HOST, _PHISHING, _MALICIOUS_URL or _UNSPECIFIED.' },
+            source: { type: 'string', description: 'Feed that reported it, e.g. CYBER_THREAT_SOURCE_FEODO.' },
+            indicator: { type: 'string', description: 'The IP address, domain or URL.' },
+            indicatorType: { type: 'string', description: 'CYBER_THREAT_INDICATOR_TYPE_IP, _DOMAIN or _URL.' },
+            severity: { type: 'string', description: 'CRITICALITY_LEVEL_LOW through _CRITICAL, or _UNSPECIFIED.' },
+            country: { type: 'string', description: 'ISO 3166-1 alpha-2 country of the indicator; empty when unknown.' },
+            location: { type: 'object', description: 'Geolocated coordinates; absent when not resolved.', properties: { latitude: T_NUM, longitude: T_NUM } },
+            malwareFamily: { type: 'string', description: 'Associated malware family; empty when unknown.' },
+            tags: T_STR_ARR,
+            firstSeenAt: { type: 'number', description: 'First seen, epoch milliseconds (upstream date, else when WorldMonitor first observed it).' },
+            lastSeenAt: { type: 'number', description: 'Last seen, epoch milliseconds; 0 when the feed gives no date.' },
           } } },
         },
       },
@@ -2053,7 +2067,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         },
         country: {
           type: 'string',
-          description: 'Filter the country-keyed datasets (fuel-prices, BIS DSR/property, economic calendar) to one ISO 3166-1 alpha-2 code. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
+          description: 'Country to filter the country-keyed datasets (fuel-prices, BIS DSR/property, economic and China release calendars) to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. china-macro is returned as null unless the country is China. Unresolved inputs return Invalid params.',
         },
         limit: { type: 'number', description: 'Cap each list dataset (calendar, spending, earnings) to at most this many items (default 30, pass 0 for no cap).' },
       },
@@ -2067,33 +2081,37 @@ export const CACHE_TOOLS: ToolDef[] = [
       'econ-calendar': {
         type: ['object', 'null'],
         properties: { events: { type: 'array', items: { type: 'object', properties: {
-          country: { type: 'string' }, event: { type: 'string' }, time: { type: ['string', 'number'] },
+          country: T_STR, event: T_STR, time: { type: ['string', 'number'] },
         } } } },
       },
       'china-macro': {
         type: ['object', 'null'],
         properties: {
-          countryCode: { type: 'string' }, launchReady: { type: 'boolean' }, status: { type: 'string' },
+          countryCode: T_STR, launchReady: T_BOOL, status: T_STR,
           indicators: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, label: { type: 'string' }, category: { type: 'string' },
-            value: { type: ['number', 'null'] }, priorValue: { type: ['number', 'null'] },
-            comparisonValue: { type: ['number', 'null'] }, comparisonBasis: { type: 'string' },
-            unit: { type: 'string' },
-            observationDate: { type: 'string' }, source: { type: 'string' },
-            stale: { type: 'boolean' }, unavailableReason: { type: 'string' },
-            transportStatus: { type: 'string' }, transportFailureReason: { type: 'string' },
+            id: T_STR, label: T_STR, category: T_STR,
+            value: T_NULL_NUM, priorValue: T_NULL_NUM,
+            comparisonValue: T_NULL_NUM, comparisonBasis: T_STR,
+            unit: T_STR,
+            observationDate: T_STR, source: T_STR,
+            stale: T_BOOL, unavailableReason: T_STR,
+            transportStatus: T_STR, transportFailureReason: T_STR,
           } } },
         },
       },
       'china-release-calendar': {
         type: ['object', 'null'],
         properties: { events: { type: 'array', items: { type: 'object', properties: {
-          event: { type: 'string' }, countryCode: { type: 'string' }, releaseDate: { type: 'string' }, status: { type: 'string' }, source: { type: 'string' },
+          event: T_STR, countryCode: T_STR, releaseDate: T_STR, status: T_STR, source: T_STR,
         } } } },
       },
+      // Per litre: usdPrice in USD, localPrice in `currency` (#11877).
       'fuel-prices': {
         type: ['object', 'null'],
-        properties: { countries: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, price: { type: 'number' }, currency: { type: 'string' } } } } },
+        properties: { countries: { type: 'array', items: { type: 'object', properties: {
+          code: T_STR, name: T_STR, currency: { type: 'string', description: 'ISO 4217 code of localPrice.' },
+          gasoline: FUEL_PRICE_SCHEMA, diesel: FUEL_PRICE_SCHEMA,
+        } } } },
       },
       'ecb-fx-rates': { type: ['object', 'null'] },
       // Described rather than left as a bare object, unlike its ecb-fx-rates
@@ -2120,7 +2138,7 @@ export const CACHE_TOOLS: ToolDef[] = [
                 valuePerNominal: { type: 'number', description: 'RUB per `nominal` units, as published. NOT the unit rate.' },
                 nominal: { type: 'number', description: 'Units the published price covers (1, 100, or 10000).' },
                 name: { type: 'string', description: 'Official CBR currency name, in Russian.' },
-                numCode: { type: 'string' },
+                numCode: T_STR,
                 change1d: { type: ['number', 'null'], description: 'Change in `rate` vs the previous day, or null when that baseline was unavailable — never 0 for unknown.' },
               },
             },
@@ -2131,9 +2149,9 @@ export const CACHE_TOOLS: ToolDef[] = [
             properties: {
               rate: { type: 'number', description: 'Current key rate, percent.' },
               observedAt: { type: 'string', description: 'Newest observation date, not the date the rate last moved.' },
-              previousRate: { type: ['number', 'null'] },
+              previousRate: T_NULL_NUM,
               changedAt: { type: ['string', 'null'], description: 'First date at the current rate, or null when the window shows no move.' },
-              change: { type: ['number', 'null'] },
+              change: T_NULL_NUM,
               windowStart: { type: 'object', description: 'Oldest observation in the queried window. Its date is the lookback boundary, NOT a rate decision.' },
               changes: { type: 'array', description: 'Observed transitions, oldest first. Empty when the rate held for the whole window.', items: { type: 'object' } },
             },
@@ -2147,20 +2165,20 @@ export const CACHE_TOOLS: ToolDef[] = [
       },
       'earnings-calendar': {
         type: ['object', 'null'],
-        properties: { earnings: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, date: { type: 'string' } } } } },
+        properties: { earnings: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, date: T_STR } } } },
       },
       cot: { type: ['object', 'null'] },
       dsr: {
         type: ['object', 'null'],
-        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: { type: 'string' }, value: { type: 'number' } } } } },
+        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: T_STR, value: T_NUM } } } },
       },
       'property-residential': {
         type: ['object', 'null'],
-        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: { type: 'string' }, value: { type: 'number' } } } } },
+        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: T_STR, value: T_NUM } } } },
       },
       'property-commercial': {
         type: ['object', 'null'],
-        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: { type: 'string' }, value: { type: 'number' } } } } },
+        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: T_STR, value: T_NUM } } } },
       },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -2185,7 +2203,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     },
     _cacheKeys: [
       'economic:fred:v1:FEDFUNDS:0',
-      'economic:econ-calendar:v1',
+      ECONOMIC_CALENDAR_KEY,
       BOOTSTRAP_CACHE_KEYS.chinaMacro,
       BOOTSTRAP_CACHE_KEYS.chinaReleaseCalendar,
       'economic:fuel-prices:v1',
@@ -2236,38 +2254,68 @@ export const CACHE_TOOLS: ToolDef[] = [
   },
   {
     name: 'get_country_macro',
-    _validateArgs: params => { resolveCountryFilter(params.countries, 'countries'); },
+    _validateArgs: params => { resolveEurostatCountryFilter(params.countries); },
     title: 'Country macroeconomic indicators',
     _outputBudgetBytes: 131072,
-    description: 'Per-country macroeconomic indicators from IMF WEO (~210 countries, monthly cadence). Bundles fiscal/external balance (inflation, current account, gov revenue/expenditure/primary balance, CPI), growth & per-capita (real GDP growth, GDP/capita USD & PPP, savings & investment rates, savings-investment gap), labor & demographics (unemployment, population), and external trade (current account USD, import/export volume % changes). Latest available year per series. Use for country-level economic screening, peer benchmarking, and stagflation/imbalance flags. NOTE: export/import LEVELS in USD (exportsUsd, importsUsd, tradeBalanceUsd) are returned as null — WEO retracted broad coverage for BX/BM indicators in 2026-04; use currentAccountUsd or volume changes (import/exportVolumePctChg) instead.',
+    description: 'Per-country macroeconomic indicators by dataset. IMF WEO, ~210 countries, latest year per series: macro (inflation, CPI, current account, government revenue, expenditure, primary balance), growth (real GDP growth, GDP per capita USD and PPP, savings and investment rates), labor (unemployment, population), external (current account USD, import/export volume changes; exportsUsd, importsUsd and tradeBalanceUsd are null since WEO retracted them in 2026-04). Eurostat, 27 EU members plus EA20 and EU27_2020: house-prices (annual index, 2015=100, 10-year series), gov-debt-q (quarterly gross debt, % of GDP, 8 quarters), industrial-production (monthly index excluding construction, 2021=100, 12 months). Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. Omit dataset for all seven; stale covers only the datasets read. countries takes ISO codes, names, EA20 or EU27_2020; limit caps each country map (default 30, 0 for no cap).',
     inputSchema: {
       type: 'object',
       properties: {
+        dataset: {
+          type: 'array',
+          items: { type: 'string', enum: [...COUNTRY_MACRO_DATASETS] },
+          description: 'Restrict the response to one or more datasets. Omit for all seven.',
+        },
         countries: {
           type: 'array',
-          items: { type: 'string' },
-          description: 'ISO 3166-1 alpha-2 country codes to keep across all four IMF datasets (e.g. ["US","DE","CN"]). Omit for all ~210 countries. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
+          items: T_STR,
+          description: 'ISO 3166-1 alpha-2 country codes to keep in every dataset (e.g. ["US","DE","GR"]); Greece is keyed EL in the Eurostat datasets. EA20 and EU27_2020 select the Eurostat aggregates. Omit for all. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
         },
-        limit: { type: 'integer', minimum: 0, description: 'Cap each IMF dataset country map to at most this many entries when no countries filter is supplied (default 30, pass 0 for no cap).' },
+        limit: { type: 'integer', minimum: 0, description: 'Cap each dataset country map to at most this many entries when no countries filter is supplied (default 30, pass 0 for no cap).' },
       },
       required: [],
     },
-    // Each IMF label maps to `{ countries: { [iso2]: { ... per-series metrics ... } } }`.
+    // Each label maps to `{ countries: { [geo]: { ... per-series metrics ... } } }`.
     outputSchema: cacheEnvelope({
-      macro: { type: ['object', 'null'], properties: { countries: { type: 'object', additionalProperties: { type: 'object' } } } },
-      growth: { type: ['object', 'null'], properties: { countries: { type: 'object', additionalProperties: { type: 'object' } } } },
-      labor: { type: ['object', 'null'], properties: { countries: { type: 'object', additionalProperties: { type: 'object' } } } },
-      external: { type: ['object', 'null'], properties: { countries: { type: 'object', additionalProperties: { type: 'object' } } } },
+      macro: { type: ['object', 'null'], description: 'Fiscal and external balance per country: inflationPct, cpiIndex, cpiEopPct, and currentAccountPct, govRevenuePct, govExpenditurePct, primaryBalancePct as % of GDP. Null when the seed is missing.', properties: { countries: { type: 'object', description: 'Keyed by ISO 3166-1 alpha-2 code; year is the latest WEO year used.', additionalProperties: { type: 'object' } } } },
+      growth: { type: ['object', 'null'], description: 'Growth and per-capita per country: realGdpGrowthPct, gdpPerCapitaUsd, gdpPerCapitaPpp, investmentPct, savingsPct and savingsInvestmentGap (% of GDP). Null when the seed is missing.', properties: { countries: { type: 'object', description: 'Keyed by ISO 3166-1 alpha-2 code; year is the latest WEO year used.', additionalProperties: { type: 'object' } } } },
+      labor: { type: ['object', 'null'], description: 'Labour and population per country: unemploymentPct and populationMillions. Null when the seed is missing.', properties: { countries: { type: 'object', description: 'Keyed by ISO 3166-1 alpha-2 code; year is the latest WEO year used.', additionalProperties: { type: 'object' } } } },
+      external: { type: ['object', 'null'], description: 'External trade per country: currentAccountUsd, importVolumePctChg and exportVolumePctChg; exportsUsd, importsUsd and tradeBalanceUsd are null. Null when the seed is missing.', properties: { countries: { type: 'object', description: 'Keyed by ISO 3166-1 alpha-2 code; year is the latest WEO year used.', additionalProperties: { type: 'object' } } } },
+      'house-prices': {
+        type: ['object', 'null'],
+        properties: { countries: { type: 'object', description: 'Keyed by Eurostat geo code (ISO alpha-2, EL for Greece, plus EA20 and EU27_2020).', additionalProperties: { type: 'object', properties: {
+          value: { type: 'number', description: 'Latest observation, index 2015=100.' }, priorValue: { type: ['number', 'null'], description: 'Previous observation; null when only one exists.' },
+          hasPrior: T_BOOL, date: { type: 'string', description: 'Period of value, YYYY.' }, unit: T_STR,
+          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: T_STR, value: T_NUM } } },
+        } } } },
+      },
+      'gov-debt-q': {
+        type: ['object', 'null'],
+        properties: { countries: { type: 'object', description: 'Keyed by Eurostat geo code (ISO alpha-2, EL for Greece, plus EA20 and EU27_2020).', additionalProperties: { type: 'object', properties: {
+          value: { type: 'number', description: 'Latest observation, % of GDP.' }, priorValue: { type: ['number', 'null'], description: 'Previous observation; null when only one exists.' },
+          hasPrior: T_BOOL, date: { type: 'string', description: 'Period of value, YYYY-QN.' }, unit: T_STR,
+          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: T_STR, value: T_NUM } } },
+        } } } },
+      },
+      'industrial-production': {
+        type: ['object', 'null'],
+        properties: { countries: { type: 'object', description: 'Keyed by Eurostat geo code (ISO alpha-2, EL for Greece, plus EA20 and EU27_2020).', additionalProperties: { type: 'object', properties: {
+          value: { type: 'number', description: 'Latest observation, index 2021=100.' }, priorValue: { type: ['number', 'null'], description: 'Previous observation; null when only one exists.' },
+          hasPrior: T_BOOL, date: { type: 'string', description: 'Period of value, YYYY-MM.' }, unit: T_STR,
+          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: T_STR, value: T_NUM } } },
+        } } } },
+      },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
-      const codes = resolveCountryFilter(params.countries, 'countries');
-      if (codes.length > 0) {
-        for (const label of ['macro', 'growth', 'labor', 'external']) pickNestedMap(data, label, 'countries', codes);
+      const eurostat = resolveEurostatCountryFilter(params.countries);
+      if (eurostat.length > 0) {
+        const imf = eurostat.map((code) => code === 'el' ? 'gr' : code);
+        for (const label of COUNTRY_MACRO_DATASETS) pickNestedMap(data, label, 'countries', label in EUROSTAT_MACRO_KEYS ? eurostat : imf);
         return data;
       }
       const limit = argNum(params.limit) ?? DEFAULT_LIST_LIMIT;
-      for (const label of ['macro', 'growth', 'labor', 'external']) capNestedMap(data, label, 'countries', limit);
+      for (const label of COUNTRY_MACRO_DATASETS) capNestedMap(data, label, 'countries', limit);
       return data;
     },
     _cacheKeys: [
@@ -2275,136 +2323,24 @@ export const CACHE_TOOLS: ToolDef[] = [
       'economic:imf:growth:v1',
       'economic:imf:labor:v1',
       'economic:imf:external:v1',
+      ...Object.values(EUROSTAT_MACRO_KEYS).map(([key]) => key),
     ],
     _freshnessChecks: [
       { key: 'seed-meta:economic:imf-macro', maxStaleMin: 100800 },
       { key: 'seed-meta:economic:imf-growth', maxStaleMin: 100800 },
       { key: 'seed-meta:economic:imf-labor', maxStaleMin: 100800 },
       { key: 'seed-meta:economic:imf-external', maxStaleMin: 100800 },
+      { key: 'seed-meta:economic:eurostat-house-prices', maxStaleMin: 60 * 24 * 50 }, // weekly cron, annual data
+      { key: 'seed-meta:economic:eurostat-gov-debt-q', maxStaleMin: 60 * 24 * 14 }, // quarterly data, 2-day cron
+      { key: 'seed-meta:economic:eurostat-industrial-production', maxStaleMin: 60 * 24 * 5 }, // monthly data, daily cron
     ],
-    _apiPaths: [],
-  },
-  {
-    name: 'get_eu_housing_cycle',
-    _validateArgs: params => { resolveEurostatCountryFilter(params.countries); },
-    title: 'EU house price index',
-    _outputBudgetBytes: 131072,
-    description: 'Eurostat annual house price index (prc_hpi_a, base 2015=100) for all 27 EU members plus EA20 and EU27_2020 aggregates. Each country entry includes the latest value, prior value, date, unit, and a 10-year sparkline series. Complements BIS WS_SPP with broader EU coverage for the Housing cycle tile.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        countries: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Eurostat geo codes to keep — ISO 3166-1 alpha-2, but "EL" for Greece, plus aggregates "EA20" and "EU27_2020". Omit for all. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
-        },
-        limit: { type: 'integer', minimum: 0, description: 'Cap the country map to at most this many entries when no countries filter is supplied (default 30, pass 0 for no cap).' },
-      },
-      required: [],
+    _datasetKeys: {
+      macro: ['economic:imf:macro:v2', 'seed-meta:economic:imf-macro'],
+      growth: ['economic:imf:growth:v1', 'seed-meta:economic:imf-growth'],
+      labor: ['economic:imf:labor:v1', 'seed-meta:economic:imf-labor'],
+      external: ['economic:imf:external:v1', 'seed-meta:economic:imf-external'],
+      ...EUROSTAT_MACRO_KEYS,
     },
-    outputSchema: cacheEnvelope({
-      'house-prices': {
-        type: ['object', 'null'],
-        properties: { countries: { type: 'object', additionalProperties: { type: 'object', properties: {
-          latest: { type: ['number', 'null'] }, prior: { type: ['number', 'null'] },
-          date: { type: 'string' }, unit: { type: 'string' }, series: { type: 'array', items: { type: 'object' } },
-        } } } },
-      },
-    }),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _postFilter: (data, params) => {
-      const codes = resolveEurostatCountryFilter(params.countries);
-      if (codes.length > 0) {
-        pickNestedMap(data, 'house-prices', 'countries', codes);
-        return data;
-      }
-      capNestedMap(data, 'house-prices', 'countries', argNum(params.limit) ?? DEFAULT_LIST_LIMIT);
-      return data;
-    },
-    _cacheKeys: ['economic:eurostat:house-prices:v1'],
-    _freshnessChecks: [{ key: 'seed-meta:economic:eurostat-house-prices', maxStaleMin: 60 * 24 * 50 }], // weekly cron, annual data
-    _apiPaths: [],
-  },
-  {
-    name: 'get_eu_quarterly_gov_debt',
-    _validateArgs: params => { resolveEurostatCountryFilter(params.countries); },
-    title: 'EU quarterly government debt',
-    _outputBudgetBytes: 131072,
-    description: 'Eurostat quarterly general government gross debt (gov_10q_ggdebt, %GDP) for all 27 EU members plus EA20 and EU27_2020 aggregates. Each country entry includes latest value, prior value, quarter label, and an 8-quarter sparkline series. Provides fresher debt-trajectory signal than annual IMF GGXWDG_NGDP for EU panels.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        countries: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Eurostat geo codes to keep — ISO 3166-1 alpha-2, but "EL" for Greece, plus aggregates "EA20" and "EU27_2020". Omit for all. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
-        },
-        limit: { type: 'integer', minimum: 0, description: 'Cap the country map to at most this many entries when no countries filter is supplied (default 30, pass 0 for no cap).' },
-      },
-      required: [],
-    },
-    outputSchema: cacheEnvelope({
-      'gov-debt-q': {
-        type: ['object', 'null'],
-        properties: { countries: { type: 'object', additionalProperties: { type: 'object', properties: {
-          latest: { type: ['number', 'null'] }, prior: { type: ['number', 'null'] },
-          quarter: { type: 'string' }, series: { type: 'array', items: { type: 'object' } },
-        } } } },
-      },
-    }),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _postFilter: (data, params) => {
-      const codes = resolveEurostatCountryFilter(params.countries);
-      if (codes.length > 0) {
-        pickNestedMap(data, 'gov-debt-q', 'countries', codes);
-        return data;
-      }
-      capNestedMap(data, 'gov-debt-q', 'countries', argNum(params.limit) ?? DEFAULT_LIST_LIMIT);
-      return data;
-    },
-    _cacheKeys: ['economic:eurostat:gov-debt-q:v1'],
-    _freshnessChecks: [{ key: 'seed-meta:economic:eurostat-gov-debt-q', maxStaleMin: 60 * 24 * 14 }], // quarterly data, 2-day cron
-    _apiPaths: [],
-  },
-  {
-    name: 'get_eu_industrial_production',
-    _validateArgs: params => { resolveEurostatCountryFilter(params.countries); },
-    title: 'EU industrial production',
-    _outputBudgetBytes: 131072,
-    description: 'Return the Eurostat monthly industrial production index (sts_inpr_m: NACE B-D industry excluding construction, seasonally and calendar adjusted, 2021=100) for the 27 EU members plus the EA20 and EU27_2020 aggregates. Each country entry has the latest value, prior value, month label and a 12-month series. Monthly data; the seed is flagged stale after 5 days. Covers the EU industrial index only; no other production or GDP measures. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. countries uses Eurostat geo codes (ISO alpha-2 except EL for Greece); limit caps the country map when no filter is given (default 30, 0 for no cap).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        countries: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'Eurostat geo codes to keep — ISO 3166-1 alpha-2, but "EL" for Greece, plus aggregates "EA20" and "EU27_2020". Omit for all. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
-        },
-        limit: { type: 'integer', minimum: 0, description: 'Cap the country map to at most this many entries when no countries filter is supplied (default 30, pass 0 for no cap).' },
-      },
-      required: [],
-    },
-    outputSchema: cacheEnvelope({
-      'industrial-production': {
-        type: ['object', 'null'],
-        properties: { countries: { type: 'object', additionalProperties: { type: 'object', properties: {
-          latest: { type: ['number', 'null'] }, prior: { type: ['number', 'null'] },
-          month: { type: 'string' }, series: { type: 'array', items: { type: 'object' } },
-        } } } },
-      },
-    }),
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    _postFilter: (data, params) => {
-      const codes = resolveEurostatCountryFilter(params.countries);
-      if (codes.length > 0) {
-        pickNestedMap(data, 'industrial-production', 'countries', codes);
-        return data;
-      }
-      capNestedMap(data, 'industrial-production', 'countries', argNum(params.limit) ?? DEFAULT_LIST_LIMIT);
-      return data;
-    },
-    _cacheKeys: ['economic:eurostat:industrial-production:v1'],
-    _freshnessChecks: [{ key: 'seed-meta:economic:eurostat-industrial-production', maxStaleMin: 60 * 24 * 5 }], // monthly data, daily cron
     _apiPaths: [],
   },
   {
@@ -2412,23 +2348,23 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Prediction markets',
     _uiResourceUri: PREDICTION_MARKETS_UI_URI,
     _outputBudgetBytes: 131072,
-    description: 'Return seeded prediction-market contracts from multiple venues with current probabilities, grouped into three buckets: geopolitical (including elections), tech (AI, crypto, science) and finance (economics, plus the untagged fallback for non-geopolitical records). Flagged stale when the seed is older than 90 minutes. Kalshi currently supplies no classifier tags, so source=kalshi with category=tech returns no records and other non-geopolitical Kalshi records fall back to finance. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. query matches titles case-insensitively; limit caps each bucket (default 30, 0 for no cap). Dedicated paid connections reuse one panel allocation across openings and filters; refresh with a request_id starts a new one and the same ID retries it. API allowances retain per-tool billing. change24h/change7d are percentage-point moves (7d: Polymarket only); sort=move_24h|move_7d ranks by absolute move.',
+    description: 'Return seeded prediction-market contracts from multiple venues with current probabilities, grouped into three buckets: geopolitical (including elections), tech (AI, crypto, science) and finance (economics, plus the untagged fallback for non-geopolitical records). Flagged stale when the seed is older than 90 minutes. Kalshi currently supplies no classifier tags, so source=kalshi with category=tech returns no records and other non-geopolitical Kalshi records fall back to finance. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. Dedicated paid connections reuse one panel allocation across openings and filters; refresh with a request_id starts a new one and the same ID retries it. API allowances retain per-tool billing. change24h/change7d are percentage-point moves (7d: Polymarket only); sort=move_24h|move_7d ranks by absolute move.',
     inputSchema: {
       type: 'object',
       properties: {
         category: {
           type: 'string',
           enum: ['geopolitical', 'tech', 'finance'],
-          description: 'Restrict to one market category bucket. Omit for all three. Finance also owns untagged non-geopolitical records.',
+          description: 'Bucket to return: geopolitical (including elections), tech (AI, crypto, science) or finance (economics). Finance also owns untagged non-geopolitical records. Omit for all three.',
         },
         query: { type: 'string', description: 'Keep only markets whose title contains this text (case-insensitive).' },
-        source: { type: 'string', enum: ['kalshi', 'polymarket'], description: 'Filter to one prediction-market source. Kalshi currently provides no classifier tags, so source=kalshi with category=tech returns no records.' },
+        source: { type: 'string', enum: ['kalshi', 'polymarket'], description: 'Venue whose contracts to keep. Kalshi currently provides no classifier tags, so source=kalshi with category=tech returns no records.' },
         sort: { type: 'string', enum: ['rank', 'move_24h', 'move_7d'], default: 'rank', description: 'Order each bucket by seed rank or absolute 24h/7d move before limiting. Missing moves go last.' },
         min_liquidity: { type: 'number', minimum: 0, description: 'Keep only markets whose liquidity (resting order-book depth in USD) is at least this value, applied before limit. Markets without a liquidity value, such as a Kalshi market whose order book could not be fetched, are dropped when this is above 0.' },
         limit: { type: 'number', description: 'Cap each category bucket to at most this many markets (default 30, pass 0 for no cap).' },
-        panel_request: { type: 'string', description: 'Paid prediction panel receipt. Reuse for internal curated reads without another daily allocation.' },
+        panel_request: { type: 'string', description: 'panelRequest.token returned by an earlier paid opening of this tool. Re-reads that prediction panel with new filters without another daily allocation.' },
         refresh: { type: 'boolean', description: 'Paid panel only. Start a new allocation with request_id; retry the same ID to reuse it.' },
-        request_id: { type: 'string', format: 'uuid', description: 'Paid refresh identifier. Required when refresh is true.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID that names one refresh; needed when refresh is true. Retrying with the same ID reuses that allocation.' },
       },
       required: [],
     },
@@ -2437,25 +2373,25 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           geopolitical: { type: 'array', items: { type: 'object', properties: {
-            title: { type: 'string' }, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
+            title: T_STR, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
             change24h: { type: 'number', minimum: -100, maximum: 100 },
             change7d: { type: 'number', minimum: -100, maximum: 100 },
-            source: { type: 'string' }, volume: { type: 'number' }, liquidity: { type: 'number' }, url: { type: 'string' },
-            endDate: { type: 'string' }, regions: { type: 'array', items: { type: 'string' } },
+            source: T_STR, volume: T_NUM, liquidity: T_NUM, url: T_STR,
+            endDate: T_STR, regions: T_STR_ARR,
           } } },
           tech: { type: 'array', items: { type: 'object', properties: {
-            title: { type: 'string' }, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
+            title: T_STR, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
             change24h: { type: 'number', minimum: -100, maximum: 100 },
             change7d: { type: 'number', minimum: -100, maximum: 100 },
-            source: { type: 'string' }, volume: { type: 'number' }, liquidity: { type: 'number' }, url: { type: 'string' },
-            endDate: { type: 'string' }, regions: { type: 'array', items: { type: 'string' } },
+            source: T_STR, volume: T_NUM, liquidity: T_NUM, url: T_STR,
+            endDate: T_STR, regions: T_STR_ARR,
           } } },
           finance: { type: 'array', items: { type: 'object', properties: {
-            title: { type: 'string' }, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
+            title: T_STR, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
             change24h: { type: 'number', minimum: -100, maximum: 100 },
             change7d: { type: 'number', minimum: -100, maximum: 100 },
-            source: { type: 'string' }, volume: { type: 'number' }, liquidity: { type: 'number' }, url: { type: 'string' },
-            endDate: { type: 'string' }, regions: { type: 'array', items: { type: 'string' } },
+            source: T_STR, volume: T_NUM, liquidity: T_NUM, url: T_STR,
+            endDate: T_STR, regions: T_STR_ARR,
           } } },
         },
       },
@@ -2512,17 +2448,18 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Sanctions lists and pressure scores',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Screen OFAC SDN, OFAC Consolidated, Canada SEMA and six US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR debarred, nonproliferation), or read country pressure and designation changes. Pressure counts OFAC and SEMA only; CSL rows have et unspecified, and their events carry notice (Federal Register citation) and url. screen matches names, up to 10 aliases and exact IMO IDs, returning score/matched_on/matched_text; query filters primary names. changes_since_days (1-90) selects history only, paged by changes_cursor, max 100 events/page. Gaps include held diffs above 5% removals; history keeps 90 days/10,000 events (truncatedBefore marks cap loss). Seeded every 6 hours, stale after 12 hours; no live fetch. Subscription required, weight 1. Matches are leads to confirm with the issuing agency, not legal advice.',
+    description: 'Screen OFAC, EU FSF, UK FCDO, UN SC, Canada SEMA, 6 US CSL export-control lists and 4 US restricted-party lists (1260H, 889, FCC, UFLPA), or read country pressure and designation history. Pressure counts OFAC, EU, UK, UN, SEMA; CSL rows use et unspecified. Filter by country, authority (US/EU/UK/UN/CA), entity_type, query, screen (names/aliases/IMO), or changes_since_days (1-90d, paged via changes_cursor). Seeded 6h, stale 12h; no live fetch. Subscription required, weight 1. Leads only, not legal advice.',
     inputSchema: {
       type: 'object',
       properties: {
-        country: { type: 'string', description: 'Filter sanctioned entities and pressure scores to one ISO 3166-1 alpha-2 country code. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.' },
-        entity_type: { type: 'string', description: 'Filter to one entity type (case-insensitive substring, e.g. "vessel", "aircraft", "individual", "entity"; CSL rows are "unspecified").' },
+        country: { type: 'string', description: 'Country to filter sanctioned entities and pressure scores to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params. Omit this filter to allow entries without a country code to match, including entries from the four US restricted-party lists.' },
+        authority: { type: 'string', enum: ['US', 'EU', 'UK', 'UN', 'CA'], description: 'Filter by issuing authority (US, EU, UK, UN, CA).' },
+        entity_type: { type: 'string', description: 'Entity type to keep, matched as a case-insensitive substring: "vessel", "aircraft", "individual" or "entity". Consolidated Screening List rows are typed "unspecified".' },
         query: { type: 'string', description: 'Keep only sanctioned entities whose name contains this text (case-insensitive).' },
-        screen: { type: 'string', minLength: 2, maxLength: 200, description: 'Screen a name, alias or IMO identifier against the seeded lists (2-200 characters). Omit changes_since_days for entity screening.' },
-        min_score: { type: 'number', minimum: 0, maximum: 100, default: 70, description: 'Minimum screening score from 0 to 100 (default 70); applies only with screen.' },
-        changes_since_days: { type: 'integer', minimum: 1, maximum: 90, description: 'Select history only for the last 1-90 days. Country, entity_type and query filter events; gaps remain visible on every page.' },
-        changes_cursor: { type: 'string', maxLength: 64, description: 'Continue from changes.nextCursor with the same filters. Restart if the seeded history changed.' },
+        screen: { type: 'string', minLength: 2, maxLength: 200, description: 'Name, alias or IMO number to screen against the seeded lists. Names are fuzzy-matched by tokens; an IMO number must match exactly. Cannot be combined with changes_since_days.' },
+        min_score: { type: 'number', minimum: 0, maximum: 100, default: 70, description: 'Lowest match score to return with screen. 100 is an exact identifier or name match; lower scores are partial token overlaps. Ignored without screen.' },
+        changes_since_days: { type: 'integer', minimum: 1, maximum: 90, description: 'Look-back window in days for designation and removal history. Returns history instead of entities; country, entity_type and query filter its events, and gaps remain visible on every page.' },
+        changes_cursor: { type: 'string', maxLength: 64, description: 'changes.nextCursor from the previous history page; resend the same filters with it. If the seeded history has changed, the cursor is rejected; restart without it.' },
         limit: { type: 'number', description: 'List cap, default 30; 0 removes the cap except in history mode, where pages contain at most 100 events and may be smaller to fit the response budget.' },
       },
       required: [],
@@ -2535,41 +2472,57 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['array', 'object', 'null'],
         items: { type: 'object', properties: {
           // Up to three ISO country codes per entity (scripts/seed-sanctions-pressure.mjs).
-          name: { type: 'string' }, cc: { type: 'array', items: { type: 'string' } }, et: { type: 'string' },
-          id: { type: 'string' }, pr: { type: 'array', items: { type: 'string' } },
-          al: { type: 'array', maxItems: 10, items: { type: 'string' } },
-          ids: { type: 'array', items: { type: 'string' } }, sl: { type: 'array', items: { type: 'string' } },
+          name: T_STR, cc: T_STR_ARR, et: T_STR,
+          id: T_STR, pr: T_STR_ARR,
+          al: { type: 'array', maxItems: 20, items: T_STR },
+          ids: T_STR_ARR, sl: T_STR_ARR,
+          authorities: T_STR_ARR,
           score: { type: 'number', minimum: 0, maximum: 100 },
-          matched_on: { enum: ['name', 'alias', 'identifier'] }, matched_text: { type: 'string' },
+          matched_on: { enum: ['name', 'alias', 'identifier'] }, matched_text: T_STR,
         } },
       },
       pressure: {
         type: ['object', 'null'],
         properties: {
           entries: { type: 'array', items: { type: 'object', properties: {
-            countryCodes: { type: ['array', 'string'] }, entityType: { type: 'string' },
+            countryCodes: { type: ['array', 'string'] }, entityType: T_STR,
+            sourceLists: T_STR_ARR,
+            authorities: T_STR_ARR,
+            parentCountryCodes: { type: 'array', items: T_STR, description: 'Linked-parent countries for addressless entities, separate from direct country evidence and excluded from country risk counts.' },
+            parentCountryNames: T_STR_ARR,
           } } },
-          countries: { type: 'array', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, pressureScore: { type: 'number' },
+          countries: { type: 'array', description: 'Direct country associations. Asset counts here exclude flags and aircraft registries; zero does not imply no sanctioned assets in a registry. Use flagRegistries for registry counts.', items: { type: 'object', properties: {
+            countryCode: T_STR, pressureScore: T_NUM,
+          } } },
+          unattributed: { type: 'object', description: 'Counts across the full pressure snapshot before country or entity filters.', properties: {
+            entryCount: T_INT, vesselCount: T_INT, aircraftCount: T_INT,
+          } },
+          flagRegistries: { type: 'array', description: 'Top vessel flag and aircraft registries. A flag or registry is often one of convenience and is not counted in countries.', items: { type: 'object', properties: {
+            countryCode: T_STR, countryName: T_STR, vesselCount: T_INT, newVesselCount: T_INT,
+            aircraftCount: T_INT, newAircraftCount: T_INT,
+          } } },
+          regulationTargets: { type: 'array', description: 'Top SEMA regulation target states for people and entities; excluded from country risk and brief counts.', items: { type: 'object', properties: {
+            countryCode: T_STR, countryName: T_STR, entryCount: T_INT, newEntryCount: T_INT,
+            vesselCount: T_INT, aircraftCount: T_INT,
           } } },
         },
       },
       changes: {
         type: ['object', 'null'],
         properties: {
-          version: { type: 'number' }, fetchedAt: { type: 'number' }, truncatedBefore: { type: 'number' },
-          matchingEvents: { type: 'integer' }, nextCursor: { type: 'string', description: 'Continue with changes_cursor; empty when complete. Keep the same filters.' },
+          version: T_NUM, fetchedAt: T_NUM, truncatedBefore: T_NUM,
+          matchingEvents: T_INT, nextCursor: { type: 'string', description: 'Continue with changes_cursor; empty when complete. Keep the same filters.' },
           events: { type: 'array', items: { type: 'object', properties: {
-            at: { type: 'number' }, effectiveAt: { type: 'string' },
+            at: T_NUM, effectiveAt: T_STR,
             op: { type: 'string', enum: ['added', 'removed', 'amended'] },
-            list: { type: 'string' }, id: { type: 'string' }, name: { type: 'string' }, et: { type: 'string' },
-            cc: { type: 'array', items: { type: 'string' } }, pr: { type: 'array', items: { type: 'string' } },
-            prevPr: { type: 'array', items: { type: 'string' } },
+            list: T_STR, authority: T_NULL_STR, id: T_STR, name: T_STR, et: T_STR,
+            cc: T_STR_ARR, pr: T_STR_ARR,
+            prevPr: T_STR_ARR,
             notice: { type: 'string', description: 'Federal Register citation (CSL lists only).' },
             url: { type: 'string', description: 'Issuing list page (CSL lists only).' },
           } } },
           gaps: { type: 'array', items: { type: 'object', properties: {
-            list: { type: 'string' }, from: { type: 'number' }, to: { type: 'number' },
+            list: T_STR, from: T_NUM, to: T_NUM,
             reason: { type: 'string', enum: ['retained', 'unavailable', 'held', 'baseline-unavailable'] },
           } } },
         },
@@ -2577,7 +2530,31 @@ export const CACHE_TOOLS: ToolDef[] = [
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
-      const { countries, days, cursor } = sanctionsArguments(params);
+      const { countries, days, cursor, authority } = sanctionsArguments(params);
+      const pressure = data.pressure as ListSanctionsPressureResponse | null | undefined;
+      if (pressure) {
+        const entries = Array.isArray(pressure.entries)
+          ? pressure.entries.map((entry) => ({
+            ...entry,
+            authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
+          }))
+          : pressure.entries;
+        data.pressure = {
+          ...pressure,
+          entries,
+          regulationTargets: pressure.regulationTargets ?? [],
+          ...(Array.isArray(pressure.countries) ? splitSanctionsAttribution(pressure.countries, pressure.unattributed) : {}),
+          ...(Array.isArray(pressure.flagRegistries) ? { flagRegistries: normalizeFlagRegistries(pressure.flagRegistries) } : {}),
+        };
+      }
+      if (Array.isArray(data.entities)) {
+        data.entities = data.entities.map((entry) => {
+          if (!entry || typeof entry !== 'object') return entry;
+          const row = entry as Record<string, unknown>;
+          const sl = Array.isArray(row.sl) ? (row.sl as string[]) : (typeof row.id === 'string' ? [row.id.split(':')[0] ?? ''].filter(Boolean) : []);
+          return { ...row, authorities: authoritiesForSourceLists(sl) };
+        });
+      }
       const etype = argStr(params.entity_type);
       const query = argStr(params.query);
       const limit = (argNum(params.limit) ?? DEFAULT_LIST_LIMIT);
@@ -2587,6 +2564,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         const since = (snapshotAt ?? Date.now()) - (days as number) * 86400000;
         narrowNested(data, 'changes', 'events', e => typeof e.at === 'number' && e.at >= since
           && (!countries.length || matchesCode(e.cc, countries))
+          && (!authority || sourceListToAuthority(String(e.list ?? '')) === authority)
           && (!etype || ciIncludes(e.et, etype)) && (!query || ciIncludes(e.name, query)));
         narrowNested(data, 'changes', 'gaps', gap => typeof gap.to === 'number' && gap.to >= since);
         const changes = data.changes;
@@ -2604,17 +2582,25 @@ export const CACHE_TOOLS: ToolDef[] = [
               throw new RpcValidationError('get_sanctions_data', [{ field: 'changes_cursor', description: 'Cursor is outside the filtered history.' }]);
             }
             const size = limit === 0 ? 100 : Math.max(1, Math.min(100, Math.trunc(limit)));
-            const page = log.events.slice(cursor.offset, cursor.offset + size);
+            const page = log.events.slice(cursor.offset, cursor.offset + size).map((event) => ({
+              ...(event as Record<string, unknown>),
+              authority: sourceListToAuthority(String((event as Record<string, unknown>).list ?? '')),
+            }));
             log.events = page;
             log.matchingEvents = total;
             log.nextCursor = cursor.offset + page.length < total ? `${log.fetchedAt}:${cursor.offset + page.length}` : '';
           }
         }
       }
+      if (authority) {
+        narrowArray(data, 'entities', (e) => Array.isArray(e.authorities) && e.authorities.includes(authority));
+        narrowNested(data, 'pressure', 'entries', (e) => Array.isArray(e.authorities) && e.authorities.includes(authority));
+      }
       if (countries.length > 0) {
         narrowArray(data, 'entities', (e) => matchesCode(e.cc, countries));
         narrowNested(data, 'pressure', 'entries', (e) => matchesCode(e.countryCodes, countries));
         narrowNested(data, 'pressure', 'countries', (c) => matchesCode(c.countryCode, countries));
+        narrowNested(data, 'pressure', 'flagRegistries', (c) => matchesCode(c.countryCode, countries));
       }
       if (etype) {
         narrowArray(data, 'entities', (e) => ciIncludes(e.et, etype));
@@ -2643,9 +2629,9 @@ export const CACHE_TOOLS: ToolDef[] = [
     },
     _cacheKeys: ['sanctions:entities:v1', 'sanctions:pressure:v1', 'sanctions:changes:v1'],
     _freshnessChecks: [
-      { key: 'seed-meta:sanctions:entities', maxStaleMin: 720 },
+      { key: 'seed-meta:sanctions:entities', maxStaleMin: 720, honorSourceError: true },
       { key: 'seed-meta:sanctions:pressure', maxStaleMin: 720 },
-      { key: 'seed-meta:sanctions:changes', maxStaleMin: 720 },
+      { key: 'seed-meta:sanctions:changes', maxStaleMin: 720, honorSourceError: true },
     ],
     _apiPaths: [
       "GET /api/sanctions/v1/list-sanctions-pressure",
@@ -2662,43 +2648,44 @@ export const CACHE_TOOLS: ToolDef[] = [
       crossBorderArrivals: {
         type: ['object', 'null'],
         properties: {
-          source: { type: 'string' },
+          source: T_STR,
           situationCount: { type: 'integer', description: 'Full situation count in summary mode, before the three-situation sample.' },
-          unavailable: { type: 'array', items: { type: 'string' }, description: 'Situation IDs that failed during publication. Partial failure, not zero displacement.' },
+          unavailable: { type: 'array', items: T_STR, description: 'Situation IDs that failed during publication. Partial failure, not zero displacement.' },
           situations: {
             type: 'array',
+            description: 'One entry per UNHCR situation. Situations overlap; never sum them.',
             items: {
               type: 'object',
               properties: {
-                id: { type: 'string' }, name: { type: 'string' },
-                origin: { type: ['string', 'null'] }, sourceUrl: { type: 'string' },
+                id: { type: 'string', description: 'UNHCR portal situation ID.' }, name: T_STR,
+                origin: { type: ['string', 'null'], description: 'Origin country of the displaced people, when the situation has one.' }, sourceUrl: T_STR,
                 asOf: { type: 'string', description: 'Upstream report date; distinct from cached_at.' },
-                accelerating: { type: 'boolean' },
+                accelerating: { type: 'boolean', description: 'True when the trend or any flow shows the latest period well above its recent median.' },
                 flows: {
-                  type: 'array', items: {
+                  type: 'array', description: 'Reported movements in this situation, each a stock or a monthly count.', items: {
                     type: 'object', properties: {
                       kind: { type: 'string', enum: ['outflow', 'return', 'arrival', 'death'] },
-                      label: { type: 'string' }, measure: { type: 'string', enum: ['stock', 'monthly'] },
-                      origin: { type: ['string', 'null'] }, total: { type: 'number' }, asOf: { type: 'string' },
-                      months: { type: 'array', items: { type: 'object', properties: { month: { type: 'string' }, individuals: { type: 'number' } } } },
+                      label: T_STR, measure: { type: 'string', enum: ['stock', 'monthly'], description: 'stock is a cumulative total of people; monthly is people counted in each month.' },
+                      origin: T_NULL_STR, total: { type: 'number', description: 'Individuals: the latest stock, or for monthly flows the year-to-date count.' }, asOf: T_STR,
+                      months: { type: 'array', items: { type: 'object', properties: { month: T_STR, individuals: T_NUM } } },
                       countries: { type: 'array', items: { type: 'object', properties: {
-                        country: { type: 'string' }, iso2: { type: ['string', 'null'] }, individuals: { type: 'number' }, date: { type: 'string' },
-                        change: { type: 'object', properties: { since: { type: 'string' }, delta: { type: 'number' } } },
+                        country: T_STR, iso2: T_NULL_STR, individuals: T_NUM, date: T_STR,
+                        change: { type: 'object', properties: { since: T_STR, delta: T_NUM } },
                       } } },
                     },
                   },
                 },
-                trend: { type: 'object', properties: {
+                trend: { type: 'object', description: 'Recent [date, individuals] points and the latest change.', properties: {
                   measure: { type: 'string', enum: ['stock', 'monthly'] },
-                  points: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 2, prefixItems: [{ type: 'string' }, { type: 'number' }], items: { not: {} } } },
-                  latestDelta: { type: ['number', 'null'] }, latestDays: { type: ['number', 'null'] }, accelerating: { type: 'boolean' },
+                  points: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 2, prefixItems: [T_STR, T_NUM], items: { not: {} } } },
+                  latestDelta: T_NULL_NUM, latestDays: T_NULL_NUM, accelerating: T_BOOL,
                 } },
               },
             },
           },
           attribution: { type: 'object', properties: {
-            source: { type: 'string' }, sourceUrl: { type: 'string' }, license: { type: 'string' },
-            licenseUrl: { type: 'string' }, termsUrl: { type: 'string' }, changes: { type: 'string' }, notice: { type: 'string' },
+            source: T_STR, sourceUrl: T_STR, license: T_STR,
+            licenseUrl: T_STR, termsUrl: T_STR, changes: T_STR, notice: T_STR,
           } },
         },
       },
@@ -2744,16 +2731,16 @@ export const CACHE_TOOLS: ToolDef[] = [
     },
     title: 'Refugee and displacement counts',
     _outputBudgetBytes: 131072,
-    description: 'Read UNHCR annual displacement stocks for summary.year: global totals, per-country refugees, asylum seekers, IDPs and stateless people by origin, hosted totals and top origin-to-asylum flows. Default view annual; the latest published year may be prior; stale after 60 hours. view=movements: dated UNHCR reports, UK arrivals, CBP encounters, Frontex detections and Panama Darién arrivals with per-source health; encounters are events, not people; route picks one route/situation ID. view=events: IDMC internal displacement, per-country 30-day totals (conflict/disaster), newlyReported7d, surge vs prior 150 days, located figures from 180 days; posted ~3 weeks late. view=regions: IOM DTM latest round per operation: IDPs by cause, first-level region and region-to-region flow. Sources and operations overlap; never sum. events/regions stale after 48 hours. countries matches origin or asylum. limit caps lists (default 30, 0 = all; events max 100). Read-only seeded cache; API weight 1, included in signed-in free allowance.',
+    description: 'Read seeded displacement data; choose the dataset with view. UNHCR annual stocks: global totals, per-country refugees, asylum seekers, IDPs and stateless people by origin, hosted totals and top origin-to-asylum flows. data.summary.year may be a prior year; stale after 60 hours. Movement reports: UNHCR, UK arrivals, CBP encounters, Frontex detections and Panama Darién arrivals with per-source health; encounters are events, not people. IDMC: per-country 30-day internal displacement totals (conflict/disaster), newlyReported7d, surge vs prior 150 days and located figures from 180 days; posted ~3 weeks late. view=regions: IOM DTM latest round per operation, with IDPs by cause, first-level region and region-to-region flow. Sources and operations overlap; never sum. IDMC/DTM stale after 48 hours. Read-only cache; API weight 1, included in signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
-        view: { type: 'string', enum: ['annual', 'movements', 'events', 'regions'], description: 'Default annual. movements returns source-dated operational movement reports. events returns IDMC internal displacement in iduEvents. regions returns IOM DTM operations in dtmRegions.' },
-        route: { type: 'string', maxLength: 120, description: 'Exact route or situation ID in the movements view.' },
+        view: { type: 'string', enum: ['annual', 'movements', 'events', 'regions'], description: 'Choose yearly UNHCR stocks and flows (annual, used when omitted), source-dated border reports (movements), IDMC internal displacement (events), or IOM DTM operations (regions). Results appear under data.summary, data.crossBorderMovements, data.iduEvents, or data.dtmRegions, respectively.' },
+        route: { type: 'string', maxLength: 120, description: 'Filter movement reports by the route value returned in a movements row. Matches the exact case after trimming surrounding whitespace; ignored for other views.' },
         countries: {
           type: 'array',
-          items: { type: 'string' },
-          description: 'Country names, ISO alpha-2, or alpha-3 codes to keep (e.g. ["Syria","UA","AFG"]). Matches per-country totals, origin/asylum flows, IDMC rows and DTM operations. Omit for all. Unresolved names and alpha-3 codes return Invalid params; an unknown two-letter code matches nothing.',
+          items: T_STR,
+          description: 'Countries to keep, as ISO 3166-1 alpha-2 or alpha-3 codes or country names (e.g. ["Syria","UA","AFG"]). Matches per-country totals, flows by origin or asylum country, movement reports, IDMC rows and DTM operations. Omit for all. Names and alpha-3 codes that do not resolve return Invalid params; any two-letter code is used as given and may match nothing.',
         },
         limit: { type: 'number', description: 'Cap the per-country, top-flow, IDMC and DTM operation lists to at most this many items (default 30, pass 0 for no cap; IDMC events stay capped at 100).' },
       },
@@ -2765,28 +2752,28 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         description: 'Present with view "events".',
         properties: {
-          source: { type: 'string' },
+          source: T_STR,
           windowFrom: { type: 'string', description: 'First displacement date (YYYY-MM-DD) in events.' },
-          missingCountries: { type: 'array', items: { type: 'string' }, description: 'ISO3 codes whose file failed at seed time. Partial failure, not zero displacement.' },
+          missingCountries: { type: 'array', items: T_STR, description: 'ISO3 codes whose file failed at seed time. Partial failure, not zero displacement.' },
           countries: { type: 'array', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' },
-            displaced30d: { type: 'number' }, conflict30d: { type: 'number' }, disaster30d: { type: 'number' }, events30d: { type: 'number' },
+            countryCode: T_STR, countryName: T_STR,
+            displaced30d: T_NUM, conflict30d: T_NUM, disaster30d: T_NUM, events30d: T_NUM,
             newlyReported7d: { type: 'number', description: 'Figures published in the last 7 days, whatever the displacement date.' },
-            latestDisplacementDate: { type: 'string' },
+            latestDisplacementDate: T_STR,
             baselineMonthly: { type: 'number', description: 'Monthly mean of the 150 days before the 30-day window.' },
             surge: { type: 'boolean', description: 'displaced30d is at least 5,000 and 3x baselineMonthly.' },
           } } },
           events: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, countryCode: { type: 'string' }, countryName: { type: 'string' },
-            displacementType: { type: 'string', enum: ['Conflict', 'Disaster'] }, figure: { type: 'number' }, qualifier: { type: 'string' },
-            displacementDate: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' },
-            eventId: { type: 'string' }, eventName: { type: 'string' }, category: { type: 'string' }, hazardType: { type: 'string' },
-            locationName: { type: 'string' }, locationAccuracy: { type: 'string' }, sources: { type: 'string' },
+            id: T_STR, countryCode: T_STR, countryName: T_STR,
+            displacementType: { type: 'string', enum: ['Conflict', 'Disaster'] }, figure: T_NUM, qualifier: T_STR,
+            displacementDate: T_STR, startDate: T_STR, endDate: T_STR,
+            eventId: T_STR, eventName: T_STR, category: T_STR, hazardType: T_STR,
+            locationName: T_STR, locationAccuracy: T_STR, sources: T_STR,
             createdAt: { type: 'string', description: 'Date IDMC published the figure.' },
-            location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+            location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
           attribution: { type: 'object', properties: {
-            source: { type: 'string' }, sourceUrl: { type: 'string' }, hdxUrl: { type: 'string' }, license: { type: 'string' }, licenseUrl: { type: 'string' },
+            source: T_STR, sourceUrl: T_STR, hdxUrl: T_STR, license: T_STR, licenseUrl: T_STR,
           } },
         },
       },
@@ -2794,46 +2781,74 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         description: 'Present with view "regions".',
         properties: {
-          source: { type: 'string' },
+          source: T_STR,
           lookbackFrom: { type: 'string', description: 'Oldest reporting date (YYYY-MM-DD) an operation may have.' },
           operations: { type: 'array', description: 'Latest survey round per IOM DTM operation, largest first. Operations in one country can overlap; do not add them.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, operation: { type: 'string' },
-            reportingDate: { type: 'string' }, roundNumber: { type: 'number' }, totalIdps: { type: 'number' },
-            reasons: { type: 'array', items: { type: 'object', properties: { reason: { type: 'string' }, idps: { type: 'number' } } } },
+            countryCode: T_STR, countryName: T_STR, operation: T_STR,
+            reportingDate: T_STR, roundNumber: T_NUM, totalIdps: T_NUM,
+            reasons: { type: 'array', items: { type: 'object', properties: { reason: T_STR, idps: T_NUM } } },
             regions: { type: 'array', items: { type: 'object', properties: {
-              pcode: { type: 'string', description: 'OCHA P-code; empty when DTM gave none.' }, name: { type: 'string' }, idps: { type: 'number' },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              pcode: { type: 'string', description: 'OCHA P-code; empty when DTM gave none.' }, name: T_STR, idps: T_NUM,
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
             flows: { type: 'array', description: 'Largest region-to-region routes, up to 30: IDPs in the destination who fled the origin.', items: { type: 'object', properties: {
-              originPcode: { type: 'string' }, originName: { type: 'string' }, destinationPcode: { type: 'string' }, destinationName: { type: 'string' }, idps: { type: 'number' },
-              originLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
-              destinationLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              originPcode: T_STR, originName: T_STR, destinationPcode: T_STR, destinationName: T_STR, idps: T_NUM,
+              originLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+              destinationLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
           } } },
-          attribution: { type: 'object', properties: { source: { type: 'string' }, sourceUrl: { type: 'string' }, notice: { type: 'string' } } },
+          attribution: { type: 'object', properties: { source: T_STR, sourceUrl: T_STR, locationSource: T_STR, locationSourceUrl: T_STR, notice: T_STR } },
         },
       },
-      crossBorderMovements: { type: 'object', properties: { movements: { type: 'array', items: { type: 'object', properties: { id: {type: 'string'}, route: {type: 'string'}, kind: {type: 'string'}, measure: {type: 'string'}, countryCode: {type: 'string'}, originCode: {type: 'string'}, asOf: {type: 'string'}, count: {type: 'number'}, last7Days: {type: 'number'}, last30Days: {type: 'number'}, changePct: {type: 'number'}, stockChange: {type: 'number'}, stockChangeSince: {type: 'string'}, surge: {type: 'boolean'}, stale: {type: 'boolean'}, source: {type: 'string'}, sourceUrl: {type: 'string'}, license: {type: 'string'}, licenseUrl: {type: 'string'}, notice: {type: 'string'} } } }, sources: {type: 'array', items: {type: 'object'}}, dataAvailable: {type: 'boolean'} } },
+      crossBorderMovements: {
+        type: 'object',
+        description: 'Present with view "movements": source-dated movement reports from each feed. Encounters count events, not people. Sources can overlap; do not add their counts.',
+        properties: {
+          movements: { type: 'array', items: { type: 'object', properties: {
+            id: T_STR, route: T_STR, name: T_STR,
+            kind: T_STR, measure: T_STR,
+            countryCode: T_STR, originCode: T_STR,
+            asOf: { type: 'string', description: 'Source report date.' },
+            period: { type: 'string', description: 'Observation period: a stock date or completed month for ODP, or the period supplied by the border feed.' },
+            count: { type: 'number', description: 'Reported stock or movement count for the observation period; interpret with kind and measure.' },
+            last7Days: T_NUM, last30Days: T_NUM, changePct: T_NUM,
+            stockChange: T_NUM, stockChangeSince: T_STR,
+            surge: T_BOOL, stale: T_BOOL,
+            source: T_STR, sourceUrl: T_STR,
+            license: T_STR, licenseUrl: T_STR, notice: T_STR,
+            location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+          } } },
+          sources: { type: 'array', description: 'Health of each source before country, route and limit filters; missing data does not mean zero movements.', items: { type: 'object', properties: {
+            id: T_STR, name: T_STR,
+            status: { type: 'string', description: 'Source health: ok, partial, stale or unavailable.' },
+            fetchedAt: { type: 'number', description: 'Seed fetch time in Unix milliseconds, or zero when absent.' },
+            contentAt: { type: 'number', description: 'Newest accepted report date in Unix milliseconds, or zero when none was accepted.' },
+            maxContentAgeMin: { type: 'number', description: 'Report-age freshness budget in minutes.' },
+          } } },
+          dataAvailable: { type: 'boolean', description: 'Whether any source has a status other than unavailable, before result filters.' },
+        },
+      },
       summary: {
         type: ['object', 'null'],
+        description: 'Present with view "annual": UNHCR yearly stocks. Counts are people.',
         properties: {
-          year: { type: 'number' },
+          year: { type: 'number', description: 'Statistical year of the counts; may be a prior year.' },
           globalTotals: { type: 'object', properties: {
-            refugees: { type: 'number' }, asylumSeekers: { type: 'number' }, idps: { type: 'number' },
-            stateless: { type: 'number' }, total: { type: 'number' },
+            refugees: T_NUM, asylumSeekers: T_NUM, idps: T_NUM,
+            stateless: T_NUM, total: T_NUM,
           } },
-          countries: { type: 'array', items: { type: 'object', properties: {
-            code: { type: 'string' }, name: { type: 'string' },
-            refugees: { type: 'number' }, asylumSeekers: { type: 'number' }, idps: { type: 'number' },
-            stateless: { type: 'number' }, totalDisplaced: { type: 'number' },
-            hostRefugees: { type: 'number' }, hostAsylumSeekers: { type: 'number' }, hostTotal: { type: 'number' },
-            location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+          countries: { type: 'array', description: 'Per-country stocks: refugees, asylumSeekers, idps and stateless by origin; host* fields count people hosted.', items: { type: 'object', properties: {
+            code: T_STR, name: T_STR,
+            refugees: T_NUM, asylumSeekers: T_NUM, idps: T_NUM,
+            stateless: T_NUM, totalDisplaced: T_NUM,
+            hostRefugees: T_NUM, hostAsylumSeekers: T_NUM, hostTotal: T_NUM,
+            location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
-          topFlows: { type: 'array', items: { type: 'object', properties: {
-            originCode: { type: 'string' }, originName: { type: 'string' },
-            asylumCode: { type: 'string' }, asylumName: { type: 'string' }, refugees: { type: 'number' },
-            originLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
-            asylumLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+          topFlows: { type: 'array', description: 'Largest origin-to-asylum refugee populations.', items: { type: 'object', properties: {
+            originCode: T_STR, originName: T_STR,
+            asylumCode: T_STR, asylumName: T_STR, refugees: T_NUM,
+            originLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+            asylumLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
         },
       },
@@ -2884,6 +2899,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         projected = { ...projected, dtmRegions: { ...dtmRegions, attribution: {
           source: 'International Organization for Migration (IOM), Displacement Tracking Matrix (DTM)',
           sourceUrl: 'https://dtm.iom.int/',
+          locationSource: 'OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps',
+          locationSourceUrl: 'https://fieldmaps.io/',
           notice: 'Latest survey round per operation. Operations in one country can overlap; do not add their totals.',
         } } };
       }
@@ -2922,11 +2939,11 @@ export const CACHE_TOOLS: ToolDef[] = [
         signal_type: {
           type: 'array',
           items: { type: 'string', enum: ['outbreaks', 'air-quality'] },
-          description: 'Restrict to disease outbreaks, air-quality stations, or both. Omit for both.',
+          description: 'Lists to return: outbreaks (disease outbreak reports) and air-quality (PM2.5 station readings). Omit for both.',
         },
-        country: { type: 'string', description: 'Filter outbreaks and air-quality stations to one ISO 3166-1 alpha-2 country code. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.' },
+        country: { type: 'string', description: 'Country to filter outbreaks and air-quality stations to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params.' },
         disease: { type: 'string', description: 'Keep only outbreaks whose disease name contains this text (case-insensitive).' },
-        min_aqi: { type: 'number', description: 'Drop air-quality stations below this AQI value.' },
+        min_aqi: { type: 'number', description: 'Minimum US EPA Air Quality Index (0-500 scale derived from PM2.5; e.g. 151 keeps "unhealthy" and worse). Stations below it, or with no AQI, are dropped; outbreaks are unaffected.' },
         limit: { type: 'number', description: 'Cap the outbreak and station lists to at most this many items (default 30, pass 0 for no cap).' },
       },
       required: [],
@@ -2937,11 +2954,11 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           outbreaks: { type: 'array', items: { type: 'object', properties: {
             id: { type: 'string', description: 'Source-derived report identifier; multiple sources may report one event.' },
-            disease: { type: 'string' }, location: { type: 'string' }, countryCode: { type: 'string' },
+            disease: T_STR, location: T_STR, countryCode: T_STR,
             alertLevel: { type: 'string', description: 'Editorial watch, warning or alert classification, not a case-count measurement.' },
-            summary: { type: 'string' }, sourceName: { type: 'string' }, sourceUrl: { type: 'string' },
+            summary: T_STR, sourceName: T_STR, sourceUrl: T_STR,
             publishedAt: { type: 'number', description: 'Source report publication time in Unix epoch milliseconds, or fetch time when the source date is missing or invalid; this field alone does not confirm publication time.' },
-            lat: { type: 'number' }, lng: { type: 'number', description: 'Latitude/longitude are source locations or inferred points; both zero means unknown.' },
+            lat: T_NUM, lng: { type: 'number', description: 'Latitude/longitude are source locations or inferred points; both zero means unknown.' },
             cases: { type: ['number', 'null'], description: 'Reported case count; zero, null or absence means unknown, not no cases.' },
             country: { type: 'string', description: 'Optional legacy country field; current reports use location and countryCode.' },
             deaths: { type: ['number', 'null'], description: 'Optional legacy count; absence is not zero.' },
@@ -2955,8 +2972,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           stations: { type: 'array', items: { type: 'object', properties: {
-            country_code: { type: 'string' }, city: { type: 'string' }, aqi: { type: ['number', 'null'] },
-            pm25: { type: ['number', 'null'] }, latitude: { type: 'number' }, longitude: { type: 'number' },
+            country_code: T_STR, city: T_STR, aqi: T_NULL_NUM,
+            pm25: T_NULL_NUM, latitude: T_NUM, longitude: T_NUM,
           } } },
         },
       },
@@ -3002,7 +3019,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     _validateArgs: params => { resolveCountryFilter(params.country, 'country'); },
     title: 'Energy supply, prices and disruptions',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded energy bundle: EIA petroleum stocks, Ember electricity prices and generation mix, GIE national gas storage (fill percentage, stored TWh, observation date per country), fuel shortages, active energy disruptions, government crisis policies, fossil-electricity share, World Bank renewable share, and dated histories of EU gas storage (TWh), US gas storage (bcf) and US commercial crude stocks (million barrels). Each sub-dataset carries its own seed time and staleness budget (gas storage and electricity are flagged stale after 2 days, crisis policies only after many months). _countries is a coverage index only, and null observations mean unavailable, not zero. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. dataset selects sub-datasets, country narrows the country-keyed ones, limit caps each list (default 30, 0 for no cap).',
+    description: 'Return the seeded energy bundle: EIA petroleum stocks, Ember electricity prices and generation mix, GIE national gas storage (fill percentage, stored TWh, observation date per country), fuel shortages, active energy disruptions, government crisis policies, fossil-electricity share, World Bank renewable share, and dated histories of EU gas storage (TWh), US gas storage (bcf) and US commercial crude stocks (million barrels). Each sub-dataset carries its own seed time and staleness budget (gas storage and electricity are flagged stale after 2 days, crisis policies only after many months). _countries is a coverage index only, and null observations mean unavailable, not zero. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3012,13 +3029,13 @@ export const CACHE_TOOLS: ToolDef[] = [
             type: 'string',
             enum: ['eia-petroleum', 'electricity', 'ember', 'gas-storage', 'fuel-shortages', 'disruptions', 'crisis-policies', 'fossil-share', 'renewable', 'eu-gas-storage', 'nat-gas-storage', 'crude-inventories'],
           },
-          description: 'Restrict the response to one or more energy sub-datasets. Omit for the full bundle.',
+          description: 'Energy sub-datasets to return. eu-gas-storage and nat-gas-storage are the EU (TWh) and US (bcf) storage histories, crude-inventories the US commercial crude stocks, renewable the World Bank renewable share. Omit for the full bundle.',
         },
         country: {
           type: 'string',
-          description: 'Filter the country-keyed datasets (Ember electricity mix, gas storage, fuel shortages, energy disruptions, fossil-share) to one ISO 3166-1 alpha-2 code. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
+          description: 'Country to filter the country-keyed datasets (Ember electricity mix, gas storage, fuel shortages, energy disruptions, fossil-share) to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params.',
         },
-        limit: { type: 'integer', minimum: 0, description: 'Cap each list-bearing energy slice (crisis-policies, electricity regions, gas-storage countries, World Bank renewable history/regions, newest-first storage and inventory histories) to at most this many items (default 30, pass 0 for no cap).' },
+        limit: { type: 'integer', minimum: 0, description: 'Maximum items per list-bearing slice (crisis-policies, electricity regions, gas-storage countries, World Bank renewable history and regions, and the storage and inventory histories, which keep their newest points). Omitted keeps 30; 0 keeps every item.' },
       },
       required: [],
     },
@@ -3035,8 +3052,11 @@ export const CACHE_TOOLS: ToolDef[] = [
     outputSchema: cacheEnvelope({
       'eia-petroleum': { type: ['object', 'null'], additionalProperties: {
         type: 'object', properties: {
-          current: { type: 'number' }, previous: { type: ['number', 'null'] }, date: { type: 'string' },
+          current: T_NUM, previous: T_NULL_NUM,
+          date: { type: 'string', description: 'EIA observation date. For spot prices, the week ending date.' },
           unit: { type: 'string', description: 'Source unit. Stocks and production use thousand barrels and thousand barrels per day; prices use USD per barrel.' },
+          priceSource: { const: 'EIA' }, priceBasis: { const: 'spot' }, frequency: { const: 'weekly' },
+          stale: { type: 'boolean', description: 'Weekly spot observation is missing, invalid, future-dated, or past the next scheduled EIA release plus a 24-hour refresh grace.' },
         },
       } },
       index: { type: ['object', 'null'], properties: { regions: { type: 'array', items: { type: 'object' } } } },
@@ -3044,12 +3064,12 @@ export const CACHE_TOOLS: ToolDef[] = [
       _countries: { type: ['array', 'object', 'null'] },
       'gas-storage': { type: ['object', 'null'], additionalProperties: {
         type: 'object', properties: {
-          iso2: { type: 'string' }, countryName: { type: 'string' },
+          iso2: T_STR, countryName: T_STR,
           fillPct: { type: 'number', description: 'National natural-gas storage fill percentage.' },
-          fillPctChange1d: { type: 'number', description: 'Change in percentage points.' },
+          fillPctChange1d: { type: ['number', 'null'], description: 'Change in percentage points from the previous gas day; null when no consecutive reading exists.' },
           gasTwh: { type: 'number', description: 'Stored natural gas in terawatt-hours.' },
-          trend: { type: 'string' }, date: { type: 'string', description: 'Observation date.' },
-          seededAt: { type: 'string' },
+          trend: T_STR, date: { type: 'string', description: 'Observation date.' },
+          seededAt: T_STR,
         },
       } },
       'fuel-shortages': { type: ['object', 'null'], properties: { shortages: { type: ['object', 'array', 'null'] } } },
@@ -3066,14 +3086,14 @@ export const CACHE_TOOLS: ToolDef[] = [
           fillPct: { type: 'number', description: 'EU storage fill percentage.' },
           fillPctChange1d: { type: ['number', 'null'], description: 'Daily change in percentage points.' },
           gasDaysConsumption: { type: ['number', 'null'], description: 'Approximate days of consumption, a source heuristic.' },
-          trend: { type: 'string' },
+          trend: T_STR,
           updatedAt: { type: 'string', description: 'Observation date, distinct from the cache fetch timestamp.' },
           seededAt: { type: ['string', 'number'] },
-          unavailable: { type: 'boolean' },
+          unavailable: T_BOOL,
           history: {
             type: 'array',
             items: { type: 'object', properties: {
-              date: { type: 'string' }, fillPct: { type: 'number' },
+              date: T_STR, fillPct: T_NUM,
               gasTwh: { type: 'number', description: 'Stored gas in terawatt-hours.' },
             } },
           },
@@ -3082,9 +3102,9 @@ export const CACHE_TOOLS: ToolDef[] = [
       'nat-gas-storage': {
         type: ['object', 'null'],
         properties: {
-          latestPeriod: { type: 'string' },
+          latestPeriod: T_STR,
           weeks: { type: 'array', items: { type: 'object', properties: {
-            period: { type: 'string' },
+            period: T_STR,
             storBcf: { type: 'number', description: 'US working gas in billion cubic feet.' },
             weeklyChangeBcf: { type: ['number', 'null'], description: 'Weekly change in billion cubic feet; null if the prior observation is unavailable.' },
           } } },
@@ -3093,9 +3113,9 @@ export const CACHE_TOOLS: ToolDef[] = [
       'crude-inventories': {
         type: ['object', 'null'],
         properties: {
-          latestPeriod: { type: 'string' },
+          latestPeriod: T_STR,
           weeks: { type: 'array', items: { type: 'object', properties: {
-            period: { type: 'string' },
+            period: T_STR,
             stocksMb: { type: 'number', description: 'US commercial crude inventories in million barrels.' },
             weeklyChangeMb: { type: ['number', 'null'], description: 'Weekly change in million barrels; null if the prior observation is unavailable.' },
           } } },
@@ -3104,6 +3124,20 @@ export const CACHE_TOOLS: ToolDef[] = [
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
+      const petroleum = data['eia-petroleum'] as Record<string, { date?: string }> | null;
+      if (petroleum && typeof petroleum === 'object' && !Array.isArray(petroleum)) {
+        const annotated: Record<string, unknown> = { ...petroleum };
+        const now = Date.now();
+        for (const commodity of ['brent', 'wti']) {
+          const point = petroleum[commodity];
+          if (!point || typeof point !== 'object') continue;
+          annotated[commodity] = {
+            ...point,
+            ...eiaWeeklySpotProvenance(Date.parse(point.date ?? ''), now),
+          };
+        }
+        data['eia-petroleum'] = annotated;
+      }
       const countries = resolveCountryFilter(params.country, 'country');
       if (countries.length > 0) {
         data._all = pickMapKeys(data._all, countries);
@@ -3192,18 +3226,18 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_oil_trade_series',
     title: 'Oil production and export series by country',
     _outputBudgetBytes: 131072,
-    description: 'Monthly oil supply and export series for 24 major exporters over 24 complete months, comparing the last N complete months with the N before and a year earlier (default N=6), e.g. UAE oil exports, last 6 months vs the 6 before. Four sources, never blended: production (EIA STEO liquids supply, revisable estimates); jodi (the country\'s own JODI crude and product exports; the UAE has filed none since 2019); mirror (Comtrade imports declared by buyers, a lagging sample compared only on buyers in basis.reporters); ais (PortWatch tanker loadings, an index that undercounts, not an export total). Uncovered months are null, never zero; each source has status and lastObserved. Weekly seed, stale after 14 days. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. country adds monthly rows; window_months sets N (1-12).',
+    description: 'Monthly oil supply and export series for 24 major exporters over 24 complete months, comparing the last N complete months with the N before and a year earlier (default N=6), e.g. UAE oil exports, last 6 months vs the 6 before. Four sources, never blended: production (EIA STEO liquids supply, revisable estimates); jodi (the country\'s own JODI crude and product exports; the UAE has filed none since 2019); mirror (Comtrade imports declared by buyers, a lagging sample compared only on buyers in basis.reporters); ais (PortWatch tanker loadings, an index that undercounts, not an export total). Uncovered months are null, never zero; each source has status and lastObserved. Weekly seed, stale after 14 days. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         country: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           description: 'Countries as ISO alpha-2, alpha-3 or English names (e.g. ["AE"], ["Saudi Arabia"]). Selected countries include their monthly rows. Omit for every covered country, comparison only. Unresolved inputs return Invalid params; a resolvable country outside the 24 covered returns no row.',
         },
         window_months: {
           type: 'integer', minimum: 1, maximum: 12,
-          description: 'Months per comparison window, ending at the last complete month (default 6: the last 6 complete months vs the 6 before, plus the same 6 months a year earlier).',
+          description: 'Length N, in months, of each comparison window. Compares the last N complete months with the N before and the same N months a year earlier; omitted uses 6.',
         },
       },
       required: [],
@@ -3214,22 +3248,22 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           generatedAt: { type: 'string', description: 'Seed time.' },
           throughMonth: { type: 'string', description: 'Last complete month at seed time.' },
-          windowMonths: { type: 'integer' },
-          conversion: { type: 'object', properties: { crudeBblPerTonne: { type: 'number' }, productsBblPerTonne: { type: 'number' } } },
+          windowMonths: T_INT,
+          conversion: { type: 'object', properties: { crudeBblPerTonne: T_NUM, productsBblPerTonne: T_NUM } },
           unavailable: { type: 'object', description: 'Countries whose mirror or ais fetch failed at seed time. Unavailable, not zero.', properties: {
-            mirror: { type: 'array', items: { type: 'string' } }, ais: { type: 'array', items: { type: 'string' } },
+            mirror: T_STR_ARR, ais: T_STR_ARR,
           } },
           countries: {
             type: 'array',
             items: {
               type: 'object',
               properties: {
-                iso2: { type: 'string' }, iso3: { type: 'string' }, name: { type: 'string' },
+                iso2: T_STR, iso3: T_STR, name: T_STR,
                 sources: { type: 'object', description: 'Per source: name, url, measure, status (ok, stale, not_reported, unavailable), lastObserved month. carriedForward marks an unavailable source still showing its previous publish\'s months.' },
                 comparison: {
                   type: 'object',
                   properties: {
-                    windowMonths: { type: 'integer' },
+                    windowMonths: T_INT,
                     windows: { type: 'object', description: 'current, prior and yearAgo as {from, to} months.' },
                     metrics: {
                       type: 'object',
@@ -3241,11 +3275,11 @@ export const CACHE_TOOLS: ToolDef[] = [
                   type: 'array',
                   description: 'Present only for selected countries. One row per month; a source block is null for a month it does not cover.',
                   items: { type: 'object', properties: {
-                    month: { type: 'string' },
-                    production: { type: ['object', 'null'], properties: { kbd: { type: 'number' }, provisional: { type: 'boolean' } } },
-                    jodi: { type: ['object', 'null'], properties: { crudeExportsKbd: { type: ['number', 'null'] }, productExportsKbd: { type: ['number', 'null'] }, crudeProductionKbd: { type: ['number', 'null'] } } },
-                    mirror: { type: ['object', 'null'], properties: { crudeKbd: { type: ['number', 'null'] }, productsKbd: { type: ['number', 'null'] }, reporters: { type: 'object' }, otherKbd: { type: ['object', 'null'] } } },
-                    ais: { type: ['object', 'null'], properties: { complete: { type: 'boolean' }, loadingsKbd: { type: ['number', 'null'] }, exportTankerKt: { type: ['number', 'null'] }, tankerCalls: { type: ['number', 'null'] } } },
+                    month: T_STR,
+                    production: { type: ['object', 'null'], properties: { kbd: T_NUM, provisional: T_BOOL } },
+                    jodi: { type: ['object', 'null'], properties: { crudeExportsKbd: T_NULL_NUM, productExportsKbd: T_NULL_NUM, crudeProductionKbd: T_NULL_NUM } },
+                    mirror: { type: ['object', 'null'], properties: { crudeKbd: T_NULL_NUM, productsKbd: T_NULL_NUM, reporters: { type: 'object' }, otherKbd: { type: ['object', 'null'] } } },
+                    ais: { type: ['object', 'null'], properties: { complete: T_BOOL, loadingsKbd: T_NULL_NUM, exportTankerKt: T_NULL_NUM, tankerCalls: T_NULL_NUM } },
                   } },
                 },
               },
@@ -3293,7 +3327,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     _validateArgs: params => { resolveCountryFilter(params.country, 'country'); },
     title: 'Climate anomalies and disasters',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded climate bundle: temperature and precipitation anomalies against 30-year WMO normals, climate-relevant disaster alerts (ReliefWeb, GDACS, FIRMS), the NOAA Mauna Loa CO2 trend, OpenAQ/WAQI PM2.5 station readings, NSIDC/NOAA Arctic sea-ice extent and ocean-heat indicators, active weather alerts and climate news. Freshness follows each source seed time and budget (anomalies 9 h, CO2 3 days, sea ice 2 days), plus producer content-age limits for anomalies and news. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. dataset selects sub-datasets, country narrows the disaster and air-quality lists, limit caps each list (default 30, 0 for no cap).',
+    description: 'Return the seeded climate bundle: temperature and precipitation anomalies against 30-year WMO normals, climate-relevant disaster alerts (ReliefWeb, GDACS, FIRMS), the NOAA Mauna Loa CO2 trend, OpenAQ/WAQI PM2.5 station readings, NSIDC/NOAA Arctic sea-ice extent and ocean-heat indicators, active weather alerts and climate news. Freshness follows each source seed time and budget (anomalies 9 h, CO2 3 days, sea ice 2 days), plus producer content-age limits for anomalies and news. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3303,28 +3337,32 @@ export const CACHE_TOOLS: ToolDef[] = [
             type: 'string',
             enum: ['anomalies', 'disasters', 'co2-monitoring', 'air-quality', 'ocean-ice', 'news-intelligence', 'alerts'],
           },
-          description: 'Restrict the response to one or more climate sub-datasets. Omit for the full bundle.',
+          description: 'Climate sub-datasets to return: anomalies (zone temperature and precipitation anomalies), disasters, co2-monitoring (Mauna Loa CO2 trend), air-quality (PM2.5 stations), ocean-ice (sea ice, sea level and ocean heat), news-intelligence (climate news) or alerts (active weather alerts). Omit for the full bundle.',
         },
         country: {
           type: 'string',
-          description: 'Filter the country-tagged datasets (climate disasters, air-quality stations) to one ISO 3166-1 alpha-2 code. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
+          description: 'Country to filter the country-tagged datasets (climate disasters, air-quality stations) to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params.',
         },
         limit: { type: 'number', description: 'Cap each list dataset (anomalies, disasters, stations, news, alerts) to at most this many items (default 30, pass 0 for no cap).' },
       },
       required: [],
     },
     outputSchema: cacheEnvelope({
-      anomalies: { type: ['object', 'null'], properties: { anomalies: { type: 'array', items: { type: 'object' } } } },
-      disasters: { type: ['object', 'null'], properties: { disasters: { type: 'array', items: { type: 'object', properties: {
-        countryCode: { type: 'string' }, type: { type: 'string' }, severity: { type: 'string' },
+      anomalies: { type: ['object', 'null'], properties: { anomalies: { type: 'array', description: 'Per-zone anomalies against 30-year WMO normals.', items: { type: 'object', properties: {
+        zone: T_STR, tempDelta: { type: 'number', description: 'Temperature deviation, degrees Celsius.' },
+        precipDelta: { type: 'number', description: 'Precipitation deviation, millimetres.' }, severity: T_STR, type: T_STR,
+        period: { type: 'string', description: 'Period covered, e.g. "2024-W03" or "2024-01".' },
       } } } } },
-      'co2-monitoring': { type: ['object', 'null'] },
-      'air-quality': { type: ['object', 'null'], properties: { stations: { type: 'array', items: { type: 'object', properties: {
-        country_code: { type: 'string' }, city: { type: 'string' }, aqi: { type: ['number', 'null'] },
+      disasters: { type: ['object', 'null'], properties: { disasters: { type: 'array', description: 'Climate-relevant disaster alerts from ReliefWeb, GDACS and FIRMS.', items: { type: 'object', properties: {
+        countryCode: { type: 'string', description: 'ISO 3166-1 alpha-2 country code.' }, type: T_STR, severity: T_STR,
       } } } } },
-      'ocean-ice': { type: ['object', 'null'] },
-      'news-intelligence': { type: ['object', 'null'], properties: { items: { type: 'array', items: { type: 'object' } } } },
-      alerts: { type: ['object', 'null'], properties: { alerts: { type: 'array', items: { type: 'object' } } } },
+      'co2-monitoring': { type: ['object', 'null'], description: 'NOAA Mauna Loa greenhouse-gas readings under monitoring: currentPpm, yearAgoPpm, annualGrowthRate, trend12m, methanePpb and nitrousOxidePpb.' },
+      'air-quality': { type: ['object', 'null'], properties: { stations: { type: 'array', description: 'PM2.5 station readings.', items: { type: 'object', properties: {
+        country_code: T_STR, city: T_STR, aqi: { type: ['number', 'null'], description: 'US EPA Air Quality Index from PM2.5.' },
+      } } } } },
+      'ocean-ice': { type: ['object', 'null'], description: 'Ocean and ice indicators: arctic_extent_mkm2 and its anomaly (million km2), sea_level_mm_above_1993, ohc_0_700m_zj (ocean heat, zettajoules) and sst_anomaly_c (degrees Celsius). A missing field is unavailable, not zero.' },
+      'news-intelligence': { type: ['object', 'null'], properties: { items: { type: 'array', description: 'Climate news items with title, url, source and publish time.', items: { type: 'object' } } } },
+      alerts: { type: ['object', 'null'], properties: { alerts: { type: 'array', description: 'Active weather alerts.', items: { type: 'object' } } } },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
@@ -3361,6 +3399,52 @@ export const CACHE_TOOLS: ToolDef[] = [
     ],
   },
   {
+    name: 'get_reservoir_levels',
+    _validateArgs: params => { resolveCountryFilter(params.country, 'country'); },
+    title: 'Strategic reservoir water levels',
+    // 50 reservoirs with {date, levelM} series measured 87 KB in production (2026-11-12,
+    // ~27 points each); series grow toward the full 36-month window, so leave headroom.
+    _outputBudgetBytes: 196608,
+    description: 'Return NASA ICESat-2 lidar water levels for the 50 strategic reservoirs and lakes on the watchlist (GERD, Lake Nasser, Ataturk, Mosul, Tarbela, Three Gorges, Kariba, Lake Mead and others): latest pass level, change since the previous pass and over 30, 90 and 365 days, seasonal anomaly and z-score, record range and a status. Levels are metres above the EGM2008 geoid from ATL13, or ATL06 where ATL13 covers the water poorly; they are lake levels, not storage volumes. Passes publish about 50-70 days after the overpass, so latest.ageDays is normally large. no_recent_data means no qualifying pass in the last 150 days, not a stale tool. stale follows the seed run (3 days) and a full 50-reservoir watchlist, never pass age. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. Returns every reservoir without its series by default.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        country: {
+          type: 'string',
+          description: 'Keep reservoirs whose country or riparian list includes this country, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params.',
+        },
+        status: {
+          type: 'string',
+          enum: [...RESERVOIR_STATUSES],
+          description: 'Keep reservoirs with this status. record_low and record_high mark the latest pass as the record; falling_fast and rising_fast a 90-day move beyond the seasonal swing; low and high a seasonal z-score of 1.5 or more (percent of range when there is no seasonal baseline); no_recent_data no qualifying pass in 150 days; insufficient_history too short a record to judge.',
+        },
+        id: { type: 'string', description: 'Keep one reservoir by watchlist id, e.g. "gerd", "mead" or "three-gorges".' },
+        include_series: { type: 'boolean', description: 'Also return each reservoir\'s pass series over the 36 months before its latest pass as `{date, levelM}` points. Default false.' },
+      },
+      required: [],
+    },
+    outputSchema: cacheEnvelope({ [RESERVOIR_LEVELS_LABEL]: RESERVOIR_LEVELS_OUTPUT_SCHEMA }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _postFilter: (data, params) => ({
+      ...data,
+      [RESERVOIR_LEVELS_LABEL]: projectReservoirLevels(data[RESERVOIR_LEVELS_LABEL], {
+        countries: resolveCountryFilter(params.country, 'country'),
+        status: typeof params.status === 'string' ? params.status : '',
+        id: argStr(params.id),
+        includeSeries: argBool(params.include_series),
+      }),
+    }),
+    _cacheKeys: ['climate:reservoir-levels:v1'], // STANDALONE_KEYS::reservoirLevels
+    _freshnessChecks: [
+      // Seed run age and watchlist coverage, matching api/health.js SEED_META.reservoirLevels.
+      // Pass age (latest.ageDays) is ICESat-2 publication latency and never makes this stale.
+      { key: 'seed-meta:climate:reservoir-levels', maxStaleMin: 4320, minRecordCount: 50 },
+    ],
+    _apiPaths: [
+      "GET /api/climate/v1/list-reservoir-levels",
+    ],
+  },
+  {
     name: 'get_imd_cyclone_marine',
     title: 'India cyclone and marine bulletins',
     _outputBudgetBytes: 65536,
@@ -3369,14 +3453,14 @@ export const CACHE_TOOLS: ToolDef[] = [
     // projects only `seaBulletins` or `coastalBulletins`.
     _attribution: 'data.imd_cyclone_marine.{attribution: attribution, sourceName: sourceName, sourceUrl: sourceUrl}',
     description:
-      'Return India Meteorological Department sea-area and coastal marine bulletins from the public mausam.imd.gov.in pages: storm warnings, port signals, storm-surge and tidal warnings, wind, visibility and sea state per area with each bulletin\'s validity window. Flagged stale after 45 minutes; not merged into the global weather alerts. IMD cyclone track, wind-radii and cone products are API-only and disabled (GDACS covers North Indian Ocean cyclones in the natural-events data); port and fishermen warning PDFs are not parsed. coverageState reports bulletin coverage: ok is live, degraded means some pages failed and their last-good records were carried, unavailable means no page was readable; per-page status is under products.<id>.pages, and empty lists under degraded or unavailable coverage are not an all-clear. An oversized response trims lists from the end and reports each trimmed list in transportCoverage. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance.',
+      'Return India Meteorological Department sea-area and coastal marine bulletins from the public mausam.imd.gov.in pages: storm warnings, port signals, storm-surge and tidal warnings, wind, visibility and sea state per area with each bulletin\'s validity window. Flagged stale after 45 minutes; not merged into the global weather alerts. IMD cyclone track, wind-radii and cone products are API-only and disabled (GDACS covers North Indian Ocean cyclones in the natural-events data); port and fishermen warning PDFs are not parsed. coverageState reports bulletin coverage: ok is live, degraded means some pages failed and use saved records or other official IMD copies, unavailable means nothing was readable; per-page status is under products.<id>.pages, and empty lists under degraded or unavailable coverage are not an all-clear. An oversized response trims lists from the end and reports each trimmed list in transportCoverage. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
           items: { type: 'string', enum: ['cyclone', 'port', 'marine'] },
-          description: 'Restrict to cyclone tracks/wind/cones, port warnings, or sea-area/coastal bulletins. Omit for the full snapshot. coverageState and per-product health are always returned.',
+          description: 'Lists to keep: cyclone (tracks, wind radii and cones; empty while IMD cyclone products are disabled), port (port warnings; empty because port PDFs are not parsed) or marine (sea-area and coastal bulletins). Other lists come back empty. Omit for every list; coverageState and per-product health are always returned.',
         },
         limit: { type: 'number', description: 'Cap each product list to at most this many items (default 30, pass 0 for no cap).' },
       },
@@ -3387,29 +3471,47 @@ export const CACHE_TOOLS: ToolDef[] = [
       imd_cyclone_marine: {
         type: ['object', 'null'],
         properties: {
-          coverageState: { type: 'string', enum: ['ok', 'disabled', 'degraded', 'unavailable'] },
-          skipReason: { type: ['string', 'null'] },
-          generatedAt: { type: 'number' },
-          products: { type: 'object', additionalProperties: { type: 'object', properties: {
-            status: { type: 'string' },
-            reason: { type: ['string', 'null'] },
-            recordCount: { type: 'number' },
-            warningCount: { type: 'number' },
-            carried: { type: 'boolean' },
+          coverageState: { type: 'string', enum: ['ok', 'disabled', 'degraded', 'unavailable'], description: 'ok is live; degraded means some pages failed and use last-good records or another official IMD copy; unavailable means nothing was readable. Empty lists under degraded or unavailable are not an all-clear.' },
+          skipReason: { type: ['string', 'null'], description: 'Failed product IDs or an error code when coverageState is not ok.' },
+          generatedAt: { type: 'number', description: 'Seed time, epoch milliseconds.' },
+          products: { type: 'object', description: 'Per-product health keyed by product ID.', additionalProperties: { type: 'object', properties: {
+            status: T_STR,
+            reason: T_NULL_STR,
+            recordCount: T_NUM,
+            warningCount: T_NUM,
+            carried: T_BOOL,
           } } },
-          failedProducts: { type: 'array', items: { type: 'string' } },
+          failedProducts: T_STR_ARR,
           cycloneEvents: { type: 'array', items: { type: 'object' } },
           portAlerts: { type: 'array', items: { type: 'object' } },
-          marineBulletins: { type: 'array', items: { type: 'object' } },
+          marineBulletins: { type: 'array', description: 'The sea and coastal bulletins restated as alert rows (event, severity, headline, description, onset, expires).', items: { type: 'object' } },
           cyclones: { type: 'array', items: { type: 'object' } },
           windRadii: { type: 'array', items: { type: 'object' } },
           cones: { type: 'array', items: { type: 'object' } },
           portWarnings: { type: 'array', items: { type: 'object' } },
-          seaBulletins: { type: 'array', items: { type: 'object' } },
-          coastalBulletins: { type: 'array', items: { type: 'object' } },
-          sourceName: { type: 'string' },
-          sourceUrl: { type: 'string' },
-          attribution: { type: 'string' },
+          seaBulletins: { type: 'array', description: 'Sea-area bulletin rows, one per area.', items: { type: 'object', properties: {
+            id: T_STR, area: { type: 'string', description: 'Sea area or coastal stretch.' },
+            issuedAt: { type: 'number', description: 'Issue time, epoch milliseconds.' },
+            validFrom: { type: 'number', description: 'Validity start, epoch milliseconds.' },
+            expiresAt: { type: 'number', description: 'Validity end, epoch milliseconds.' },
+            wind: T_NULL_STR, visibility: T_NULL_STR, seaCondition: T_NULL_STR, weather: T_NULL_STR,
+            tttWarning: { type: ['string', 'null'], description: 'Storm warning text for the bulletin; check hasTttWarning.' },
+            portSignal: T_NULL_STR, stormSurgeWarning: T_NULL_STR,
+            lat: T_NULL_NUM, lon: { type: ['number', 'null'], description: 'Area centroid; null when the area is not mapped.' },
+          } } },
+          coastalBulletins: { type: 'array', description: 'Coastal bulletin rows, one per coastal stretch.', items: { type: 'object', properties: {
+            id: T_STR, area: { type: 'string', description: 'Sea area or coastal stretch.' },
+            issuedAt: { type: 'number', description: 'Issue time, epoch milliseconds.' },
+            validFrom: { type: 'number', description: 'Validity start, epoch milliseconds.' },
+            expiresAt: { type: 'number', description: 'Validity end, epoch milliseconds.' },
+            wind: T_NULL_STR, visibility: T_NULL_STR, seaCondition: T_NULL_STR, weather: T_NULL_STR,
+            tttWarning: { type: ['string', 'null'], description: 'Storm warning text for the bulletin; check hasTttWarning.' },
+            portSignal: T_NULL_STR, stormSurgeWarning: T_NULL_STR,
+            lat: T_NULL_NUM, lon: { type: ['number', 'null'], description: 'Area centroid; null when the area is not mapped.' },
+          } } },
+          sourceName: T_STR,
+          sourceUrl: T_STR,
+          attribution: T_STR,
         },
         required: ['coverageState'],
       },
@@ -3480,39 +3582,44 @@ export const CACHE_TOOLS: ToolDef[] = [
   },
   {
     name: 'get_infrastructure_status',
-    title: 'Internet outages, traffic anomalies, DDoS and cloud status',
+    title: 'Internet outages, traffic and DDoS',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded Cloudflare Radar Internet snapshot: outages (national and regional, with start time, severity and cause, plus cloud and Internet service status), traffic anomalies (epoch ms, end 0 means ongoing, totalCount is global before filtering) and the global DDoS protocol, vector and target-country summary. Outages are stale after 30 minutes, traffic and DDoS after 60. Empty lists mean no recorded rows. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. dataset selects datasets (default all); country (ISO code or English name) filters outages and traffic, never DDoS; severity filters outages; limit caps each list (default 30, 0 for no cap).',
+    description: 'Return the seeded Cloudflare Radar Internet snapshot: outages (national and regional, with start time, severity and cause), traffic anomalies (epoch ms, end 0 means ongoing, totalCount is global before filtering) and the global DDoS protocol, vector and target-country summary; plus IODA (Georgia Tech) reachability for watchlist countries: active-probing and BGP ratios against a 28-day median, banded degraded below 0.95, outage below 0.80, blackout below 0.50, and unknown once a reading is over 6 hours old. Outages are stale after 30 minutes, traffic and DDoS after 60, connectivity after 120. Empty lists mean no recorded rows, except the DDoS target lists, which are also empty when Cloudflare did not return the ranking for that layer on the last run. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
-          items: { type: 'string', enum: ['outages', 'traffic', 'ddos'] },
-          description: 'Restrict the response to outages, traffic anomalies or the DDoS summary. Omit for all three.',
+          items: { type: 'string', enum: ['outages', 'traffic', 'ddos', 'connectivity'] },
+          description: 'Datasets to return: outages (Cloudflare Radar outage reports), traffic (traffic anomalies), ddos (global DDoS protocol, vector and target summary) or connectivity (IODA reachability by country). Omit for all four.',
         },
-        country: { type: 'string', description: `Filter outages and traffic anomalies to one country. ${COUNTRY_ARG_HINT} Unresolved inputs return Invalid params. DDoS summaries are global, so a DDoS-only call with country returns Invalid params.` },
-        severity: { type: 'string', description: 'Filter to one outage severity (case-insensitive substring).' },
-        limit: { type: 'integer', minimum: 0, description: 'Cap each list (outages, anomalies, DDoS protocols, vectors and target countries) to at most this many items (default 30, pass 0 for no cap).' },
+        country: { type: 'string', description: `Filter outages, traffic anomalies and connectivity to one country. ${COUNTRY_ARG_HINT} Unresolved inputs return Invalid params. DDoS summaries are global, so a DDoS-only call with country returns Invalid params.` },
+        severity: { type: 'string', description: 'Outage severity to keep, matched as a case-insensitive substring of OUTAGE_SEVERITY_TOTAL (nationwide), _MAJOR (regional) or _PARTIAL (other scopes), e.g. "total". Applies to outages only.' },
+        limit: { type: 'integer', minimum: 0, description: 'Maximum items per list (outages, anomalies, DDoS protocols, vectors and target countries). Omitted keeps 30; 0 keeps every item. Connectivity keeps every watchlist country unless limit is set.' },
       },
       required: [],
     },
     outputSchema: cacheEnvelope({
       outages: {
         type: ['object', 'null'],
-        properties: { outages: { type: 'array', items: { type: 'object', properties: {
-          country: { type: 'string' }, severity: { type: 'string' }, asn: { type: ['number', 'string'] },
-          startTime: { type: 'string' }, description: { type: 'string' },
+        properties: { outages: { type: 'array', description: 'Cloudflare Radar outage reports.', items: { type: 'object', properties: {
+          id: T_STR, title: T_STR, link: T_STR, description: T_STR,
+          country: { type: 'string', description: 'Country name.' },
+          severity: { type: 'string', description: 'OUTAGE_SEVERITY_TOTAL (nationwide), _MAJOR (regional) or _PARTIAL.' },
+          outageType: T_STR, cause: T_STR, categories: T_STR_ARR,
+          detectedAt: { type: 'number', description: 'Start time, epoch milliseconds; 0 when unknown.' },
+          endedAt: { type: 'number', description: 'End time, epoch milliseconds; 0 means ongoing or unknown.' },
+          location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
         } } } },
       },
       'traffic-anomalies': {
         type: ['object', 'null'],
         properties: {
           anomalies: { type: 'array', items: { type: 'object', properties: {
-            uuid: { type: 'string' }, type: { type: 'string' }, status: { type: 'string' },
-            startDate: { type: 'number' }, endDate: { type: 'number', description: '0 means ongoing.' },
-            asn: { type: 'string' }, asnName: { type: 'string' }, locationCode: { type: 'string' }, locationName: { type: 'string' },
-            latitude: { type: 'number' }, longitude: { type: 'number' },
+            uuid: T_STR, type: T_STR, status: T_STR,
+            startDate: T_NUM, endDate: { type: 'number', description: '0 means ongoing.' },
+            asn: T_STR, asnName: T_STR, locationCode: T_STR, locationName: T_STR,
+            latitude: T_NUM, longitude: T_NUM,
           } } },
           totalCount: { type: 'integer', description: 'Global anomaly count before the country filter and limit.' },
         },
@@ -3520,14 +3627,26 @@ export const CACHE_TOOLS: ToolDef[] = [
       ddos: {
         type: ['object', 'null'],
         properties: {
-          protocol: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, percentage: { type: 'number' } } } },
-          vector: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, percentage: { type: 'number' } } } },
-          dateRangeStart: { type: 'string' }, dateRangeEnd: { type: 'string' },
-          topTargetLocations: { type: 'array', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number' },
-            latitude: { type: 'number' }, longitude: { type: 'number' },
+          protocol: { type: 'array', items: { type: 'object', properties: { label: T_STR, percentage: T_NUM } } },
+          vector: { type: 'array', items: { type: 'object', properties: { label: T_STR, percentage: T_NUM } } },
+          dateRangeStart: T_STR, dateRangeEnd: T_STR,
+          topTargetLocations: { type: 'array', description: 'Most-targeted countries for network-layer (L3/L4) DDoS attacks over the past 7 days, up to 20, highest share first. Empty when no rows were recorded or the L3/L4 ranking was unavailable on the last run; it is not proof of no attacks.', items: { type: 'object', properties: {
+            countryCode: T_STR, countryName: T_STR, percentage: { type: 'number', description: 'Share of L3/L4 attack traffic aimed at this country, percent.' },
+            latitude: T_NUM, longitude: T_NUM,
+          } } },
+          topLayer7TargetLocations: { type: 'array', description: 'Most-targeted countries for application-layer (L7, HTTP) DDoS attacks over the past 7 days, up to 20, highest share first. Ranked separately from topTargetLocations, so shares are not comparable across the two lists. Empty when no rows were recorded or the L7 ranking was unavailable on the last run; it is not proof of no attacks.', items: { type: 'object', properties: {
+            countryCode: T_STR, countryName: T_STR, percentage: { type: 'number', description: 'Share of L7 DDoS attack traffic aimed at this country, percent.' },
+            latitude: T_NUM, longitude: T_NUM,
           } } },
         },
+      },
+      connectivity: {
+        type: ['object', 'null'],
+        properties: { countries: { type: 'array', description: 'IODA reachability per watchlist country, including countries IODA could not measure.', items: { type: 'object', properties: {
+          countryCode: T_STR, countryName: T_STR,
+          band: { type: 'string', description: 'normal, degraded, outage or blackout: the worse current datasource; unknown when neither has a current reading.' },
+          activeProbing: IODA_SIGNAL_SCHEMA, bgp: IODA_SIGNAL_SCHEMA,
+        } } } },
       },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -3550,38 +3669,55 @@ export const CACHE_TOOLS: ToolDef[] = [
         narrowNested(data, 'traffic-anomalies', 'anomalies', (a) => a.locationCode === country);
       }
       if (severity) narrowNested(data, 'outages', 'outages', (o) => ciIncludes(o.severity, severity));
+      if (country) narrowNested(data, 'connectivity', 'countries', (c) => c.countryCode === country);
+      expireIodaReadings(data.connectivity, Date.now());
+      if (argNum(params.limit) != null) capNested(data, 'connectivity', 'countries', limit);
       capNested(data, 'outages', 'outages', limit);
       capNested(data, 'traffic-anomalies', 'anomalies', limit);
-      for (const list of ['protocol', 'vector', 'topTargetLocations']) capNested(data, 'ddos', list, limit);
-      if (data.ddos && typeof data.ddos === 'object') delete (data.ddos as Record<string, unknown>)._targetLocationsDegraded;
+      if (data.ddos && typeof data.ddos === 'object' && !Array.isArray(data.ddos)) {
+        const ddos = data.ddos as Record<string, unknown>;
+        if (!Array.isArray(ddos.topTargetLocations)) ddos.topTargetLocations = [];
+        if (!Array.isArray(ddos.topLayer7TargetLocations)) ddos.topLayer7TargetLocations = [];
+        delete ddos._targetLocationsDegraded;
+      }
+      for (const list of ['protocol', 'vector', 'topTargetLocations', 'topLayer7TargetLocations']) capNested(data, 'ddos', list, limit);
       const selected = argStrList(params.dataset).map((dataset) => dataset === 'traffic' ? 'traffic-anomalies' : dataset);
       return selected.length > 0 ? selectDatasets(data, selected) : data;
     },
-    _cacheKeys: ['infra:outages:v1', 'cf:radar:traffic-anomalies:v1', 'cf:radar:ddos:v1'],
+    _cacheKeys: ['infra:outages:v1', 'cf:radar:traffic-anomalies:v1', 'cf:radar:ddos:v1', 'infra:ioda-connectivity:v1'],
+    _cacheLabels: { 'infra:ioda-connectivity:v1': 'connectivity' },
+    _datasetKeys: {
+      outages: ['infra:outages:v1', 'seed-meta:infra:outages'],
+      traffic: ['cf:radar:traffic-anomalies:v1', 'seed-meta:cf:radar:traffic-anomalies'],
+      ddos: ['cf:radar:ddos:v1', 'seed-meta:cf:radar:ddos'],
+      connectivity: ['infra:ioda-connectivity:v1', 'seed-meta:infra:ioda-connectivity'],
+    },
     _freshnessChecks: [
       { key: 'seed-meta:infra:outages', maxStaleMin: 30 },
       { key: 'seed-meta:cf:radar:traffic-anomalies', maxStaleMin: 60 },
       { key: 'seed-meta:cf:radar:ddos', maxStaleMin: 60 },
+      { key: 'seed-meta:infra:ioda-connectivity', maxStaleMin: 120 },
     ],
     _apiPaths: [
       "GET /api/infrastructure/v1/list-internet-outages",
       'GET /api/infrastructure/v1/list-internet-traffic-anomalies',
       'GET /api/infrastructure/v1/list-internet-ddos-attacks',
+      'GET /api/infrastructure/v1/list-internet-connectivity',
     ],
   },
   {
     name: 'get_supply_chain_data',
-    title: 'Freight rates, supply-chain pressure and trade flows',
+    title: 'Supply-chain pressure and trade flows',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Return seeded supply-chain pressure and trade data: freight-rate indices, the NY Fed GSCPI, a BDRY and carrier-equity shipping-stress proxy, monthly customs revenue and UN COMTRADE flows. Freight includes FRED levels and history, plus SSE change percentages, direction and z-scores against stored prior observations, with at least 12 baseline points. SSE raw levels and Baltic indices are excluded. GSCPI is monthly, in standard deviations, and subject to revision. Customs revenue is stale after 2 days; freight after 19 hours; GSCPI after 2 days. Requires a paid plan; no live fetch, weight 1 on API plans. dataset selects shipping_stress, customs-revenue, flows, freight-rates or gscpi; commodity and reporter filter flows. limit caps lists, with newest GSCPI months kept chronological (default 30, 0 for no cap).',
+    description: 'Seeded supply-chain/trade data: freight (FRED + SSE %/direction/z-score >=12 pts; no SSE raw/Baltic), NY Fed GSCPI, BDRY stress, customs, COMTRADE flows, and 30m Hormuz/Bab AIS flows (Fujairah/STS bypass). Stale: hormuz_monitor 2h, freight 19h, customs/GSCPI 2d. Paid; weight 1.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
-          items: { type: 'string', enum: ['shipping_stress', 'customs-revenue', 'flows', 'freight-rates', 'gscpi'] },
-          description: 'Restrict the response to one or more sub-datasets (equity shipping-stress proxy, customs revenue, COMTRADE flows, freight rates, GSCPI). Omit for all.',
+          items: { type: 'string', enum: ['shipping_stress', 'customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor'] },
+          description: 'Sub-datasets: shipping_stress, customs-revenue, flows, freight-rates, gscpi, hormuz_monitor. Omit for all.',
         },
         commodity: {
           type: 'string',
@@ -3589,9 +3725,9 @@ export const CACHE_TOOLS: ToolDef[] = [
         },
         reporter: {
           type: 'string',
-          description: 'Filter COMTRADE flows to one reporter by numeric reporter code or reporter name (e.g. "156" or "China").',
+          description: 'Reporting (declaring) country of COMTRADE flows: its numeric Comtrade reporter code, matched exactly (e.g. "156" for China), or text contained in its name, ignoring case (e.g. "China"). Applies to flows only.',
         },
-        limit: { type: 'number', description: 'Cap each list dataset (carriers, months, flows, freight indices and GSCPI observations) to at most this many items (default 30, pass 0 for no cap).' },
+        limit: { type: 'number', description: 'Max items per list (GSCPI keeps newest). Default 30; 0 for all.' },
       },
       required: [],
     },
@@ -3599,41 +3735,41 @@ export const CACHE_TOOLS: ToolDef[] = [
       shipping_stress: {
         type: ['object', 'null'],
         properties: { carriers: { type: 'array', items: { type: 'object', properties: {
-          name: { type: 'string' }, stressScore: { type: ['number', 'null'] },
+          name: T_STR, stressScore: T_NULL_NUM,
         } } } },
       },
       'customs-revenue': {
         type: ['object', 'null'],
         properties: { months: { type: 'array', items: { type: 'object', properties: {
-          month: { type: 'string' }, revenueUsd: { type: ['number', 'null'] },
+          month: T_STR, revenueUsd: T_NULL_NUM,
         } } } },
       },
       flows: {
         type: ['object', 'null'],
         properties: { flows: { type: 'array', items: { type: 'object', properties: {
-          cmdCode: { type: 'string' }, cmdDesc: { type: 'string' }, reporter: { type: 'string' },
-          partner: { type: 'string' }, value: { type: ['number', 'null'] },
+          cmdCode: T_STR, cmdDesc: T_STR, reporter: T_STR,
+          partner: T_STR, value: T_NULL_NUM,
         } } } },
       },
       'freight-rates': {
         type: ['object', 'null'],
         properties: {
-          fetchedAt: { type: ['string', 'null'] },
+          fetchedAt: T_NULL_STR,
           indices: { type: 'array', items: {
             type: 'object',
             properties: {
               indexId: { type: 'string', enum: ['PCU483111483111', 'TSIFRGHT', 'SCFI', 'CCFI'] },
-              name: { type: 'string' }, source: { type: 'string' }, unit: { type: 'string' },
+              name: T_STR, source: T_STR, unit: T_STR,
               frequency: { type: 'string', enum: ['monthly', 'weekly'] },
-              observationDate: { type: ['string', 'null'] },
-              periodChangePct: { type: ['number', 'null'] },
-              periodChangeBasis: { type: ['string', 'null'] }, priorPeriodDate: { type: ['string', 'null'] },
+              observationDate: T_NULL_STR,
+              periodChangePct: T_NULL_NUM,
+              periodChangeBasis: T_NULL_STR, priorPeriodDate: T_NULL_STR,
               zScore: { type: ['number', 'null'], description: 'Population z-score against stored observations excluding the latest. Null with fewer than 12 baseline points or zero variance.' },
-              baselinePoints: { type: 'integer' }, baselineStart: { type: ['string', 'null'] },
+              baselinePoints: T_INT, baselineStart: T_NULL_STR,
               direction: { type: ['string', 'null'], enum: ['up', 'down', 'flat', null] },
               currentValue: { type: ['number', 'null'], description: 'FRED series only.' },
               history: { type: 'array', description: 'FRED series only.', items: { type: 'object', properties: {
-                date: { type: 'string' }, value: { type: 'number' },
+                date: T_STR, value: T_NUM,
               } } },
             },
             required: ['indexId', 'source', 'frequency', 'observationDate', 'periodChangePct', 'zScore', 'baselinePoints', 'baselineStart', 'direction'],
@@ -3645,15 +3781,16 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         description: 'Federal Reserve Bank of New York Global Supply Chain Pressure Index. Monthly values are subject to revision.',
         properties: {
-          source: { type: 'string' }, sourceUrl: { type: 'string' },
+          source: T_STR, sourceUrl: T_STR,
           series: { type: 'object', properties: {
-            series_id: { type: 'string' }, title: { type: 'string' }, units: { type: 'string' }, frequency: { type: 'string' },
+            series_id: T_STR, title: T_STR, units: T_STR, frequency: T_STR,
             observations: { type: 'array', items: { type: 'object', properties: {
-              date: { type: 'string' }, value: { type: 'number' },
+              date: T_STR, value: T_NUM,
             } } },
           } },
         },
       },
+      hormuz_monitor: { type: ['object', 'null'] },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
@@ -3675,6 +3812,16 @@ export const CACHE_TOOLS: ToolDef[] = [
         const count = Math.floor(limit);
         series.observations = count > 0 ? series.observations.slice(-count) : [];
       }
+      const hm = data.hormuz_monitor as Record<string, Record<string, unknown>> | null;
+      if (hm) {
+        capNested(hm, 'hormuz', 'recentCrossings', limit);
+        capNested(hm, 'bab', 'recentCrossings', limit);
+        const h = hm.hormuz as Record<string, unknown> | undefined;
+        if (h) {
+          capNested(h, 'bypass', 'activeCalls', limit);
+          capNested(h, 'bypass', 'stsTransfers', limit);
+        }
+      }
       return selectDatasets(data, argStrList(params.dataset));
     },
     _project: projectSupplyChainData,
@@ -3685,11 +3832,16 @@ export const CACHE_TOOLS: ToolDef[] = [
       'comtrade:flows:v1',
       'supply_chain:shipping:v2',
       'economic:fred:v1:GSCPI:0',
+      'supply_chain:hormuz_monitor:v1',
     ],
+    _datasetKeys: {
+      hormuz_monitor: ['supply_chain:hormuz_monitor:v1', 'seed-meta:supply_chain:hormuz_monitor'],
+    },
     _freshnessChecks: [
       { key: 'seed-meta:trade:customs-revenue', maxStaleMin: 2880 },
       { key: 'seed-meta:supply_chain:shipping', maxStaleMin: 1140, honorContentAge: true },
       { key: 'seed-meta:economic:gscpi', maxStaleMin: 2880 },
+      { key: 'seed-meta:supply_chain:hormuz_monitor', maxStaleMin: 120, honorContentAge: true },
     ],
     _apiPaths: [
       "GET /api/supply-chain/v1/get-shipping-stress",
@@ -3700,20 +3852,20 @@ export const CACHE_TOOLS: ToolDef[] = [
   {
     name: 'get_price_and_debt_indicators',
     _validateArgs: params => { resolveCountryFilter(params.country, 'country'); },
-    title: 'Big Mac, food price and debt indicators',
+    title: 'Price and debt indicators',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded price and debt indicator bundle: the Economist Big Mac index by country, the FAO Food Price Index and per-country national debt levels. Each sub-dataset has its own staleness budget (Big Mac a week, FAO and debt 60 days). No tariff rates: a dataset value of tariffs is rejected with a validation error. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. dataset selects bigmac, fao-ffpi or national-debt; country narrows Big Mac and debt rows (alpha-2, alpha-3 or name); limit caps each list (default 30, 0 for no cap).',
+    description: 'Return the seeded price and debt indicator bundle: the Economist Big Mac index by country, the FAO Food Price Index and per-country national debt levels. Each sub-dataset has its own staleness budget (Big Mac a week, FAO and debt 60 days). No tariff rates. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         dataset: {
           type: 'array',
           items: { type: 'string', enum: ['bigmac', 'fao-ffpi', 'national-debt'] },
-          description: 'Restrict the response to one or more sub-datasets. Omit for the full bundle.',
+          description: 'Sub-datasets to return: bigmac (Economist Big Mac prices by country), fao-ffpi (FAO Food Price Index) or national-debt (debt by country). Omit for all three.',
         },
         country: {
           type: 'string',
-          description: 'Filter the per-country datasets to one ISO 3166-1 alpha-2 country code (e.g. "US"). It is translated to alpha-3 internally for the national-debt dataset; passing an alpha-3 code directly also works. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
+          description: 'Country to filter the per-country datasets (Big Mac prices, national debt) to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name (e.g. "US", "USA", "United States"). Unresolved inputs return Invalid params.',
         },
         limit: { type: 'number', description: 'Cap each list dataset (BigMac countries, debt entries) to at most this many items (default 30, pass 0 for no cap).' },
       },
@@ -3723,14 +3875,14 @@ export const CACHE_TOOLS: ToolDef[] = [
       bigmac: {
         type: ['object', 'null'],
         properties: { countries: { type: 'array', items: { type: 'object', properties: {
-          code: { type: 'string' }, priceLocal: { type: ['number', 'null'] }, priceUsd: { type: ['number', 'null'] },
+          code: T_STR, priceLocal: T_NULL_NUM, priceUsd: T_NULL_NUM,
         } } } },
       },
       'fao-ffpi': { type: ['object', 'null'] },
       'national-debt': {
         type: ['object', 'null'],
         properties: { entries: { type: 'array', items: { type: 'object', properties: {
-          iso3: { type: 'string' }, value: { type: ['number', 'null'] }, year: { type: ['number', 'string'] },
+          iso3: T_STR, value: T_NULL_NUM, year: { type: ['number', 'string'] },
         } } } },
       },
     }),
@@ -3782,13 +3934,13 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_capital_flows',
     title: 'Cross-country capital flows',
     _outputBudgetBytes: 131072,
-    description: 'Return where money enters and leaves about 230 economies, and between any two, from official statistics. IMF balance of payments: gross inflows and outflows split into FDI, portfolio and other investment, quarterly or annual by country, with derived Forbes-Warnock states (surge or stop for inflows, flight or retrenchment for outflows) and z-scores. Per country and per pair: BIS cross-border bank deposits and lending, IMF portfolio holdings and IMF direct-investment positions. People changing residence are not a BOP flow. Sources lag 1-3 quarters (FDI ~2 years); stale after 10 days or when the newest BOP quarter is over a year old. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. country (max 10) returns full views; counterpart adds both directions of each pair, each leg marked reported, not_itemized or not_published. Without country, a ranking of countries that have the sort metric (default outflow_z; annual-only series have none) capped by limit (default 30, 0 for no cap).',
+    description: 'Return where money enters and leaves about 230 economies, and between any two, from official statistics. IMF balance of payments: gross inflows and outflows split into FDI, portfolio and other investment, quarterly or annual by country, with derived Forbes-Warnock states (surge or stop for inflows, flight or retrenchment for outflows) and z-scores. Per country and per pair: BIS cross-border bank deposits and lending, IMF portfolio holdings and IMF direct-investment positions. People changing residence are not a BOP flow. Sources lag 1-3 quarters (FDI ~2 years); stale after 10 days or when the newest BOP quarter is over a year old. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. country returns full views; counterpart adds both directions of each pair, each leg marked reported, not_itemized or not_published. Without country, a ranking of countries that have the sort metric (annual-only series have none).',
     inputSchema: {
       type: 'object',
       properties: {
         country: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           maxItems: CAPITAL_FLOWS_MAX_COUNTRIES,
           description: 'Countries to return in full: ISO 3166-1 alpha-2 (e.g. "GB"), alpha-3 ("ARE") or English names. Omit to get the cross-country ranking.',
         },
@@ -3812,18 +3964,18 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           latest: { type: ['object', 'null'], properties: {
-            bopQuarter: { type: ['string', 'null'] }, bopNewestQuarter: { type: ['string', 'null'] }, bopYear: { type: ['string', 'null'] },
-            bisQuarter: { type: ['string', 'null'] }, pipYear: { type: ['number', 'null'] }, fdiYear: { type: ['number', 'null'] },
+            bopQuarter: T_NULL_STR, bopNewestQuarter: T_NULL_STR, bopYear: T_NULL_STR,
+            bisQuarter: T_NULL_STR, pipYear: T_NULL_NUM, fdiYear: T_NULL_NUM,
           } },
           coverage: { type: ['object', 'null'] },
-          units: { type: 'string' },
+          units: T_STR,
           method: { type: ['object', 'null'], description: 'Method notes per view, including the caveat that wealth migration is not a BOP flow.' },
-          seededAt: { type: ['string', 'null'] },
+          seededAt: T_NULL_STR,
           countries: {
             type: 'object',
             description: 'Present when country is given. Keyed by alpha-2; null when the country has no data.',
             additionalProperties: { type: ['object', 'null'], properties: {
-              iso2: { type: 'string' }, iso3: { type: ['string', 'null'] }, gdpUsdBn: { type: ['number', 'null'] },
+              iso2: T_STR, iso3: T_NULL_STR, gdpUsdBn: T_NULL_NUM,
               bop: { type: ['object', 'null'], description: 'frequency quarterly carries state, episodes and trailing4q; annual carries latestYear and no episodes.' },
               bank: { type: ['object', 'null'] },
               portfolio: { type: ['object', 'null'] },
@@ -3836,13 +3988,13 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: ['object', 'null'],
               properties: {
-                country: { type: 'string' }, counterpart: { type: 'string' },
-                bankPeriod: { type: 'string' }, portfolioYear: { type: 'integer' },
+                country: T_STR, counterpart: T_STR,
+                bankPeriod: T_STR, portfolioYear: T_INT,
                 aDepositsInB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bDepositsInA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
                 aBorrowingFromB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bBorrowingFromA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
                 aHoldingsOfB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bHoldingsOfA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
                 aFdiInB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bFdiInA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
-                fdiYear: { type: 'integer' },
+                fdiYear: T_INT,
               },
               required: ['country', 'counterpart', 'aDepositsInB', 'bDepositsInA', 'aBorrowingFromB', 'bBorrowingFromA', 'aHoldingsOfB', 'bHoldingsOfA', 'aFdiInB', 'bFdiInA'],
             },
@@ -3856,16 +4008,18 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: 'object',
               properties: {
-                country: { type: 'string' },
-                frequency: { type: ['string', 'null'], enum: ['quarterly', 'annual', null] },
-                latestPeriod: { type: ['string', 'null'] },
-                inflowState: { type: ['string', 'null'], enum: ['surge', 'stop', null] },
-                outflowState: { type: ['string', 'null'], enum: ['flight', 'retrenchment', null] },
-                inflowZ: { type: ['number', 'null'] }, outflowZ: { type: ['number', 'null'] },
-                inflowsUsdBn: { type: ['number', 'null'] }, outflowsUsdBn: { type: ['number', 'null'] }, netUsdBn: { type: ['number', 'null'] },
-                inflowsPctGdp: { type: ['number', 'null'] }, outflowsPctGdp: { type: ['number', 'null'] },
-                bankDepositsAbroadFlow4qUsdBn: { type: ['number', 'null'] },
-                foreignPortfolioChangePct: { type: ['number', 'null'] },
+                country: { type: 'string', description: 'ISO 3166-1 alpha-2 code.' },
+                frequency: { type: ['string', 'null'], enum: ['quarterly', 'annual', null], description: 'BOP reporting frequency.' },
+                latestPeriod: { type: ['string', 'null'], description: 'Newest BOP period, a quarter or a year.' },
+                inflowState: { type: ['string', 'null'], enum: ['surge', 'stop', null], description: 'Forbes-Warnock inflow episode; null when none or annual-only.' },
+                outflowState: { type: ['string', 'null'], enum: ['flight', 'retrenchment', null], description: 'Forbes-Warnock outflow episode; null when none or annual-only.' },
+                inflowZ: { type: ['number', 'null'], description: 'Latest inflow z-score.' }, outflowZ: { type: ['number', 'null'], description: 'Latest outflow z-score.' },
+                inflowsUsdBn: { type: ['number', 'null'], description: 'Gross inflows over the trailing 4 quarters (latest year when annual), USD billions.' },
+                outflowsUsdBn: { type: ['number', 'null'], description: 'Gross outflows over the same window, USD billions.' },
+                netUsdBn: { type: ['number', 'null'], description: 'Inflows minus outflows, USD billions.' },
+                inflowsPctGdp: { type: ['number', 'null'], description: 'Gross inflows as % of GDP.' }, outflowsPctGdp: { type: ['number', 'null'], description: 'Gross outflows as % of GDP.' },
+                bankDepositsAbroadFlow4qUsdBn: { type: ['number', 'null'], description: '4-quarter change in non-bank deposits held in foreign banks, USD billions.' },
+                foreignPortfolioChangePct: { type: ['number', 'null'], description: 'Year-on-year change in foreign holdings of the country\'s securities, percent.' },
               },
               required: ['country', 'frequency', 'latestPeriod', 'inflowState', 'outflowState', 'inflowZ', 'outflowZ'],
             },
@@ -3922,8 +4076,8 @@ export const CACHE_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         panel_request: { type: 'string', description: 'Signed owner-bound chokepoint reader token from a paid opening. Covers only this tool and its existing filters; cannot be combined with refresh.' },
-        refresh: { type: 'boolean', description: 'Paid allowance only: explicitly request a new panel allocation. Supply a request_id UUID.' },
-        request_id: { type: 'string', description: 'UUID for an explicit paid refresh; retry the same UUID to reuse that allocation.' },
+        refresh: { type: 'boolean', description: 'True spends one new paid chokepoint panel allocation; omitted or false reuses the current one. Paid plans only. Needs request_id and cannot be combined with panel_request.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID that names one refresh. Retrying with the same UUID reuses that allocation.' },
         chokepoint: {
           type: 'string',
           description: 'Filter to one chokepoint — matches by case-insensitive substring in transit-summaries, chokepoint_transits, chokepoint-baselines and chokepoint-flows (e.g. "hormuz" matches "hormuz_strait", "Strait of Hormuz"). ref and _countries are not filtered by it.',
@@ -3946,17 +4100,17 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           summaries: { type: 'object', additionalProperties: { type: 'object', properties: {
-            todayTotal: { type: ['number', 'null'] }, todayTanker: { type: ['number', 'null'] },
-            todayCargo: { type: ['number', 'null'] }, todayOther: { type: ['number', 'null'] },
-            wowChangePct: { type: ['number', 'null'] }, riskLevel: { type: 'string' },
-            incidentCount7d: { type: ['number', 'null'] }, disruptionPct: { type: ['number', 'null'] },
+            todayTotal: T_NULL_NUM, todayTanker: T_NULL_NUM,
+            todayCargo: T_NULL_NUM, todayOther: T_NULL_NUM,
+            wowChangePct: T_NULL_NUM, riskLevel: T_STR,
+            incidentCount7d: T_NULL_NUM, disruptionPct: T_NULL_NUM,
             riskSummary: { type: 'string', description: 'Generated prose is withheld as an empty string. This does not indicate low risk.' },
             riskReportAction: { type: 'string', description: 'Operational advice is withheld as an empty string because it has no verified routing basis.' },
-            anomaly: { type: 'object' }, dataAvailable: { type: 'boolean' },
+            anomaly: { type: 'object' }, dataAvailable: T_BOOL,
             // null todayTotal means the relay's 24h AIS window was empty --
             // unsupplied, not a measured zero (#7457). dataAvailable is
             // PortWatch history presence and says nothing about today's count.
-            todayCountsAvailable: { type: 'boolean' },
+            todayCountsAvailable: T_BOOL,
           } } },
           fetchedAt: { type: ['number', 'string'] },
         },
@@ -3968,24 +4122,24 @@ export const CACHE_TOOLS: ToolDef[] = [
           // applies: `available: false` means the window was empty and the
           // numeric counts are a zero fill, not a measurement.
           transits: { type: 'object', additionalProperties: { type: 'object', properties: {
-            tanker: { type: 'number' }, cargo: { type: 'number' },
-            other: { type: 'number' }, total: { type: 'number' },
-            available: { type: 'boolean' },
+            tanker: T_NUM, cargo: T_NUM,
+            other: T_NUM, total: T_NUM,
+            available: T_BOOL,
           } } },
           fetchedAt: { type: ['number', 'string'] },
         },
       },
       _countries: {
         type: ['array', 'object', 'null'],
-        items: { type: 'string' },
+        items: T_STR,
       },
       'chokepoint-baselines': {
         type: ['object', 'null'],
         properties: {
-          source: { type: 'string' }, referenceYear: { type: ['number', 'string'] },
-          updatedAt: { type: 'string' },
+          source: T_STR, referenceYear: { type: ['number', 'string'] },
+          updatedAt: T_STR,
           chokepoints: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, relayId: { type: 'string' }, name: { type: 'string' },
+            id: T_STR, relayId: T_STR, name: T_STR,
           } } },
         },
       },
@@ -3996,17 +4150,17 @@ export const CACHE_TOOLS: ToolDef[] = [
       'chokepoint-flows': {
         type: ['object', 'null'],
         additionalProperties: { type: 'object', properties: {
-          currentMbd: { type: ['number', 'null'] },
-          baselineMbd: { type: ['number', 'null'] },
-          flowRatio: { type: ['number', 'null'] },
-          disrupted: { type: 'boolean' },
+          currentMbd: T_NULL_NUM,
+          baselineMbd: T_NULL_NUM,
+          flowRatio: T_NULL_NUM,
+          disrupted: T_BOOL,
           // The closed taxonomy #6101 promoted on the REST path; served
           // values are narrowed onto it in _postFilter below, so this enum
           // is enforced, not aspirational (#6113).
           source: { type: 'string', enum: [...FLOW_SOURCE_WIRE_VALUES] },
           // Raw seeder value, NOT the closed hazard enum. Hand-authored JSON
           // Schema COULD express it here today (#6113 says so explicitly; see
-          // the `source` enums on get_toronto_* above) — this is DEFERRED, not
+          // the closed `source` enums elsewhere) — this is DEFERRED, not
           // blocked: #6106 blocks the REST twin on sebuf codegen, and shipping
           // the closed set on one surface only would recreate the very
           // declare-vs-serve split this tool just closed for `source`.
@@ -4017,8 +4171,9 @@ export const CACHE_TOOLS: ToolDef[] = [
           // schema does not have. Serving `null` keeps "no hazard nearby"
           // distinguishable from "hazard with an empty name", which is the more
           // useful answer for an agent. Declared as it is actually served.
-          hazardAlertLevel: { type: ['string', 'null'] },
-          hazardAlertName: { type: ['string', 'null'] },
+          hazardAlertLevel: T_NULL_STR,
+          hazardAlertName: T_NULL_STR,
+          latestDate: { type: 'string', description: 'Last IMF PortWatch day in the 7-day window behind flowRatio, YYYY-MM-DD. Absent on an estimate cached before the field existed.' },
         } },
       },
     }),
@@ -4126,8 +4281,9 @@ export const CACHE_TOOLS: ToolDef[] = [
         requireContentFreshness: { countries: ['CN', 'HK'], budgetMinutes: 10 * 24 * 60 },
         contentFreshnessActivationKey: PORTWATCH_CONTENT_FRESHNESS_ACTIVATION_KEY,
       },
-      { key: 'seed-meta:energy:chokepoint-baselines',      maxStaleMin: 60 * 24 * 400 },  // ~400d static registry
-      { key: 'seed-meta:portwatch:chokepoints-ref',        maxStaleMin: 60 * 24 * 14 },   // weekly cron; 14d = 2× interval
+      // Reference tables: judged for stale, but cached_at reports the live keys.
+      { key: 'seed-meta:energy:chokepoint-baselines',      maxStaleMin: 60 * 24 * 400, referenceData: true },  // ~400d static registry
+      { key: 'seed-meta:portwatch:chokepoints-ref',        maxStaleMin: 60 * 24 * 14, referenceData: true },   // weekly cron; 14d = 2× interval
       { key: 'seed-meta:energy:chokepoint-flows',          maxStaleMin: 720 },            // 6h cron; 12h = 2× interval
     ],
     _apiPaths: [
@@ -4138,25 +4294,28 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_positive_events',
     title: 'Positive geopolitical events',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded map of positive-news locations: each entry is a place (name, latitude, longitude) with the count of positive-toned GDELT bulk reports that mention it, a category classified from report keywords (science-health, nature-wildlife, climate-wins, innovation-tech, humanity-kindness, culture-community) and the timestamp of the latest report. Location buckets, not individual stories: there are no titles, article text or source URLs, and a bucket needs at least 3 reports before it appears. Seeded from the GDELT bulk feed and flagged stale after 1 h. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. category selects one of the six buckets; limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the seeded map of positive-news locations: each entry is a place (name, latitude, longitude) with the count of positive-toned GDELT bulk reports that mention it, a category classified from report keywords (science-health, nature-wildlife, climate-wins, innovation-tech, humanity-kindness, culture-community) and the timestamp of the latest report. Location buckets, not individual stories: there are no titles, article text or source URLs, and a bucket needs at least 3 reports before it appears. Seeded from the GDELT bulk feed and flagged stale after 1 h. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         category: {
           type: 'string',
           enum: ['science-health', 'nature-wildlife', 'climate-wins', 'innovation-tech', 'humanity-kindness', 'culture-community'],
-          description: 'Filter to one positive-event category.',
+          description: 'Keyword-classified theme of the location bucket to keep (e.g. climate-wins for renewable-energy and emissions reports; humanity-kindness for volunteering, charity and rescues, and for reports no keyword matches). Omit for every category.',
         },
-        limit: { type: 'number', description: 'Cap the event list to at most this many items (default 30, pass 0 for no cap).' },
+        limit: { type: 'number', description: 'Maximum location buckets to return. Omitted keeps 30; 0 keeps every bucket.' },
       },
       required: [],
     },
     outputSchema: cacheEnvelope({
       'geo-bootstrap': {
         type: ['object', 'null'],
-        properties: { events: { type: 'array', items: { type: 'object', properties: {
-          category: { type: 'string' }, title: { type: 'string' }, summary: { type: 'string' },
-          date: { type: 'string' },
+        properties: { events: { type: 'array', description: 'One row per place mentioned by at least 3 positive-toned reports; no titles or URLs.', items: { type: 'object', properties: {
+          name: { type: 'string', description: 'Place name as GDELT geocodes it.' },
+          latitude: T_NUM, longitude: T_NUM,
+          category: { type: 'string', description: 'Keyword-classified positive theme.' },
+          count: { type: 'number', description: 'Positive-toned reports mentioning the place.' },
+          timestamp: { type: 'number', description: 'Latest report time, epoch milliseconds.' },
         } } } },
       },
     }),
@@ -4177,11 +4336,11 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_radiation_data',
     title: 'Radiation monitoring readings',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded radiation monitoring snapshot: gamma dose-rate readings from public monitoring stations worldwide with station, country, value, unit, time and a severity flag (normal, elevated, spike) that marks anomalous readings. Flagged stale after 30 minutes. Station observations only; an elevated reading is a flag for review, not a confirmed nuclear incident. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. country is a case-insensitive name substring; anomalous_only drops normal readings; limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the seeded radiation monitoring snapshot: gamma dose-rate readings from US EPA RadNet stations and Safecast sensors near the same sites and in Japan, with station, country, value, unit, time, freshness (live, recent, historical) and a severity flag (normal, elevated, spike) that marks anomalous readings. Flagged stale after 45 minutes. Station observations only; an elevated reading is a flag for review, not a confirmed nuclear incident. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
-        country: { type: 'string', description: 'Filter to one country by name (case-insensitive substring).' },
+        country: { type: 'string', description: 'Country or territory name as stations report it (e.g. "United States", "Japan"). Keeps observations whose country contains this text, ignoring case.' },
         anomalous_only: {
           type: 'boolean',
           description: 'Drop observations with severity "normal" — keep only elevated/spike readings.',
@@ -4193,9 +4352,14 @@ export const CACHE_TOOLS: ToolDef[] = [
     outputSchema: cacheEnvelope({
       observations: {
         type: ['object', 'null'],
-        properties: { observations: { type: 'array', items: { type: 'object', properties: {
-          country: { type: 'string' }, severity: { type: 'string' },
-          stationName: { type: 'string' }, value: { type: ['number', 'null'] }, unit: { type: 'string' },
+        properties: { observations: { type: 'array', description: 'One synthesized reading per station.', items: { type: 'object', properties: {
+          locationName: { type: 'string', description: 'Station location label.' }, country: T_STR,
+          value: { type: ['number', 'null'], description: 'Gamma dose-equivalent rate in unit (nSv/h).' }, unit: T_STR,
+          observedAt: { type: 'number', description: 'Reading time, epoch milliseconds.' },
+          baselineValue: { type: 'number', description: 'Rolling station baseline, nSv/h.' },
+          delta: { type: 'number', description: 'value minus baselineValue, nSv/h.' },
+          zScore: { type: 'number', description: 'Standard deviations from the baseline.' },
+          severity: { type: 'string', description: 'RADIATION_SEVERITY_NORMAL, _ELEVATED (delta >= 8 or z >= 2) or _SPIKE (delta >= 15 or z >= 3); a flag for review, not a confirmed incident.' },
         } } } },
       },
     }),
@@ -4210,7 +4374,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       return data;
     },
     _cacheKeys: ['radiation:observations:v1'],
-    _freshnessChecks: [{ key: 'seed-meta:radiation:observations', maxStaleMin: 30 }],
+    _freshnessChecks: [{ key: 'seed-meta:radiation:observations', maxStaleMin: 45 }],
     _apiPaths: [
       "GET /api/radiation/v1/list-radiation-observations",
     ],
@@ -4219,16 +4383,16 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_research_signals',
     title: 'Technology and research signals',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded technology and research event list: upcoming and recent conferences, earnings dates, IPOs and other tech events from curated feeds such as Techmeme and dev.events, each with type, source, date and link. Flagged stale after 8 hours. Calendar-style event signals only; no papers, patents or funding data. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. type selects conference, earnings, ipo or other; source filters one feed; limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the seeded technology and research event list: upcoming and recent conferences, earnings dates, IPOs and other tech events from curated feeds such as Techmeme and dev.events, each with type, source, dates and link. Flagged stale after 8 hours. Calendar-style event signals only; no papers, patents or funding data. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
         type: {
           type: 'string',
           enum: ['conference', 'earnings', 'ipo', 'other'],
-          description: 'Filter to one tech-event type.',
+          description: 'Event kind to keep: conference, earnings (company earnings dates), ipo (listing dates) or other.',
         },
-        source: { type: 'string', description: 'Filter to one source feed (e.g. "techmeme", "dev.events", "curated").' },
+        source: { type: 'string', description: 'Feed the event came from, matched exactly, ignoring case: "techmeme", "dev.events" or "curated".' },
         limit: { type: 'number', description: 'Cap the event list to at most this many items (default 30, pass 0 for no cap).' },
       },
       required: [],
@@ -4236,9 +4400,12 @@ export const CACHE_TOOLS: ToolDef[] = [
     outputSchema: cacheEnvelope({
       'tech-events-bootstrap': {
         type: ['object', 'null'],
-        properties: { events: { type: 'array', items: { type: 'object', properties: {
-          type: { type: 'string' }, source: { type: 'string' },
-          title: { type: 'string' }, date: { type: 'string' },
+        properties: { events: { type: 'array', description: 'Upcoming and recent tech events.', items: { type: 'object', properties: {
+          id: T_STR, title: T_STR,
+          type: { type: 'string', description: 'conference, earnings, ipo or other.' }, source: { type: 'string', description: 'techmeme, dev.events or curated.' },
+          location: { type: 'string', description: 'Location text; empty when virtual or unknown.' },
+          startDate: { type: 'string', description: 'Start date, YYYY-MM-DD.' }, endDate: { type: 'string', description: 'End date, YYYY-MM-DD.' },
+          url: T_STR,
         } } } },
       },
     }),
@@ -4259,43 +4426,52 @@ export const CACHE_TOOLS: ToolDef[] = [
   },
   {
     name: 'get_forecast_predictions',
-    title: 'Published forecast list (cached)',
+    title: 'Published forecast list',
     _uiResourceUri: FORECASTS_UI_URI,
     _outputBudgetBytes: 131072,
-    description: 'Return the current published forecast list from the seeded cache (paid panel openings also attach per-domain reliability and recent familyOutcomes, not the full accuracy scorecard): each forecast with id, domain, region, probability, scenario text and, for API readers, its case file. Flagged stale after 90 minutes; AI assessments, not guarantees. Rows include firstSeenAt, firstSeenProbability, change24h and change7d. include_history adds up to 30 days of probability points and caps the list at 10. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. domain filters exactly (conflict, market, supply_chain, political, military, cyber, infrastructure), region by case-insensitive substring, limit caps the list (default 30, 0 for no cap). Paid interactive openings return the compact list with case files stripped (hasCaseFile marks them) plus a signed panelRequest; repeat openings reuse the five-minute admission and refresh needs a fresh request_id.',
+    description: 'Return the current published forecast list from the seeded cache (paid panel openings also attach per-domain reliability and recent familyOutcomes, not the full accuracy scorecard): each forecast with id, domain, region, probability, scenario text and, for API readers, its case file. Flagged stale after 90 minutes; AI assessments, not guarantees. Rows include firstSeenAt, firstSeenProbability, change24h and change7d. include_history adds up to 30 days of probability points and caps the list at 10. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. Paid interactive openings return the compact list with case files stripped (hasCaseFile marks them) plus a signed panelRequest; repeat openings reuse the five-minute admission and refresh needs a fresh request_id.',
     inputSchema: {
       type: 'object',
       properties: {
-        domain: { type: 'string', description: 'Filter to one forecast domain (exact, case-insensitive): conflict, market, supply_chain, political, military, cyber, infrastructure.' },
-        region: { type: 'string', description: 'Filter to one region/theater (case-insensitive substring).' },
-        limit: { type: 'number', description: 'Paid interactive panel: integers 1–30, default 30. Ordinary API readers may use 0 for no cap.' },
-        include_history: { type: 'boolean', description: 'Attach up to 120 probability points per forecast, up to 30 days. Caps rows at 10. Omitted in panel openings.' },
+        domain: { type: 'string', description: 'Subject area to keep, matched exactly, ignoring case: conflict, market, supply_chain, political, military, cyber or infrastructure.' },
+        region: { type: 'string', description: 'Region or theater name as forecasts label it. Keeps forecasts whose region contains this text, ignoring case.' },
+        limit: { type: 'number', description: 'Maximum forecasts to return; omitted returns 30. API readers may pass 0 for every forecast. Paid interactive panels accept whole numbers 1-30.' },
+        include_history: { type: 'boolean', description: 'True attaches each forecast\'s probability history (up to 120 [time, probability] points over at most 30 days) and caps the list at 10 rows. Ignored in paid panel openings.' },
         refresh: { type: 'boolean', description: 'Request a new paid panel snapshot; requires a fresh request_id.' },
-        request_id: { type: 'string', description: 'Unique idempotency identifier for an explicit refresh.' },
-        panel_request: { type: 'string', description: 'Signed forecast panel receipt for a bounded internal list replay.' },
+        request_id: { type: 'string', format: 'uuid', description: 'Client-generated UUID for one explicit refresh. A later refresh needs a new ID.' },
+        panel_request: { type: 'string', description: 'panelRequest.token returned by an earlier paid opening of this tool. Replays that forecast list with new filters without another allocation.' },
       },
       required: [],
     },
     outputSchema: (() => {
       const schema = cacheEnvelope({
       familyOutcomes: { type: 'array', maxItems: 150, items: { type: 'object', additionalProperties: false,
-        properties: { forecastId: { type: 'string' }, outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: { type: 'string', enum: [...FORECAST_VOID_REASONS] } },
+        properties: { forecastId: T_STR, outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: { type: 'string', enum: [...FORECAST_VOID_REASONS] } },
         required: ['forecastId', 'outcome'],
       } },
       reliability: { type: 'object', properties: {
         status: { type: 'string', enum: ['ready', 'unavailable'] },
-        underAudit: { type: 'object', description: 'Present while forecast accuracy is under audit; domain scores are withheld.', properties: { since: { type: 'string' }, issue: { type: 'number' }, reason: { type: 'string' } } },
+        underAudit: { type: 'object', description: 'Present while forecast accuracy is under audit; domain scores are withheld.', properties: { since: T_STR, issue: T_NUM, reason: T_STR } },
         byDomain: { type: 'array', maxItems: 30, items: { type: 'object' } },
       } },
       predictions: {
         type: ['object', 'null'],
-        properties: { predictions: { type: 'array', items: { type: 'object', properties: {
-          domain: { type: 'string' }, region: { type: 'string' },
-          probability: { type: ['number', 'null'] }, title: { type: 'string' },
-          firstSeenAt: { type: ['string', 'null'] }, firstSeenProbability: { type: ['number', 'null'] },
-          change24h: { type: ['number', 'null'] }, change7d: { type: ['number', 'null'] },
-          history: { type: 'array', maxItems: 120, items: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'number' }], minItems: 2, maxItems: 2 } },
-        } } } },
+        properties: {
+          generatedAt: { type: ['number', 'string'], description: 'Generation of this list; pass String(generatedAt) with a forecast ID to read its case file.' },
+          detailStripped: { type: 'number', description: 'Paid panel openings only: how many case files were stripped.' },
+          predictions: { type: 'array', items: { type: 'object', properties: {
+          id: { type: 'string', description: 'Forecast ID within this generation.' },
+          domain: T_STR, region: T_STR,
+          probability: { type: ['number', 'null'], description: 'AI-assessed probability, 0-1.' }, title: T_STR,
+          scenario: { type: 'string', description: 'Scenario text.' },
+          caseFile: { type: 'object', description: 'Evidence, triggers and base, escalatory and contrarian cases; API readers only.' },
+          hasCaseFile: { type: 'boolean', description: 'Paid panel openings: true when a case file was stripped from this row.' },
+          firstSeenAt: T_NULL_STR, firstSeenProbability: T_NULL_NUM,
+          change24h: { type: ['number', 'null'], description: 'Probability change over 24 hours on the 0-1 scale; null without history.' },
+          change7d: { type: ['number', 'null'], description: 'Probability change over 7 days on the 0-1 scale; null without history.' },
+          history: { type: 'array', maxItems: 120, description: 'With include_history: [ISO time, probability 0-1] points, oldest first.', items: { type: 'array', prefixItems: [T_STR, T_NUM], minItems: 2, maxItems: 2 } },
+          } } },
+        },
       },
       }) as { properties: Record<string, unknown> };
       return { ...schema, properties: { ...schema.properties, panelRequest: forecastPanelAdmissionSchema.toJSONSchema() } };
@@ -4362,16 +4538,16 @@ export const CACHE_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        forecast_id: { type: 'string', minLength: 1, maxLength: 160, description: 'Exact original forecast ID from the forecast list.' },
-        generated_at: { type: 'string', minLength: 1, maxLength: 64, description: 'Exact String(generatedAt) of the forecast list the ID came from.' },
+        forecast_id: { type: 'string', minLength: 1, maxLength: 160, description: 'The id field of a row in a published forecast list, unchanged.' },
+        generated_at: { type: 'string', minLength: 1, maxLength: 64, description: 'The predictions.generatedAt value of that same forecast list, as a string (e.g. "1762876800000"). A newer generation returns generation_changed.' },
         panel_request: { type: 'string', minLength: 1, maxLength: 160, description: 'Signed forecasts panel receipt. Required on dedicated MCP plans; not accepted on API plans.' },
       },
       required: ['forecast_id', 'generated_at'],
     },
     outputSchema: cacheEnvelope({ forecastCase: { type: 'object', properties: {
-      status: { type: 'string', enum: ['ready', 'missing', 'unavailable', 'generation_changed'] },
-      generatedAt: { type: ['number', 'string', 'null'] },
-      forecast: { type: ['object', 'null'] },
+      status: { type: 'string', enum: ['ready', 'missing', 'unavailable', 'generation_changed'], description: 'ready: forecast holds the case. missing: the ID is not in the current generation. generation_changed: the list was regenerated after generated_at. unavailable: no readable published list.' },
+      generatedAt: { type: ['number', 'string', 'null'], description: 'Generation of the current published list; null when unavailable.' },
+      forecast: { type: ['object', 'null'], description: 'The full published forecast row, including caseFile, when status is ready; otherwise null.' },
     }, required: ['status', 'generatedAt', 'forecast'] } }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params, execution) => {
@@ -4400,34 +4576,41 @@ export const CACHE_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        view: { type: 'string', enum: ['summary', 'archive'], description: 'Summary by default, or resolved forecast archive.' },
-        domain: { type: 'string', description: 'Exact forecast domain for archive rows.' },
-        outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'], description: 'Archive outcome filter.' },
-        forecast_id: { type: 'string', minLength: 1, maxLength: 160, description: 'Exact family ID; includes its trajectories.' },
+        view: { type: 'string', enum: ['summary', 'archive'], description: 'summary (used when omitted) returns the rolling accuracy scorecard and market-alert hit rates; archive returns one page of resolved forecasts, newest resolution first.' },
+        domain: { type: 'string', description: 'Forecast domain such as conflict or market. Keeps archive rows of that domain, matched exactly, ignoring case. Archive view only.' },
+        outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'], description: 'Resolution to keep in archive rows: YES (it happened), NO (it did not) or VOID (voided; see voidReason). Archive view only.' },
+        forecast_id: { type: 'string', minLength: 1, maxLength: 160, description: 'forecastId of one forecast family, matched exactly. Keeps its archive rows and adds each row\'s probability trajectory. Archive view only.' },
         before: { type: ['number', 'string'], description: 'Exclusive resolvedAt timestamp in milliseconds, or the nextBefore continuation from the previous page.' },
-        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum archive rows, default 25; output budget may shorten a page.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Archive rows per page; omitted returns 25. A page can be shorter to fit the output budget, so follow nextBefore.' },
       },
       required: [],
     },
     outputSchema: cacheEnvelope({
       archive: { type: ['object', 'null'], properties: {
-        generatedAt: { type: 'number' }, rollingWindowDays: { type: 'number' },
-        stale: { type: 'boolean' },
-        rows: { type: 'array', maxItems: 50, items: { type: 'object' } },
-        nextBefore: { type: ['string', 'null'] },
+        generatedAt: T_NUM, rollingWindowDays: T_NUM,
+        stale: { type: 'boolean', description: 'True when the archive seed is older than 36 hours or failed.' },
+        rows: { type: 'array', maxItems: 50, description: 'Resolved forecasts, newest resolvedAt first.', items: { type: 'object', properties: {
+          forecastId: T_NULL_STR, question: T_NULL_STR, domain: T_NULL_STR, region: T_NULL_STR,
+          probability: { type: ['number', 'null'], description: 'Forecast probability at forecastAt, 0-1.' },
+          forecastAt: { type: ['number', 'string', 'null'] }, resolvedAt: { type: 'number', description: 'Resolution time, epoch milliseconds.' },
+          outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: T_NULL_STR,
+          citationTitle: T_NULL_STR, citationUrl: { type: ['string', 'null'], description: 'Source that settled the outcome.' },
+          trajectory: { type: 'array', description: 'With forecast_id: [ISO time, probability] points.', items: { type: 'array' } },
+        } } },
+        nextBefore: { type: ['string', 'null'], description: 'Pass as before for the next page; null on the last page.' },
       } },
       underAudit: {
         type: ['object', 'null'],
         description: 'Set while the accuracy record is under audit: the scores below are unreliable and must not be quoted as a verdict. Without a manual override, it clears once the headline is measurable and the scorecard is fresh.',
-        properties: { since: { type: 'string' }, issue: { type: 'number' }, reason: { type: 'string' } },
+        properties: { since: T_STR, issue: T_NUM, reason: T_STR },
       },
       scorecard: {
         type: ['object', 'null'],
         properties: {
-          schemaVersion: { type: ['number', 'null'] },
-          generatedAt: { type: ['number', 'null'] },
-          rollingWindowDays: { type: ['number', 'null'] },
-          methodology: { type: ['string', 'null'] },
+          schemaVersion: T_NULL_NUM,
+          generatedAt: T_NULL_NUM,
+          rollingWindowDays: T_NULL_NUM,
+          methodology: T_NULL_STR,
           totals: { type: ['object', 'null'] },
           overall: { type: ['object', 'null'] },
           skill: { type: ['object', 'null'] },
@@ -4449,13 +4632,13 @@ export const CACHE_TOOLS: ToolDef[] = [
       marketAlerts: {
         type: ['object', 'null'],
         properties: {
-          generatedAt: { type: 'number' },
-          windowHours: { type: 'number' },
-          rollingWindowDays: { type: 'number' },
-          methodology: { type: 'string' },
+          generatedAt: T_NUM,
+          windowHours: T_NUM,
+          rollingWindowDays: T_NUM,
+          methodology: T_STR,
           byType: { type: 'array', items: { type: 'object', properties: {
-            type: { type: 'string' }, scored: { type: 'number' }, hitRate: { type: 'number' }, baseN: { type: 'number' },
-            baseHitRate: { type: 'number' }, pairedHitRate: { type: 'number' },
+            type: T_STR, scored: T_NUM, hitRate: T_NUM, baseN: T_NUM,
+            baseHitRate: T_NUM, pairedHitRate: T_NUM,
             medianLeadTimeMs: { type: 'number', description: 'Median over hits; omitted below 30 hits.' },
           } } },
         },
@@ -4478,25 +4661,27 @@ export const CACHE_TOOLS: ToolDef[] = [
   // -------------------------------------------------------------------------
   {
     name: 'get_social_velocity',
-    title: 'Reddit geopolitical activity',
+    title: 'Top Reddit world-news posts',
     _outputBudgetBytes: 131072,
-    description: 'Return the 30 Reddit posts from r/worldnews and r/geopolitics with the highest velocityScore (log of score x upvote ratio x a 6-hour recency decay), each with title, subreddit, url (the Reddit permalink), score, upvoteRatio, numComments and createdAt. Measures what is drawing public attention on Reddit now, not what happened: posts are unverified user submissions with no classification or corroboration, there is no history beyond the current snapshot, and no other social platform is covered. Refreshed about every 3 hours, flagged stale after 9 hours. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance. subreddit keeps worldnews or geopolitics; limit caps the list (default 30, 0 for no cap).',
+    description: 'Return the 30 Reddit posts from r/worldnews and r/geopolitics with the highest velocityScore (log of score x upvote ratio x a 6-hour recency decay), each with title, subreddit, url (the Reddit permalink), score, upvoteRatio, numComments and createdAt. Measures what is drawing public attention on Reddit now, not what happened: posts are unverified user submissions with no classification or corroboration, there is no history beyond the current snapshot, and no other social platform is covered. Refreshed about every 3 hours, flagged stale after 9 hours. Seeded-cache read: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
-        subreddit: { type: 'string', description: 'Keep one subreddit: "worldnews" or "geopolitics".' },
-        limit: { type: 'number', description: 'Cap the post list to at most this many items (default 30, pass 0 for no cap).' },
+        subreddit: { type: 'string', description: 'Subreddit name without the r/ prefix, matched exactly, ignoring case: "worldnews" or "geopolitics". Omit for both.' },
+        limit: { type: 'number', description: 'Maximum posts to return, highest velocityScore first. Omitted keeps 30; 0 keeps every post in the snapshot.' },
       },
       required: [],
     },
     outputSchema: cacheEnvelope({
       reddit: {
         type: ['object', 'null'],
-        properties: { posts: { type: 'array', items: { type: 'object', properties: {
-          id: { type: 'string' }, subreddit: { type: 'string' }, title: { type: 'string' },
-          score: { type: ['number', 'null'] }, url: { type: 'string' }, createdAt: { type: ['string', 'number'] },
-          upvoteRatio: { type: 'number' }, numComments: { type: 'number' }, velocityScore: { type: 'number' },
-        } } }, fetchedAt: { type: 'number' } },
+        properties: { posts: { type: 'array', description: 'Posts ranked by velocityScore; unverified user submissions.', items: { type: 'object', properties: {
+          id: T_STR, subreddit: T_STR, title: T_STR,
+          score: { type: ['number', 'null'], description: 'Reddit net upvotes.' }, url: { type: 'string', description: 'Reddit permalink of the post.' },
+          createdAt: { type: ['string', 'number'], description: 'Post time, epoch milliseconds.' },
+          upvoteRatio: { type: 'number', description: 'Share of votes that are upvotes, 0-1.' }, numComments: T_NUM,
+          velocityScore: { type: 'number', description: 'log of score x upvoteRatio x a 6-hour recency decay; higher means faster-rising attention.' },
+        } } }, fetchedAt: { type: 'number', description: 'Snapshot fetch time, epoch milliseconds; 0 when unknown.' } },
       },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -4535,11 +4720,11 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: 'string',
           description: 'Filter to one tracked stream type (e.g. "news", "satellite_fires"); see trackedTypes in the response for what is currently baselined.',
         },
-        region: { type: 'string', description: 'Filter to one region label (case-insensitive exact match).' },
+        region: { type: 'string', description: 'Region label to keep, matched exactly, ignoring case. Baselines are currently kept for the whole world only, so every anomaly is labelled "global".' },
         min_severity: {
           type: 'string',
           enum: ['medium', 'high', 'critical'],
-          description: 'Drop anomalies below this severity band.',
+          description: 'Lowest severity band to keep: medium is a z-score of at least 1.5, high at least 2, critical at least 3.',
         },
         limit: { type: 'number', description: 'Cap the anomaly list to at most this many items (default 30, pass 0 for no cap).' },
       },
@@ -4554,15 +4739,18 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: 'object',
               properties: {
-                type: { type: 'string' }, region: { type: 'string' },
-                currentCount: { type: 'number' }, expectedCount: { type: 'number' },
-                zScore: { type: 'number' }, severity: { type: 'string' },
-                multiplier: { type: 'number' }, message: { type: 'string' },
+                type: { type: 'string', description: 'Tracked stream, e.g. news or satellite_fires.' }, region: { type: 'string', description: 'Currently always "global".' },
+                currentCount: { type: 'number', description: 'Events counted in the current window.' },
+                expectedCount: { type: 'number', description: 'Baseline mean for this weekday and month, rounded.' },
+                zScore: { type: 'number', description: 'Absolute distance from the baseline in standard deviations; above or below.' },
+                severity: { type: 'string', description: 'medium, high or critical.' },
+                multiplier: { type: 'number', description: 'currentCount divided by the baseline mean; 999 when the baseline is zero.' },
+                message: { type: 'string', description: 'One-line readable summary.' },
               },
             },
           },
-          trackedTypes: { type: 'array', items: { type: 'string' } },
-          computedAt: { type: 'string' },
+          trackedTypes: { type: 'array', items: T_STR, description: 'Every stream type this monitor tracks; valid values for type.' },
+          computedAt: { type: 'string', description: 'ISO-8601 computation time; empty when no snapshot exists.' },
         },
       },
     }),
@@ -4595,7 +4783,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Nuclear test-site seismic activity',
     _outputBudgetBytes: 65536,
     description:
-      'Nuclear test-site seismic monitor: USGS earthquakes near known test sites scored for proliferation concern. ' +
+      'Nuclear test-site seismic monitor: earthquakes near known test sites scored for proliferation concern. ' +
       'Watches seismic events within 100 km of the monitored nuclear test sites (Punggye-ri, Lop Nur, Novaya Zemlya, the ' +
       'Nevada National Security Site, Semipalatinsk, and other historical sites) and scores each event 0-100 from magnitude, ' +
       'proximity, and depth — shallow events close to a site score highest, since underground tests are shallow by nature. ' +
@@ -4608,7 +4796,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         min_concern: {
           type: 'string',
           enum: ['low', 'moderate', 'elevated', 'critical'],
-          description: 'Drop events below this concern band.',
+          description: 'Lowest concern band to keep, from the 0-100 concernScore: low below 25, moderate 25-49, elevated 50-74, critical 75 and above.',
         },
         limit: { type: 'number', description: 'Cap the event list to at most this many items (default 30, pass 0 for no cap).' },
       },
@@ -4623,15 +4811,15 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: 'object',
               properties: {
-                id: { type: 'string' }, place: { type: 'string' },
-                magnitude: { type: 'number' }, depthKm: { type: 'number' },
+                id: T_STR, place: T_STR,
+                magnitude: T_NUM, depthKm: T_NUM,
                 location: {
                   type: 'object',
-                  properties: { latitude: { type: 'number' }, longitude: { type: 'number' } },
+                  properties: { latitude: T_NUM, longitude: T_NUM },
                 },
-                occurredAt: { type: 'number' },
-                nearTestSite: { type: 'boolean' }, testSiteName: { type: 'string' },
-                concernScore: { type: 'number' }, concernLevel: { type: 'string' },
+                occurredAt: T_NUM,
+                nearTestSite: T_BOOL, testSiteName: T_STR,
+                concernScore: T_NUM, concernLevel: T_STR,
               },
             },
           },
@@ -4640,9 +4828,9 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: 'object',
               properties: {
-                site: { type: 'string' }, eventCount: { type: 'number' },
-                maxConcernScore: { type: 'number' }, maxConcernLevel: { type: 'string' },
-                maxMagnitude: { type: 'number' },
+                site: T_STR, eventCount: T_NUM,
+                maxConcernScore: T_NUM, maxConcernLevel: T_STR,
+                maxMagnitude: T_NUM,
               },
             },
           },
@@ -4692,4 +4880,122 @@ export const CACHE_TOOLS: ToolDef[] = [
     _apiPaths: [],
   },
 
+];
+
+// Off tools/list but still callable, so a client that hard-coded a name keeps
+// working while usage telemetry shows who still calls it. The Toronto tools left
+// because a city-specific tool does not belong in a global tool list.
+export const RETIRED_CACHE_TOOLS: ToolDef[] = [
+  {
+    name: 'get_toronto_reported_occurrences',
+    title: 'Toronto reported crime occurrences',
+    _outputBudgetBytes: 65536,
+    // TPS rows are licensed for reuse with attribution. Extract it from the
+    // cache envelope so a projection over `records` cannot leave the rows
+    // without the licence assertion that permits redistributing them.
+    _attribution: 'data.reported_occurrences.{attribution: attribution, source: source, fetchedAt: fetchedAt}',
+    description: 'Return Toronto Police Service Major Crime Indicators rows: reported occurrences with offence, division, neighbourhood, approximate coordinates and report dates, from the seeded open-data extract (flagged stale after 2 weeks). Retrospective reported crime only; not live dispatch, and coordinates are approximate by design. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance. division, neighbourhood and offence are case-insensitive substring filters; limit returns 1-100 rows (default 50). Attribution rides with every projection.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        division: { type: 'string', description: 'Case-insensitive TPS division filter.' },
+        neighbourhood: { type: 'string', description: 'Case-insensitive neighbourhood filter.' },
+        offence: { type: 'string', description: 'Case-insensitive offence filter.' },
+        limit: { type: 'number', description: 'Maximum rows to return, from 1 to 100 (default 50).' },
+      },
+      required: [],
+    },
+    outputSchema: cacheEnvelope({
+      reported_occurrences: {
+        type: ['object', 'null'],
+        properties: {
+          semantic: { type: 'string', enum: ['reported_occurrence'] },
+          source: { type: 'string', enum: ['tps-mci'] },
+          attribution: T_STR,
+          fetchedAt: T_STR,
+          newestContentAt: T_NULL_NUM,
+          records: { type: 'array', maxItems: 100, items: { type: 'object' } },
+        },
+      },
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _postFilter: (data, params) => {
+      const division = argStr(params.division);
+      const neighbourhood = argStr(params.neighbourhood);
+      const offence = argStr(params.offence);
+      narrowNested(data, 'reported_occurrences', 'records', (row) => (
+        (!division || ciIncludes(row.division, division))
+        && (!neighbourhood || ciIncludes(row.neighbourhood158, neighbourhood))
+        && (!offence || ciIncludes(row.offence, offence))
+      ));
+      const requested = argNum(params.limit);
+      capNested(data, 'reported_occurrences', 'records', Math.min(Math.max(requested ?? 50, 1), 100));
+      return data;
+    },
+    _cacheKeys: ['safety:toronto:tps-mci:v1'],
+    _cacheLabels: { 'safety:toronto:tps-mci:v1': 'reported_occurrences' },
+    _freshnessChecks: [{ key: 'seed-meta:safety:tps-mci', maxStaleMin: 20160 }],
+    _apiPaths: ['GET /api/safety/v1/get-toronto-safety'],
+  },
+  {
+    name: 'get_toronto_calls_attended',
+    title: 'Toronto police calls attended',
+    _outputBudgetBytes: 65536,
+    // Read AFTER `_postFilter`, which rewrites `attribution` from the source
+    // descriptor — a pre-CKAN cached blob still carries the retired
+    // OGL-Ontario claim, and the rider must publish the current licence.
+    _attribution: 'data.annual_aggregates.{attribution: attribution, source: source, fetchedAt: fetchedAt}',
+    description: 'Bounded Toronto Police Service Calls for Service Attended annual aggregates. These are neighbourhood and division counts, not incident points.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        year: { type: 'number', description: 'Exact event year.' },
+        division: { type: 'string', description: 'Case-insensitive original or final TPS division filter.' },
+        neighbourhood: { type: 'string', description: 'Case-insensitive neighbourhood filter.' },
+        limit: { type: 'number', description: 'Maximum rows to return, from 1 to 100 (default 50).' },
+      },
+      required: [],
+    },
+    outputSchema: cacheEnvelope({
+      annual_aggregates: {
+        type: ['object', 'null'],
+        properties: {
+          semantic: { type: 'string', enum: ['annual_aggregate'] },
+          source: { type: 'string', enum: ['tps-calls-attended'] },
+          attribution: T_STR,
+          fetchedAt: T_STR,
+          newestContentYear: T_NULL_NUM,
+          records: { type: 'array', maxItems: 100, items: { type: 'object' } },
+        },
+      },
+    }),
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _postFilter: (data, params) => {
+      const year = argNum(params.year);
+      const division = argStr(params.division);
+      const neighbourhood = argStr(params.neighbourhood);
+      narrowNested(data, 'annual_aggregates', 'records', (row) => (
+        (year == null || row.eventYear === year)
+        && (!division || ciIncludes(row.divisionOriginal, division) || ciIncludes(row.divisionFinal, division))
+        && (!neighbourhood || ciIncludes(row.neighbourhood158, neighbourhood))
+      ));
+      const requested = argNum(params.limit);
+      capNested(data, 'annual_aggregates', 'records', Math.min(Math.max(requested ?? 50, 1), 100));
+      // Attribution is a licence assertion, so it comes from the descriptor —
+      // never from whatever snapshot happens to be cached. A pre-CKAN blob
+      // still carries the retired OGL-Ontario claim until it is overwritten.
+      const aggregates = (data as Record<string, unknown>).annual_aggregates;
+      if (aggregates && typeof aggregates === 'object') {
+        const descriptor = torontoSafetySourceById('tps-calls-attended');
+        if (descriptor?.attribution) {
+          (aggregates as Record<string, unknown>).attribution = descriptor.attribution;
+        }
+      }
+      return data;
+    },
+    _cacheKeys: ['safety:toronto:tps-calls-attended:v1'],
+    _cacheLabels: { 'safety:toronto:tps-calls-attended:v1': 'annual_aggregates' },
+    _freshnessChecks: [{ key: 'seed-meta:safety:tps-calls-attended', maxStaleMin: 20160 }],
+    _apiPaths: ['GET /api/safety/v1/get-toronto-safety'],
+  },
 ];

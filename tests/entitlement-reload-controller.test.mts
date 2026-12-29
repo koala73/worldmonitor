@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
@@ -109,6 +110,22 @@ describe('entitlement reload controller', () => {
     const nextBoot = createEntitlementReloadController(options);
     nextBoot.handleSnapshot(false, 'daypesta');
     nextBoot.handleSnapshot(true, 'daypesta');
+
+    assert.equal(reloads, 1);
+  });
+
+  it('reloads once when a pending payment settles after an unseeded boot', () => {
+    let reloads = 0;
+    const controller = createEntitlementReloadController({
+      storage: new MemoryStorage(),
+      reload: () => { reloads += 1; },
+    });
+
+    controller.handleSnapshot(false, 'pending-buyer');
+    controller.handleSnapshot(false, 'pending-buyer');
+    assert.equal(reloads, 0);
+    controller.handleSnapshot(true, 'pending-buyer');
+    controller.handleSnapshot(true, 'pending-buyer');
 
     assert.equal(reloads, 1);
   });
@@ -251,6 +268,42 @@ describe('entitlement reload controller', () => {
     assert.equal(reloads, 0, 'each account must establish its own first real entitlement snapshot');
   });
 
+  it('reserves a checkout reload for the buyer even when another paid session hydrates first', () => {
+    let reloads = 0;
+    const controller = createEntitlementReloadController({
+      storage: new MemoryStorage(),
+      returnedFromCheckout: true,
+      checkoutAccountKey: deriveActivationAccountKey('buyer')!,
+      purchaseActive: () => true,
+      reload: () => { reloads++; },
+    });
+    assert.equal(controller.handleSnapshot(true, 'other'), false);
+    assert.equal(controller.handleSnapshot(true, 'buyer'), true);
+    assert.equal(reloads, 1);
+  });
+
+  it('preserves the checkout wait until the purchased add-on arrives', () => {
+    let apiAccess = false;
+    let reloads = 0;
+    let gates = 0;
+    const controller = createEntitlementReloadController({
+      returnedFromCheckout: true,
+      purchaseActive: () => apiAccess,
+      storage: new MemoryStorage(),
+      reload: () => { reloads++; },
+      onSnapshot: () => { gates++; },
+    });
+    controller.handleSnapshot(true, 'buyer');
+    controller.handleSnapshot(null, 'buyer');
+    controller.handleSnapshot(true, 'buyer');
+    assert.equal(reloads, 0);
+    apiAccess = true;
+    controller.handleSnapshot(true, 'buyer');
+    controller.handleSnapshot(true, 'buyer');
+    assert.equal(reloads, 1);
+    assert.equal(gates, 5);
+  });
+
   it('wires the guarded controller into the live panel entitlement watcher', async () => {
     const panelLayout = await readFile(
       new URL('../src/app/panel-layout.ts', import.meta.url),
@@ -276,6 +329,11 @@ describe('entitlement reload controller', () => {
       panelLayout,
       /waitForEntitlement:\s*!returnedFromDesktopBrowser,[\s\S]*?accountAgnostic:\s*returnedFromDesktopBrowser,[\s\S]*?email:\s*returnedFromDesktopBrowser\s*\?\s*null\s*:/,
       'desktop acknowledgements must not wait on or identify an arbitrary browser account',
+    );
+    assert.match(
+      panelLayout,
+      /const attempt = loadCheckoutAttempt\(\);[\s\S]*?markProActivationPending\([\s\S]*?clearCheckoutAttempt\('success'\)[\s\S]*?returnTrigger:\s*returnResult\.kind === 'success' \? returnResult\.trigger : 'overlay-flag',\s*hadCheckoutAttempt:\s*attempt !== null,/,
+      'the success banner must learn which return signal opened it, read before the attempt is cleared',
     );
     assert.match(
       panelLayout,

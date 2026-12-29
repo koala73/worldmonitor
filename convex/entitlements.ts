@@ -1,21 +1,23 @@
 /**
  * Entitlement queries.
  *
- * Two versions:
  *   - getEntitlementsForUser (public query): for frontend ConvexClient subscription.
  *     Derives the subject from Convex auth and returns free-tier defaults when
  *     unauthenticated.
  *   - getEntitlementsByUserId (internal query): for the gateway ConvexHttpClient
  *     cache-miss fallback. Trusted server-to-server call with no auth gap.
+ *   - getDeliveryEntitlement (internal query): for the notification relay.
  */
 
 import type { QueryCtx } from "./_generated/server";
 import { query, internalQuery, internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { getFeaturesForPlan, mergeEntitlementFeatures } from "./lib/entitlements";
+import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
+import { pausesRealtime } from "./digestTrials";
+import { resolveAlertCapabilities } from "../shared/alert-capabilities";
 
 const FREE_TIER_DEFAULTS = {
   planKey: "free" as const,
@@ -50,15 +52,29 @@ async function getEntitlementsHandler(
   // `mcpAccess` post-plan-2026-05-10-001 U10) inherit the catalog default
   // for the user's plan.
   // `planLimits` is nested, so the shared helper merges it independently.
-  const mergedFeatures = mergeEntitlementFeatures(
-    entitlement.planKey,
-    entitlement.features,
-  );
+  const mergedFeatures = rowFeatures(entitlement, Date.now());
   return {
     planKey: entitlement.planKey,
     features: mergedFeatures,
     validUntil: entitlement.validUntil,
   };
+}
+
+// Watch only the caller's Telegram row. A legacy connection also needs a
+// rule check so pairing or opting out clears the notice on every open tab.
+async function needsTelegramReconnect(ctx: QueryCtx, userId: string) {
+  const channel = await ctx.db.query("notificationChannels")
+    .withIndex("by_user_channel", q => q.eq("userId", userId).eq("channelType", "telegram"))
+    .first();
+  if (channel?.channelType !== "telegram" || !channel.verified || channel.telegramOwnership === "verified_callback") {
+    return false;
+  }
+  for await (const rule of ctx.db.query("alertRules").withIndex("by_user", q => q.eq("userId", userId))) {
+    if (rule.enabled && rule.digestMode && rule.digestMode !== "realtime" && rule.channels.includes("telegram")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -74,7 +90,36 @@ export const getEntitlementsForUser = query({
     if (!userId) {
       return FREE_TIER_DEFAULTS;
     }
-    return getEntitlementsHandler(ctx, userId);
+    const base = await getEntitlementsHandler(ctx, userId);
+    if ((base.features?.tier ?? 0) >= 1) {
+      if (resolveAlertCapabilities(base.features).channels.has("telegram") && await needsTelegramReconnect(ctx, userId)) {
+        return { ...base, telegramReconnectRequired: true };
+      }
+      return base;
+    }
+    const trial = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .first();
+    const now = Date.now();
+    if (trial && now < trial.endsAt) {
+      return {
+        ...base,
+        features: {
+          ...base.features,
+          alertDigestModes: ["realtime", "daily"] as const,
+          aiDigestAccess: true,
+          allowUnscopedDigest: true,
+        },
+        digestTrialStartedAt: trial.startedAt,
+        digestTrialEndsAt: trial.endsAt,
+        digestTrialPausedRealtime: pausesRealtime(
+          trial.restoreRule,
+          trial.restoreRule && trial.provisionedRuleId ? await ctx.db.get(trial.provisionedRuleId) : null,
+        ),
+      };
+    }
+    return base;
   },
 });
 
@@ -97,6 +142,28 @@ export const getEntitlementsByUserId = internalQuery({
   },
 });
 
+/** Delivery needs trial dates (including expired trials), but no pooled account limits. */
+export const getDeliveryEntitlement = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }) => {
+    const [entitlement, trial] = await Promise.all([
+      getEntitlementsHandler(ctx, userId),
+      ctx.db.query("digestTrials").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
+    ]);
+    const limits = entitlement.features.planLimits;
+    // Only a missing quota defaults to zero. An explicit null means unlimited.
+    const { webhookDeliveriesPerDay = 0 } = limits ?? {};
+    return {
+      tier: entitlement.features.tier ?? 0,
+      planKey: entitlement.planKey ?? "free",
+      webhookSubscriptionsMax: limits?.webhookSubscriptionsMax ?? 0,
+      webhookDeliveriesPerDay,
+      digestTrialStartedAt: trial?.startedAt ?? null,
+      digestTrialEndsAt: trial?.endsAt ?? null,
+    };
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Customer AI routing policies
 // ---------------------------------------------------------------------------
@@ -107,7 +174,6 @@ export const getEntitlementsByUserId = internalQuery({
 export const AI_ROUTING_PROVIDER_NAMES = [
   "anthropic",
   "openrouter",
-  "openrouter-free",
   "openrouter-free-backup",
   "ollama",
   "generic",

@@ -16,7 +16,7 @@
     "predictionMarkets": "أسواق التنبؤ",
     "loadingMarkets": "جارٍ تحميل أسواق التنبؤ...",
     "infrastructure": "التعرض البنيوي",
-    "briefUnavailable": "الموجز الذكي غير متاح — قم بتهيئة OPENROUTER_API_KEY في الإعدادات.",
+    "briefUnavailable": "الملخص الذي تم إنشاؤه بالذكاء الاصطناعي غير متاح حالياً.",
     "cached": "مخزّن مؤقتاً",
     "fresh": "محدّث",
     "noMarkets": "لم يتم العثور على أسواق تنبؤ",
@@ -68,13 +68,13 @@
     },
     "fallback": {
       "instabilityIndex": "**مؤشر عدم الاستقرار: {{score}}/100** ({{level}}، {{trend}})",
-      "protestsDetected": "{{count}} احتجاج نشط مُكتشف",
-      "aircraftTracked": "{{count}} طائرة عسكرية مُتتبَّعة",
-      "vesselsTracked": "{{count}} سفينة عسكرية مُتتبَّعة",
-      "internetOutages": "{{count}} انقطاع إنترنت",
-      "recentEarthquakes": "{{count}} زلزال حديث",
+      "protestsDetected": "احتجاجات نشطة: {{count}}",
+      "aircraftTracked": "طائرات عسكرية مراقبة: {{count}}",
+      "vesselsTracked": "سفن عسكرية مراقبة: {{count}}",
+      "internetOutages": "انقطاعات الإنترنت: {{count}}",
+      "recentEarthquakes": "زلازل حديثة: {{count}}",
       "stockIndex": "مؤشر الأسهم: {{value}}",
-      "activeStrikes": "{{count}} ضربة نشطة مُكتشفة"
+      "activeStrikes": "الهجمات والاعتراضات: {{count}}"
     },
     "militaryActivity": "النشاط العسكري",
     "defenseIndustrial": {
@@ -250,7 +250,6 @@
       "help": "نتائج الأدلة الثابتة v1 للغذاء والطاقة والديموغرافيا والتكنولوجيا والدفاع. قم بتوسيع صفًا لفحص المدخلات، مصدر البيانات، وأسباب نقص البيانات.",
       "loading": "جارٍ تحميل بطاقة التقييم بخمسة عوامل…",
       "unavailable": "بطاقة التقييم بخمسة عوامل غير متوفرة.",
-      "proLocked": "قم بالترقية إلى PRO للحصول على بطاقة التقييم بخمسة عوامل",
       "insufficient": "بيانات غير كافية",
       "notAvailable": "غير متوفر",
       "noEvidence": "لا توجد أدلة متاحة لهذا الركيزة.",
@@ -309,6 +308,40 @@
     },
     "defenseIndustrialBase": {
       "proLocked": "قم بالترقية إلى PRO لعرض تبعية الموردين العسكريين والقدرات العسكرية"
+    },
+    "intelMemory": {
+      "title": "ذاكرة الاستخبارات التاريخية",
+      "help": "أرشيف 180 يوم من الأحداث البارزة المتعلقة بالصراعات والعمليات العسكرية والطاقة والاضطرابات والعمليات السيبرانية والعمليات البحرية والأخطار الطبيعية والطيران، مع مطابقة السوابق الدلالية حسب الطلب.",
+      "loading": "جاري تحميل ذاكرة الاستخبارات التاريخية…",
+      "proLocked": "ارتقِ إلى PRO للحصول على ذاكرة استخبارات تاريخية مدتها 180 يوماً وبحث السوابق",
+      "unavailable": "ذاكرة الاستخبارات التاريخية غير متاحة مؤقتاً.",
+      "retry": "إعادة محاولة",
+      "empty": "لا توجد أحداث استخباراتية مؤرشفة تطابق هذه الدولة والمجال في نطاق 180 يوم.",
+      "partial": "تغطية الأرشيف جزئية لهذا الاستعلام؛ السجلات المتاحة تبقى مرئية.",
+      "domainFilterLabel": "تصفية الاستخبارات التاريخية حسب المجال",
+      "domains": {
+        "all": "الكل",
+        "conflict": "الصراع",
+        "military": "العسكري",
+        "energy": "الطاقة",
+        "unrest": "الاضطرابات",
+        "cyber": "الفضاء السيبراني",
+        "maritime": "البحري",
+        "natural": "الأخطار الطبيعية",
+        "aviation": "الطيران"
+      },
+      "loadMore": "تحميل المزيد",
+      "loadingMore": "جاري التحميل…",
+      "loadMoreError": "تعذر تحميل أحداث إضافية. حاول مجدداً.",
+      "sourceLink": "المصدر ↗",
+      "similarTitle": "البحث عن أحداث ماضية مشابهة",
+      "useLatestHeadline": "استخدم أحدث عنوان",
+      "similarPlaceholder": "صف حالة متطورة (10 أحرف على الأقل)…",
+      "findSimilar": "البحث عن أحداث مشابهة",
+      "similarMinLength": "أدخل 10 أحرف على الأقل للبحث عن السوابق الماضية.",
+      "similarLoading": "جاري البحث في السوابق التاريخية…",
+      "similarEmpty": "لم يتجاوز أي حدث ماضٍ مشابه عتبة التشابه.",
+      "similarUnavailable": "البحث عن السوابق غير متاح مؤقتاً. حاول مجدداً."
     }
   },
   "header": {
@@ -389,7 +422,9 @@
     "panelCatCommodityEcon": "الاقتصاد والتجارة",
     "panelCatHappyNews": "أخبار إيجابية",
     "panelCatHappyPlanet": "الكوكب والعطاء",
-    "embed": "تضمين"
+    "embed": "تضمين",
+    "searchPlaceholder": "ابحث عن دولة أو موضوع أو رمز أو لوحة…",
+    "searchMobilePlaceholder": "ابحث عن دولة أو موضوع…"
   },
   "panels": {
     "liveNews": "أخبار مباشرة",
@@ -431,6 +466,7 @@
     "etfFlows": "تدفقات صناديق البيتكوين",
     "stablecoins": "العملات المستقرة",
     "deduction": "استنتاج الوضع",
+    "mediaPerspective": "منظور وسائل الإعلام",
     "ucdpEvents": "أحداث نزاع UCDP",
     "displacement": "اللاجئون والنزوح",
     "climate": "شذوذات مناخية",
@@ -500,7 +536,10 @@
     "marketBreadth": "اتساع السوق",
     "climateNews": "أخبار المناخ",
     "fx": "أسعار الصرف الأجنبي",
-    "ukmtoIncidents": "حوادث UKMTO"
+    "ukmtoIncidents": "حوادث UKMTO",
+    "reservoirLevels": "مستويات المياه الاستراتيجية",
+    "gridDisruptionClock": "ساعة انقطاعات الكهرباء في الولايات الأمريكية",
+    "ukraineSirens": "صفارات الإنذار الأوكرانية"
   },
   "commands": {
     "prefixes": {
@@ -582,7 +621,8 @@
         "outages": "تبديل انقطاعات الإنترنت",
         "tradeRoutes": "تبديل طرق التجارة",
         "canadaRoads": "تبديل طبقة طرق كندا",
-        "canadaAlerts": "تبديل طبقة تنبيهات الطوارئ في المقاطعات الكندية"
+        "canadaAlerts": "تبديل طبقة تنبيهات الطوارئ في المقاطعات الكندية",
+        "cyberIncidents": "تبديل الحوادث السيبرانية"
       },
       "view": {
         "dark": "التبديل إلى الوضع الداكن",
@@ -642,7 +682,8 @@
         "techevent": "فعالية تقنية",
         "techhq": "مقر شركة تقنية",
         "accelerator": "مسرّعة",
-        "flight": "رحلة جوية"
+        "flight": "رحلة جوية",
+        "alert": "تنبيه"
       },
       "flightOnGround": "على الأرض",
       "flightAirborne": "FL{{fl}} · {{kts}} عقدة",
@@ -650,7 +691,17 @@
       "flightMilitaryOnGround": "عسكرية · {{type}} · على الأرض",
       "flightSearchHint": "اضغط Enter أو انقر للبحث عن الموقع الحالي",
       "flightNotFound": "لم يتم العثور على موقع حالي لـ {{callsign}}",
-      "addPanel": "إضافة"
+      "addPanel": "إضافة",
+      "sentAlerts": "التنبيهات المرسلة إليك",
+      "sentAlertTime": "تم الإرسال {{time}}",
+      "trySearching": "جرّب البحث",
+      "searchAllIntel": "ابحث في كل المعلومات",
+      "countryBrief": "ملخص البلد",
+      "oilEnergy": "النفط والطاقة",
+      "popularSearches": "عمليات البحث الشائعة",
+      "historyUnavailable": "سجل العناوين غير متاح. لا تزال النتائج الأخرى معروضة.",
+      "historyLimited": "يقتصر سجل العناوين على آخر {{hours}} ساعة.",
+      "noPartialMatches": "لا توجد نتائج مطابقة ضمن النتائج المتاحة"
     },
     "signal": {
       "title": "نتيجة استخباراتية",
@@ -692,7 +743,6 @@
     "story": {
       "generating": "جارٍ إنشاء القصة...",
       "close": "إغلاق",
-      "shareTitle": "مشاركة القصة",
       "save": "حفظ",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -802,74 +852,13 @@
       "freePanelLimit": "الخطة المجانية: أقصى {{max}} لوحات. ترقِّ إلى PRO للحصول على عدد غير محدود.",
       "freeSourceLimit": "الخطة المجانية: أقصى {{max}} مصادر. ترقِّ إلى PRO للحصول على عدد غير محدود."
     },
-    "countryIntel": {
-      "identifying": "جارٍ تحديد الدولة...",
-      "locating": "جارٍ تحديد المنطقة...",
-      "instabilityIndex": "مؤشر عدم الاستقرار",
-      "protests": "احتجاجات",
-      "militaryAircraft": "طائرات عسكرية",
-      "militaryVessels": "سفن عسكرية",
-      "outages": "انقطاعات",
-      "earthquakes": "زلازل",
-      "loadingIndex": "جارٍ تحميل المؤشر...",
-      "loadingMarkets": "جارٍ تحميل أسواق التنبؤ...",
-      "generatingBrief": "جارٍ إنشاء الموجز الاستخباراتي...",
-      "cached": "مخزّن مؤقتاً",
-      "fresh": "محدّث",
-      "noMarkets": "لم يتم العثور على أسواق تنبؤ",
-      "predictionMarkets": "أسواق التنبؤ",
-      "unavailable": "الموجز الذكي غير متاح — قم بتهيئة OPENROUTER_API_KEY في الإعدادات."
-    },
     "countryBrief": {
-      "identifying": "جارٍ تحديد الدولة...",
-      "locating": "جارٍ تحديد المنطقة...",
-      "limitedCoverage": "تغطية محدودة",
-      "instabilityIndex": "مؤشر عدم الاستقرار",
-      "notTracked": "لا يتم المراقبة — {{country}} غير مدرجة في قائمة المستوى الأول لمؤشر عدم الاستقرار الدول",
-      "intelBrief": "موجز استخباراتي",
-      "generatingBrief": "جارٍ إنشاء الموجز الاستخباراتي...",
-      "topNews": "أهم الأخبار",
-      "activeSignals": "إشارات نشطة",
-      "timeline": "الجدول الزمني لـ 7 أيام",
-      "predictionMarkets": "أسواق التنبؤ",
-      "loadingMarkets": "جارٍ تحميل أسواق التنبؤ...",
-      "infrastructure": "التعرض البنيوي",
-      "briefUnavailable": "الموجز الذكي غير متاح — قم بتهيئة OPENROUTER_API_KEY في الإعدادات.",
-      "cached": "مخزّن مؤقتاً",
-      "fresh": "محدّث",
-      "noMarkets": "لم يتم العثور على أسواق تنبؤ",
-      "loadingIndex": "جارٍ تحميل المؤشر...",
-      "components": {
-        "unrest": "اضطرابات",
-        "conflict": "نزاع",
-        "security": "نشاط عسكري",
-        "information": "معلومات"
-      },
-      "signals": {
-        "protests": "احتجاجات",
-        "militaryAir": "طائرات عسكرية",
-        "militarySea": "سفن عسكرية",
-        "outages": "انقطاعات",
-        "earthquakes": "زلازل",
-        "displaced": "نازحون",
-        "climate": "إجهاد مناخي",
-        "conflictEvents": "أحداث نزاع",
-        "gpsJammingZones": "مناطق تشويش الملاحة",
-        "activeStrikes": "ضربات نشطة",
-        "aviationDisruptions": "اضطرابات المطارات"
-      },
-      "timeAgo": {
-        "m": "{{count}}د مضت",
-        "h": "{{count}}س مضت",
-        "d": "{{count}}ي مضت"
-      },
       "infra": {
         "pipeline": "خطوط أنابيب",
         "cable": "كابلات بحرية",
         "datacenter": "مراكز بيانات",
         "base": "قواعد عسكرية",
-        "nuclear": "نووي قريب",
-        "port": "موانئ"
+        "nuclear": "نووي قريب"
       }
     }
   },
@@ -938,7 +927,6 @@
     },
     "economic": {
       "indicators": "المؤشرات",
-      "gov": "الحكومة",
       "noSpending": "لا توجد عقود حكومية حديثة",
       "awards": "عقود",
       "noIndicatorData": "لا توجد بيانات مؤشرات حتى الآن - قد يكون نظام البيانات الاقتصادية الفيدرالي قيد التحميل",
@@ -1054,7 +1042,8 @@
       "skipToStart": "الانتقال إلى البداية",
       "previous": "السابق",
       "next": "التالي",
-      "skipToEnd": "الانتقال إلى النهاية"
+      "skipToEnd": "الانتقال إلى النهاية",
+      "storageUnavailable": "تشغيل الحفظ غير متاح لأن المتصفح يحظر تخزين البيانات على الموقع. اسمح ببيانات الموقع لهذا الموقع لبدء حفظ اللقطات."
     },
     "pizzint": {
       "indexSource": "المؤشر: World Monitor",
@@ -1067,7 +1056,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "تم التحديث {{timeAgo}}",
       "tensionsTitle": "التوترات الجيوسياسية",
-      "tensionsSource": "التوترات: World Monitor استنادًا إلى أحداث GDELT",
       "insufficientData": "بيانات غير كافية",
       "evidenceStrikes": "ضربات مُبلَّغ عنها خلال 3 أيام ({{countries}}): {{value}}",
       "evidenceAirports": "مطارات متعطلة: {{value}}",
@@ -1080,13 +1068,8 @@
       "evidenceSanctions": "عقوبات أمريكية جديدة هذا الأسبوع ({{country}}): {{value}}",
       "evidenceUsual": "(المعتاد {{value}})",
       "pizzaUnavailable": "نشاط مطاعم البيتزا غير متاح",
-      "source": "المصدر:",
       "statusClosed": "مغلق",
       "statusSpike": "ارتفاع حاد",
-      "statusHigh": "مرتفع",
-      "statusElevated": "متصاعد",
-      "statusNominal": "طبيعي",
-      "statusQuiet": "هادئ",
       "justNow": "الآن",
       "minutesAgo": "{{m}}د مضت",
       "hoursAgo": "{{h}}س مضت",
@@ -1120,7 +1103,7 @@
         "auxiliary": "مساندة",
         "navalVessels": "سفن بحرية"
       },
-      "infoTooltip": "<strong>المنهجية</strong><p>يجمع طائرات عسكرية والسفن البحرية حسب مسرح العمليات.</p><ul><li><strong>عادي:</strong> النشاط الأساسي</li><li><strong>مرتفع:</strong> فوق الحد الأدنى (50+ طائرة)</li><li><strong>حرج:</strong> تركيز عالي (100+ طائرة)</li></ul><p><strong>قادر على الضربات:</strong> ناقلات الوقود + الإنذار المبكر الجوي + المقاتلات موجودة بأعداد كافية للعمليات المستمرة.</p>",
+      "infoTooltip": "<strong>المنهجية</strong><p>يحسب الطائرات العسكرية والسفن البحرية المرصودة في كل منطقة عمليات.</p><ul><li><strong>عادي:</strong> أقل من حد المنطقة</li><li><strong>مرتفع:</strong> يصل العدد إلى 3 إلى 8، حسب المنطقة</li><li><strong>حرج:</strong> يصل العدد إلى 8 إلى 20، حسب المنطقة</li></ul><p>تضيف السفن إلى العدد حتى نصف حد المستوى المرتفع، لذا لا تستطيع السفن وحدها رفع المستوى.</p><p><strong>قادر على التنفيذ:</strong> ناقلات الوقود + طائرات الإنذار المبكر + طائرات مقاتلة موجودة بأعداد كافية للعمليات المستمرة.</p>",
       "scanningTheaters": "مسح مسارح العمليات",
       "positions": "مواقع الطائرات",
       "navalVesselsLoading": "السفن البحرية",
@@ -1162,13 +1145,18 @@
       },
       "emojiKeyLabel": "مفتاح الرموز التعبيرية",
       "emojiKeyAir": "الأصول الجوية",
-      "emojiKeyNaval": "الأصول البحرية"
+      "emojiKeyNaval": "الأصول البحرية",
+      "instabilityChip": "عدم الاستقرار {{score}}",
+      "instabilityNote": "درجة عدم استقرار {{nation}}: {{score}} من 100. معروضة للسياق فقط. لا تؤثر على المستوى، الذي يحسب الطائرات والسفن في المسرح."
     },
     "countryBrief": {
-      "shareStory": "مشاركة القصة",
-      "printPdf": "طباعة / PDF",
-      "exportData": "تصدير البيانات",
-      "shareLink": "مشاركة الرابط"
+      "moreActions": "إجراءات إضافية",
+      "shareLink": "مشاركة الرابط",
+      "sources": {
+        "summary": "المصادر والفترات · {{count}} فئات",
+        "note": "تختلف فترات المصادر؛ هذا ليس مجموعًا لـ 24 ساعة.",
+        "footer": "ليس مدخلًا في CII/CRI."
+      }
     },
     "relatedAssets": {
       "pipeline": "خط أنابيب",
@@ -1197,7 +1185,15 @@
         "conflict": "منطقة صراع",
         "diseaseAlert": "تنبيه مرض",
         "diseaseWarning": "تحذير مرض",
-        "diseaseWatch": "مراقبة مرض"
+        "diseaseWatch": "مراقبة مرض",
+        "resilienceVeryLow": "المرونة: منخفضة جداً",
+        "resilienceLow": "المرونة: منخفضة",
+        "resilienceModerate": "المرونة: متوسطة",
+        "resilienceHigh": "المرونة: عالية",
+        "resilienceVeryHigh": "المرونة: عالية جداً",
+        "breakthrough": "نقطة تحول",
+        "happyCountry": "دولة سعيدة",
+        "instabilityScale": "مقياس عدم الاستقرار"
       },
       "layerGuide": "دليل الطبقات",
       "layerWarningTitle": "ملاحظة حول الأداء",
@@ -1222,7 +1218,7 @@
         "techHQs": "مقرات شركات التقنية",
         "accelerators": "المسرّعات",
         "cloudRegions": "مناطق السحابة",
-        "aiDataCenters": "مراكز بيانات AI",
+        "aiDataCenters": "مراكز البيانات",
         "underseaCables": "الكابلات البحرية",
         "internetOutages": "انقطاعات الإنترنت",
         "cyberThreats": "التهديدات السيبرانية",
@@ -1268,7 +1264,23 @@
         "canadaRoads": "طرق كندا",
         "canadaAlerts": "تنبيهات كندا",
         "notamAirspace": "قيود المجال الجوي NOTAM",
-        "no2Activity": "النشاط الصناعي"
+        "no2Activity": "النشاط الصناعي",
+        "reservoirLevels": "مستويات المياه",
+        "radiationWatch": "مراقبة الإشعاع",
+        "aircraftEmergencies": "حالات الطوارئ الجوية",
+        "resilienceScore": "مرونة الدول",
+        "sanctions": "العقوبات",
+        "miningSites": "مواقع التعدين",
+        "processingPlants": "مصانع المعالجة",
+        "commodityPorts": "موانئ السلع الأساسية",
+        "webcams": "كاميرات مباشرة",
+        "diseaseOutbreaks": "تفشي الأمراض",
+        "storageFacilities": "منشآت التخزين",
+        "fuelShortages": "نقص الوقود",
+        "liveTankers": "مواقع ناقلات النفط مباشرة",
+        "hormuzBypass": "التفاف هرمز ونقل STS",
+        "aiLabs": "مختبرات أبحاث الذكاء الاصطناعي",
+        "cyberIncidents": "الحوادث السيبرانية"
       },
       "tooltip": {
         "earthquake": "زلزال",
@@ -1281,7 +1293,6 @@
         "protestsCount": "{{count}} احتجاج",
         "techHQsCount": "{{count}} مقر تقني",
         "techEventsCount": "{{count}} فعالية تقنية",
-        "dataCentersCount": "{{count}} مركز بيانات",
         "underseaCable": "كابل بحري",
         "pipeline": "خط أنابيب",
         "conflictZone": "منطقة نزاع",
@@ -1292,7 +1303,6 @@
         "advisory": "تحذير",
         "repairShip": "سفينة إصلاح",
         "internetOutage": "انقطاع إنترنت",
-        "medium": "متوسط",
         "news": "أخبار",
         "undisclosed": "غير مُفصَح",
         "stake": "حصة",
@@ -1302,7 +1312,111 @@
         "lastMonth": "الشهر الماضي",
         "sourceUnhcrOdp": "المصدر: بوابة بيانات العمليات التابعة للمفوضية",
         "displaced": "نازحون",
-        "sourceIdmc": "المصدر: المركز الدولي لمراقبة النزوح"
+        "sourceIdmc": "المصدر: المركز الدولي لمراقبة النزوح",
+        "forecastTrack": "مسار التنبؤ",
+        "pastTrack": "المسار السابق",
+        "forecastCone": "منطقة عدم اليقين المتنبأ بها",
+        "notObservedFootprint": "ليس بصمة عاصفة مرصودة",
+        "imdCyclone": "إعصار قسم الأرصاد الهندي",
+        "forecastWindRadii": "نطاق الرياح المتنبأ به {{threshold}} عقدة",
+        "imdSource": "قسم الأرصاد الجوية الهندي · ليس بصمة مرصودة",
+        "vsBaseline": "{{delta}} مقابل الخط الأساسي",
+        "notamClosure": "إغلاق إخطار للملاحين",
+        "noNo2Region": "لا توجد منطقة لرصد نشاط ثاني أكسيد النيتروجين",
+        "plantTypes": {
+          "smelter": "مصهر",
+          "refinery": "مصفاة",
+          "separation": "منشأة فصل",
+          "processing": "منشأة معالجة"
+        },
+        "gpsJamming": "تشويش GPS",
+        "trafficAnomaly": "شذوذ المرور",
+        "positiveEvent": "حدث إيجابي",
+        "happiness": "السعادة",
+        "noCiiData": "لا توجد بيانات عن عدم استقرار الدول",
+        "noResilienceData": "لا توجد بيانات مرونة",
+        "insufficientData": "بيانات غير كافية",
+        "lowConfidence": "ثقة منخفضة",
+        "outsideHeadlineRanking": "خارج التصنيف الرئيسي",
+        "visualBand": "المستوى البصري",
+        "apiLevel": "مستوى API",
+        "renewable": "الطاقة المتجددة",
+        "resolution": "الدقة",
+        "webcam": "كاميرا ويب",
+        "parties": "الأطراف",
+        "casualties": "الخسائر",
+        "escalation": "التصعيد: {{score}}/5",
+        "usniInPort": "في الميناء، وفقاً لـ USNI",
+        "usniApprox": "تقريبي، وفقاً لـ USNI",
+        "activity": "النشاط",
+        "ddosTarget": "هدف DDoS: {{country}}",
+        "attackTrafficShare": "{{share}} من حركة الهجوم",
+        "wildfire": "حريق غابات",
+        "fire": "حريق",
+        "brightness": "السطوع",
+        "versus": "{{a}} مقابل {{b}}",
+        "displacement": "النزوح",
+        "refugees": "اللاجئون",
+        "level": "المستوى",
+        "launchFrequency": "تكرار الإطلاق",
+        "avgDelay": "متوسط {{minutes}} دقيقة",
+        "noUcdpData": "لم يتم العثور على بيانات UCDP.",
+        "historyLoadFailed": "تعذر تحميل السجل.",
+        "namedFinancialCenter": "مركز {{name}} المالي",
+        "basesCount_zero": "{{value}} قاعدة",
+        "basesCount_one": "{{value}} قاعدة",
+        "basesCount_two": "{{value}} قاعدة",
+        "basesCount_few": "{{value}} قواعد",
+        "basesCount_many": "{{value}} قاعدة",
+        "basesCount_other": "{{value}} قاعدة",
+        "cases_zero": "{{value}} حالة",
+        "cases_one": "{{value}} حالة",
+        "cases_two": "{{value}} حالة",
+        "cases_few": "{{value}} حالات",
+        "cases_many": "{{value}} حالة",
+        "cases_other": "{{value}} حالة",
+        "sourcesReporting_zero": "{{value}} مصدر يبلغ",
+        "sourcesReporting_one": "{{value}} مصدر يبلغ",
+        "sourcesReporting_two": "{{value}} مصدر يبلغ",
+        "sourcesReporting_few": "{{value}} مصادر تبلغ",
+        "sourcesReporting_many": "{{value}} مصدر يبلغ",
+        "sourcesReporting_other": "{{value}} مصدر يبلغ",
+        "webcamsCount_zero": "{{value}} كاميرا ويب",
+        "webcamsCount_one": "{{value}} كاميرا ويب",
+        "webcamsCount_two": "{{value}} كاميرا ويب",
+        "webcamsCount_few": "{{value}} كاميرات ويب",
+        "webcamsCount_many": "{{value}} كاميرا ويب",
+        "webcamsCount_other": "{{value}} كاميرا ويب",
+        "conflictEventsCount_zero": "{{value}} حدث نزاع",
+        "conflictEventsCount_one": "{{value}} حدث نزاع",
+        "conflictEventsCount_two": "{{value}} حدث نزاع",
+        "conflictEventsCount_many": "{{value}} حدث نزاع",
+        "conflictEventsCount_other": "{{value}} حدث نزاع",
+        "fatalitiesCount_zero": "{{value}} وفيات",
+        "fatalitiesCount_one": "{{value}} وفاة",
+        "fatalitiesCount_two": "{{value}} وفيتان",
+        "fatalitiesCount_few": "{{value}} وفيات",
+        "fatalitiesCount_many": "{{value}} وفاة",
+        "fatalitiesCount_other": "{{value}} وفاة",
+        "conflictEventsCount_few": "{{value}} أحداث نزاع",
+        "climateTypes": {
+          "warm": "شذوذ دافئ",
+          "cold": "شذوذ بارد",
+          "wet": "شذوذ رطب",
+          "dry": "شذوذ جاف",
+          "mixed": "شذوذ مختلط"
+        },
+        "renewableTypes": {
+          "solar": "الطاقة الشمسية",
+          "wind": "الرياح",
+          "hydro": "الطاقة المائية",
+          "geothermal": "الطاقة الحرارية الأرضية"
+        },
+        "recoveryStatus": {
+          "recovered": "تعافى",
+          "recovering": "قيد التعافي",
+          "stabilized": "مستقر"
+        }
       },
       "layerHelp": {
         "title": "دليل طبقات الخريطة",
@@ -1333,7 +1447,7 @@
           "techHQs": "مقرات شركات التقنية الكبرى",
           "techAccelerators": "مواقع Y Combinator و Techstars و 500 Startups",
           "infraCables": "كابلات ألياف ضوئية بحرية رئيسية (العمود الفقري للإنترنت)",
-          "infraDatacenters": "مجموعات حوسبة AI بـ 10,000+ GPU",
+          "infraDatacenters": "حرم ذكاء اصطناعي بما لا يقل عن 10,000 وحدة معالجة رسومات، معروضة كدوائر بنفسجية حسب حجم الطاقة الكهربائية. تعرض خريطة WebGL أيضاً كل مركز بيانات آخر لدينا موقع له",
           "infraOutages": "انقطاعات الإنترنت وتعطل الخدمات",
           "naturalEventsTech": "زلازل وعواصف وحرائق (قد تؤثر على مراكز البيانات)",
           "weatherAlerts": "تنبيهات رسمية للطقس الشديد من خدمات الأرصاد الجوية الوطنية (NWS, ECCC, WMO SWIC)",
@@ -1362,7 +1476,6 @@
           "militaryActivity": "تتبع مباشر للطائرات والسفن العسكرية",
           "infraCablesFull": "كابلات ألياف ضوئية بحرية رئيسية (20 مساراً أساسياً)",
           "infraPipelinesFull": "أنابيب نفط/غاز (Nord Stream، TAPI، إلخ.)",
-          "infraDatacentersFull": "مجموعات حوسبة AI بـ 10,000+ GPU فقط",
           "transportShipping": "مواقع السفن المباشرة من أجهزة إرسال السفن",
           "transportDelays": "تأخيرات المطارات والتوقفات الأرضية (FAA)",
           "naturalEventsFull": "زلازل (USGS) + عواصف وحرائق وبراكين وفيضانات (NASA EONET)",
@@ -1385,7 +1498,11 @@
           "canadaRoads": "حوادث الطرق الرسمية والتنبيهات والأحوال والإغلاقات والإنشاءات والمخاطر في الولايات القضائية الكندية المدعومة",
           "canadaAlerts": "تنبيهات السلامة العامة على مستوى المقاطعات من Alberta Emergency Alert وB.C. Evacuation Orders and Alerts وSaskAlert",
           "notamAirspace": "قيود الطيران المؤقتة والمجال الجوي المقيد والخطر والمحظور من إشعارات FAA NOTAM، سارية الآن أو تبدأ خلال 24 ساعة",
-          "no2Activity": "اتجاه نشاط NO2 من Sentinel-5P لـ 167 دولة و32 تجمعًا صناعيًا: أحدث نافذة مدتها 56 يومًا مقارنة بالتواريخ نفسها في السنوات السابقة، بعد نطاق ميت بنسبة 10%. يحتوي على بيانات Copernicus Sentinel معدّلة."
+          "no2Activity": "اتجاه نشاط NO2 من Sentinel-5P لـ 167 دولة و32 تجمعًا صناعيًا: أحدث نافذة مدتها 56 يومًا مقارنة بالتواريخ نفسها في السنوات السابقة، بعد نطاق ميت بنسبة 10%. يحتوي على بيانات Copernicus Sentinel معدّلة.",
+          "reservoirLevels": "منسوب سطح المياه في الخزانات والبحيرات الاستراتيجية من ليدار القمر الصناعي ICESat-2 التابع لناسا، مقارنةً بالمنسوب المعتاد لهذا الشهر. تنشر ناسا كل مرور بعد نحو شهرين من قياسه.",
+          "techAILabs": "مختبرات أبحاث الذكاء الاصطناعي الخاصة والجامعية والحكومية وغير الربحية",
+          "cyberIncidents": "المنظمات والدول التي تم الإبلاغ عن تعرضها لهجمات خلال آخر 7 أيام، موضوعة في دولة الضحية. نموذج لغة يقرأ الضحية من عناوين الأخبار وملخصاتها؛ كل علامة مرتبطة بمصادرها.",
+          "dataCenters": "كل مركز بيانات لدينا موقع له. الدوائر البنفسجية هي حرم ذكاء اصطناعي من Epoch AI و CNAS؛ النقاط الزرقاء تأتي من خريطة متطوعي OpenStreetMap و مجموعة بيانات PNNL 2026 (المواقع والقدرة الكهربائية من 451 Research بواسطة S&P Global). الدوائر الأكبر تعني قدرة كهربائية أكبر (القدرة الكهربائية لمواقع الخوادم، القدرة الكهربائية للمنشأة لحرم الذكاء الاصطناعي)؛ حرم ذكاء اصطناعي بدون قدرة كهربائية مُبلّغ عنها يتم تحديد حجمه من عدد معالجات GPU. التغطية غير متساوية حسب الدول"
         },
         "notes": {
           "timeAffects": "يؤثر على: الزلازل، الطقس، الاحتجاجات، الانقطاعات"
@@ -1404,10 +1521,77 @@
         "exitShort": "خروج",
         "reset": "إعادة تعيين القياس",
         "exit": "الخروج من القياس"
+      },
+      "explainLayer": "شرح طبقة {{layer}}",
+      "timeRange": "نطاق زمني",
+      "markerBudget": "{{shown}}/{{total}} علامات",
+      "markerBudgetHint": "يتم عرض {{shown}} من {{total}} علامة — الأكثر أهمية والأقرب إلى العرض الحالي. تحد الخريطة العلامات لكل طبقة للحفاظ على استجابة التفاعل؛ قم بالتمرير أو التكبير/التصغير لإحضار غيرها.",
+      "webcamMarker": "علامة",
+      "webcamModeToggle": "تبديل نمط علامة كاميرا الويب",
+      "webcamIconMode": "نمط الرمز",
+      "webcamEmojiMode": "نمط الرموز التعبيرية",
+      "webcam": {
+        "openOnWindy": "فتح على Windy ↗",
+        "poweredByWindy": "مدعوم من Windy",
+        "previewUnavailable": "المعاينة غير متاحة",
+        "loadingPreview": "جاري تحميل المعاينة…",
+        "loadingList": "جاري تحميل القائمة…",
+        "listFailed": "تعذر تحميل قائمة كاميرات الويب",
+        "countLoading_zero": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_one": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_two": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_few": "{{value}} كاميرات ويب — جاري التحميل…",
+        "countLoading_many": "{{value}} كاميرا ويب — جاري التحميل…",
+        "countLoading_other": "{{value}} كاميرا ويب — جاري التحميل…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "المجال الجوي مغلق",
+          "tfr": "قيود مؤقتة على الطيران",
+          "prohibited": "منطقة محظورة",
+          "restricted": "منطقة مقيدة",
+          "danger": "منطقة خطر",
+          "military": "منطقة عمليات عسكرية",
+          "reserved": "حجز المجال الجوي",
+          "overflight": "قيود التحليق فوق المنطقة"
+        },
+        "feet": "{{value}} قدم",
+        "feetAboveGround": "{{value}} قدم فوق سطح الأرض",
+        "anyAltitude": "أي ارتفاع",
+        "andHigher": "{{from}} وما فوق",
+        "upTo": "حتى {{to}}",
+        "groundTo": "من سطح الأرض إلى {{to}}",
+        "range": "{{from}} إلى {{to}}",
+        "at": "في {{at}}",
+        "startsToday": "يبدأ اليوم الساعة {{time}}",
+        "startsOn": "يبدأ {{date}}، {{time}}",
+        "permanent": "دائم",
+        "todayAt": "اليوم الساعة {{time}}",
+        "setTimesUntil": "في أوقات محددة حتى {{until}}",
+        "until": "حتى {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "يتزايد",
+          "weakening": "يتراجع",
+          "unchanged": "بدون تغيير",
+          "pending": "خط الأساس في الانتظار",
+          "excluded": "لا توجد قراءة"
+        },
+        "exclusions": {
+          "requestFailed": "فشل طلب المصدر",
+          "baselineBackfillPending": "ملء خط الأساس في الانتظار",
+          "insufficientValidDays": "أيام صحيحة غير كافية",
+          "insufficientBaselineYears": "سنوات خط الأساس غير كافية"
+        },
+        "vsPriorYears": "{{state}} {{change}} مقارنة بالسنوات السابقة",
+        "industrialCluster": "مجمع صناعي",
+        "country": "الدولة",
+        "kindLine": "{{kind}} · نشاط NO2",
+        "window": "{{start}} إلى {{end}} · {{days}} أيام صحيحة"
       }
     },
     "cii": {
-      "noSignals": "لم يتم رصد إشارات عدم استقرار",
       "infoTooltip": "<strong>المنهجية</strong><ul><li><strong>U</strong> - الاضطرابات: الفوضى المدنية والاحتجاجات</li><li><strong>C</strong> - النزاع: شدة النزاع المسلح</li><li><strong>S</strong> - الأمن: الرحلات/السفن العسكرية فوق الإقليم</li><li><strong>I</strong> - المعلومات: سرعة الأخبار وارتباط النقاط المحورية</li><li>تعزيز قرب البؤر الساخنة (المواقع الاستراتيجية)</li></ul><em>قيم U:C:S:I تُظهر درجات المكونات.</em> كشف النقاط المحورية يربط كيانات الأخبار بإشارات الخريطة للتقييم الدقيق.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "يتضمن خط الأساس حسب الدولة + مضاعف الحدث — انظر /docs/methodology/cii-risk-scores للجدول المنشور",
@@ -1469,7 +1653,6 @@
       "frameworkNote": "ينطبق على التحليل الذي تم إنشاؤه من قبل العميل فقط",
       "loadingServerInsights": "جاري تحميل رؤى الخادم...",
       "usingCachedBrief": "استخدام الملخص المخزن مؤقتًا...",
-      "multiPerspectiveAnalysis": "تحليل متعدد المنظور...",
       "generatingBriefSub": "جاري إنشاء الملخص: {{msg}}",
       "breakingConfirmed": "عاجل وموثق",
       "multiSource": "متعدد المصادر",
@@ -1491,7 +1674,12 @@
       "tonePositive": "إيجابي",
       "overall": "إجمالي: {{tone}}",
       "signalTypesEvents": "{{types}} أنواع إشارات • {{events}} أحداث",
-      "newsSignals": "{{news}} أخبار • {{signals}} إشارات",
+      "newsSignals_zero": "{{news}} أخبار • {{count}} إشارة",
+      "newsSignals_one": "{{news}} أخبار • {{count}} إشارة",
+      "newsSignals_two": "{{news}} أخبار • {{count}} إشارتان",
+      "newsSignals_few": "{{news}} أخبار • {{count}} إشارات",
+      "newsSignals_many": "{{news}} أخبار • {{count}} إشارة",
+      "newsSignals_other": "{{news}} أخبار • {{count}} إشارات",
       "sources_zero": "{{count}} مصادر",
       "sources_two": "{{count}} مصدران",
       "sources_few": "{{count}} مصادر",
@@ -1501,7 +1689,7 @@
       "briefFreshness": "تم الإنشاء منذ {{minutes}}د · أحدث مصدر عمره {{hours}}س",
       "briefStoryDetails": "تفاصيل القصة ({{count}})",
       "streamIdleStopLabel": "إيقاف الفيديو المباشر عند عدم النشاط",
-      "streamIdleStopDesc": "يوقف الأخبار المباشرة وكاميرات الويب المباشرة بعد هذه المدة بدون نشاط ويعرض إشعارًا في اللوحة.",
+      "streamIdleStopDesc": "يوقف الأخبار المباشرة وكاميرات الويب المباشرة بعد هذه المدة بدون نشاط ويعرض إشعارًا في اللوحة. تستمر الأخبار المباشرة في التشغيل ما دام صوتها مفعّلًا.",
       "streamIdleStopNever": "أبدًا",
       "liveNewsAutoplayLabel": "تشغيل الأخبار المباشرة تلقائياً",
       "liveNewsAutoplayDesc": "يبدأ تشغيل فيديو الأخبار المباشرة، بدون صوت، بمجرد ظهوره على الشاشة. أوقف هذا الخيار لتحميل الفيديو فقط عند بدء التشغيل يدويّاً."
@@ -1542,8 +1730,7 @@
       "noRisks": "لم يتم رصد مخاطر كبيرة",
       "levels": {
         "high": "مرتفع",
-        "medium": "معتدل",
-        "low": "منخفض"
+        "medium": "معتدل"
       },
       "trend": "الاتجاه",
       "trends": {
@@ -1552,19 +1739,9 @@
         "stable": "مستقر"
       },
       "infoTooltip": "<strong>المنهجية</strong> درجة مركّبة (0-100) تمزج:<ul><li>50% عدم استقرار الدول (أعلى 5 مرجّحة)</li><li>30% مناطق التقارب الجغرافي</li><li>20% حوادث البنية التحتية</li></ul>يُحدّث تلقائياً كل 5 دقائق.",
-      "insufficientData": "بيانات غير كافية",
-      "unableToAssess": "تعذّر تقييم مستوى المخاطر.",
-      "enableDataSources": "فعّل مصادر البيانات لبدء الرصد.",
-      "requiredDataSources": "مصادر البيانات المطلوبة",
-      "optionalSources": "مصادر اختيارية",
-      "enableCoreFeeds": "تفعيل الخلاصات الأساسية",
-      "waitingForData": "بانتظار البيانات...",
       "refresh": "تحديث",
-      "learningMode": "وضع التعلّم - {{minutes}} د حتى تصبح موثوقة",
-      "noData": "لا بيانات",
-      "enable": "تفعيل",
       "convergenceMetric": "التقارب",
-      "ciiDeviation": "الانحراف عن مؤشر عدم الاستقرار القطري",
+      "topCiiScore": "أعلى درجة لعدم الاستقرار القطري",
       "infraEvents": "أحداث البنية التحتية",
       "highAlerts": "تنبيهات عالية",
       "topRisks": "أبرز المخاطر",
@@ -1600,6 +1777,10 @@
       "infoTooltip": "<strong>أحداث التقنية</strong> أحداث تقنية قادمة وحديثة: مؤتمرات، إطلاق منتجات، جلسات استماع تنظيمية، ومكالمات أرباح. مجمعة من تقويمات الأحداث الرسمية ومصادر الصناعة."
     },
     "techReadiness": {
+      "ranked": "مصنّفة",
+      "unranked": "غير مصنّفة",
+      "coverageRequirement": "الحد الأدنى للتغطية المطلوبة للتصنيف",
+      "coverageLabel": "المؤشرات المتاحة",
       "internetUsers": "مستخدمو الإنترنت",
       "mobileSubscriptions": "اشتراكات الهاتف المحمول",
       "rdSpending": "نفقات البحث والتطوير",
@@ -1615,10 +1796,21 @@
       "dataPreparing": "جاري تحديث بيانات جاهزية التكنولوجيا — ستظهر قريبًا."
     },
     "populationExposure": {
-      "totalAffected": "إجمالي المتأثرين",
-      "affectedCount": "{{count}} متأثر",
-      "radiusKm": "نطاق {{km}}km",
-      "infoTooltip": "<strong>تقديرات التعرض السكاني</strong> السكان المقدرون ضمن نطاق تأثير الحدث. بناءً على بيانات كثافة WorldPop القُطرية.<ul><li>نزاع: نطاق 50km</li><li>زلزال: نطاق 100km</li><li>فيضان: نطاق 100km</li><li>حريق بري: نطاق 30km</li></ul>"
+      "estimateWithin": "نحو {{count}} شخص ضمن {{km}} كم",
+      "method": "تستند التقديرات إلى متوسط الكثافة السكانية في البلد.",
+      "empty": "لا توجد مواقع أحداث مؤهلة",
+      "infoTooltip": "تُعرض الأحداث التي تتوفر لها بيانات الكثافة السكانية للبلد. تُعلَّم مواقع أحداث UCDP التي لا تتضمن معلومات الدقة بأنها بانتظار التحديث. قد تتداخل المساحات المقدّرة. تحتاج أحداث الاضطرابات إلى موقع دقيق؛ وتُستبعد أحداث UCDP المصنفة غير دقيقة. يظهر المكان الذي يرد في مصدرين (الاضطرابات وUCDP) في صفين.",
+      "eventCount_zero": "{{count}} حدث",
+      "eventCount_one": "{{count}} حدث",
+      "eventCount_two": "حدثان",
+      "eventCount_few": "{{count}} أحداث",
+      "eventCount_many": "{{count}} حدثًا",
+      "eventCount_other": "{{count}} حدث",
+      "locationPending": "دقة الموقع بانتظار التحديث",
+      "unrestCoverage": "تغطية الاضطرابات",
+      "ucdpPending": "تغطية UCDP بانتظار التحديث",
+      "coverageShown": "الأحداث المعروضة: {{shown}} من {{total}}",
+      "coverageLeftOut": "غير معروضة: {{imprecise}} بلا موقع دقيق، و{{noEstimate}} في بلدان بلا بيانات كثافة، و{{otherPlaces}} بعد أول 10 أماكن لكل مصدر"
     },
     "satelliteFires": {
       "region": "المنطقة",
@@ -1633,7 +1825,10 @@
       },
       "infoTooltip": "رصد حراري عبر أقمار NASA FIRMS VIIRS في مناطق النزاع المراقبة. شدة عالية = سطوع >360K وثقة >80%.",
       "possibleExplosions": "تم اكتشاف {{count}} انفجار(ات) محتمل(ة)",
-      "explosionTooltip": "التوقيع الحراري المتسق مع انفجار (قوة الإشعاع الناري >80 ميجاوات، السطوع >380 كيلفن)"
+      "explosionTooltip": "التوقيع الحراري المتسق مع انفجار (قوة الإشعاع الناري >80 ميجاوات، السطوع >380 كيلفن)",
+      "agencyReports": "حرائق أبلغت عنها الوكالات",
+      "agencyDates": "تواريخ الوكالة",
+      "shownOfTotal": "عرض {{shown}} من {{total}} سجل حرائق"
     },
     "ucdpEvents": {
       "stateBased": "قائم على الدولة",
@@ -1651,6 +1846,7 @@
       "refugees": "لاجئون",
       "asylumSeekers": "طالبو لجوء",
       "idps": "نازحون داخلياً",
+      "stateless": "عديمو الجنسية",
       "total": "الإجمالي",
       "origins": "بلدان الأصل",
       "hosts": "بلدان الاستضافة",
@@ -1671,7 +1867,6 @@
       "latestChange": "آخر تغيير",
       "accelerating": "متسارع",
       "inDays": "خلال {{days}} يومًا",
-      "crossBorderNote": "بوابة بيانات العمليات التابعة للمفوضية السامية للأمم المتحدة لشؤون اللاجئين: الأشخاص الذين عبروا الحدود في كل أزمة، من أحدث التقارير القطرية. تتداخل الحالات، لذا لا تُضاف معاً.",
       "last7And30": "آخر 7 / 30 يومًا",
       "staleReport": "تقرير قديم",
       "reported": "العدد",
@@ -1719,8 +1914,18 @@
       "none": "لا توجد نتائج استخباراتية حديثة",
       "monitoring": "مراقبة",
       "scanning": "جارٍ البحث عن الارتباطات والشذوذات...",
-      "reviewRecommended": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
-      "count": "{{count}} نتيجة استخباراتية",
+      "reviewRecommended_zero": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_one": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_two": "{{count}} نتيجتان استخباراتيتان - يُوصى بالمراجعة",
+      "reviewRecommended_few": "{{count}} نتائج استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_many": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "reviewRecommended_other": "{{count}} نتيجة استخباراتية - يُوصى بالمراجعة",
+      "count_zero": "{{count}} نتيجة استخباراتية",
+      "count_one": "{{count}} نتيجة استخباراتية",
+      "count_two": "{{count}} نتيجتان استخباراتيتان",
+      "count_few": "{{count}} نتائج استخباراتية",
+      "count_many": "{{count}} نتيجة استخباراتية",
+      "count_other": "{{count}} نتائج استخباراتية",
       "detected": "{{count}} مكتشفة",
       "critical": "{{count}} حرجة",
       "highPriority": "{{count}} عالية الأولوية",
@@ -1748,7 +1953,8 @@
       },
       "breakingAlerts": "تنبيهات عاجلة",
       "popupAlerts": "إظهار التنبيهات الجديدة",
-      "hideFindings": "إخفاء النتائج"
+      "hideFindings": "إخفاء النتائج",
+      "breakingAlertsNotSaved": "تعذر الحفظ. اسمح ببيانات الموقع لهذا الموقع أو أفرغ مساحة تخزين في المتصفح، ثم حاول مرة أخرى."
     },
     "countryTimeline": {
       "now": "الآن",
@@ -1813,7 +2019,6 @@
       "divested": "تم التخارج",
       "asset": "الأصل",
       "country": "الدولة",
-      "sector": "القطاع",
       "investment": "الاستثمار",
       "year": "السنة",
       "noMatch": "لا توجد استثمارات مطابقة للمرشحات",
@@ -1882,10 +2087,8 @@
       "closePanel": "إغلاق اللوحة",
       "collapsePanel": "طي اللوحة",
       "expandPanel": "توسيع اللوحة",
-      "addPanel": "إضافة لوحة"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "تسميات الخريطة تعود حاليًا إلى الإنجليزية للفيتنامية."
+      "addPanel": "إضافة لوحة",
+      "addPanelsMore": "إضافة لوحات ({{count}} أخرى)"
     },
     "serviceStatus": {
       "checkingServices": "جارٍ فحص الخدمات...",
@@ -1902,31 +2105,6 @@
         "saas": "SaaS"
       },
       "infoTooltip": "<strong>حالة الخدمات</strong> الحالة التشغيلية المباشرة لمنصات السحابة الكبرى والبنية التحتية المالية وخدمات الإنترنت الحيوية. مصدرها صفحات الحالة الرسمية (AWS وAzure وGCP وCloudflare والبورصات). قد تشير الحوادث إلى أحداث تعطل أوسع."
-    },
-    "verification": {
-      "title": "قائمة التحقق من المعلومات",
-      "hint": "استنادًا إلى إطار OSH من Bellingcat",
-      "verdicts": {
-        "verified": "موثَّق",
-        "likely": "موثوق على الأرجح",
-        "uncertain": "غير مؤكد",
-        "unreliable": "غير موثوق"
-      },
-      "notesTitle": "ملاحظات التحقق",
-      "noNotes": "لا توجد ملاحظات",
-      "addNotePlaceholder": "أضف ملاحظة تحقق...",
-      "add": "إضافة",
-      "resetChecklist": "إعادة ضبط القائمة",
-      "checks": {
-        "recency": "تم تأكيد حداثة الطابع الزمني",
-        "geolocation": "تم التحقق من الموقع",
-        "source": "تم تحديد المصدر الأساسي",
-        "crossref": "تمت المقارنة بمصادر أخرى",
-        "noAi": "لا آثار لتوليد بالذكاء الاصطناعي",
-        "noRecrop": "ليست لقطات قديمة أو معاد تدويرها",
-        "metadata": "تم التحقق من البيانات الوصفية",
-        "context": "تم تحديد السياق"
-      }
     },
     "liveNews": {
       "audioUnavailable": "الصوت غير متاح",
@@ -1968,7 +2146,8 @@
       "channelUrlHint": "الصق عنوان قناة (youtube.com/channel/UC…) أو عنوان فيديو مباشر",
       "youtubeChannel": "قناة YouTube",
       "insecureStream": "{{name}} يستخدم بث غير آمن (http)، والمتصفحات تحظره. أضفه مجددًا ببث آمن (https)",
-      "httpsStreamHint": "المتصفحات تحظر البث غير الآمن (http). الصق عنوان بث آمن (https)"
+      "httpsStreamHint": "المتصفحات تحظر البث غير الآمن (http). الصق عنوان بث آمن (https)",
+      "tapToPlay": "اضغط للتشغيل"
     },
     "securityAdvisories": {
       "loading": "جاري جلب التحذيرات الأمنية...",
@@ -2010,32 +2189,14 @@
       "viewPanel": "عرض اللوحة ذات الصلة"
     },
     "giving": {
-      "activityIndex": "مؤشر النشاط",
-      "cafIndex": "مؤشر CAF",
       "candidGrants": "منح Candid",
-      "category": "الفئة",
-      "cryptoDaily": "العملات الرقمية يومياً",
-      "dailyInflow": "التدفق خلال 24 ساعة",
-      "dailyVol": "الحجم اليومي",
-      "dataLag": "تأخر البيانات",
-      "estDailyFlow": "التدفق اليومي المقدّر",
-      "freshness": "البيانات",
-      "infoTooltip": "<strong>مؤشر نشاط العطاء العالمي</strong> مؤشر مركّب يتتبع العطاء الشخصي عبر منصات التمويل الجماعي ومحافظ العملات الرقمية.<ul><li><strong>المنصات</strong>: عيّنات من حملات GoFundMe وGlobalGiving وJustGiving</li><li><strong>العملات الرقمية</strong>: تدفقات محافظ خيرية على السلسلة (Endaoment وGiving Block)</li><li><strong>المؤسسات</strong>: OECD ODA ومؤشر CAF للعطاء العالمي ومنح Candid</li></ul>المؤشر توجيهي (ليس مبالغ دقيقة بالدولار). يجمع بين العيّنات الحية والتقارير السنوية المنشورة.",
       "oecdOda": "المساعدة الإنمائية الرسمية لمنظمة التعاون والتنمية الاقتصادية",
-      "ofTotal": "% من الإجمالي",
       "platform": "المنصة",
-      "share": "الحصة",
       "tabs": {
         "categories": "الفئات",
-        "crypto": "العملات الرقمية",
         "institutional": "المؤسسي",
         "platforms": "المنصات"
       },
-      "topReceivers": "أكبر المتلقين",
-      "trend": "الاتجاه",
-      "trending": "رائج",
-      "velocity": "السرعة",
-      "wallets": "المحافظ",
       "benchmarkTitle": "معايير التبرع العالمية",
       "benchmarkInfoTooltip": "<strong>معايير التبرع العالمية</strong> بيانات المنصات والمؤسسات المنشورة مع فترات المصادر وحالة التحقق. الأرقام السنوية تقديرية وليست نشاطاً فورياً.",
       "status": {
@@ -2075,8 +2236,14 @@
       "topProducers": "أكبر المنتجين",
       "upstreamUnavailable": "بيانات سلسلة الإمداد غير متاحة مؤقتاً — عرض البيانات المخزنة",
       "warnings": "تحذير(ات)",
-      "aisDisruptions": "انقطاعات تتبع السفن",
+      "aisDisruptions_zero": "لا انقطاعات في تتبع السفن",
+      "aisDisruptions_one": "انقطاع واحد في تتبع السفن",
+      "aisDisruptions_two": "انقطاعان في تتبع السفن",
+      "aisDisruptions_few": "{{count}} انقطاعات في تتبع السفن",
+      "aisDisruptions_many": "{{count}} انقطاعًا في تتبع السفن",
+      "aisDisruptions_other": "{{count}} انقطاع في تتبع السفن",
       "wowChange": "التغير من أسبوع إلى أسبوع",
+      "asOf": "حتى {{date}}",
       "riskLevel": "مستوى المخاطر",
       "flowUnavailable": "بيانات التدفق غير متاحة",
       "containerRates": "أسعار الحاويات",
@@ -2092,9 +2259,23 @@
       "withheldNote": "W محجوب",
       "productionCaption": "حصص الدول من الإنتاج الفعلي. تُظهر طبقة الرواسب على الخريطة مواقع الموارد؛ ويُظهر هذا الجدول من يستخرجها أو يكرّرها.",
       "productionProLocked": "ترقّ إلى PRO للحصول على حصص الدول في المناجم والمصافي مع التركيز (مؤشر تركز الموردين) حسب المرحلة.",
+      "navigationWarningsUnavailable": "تحذيرات الملاحة غير متاحة. تتوفر بيانات AIS والعبور لـ {{total}}/{{total}}، والتغطية الكاملة لـ 0. قد تنخفض الدرجات بسبب غياب التحذيرات.",
       "partialTransitCoverage": "بيانات النقل غير متاحة لـ {{names}}",
       "oilPipelinesUnavailable": "بيانات خطوط أنابيب النفط غير متاحة",
-      "gasPipelinesUnavailable": "بيانات خطوط أنابيب الغاز غير متاحة"
+      "gasPipelinesUnavailable": "بيانات خطوط أنابيب الغاز غير متاحة",
+      "factWarning": "تحذير",
+      "factTraffic": "حركة الملاحة مقابل المعدل الطبيعي",
+      "factCoverage": "التغطية القابلة للاستخدام",
+      "warningsUnavailable": "التحذيرات غير متاحة",
+      "transitCountUnavailable": "عدد عمليات العبور غير متاح",
+      "coverageTimeUnavailable": "وقت التغطية غير متاح",
+      "partialCoverage": "تغطية جزئية",
+      "avg7dVsBaseline": "متوسط 7 أيام {{avg}}/يوم مقابل المستوى الأساسي {{baseline}}/يوم",
+      "baselinePerDay": "المستوى الأساسي {{baseline}}/يوم",
+      "flowVsNormal": "~{{current}} مليون برميل/يوم ({{pct}}% من المعدل الطبيعي {{baseline}} مليون برميل/يوم)",
+      "coverageTransits": "العبور {{date}}",
+      "coverageFlow": "التدفق {{date}}",
+      "coverageStatus": "الحالة {{date}}"
     },
     "positiveNewsFeed": {
       "noStories": "لا توجد قصص في هذه الفئة بعد"
@@ -2120,16 +2301,49 @@
     "map": {
       "showMap": "إظهار الخريطة",
       "hideMap": "إخفاء الخريطة",
-      "clearTrails": "مسح المسارات"
+      "clearTrails": "مسح المسارات",
+      "locate": "إظهار موقعي"
+    },
+    "mapLocate": {
+      "locating": "جارٍ تحديد الموقع…",
+      "denied": "تم رفض الوصول إلى الموقع. استخدم البحث للعثور على مكان.",
+      "unavailable": "تعذّر العثور على الموقع. استخدم البحث للعثور على مكان.",
+      "noCountry": "لا توجد دولة في موقعك. استخدم البحث للعثور على مكان."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>انقطاعات الإنترنت</strong> انقطاعات الإنترنت وهجمات DDoS وحالات شذوذ حركة المرور في الوقت الفعلي من رصد الشبكات العالمي:<ul><li><strong>الانقطاعات</strong>: أعطال اتصال مرصودة عبر BGP حسب الدولة</li><li><strong>DDoS</strong>: تقارير الهجمات الحجمية حسب البروتوكول والناقل</li><li><strong>حالات الشذوذ</strong>: أنماط حركة غير معتادة من Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>انقطاعات الإنترنت</strong> انقطاعات الإنترنت في الوقت الفعلي والهجمات DDoS والشذوذ في حركة البيانات من المراقبة العالمية للشبكات:<ul><li><strong>الانقطاعات</strong>: تقارير انقطاع Cloudflare Radar حسب الدولة، مقارنة بقياسات القابلية للوصول من IODA عند توفر بيانات IODA</li><li><strong>DDoS</strong>: تقارير الهجمات الحجمية حسب البروتوكول والمتجه</li><li><strong>الشذوذ</strong>: أنماط حركة بيانات غير عادية من Cloudflare Radar</li></ul>",
       "noOutages": "لم يتم الكشف عن انقطاعات نشطة",
       "noDdos": "لا توجد بيانات DDoS متاحة",
       "noAnomalies": "لم يتم الكشف عن حالات شذوذ في حركة المرور",
       "byProtocol": "بروتوكول الهجوم",
       "byVector": "متجه الهجوم",
-      "topTargets": "الدول المستهدفة الأعلى"
+      "topTargets": "الدول المستهدفة الأعلى",
+      "ioda": {
+        "title": "Cloudflare Radar مقابل IODA",
+        "radarNationwide": "Radar: في جميع أنحاء الدولة",
+        "radarRegional": "Radar: إقليمي",
+        "radarNone": "غير موجود في Radar",
+        "band": {
+          "normal": "IODA: طبيعي",
+          "degraded": "IODA: متدهور",
+          "outage": "IODA: انقطاع",
+          "blackout": "IODA: انقطاع كامل",
+          "unmeasured": "IODA: غير مقاس"
+        },
+        "verdict": {
+          "agree": "كلا المصدرين يرصدان الانقطاع",
+          "disagree": "اختلاف المصادر: IODA يقرأ الدولة كقابلة للوصول",
+          "partial": "IODA يرى انخفاضاً طفيفاً فقط",
+          "regional": "انقطاع إقليمي؛ IODA يقيس الدولة بأكملها",
+          "iodaOnly": "IODA يرى انخفاضاً لم يبلغ عنه Cloudflare Radar",
+          "unmeasured": "ليس لدى IODA قراءة حالية لهذه الدولة"
+        },
+        "ratio": "قابلية الوصول {{pct}}% من الوسيط لمدة 28 يوماً",
+        "allNormal": "IODA يقرأ جميع {{count}} الدول المقاسة كقابلة للوصول",
+        "noneInFocus": "لا توجد انقطاعات IODA أو Radar في الدول المركزة عليها",
+        "caveat": "تقارن IODA قراءات كل دولة الأخيرة بوسيطها لمدة 28 يوماً. الانقطاع الذي يستمر لأسابيع يصبح خط الأساس ويظهر كحالة طبيعية.",
+        "attribution": "المصدر: IODA، Georgia Tech · تم التحديث {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>السلع</strong> شريط السلع القابلة للتداول من غير الطاقة مع التركيز على المعادن والمواد. أسعار الطاقة في «مجمّع الطاقة»، ومؤشرات الضغط الكلي في «الضغط الكلي».",
@@ -2200,7 +2414,6 @@
       "noCarrierData": "لا توجد بيانات الناقل بعد.",
       "noTrackingData": "لا توجد بيانات تتبع الطائرات.",
       "noNews": "لا توجد أخبار الطيران.",
-      "enterRoute": "أدخل المسار وابحث عن الأسعار.",
       "searchFlights": "البحث عن الرحلات",
       "bestDates": "أفضل التواريخ",
       "enterRouteAndDate": "أدخل مسارًا وتاريخًا للبحث",
@@ -2297,6 +2510,7 @@
       "infoTooltip": "<strong>مؤشر الإجهاد المالي</strong> نسبة World Monitor للائتمان عالي العائد إلى سندات الخزينة طويلة الأجل، معدلة حسب تقلب الأسهم وانتشار العائد العالي: (HYG / TLT) / (VIX × انتشار العائد العالي / 100). هذا ليس مؤشر الإجهاد المالي لبنك الاحتياطي الفيدرالي بكانساس سيتي. قراءة 1.5 أو أعلى تعني إجهاد منخفض؛ أقل من 0.3 يعني إجهاد عالي.",
       "title": "مؤشر الضغط المالي",
       "usFsiValue": "قيمة مؤشر الإجهاد المالي الأمريكي",
+      "asOf": "حتى {{date}}",
       "cissTitle": "مؤشر الضغط النظامي في منطقة اليورو",
       "notAvailable": "غير متاح",
       "interpretation": {
@@ -2356,7 +2570,7 @@
       "proLocked": "قم بالترقية إلى PRO لعرض درجات الضعف في السلع الأساسية"
     },
     "hormuzTracker": {
-      "infoTooltip": "<strong>متتبع التجارة في هرمز</strong> مؤشرات الشحنات اليومية من WTO DataLab لمضيق هرمز: النفط الخام والغاز الطبيعي المسال والأسمدة التي تغادر الخليج والسلع الزراعية الواردة. حسب الحجم، متوسط يناير–مارس 2025 = 100، السفن المرئية عبر AIS فقط. الحالة والتاريخ مأخوذان من أحدث تحليل من WTO.",
+      "infoTooltip": "<strong>متتبع التجارة في هرمز</strong> مؤشرات الشحنات اليومية من WTO DataLab لمضيق هرمز: النفط الخام والغاز الطبيعي المسال والأسمدة التي تغادر الخليج والسلع الزراعية الواردة. حسب الحجم، متوسط يناير–مارس 2025 = 100، السفن المرئية عبر AIS فقط. الرسوم البيانية يومية؛ الحالة من تعليق WTO.",
       "title": "متتبع التجارة في هرمز",
       "noData": "لا توجد بيانات",
       "notAvailable": "غير متاح",
@@ -2366,11 +2580,13 @@
         "unavailable": "بيانات هرمز غير متاحة",
         "failedToLoad": "فشل التحميل"
       },
-      "analysisDate": "تحليل منظمة التجارة العالمية {{date}}",
+      "analysisDate": "تعليق منظمة التجارة العالمية {{date}}",
       "indexNote": "مؤشر الشحنات حسب الحجم، متوسط يناير–مارس 2025 = 100",
       "units": {
         "index": "مؤشر"
-      }
+      },
+      "dataThrough": "البيانات اليومية حتى {{date}}",
+      "noShipments": "لم تُسجَّل شحنات {{from}} إلى {{to}}"
     },
     "liveWebcams": {
       "infoTooltip": "<strong>كاميرات مباشرة</strong> بث مباشر من مواقع ذات أهمية جيوسياسية حول العالم: مناطق النزاع، العواصم، المعابر الحدودية، ونقاط الاختناق الاستراتيجية. البث من YouTube والشبكات العامة."
@@ -2407,9 +2623,16 @@
     },
     "energyComplex": {
       "noData": "بيانات الطاقة غير متاحة مؤقتًا - سيتم إعادة المحاولة",
-      "liveTape": "شريط مباشر",
       "liveTapeSource": "اقتباسات السوق",
-      "infoTooltip": "<strong>مركب الطاقة</strong> إشارات الطاقة المادية والقابلة للتداول في مكان واحد:<ul><li><strong>مقاييس إدارة معلومات الطاقة الأمريكية</strong>: WTI، Brent، الإنتاج الأمريكي، والمخزونات</li><li><strong>الشريط المباشر</strong>: أسعار الطاقة القابلة للتداول مثل النفط الخام والغاز الطبيعي</li><li><strong>الهدف</strong>: فصل ضغط الطاقة المادية عن لوحات الاقتصاد الكلي والسلع الأوسع</li></ul>"
+      "infoTooltip": "<strong>مركب الطاقة</strong> إشارات الطاقة المادية والقابلة للتداول في مكان واحد:<ul><li><strong>مقاييس إدارة معلومات الطاقة الأمريكية</strong>: WTI، Brent، الإنتاج الأمريكي، والمخزونات</li><li><strong>الشريط المباشر</strong>: أسعار الطاقة القابلة للتداول مثل النفط الخام والغاز الطبيعي</li><li><strong>الهدف</strong>: فصل ضغط الطاقة المادية عن لوحات الاقتصاد الكلي والسلع الأوسع</li></ul>",
+      "marketTape": "أسعار السوق",
+      "futures": "العقود الآجلة",
+      "dailySpot": "السعر الفوري اليومي",
+      "eiaWeeklySpot": "سعر EIA الفوري · المتوسط الأسبوعي",
+      "weekEnding": "الأسبوع المنتهي في {{date}}",
+      "unknownPriceDate": "وقت الرصد غير متاح",
+      "unknownQuoteSource": "مصدر السعر غير متاح",
+      "stalePrice": "قديم"
     },
     "consumerPrices": {
       "tabs": {
@@ -2561,8 +2784,11 @@
       "infoTooltip": "<strong>خريطة حرارية للقطاعات</strong> أداء قطاع S&P 500 في لمحة. يعكس كثافة اللون مقدار التغيير اليومي. الأخضر = أرباح، الأحمر = خسائر."
     },
     "fuelPrices": {
+      "unit": "دولار أمريكي/لتر",
       "infoTooltip": "<strong>أسعار الوقود</strong> أسعار البنزين والديزل في محطات البيع بالتجزئة في 30+ دولة، موحدة بالدولار الأمريكي لكل لتر للمقارنة. يتم الحصول على الأسعار من برامج البيانات المفتوحة الرسمية للحكومات وتحديثها أسبوعياً. يتم تمييز أرخص وأغلى الدول. يتم عرض التغيير أسبوعياً عند توفر بيانات الأسبوع السابق.",
-      "countries": "دول"
+      "countries": "دول",
+      "observedStale": "{{date}}، منذ {{days}} يومًا",
+      "monthlyMean": "متوسط {{month}}"
     },
     "faoFoodPriceIndex": {
       "infoTooltip": "<strong>مؤشر أسعار الغذاء من الفاو</strong> يتتبع مؤشر أسعار الغذاء التابع لمنظمة الأغذية والزراعة بالأمم المتحدة الأسعار الدولية للتصدير لسلة من السلع الغذائية (الحبوب والألبان واللحوم والزيوت والسكر)، الأساس 2014-2016=100. يتم التحديث شهرياً في أول جمعة من كل شهر.",
@@ -2580,7 +2806,9 @@
     },
     "climateNews": {
       "infoTooltip": "<strong>أخبار المناخ</strong> أحدث معلومات البيئة والمناخ من Carbon Brief و UNEP و NASA و The Guardian ومصادر موثوقة أخرى. يتم التحديث كل 30 دقيقة.",
-      "loadError": "أخبار المناخ غير متاحة مؤقتاً"
+      "loadError": "أخبار المناخ غير متاحة مؤقتاً",
+      "restoreOriginal": "استعادة النص الأصلي",
+      "translate": "ترجمة"
     },
     "liquidityShifts": {
       "title": "تحولات السيولة",
@@ -2615,7 +2843,13 @@
       "headline": "ملخصات AI يومية بالبريد أو Slack",
       "tagline": "بالإضافة إلى WM Analyst وقواعد التنبيهات و MCP لـ Claude",
       "cta": "ترقية إلى Pro →",
-      "dismiss": "رفض"
+      "dismiss": "رفض",
+      "promoBadge": "تمديد الجمعة السوداء",
+      "promoHeadline": "خصم {{savings}}% على Pro للسنة الأولى",
+      "promoTagline": "{{perMonth}} في الشهر بدلاً من {{monthly}}، محاسبة سنوية. الإلغاء ممكن في أي وقت. ينتهي {{date}}.",
+      "promoHeadlineYearlyOnly": "خصم {{percent}}% على Pro السنوي للسنة الأولى",
+      "promoTaglineYearlyOnly": "إلغاء في أي وقت. ينتهي {{date}}.",
+      "promoCta": "احصل على العرض"
     },
     "billingState": {
       "onHoldDesc": "فشل الدفع. حدِّث طريقة الدفع لاستعادة الوصول المميز.",
@@ -2641,6 +2875,9 @@
       "retry": "حاول مجدداً",
       "retrying": "جاري المحاولة…",
       "dismiss": "رفض"
+    },
+    "checkoutPendingBanner": {
+      "message": "لم نتمكن من تأكيد دفعتك. إذا وافقت عليها، فستبدأ خطتك تلقائيًا. وإن لم توافق، فحاول مرة أخرى."
     },
     "proActivation": {
       "badge": "PRO",
@@ -2738,7 +2975,7 @@
     },
     "sanctionsPressure": {
       "title": "العقوبات والتسميات",
-      "infoTooltip": "قائمة المواطنين المعينين خصيصاً والقوائم الموحدة لمكتب مراقبة الأصول الأجنبية بالإضافة إلى تعيينات SEMA/JVCFOA للشؤون العالمية الكندية. يعرض الدول التي تواجه أعلى ضغط تعيين وما هي البرامج التي تدفعه وما تمت إضافته حديثاً منذ آخر تحديث.",
+      "infoTooltip": "قوائم OFAC SDN والقوائم الموحدة، إضافةً إلى إدراجات كندا بموجب SEMA/JVCFOA. تستخدم صفوف البلدان الارتباطات المباشرة. تُحسب أعلام السفن وسجلات الطائرات بشكل منفصل ضمن السجلات؛ ولا يعني عدد الأصول الصفري لبلد ما عدم وجود أصول خاضعة للعقوبات.",
       "loading": "جاري تحميل بيانات العقوبات...",
       "unavailable": "بيانات العقوبات غير متاحة.",
       "summary": {
@@ -2750,7 +2987,9 @@
       "sections": {
         "countries": "الدول المعاقَبة",
         "entries": "التسميات الأخيرة",
-        "programs": "البرامج"
+        "programs": "البرامج",
+        "flagRegistries": "سجلات أعلام السفن وتسجيل الطائرات",
+        "regulationTargets": "الدول المستهدفة بلوائح SEMA"
       },
       "empty": {
         "countries": "لا توجد نسبة دول متاحة.",
@@ -2777,7 +3016,8 @@
       "designations_zero": "{{count}} تعيينات",
       "designations_two": "{{count}} تعيينان",
       "designations_few": "{{count}} تعيينات",
-      "designations_many": "{{count}} تعيين"
+      "designations_many": "{{count}} تعيين",
+      "targetExplanation": "الدول المستهدفة باللوائح ليست دليلاً على الجنسية أو العنوان. تُستبعد من درجات مخاطر الدول والموجزات."
     },
     "radiationWatch": {
       "title": "مراقب الإشعاع",
@@ -2863,7 +3103,21 @@
       "saved": "آخر تحديث معروف {{time}} · جارٍ البحث عن تحديثات",
       "savedOffline": "آخر تحديث معروف {{time}} · غير متصل",
       "localSignals": "استنادًا إلى الإشارات المحمّلة في لوحة المعلومات",
-      "emptySaved": "لم يظهر تقارب في آخر تحديث معروف."
+      "emptySaved": "لم يظهر تقارب في آخر تحديث معروف.",
+      "signalTypes": {
+        "militaryFlight": "رحلة عسكرية",
+        "militaryVessel": "سفينة عسكرية",
+        "aisGap": "انقطاع AIS",
+        "conflictEvent": "حدث نزاع",
+        "escalationOutage": "انقطاع الاتصالات",
+        "newsSeverity": "أخبار خطيرة",
+        "sanctionsNews": "أخبار العقوبات",
+        "marketMove": "تحرك السوق",
+        "commoditySpike": "ارتفاع السلع",
+        "earthquake": "زلزال",
+        "infraOutage": "انقطاع البنية التحتية",
+        "other": "إشارة"
+      }
     },
     "thermalEscalation": {
       "title": "التصعيد الحراري",
@@ -3189,6 +3443,231 @@
           "placeholder": "اختياري"
         }
       }
+    },
+    "githubStarPrompt": {
+      "title": "هل تستمتع بـ World Monitor؟",
+      "body": "النجم على GitHub يساعد الآخرين على العثور عليه.",
+      "star": "إضافة نجم على GitHub",
+      "dismiss": "إغلاق وعدم السؤال مجددًا"
+    },
+    "reservoirLevels": {
+      "note": "منسوب سطح المياه من ليدار القمر الصناعي ICESat-2 التابع لناسا. تنشر ناسا كل مرور بعد نحو شهرين من قياسه، لذا يتتبع هذا التغير على مدى أسابيع ومواسم، لا أيام. المنسوب فقط، وليس الحجم.",
+      "source": "المصدر:",
+      "processedWith": "بمعالجة",
+      "empty": "لا توجد قراءات بعد",
+      "filterEmpty": "لا توجد مسطحات مائية تطابق هذا المرشح",
+      "unavailable": "بيانات منسوب المياه غير متاحة حاليًا",
+      "filterLabel": "تصفية المسطحات المائية",
+      "filter": {
+        "all": "الكل",
+        "attention": "تحتاج إلى متابعة",
+        "transboundary": "عابرة للحدود"
+      },
+      "status": {
+        "record_low": "أدنى مستوى قياسي",
+        "record_high": "أعلى مستوى قياسي",
+        "falling_fast": "انخفاض سريع",
+        "rising_fast": "ارتفاع سريع",
+        "low": "منخفض لهذا الموسم",
+        "high": "مرتفع لهذا الموسم",
+        "normal": "طبيعي",
+        "insufficient_history": "سجل غير كافٍ",
+        "no_recent_data": "لا مرور حديث",
+        "lowInRange": "منخفض ضمن نطاقه",
+        "highInRange": "مرتفع ضمن نطاقه"
+      },
+      "vsUsual": "{{value}} عن المعتاد في {{month}}",
+      "in12Months": "{{value}} خلال 12 شهرًا",
+      "noComparison": "لا مقارنة بعد",
+      "measured": "قيس في {{date}} ({{age}})",
+      "noPass": "لا يوجد مرور صالح بعد",
+      "popup": {
+        "level": "المنسوب",
+        "levelValue": "{{value}} فوق مستوى سطح البحر (EGM2008)",
+        "anomaly": "مقارنةً بالمعتاد في {{month}}",
+        "anomalyPlain": "مقارنةً بالمعتاد لهذا الشهر",
+        "changePrev": "منذ المرور السابق",
+        "change90": "خلال 90 يومًا",
+        "change365": "خلال 12 شهرًا",
+        "measured": "تاريخ القياس",
+        "sparkline": "منسوب المياه خلال 36 شهرًا"
+      },
+      "nextPass": {
+        "label": "عبور ICESat-2 التالي",
+        "loading": "جارٍ التحميل…",
+        "at": "{{date}} (متوقع من بيانات المدار بتاريخ {{epoch}}؛ قد تحجب الغيوم الليدار)",
+        "none": "لا قياس في هذه الفترة (حتى {{date}})؛ بيانات المدار بتاريخ {{epoch}}",
+        "unavailable": "بيانات المدار غير متاحة"
+      },
+      "siteContext": {
+        "label": "خزان استراتيجي في هذا الموقع"
+      },
+      "energyContext": {
+        "heading": "خزانات استراتيجية",
+        "hydro": "الطاقة الكهرومائية {{share}}% من الطاقة الأولية"
+      },
+      "countryEvidence": {
+        "heading": "مستويات المياه",
+        "empty": "لا يوجد خزان استراتيجي في هذا البلد خارج خط أساسه الموسمي في آخر مرور.",
+        "measured": "قيس في {{date}}"
+      },
+      "card": {
+        "measured": "قيس في {{date}} · {{age}}",
+        "noCrossing": "لا يوجد في هذه الفترة (حتى {{date}})",
+        "crossing": "عبور ICESat-2 المتوقع",
+        "summary": "{{beyond}} من {{total}} خزانات خارج خط الأساس الموسمي",
+        "latestPass": "آخر مرور لـ ICESat-2 في {{date}}",
+        "sparkline": "المنسوب خلال 36 شهرًا مع خط الأساس الموسمي كخط متقطع",
+        "source": "NASA ICESat-2 ATL13 / ATL06 (NSIDC). مناسيب سطح الماء بالليدار من مرورات مؤرخة، وليست قراءات حية أو أحجام تخزين."
+      },
+      "water": {
+        "heading": "المياه في {{name}}",
+        "level": "مستوى الليدار",
+        "extent": "امتداد المياه بالرادار",
+        "extentValue": "{{percent}}% مياه مكشوفة ({{area}} كم²) في {{date}}",
+        "extentChange": "{{delta}} نقطة منذ {{date}} على المدار نفسه",
+        "extentNoComparison": "لا توجد قراءة سابقة على المدار نفسه للمقارنة",
+        "extentNone": "لا توجد قراءة رادارية بعد",
+        "unavailable": "تعذّر التحميل؛ أعد الفتح للمحاولة مجددًا",
+        "optical": "أحدث صورة بصرية",
+        "opticalNone": "لا توجد صورة بصرية خلال 30 يومًا",
+        "note": "كل صف قياس مؤرخ من مرور منفصل، وليس قراءة مباشرة. يقيس الرادار المياه المكشوفة في المربع الأساسي للخزان؛ وقد تظهر المياه التي تموّجها الرياح كأنها يابسة."
+      }
+    },
+    "gridDisruptionClock": {
+      "region": "اختر الولاية",
+      "unknown": "غير معروف",
+      "customers": "المشتركون الذين أُبلغ عن انقطاع الكهرباء عنهم",
+      "lastCustomers": "المشتركون بلا كهرباء بحسب آخر تقرير",
+      "denominatorUnknown": "إجمالي المشتركين المشمولين بالرصد غير معروف",
+      "tracked": "عدد المشتركين المشمولين بالرصد: {{amount}}",
+      "dataAge": "منذ التقرير",
+      "minutes": "{{amount}} د",
+      "hours": "{{amount}} س",
+      "warnings": "التحذيرات",
+      "recovery": "التغييرات المُبلّغ عنها",
+      "decreased": "انخفض عدد المشتركين المبلّغ عن انقطاع الكهرباء عنهم بمقدار {{amount}}",
+      "increased": "ارتفع عدد المشتركين المبلّغ عن انقطاع الكهرباء عنهم بمقدار {{amount}}",
+      "unchanged": "لم يتغير العدد المبلّغ عنه",
+      "since": "منذ",
+      "peakLoad": "استُعيدت نسبة {{percent}}٪ من حمل الذروة المعتاد",
+      "noComparison": "لا تتوفر أعداد قابلة للمقارنة للمشتركين بلا كهرباء.",
+      "history": "آخر أعداد المشتركين بلا كهرباء ({{total}})",
+      "priorNotice": "تحذير أُبلغ عنه سابقًا",
+      "sources": "تغطية مصادر التحذيرات",
+      "operatorLink": "للاطلاع على إشعارات الشبكة راجع",
+      "issued": "صدر في",
+      "until": "ينتهي في",
+      "noActive": "لا توجد تحذيرات سارية في المصادر المرصودة.",
+      "unknownWarnings": "التغطية الحالية للتحذيرات غير مكتملة.",
+      "noObservation": "العدد الحالي ونطاق التغطية غير متاحين.",
+      "loadError": "بيانات ساعة انقطاعات الكهرباء غير متاحة.",
+      "retained": "تعذر التحديث. يُعرض آخر تقرير تم تلقيه.",
+      "phase": {
+        "unknown": "الأثر غير معروف",
+        "monitoring": "قيد الرصد",
+        "watch": "حالة ترقّب",
+        "disrupted": "وردت بلاغات عن انقطاع الكهرباء",
+        "recovering": "وردت تقارير عن بدء استعادة الخدمة",
+        "restored": "وردت تقارير عن عودة الخدمة"
+      },
+      "kind": {
+        "grid": "إشعار شبكة الكهرباء",
+        "weather": "تنبيه جوي",
+        "space-weather": "الطقس الفضائي"
+      },
+      "checks": {
+        "available": "تم التحقق",
+        "unavailable": "غير متاح",
+        "not_monitored": "راجع مشغّل الشبكة مباشرةً",
+        "stale": "مضى وقت طويل على آخر تحقق"
+      },
+      "warningAge": "منذ أول تحذير ما زال ساريًا",
+      "days": "{{amount}} يوم"
+    },
+    "externalNavigation": {
+      "blocked": "منع متصفحك فتح علامة التبويب الجديدة.",
+      "openLink": "فتح {{host}}"
+    },
+    "mediaPerspective": {
+      "tooltip": "أنواع وسائل الإعلام التي غطّت كل خبر، والتي لم تغطّه، وكيف غطّت وسائل الإعلام في كل دولة دولةً مختارة.",
+      "tabStories": "الأخبار",
+      "tabCountries": "الدول",
+      "outletCount": "وسائل الإعلام: {{count}}",
+      "headlineCount": "العناوين: {{count}}",
+      "groups": {
+        "state": "وسائل إعلام مرتبطة بالدولة",
+        "wire": "وكالات الأنباء",
+        "mainstream": "وسائل الإعلام الإخبارية الكبرى",
+        "official": "الحكومة والمصادر الرسمية",
+        "specialist": "وسائل إعلام متخصصة وتحليلية",
+        "other": "وسائل إعلام أخرى أو غير مُراجَعة"
+      },
+      "loadingStories": "جارٍ تحميل التغطية من مصادر الأخبار…",
+      "noStories": "لا يوجد بعد خبر غطّته 3 وسائل إعلام أو أكثر.",
+      "storyMethodCluster": "يجمع كل خبر عناوين مجموعة أخبار واحدة. لا تظهر إلا الأخبار التي غطّتها 3 وسائل إعلام مختلفة أو أكثر.",
+      "storyMethodGroups": "تأتي مجموعات وسائل الإعلام من قائمة المصادر المُراجَعة في WorldMonitor: الارتباط بالدولة أولًا، ثم نوع الوسيلة.",
+      "storyMethodNoCoverage": "تعرض «لا تغطية» المجموعات التي غطّت أخبارًا حالية أخرى لكنها لم تغطِّ هذا الخبر.",
+      "storyMethodWording": "تشير «صياغة مختلفة» إلى عنوان يستخدم عدة كلمات لم تستخدمها أي وسيلة أخرى للخبر نفسه. لا تُقارَن إلا العناوين المكتوبة باللغة الرئيسية للخبر.",
+      "coveredBy": "غطّته",
+      "noCoverageFrom": "لا تغطية من",
+      "differentWording": "صياغة مختلفة",
+      "uniqueWords": "كلمات استخدمتها هذه الوسيلة وحدها: {{terms}}",
+      "chooseCountryPrompt": "اختر دولة لترى كيف غطّتها وسائل الإعلام في كل دولة.",
+      "readingCountry": "جارٍ قراءة تغطية {{country}}…",
+      "countryUnavailable": "تعذّرت قراءة تغطية هذه الدولة الآن.",
+      "tryAgain": "أعد المحاولة",
+      "countryCovered": "الدولة المُغطّاة",
+      "chooseCountry": "اختر دولة",
+      "outletsFrom": "وسائل إعلام من",
+      "allCountries": "كل الدول",
+      "partial": "لم تُحمَّل بعض المصادر. هذا العرض جزئي.",
+      "noOutletCovered": "لم تغطِّ أي وسيلة إعلام {{country}} في هذه الفترة.",
+      "framingNotLabelled": "لم يُصنَّف التأطير بعد.",
+      "outletCountry": "دولة الوسيلة: {{country}}",
+      "notRecorded": "غير مسجّل",
+      "audienceDomestic": "جمهور محلي",
+      "audienceInternational": "جمهور دولي",
+      "audienceUnknown": "الجمهور غير مسجّل",
+      "framing": "التأطير: {{counts}}",
+      "framingFavorable": "إيجابي: {{count}}",
+      "framingNeutral": "محايد: {{count}}",
+      "framingCritical": "ناقد: {{count}}",
+      "framingHostile": "عدائي: {{count}}",
+      "framingUnlabeled": "غير مصنّف: {{count}}",
+      "noCoverageFromCountries": "لا تغطية من وسائل الإعلام في",
+      "chooseRegionHint": "اختر مصدر وسائل الإعلام لترى الدول التي لم تكن لها تغطية.",
+      "unattributed": "عناوين من وسائل إعلام بلا دولة منشأ مسجّلة: {{count}}.",
+      "countryMethodScope": "عناوين آخر {{hours}} ساعة التي تذكر {{country}}، مجمّعة حسب دولة منشأ الوسيلة والجمهور الذي تكتب له.",
+      "countryMethodFeeds": "المصادر المقروءة: {{cached}} من {{total}}.",
+      "countryMethodLabels": "تصنيفات التأطير: {{method}}.",
+      "countryMethodNoLabels": "تصنيفات التأطير: لا شيء بعد.",
+      "howBuilt": "كيف يُبنى هذا العرض",
+      "upgrade": "الترقية إلى Pro",
+      "gateDescription": "تغطية الدول جزء من Pro. اطّلع على كيفية تغطية وسائل الإعلام في كل دولة لأي دولة، ومن أين غابت التغطية.",
+      "noOutletFromRegion": "لم تغطِّ أي وسيلة إعلام من {{region}} {{country}} في هذه الفترة.",
+      "intlOrganisations": "المنظمات الدولية",
+      "checkingPlan": "جارٍ التحقق من خطتك…",
+      "storyMethodSharedWording": "تُظهر \"الصيغة ذاتها\" خمس كلمات أو أكثر متتالية تشترك فيها عناوين من غرف أخبار مختلفة. إنها نسخة وكالة عندما تستخدم رويترز أو AP أو AFP الكلمات ذاتها أيضاً، أو عندما ينسب العنوان إلى إحداها. المطابقة تُظهر أن الكلمات متطابقة، لا السبب.",
+      "sameWording": "الصيغة ذاتها",
+      "sameWordingWire": "نسخة وكالة، المنافذ: {{count}}",
+      "sameWordingUnrelated": "منافذ غير مرتبطة: {{count}}",
+      "audienceDiaspora": "جمهور الشتات"
+    },
+    "widgetBuilder": {
+      "loadFailed": "تعذر فتح منشئ الأدوات. أعد تحميل الصفحة وحاول مرة أخرى."
+    },
+    "ukraineSirens": {
+      "checking": "جاري التحقق من تنبيهات الغارات الجوية الأوكرانية...",
+      "noAlerts": "لا توجد تنبيهات نشطة عبر {{total}} منطقة مراقبة",
+      "unavailable": "خدمة صفارات الإنذار غير متاحة",
+      "reasonStale": "طابع زمني للخدمة المصدر أقدم من 10 دقائق — لا يتم عرض الوضوح.",
+      "reasonFrozen": "خدمة تنبيهات المصدر يبدو أنها متوقفة (لا توجد تنبيهات نشطة جديدة منذ أكثر من 24 ساعة).",
+      "reasonOffline": "تعذر الوصول إلى خدمة تنبيهات الغارات الجوية الأوكرانية.",
+      "activeSirens": "{{count}} من {{total}} منطقة تحت تنبيهات غارات جوية",
+      "clearing": "جاري الإلغاء",
+      "justNow": "منذ قليل",
+      "infoTooltip": "<strong>صفارات الإنذار الأوكرانية</strong><br>تنبيهات غارات جوية أوكرانية حسب الأوبلاست عبر Ubilling Aerial Alerts، تُفحص كل 15 ثانية.<br><br>يستثني التنبيهات الثابتة المستمرة لعام 2022 (أوبلاست لوهانسك وسيفاستوبول وقرم) ويحتفظ بالتنبيهات الملغاة لمدة 90 ثانية لمنع الوميض."
     }
   },
   "popups": {
@@ -3226,7 +3705,6 @@
       }
     },
     "protest": {
-      "acledVerified": "ACLED (موثّق)",
       "gdelt": "GDELT",
       "records": "سجلات",
       "mediaSignal": "إشارة إعلامية غير مؤكدة",
@@ -3376,7 +3854,11 @@
       "health": {
         "evidence": "أدلة الحالة الصحية"
       },
-      "description": "كابل اتصالات بحري ينقل حركة الإنترنت الدولية. تشكل هذه الكابلات الضوئية العمود الفقري للاتصال العالمي بالإنترنت، ناقلةً أكثر من 95% من البيانات العابرة للقارات."
+      "description": "كابل اتصالات بحري ينقل حركة الإنترنت الدولية. تشكل هذه الكابلات الضوئية العمود الفقري للاتصال العالمي بالإنترنت، ناقلةً أكثر من 95% من البيانات العابرة للقارات.",
+      "history": "آخر نشاط أبلغت عنه NGA",
+      "routeHistory": "سجل المسار · الكابل غير مؤكد",
+      "routeNotice": "إشعار المسار · الكابل غير مؤكد",
+      "countryContext": "اضطراب في الدولة · السبب غير مؤكد"
     },
     "repairShip": {
       "note": "تتبع سفينة الإصلاح يشير إلى نشر فعّال نحو موقع العطل.",
@@ -3451,10 +3933,10 @@
     "fatalities": "الوفيات",
     "actors": "الأطراف الفاعلة",
     "near": "بالقرب من",
-    "moreEvents": "أحداث إضافية",
     "monitoring": "مراقبة",
     "viewUSGS": "عرض على USGS",
     "viewNRCan": "عرض على Earthquakes Canada",
+    "viewEMSC": "عرض على EMSC",
     "expired": "منتهي الصلاحية",
     "timeAgo": {
       "s": "{{count}}ث مضت",
@@ -3499,7 +3981,11 @@
         "sourceDate": "تاريخ نشر المصدر",
         "metadataReviewedAt": "تاريخ التحقق من البيانات الوصفية",
         "firstOperationalDate": "تاريخ بدء التشغيل (مجموعة البيانات)",
-        "freshness": "نسخة محفوظة من مجموعة البيانات. قد تكون الحالة والمواصفات الحالية قد تغيّرت."
+        "freshness": "نسخة محفوظة من مجموعة البيانات. قد تكون الحالة والمواصفات الحالية قد تغيّرت.",
+        "leadSponsor": "الراعي الرئيسي (Sovereign AI Index)",
+        "budget": "ميزانية المشروع المُبلّغ عنها",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "مجموعة بيانات Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "تشغيلي",
@@ -3513,20 +3999,16 @@
       "sector": "القطاع",
       "attribution": "البيانات: Epoch AI GPU Clusters",
       "chips": "شرائح",
-      "cluster": {
-        "title": "{{count}} مركز بيانات",
-        "totalChips": "إجمالي الشرائح",
-        "totalPower": "إجمالي الطاقة",
-        "operational": "تشغيلي",
-        "planned": "مخطط",
-        "moreDataCenters": "+ {{count}} مركز بيانات إضافي",
-        "sampledSites": "عرض قائمة عيّنة من {{count}} موقع."
-      },
       "sectors": {
         "private": "خاص",
         "public": "عام",
         "publicPrivate": "عام/خاص"
-      }
+      },
+      "attributionSovereign": "البيانات: CNAS Sovereign AI Index",
+      "attributionBoth": "البيانات: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
+      "attributionFrontier": "البيانات: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "البيانات: Epoch AI Frontier Data Centers، CNAS Sovereign AI Index",
+      "h100Equivalent": "معادلات H100 (تقديري)"
     },
     "startupHub": {
       "tiers": {
@@ -3700,13 +4182,23 @@
     },
     "financialCenter": {
       "gfciRank": "ترتيب GFCI",
-      "specialties": "التخصصات"
+      "specialties": "التخصصات",
+      "types": {
+        "global": "عالمي",
+        "regional": "إقليمي",
+        "offshore": "خارجي"
+      }
     },
     "centralBank": {
       "currency": "العملة"
     },
     "commodityHub": {
-      "commodities": "السلع"
+      "commodities": "السلع",
+      "types": {
+        "exchange": "بورصة",
+        "port": "ميناء",
+        "refinery": "مصفاة"
+      }
     },
     "iranEvent": {
       "relatedEvents": "أحداث ذات صلة"
@@ -3761,13 +4253,16 @@
       "unknown": "غير معروف",
       "critical": "حرج",
       "high": "مرتفع",
+      "veryHigh": "مرتفع جدًا",
       "medium": "متوسط",
       "low": "منخفض",
+      "veryLow": "منخفض جدًا",
       "elevated": "مرتفع نسبيًا",
       "normal": "عادي",
       "spike": "ارتفاع مفاجئ",
       "watch": "مراقبة",
-      "stable": "مستقر"
+      "stable": "مستقر",
+      "confirmed": "مؤكد"
     },
     "statusValues": {
       "active": "نشط",
@@ -3799,7 +4294,10 @@
       "operational": "تشغيلي",
       "reduced": "مخفّض",
       "offline": "متوقف",
-      "disputed": "متنازع عليه"
+      "disputed": "متنازع عليه",
+      "flowing": "يتدفق",
+      "cancelled": "ملغى",
+      "closed": "مغلق"
     },
     "aptTactics": {
       "reconnaissance": "الاستطلاع",
@@ -3955,7 +4453,6 @@
         "conflictSince": "النزاع منذ",
         "peaceAgreements": "اتفاقيات السلام",
         "recordedFatalities": "الوفيات المسجلة",
-        "totalFatalities": "إجمالي الوفيات",
         "operationalSince": "قيد التشغيل منذ",
         "treaties": "المعاهدات",
         "iaeaStatus": "الوضع لدى الوكالة الدولية للطاقة الذرية",
@@ -4169,6 +4666,68 @@
       "yellowWarning": "إنذار أصفر",
       "orangeWarning": "إنذار برتقالي",
       "redWarning": "إنذار أحمر"
+    },
+    "displacement": {
+      "event": "الحدث",
+      "cause": "السبب",
+      "date": "التاريخ",
+      "operation": "العملية",
+      "reportDate": "تاريخ التقرير",
+      "measure": "المقياس",
+      "kinds": {
+        "outflow": "المغادرون",
+        "return": "العائدون",
+        "arrival": "الوافدون",
+        "death": "الوفيات",
+        "encounter": "حالات مرصودة على الحدود"
+      }
+    },
+    "hotspotActivity": {
+      "breaking": "أخبار عاجلة",
+      "high": "نشاط مرتفع",
+      "elevated": "نشاط متزايد",
+      "recent": "إشارات حديثة"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "شركة",
+        "academic": "أكاديمي",
+        "government": "حكومي",
+        "nonprofit": "غير ربحي",
+        "industry": "صناعي",
+        "researchInstitute": "معهد بحثي"
+      },
+      "founded": "تأسس",
+      "parent": "الجهة الأم",
+      "focusAreas": "مجالات التركيز",
+      "labsCount": "{{count}} مختبر"
+    },
+    "cyberIncident": {
+      "countryTitle": "الهجمات السيبرانية المبلغ عنها في {{country}}",
+      "kinds": {
+        "breach": "تسريب بيانات",
+        "ransomware": "برمجيات الفدية",
+        "ddos": "هجوم DDoS",
+        "intrusion": "اختراق",
+        "other": "هجوم سيبراني"
+      },
+      "firstReported": "أول إبلاغ",
+      "lastReported": "آخر إبلاغ",
+      "sources": "عناوين المصادر",
+      "countryLevel": "لا توجد منظمة واحدة مخصصة لهذه العلامة.",
+      "method": "قرأ نموذج لغة الضحية ونوع الهجوم من هذه العناوين وملخصاتها. تُوضع العلامة في دولة الضحية، وليس في عنوان معين."
+    },
+    "allDataCenter": {
+      "title": "مركز بيانات",
+      "unnamed": "مركز بيانات بدون اسم",
+      "operator": "المشغل",
+      "country": "الدولة",
+      "itPower": "القدرة الكهربائية لتكنولوجيا المعلومات",
+      "powerSource": "451 Research",
+      "noteOsm": "تم رسمه بواسطة متطوعي OpenStreetMap. التغطية غير متساوية حسب الدولة، والقائمة هنا لا تشير إلى ما يعمل بداخله.",
+      "note451": "الموقع من مجموعة بيانات بحثية؛ لا يوجد له اسم. التغطية غير متساوية حسب الدولة.",
+      "viewOnOsm": "عرض على OpenStreetMap",
+      "dataset": "مجموعة بيانات PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4257,12 +4816,16 @@
     "indexFell": "انخفض مؤشر عدم الاستقرار من {{from}} إلى {{to}} ({{change}}). المحرك: {{driver}}",
     "geoAlert": "تنبيه جغرافي: {{location}}",
     "cascadeAlert": "تنبيه تأثير متتالي للبنية التحتية",
-    "infraAlert": "تنبيه بنية تحتية: {{name}}",
-    "countriesAffected": "{{count}} دولة متأثرة، أعلى تأثير: {{impact}}",
     "alert": "تنبيه: {{location}}",
     "multipleRegions": "مناطق متعددة",
     "trending": "«{{term}}» رائج — {{count}} إشارة خلال {{hours}} ساعة",
-    "eventsDetected": "{{count}} حدث مرصود في المنطقة ({{lat}}°، {{lon}}°)"
+    "eventsDetected": "{{count}} حدث مرصود: {{types}} ({{lat}}°، {{lon}}°)",
+    "eventTypes": {
+      "protest": "احتجاجات",
+      "military_flight": "رحلات جوية عسكرية",
+      "military_vessel": "سفن بحرية",
+      "earthquake": "نشاط زلزالي"
+    }
   },
   "intel": {
     "topics": {
@@ -4335,7 +4898,6 @@
     "security": "نشاط عسكري",
     "information": "معلومات",
     "shareStory": "مشاركة القصة",
-    "exportImage": "تصدير صورة",
     "exportPdf": "تصدير PDF",
     "new": "جديد",
     "live": "مباشر",
@@ -4353,13 +4915,9 @@
   },
   "preferences": {
     "display": "العرض",
-    "intelligence": "الذكاء",
-    "media": "الوسائط",
-    "panels": "اللوحات",
     "dataAndCommunity": "البيانات والمجتمع",
     "theme": "السمة",
     "themeDesc": "تلقائي يتبع تفضيلات النظام.",
-    "themeAuto": "تلقائي (تبع النظام)",
     "themeDark": "داكن",
     "themeLight": "فاتح",
     "mapProvider": "مزود بلاطات الخريطة",
@@ -4414,11 +4972,15 @@
         "lapsed": "خطة Pro للحساب غير نشطة.",
         "unavailable": "تعذر الوصول إلى World Monitor للتحقق من هذا المفتاح. حاول لاحقاً."
       }
-    }
+    },
+    "productAnalytics": "تحليلات المنتج",
+    "productAnalyticsDesc": "تسجيل مشاهدات الصفحات واستخدام الميزات حتى نتمكن من رؤية ما ينجح. عند تسجيل الدخول، تحمل الأحداث معرّف حسابك والخطة. أوقف هذا لإيقاف جميع تحليلات المنتج؛ الحساب المسجل يحتفظ بالخيار على كل الأجهزة."
   },
   "contextMenu": {
     "openCountryBrief": "فتح ملخص البلد",
-    "copyCoordinates": "نسخ الإحداثيات"
+    "copyCoordinates": "نسخ الإحداثيات",
+    "satellitePasses": "الأقمار الصناعية التي مرت هنا",
+    "imageryEvidenceHere": "أدلة صور فضائية هنا"
   },
   "shell": {
     "documentTitle": "لوحة مراقبة الذكاء العالمي في الوقت الفعلي — World Monitor",
@@ -4489,6 +5051,11 @@
       "tabbedComparison": "مقارنة بتبويبات لأحداث النزاع حسب المنطقة"
     }
   },
+  "telegramReconnect": {
+    "label": "إشعارات تيليجرام",
+    "message": "توقّف إرسال الملخصات عبر تيليجرام مؤقتًا. أكّد محادثتك في إعدادات الإشعارات.",
+    "action": "إعادة ربط تيليجرام"
+  },
   "connectivity": {
     "offlineCached": "بلا اتصال — يتم عرض البيانات المخزنة مؤقتاً من {{freshness}}.",
     "offlineUnavailable": "بلا اتصال — البيانات المباشرة غير متاحة حالياً.",
@@ -4504,16 +5071,18 @@
     "features": {
       "orefSirens1": "تنبيهات الصواريخ والقذائف الإسرائيلية في الوقت الفعلي",
       "orefSirens2": "خريطة مناطق الإنذار مع تصنيف التهديدات",
-      "telegramIntel1": "قنوات الاستخبارات مفتوحة المصدر المختارة على تيليجرام",
-      "telegramIntel2": "تحديثات النزاعات والجيوسياسة في الوقت الفعلي تقريباً",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "تنبيهات غارات جوية أوكرانية فورية حسب الأوبلاست",
+      "ukraineSirens2": "خدمة كييف مع دعم التوقيت الصيفي وحماية الكشف عن عدم التحديث والخدمات المتوقفة"
     }
   },
   "auth": {
     "signIn": "سجل الدخول",
     "createAccount": "إنشاء حساب",
+    "freeReason": "مجاني: احفظ التخطيط والتنبيهات",
     "settings": "الإعدادات",
+    "planBilling": "الخطة والفواتير",
     "passkeyOffer": {}
   },
   "mcp": {
@@ -4557,7 +5126,17 @@
     "renameHint": "{{name}} — انقر نقراً مزدوجاً لإعادة التسمية",
     "deleteTab": "حذف علامة التبويب",
     "deleteTabAria": "حذف علامة التبويب {{name}}",
-    "tabNameAria": "اسم علامة التبويب"
+    "tabNameAria": "اسم علامة التبويب",
+    "addTabTitleSaved": "علامة تبويب جديدة (تبدأ بالألواح التي حفظتها)",
+    "newTabOptions": "خيارات العلامة التبويب الجديدة",
+    "newTabStartsDefault": "تبدأ العلامات التبويب الجديدة بالألواح الافتراضية.",
+    "newTabStartsSaved": "تبدأ العلامات التبويب الجديدة بالألواح التي حفظتها.",
+    "newTabOptionsHint": "العلامات التبويب التي لديك بالفعل لا تتغير.",
+    "useThisTabPanels": "استخدم ألواح هذه العلامة التبويب",
+    "useDefaultPanels": "استخدم الألواح الافتراضية",
+    "newTabPanelsNotSaved": "تعذر الحفظ. المتصفح يحظر تخزين البيانات على الموقع.",
+    "team": "الفريق",
+    "teamDashboards": "لوحات معلومات الفريق"
   },
   "theaterPresets": {
     "label": "مجموعات التغطية",
@@ -4605,7 +5184,8 @@
     "resilienceMissing": "القدرة على الصمود غير متاحة",
     "noEvents": "لم تُسجّل عناوين مختارة لهذا التاريخ. هذا لا يثبت عدم وقوع أحداث.",
     "unlock90": "افتح سجل 90 يومًا مع Pro",
-    "unlock365": "افتح سجل 365 يومًا مع خطة API"
+    "unlock365": "افتح سجل 365 يومًا مع خطة API",
+    "snapshotNoteWithTime": "لقطة يومية ({{time}} UTC) · يتحدث مؤشر عدم الاستقرار المباشر أعلاه خلال اليوم."
   },
   "layerExplanation": {
     "labels": {
@@ -4650,6 +5230,21 @@
         "related": {
           "0": "التنبؤ الآني للنشاط في الصين",
           "1": "موجز الدولة"
+        }
+      },
+      "reservoirLevels": {
+        "category": "المناخ",
+        "purpose": "يميّز الخزانات والبحيرات الاستراتيجية بحسب مقارنة منسوب سطح المياه فيها بالمنسوب المعتاد في هذا الوقت من السنة، وبحسب سرعة تغيّره.",
+        "source": "ارتفاع سطح المياه الداخلية من ناسا ICESat-2 ATL13 عبر NSIDC، معالجًا باستخدام SlideRule Earth ومجمّعًا لكل مرور للقمر الصناعي بواسطة خدمة seed-reservoir-levels.",
+        "freshness": "يُحدَّث يوميًا. تنشر ناسا كل مرور بعد 50 إلى 70 يومًا من قياسه، ويُعاد رصد كل خزان كل بضعة أيام إلى نحو شهر.",
+        "confidence": "لا يُحتسب المرور إلا إذا اتفقت 5 مقاطع مائية على الأقل ضمن 0.25 م. وتتطلب القراءة الموسمية مرورات من 3 سنوات سابقة على الأقل في الوقت نفسه من السنة.",
+        "limitations": {
+          "0": "المنسوب فقط وليس الحجم: الانخفاض نفسه يعني خسارة مختلفة في المخزون لكل خزان.",
+          "1": "المسطح المائي الذي لم يُرصد منذ 150 يومًا يُوسم بلا مرور حديث؛ وتظل آخر قراءة له وتغيّراتها وتاريخها معروضة."
+        },
+        "related": {
+          "0": "لوحة مستويات المياه الاستراتيجية",
+          "1": "الشذوذات المناخية"
         }
       },
       "conflicts": {
@@ -4826,7 +5421,7 @@
         "category": "الكوارث الطبيعية",
         "purpose": "تعرض الزلازل وتنبيهات الكوارث الشديدة وأحداث رصد الأرض النشطة لتكوين صورة عن الوضع.",
         "source": "زلازل USGS، وتنبيهات GDACS، وأحداث NASA EONET مدمجة في خدمة الأحداث الطبيعية.",
-        "freshness": "تُبذر الأحداث الطبيعية كل 3 ساعات. تُوثَّق توقعات زلازل USGS بإيقاع مصدر يقارب 5 دقائق.",
+        "freshness": "تُبذر الأحداث الطبيعية كل 30 دقيقة. تُوثَّق توقعات زلازل USGS بإيقاع مصدر يقارب 5 دقائق.",
         "confidence": "قوية لإشارات الكوارث العامة المرصودة، وتختلف الثقة حسب نوع الخطر وكمون الإبلاغ عند المصدر.",
         "limitations": {
           "0": "تُستبعد تنبيهات GDACS منخفضة الشدة لإبقاء الخريطة مقروءة.",
@@ -4871,6 +5466,38 @@
           "2": "حالة حداثة البيانات",
           "3": "موجز استخباراتي"
         }
+      },
+      "fires": {
+        "category": "أحداث طبيعية",
+        "purpose": "يعرض الشذوذ الحراري النشط عبر الأقمار الصناعية ورصد حرائق الغابات لتحديد الحرائق الكبرى والشعلات الصناعية والحرائق القريبة من النزاعات.",
+        "source": "رصد حراري عبر الأقمار الصناعية من NASA FIRMS مدمج مع بيانات CWFIS الكندية وحرائق كولومبيا البريطانية عبر خدمة seed-fire-detections.",
+        "freshness": "يُحدّث كل 10 دقائق من NASA FIRMS وهيئات الحرائق؛ قد تتأخر تمريرات الأقمار الصناعية من دقائق إلى بضع ساعات.",
+        "confidence": "تمثل قراءات القدرة الإشعاعية العالية إشارات حرارية موثوقة، لكن الأقمار الصناعية لا تميز بين حرائق الغابات والحرق الزراعي أو الشعلات الصناعية دون سياق محلي.",
+        "limitations": {
+          "0": "تقتصر الخريطة على عرض 500 رصد لكل تحديث؛ ويعرض صف الطبقة العدد المعروض من الإجمالي عند الاقتطاع.",
+          "1": "قد تؤخر السحب الكثيفة أو الدخان أو الفجوات بين مرور الأقمار الصناعية رصد الحرائق النشطة."
+        },
+        "related": {
+          "0": "طبقة الأحداث الطبيعية",
+          "1": "طبقة تنبيهات الطقس",
+          "2": "طبقة شذوذ المناخ"
+        }
+      },
+      "cyberIncidents": {
+        "category": "السيبرانية",
+        "purpose": "يحدد كل دولة أُبلغ عن تعرض منظمة فيها لهجوم خلال آخر 7 أيام: تسريب البيانات وبرمجيات الفدية وهجمات DDoS والاختراقات. العلامة تمثل الضحية، وليس المهاجم.",
+        "source": "عناوين ملخص أخبار World Monitor المصنفة كأخبار سيبرانية. يحدد نموذج لغوي الضحية ودولتها ونوع الهجوم، وكل علامة ترتبط بالعناوين التي جاءت منها.",
+        "freshness": "تُستخرج كل 30 دقيقة من ملخص الأخبار الحالي. تبقى الحادثة 7 أيام بعد آخر إبلاغ عنها.",
+        "confidence": "مناسبة لمعرفة المنظمات والدول التي ترد في الأخبار كضحايا. يُحتفظ بالتقرير فقط عندما يظهر اسم الضحية في العنوان أو في ملخصه.",
+        "limitations": {
+          "0": "توضع العلامة على دولة الضحية مع إزاحة حتى تتسع لعدة علامات. موقعها داخل الدولة لا يحمل أي معنى.",
+          "1": "تتبع التغطية مصادر الأخبار: الهجوم الذي لا عنوان له في الملخص لا يُعرض، والادعاء غير المؤكد يبقى حتى انتهاء فترته.",
+          "2": "التقرير الذي لا يذكر أي منظمة يُعرض كعلامة واحدة على مستوى الدولة."
+        },
+        "related": {
+          "0": "طبقة التهديدات السيبرانية",
+          "1": "لوحة أخبار الأمن السيبراني"
+        }
       }
     },
     "fallback": {
@@ -4895,7 +5522,8 @@
     "current": "تم التحقق من المصدر",
     "reportedClaims": "تقارير الناشر. قد تظل الادعاءات قيد التحقيق.",
     "occurred": "الحادث",
-    "reported": "النشر"
+    "reported": "النشر",
+    "listed": "الإدراج"
   },
   "panelVariants": {
     "finance": {
@@ -4919,6 +5547,951 @@
     },
     "happy": {
       "map": "خريطة الأخبار الإيجابية"
+    }
+  },
+  "pwaInstall": {
+    "title": "تثبيت التطبيق",
+    "share": "في Safari، اضغط على مشاركة (المربع مع سهم لأعلى). قد تحتاج إلى فتح قائمة المزيد أولاً.",
+    "add": "اختر إضافة إلى الشاشة الرئيسية.",
+    "confirm": "اضغط على إضافة، ثم افتح World Monitor من الشاشة الرئيسية.",
+    "close": "إغلاق",
+    "alertsHint": "ثبّت World Monitor على الشاشة الرئيسية لتلقي التنبيهات على iPhone أو iPad هذا.",
+    "how": "كيفية التثبيت"
+  },
+  "teamDashboards": {
+    "desc": "لوحات معلومات يشاركها فريقك. افتح واحدة لإضافتها كعلامة تبويب جديدة.",
+    "empty": "لم يشارك فريقك أي لوحة معلومات بعد. شارك هذه العلامة لمنح الجميع في فريقك اللوحات والأحجام والخريطة.",
+    "open": "افتح {{name}} كعلامة تبويب جديدة",
+    "stopSharing": "توقف عن مشاركة {{name}}",
+    "confirmStop": "توقف عن مشاركة {{name}} مع فريقك؟ ستبقى العلامات التي فتحها الأشخاص منها كما هي.",
+    "shareTab": "شارك هذه العلامة مع فريقك",
+    "shareChanges": "شارك تغييرات هذه العلامة مع فريقك",
+    "behind": "غيّر فريقك هذه اللوحة بعد فتحك لها.",
+    "getLatest": "احصل على أحدث إصدار",
+    "opened": "تم فتح {{name}} من فريقك.",
+    "shared": "تمت مشاركة {{name}} مع فريقك.",
+    "updated": "تحتوي هذه العلامة الآن على أحدث إصدار من فريقك.",
+    "stopped": "توقفت عن مشاركة {{name}}.",
+    "failed": "لم يتمكن من الوصول إلى لوحات معلومات فريقك. حاول مجددًا.",
+    "limit": "يشارك فريقك بالفعل {{limit}} لوحة معلومات هنا. توقف عن مشاركة واحدة أولاً.",
+    "focusNotEntitled": "خطتك لا تتضمن مشاركة لوحة تحكم مركزة. امسح التركيز على هذه التبويبة لمشاركة لوحاتها.",
+    "focusUnreadable": "{{name}} لديها تركيز لا يمكن لهذه النسخة عرضه. أعد التحميل للتحديث، ثم افتحها مرة أخرى."
+  },
+  "focus": {
+    "barLabel": "التركيز",
+    "summary": "مركزة على {{countries}}",
+    "neighboursOff": "الدول المجاورة غير مضمنة",
+    "chosenLabel": "المختارة",
+    "neighboursLabel": "الدول المجاورة",
+    "neighbourItem": "دولة مجاورة: {{name}}",
+    "range": "من {{start}} إلى {{end}}",
+    "windowEnded": "انتهت النافذة في {{date}}",
+    "windowStarts": "تبدأ في {{date}}",
+    "windowUntil": "حتى {{date}}",
+    "windowFrom": "من {{date}}",
+    "edit": "تعديل",
+    "clear": "مسح",
+    "clearAria": "امسح التركيز وأظهر العالم كاملاً",
+    "clearFocus": "مسح التركيز",
+    "notFiltered": "غير مصفاة",
+    "notFilteredGlobal": "بيانات عالمية: غير مصفاة حسب الدولة",
+    "notFilteredYet": "لم يتم تصفيتها حسب الدولة بعد",
+    "gateSignedOutDesc": "سجل الدخول لتركيز تبويبة لوحة التحكم على الدول التي تغطيها.",
+    "gateUpgradeDesc": "تركيز تبويبة على دول معينة متاح مع Pro Business و API Business و Enterprise.",
+    "gateUpgradeCta": "ترقية",
+    "tabButton": "التركيز",
+    "tabButtonTitle": "ركز هذه التبويبة على الدول المختارة",
+    "tabButtonTitleActive": "عدّل تركيز هذه التبويبة",
+    "newTitle": "ركز هذه التبويبة",
+    "editTitle": "تعديل التركيز",
+    "intro": "اللوحات التي يمكن تصفيتها حسب الدولة تعرض هذه الدول فقط. الآخرون يقولون \"غير مصفاة\".",
+    "countriesLabel": "الدول",
+    "count": "{{n}} من {{max}}",
+    "searchPlaceholder": "البحث عن الدول",
+    "resultsLabel": "الدول المطابقة",
+    "limitReached": "اخترت {{max}} دول، وهو الحد الأقصى الذي يمكن لتركيز واحد احتواؤه.",
+    "removeCountry": "إزالة {{name}}",
+    "includeNeighbours": "تضمين الدول المجاورة",
+    "neighboursHint": "المخاطر تتجاوز الحدود. الدول المجاورة مميزة كما هي ولا تُحتسب ضمن {{max}}.",
+    "startLabel": "من (اختياري)",
+    "endLabel": "إلى (اختياري)",
+    "datesHint": "لرحلة أو مهمة. عند انتهاء النافذة، يبقى التركيز ويقول شريط التركيز ذلك.",
+    "errorNoCountries": "اختر دولة واحدة على الأقل.",
+    "errorTooMany": "يمكن لتركيز واحد أن يحتوي على {{max}} دول كحد أقصى.",
+    "errorDates": "تاريخ الانتهاء يسبق تاريخ البداية.",
+    "save": "حفظ",
+    "cancel": "إلغاء",
+    "saved": "هذه التبويبة مركزة على {{countries}}.",
+    "cleared": "تم مسح التركيز. تعرض هذه التبويبة العالم كاملاً.",
+    "notSaved": "تعذر الحفظ. هذا المتصفح يحظر تخزين الموقع.",
+    "plusNeighbours_zero": "+ {{count}} دول مجاورة",
+    "plusNeighbours_one": "+ {{count}} دولة مجاورة",
+    "plusNeighbours_two": "+ {{count}} جاران",
+    "plusNeighbours_few": "+ {{count}} جيران",
+    "plusNeighbours_many": "+ {{count}} جاراً",
+    "plusNeighbours_other": "+ {{count}} جار",
+    "filter": {
+      "showing": "عرض {{countries}}",
+      "showingNeighbours": "عرض {{countries}} + الدول المجاورة",
+      "showAll": "عرض الكل",
+      "focusOff": "التركيز معطّل في هذا اللوحة: عرض كل شيء",
+      "applyFocus": "تطبيق التركيز",
+      "applyFocusAria": "تصفية هذه اللوحة حسب التركيز مجددًا",
+      "show": "عرض",
+      "hide": "إخفاء",
+      "noCountryTag": "بلا دولة",
+      "emptyHint": "كل شيء آخر محسوب أعلاه.",
+      "emptyNews": "لا توجد أخبار لهذه الدول في العناوين الحالية",
+      "emptyAdvisories": "لا توجد تحذيرات سفر لهذه الدول",
+      "emptyConflict": "لا توجد أحداث نزاع UCDP لهذه الدول",
+      "emptyConflictPartial": "لا توجد أحداث نزاع لهذه الدول بين أحدث الأحداث. لم يتم تحميل القائمة الكاملة.",
+      "loadingConflict": "جاري تحميل جميع أحداث النزاع لهذه الدول…",
+      "emptyAirports": "لا توجد مطارات مراقبة لديك في هذه الدول",
+      "emptyFlights": "لا توجد رحلات إلى أو من هذه الدول على هذه اللوحة",
+      "emptyAviationNews": "لا توجد أخبار طيران لهذه الدول في آخر 24 ساعة",
+      "tabNotFiltered": "هذه التبويبة غير مصفاة حسب الدولة",
+      "hidden_zero": "{{count}} عنصر مخفي بسبب التركيز",
+      "hidden_one": "{{count}} عنصر مخفي بسبب التركيز",
+      "hidden_two": "{{count}} عنصران مخفيان بسبب التركيز",
+      "hidden_few": "{{count}} عناصر مخفية بسبب التركيز",
+      "hidden_many": "{{count}} عنصرًا مخفيًا بسبب التركيز",
+      "hidden_other": "{{count}} عنصر مخفي بسبب التركيز",
+      "showAllAria_zero": "عرض كل شيء في هذه اللوحة، بما في ذلك {{count}} عنصر خارج التركيز",
+      "showAllAria_one": "عرض كل شيء في هذه اللوحة، بما في ذلك {{count}} عنصر خارج التركيز",
+      "showAllAria_two": "عرض كل شيء في هذه اللوحة، بما في ذلك {{count}} عنصران خارج التركيز",
+      "showAllAria_few": "عرض كل شيء في هذه اللوحة، بما في ذلك {{count}} عناصر خارج التركيز",
+      "showAllAria_many": "عرض كل شيء في هذه اللوحة، بما في ذلك {{count}} عنصرًا خارج التركيز",
+      "showAllAria_other": "عرض كل شيء في هذه اللوحة، بما في ذلك {{count}} عنصر خارج التركيز",
+      "unattributed_zero": "{{count}} عنصر بلا دولة",
+      "unattributed_one": "{{count}} عنصر بلا دولة",
+      "unattributed_two": "{{count}} عنصران بلا دولة",
+      "unattributed_few": "{{count}} عناصر بلا دولة",
+      "unattributed_many": "{{count}} عنصرًا بلا دولة",
+      "unattributed_other": "{{count}} عنصر بلا دولة",
+      "showUnattributedAria_zero": "عرض {{count}} عنصر بلا دولة",
+      "showUnattributedAria_one": "عرض {{count}} عنصر بلا دولة",
+      "showUnattributedAria_two": "عرض {{count}} عنصران بلا دولة",
+      "showUnattributedAria_few": "عرض {{count}} عناصر بلا دولة",
+      "showUnattributedAria_many": "عرض {{count}} عنصرًا بلا دولة",
+      "showUnattributedAria_other": "عرض {{count}} عنصر بلا دولة",
+      "hideUnattributedAria_zero": "إخفاء {{count}} عنصر بلا دولة",
+      "hideUnattributedAria_one": "إخفاء {{count}} عنصر بلا دولة",
+      "hideUnattributedAria_two": "إخفاء {{count}} عنصران بلا دولة",
+      "hideUnattributedAria_few": "إخفاء {{count}} عناصر بلا دولة",
+      "hideUnattributedAria_many": "إخفاء {{count}} عنصرًا بلا دولة",
+      "hideUnattributedAria_other": "إخفاء {{count}} عنصر بلا دولة",
+      "partialConflict": "يتم عرض أحداث النزاع من آخر 150 فقط. لم يتم تحميل القائمة الكاملة.",
+      "partialConflictLoading": "يتم عرض أحداث الصراع من آخر 150 حدث أثناء تحميل القائمة الكاملة.",
+      "emptyInstability": "لا توجد درجات عدم استقرار لهذه الدول",
+      "emptyOutbreaks": "لا توجد تفشيات أمراض لهذه الدول",
+      "emptyOutages": "لا توجد انقطاعات إنترنت لهذه الدول",
+      "emptyRadiation": "لا توجد قراءات إشعاعية لهذه الدول",
+      "emptyFuelShortages": "لا توجد نقص وقود لهذه الدول",
+      "emptyEnergyDisruptions": "لا توجد انقطاعات طاقة لهذه الدول",
+      "emptyDisplacement": "لا توجد بيانات نزوح لهذه الدول",
+      "emptyCorrelation": "لا توجد إشارات لهذه الدول",
+      "emptyExposure": "لا توجد مواقع لتعرّض السكان في هذه البلدان",
+      "emptyExposurePartial": "لا توجد مواقع تعرّض لهذه البلدان في البيانات المتاحة. التغطية الكاملة لبيانات UCDP قيد الانتظار.",
+      "partialExposureLoading": "جارٍ تحميل جميع مواقع UCDP قبل تصفية التعرّض. تشمل أعداد التغطية الاضطرابات فقط.",
+      "partialExposure": "تعذّر تحميل جميع مواقع UCDP. بيانات التعرّض غير مكتملة؛ وتشمل أعداد التغطية الاضطرابات فقط."
+    },
+    "draftAssessment": "تقييم الرحلة",
+    "draftAssessmentAria": "فتح تقييم الرحلة، معبأ مسبقاً بهذا التركيز",
+    "draftCopied": "تم نسخ الطلب. الصقه في مساعدك الذكي.",
+    "draftCopiedPartial": "تم نسخ الطلب لأول {{count}} دول. يغطي التقييم {{max}} دول كحد أقصى. الدول المستبعدة: {{omitted}}.",
+    "draftCopyFailed": "تعذّر نسخ الطلب."
+  },
+  "tripAssessment": {
+    "heading": "تقييم الرحلة",
+    "intro": "مسودة أولى موثقة لتقييم مخاطر السفر، لإكمالها من قبل محلل. تقرر ما تتضمنه البيانات ولا تقدم أي نصائح.",
+    "privacy": "الدول والمدن والتواريخ فقط. لا تدخل أسماء المسافرين أو الفنادق أو العناوين. لا يتم تخزين أي شيء تدخله.",
+    "taskLabel": "تسمية المهمة (اختياري)",
+    "taskLabelPlaceholder": "زيارات الموقع الإقليمية",
+    "windowStart": "بدء الرحلة",
+    "windowEnd": "انتهاء الرحلة",
+    "countriesLabel": "الدول، حسب ترتيب السفر",
+    "count": "{{n}} من {{max}}",
+    "searchPlaceholder": "إضافة دولة",
+    "addCountry": "إضافة دولة إلى الرحلة",
+    "limit": "تغطي الرحلة الواحدة {{max}} دول على الأكثر.",
+    "omitted": "تم الحذف لأن الرحلة الواحدة تغطي {{max}} دول على الأكثر: {{names}}.",
+    "cities": "المدن، مفصولة بفواصل (حتى {{max}})",
+    "arrive": "الوصول",
+    "depart": "المغادرة",
+    "moveEarlier": "تقديم {{name}} في الرحلة",
+    "moveLater": "تأخير {{name}} في الرحلة",
+    "remove": "إزالة {{name}} من الرحلة",
+    "downloadMarkdown": "تنزيل Markdown",
+    "downloadWord": "تنزيل لـ Word",
+    "print": "الطباعة أو الحفظ كـ PDF",
+    "copyRequest": "نسخ الطلب لمساعد ذكي",
+    "close": "إغلاق",
+    "building": "بناء المسودة من أحدث البيانات…",
+    "downloaded": "تم تنزيل {{file}}. يتم بناء كل تنزيل من جديد وتوقيعه بوقت الالتقاط الخاص به.",
+    "printOpened": "تم فتح حوار الطباعة. اختر حفظ باسم PDF للاحتفاظ بنسخة.",
+    "errNoCountries": "أضف دولة واحدة على الأقل.",
+    "errTooMany": "تغطي الرحلة الواحدة {{max}} دول على الأكثر.",
+    "errWindow": "يجب أن تنتهي الرحلة في اليوم الذي تبدأ فيه أو بعده.",
+    "errCities": "{{name}}: اذكر {{max}} مدن على الأكثر.",
+    "errCountryDates": "{{name}}: يجب أن تكون المغادرة في تاريخ الوصول أو بعده.",
+    "errOutsideWindow": "{{name}}: يجب أن تقع التواريخ ضمن نافذة الرحلة.",
+    "errInvalid": "تعذر بناء المسودة من هذه الرحلة:",
+    "errAuth": "سجل الدخول مرة أخرى لبناء المسودة.",
+    "errUpgrade": "تقييم الرحلة مضمن في خطط Pro Business و API Business و Enterprise.",
+    "errBusy": "عدد كبير جدا من الطلبات. حاول مرة أخرى بعد دقيقة.",
+    "errUnavailable": "البيانات التي تدعم المسودة غير متوفرة الآن. حاول مرة أخرى بعد دقيقة.",
+    "errGeneric": "تعذر بناء المسودة. حاول مرة أخرى.",
+    "errDownload": "تعذر تنزيل الملف هنا. استخدم الطباعة أو حفظ باسم PDF بدلاً من ذلك.",
+    "errLoad": "لا يمكن فتح تقييم الرحلة. أعد تحميل الصفحة وحاول مرة أخرى."
+  },
+  "orbitalWatch": {
+    "track": {},
+    "replay": {},
+    "counts": {},
+    "tier": {
+      "checking": "جارٍ فحص الأرشيف",
+      "notInArchive": "غير موجود في الأرشيف",
+      "confirmed": "مؤكد",
+      "likely": "محتمل",
+      "unmatchedImage": "صورة بلا مرور محسوب",
+      "weatherFrame": "صورة طقس",
+      "unavailable": "غير متاح",
+      "inReach": "ضمن مدى التوجيه",
+      "capability": "يمكن التصوير",
+      "inRange": "ضمن النطاق",
+      "mosaic": "فسيفساء",
+      "upcoming": "قادمة"
+    },
+    "row": {
+      "offNadir": "{{deg}}° عن النظير",
+      "distance": "{{km}} كم من المسار الأرضي",
+      "orbitAge": "بيانات المدار",
+      "imageLoading": "جاري تحميل المشهد…",
+      "satellite": "القمر الصناعي",
+      "sensor": "المستشعر",
+      "time": "الوقت",
+      "in": "بعد",
+      "tier": "الحالة",
+      "elevation": "الارتفاع",
+      "point": "النقطة",
+      "pixel": "البكسل",
+      "credit": "الأرشيف",
+      "orbitAgeValue": "عمرها {{age}}"
+    },
+    "ui": {
+      "tab": {},
+      "caption": {},
+      "tile": {},
+      "grid": {},
+      "group": {},
+      "order": {},
+      "row": {},
+      "section": {},
+      "status": {},
+      "step": {}
+    },
+    "viewer": {
+      "open": "فتح المشهد: {{image}}",
+      "imageAlt": "مشهد {{name}}، {{time}}",
+      "close": "إغلاق عارض المشهد",
+      "northUp": "الشمال للأعلى",
+      "unreferenced": "اتجاه الأرشيف؛ الشمال غير محدد",
+      "compareDates": "التواريخ في هذه المجموعة",
+      "compareNone": "لا يوجد مشهد ثانٍ في هذه المجموعة.",
+      "divider": "فاصل المرجع",
+      "searching": "جارٍ البحث في مشاهد الأرشيف لآخر {{days}} يوم",
+      "historyFailed": "{{archive}} أعاد خطأً؛ المشاهد الأقدم غير متوفرة.",
+      "historyTimeout": "{{archive}} تجاوز المهلة؛ المشاهد الأقدم غير متوفرة.",
+      "loading": "الإطارات المحملة: {{loaded}} من {{total}}",
+      "closeLabel": "إغلاق",
+      "agoNow": "الآن",
+      "agoHours": "قبل {{count}} س",
+      "agoDays": "قبل {{count}} ي",
+      "clear": "صافٍ",
+      "cloudAtPoint": "سحابة عند النقطة",
+      "sceneCloud": "الغطاء السحابي للمشهد {{pct}}%",
+      "tabImage": "المشهد",
+      "tabChange": "مقارنة",
+      "metaAcquired": "الالتقاط",
+      "metaDate": "التاريخ",
+      "metaPixel": "البكسل",
+      "metaSpot": "السحب عند النقطة",
+      "metaScene": "غيوم المشهد",
+      "metaSun": "ارتفاع الشمس",
+      "showCloudy": "تضمين التواريخ الغائمة ({{count}})",
+      "eventMark": "الحدث {{date}}",
+      "reportAnchor": "مرتبط بأول تقرير · {{date}}",
+      "reportMark": "أول تقرير {{date}}"
+    },
+    "timelapse": {},
+    "passDetail": {
+      "dir": {},
+      "heading": {}
+    },
+    "search": {
+      "label": "مكان أو إحداثيات",
+      "placeholder": "مكان أو 25.11, 55.14",
+      "submit": "بحث",
+      "locate": "موقعي",
+      "hint": "الإحداثيات المكتوبة وموقعك لا يُرسلان أبداً إلى WorldMonitor. أسماء الأماكن المكتوبة تُرسل إلى WorldMonitor و OpenStreetMap Nominatim.",
+      "results": "أماكن",
+      "searching": "جارٍ البحث…",
+      "tooShort": "أدخل حرفين على الأقل، أو إحداثيات مثل 25.11, 55.14.",
+      "invalidCoordinates": "يجب أن يكون خط العرض من -90 إلى 90 وخط الطول من -180 إلى 180.",
+      "failed": "فشل البحث عن المكان. الإحداثيات والنقر على الخريطة لا تزال تعمل.",
+      "noResults": "لا يوجد مكان مطابق.",
+      "locating": "جاري تحديد الموقع…",
+      "locationDenied": "تم رفض الوصول إلى الموقع. اكتب أي اسم مكان، أو انقر بزر الماوس الأيمن على الخريطة.",
+      "locationUnavailable": "لم يتم العثور على الموقع. اكتب أي اسم مكان، أو انقر بزر الماوس الأيمن على الخريطة.",
+      "idle": "اكتب أي اسم مكان، أو استخدم موقع جهازك، أو انقر بزر الماوس الأيمن على الخريطة لفتح أدلة الصور الفضائية."
+    },
+    "share": {
+      "copied": "تم نسخ الرابط",
+      "copyManually": "انسخ هذا الرابط",
+      "link": "رابط المشاركة",
+      "dismiss": "إغلاق",
+      "passOutsideWindow": "المرور المرتبط خارج هذه النافذة؛ لم يُحدَّد أي مرور.",
+      "passNotFound": "المرور المرتبط غير موجود في القائمة المعاد حسابها؛ لم يُحدَّد أي مرور."
+    },
+    "timeline": {
+      "now": "الآن",
+      "nowAt": "الآن: {{time}}",
+      "density": "{{label}}، {{start}} إلى {{end}}: {{count}}",
+      "daylight": "ضوء النهار هنا: {{start}}–{{end}}",
+      "unavailable": "غير متاح",
+      "notRetained": "المصدر لا يحتفظ بسجل",
+      "notRetainedSpan": "{{label}}: لا سجل لدى المصدر من {{start}} إلى {{end}}",
+      "countryWide": "البلد بأكمله",
+      "source": {
+        "conflict": "النزاعات",
+        "fires": "حريق",
+        "unrest": "الاضطرابات",
+        "outages": "انقطاع"
+      },
+      "live": {
+        "vessels": "الشحن البحري",
+        "militaryFlights": "طيران عسكري",
+        "gpsJamming": "تشويش GPS"
+      },
+      "name": "الخط الزمني",
+      "span": "{{days}} يوم للخلف · {{hours}} س للأمام",
+      "daylightHere": "ضوء النهار عند النقطة",
+      "row": {
+        "images": "الصور",
+        "events": "الأحداث",
+        "passes": "المرورات"
+      },
+      "retained": "السجل من {{start}} إلى {{end}}",
+      "retainedDay": "السجل {{day}} فقط",
+      "geoLine": "الرؤية من المدار الثابت بالنسبة للأرض: {{names}}",
+      "away": "{{km}} كم",
+      "densityTip_zero": "{{count}} مرورات من {{start}} · {{names}}",
+      "densityTip_one": "{{count}} مرور من {{start}} · {{names}}",
+      "densityTip_two": "{{count}} مروران من {{start}} · {{names}}",
+      "densityTip_few": "{{count}} مرورات من {{start}} · {{names}}",
+      "densityTip_many": "{{count}} مرورًا من {{start}} · {{names}}",
+      "densityTip_other": "{{count}} مرور من {{start}} · {{names}}"
+    },
+    "satelliteSites": {
+      "heading": "المواقع المراقبة · الساعات الـ {{hours}} القادمة",
+      "projecting": "جارٍ حساب أوقات المرور…",
+      "notLoaded": "انقر على القمر الصناعي مجددًا؛ عناصر مداره لم تُحمّل.",
+      "failed": "انقر على القمر الصناعي مرة أخرى لإعادة المحاولة؛ فشل حساب المرور.",
+      "viewFailed": "انقر على القمر الصناعي مرة أخرى لإعادة المحاولة؛ لم تُحمَّل قائمة المواقع.",
+      "unavailable": "انقر على القمر الصناعي مرة أخرى لإعادة المحاولة؛ رفضت هندسة المرور عناصر المدار هذه.",
+      "signals": "قمر صناعي لاستخبارات الإشارات. لا يحمل جهاز تصوير، لذا لا تُنمذَج تغطيته الأرضية.",
+      "noProfile": "لا يوجد ملف تعريف للمستشعر لهذا القمر الصناعي، لذا لا تُنمذَج تغطيته الأرضية.",
+      "geostationary": "ثابت بالنسبة للأرض: يبقى فوق خط طول واحد، لذا لا يوجد مرور لعرضه.",
+      "badElements": "عناصر المدار غير قابلة للقراءة.",
+      "none": "لا يوجد موقع مراقَب داخل نطاق تغطيته خلال {{hours}} ساعة.",
+      "utc": "{{time}} UTC",
+      "inMinutes": "بعد {{minutes}} دقيقة",
+      "inHours": "بعد {{hours}} ساعة و{{minutes}} دقيقة",
+      "offTrack": "{{km}} كم عن المسار الأرضي",
+      "swathEdge": "على حافة الشريط",
+      "card": {
+        "norad": "NORAD {{id}}",
+        "type": "النوع",
+        "operator": "المشغّل",
+        "over": "فوق",
+        "ocean": "المحيط",
+        "altBand": "نطاق الارتفاع",
+        "inclination": "الميل",
+        "velocity": "السرعة",
+        "types": {
+          "sar": "تصوير SAR",
+          "optical": "تصوير بصري",
+          "military": "عسكري",
+          "sigint": "SIGINT",
+          "signals": "استخبارات الإشارات"
+        }
+      },
+      "tooOld_zero": "عمر عناصر المدار {{count}} يوم، وهي أقدم من أن يُحسب بها المرور.",
+      "tooOld_one": "عمر عناصر المدار {{count}} يوم، وهي أقدم من أن يُحسب بها المرور.",
+      "tooOld_two": "عمر عناصر المدار {{count}} يوم، وهي أقدم من أن يُحسب بها المرور.",
+      "tooOld_few": "عمر عناصر المدار {{count}} أيام، وهي أقدم من أن يُحسب بها المرور.",
+      "tooOld_many": "عمر عناصر المدار {{count}} يومًا، وهي أقدم من أن يُحسب بها المرور.",
+      "tooOld_other": "عمر عناصر المدار {{count}} يوم، وهي أقدم من أن يُحسب بها المرور.",
+      "count_zero": "{{count}} موقع داخل نطاق تغطية {{family}}",
+      "count_one": "{{count}} موقع داخل نطاق تغطية {{family}}",
+      "count_two": "{{count}} موقع داخل نطاق تغطية {{family}}",
+      "count_few": "{{count}} مواقع داخل نطاق تغطية {{family}}",
+      "count_many": "{{count}} موقعًا داخل نطاق تغطية {{family}}",
+      "count_other": "{{count}} موقع داخل نطاق تغطية {{family}}",
+      "passes_zero": "{{count}} مرور",
+      "passes_one": "{{count}} مرور",
+      "passes_two": "{{count}} مرور",
+      "passes_few": "{{count}} مرورات",
+      "passes_many": "{{count}} مرورًا",
+      "passes_other": "{{count}} مرور"
+    },
+    "siteSatellites": {
+      "heading": "الأقمار الصناعية المتتبَّعة فوق هذا الموقع · الساعات الـ {{hours}} القادمة",
+      "none": "لا يغطي أي قمر تصوير متتبَّع هذا الموقع خلال {{hours}} ساعة.",
+      "notLoaded": "أعد فتح الموقع لإعادة المحاولة؛ لم يتم تحميل عناصر مدار الأقمار الصناعية.",
+      "failed": "أعد فتح الموقع لإعادة المحاولة؛ فشل حساب المرور."
+    },
+    "sheet": {
+      "heading": "أدلة صور فضائية",
+      "window": "آخر {{days}} يوم والـ {{hours}} ساعة القادمة",
+      "apart": "غير محسوب:",
+      "newest": "الأحدث {{when}}",
+      "newestNoPreview": "آخر التقاط {{when}} بدون معاينة؛ مشهد أقدم معروض.",
+      "noneConfirmed": "لا توجد صور مؤكدة في هذه الفترة",
+      "noneYet": "الأرشيفات لم تُجب كلها بعد",
+      "latest": "آخر صورة",
+      "latestNone": "لم يعد الأرشيف أي نتائج لهذه النقطة والفترة الزمنية.",
+      "latestChecking": "جارٍ البحث في الأرشيف. المرورات المحسوبة مدرجة أدناه.",
+      "compareWith": "مقارنة مع",
+      "compareDate": "تاريخ المرجع",
+      "moreImages": "صور مؤكدة أخرى",
+      "imageAlt": "مشهد {{sensor}}، {{time}}",
+      "dailyMosaic": "فسيفساء يومية",
+      "weatherFrame": "صورة طقس",
+      "change": "تغيير المكان",
+      "showUtc": "التوقيت العالمي",
+      "showLocal": "التوقيت المحلي",
+      "alert": "تنبيه عند نوافذ التصوير والتغييرات المؤكدة.",
+      "alertCta": "ضبط التنبيه · Pro",
+      "height": {
+        "collapsed": "الورقة مطوية. انقر للتوسع إلى نصف الارتفاع",
+        "half": "الورقة بنصف الارتفاع. انقر للتوسع إلى الارتفاع الكامل",
+        "full": "الورقة موسعة. اطويها"
+      },
+      "apartMosaics_zero": "{{count}} فسيفساء يومية",
+      "apartMosaics_one": "{{count}} فسيفساء يومية",
+      "apartMosaics_two": "{{count}} فسيفساء يومية",
+      "apartMosaics_few": "{{count}} فسيفساء يومية",
+      "apartMosaics_many": "{{count}} فسيفساء يومية",
+      "apartMosaics_other": "{{count}} فسيفساء يومية",
+      "apartFrames_zero": "{{count}} صور من أقمار الطقس",
+      "apartFrames_one": "{{count}} صورة من قمر طقس",
+      "apartFrames_two": "{{count}} صورتان من أقمار الطقس",
+      "apartFrames_few": "{{count}} صور من أقمار الطقس",
+      "apartFrames_many": "{{count}} صورة من أقمار الطقس",
+      "apartFrames_other": "{{count}} صورة من أقمار الطقس",
+      "apartInRange_zero": "{{count}} مرورات ضمن النطاق",
+      "apartInRange_one": "{{count}} مرور ضمن النطاق",
+      "apartInRange_two": "{{count}} مروران ضمن النطاق",
+      "apartInRange_few": "{{count}} مرورات ضمن النطاق",
+      "apartInRange_many": "{{count}} مرورًا ضمن النطاق",
+      "apartInRange_other": "{{count}} مرور ضمن النطاق",
+      "confirmedCount_zero": "{{count}} صور مؤكدة",
+      "confirmedCount_one": "{{count}} صورة مؤكدة",
+      "confirmedCount_two": "{{count}} صورتان مؤكدتان",
+      "confirmedCount_few": "{{count}} صور مؤكدة",
+      "confirmedCount_many": "{{count}} صورة مؤكدة",
+      "confirmedCount_other": "{{count}} صورة مؤكدة"
+    },
+    "tierDef": {
+      "confirmed": "يسرد أرشيف مشهداً يغطي النقطة.",
+      "likely": "شملت تغطية الشريط الثابت النقطة؛ لا يوجد مشهد مؤرشف بعد.",
+      "inReach": "يمكن لمستشعر قابل للتوجيه أن يُصوَّب نحو هذه النقطة. جدولة التصوير غير معلنة.",
+      "capability": "مرّت فوق النقطة فئة مستشعرات ليس لها أرشيف عام."
+    },
+    "events": {
+      "heading": "الأحداث في هذه النقطة",
+      "kindLabel": "النوع",
+      "detail": "التفاصيل",
+      "now": "الآن",
+      "loading": "جاري تحميل مصادر الأحداث…",
+      "none": "لا توجد أحداث ضمن {{km}} كم خلال آخر {{days}} يوم.",
+      "unavailable": "غير متاح: {{sources}}",
+      "kind": {
+        "conflict": "نزاع",
+        "fires": "حريق",
+        "unrest": "اضطرابات",
+        "outages": "انقطاع",
+        "vessels": "الشحن البحري",
+        "military-flights": "الطيران العسكري",
+        "gps-jamming": "تشويش GPS"
+      }
+    },
+    "capability": {
+      "heading": "من يمكنه تصوير هذه النقطة",
+      "none": "لا يمر أي مستشعر خلال هذه الفترة.",
+      "tooOld": "بيانات المدار قديمة جداً للحساب: {{names}}",
+      "showAll": "عرض جميع {{count}}",
+      "showFewer": "عرض أقل",
+      "group": {
+        "open": "البيانات المفتوحة",
+        "commercial": "تجاري",
+        "government": "حكومي",
+        "military": "عسكري",
+        "other": "أخرى"
+      }
+    },
+    "windows": {
+      "heading": "نوافذ التجميع القادمة",
+      "optical": "بصري مفتوح البيانات",
+      "radar": "رادار مفتوح البيانات",
+      "none": "لا يوجد مرور بصري أو راداري مفتوح البيانات خلال الـ {{hours}} ساعة القادمة."
+    },
+    "status": {
+      "catalog": "جاري تحميل كتالوج الأقمار الصناعية…",
+      "computing": "جارٍ حساب المرورات · القمر الصناعي {{done}} من {{total}}",
+      "checking": "الأرشيفات ردت: {{done}} من {{total}}",
+      "partial": "لا توجد إجابة من {{sources}}. قد تكون الأعداد منخفضة.",
+      "staleCatalog": "الكتالوج عمره {{age}}؛ قد تنحرف الأوقات المتوقعة.",
+      "empty": "لم يمر أي قمر صناعي ضمن مدى هذه النقطة خلال هذه الفترة.",
+      "unavailable": "بيانات المرور غير متاحة. حاول مرة أخرى لاحقاً."
+    },
+    "privacy": {
+      "line": "نقطتك تذهب فقط إلى أرشيفات الصور.",
+      "more": "التفاصيل",
+      "body": "يتم حساب المسارات على هذا الجهاز. للعثور على الصور، يرسل متصفحك النقطة مباشرة إلى Earth Search و Planetary Computer و NASA GIBS و EUMETSAT؛ لا يتلقاها WorldMonitor. في موقع مراقَب، يُطلب من WorldMonitor السجل اليومي لذلك الموقع بمعرّف الموقع، لا بنقطتك. يذهب اسم المكان المكتوب إلى WorldMonitor و OpenStreetMap Nominatim للعثور عليه. الروابط المشاركة تحتفظ برقمين عشريين (0.01°)."
+    },
+    "sources": {
+      "heading": "المصادر ({{count}})",
+      "docs": "الطريقة والتغطية",
+      "conflict": "أحداث النزاع والاضطرابات",
+      "fires": "كشف الحرائق",
+      "outages": "تغذية انقطاعات الإنترنت",
+      "vessels": "مواضع السفن"
+    },
+    "caption": {
+      "clear": "لا توجد سحابة عند النقطة",
+      "clearSceneCloud": "لا توجد سحابة عند النقطة · المشهد {{pct}}% سحابة",
+      "clouded": "سحابة عند النقطة · {{pct}}%",
+      "cloudShadow": "الظل عند النقطة",
+      "spotNotChecked": "سحابة النقطة غير معروفة",
+      "sceneCloud": "الغطاء السحابي للمشهد {{pct}}% · النقطة غير معروفة",
+      "radar": "رادار · غير متأثر بالسحب"
+    },
+    "tile": {
+      "failed": "لم يتم تحميل المشهد · {{archive}}",
+      "noPreview": "لم يتم نشر معاينة لهذا المشهد بعد",
+      "processing": "المشهد لا يزال قيد المعالجة. حاول مرة أخرى لاحقًا.",
+      "radar": "رادار"
+    },
+    "target": {
+      "acquired": "التُقطت {{time}} · {{resolution}}"
+    },
+    "popup": {
+      "title": "صور الأقمار الصناعية",
+      "loading": "جارٍ فحص أرشيفات الأقمار الصناعية…",
+      "latest": "أحدث صورة",
+      "nextPass": "المرور التالي",
+      "noImage": "لم يُعثر على صورة حديثة",
+      "noGeostationary": "لا توجد لقطة قمر ثابت جغرافياً حول هذا التنبيه",
+      "noPass": "لا مرور متوقع خلال 72 ساعة",
+      "openEvidence": "فتح الأدلة",
+      "compareEvent": "قبل / بعد",
+      "compareEventLocked": "قبل / بعد · Pro",
+      "compareReport": "صور حول تاريخ التقرير",
+      "compareReportLocked": "صور حول تاريخ التقرير · Pro",
+      "compareSearching": "جارٍ البحث عن مشاهد قبل {{date}} وبعده…",
+      "compareNoAfter": "لا يوجد مشهد واضح منذ {{date}} حتى الآن.",
+      "predatesEvent": "التُقطت قبل بدء هذا الحدث في {{date}}",
+      "compareNoAfterWindow": "لا يوجد مشهد واضح خلال {{days}} يومًا بعد {{date}}.",
+      "compareNoBefore": "لا يوجد مشهد واضح قبل {{date}} ضمن فترة الأرشيف.",
+      "compareFailed": "تعذّر البحث في الأرشيف. حاول مرة أخرى.",
+      "imageAlt": "منظر فضائي من {{source}}",
+      "unavailable": "تعذّر تحميل صور الأقمار الصناعية.",
+      "evidenceWildfires": "نطاق الحرق البصري والراداري",
+      "evidenceFloods": "نطاق المياه بالرادار (يخترق السحب)",
+      "evidenceFloodsOptical": "نطاق المياه البصري (الرادار غير متاح)",
+      "evidenceStorms": "لقطة طقس ثابتة جغرافياً حول وقت التنبيه",
+      "evidenceVolcanoes": "نطاق الرماد والحمم والحرق البصري",
+      "evidenceVolcanoesRadar": "تغير السطح بالرادار (تعذر الرؤية البصرية)",
+      "evidenceLandslides": "تغير السطح البصري",
+      "evidenceLandslidesRadar": "تغير المنحدر بالرادار (تعذر الرؤية البصرية)",
+      "fire": {
+        "title": "كشف الحرائق عبر الأقمار الصناعية",
+        "detected": "تم الكشف",
+        "satellite": "القمر الصناعي",
+        "confidence": "درجة الثقة",
+        "confidenceHigh": "عالية",
+        "confidenceNominal": "عادية",
+        "confidenceLow": "منخفضة",
+        "power": "قوة الحريق",
+        "powerValue": "{{value}} ميجاوات",
+        "region": "المنطقة",
+        "source": "المصدر",
+        "sourceCredit": "NASA FIRMS",
+        "mosaicTitle": "الفسيفساء اليومية",
+        "mosaicLoading": "جاري التحقق من NASA GIBS…",
+        "mosaicCaption": "مركب من مسارات {{source}} لليوم {{date}}؛ قد يكون الحريق مختفياً بسبب السحب أو الدخان.",
+        "mosaicNone": "لا توجد فسيفساء {{source}} من NASA GIBS لـ {{date}}.",
+        "mosaicNoLayer": "لا توجد فسيفساء يومية متاحة لهذا القمر الصناعي.",
+        "mosaicUnavailable": "لم يتم تحميل الفسيفساء اليومية.",
+        "mosaicAlt": "فسيفساء NASA GIBS اليومية {{source}} لـ {{date}}"
+      },
+      "startTerminal": "محطة البداية",
+      "endTerminal": "محطة النهاية"
+    },
+    "site": {
+      "heading": "موقع مراقَب",
+      "loading": "جارٍ تحميل السجل اليومي للموقع…",
+      "failed": "تعذّر تحميل السجل اليومي للموقع؛ أعد فتح النقطة لإعادة المحاولة.",
+      "stale": "لا يوجد فحص يومي حالي مسجّل لهذا الموقع.",
+      "checked": "آخر فحص",
+      "noPass": "لا يوجد مرور قادم مسجّل",
+      "list": {
+        "hotspot": "نقطة ساخنة",
+        "conflictZone": "منطقة نزاع",
+        "militaryBase": "قاعدة عسكرية",
+        "nuclearFacility": "منشأة نووية",
+        "port": "ميناء",
+        "chokepoint": "ممر ضيق",
+        "reservoir": "خزان مائي"
+      }
+    }
+  },
+  "settings": {
+    "back": "العودة إلى الإعدادات",
+    "signIn": {
+      "label": "تسجيل الدخول",
+      "desc": "مزامنة الإعدادات وإدارة خطتك"
+    },
+    "summary": {
+      "themeAuto": "تلقائي",
+      "count": "{{on}} من {{total}}"
+    },
+    "groups": {
+      "dashboard": "لوحة التحكم",
+      "preferences": "التفضيلات",
+      "developer": "المطور",
+      "app": "التطبيق"
+    },
+    "sections": {
+      "account": "الحساب",
+      "map": "الخريطة",
+      "ai": "الذكاء الاصطناعي والتحليل",
+      "video": "الفيديو والبث المباشر",
+      "apiKeys": "مفاتيح API",
+      "embeds": "التضمينات",
+      "aiAgents": "وكلاء الذكاء الاصطناعي (MCP)",
+      "sync": "المزامنة والاستيراد والتصدير",
+      "about": "حول"
+    },
+    "descriptions": {
+      "panels": "عرض وإخفاء وإعادة ترتيب",
+      "sources": "المناطق والمصادر",
+      "notifications": "القنوات وقواعد التنبيهات",
+      "display": "المظهر والخط واللغة",
+      "map": "مزود الخدمة والمظهر والكرة الأرضية",
+      "ai": "النماذج والذاكرة والأطر العمل",
+      "video": "الجودة والتشغيل التلقائي",
+      "apiKeys": "مفاتيح API لـ World Monitor",
+      "embeds": "عناصر واجهة المستخدم لموقعك",
+      "aiAgents": "عملاء MCP المتصلة",
+      "about": "روابط الموقع والشروط والخصوصية"
+    },
+    "signOut": "تسجيل الخروج",
+    "signOutFailed": "فشل تسجيل الخروج. حاول مرة أخرى.",
+    "search": {
+      "empty": "لا توجد إعدادات مطابقة"
+    },
+    "account": {
+      "intro": "اعرض خطتك الحالية وأدر تفاصيل الدفع والفواتير أو الإلغاء.",
+      "planFree": "مجاني",
+      "planPremium": "Premium",
+      "external": {
+        "heading": "وصول Premium",
+        "desc": "لا يتم فرض فواتير لهذا الوصول من خلال حساب World Monitor. لا توجد طرق دفع أو فواتير متاحة هنا."
+      },
+      "checking": {
+        "heading": "جاري التحقق من خطتك…",
+        "desc": "عادةً ما يستغرق هذا لحظة فقط."
+      },
+      "status": {
+        "cancelScheduled": "الإلغاء مجدول -- الوصول متاح حتى {{date}}",
+        "renews": "التجديد: {{date}}",
+        "onHold": "معلق -- يرجى تحديث طريقة الدفع",
+        "cancelled": "ملغى -- الوصول متاح حتى {{date}}",
+        "expired": "انتهت الصلاحية",
+        "unknown": "راجع «إدارة الفواتير» للاطلاع على تفاصيل خطتك الحالية.",
+        "ownerManaged": "يتولى مالك الخطة إدارة الفواتير."
+      },
+      "upgradeToBusiness": "الترقية إلى Business",
+      "unavailable": {
+        "heading": "حالة الخطة غير متاحة",
+        "desc": "لم نتمكن من التحقق من خطتك الحالية. جرب مجددًا أو اعرض الخطط في علامة تبويب جديدة."
+      },
+      "free": {
+        "heading": "World Monitor مجاني",
+        "desc": "خطتك الحالية هي المجانية. قم بالترقية للحصول على جميع اللوحات وتحليل AI وتحديث البيانات بأولوية."
+      },
+      "portal": {
+        "openFailed": "تعذّر فتح بوابة الفواتير. يرجى السماح بالنوافذ المنبثقة والمحاولة مجددًا.",
+        "unavailable": "بوابة الفواتير غير متاحة. تواصل مع support@worldmonitor.app للحصول على المساعدة."
+      },
+      "deletion": {
+        "heading": "حذف الحساب",
+        "desc": "احذف حساب World Monitor هذا نهائيًا. تُلغى الاشتراكات فورًا دون استرداد قيمة الوقت المتبقي المدفوع مقدمًا. تتوقف مفاتيح API ومفاتيح التضمين ورموز MCP عن العمل. تُحفظ سجلات الفوترة المطلوبة للمحاسبة والنزاعات والطلبات القانونية مع تفاصيل اتصال العميل الواردة فيها؛ ولا تعود تشير إلى حساب تسجيل الدخول الخاص بك، غير أن سجلات webhook لدى مزود الدفع المكتوبة قبل الحذف تحتفظ بالمعرّفات التي سُلّمت بها. لا تُمحى عن بُعد تفضيلات لوحة المعلومات والأسرار المحفوظة في سلسلة مفاتيح نظام سطح المكتب على هذا الجهاز.",
+        "dialogTitle": "حذف هذا الحساب؟",
+        "dialogCopy": "لا يمكن التراجع عن هذا. تلغى الاشتراكات وتتوقف المفاتيح عن العمل فورًا، وتُحفظ السجلات المالية للمحاسبة والنزاعات والطلبات القانونية -- بما في ذلك تفاصيل الاتصال التي تحملها. قم بتسجيل الخروج على الأجهزة الأخرى وامسح بيانات الموقع على هذا الجهاز بعد ذلك -- فهي خارج متناول الخادم.",
+        "phraseLabel": "اكتب {{phrase}} للتأكيد",
+        "deleted": "تم حذف الحساب. قم بتسجيل الخروج على الأجهزة الأخرى وامسح بيانات الموقع على هذا الجهاز.",
+        "failed": "فشل حذف الحساب. جرب مجددًا."
+      },
+      "seats": {
+        "used": "{{used}} / {{cap}} مستخدم",
+        "invite": "دعوة",
+        "inviting": "جاري الدعوة...",
+        "remove": "إزالة",
+        "removing": "جاري الإزالة...",
+        "inviteSent": "تم إرسال الدعوة",
+        "alreadyInvited": "تمت دعوته بالفعل"
+      },
+      "businessSeats": {
+        "heading": "مقاعد Business",
+        "statusAccepted": "مقبول",
+        "statusExpired": "انتهت صلاحيته",
+        "statusPending": "قيد الانتظار",
+        "expires": "ينتهي في {{date}}",
+        "hintCorporate": "ادعُ زملاء من أي نطاق بريد إلكتروني للشركة.",
+        "hintPersonal": "أضف بريدًا إلكترونيًا للشركة لدعوة الزملاء.",
+        "personalDomain": "لا يمكن دعوة الزملاء باستخدام نطاقات البريد الإلكتروني المجانية أو المؤقتة. أضف بريدًا إلكترونيًا للشركة لاستخدام هذه الميزة.",
+        "empty": "لم تتم دعوة أي مقاعد حتى الآن.",
+        "confirmRemove": "إزالة هذا المقعد؟ سيفقد المدعو الوصول إلى Pro فوراً.",
+        "removed": "تمت إزالة المقعد",
+        "alreadyInactive": "كان المقعد غير نشط بالفعل",
+        "loadFailed": "فشل تحميل المقاعد",
+        "inviteFailed": "فشل إرسال الدعوة",
+        "removeFailed": "فشلت إزالة المقعد",
+        "errors": {
+          "seatCap": "جميع المقاعد الأربعة قيد الاستخدام. أزل مقعداً أولاً.",
+          "ownerDomain": "يجب أن يكون بريد حسابك من نطاق شركة لدعوة الزملاء.",
+          "self": "لا يمكنك دعوة نفسك.",
+          "inviteeDomain": "يجب أن يكون بريد المدعو من نطاق شركة.",
+          "rateLimited": "لقد أرسلت الحد الأقصى البالغ 20 دعوة خلال نافذة 24 ساعة متجددة. يرجى الانتظار قبل دعوة المزيد من الزملاء."
+        }
+      },
+      "enterpriseSeats": {
+        "heading": "مقاعد Enterprise لـ {{account}}",
+        "memberHint": "يتولى مسؤول حسابك إضافة الأشخاص إلى هذا الحساب وإزالتهم منه.",
+        "hintFull": "جميع المقاعد قيد الاستخدام. أزل شخصاً أو اسحب دعوة لتحرير مقعد.",
+        "hintOpen": "ادعُ الأشخاص عبر عناوين بريد الشركة. سيحصلون على رابط صالح لمدة 14 يومًا ويتشاركون حصة هذا الحساب.",
+        "emailLabel": "عنوان البريد الإلكتروني للدعوة",
+        "statusActive": "نشط",
+        "statusExpired": "انتهت صلاحية الدعوة",
+        "statusInvited": "مدعو",
+        "emailFailed": "تعذر إرسال رسالة الدعوة الإلكترونية. تحقق من العنوان، ثم اسحب الدعوة وأرسلها مجدداً.",
+        "inviteExpires": "تنتهي صلاحية الدعوة في {{date}}",
+        "roleAdmin": "المسؤول",
+        "you": "أنت",
+        "withdraw": "سحب",
+        "unknownEmail": "بريد إلكتروني غير معروف",
+        "alreadyMember": "عضو بالفعل",
+        "confirmRemove": "إزالة {{email}}؟ سيفقد الوصول إلى Enterprise فوراً.",
+        "confirmRemoveUnknown": "إزالة هذا الشخص؟ سيفقد الوصول إلى Enterprise فوراً.",
+        "confirmWithdraw": "سحب الدعوة إلى {{email}}؟",
+        "confirmWithdrawUnknown": "سحب الدعوة إلى هذا العنوان؟",
+        "removed": "تمت إزالة العضو",
+        "withdrawn": "تم سحب الدعوة",
+        "loadFailed": "تعذر تحميل المقاعد. حاول مجدداً.",
+        "inviteFailed": "تعذر إرسال الدعوة. حاول مجدداً.",
+        "removeFailed": "تعذرت الإزالة. حاول مجدداً.",
+        "errors": {
+          "seatCap": "جميع المقاعد مستخدمة. أزل شخصاً ما أو اسحب دعوة أولاً.",
+          "inviteeDomain": "أرسل دعوة إلى عنوان بريد إلكتروني للشركة. لا يتم قبول نطاقات البريد الإلكتروني المجانية والمؤقتة.",
+          "self": "لديك مقعد بالفعل.",
+          "contractEnded": "انتهى عقد Enterprise الخاص بك. اتصل بالدعم للتجديد.",
+          "notAdmin": "يمكن لمسؤول الحساب فقط إدارة المقاعد.",
+          "removeSelf": "لا يمكنك إزالة مقعدك الخاص. اتصل بالدعم لتغيير المسؤول.",
+          "tooMany": "يمكنك دعوة 10 أشخاص كحد أقصى في كل مرة.",
+          "rateLimited": "لقد أرسلت أكبر عدد مسموح به من الدعوات في اليوم. حاول مجدداً غداً."
+        },
+        "ema": {
+          "heading": "تسجيل الدخول من Claude",
+          "statusOn": "مفعّل",
+          "statusOff": "معطّل",
+          "turnOn": "تفعيل",
+          "turnOff": "تعطيل",
+          "description": "من خلال Enterprise Managed Auth، يتصل أعضاء مؤسستك في Claude بـ World Monitor في Claude دون الحاجة لتسجيل دخول منفصل. تسجيلات دخول صادرة من Claude فقط؛ يحصل الأعضاء على إمكانية وصول للقراءة فقط.",
+          "setupGuide": "دليل الإعداد",
+          "tenantId": "معرّف المستأجر",
+          "copy": "نسخ",
+          "copied": "تم نسخ معرّف المستأجر",
+          "copyFailed": "تعذّر نسخ معرّف المستأجر",
+          "issuersLabel": "جهات إصدار Claude الموثوقة",
+          "noIssuers": "لا توجد جهات إصدار حتى الآن. انقر على \"Connect\" في إعداد الاتصال التلقائي في Claude، أو الصق عنوان URL لجهة إصدار Claude هنا.",
+          "issuerLabel": "عنوان URL لجهة إصدار Claude",
+          "add": "إضافة",
+          "added": "تمت إضافة جهة الإصدار",
+          "removed": "تمت إزالة جهة الإصدار",
+          "confirmRemove": "إيقاف الثقة في {{issuer}}؟ سيحتفظ الأعضاء الذين سجّلوا الدخول من خلالها بإمكانية الوصول لمدة تصل إلى ساعة واحدة.",
+          "confirmTurnOff": "تعطيل تسجيل الدخول من Claude؟ سيحتفظ الأعضاء الذين سجّلوا الدخول بالفعل بإمكانية الوصول لمدة تصل إلى ساعة واحدة.",
+          "errors": {
+            "invalid": "أدخل عنوان URL لجهة إصدار Claude بالصيغة https://identity.anthropic.com/issuers/<issuer-id>.",
+            "limit": "يثق هذا الحساب بالفعل بالحد الأقصى البالغ 10 جهات إصدار. أزل واحدة أولاً.",
+            "failed": "تعذّر تحديث تسجيل الدخول من Claude. حاول مجدداً.",
+            "loadFailed": "تعذّر تحميل إعدادات تسجيل الدخول من Claude."
+          }
+        }
+      },
+      "switchYearly": {
+        "entryLabel": "التبديل إلى الاشتراك السنوي",
+        "offerLine": "الجمعة السوداء: {{perMonth}} شهريًا بدلاً من {{monthly}}، تُدفع سنويًا. أي أقل بنسبة {{percent}}% من الدفع الشهري في سنتك الأولى. يتجدد بسعر {{renewal}} سنويًا. يمكنك الإلغاء في أي وقت.",
+        "title": "التبديل إلى Pro السنوي",
+        "confirm": "التبديل الآن",
+        "dismiss": "ليس الآن",
+        "previewMoves": "سينتقل اشتراكك في Pro الشهري إلى Pro السنوي الآن.",
+        "previewChargeOffer": "ستدفع اليوم {{charge}}: سعر سنتك الأولى بخصم {{percent}}%، مطروحًا منه الجزء غير المستخدم من هذا الشهر.",
+        "previewCharge": "ستدفع اليوم {{charge}}، بعد طرح الجزء غير المستخدم من هذا الشهر.",
+        "previewRestart": "تبدأ فترة الفوترة من جديد اليوم.",
+        "renewsPriceDate": "يتجدد الاشتراك في {{date}} بسعر {{price}} سنويًا، إضافةً إلى أي ضريبة مستحقة.",
+        "renewsPrice": "يتجدد الاشتراك بسعر {{price}} سنويًا، إضافةً إلى أي ضريبة مستحقة.",
+        "renewsListDate": "يتجدد الاشتراك في {{date}} بسعر Pro السنوي.",
+        "renewsList": "يتجدد الاشتراك بسعر Pro السنوي.",
+        "previewTerms": "ألغِ في أي وقت قبل ذلك ولن تُفرض عليك أي رسوم أخرى. إذا فشل الدفع، فستبقى على Pro الشهري.",
+        "offerNotApplied": "العرض غير متاح لهذا التبديل. إليك السعر بدونه.",
+        "quoteChanged": "لم يعد العرض متاحًا ولم تتغير خطتك. إليك السعر من دون العرض.",
+        "chargeChanged": "تغيّر السعر منذ عرض السعر الذي حصلت عليه، ولم تتغير خطتك. إليك السعر الجديد.",
+        "successTitle": "تم التبديل إلى Pro السنوي",
+        "successBody": "تتغير خطتك بمجرد تأكيد الدفع، عادة في غضون دقيقة واحدة.",
+        "done": "تم",
+        "cancelScheduledTitle": "استأنف Pro الشهري أولاً",
+        "cancelScheduledBody": "اشتراكك في Pro الشهري مجدول للإلغاء في نهاية هذه الفترة. استأنفه أولاً من بوابة الفواتير، ثم انتقل إلى Pro السنوي.",
+        "openPortal": "فتح بوابة الفواتير",
+        "failedTitle": "لم يتم تأكيد التبديل",
+        "failedBody": "تعذّر علينا تأكيد التبديل. تحقّق من خطتك في بوابة الفواتير قبل المحاولة مجددًا، أو راسلنا على support@worldmonitor.app.",
+        "accountChangedTitle": "تم تغيير الحساب",
+        "accountChangedBody": "لقد بدّلت الحساب بعد الحصول على عرض السعر هذا. ابدأ التبديل من جديد من الحساب الذي تريد نقله إلى Pro السنوي.",
+        "unavailable": "تعذّر علينا حساب سعر التبديل الآن. حاول مجددًا بعد بضع دقائق، أو راسلنا على support@worldmonitor.app.",
+        "declinedTitle": "تم رفض الدفع",
+        "declinedBody": "تم رفض دفعتك ولم تتغير خطتك. حدّث طريقة الدفع لديك في بوابة الفواتير، ثم حاول مجددًا."
+      },
+      "dataExport": {
+        "heading": "بياناتك",
+        "desc": "تنزيل نسخة JSON من البيانات التي يخزنها هذا الحساب: الملف الشخصي والتفضيلات والتنبيهات والمفاتيح (بدون أسرار) وسجلات الفواتير وسجل البريد الإلكتروني.",
+        "button": "تنزيل بياناتي",
+        "preparing": "جاري تحضير التنزيل…",
+        "failed": "فشل التنزيل. حاول مجددًا، أو اكتب إلى الدعم من بريد حسابك الإلكتروني."
+      }
+    },
+    "keywords": {
+      "panels": {
+        "0": "التخطيط",
+        "1": "الأدوات",
+        "2": "حجم النص",
+        "3": "إعادة تعيين التخطيط"
+      },
+      "sources": {
+        "0": "الأخبار",
+        "1": "المصادر",
+        "2": "الخلاصات",
+        "3": "المناطق",
+        "4": "التغطية"
+      },
+      "notifications": {
+        "0": "التنبيهات",
+        "1": "Telegram",
+        "2": "Slack",
+        "3": "البريد الإلكتروني",
+        "4": "Discord",
+        "5": "Webhook",
+        "6": "الإشعارات"
+      },
+      "display": {
+        "0": "المظهر",
+        "1": "مظلم",
+        "2": "فاتح",
+        "3": "الخط",
+        "4": "اللغة",
+        "5": "حجم النص, داكن"
+      },
+      "map": {
+        "0": "الكرة الأرضية",
+        "1": "المزود",
+        "2": "البلاطات",
+        "3": "الخريطة الأساسية"
+      },
+      "ai": {
+        "0": "الذكاء الاصطناعي",
+        "1": "Ollama",
+        "2": "الأطر",
+        "3": "ذاكرة العناوين",
+        "4": "نموذج المتصفح"
+      },
+      "video": {
+        "0": "البث",
+        "1": "التشغيل التلقائي",
+        "2": "الجودة",
+        "3": "مباشر"
+      },
+      "apiKeys": {
+        "0": "المفتاح",
+        "1": "الرمز",
+        "2": "مفتاح سطح المكتب"
+      },
+      "embeds": {
+        "0": "widget",
+        "1": "iframe",
+        "2": "مفتاح التضمين"
+      },
+      "aiAgents": {
+        "0": "MCP",
+        "1": "Claude",
+        "2": "الوكلاء",
+        "3": "ChatGPT",
+        "4": "العملاء"
+      },
+      "sync": {
+        "0": "الاستيراد",
+        "1": "التصدير",
+        "2": "النسخ الاحتياطي",
+        "3": "السحابة"
+      },
+      "about": {
+        "0": "الشروط",
+        "1": "الخصوصية",
+        "2": "الترخيص",
+        "3": "القانوني"
+      },
+      "account": {
+        "0": "الخطة",
+        "1": "الفواتير",
+        "2": "الاشتراك",
+        "3": "الفاتورة",
+        "4": "المقاعد",
+        "5": "تسجيل الخروج",
+        "6": "حذف الحساب"
+      }
+    },
+    "reservoirAlert": {
+      "title": "تنبيهات مستوى المياه",
+      "description": "تنبيه عند انخفاض مستوى المياه المقاس بالليزر في خزان استراتيجي. تنشر ناسا بيانات كل مرور للقمر الصناعي بعد نحو شهرين من القياس، لذا يتضمن كل تنبيه تاريخ القياس.",
+      "scopeHint": "اختر ما يصل إلى {{max}} خزانًا. تغطي التنبيهات الخزانات المدرجة هنا فقط.",
+      "searchPlaceholder": "أضف خزاناً بالاسم",
+      "searchLabel": "إضافة خزان",
+      "removeLabel": "إزالة {{name}}",
+      "thresholdLabel": "حد مستوى المياه",
+      "thresholdHint": "تنبيه عند انخفاض آخر مستوى مقاس عن هذه النسبة المئوية من نطاق الخزان المقاس، حيث 0 هو أقل مستوى مقاس و100 هو الأعلى. اترك فارغاً لعدم وضع حد.",
+      "thresholdInputLabel": "حد مستوى المياه، نسبة مئوية من النطاق المقاس",
+      "seasonalLabel": "انخفاض بما يتجاوز المستوى الموسمي الأساسي",
+      "seasonalHint": "تنبيه عند انخفاض آخر مستوى مقاس كثيراً عما يقيسه هذا الخزان عادة في هذا الوقت من السنة.",
+      "quietNote": "تصل هذه التنبيهات حتى عندما تكون التنبيهات الفورية مضبوطة على الحرجة فقط. تكتمها ساعات الهدوء.",
+      "quietNoteBatch": "تصل هذه التنبيهات حتى عندما تكون التنبيهات الفورية مضبوطة على الحرجة فقط. تكتمها ساعات الهدوء، أو تحتجزها حتى تنتهي ساعات الهدوء إذا اخترت Batch."
+    },
+    "briefLanguage": {
+      "label": "لغة الموجز",
+      "hint": "سيُكتب موجزك اليومي باللغة {{language}}.",
+      "sameAsApp": "نفس لغة التطبيق",
+      "loadFailed": "فشل التحميل",
+      "saveFailed": "تعذر حفظ ذلك. حاول مجددًا."
     }
   }
 }

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   makePrediction,
   resolveScenarioLlmResult,
+  enrichScenariosWithLLM,
+  extractCriticalSignalBundle,
   __redisSetForTests,
   __setRedisStoreForTests,
   __callForecastLlmForTests,
@@ -150,7 +152,7 @@ describe('resolveScenarioLlmResult validation retry', () => {
     try {
       __setForecastLlmTransportForTests({
         fetch: async (_url, init) => {
-          const provider = JSON.parse(init.body).model.endsWith(':free') ? 'openrouter-free' : 'openrouter';
+          const provider = JSON.parse(init.body).model.endsWith(':free') ? 'openrouter-free-backup' : 'openrouter';
           providers.push(provider);
           return {
             ok: true,
@@ -158,7 +160,7 @@ describe('resolveScenarioLlmResult validation retry', () => {
               model: `${provider}-model`,
               choices: [{
                 message: {
-                  content: provider === 'openrouter-free'
+                  content: provider === 'openrouter-free-backup'
                     ? 'The provider returned a semantically empty JSON payload: []'
                     : validCasePayload,
                 },
@@ -167,12 +169,267 @@ describe('resolveScenarioLlmResult validation retry', () => {
           };
         },
       });
-      const out = await resolveScenarioLlmResult(predictions, { providerOrder: ['openrouter-free', 'openrouter'], retryDelayMs: 1 });
-      assert.deepEqual(providers, ['openrouter-free', 'openrouter']);
+      const out = await resolveScenarioLlmResult(predictions, { providerOrder: ['openrouter-free-backup', 'openrouter'], retryDelayMs: 1 });
+      assert.deepEqual(providers, ['openrouter-free-backup', 'openrouter']);
       assert.equal(out.result.provider, 'openrouter');
       assert.equal(out.validCases.length, 1);
     } finally {
       if (oldOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = oldOpenRouterKey;
     }
+  });
+});
+
+describe('forecast LLM length-limit handling and combined max_tokens', () => {
+  const ENV_KEYS = ['OPENROUTER_API_KEY', 'USAGE_TELEMETRY', 'AXIOM_API_TOKEN', 'FORECAST_LLM_COMBINED_PROVIDER_ORDER', 'FORECAST_LLM_PROVIDER_ORDER'];
+  const savedEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+
+  beforeEach(() => {
+    process.env.OPENROUTER_API_KEY = 'test-key';
+    process.env.USAGE_TELEMETRY = '1';
+    process.env.AXIOM_API_TOKEN = 'test-axiom-token';
+    delete process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER;
+    delete process.env.FORECAST_LLM_PROVIDER_ORDER;
+  });
+
+  afterEach(() => {
+    for (const key of ENV_KEYS) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+  });
+
+  it('rejects finish_reason=length, records reason=length telemetry, and falls back to the next provider', async () => {
+    const telemetryEvents = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('api.axiom.co')) {
+        telemetryEvents.push(...JSON.parse(String(init.body || '[]')));
+        return { ok: true, json: async () => ({}) };
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    };
+
+    const modelsAttempted = [];
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        modelsAttempted.push(body.model);
+        const isBackup = body.model.endsWith(':free');
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: { content: isBackup ? 'Complete fallback response over twenty characters.' : '[{"index":0,"scenario":"Truncated mid-sentence because cap hit' },
+              finish_reason: isBackup ? 'stop' : 'length',
+            }],
+            usage: { prompt_tokens: 500, completion_tokens: isBackup ? 120 : 1500, total_tokens: isBackup ? 620 : 2000 },
+          }),
+        };
+      },
+    });
+
+    const res = await __callForecastLlmForTests('sys', 'user', {
+      providerOrder: ['openrouter', 'openrouter-free-backup'],
+      stage: 'combined',
+      retryDelayMs: 1,
+    });
+
+    assert.equal(modelsAttempted.length, 2);
+    assert.equal(res?.provider, 'openrouter-free-backup');
+    assert.equal(telemetryEvents.length, 2);
+    assert.equal(telemetryEvents[0].ok, false);
+    assert.equal(telemetryEvents[0].reason, 'length');
+    assert.equal(telemetryEvents[0].tokens_completion, 1500);
+    assert.equal(telemetryEvents[1].ok, true);
+    assert.equal(telemetryEvents[1].reason, '');
+  });
+
+  it('returns provider_failed when every provider is cut off by finish_reason=length', async () => {
+    const telemetryEvents = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('api.axiom.co')) {
+        telemetryEvents.push(...JSON.parse(String(init.body || '[]')));
+        return { ok: true, json: async () => ({}) };
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    };
+
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: { content: '[{"index":0,"scenario":"Cut off before closing the JSON array' },
+              finish_reason: 'length',
+            }],
+            usage: { prompt_tokens: 500, completion_tokens: 1500, total_tokens: 2000 },
+          }),
+        };
+      },
+    });
+
+    const res = await __callForecastLlmForTests('sys', 'user', {
+      providerOrder: ['openrouter'],
+      stage: 'combined',
+      returnFailureReason: true,
+      retryDelayMs: 1,
+    });
+
+    assert.equal(res?.text, '');
+    assert.equal(res?.failureReason, 'provider_failed');
+    assert.equal(telemetryEvents.length, 1);
+    assert.equal(telemetryEvents[0].ok, false);
+    assert.equal(telemetryEvents[0].reason, 'length');
+  });
+
+  it('passes an explicit max_tokens cap above 1500 for the combined stage and does not cache length-limited replies', async () => {
+    const store = {};
+    __setRedisStoreForTests(store);
+    const telemetryEvents = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('api.axiom.co')) {
+        telemetryEvents.push(...JSON.parse(String(init.body || '[]')));
+        return { ok: true, json: async () => ({}) };
+      }
+      throw new Error(`unexpected global fetch: ${url}`);
+    };
+
+    process.env.FORECAST_LLM_COMBINED_PROVIDER_ORDER = 'openrouter';
+    const pred = makePrediction(
+      'military',
+      'Middle East',
+      'Strait of Hormuz tanker disruption escalates',
+      0.7,
+      0.75,
+      '7d',
+      [
+        { type: 'acled', value: 'ACLED kinetic incidents +34% vs 14d baseline', weight: 0.45 },
+        { type: 'ais', value: 'AIS dark-vessel count rose to 19 in corridor', weight: 0.35 },
+      ],
+    );
+    pred.newsContext = [
+      'Maritime security bulletin flags unmanned vessel sightings near shipping lane',
+      'Energy insurers revise war-risk surcharge schedule for transit corridors',
+    ];
+    pred.caseFile = {
+      supportingEvidence: [
+        { summary: 'ACLED kinetic incidents +34% vs 14d baseline', weight: 0.78 },
+        { summary: 'AIS dark-vessel count rose to 19 in corridor', weight: 0.66 },
+      ],
+      counterEvidence: [{ summary: 'Diplomatic channel remains active in Muscat' }],
+      triggers: ['Confirmed kinetic hit on commercial hull'],
+      actorLenses: [{ actor: 'Littoral Naval Command' }],
+    };
+
+    const requests = [];
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        requests.push(body);
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: {
+                content: '[{"index":0,"scenario":"ACLED kinetic incidents rose 34% with AIS dark-vessel count at 19 in the Strait of Hormuz corridor, cut off mid-sentence',
+              },
+              finish_reason: 'length',
+            }],
+            usage: { prompt_tokens: 900, completion_tokens: body.max_tokens, total_tokens: 900 + body.max_tokens },
+          }),
+        };
+      },
+    });
+
+    const meta = await enrichScenariosWithLLM([pred]);
+
+    assert.equal(requests.length, 1);
+    assert.ok(requests[0].max_tokens >= 3000, `expected combined max_tokens >= 3000, got ${requests[0].max_tokens}`);
+    assert.equal(meta.combined.succeeded, false);
+    assert.equal(meta.combined.failureReason, 'call_failed');
+    assert.equal(Object.keys(store).length, 0, 'length-limited reply must not be cached');
+    assert.equal(telemetryEvents.length, 1);
+    assert.equal(telemetryEvents[0].stage, 'combined');
+    assert.equal(telemetryEvents[0].ok, false);
+    assert.equal(telemetryEvents[0].reason, 'length');
+  });
+});
+
+describe('critical_signals output budget (#13111)', () => {
+  const ENV = {
+    OPENROUTER_API_KEY: 'test-key',
+    UPSTASH_REDIS_REST_URL: 'http://redis',
+    UPSTASH_REDIS_REST_TOKEN: 'tok',
+    USAGE_TELEMETRY: undefined,
+    FORECAST_LLM_CRITICAL_PROVIDER_ORDER: undefined,
+    FORECAST_LLM_CRITICAL_MODEL_OPENROUTER: undefined,
+  };
+  const savedEnv = Object.fromEntries(Object.keys(ENV).map((key) => [key, process.env[key]]));
+  const applyEnv = (values) => {
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+
+  beforeEach(() => {
+    applyEnv(ENV);
+    __setRedisStoreForTests({});
+  });
+  afterEach(() => applyEnv(savedEnv));
+
+  it('leaves room for a frame on every candidate after the model has reasoned', async () => {
+    // Token costs measured on google/gemini-3.5-flash with stored production
+    // inputs: about 1,150 reasoning tokens at its default effort, none at
+    // "minimal", and up to 200 output tokens per frame. It rejects a request
+    // that turns reasoning off.
+    const FRAME_TOKENS = 200;
+    __setForecastLlmTransportForTests({
+      fetch: async (_url, init) => {
+        const body = JSON.parse(init.body);
+        const indexes = [...body.messages[1].content.matchAll(/^\[(\d+)\] threat=/gm)].map((match) => Number(match[1]));
+        const reasoningOff = body.reasoning?.enabled === false || body.reasoning?.effort === 'none';
+        if (reasoningOff) return { ok: false, status: 400, headers: new Headers() };
+        const reasoningTokens = body.reasoning?.effort === 'minimal' ? 0 : 1150;
+        const wanted = reasoningTokens + indexes.length * FRAME_TOKENS;
+        const truncated = wanted > body.max_tokens;
+        const frames = indexes.map((index) => ({
+          index, primaryKind: 'route_blockage', impactHints: ['shipping'], strength: 0.8, confidence: 0.8,
+        }));
+        return {
+          ok: true,
+          json: async () => ({
+            model: body.model,
+            choices: [{
+              message: { content: truncated ? '[{"index": 0,' : JSON.stringify(frames) },
+              finish_reason: truncated ? 'length' : 'stop',
+            }],
+            usage: { completion_tokens: Math.min(wanted, body.max_tokens) },
+          }),
+        };
+      },
+    });
+
+    const bundle = await extractCriticalSignalBundle({
+      newsInsights: {
+        topStories: Array.from({ length: 10 }, (_, i) => ({
+          primaryTitle: `Iran threatens closure of the Strait of Hormuz after tanker strike ${i}`,
+          primaryLink: `https://example.com/hormuz-${i}`,
+          threatLevel: 'critical',
+          sourceCount: 5,
+          isAlert: true,
+        })),
+      },
+    });
+
+    assert.equal(bundle.candidateCount, 8, 'the stage sends its maximum number of candidates');
+    assert.equal(bundle.failureReason, '');
+    assert.equal(bundle.source, 'live');
+    assert.equal(bundle.extractedFrameCount, 8);
+    assert.equal(bundle.fallbackNewsSignalCount, 0);
   });
 });

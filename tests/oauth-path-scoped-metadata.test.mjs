@@ -30,6 +30,11 @@ const vercelConfig = JSON.parse(
 const HOSTS = ['worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app'];
 const get = (handler, host, path) => handler(new Request(`https://${host}${path}`, { headers: { host } }));
 
+// One handler, two placements: api/mcp-near-redis.ts takes requests that carry
+// a credential header (one rewrite per header), api/mcp.ts takes the rest.
+const MCP_ENTRIES = ['/api/mcp-near-redis', '/api/mcp-near-redis', '/api/mcp'];
+const rewriteDestinations = (source) => vercelConfig.rewrites.filter((r) => r.source === source).map((r) => r.destination);
+
 describe('protected-resource metadata — path-scoped /mcp document', () => {
   for (const host of HOSTS) {
     it(`${host} describes the /mcp resource, not the origin`, async () => {
@@ -46,6 +51,29 @@ describe('protected-resource metadata — path-scoped /mcp document', () => {
   it('the root document still describes the origin', async () => {
     const json = await (await get(prmHandler, 'worldmonitor.app', '/.well-known/oauth-protected-resource')).json();
     assert.equal(json.resource, 'https://worldmonitor.app');
+  });
+
+  for (const path of ['/.well-known/oauth-protected-resource/api', '/api/oauth-protected-resource?resource=api']) {
+    it(`${path} describes API-key access without advertising the MCP authorization server`, async () => {
+      const res = await get(prmHandler, 'api.worldmonitor.app', path);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('vary'), 'Host');
+      const json = await res.json();
+      assert.equal(json.resource, 'https://api.worldmonitor.app/api');
+      assert.deepEqual(json.authorization_servers, []);
+      assert.deepEqual(json.scopes_supported, []);
+      assert.equal(json.api_key_header, 'X-WorldMonitor-Key');
+    });
+  }
+
+  it('a spoofed Host cannot redirect REST API-key setup', async () => {
+    const res = await prmHandler(new Request('https://worldmonitor.app/.well-known/oauth-protected-resource/api', {
+      headers: { host: 'evil.example' },
+    }));
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.resource, 'https://worldmonitor.app/api');
+    assert.equal(json.api_key_registration_uri, 'https://www.worldmonitor.app/pro');
   });
 
   it('a spoofed Host is not reflected into the path-scoped resource', async () => {
@@ -155,6 +183,21 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
     }), undefined, { skip: false });
   };
 
+  it('challenges Claude Directory clients with their exact resource and serves it after rewriting', async () => {
+    const host = 'worldmonitor.app';
+    const endpoint = 'https://worldmonitor.app/mcp/claude';
+    const path = '/.well-known/oauth-protected-resource/mcp/claude';
+    assert.deepEqual(rewriteDestinations('/mcp/claude'), MCP_ENTRIES);
+    const res = await call(endpoint, host);
+    assert.equal(res.status, 401);
+    assert.ok(res.headers.get('www-authenticate').includes(`resource_metadata="https://${host}${path}"`));
+    for (const url of [path, '/api/oauth-protected-resource?resource=mcp%2Fclaude']) {
+      const doc = await (await get(prmHandler, host, url)).json();
+      assert.equal(doc.resource, endpoint);
+      assert.deepEqual(doc.authorization_servers, ['https://worldmonitor.app']);
+    }
+  });
+
   it('an unauthenticated data call answers with the path-scoped pointer', async () => {
     const res = await call('https://worldmonitor.app/mcp', 'worldmonitor.app');
     assert.equal(res.status, 401);
@@ -176,8 +219,23 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
     );
   });
 
+  // api. and www. are served aliases: their own discovery documents name them
+  // as the resource, so their transport must challenge rather than refuse.
+  for (const label of ['api', 'www']) {
+    for (const path of ['/mcp', '/api/mcp']) {
+      it(`the served ${label}. alias challenges ${path} with its own path-scoped document`, async () => {
+        const res = await call(`https://${label}.worldmonitor.app${path}`, `${label}.worldmonitor.app`);
+        assert.equal(res.status, 401);
+        assert.equal(
+          res.headers.get('www-authenticate'),
+          `Bearer realm="worldmonitor", resource_metadata="https://${label}.worldmonitor.app/.well-known/oauth-protected-resource${path}"`,
+        );
+      });
+    }
+  }
+
   it('a retired /api/mcp transport request gets the migration error before auth', async () => {
-    const res = await call(`https://${'api'}.worldmonitor.app/api/mcp`, 'api.worldmonitor.app');
+    const res = await call(`https://${'tech'}.worldmonitor.app/api/mcp`, 'tech.worldmonitor.app');
     assert.equal(res.status, 410);
     assert.deepEqual(await res.json(), {
       jsonrpc: '2.0',
@@ -209,7 +267,7 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
   }
 
   it('a query parameter cannot bypass the /api/mcp migration response', async () => {
-    const res = await call(`https://${'api'}.worldmonitor.app/api/mcp?transport=mcp`, 'api.worldmonitor.app');
+    const res = await call(`https://${'tech'}.worldmonitor.app/api/mcp?transport=mcp`, 'tech.worldmonitor.app');
     assert.equal(res.status, 410);
     assert.equal((await res.json()).error?.data?.reason, 'canonical_endpoint_required');
   });
@@ -217,11 +275,9 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
   // The edge function observes the original path: production serves markdown at
   // /mcp and the JSON card at /.well-known/mcp, and both are rewritten to
   // /api/mcp — handler.ts picks between them by pathname. So the transport path
-  // is read from the pathname alone, with no tag on the rewrite.
-  it('the /mcp rewrite stays a plain path rewrite', () => {
-    const rewrite = vercelConfig.rewrites.find((r) => r.source === '/mcp');
-    assert.ok(rewrite, 'expected the /mcp rewrite');
-    assert.equal(rewrite.destination, '/api/mcp');
+  // is read from the pathname alone, with no tag on any /mcp rewrite.
+  it('the /mcp rewrites stay plain path rewrites', () => {
+    assert.deepEqual(rewriteDestinations('/mcp'), MCP_ENTRIES);
   });
 });
 
@@ -238,6 +294,7 @@ describe('routing', () => {
 
   for (const source of [
     '/.well-known/oauth-authorization-server/mcp',
+    '/.well-known/oauth-authorization-server/mcp/claude',
     '/.well-known/oauth-authorization-server/api/mcp',
   ]) {
     it(`${source} is rewritten to its handler ahead of the SPA catch-all`, () => {

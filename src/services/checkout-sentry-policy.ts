@@ -66,3 +66,44 @@ export function buildCheckoutReportTags(input: CheckoutReportTagInput): Record<s
     ...(input.upstreamServer ? { upstreamServer: input.upstreamServer } : {}),
   };
 }
+
+export interface CheckoutReportFingerprintInput {
+  surface: 'dashboard' | 'pro-marketing';
+  action: string;
+  code: string;
+  httpStatus?: number;
+  errorName?: string;
+}
+
+/**
+ * Low-cardinality Sentry fingerprint that isolates checkout failures from
+ * unrelated generic issues.
+ *
+ * Without an explicit fingerprint, stackless `TimeoutError: signal timed out`
+ * and `TypeError: Failed to fetch (api.worldmonitor.app)` thrown during
+ * checkout collapse into noisy, archived non-checkout buckets
+ * (e.g. country-deep-dive scorecard timeouts in WORLDMONITOR-11Y / -11J),
+ * silencing revenue-blocking alerts.
+ */
+export function buildCheckoutReportFingerprint(
+  input: CheckoutReportFingerprintInput,
+): string[] {
+  if (input.errorName) {
+    return ['checkout-request-failed', input.surface, input.action, input.code, input.errorName];
+  }
+  if (typeof input.httpStatus === 'number') {
+    const bucket = input.httpStatus >= 200 && input.httpStatus < 300
+      ? '2xx'
+      : input.httpStatus === 403
+        ? '403'
+        : input.httpStatus >= 500
+          ? '5xx'
+          : input.httpStatus === 429
+            ? '429'
+            : input.httpStatus === 409
+              ? '409'
+              : '4xx';
+    return ['checkout-error', input.surface, input.action, input.code, bucket];
+  }
+  return ['checkout-error', input.surface, input.action, input.code];
+}

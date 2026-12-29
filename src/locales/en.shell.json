@@ -13,6 +13,8 @@
     "cached": "CACHED",
     "unavailable": "UNAVAILABLE",
     "search": "Search",
+    "searchPlaceholder": "Search country, topic, ticker, panel…",
+    "searchMobilePlaceholder": "Search country, topic…",
     "settings": "SETTINGS",
     "sources": "SOURCES",
     "copyLink": "Link",
@@ -132,6 +134,7 @@
     "etfFlows": "Bitcoin fund flows",
     "stablecoins": "Stablecoins",
     "deduction": "Deduct Situation",
+    "mediaPerspective": "Media Perspective",
     "wsbTickerScanner": "WallStreetBets ticker scanner",
     "ucdpEvents": "Armed Conflict Events",
     "giving": "Global Giving",
@@ -140,6 +143,7 @@
     "populationExposure": "Population Exposure",
     "securityAdvisories": "Security Advisories",
     "orefSirens": "Israel Sirens",
+    "ukraineSirens": "Ukraine Sirens",
     "telegramIntel": "Telegram Intel",
     "xIntel": "X News Accounts",
     "startups": "Startups & venture capital",
@@ -195,7 +199,27 @@
     "fearGreed": "Fear & Greed",
     "marketBreadth": "Market Breadth",
     "climateNews": "Climate News",
-    "ukmtoIncidents": "UKMTO Incidents"
+    "ukmtoIncidents": "UKMTO Incidents",
+    "reservoirLevels": "Strategic Water Levels",
+    "gridDisruptionClock": "US States Grid Disruption Clock"
+  },
+  "alerts": {
+    "instabilityRising": "{{country}} Instability Rising",
+    "instabilityFalling": "{{country}} Instability Falling",
+    "indexRose": "Instability index rose from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
+    "indexFell": "Instability index fell from {{from}} to {{to}} ({{change}}). Driver: {{driver}}",
+    "geoAlert": "Geographic Alert: {{location}}",
+    "cascadeAlert": "Infrastructure Cascade Alert",
+    "alert": "Alert: {{location}}",
+    "multipleRegions": "Multiple Regions",
+    "trending": "\"{{term}}\" Trending - {{count}} mentions in {{hours}}h",
+    "eventsDetected": "{{count}} events detected: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "protests",
+      "military_flight": "military flights",
+      "military_vessel": "naval vessels",
+      "earthquake": "seismic activity"
+    }
   },
   "common": {
     "dismiss": "Dismiss",
@@ -243,7 +267,6 @@
     "security": "Mil. Activity",
     "information": "Information",
     "shareStory": "Share story",
-    "exportImage": "Export Image",
     "exportPdf": "Export PDF",
     "new": "NEW",
     "live": "LIVE",
@@ -271,8 +294,8 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
-      "telegramIntel1": "Curated Telegram open-source intelligence channels",
-      "telegramIntel2": "Near-real-time conflict & geopolitical updates",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -280,7 +303,9 @@
   "auth": {
     "signIn": "Sign In",
     "createAccount": "Create account",
-    "settings": "Settings"
+    "freeReason": "Free: save layout & alerts",
+    "settings": "Settings",
+    "planBilling": "Plan & billing"
   },
   "mcp": {
     "connectPanel": "Connect MCP",
@@ -388,6 +413,9 @@
       "falling": "Falling",
       "stable": "Stable"
     },
+    "intelMemory": {
+      "title": "Historical Intelligence Memory"
+    },
     "demographicsCapability": {
       "title": "Demographics & Workforce"
     },
@@ -409,13 +437,13 @@
     },
     "fallback": {
       "instabilityIndex": "**Instability Index: {{score}}/100** ({{level}}, {{trend}})",
-      "protestsDetected": "{{count}} active protests detected",
-      "aircraftTracked": "{{count}} military aircraft tracked",
-      "vesselsTracked": "{{count}} military vessels tracked",
-      "internetOutages": "{{count}} internet disruptions",
-      "recentEarthquakes": "{{count}} recent earthquakes",
+      "protestsDetected": "Active protests: {{count}}",
+      "aircraftTracked": "Military aircraft tracked: {{count}}",
+      "vesselsTracked": "Military vessels tracked: {{count}}",
+      "internetOutages": "Internet disruptions: {{count}}",
+      "recentEarthquakes": "Recent earthquakes: {{count}}",
       "stockIndex": "Stock index: {{value}}",
-      "activeStrikes": "{{count}} active strikes detected"
+      "activeStrikes": "Attacks and interceptions: {{count}}"
     },
     "china": {
       "title": "China Country Snapshot",
@@ -461,9 +489,11 @@
   },
   "contextMenu": {
     "openCountryBrief": "Open Country Brief",
-    "copyCoordinates": "Copy Coordinates"
+    "copyCoordinates": "Copy Coordinates",
+    "satellitePasses": "Satellite passes here"
   },
   "components": {
+    "tabCap": { "lockedAriaLabel": "Add tab — locked. {{reason}}" },
     "breakingNews": {
       "critical": "CRITICAL",
       "high": "HIGH",
@@ -472,6 +502,26 @@
       "viewPanel": "View related panel"
     },
     "deckgl": {
+      "measure": {
+        "title": "Measure distance",
+        "units": "Distance units"
+      },
+      "layersTitle": "Layers",
+      "layerGuide": "Layer Guide",
+      "layerSearch": "Search layers...",
+      "zoomIn": "Zoom In",
+      "zoomOut": "Zoom Out",
+      "resetView": "Reset View",
+      "timeRange": "Time range",
+      "timeAll": "All",
+      "explainLayer": "Explain {{layer}} layer",
+      "webcamEmojiMode": "emoji mode",
+      "webcamIconMode": "icon mode",
+      "webcamMarker": "Marker",
+      "webcamModeToggle": "Toggle webcam marker style",
+      "tooltip": {
+        "sinceDate": "since {{date}}"
+      },
       "views": {
         "global": "Global",
         "americas": "Americas",
@@ -483,19 +533,26 @@
         "oceania": "Oceania"
       },
       "layerHelp": {
-        "title": "Map Layers Guide"
+        "title": "Map Layers Guide",
+        "labels": { "sanctions": "Sanctions" }
       },
       "legend": {
-        "title": "LEGEND"
+        "title": "LEGEND",
+        "highAlert": "High Alert",
+        "elevated": "Elevated",
+        "monitoring": "Monitoring",
+        "conflict": "Conflict Zone"
       }
     },
     "map": {
       "hideMap": "Hide Map",
       "showMap": "Show Map",
-      "clearTrails": "Clear trails"
+      "clearTrails": "Clear trails",
+      "locate": "Show my location"
     },
     "panel": {
       "addPanel": "Add Panel",
+      "addPanelsMore": "Add panels ({{count}} more)",
       "closePanel": "Close panel",
       "collapsePanel": "Collapse panel",
       "dragToResize": "Drag to resize (double-click to reset)",
@@ -508,7 +565,13 @@
       "headline": "Daily AI briefs by email or Slack",
       "tagline": "plus WM Analyst, alert rules and MCP for Claude",
       "cta": "Upgrade to Pro →",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "promoBadge": "Black Friday Extended",
+      "promoHeadline": "{{savings}}% off Pro for your first year",
+      "promoTagline": "{{perMonth}} a month instead of {{monthly}}, billed yearly. Cancel anytime. Ends {{date}}.",
+      "promoHeadlineYearlyOnly": "{{percent}}% off Pro Yearly for your first year",
+      "promoTaglineYearlyOnly": "Cancel anytime. Ends {{date}}.",
+      "promoCta": "Get the offer"
     },
     "settings": {
       "exportSettings": "Export Settings",
@@ -606,7 +669,16 @@
       "infoTooltip": "<strong>Economic Warfare</strong> Detects converging economic pressure signals:<ul><li>Sanctions, trade restrictions, and currency movements</li><li>Commodity disruptions linked to geopolitical actors</li><li>Cross-domain correlation between economic and security events</li></ul>Click a card to zoom to the affected region."
     },
     "energyComplex": {
-      "infoTooltip": "<strong>Energy Complex</strong> Physical and tradeable energy signals in one place:<ul><li><strong>US Energy Information Administration metrics</strong>: WTI, Brent, US production, and inventories</li><li><strong>Live tape</strong>: Tradeable energy prices like crude and natural gas</li><li><strong>Purpose</strong>: Separate physical energy stress from broader macro and commodity panels</li></ul>"
+      "infoTooltip": "<strong>Energy Complex</strong> Physical and tradeable energy signals in one place:<ul><li><strong>US Energy Information Administration metrics</strong>: WTI, Brent, US production, and inventories</li><li><strong>Live tape</strong>: Tradeable energy prices like crude and natural gas</li><li><strong>Purpose</strong>: Separate physical energy stress from broader macro and commodity panels</li></ul>",
+      "marketTape": "Market quotes",
+      "futures": "Futures",
+      "dailySpot": "Daily spot",
+      "eiaWeeklySpot": "EIA spot · weekly average",
+      "weekEnding": "Week ending {{date}}",
+      "unknownPriceDate": "Observation time unavailable",
+      "unknownQuoteSource": "Quote source unavailable",
+      "stalePrice": "Stale",
+      "liveTapeSource": "Market quotes"
     },
     "escalationCorrelation": {
       "infoTooltip": "<strong>Escalation Monitor</strong> Detects converging geopolitical signals:<ul><li>Correlates military movements, conflict events, and news spikes</li><li>Scores convergence zones by severity (critical/high/medium/low)</li><li>Tracks escalation or de-escalation trends over time</li></ul>Click a card to zoom to the region on the map."
@@ -651,17 +723,51 @@
       "infoTooltip": "<strong>Sector Heatmap</strong> S&P 500 sector performance at a glance. Color intensity reflects the magnitude of daily change. Green = gains, Red = losses."
     },
     "hormuzTracker": {
-      "infoTooltip": "<strong>Hormuz Trade Tracker</strong> WTO DataLab daily shipment indexes for the Strait of Hormuz: crude oil, LNG and fertilizer leaving the Gulf, farm goods arriving. By volume, Jan–Mar 2025 average = 100, AIS-visible vessels only. Status and date come from WTO's latest analysis.",
+      "infoTooltip": "<strong>Hormuz Trade Tracker</strong> WTO DataLab daily shipment indexes for the Strait of Hormuz: crude oil, LNG and fertilizer leaving the Gulf, farm goods arriving. By volume, Jan–Mar 2025 average = 100, AIS-visible vessels only. Charts are daily; status is from WTO commentary.",
       "title": "Hormuz Trade Tracker"
     },
     "insights": {
-      "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>"
+      "infoTooltip": "<strong>AI-Powered Analysis</strong><br>• <strong>World Brief</strong>: AI summary (OpenRouter)<br>• <strong>Sentiment</strong>: News tone analysis<br>• <strong>Velocity</strong>: Fast-moving stories<br>• <strong>Focal Points</strong>: Correlates news entities with map signals (military, protests, outages)<br><em>Desktop only • Powered by Llama 3.3 + Focal Point Detection</em>",
+      "briefWorld": "WORLD BRIEF",
+      "briefStoryDetails": "Story details ({{count}})",
+      "briefFreshness": "Generated {{minutes}}m ago · newest source {{hours}}h old",
+      "focalPoints": "FOCAL POINTS",
+      "newsSignals_one": "{{news}} news • {{count}} signal",
+      "newsSignals_other": "{{news}} news • {{count}} signals",
+      "signalTypesEvents": "{{types}} signal types • {{events}} events",
+      "geographicConvergence": "GEOGRAPHIC CONVERGENCE",
+      "multiSource": "Multi-source",
+      "fastMoving": "Fast-moving",
+      "clusters": "Clusters",
+      "breakingConfirmed": "BREAKING & CONFIRMED",
+      "compiledFrom": "Compiled from {{stories}} stories across {{sources}} sources",
+      "sources_one": "{{count}} source",
+      "sources_other": "{{count}} sources",
+      "alert": "ALERT"
+    },
+    "exportGate": {
+      "signedOutDesc": "Sign in to export dashboard data as CSV, JSON or PDF.",
+      "upgradeDesc": "Data export (CSV, JSON, PDF) is included with Pro Business.",
+      "upgradeCta": "Upgrade to Pro Business",
+      "lockedAriaLabel": "Export data — locked. {{reason}}"
+    },
+    "frameworkSelector": {
+      "titlePrefix": "Framework: {{name}}",
+      "titleNone": "Analysis framework"
+    },
+    "mobileNav": {
+      "panelCategories": "Panel categories"
     },
     "intelligenceFindings": {
-      "title": "Intelligence Findings"
+      "title": "Intelligence Findings",
+      "none": "No recent intelligence findings",
+      "reviewRecommended_one": "{{count}} intelligence finding - review recommended",
+      "reviewRecommended_other": "{{count}} intelligence findings - review recommended",
+      "count_one": "{{count}} intelligence finding",
+      "count_other": "{{count}} intelligence findings"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: BGP-detected connectivity failures by country</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
+      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
     },
     "investments": {
       "infoTooltip": "Database of Saudi Arabia and UAE foreign direct investments in global critical infrastructure. Click a row to fly to the investment on the map."
@@ -702,11 +808,14 @@
     "orefSirens": {
       "infoTooltip": "<strong>Israel Sirens</strong><br>Real-time rocket and missile siren alerts from Israel Home Front Command.<br><br>Data is polled every 10 seconds. A pulsing red indicator means active sirens are sounding."
     },
+    "ukraineSirens": {
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+    },
     "pizzint": {
       "title": "Pentagon Pizza Index"
     },
     "populationExposure": {
-      "infoTooltip": "<strong>Population Exposure Estimates</strong> Estimated population within event impact radius. Based on WorldPop country density data.<ul><li>Conflict: 50km radius</li><li>Earthquake: 100km radius</li><li>Flood: 100km radius</li><li>Wildfire: 30km radius</li></ul>"
+      "infoTooltip": "Country density required. Unrest needs a precise location; UCDP marked imprecise is excluded, unknown is pending. One place from two sources shows as two rows. Areas may overlap."
     },
     "positioning247": {
       "infoTooltip": "<strong>24/7 Positioning</strong> Perpetual contract positioning stress from Hyperliquid. Trades around the clock, showing what's building when traditional markets are closed. Composite score (0-100) from funding rate, volume, open interest, and spot-perp basis. Green = longs crowded (bullish lean), red = shorts crowded (bearish lean).",
@@ -726,7 +835,7 @@
       "infoTooltip": "<strong>Renewable Energy</strong> Share of electricity generation from renewables by region and year, plus US installed capacity for solar, wind, and coal (MW). Sources: World Bank (EG.ELC.RNEW.ZS) and US Energy Information Administration."
     },
     "sanctionsPressure": {
-      "infoTooltip": "Office of Foreign Assets Control Specially Designated Nationals and Consolidated Lists plus Global Affairs Canada SEMA/JVCFOA designations. Shows which countries face the highest designation pressure, what programs are driving it, and what has been newly added since the last update.",
+      "infoTooltip": "OFAC SDN and Consolidated Lists plus Canada SEMA/JVCFOA designations. Country rows use direct associations. Vessel flags and aircraft registries are counted separately under registries; zero country asset counts do not mean no sanctioned assets.",
       "title": "Sanctions & Designations"
     },
     "satelliteFires": {
@@ -751,7 +860,7 @@
       "infoTooltip": "<strong>Premium Backtesting</strong> Historical performance backtests for stocks in your watchlist — past returns, max drawdown, and volatility metrics."
     },
     "strategicPosture": {
-      "infoTooltip": "<strong>Methodology</strong><p>Aggregates military aircraft and naval vessels by theater.</p><ul><li><strong>Normal:</strong> Baseline activity</li><li><strong>Elevated:</strong> Above threshold (50+ aircraft)</li><li><strong>Critical:</strong> High concentration (100+ aircraft)</li></ul><p><strong>Strike Capable:</strong> Tankers + Airborne early warning + Fighters present in sufficient numbers for sustained operations.</p>"
+      "infoTooltip": "<strong>Methodology</strong><p>Counts military aircraft and tracked naval vessels in each theater.</p><ul><li><strong>Normal:</strong> Below the theater's threshold</li><li><strong>Elevated:</strong> Count reaches 3 to 8, by theater</li><li><strong>Critical:</strong> Count reaches 8 to 20, by theater</li></ul><p>Ships add to the count up to half the elevated threshold, so ships alone never raise a level.</p><p><strong>Strike Capable:</strong> Tankers + Airborne early warning + Fighters present in sufficient numbers for sustained operations.</p>"
     },
     "strategicRisk": {
       "infoTooltip": "<strong>Methodology</strong> Composite score (0-100) blending:<ul><li>50% Country Instability (top 5 weighted)</li><li>30% Geographic convergence zones</li><li>20% Infrastructure incidents</li></ul>Auto-refreshes every 5 minutes."
@@ -780,9 +889,6 @@
     },
     "ucdpEvents": {
       "infoTooltip": "<strong>Armed Conflict Events</strong> Event-level conflict data from Uppsala University (UCDP).<ul><li><strong>State-Based</strong>: Government vs rebel group</li><li><strong>Non-State</strong>: Armed group vs armed group</li><li><strong>One-Sided</strong>: Violence against civilians</li></ul>Deaths shown as best estimate (low-high range). ACLED duplicates are filtered out automatically."
-    },
-    "verification": {
-      "title": "Information Verification Checklist"
     },
     "worldClock": {
       "infoTooltip": "<strong>World Clock</strong> Live local times and market session status for major global financial centers. Shows open/closed status for NYSE, LSE, TSE, SGX, and other exchanges."
@@ -895,11 +1001,6 @@
     "cyberThreat": {
       "title": "CYBER THREAT"
     },
-    "datacenter": {
-      "cluster": {
-        "title": "{{count}} Data Centers"
-      }
-    },
     "gpsJamming": {
       "title": "Satellite navigation interference"
     },
@@ -917,11 +1018,26 @@
     "tabDeleted": "Tab \"{{name}}\" deleted",
     "addTab": "Add tab",
     "addTabTitle": "New tab (starts with the default panels)",
+    "addTabTitleSaved": "New tab (starts with the panels you saved)",
+    "newTabOptions": "New tab options",
+    "newTabStartsDefault": "New tabs start with the default panels.",
+    "newTabStartsSaved": "New tabs start with the panels you saved.",
+    "newTabOptionsHint": "Tabs you already have don't change.",
+    "useThisTabPanels": "Use this tab's panels",
+    "useDefaultPanels": "Use the default panels",
     "renameHint": "{{name}} — double-click to rename",
     "deleteTab": "Delete tab",
     "deleteTabAria": "Delete tab {{name}}",
-    "tabNameAria": "Tab name"
+    "tabNameAria": "Tab name",
+    "team": "Team",
+    "teamDashboards": "Team dashboards"
+  },
+  "focus": {
+    "tabButton": "Focus",
+    "tabButtonTitle": "Focus this tab on chosen countries",
+    "tabButtonTitleActive": "Edit this tab's focus"
   },
   "preferences":{"panelFontScale":"Text size","followGlobalFontScale":"Use global"},
-  "countryHistory":{"title":"Daily country history"}
+  "countryHistory":{"title":"Daily country history"},
+  "teamDashboards":{"desc":"Dashboards your team shares. Open one to add it as a new tab.","empty":"Your team hasn't shared a dashboard yet. Share this tab to give everyone on your team its panels, sizes and map.","open":"Open {{name}} as a new tab","stopSharing":"Stop sharing {{name}}","shareTab":"Share this tab with your team","shareChanges":"Share this tab's changes with your team","behind":"Your team changed this dashboard after you opened it.","getLatest":"Get the latest version"}
 }

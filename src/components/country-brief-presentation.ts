@@ -1,3 +1,4 @@
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { h } from '@/utils/dom-utils';
 import { BRIEF_TOPICS, BRIEF_SECTIONS, type BriefTopic, type BriefSectionState, type BriefSectionId } from '../../shared/country-brief-sections';
 export { BRIEF_TOPICS, BRIEF_SECTIONS, type BriefTopic, type BriefSectionState, type BriefSectionId } from '../../shared/country-brief-sections';
@@ -43,6 +44,10 @@ export class CountryBriefPresentation {
   private readonly index = h('nav', { className: 'cdp-section-index', 'aria-label': 'Sections in this topic' });
   private readonly modeButtons = h('div', { className: 'cdp-reading-modes', 'aria-label': 'Brief reading mode' });
   private readonly explore = h('div', { className: 'cdp-explore' });
+  // The view keeps the links it built. Re-querying the index broke every
+  // topic click once a link left it (Sentry WORLDMONITOR-1KF, #12428).
+  private readonly links = new Map<BriefSection, HTMLElement>();
+  private indexLossReported = false;
 
   constructor(private readonly shell: HTMLElement, readonly sections: BriefSection[]) {
     for (const mode of ['summary', 'full'] as const) {
@@ -80,6 +85,7 @@ export class CountryBriefPresentation {
         section.card.scrollIntoView({ behavior: 'smooth', block: 'start' });
         section.card.focus({ preventScroll: true });
       });
+      this.links.set(section, link);
       this.index.append(link);
     }
     this.applyView();
@@ -107,13 +113,53 @@ export class CountryBriefPresentation {
     for (const button of this.nav.querySelectorAll('button')) {
       button.setAttribute('aria-current', button.dataset.topic === this.topic ? 'page' : 'false');
     }
+    const unindexed: BriefSectionId[] = [];
+    const detached: BriefSectionId[] = [];
     for (const section of this.sections) {
       const topics: readonly BriefTopic[] = BRIEF_SECTIONS[section.id];
       section.card.hidden = this.topic !== 'all' && !topics.includes(this.topic);
-      this.index.querySelector<HTMLElement>(`[data-section-link="${section.id}"]`)!.hidden = section.card.hidden;
+      const link = this.links.get(section);
+      if (!link) unindexed.push(section.id);
+      else {
+        link.hidden = section.card.hidden;
+        if (!this.index.contains(link)) detached.push(section.id);
+      }
+      // A rewritten index can hold copies of a link; they follow the card too.
+      for (const copy of this.index.querySelectorAll<HTMLElement>(`[data-section-link="${section.id}"]`)) {
+        copy.hidden = section.card.hidden;
+      }
     }
     this.index.hidden = this.topic === 'overview';
     this.explore.hidden = this.topic !== 'overview';
+    if (unindexed.length || detached.length) this.reportIndexLoss(unindexed, detached);
+  }
+
+  /**
+   * The cause behind WORLDMONITOR-1KF was never reproduced. `unindexed` means a
+   * section joined after the index was built. `detached` means something
+   * outside the brief removed or replaced the link. Report once per brief.
+   */
+  private reportIndexLoss(unindexed: BriefSectionId[], detached: BriefSectionId[]): void {
+    if (this.indexLossReported) return;
+    this.indexLossReported = true;
+    const extra = {
+      unindexed,
+      detached,
+      sections: this.sections.length,
+      links: this.links.size,
+      linksInIndex: this.index.querySelectorAll('[data-section-link]').length,
+      indexConnected: this.index.isConnected,
+      shells: typeof document === 'undefined' ? null : document.querySelectorAll('.cdp-shell').length,
+      htmlLang: typeof document === 'undefined' ? null : document.documentElement.getAttribute('lang'),
+      htmlClass: typeof document === 'undefined' ? null : document.documentElement.className.slice(0, 120),
+    };
+    enqueueSentryCall((Sentry) => {
+      Sentry.captureMessage('Country brief section index lost a link', {
+        level: 'warning',
+        tags: { surface: 'country-deep-dive', widget: 'brief-index' },
+        extra,
+      });
+    });
   }
 
   private refreshStatus(): void {

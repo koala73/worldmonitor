@@ -110,6 +110,8 @@ describe('finalisePortsForCountry (runtime, semantic equivalence)', () => {
     const [port] = finalisePortsForCountry(portAccumMap, refMap);
     assert.equal(port.tankerCalls30d, 60 * 23 + 20 * 7);
     assert.equal(port.prevTankerCalls30d, 40 * 30);
+    assert.equal(port.importTankerTonnes30d, 1000);
+    assert.equal(port.exportTankerTonnes30d, 500);
     assert.equal(port.importTankerDwt30d, 1000);
     assert.equal(port.exportTankerDwt30d, 500);
     const expectedTrend = Math.round(((60 * 23 + 20 * 7 - 40 * 30) / (40 * 30)) * 1000) / 10;

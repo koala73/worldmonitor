@@ -63,7 +63,16 @@ describe('buildBriefPrompt', () => {
   it('includes region label and balance axes in the prompt', () => {
     const { userPrompt } = buildBriefPrompt(mena, snapshotFixture, transitionsFixture);
     assert.match(userPrompt, /Middle East/);
-    assert.match(userPrompt, /coercive=0\.72/);
+    assert.match(userPrompt, /coercive_pressure=0\.72/);
+  });
+
+  it('presents maritime access as a buffer where a higher value means lower risk', () => {
+    const { userPrompt } = buildBriefPrompt(mena, snapshotFixture, transitionsFixture);
+    const buffers = userPrompt.match(/BUFFERS \(([^)]*)\): ([^|\n]*)/);
+    assert.ok(buffers, 'balance names its buffer axes');
+    assert.match(buffers[1], /higher.*less risk/i);
+    assert.match(buffers[2], /maritime_access=\d\.\d\d/);
+    assert.doesNotMatch(userPrompt, /\bmaritime=/);
   });
 
   it('includes regime transitions', () => {
@@ -144,7 +153,7 @@ describe('generateWeeklyBrief', () => {
     assert.equal(brief.provider, 'openrouter');
   });
 
-  it('uses the fixed backup free model after paid and primary validation failures', async () => {
+  it('uses the fixed free model after a paid validation failure', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     const bodies = [];
     __setWeeklyBriefTransportForTests({
@@ -172,7 +181,6 @@ describe('generateWeeklyBrief', () => {
     assert.equal(brief.model, 'nvidia/nemotron-3.5-super-vl:free:resolved');
     assert.deepEqual(bodies.map(body => body.model), [
       'deepseek/deepseek-v4-flash',
-      'google/gemma-4-26b-a4b-it:free',
       'nvidia/nemotron-3.5-super-vl:free',
     ]);
     for (const body of bodies) {

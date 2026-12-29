@@ -7,16 +7,20 @@ const RELAY_SECRET = process.env.CONVEX_NOTIFICATION_RELAY_SECRET ?? '';
 
 /**
  * Fetch the raw user preferences blob from Convex via the relay endpoint.
- * Returns the parsed data object, or null on failure.
+ *
+ * With `includeBriefLanguage`, the relay wraps the blob as
+ * `{ data, briefLanguage }`. An older Convex deploy ignores the flag and
+ * returns the bare blob; that reads as English.
  *
  * @param {string} userId
  * @param {string} variant
- * @returns {Promise<Record<string, unknown> | null>}
+ * @param {{ includeBriefLanguage?: boolean, timeoutMs?: number }} [opts]
+ * @returns {Promise<{ data: object|null, error: boolean, briefLanguage?: string }>}
+ *   data=null + error=false means no prefs saved; error=true means transient failure
  */
-/**
- * @returns {{ data: object|null, error: boolean }} data=null + error=false means no prefs saved; error=true means transient failure
- */
-async function fetchUserPreferences(userId, variant) {
+async function fetchUserPreferences(userId, variant, opts = {}) {
+  const includeBriefLanguage = opts.includeBriefLanguage === true;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 10_000;
   if (!CONVEX_SITE_URL || !RELAY_SECRET) {
     console.warn('[user-context] CONVEX_SITE_URL or CONVEX_NOTIFICATION_RELAY_SECRET not set');
     return { data: null, error: true };
@@ -29,19 +33,63 @@ async function fetchUserPreferences(userId, variant) {
         Authorization: `Bearer ${RELAY_SECRET}`,
         'User-Agent': 'worldmonitor-relay/1.0',
       },
-      body: JSON.stringify({ userId, variant }),
-      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify(includeBriefLanguage ? { userId, variant, includeBriefLanguage: true } : { userId, variant }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       console.warn(`[user-context] fetchUserPreferences: ${res.status}`);
       return { data: null, error: true };
     }
-    const data = await res.json();
-    return { data, error: false };
+    const body = await res.json();
+    if (!includeBriefLanguage) return { data: body, error: false };
+    if (body && typeof body === 'object' && !Array.isArray(body) && 'briefLanguage' in body) {
+      const briefLanguage = typeof body.briefLanguage === 'string' ? body.briefLanguage : 'en';
+      return { data: body.data ?? null, error: false, briefLanguage };
+    }
+    return { data: body, error: false, briefLanguage: 'en' };
   } catch (err) {
     console.warn(`[user-context] fetchUserPreferences failed: ${err.message}`);
     return { data: null, error: true };
   }
+}
+
+// Cloud preferences store every value as a localStorage string. Arrays and
+// objects are JSON-encoded, so read both those strings and already-decoded
+// values. Malformed JSON is treated as a missing preference.
+function parsePreferenceValue(value) {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+// Display names for built-in framework ids from
+// src/services/analysis-framework-store.ts. Imported frameworks carry their
+// own name in wm-analysis-frameworks.
+const BUILT_IN_FRAMEWORK_NAMES = {
+  'dalio-macro': 'Ray Dalio Macroeconomic Cycles',
+  'buffett-value': 'Warren Buffett Value & Risk',
+  'geopolitical-equilibrium': 'Adversarial Geopolitical Equilibrium',
+  'pmesii': 'PMESII-PT Analysis',
+  'red-team': "Red Team Devil's Advocate",
+};
+
+// The longest catalog feed name is 40 characters. Longer entries are dropped,
+// not cut, because a cut name can match a different panel or feed.
+const MAX_PREFERENCE_TEXT_LENGTH = 100;
+
+// Cloud preference entries are attacker-controlled JSON, so every element that
+// reaches a prompt must be a short, non-empty, single-line string.
+function normalizePreferenceText(value) {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return text.length <= MAX_PREFERENCE_TEXT_LENGTH ? text : '';
+}
+
+function normalizeStringList(values, limit) {
+  return values.map(normalizePreferenceText).filter(Boolean).slice(0, limit);
 }
 
 /**
@@ -61,41 +109,59 @@ function extractUserContext(prefs) {
   };
   if (!prefs || typeof prefs !== 'object') return ctx;
 
-  const watchlist = prefs['wm-market-watchlist-v1'];
+  const watchlist = parsePreferenceValue(prefs['wm-market-watchlist-v1']);
   if (Array.isArray(watchlist)) {
-    ctx.tickers = watchlist
-      .filter(w => w && typeof w === 'object' && w.symbol)
-      .map(w => w.symbol)
-      .slice(0, 20);
+    ctx.tickers = normalizeStringList(watchlist.map(w => w?.symbol), 20);
   }
 
-  const aviation = prefs['aviation:watchlist:v1'];
+  const aviation = parsePreferenceValue(prefs['aviation:watchlist:v1']);
   if (aviation && typeof aviation === 'object') {
-    if (Array.isArray(aviation.airports)) ctx.airports = aviation.airports.slice(0, 10);
-    if (Array.isArray(aviation.airlines)) ctx.airlines = aviation.airlines.slice(0, 10);
+    // Keep only non-empty strings: a decoded preference element can be any
+    // JSON value, and formatUserProfile joins these arrays, so an object with
+    // no primitive representation would throw inside the shared relay loop.
+    if (Array.isArray(aviation.airports)) ctx.airports = normalizeStringList(aviation.airports, 10);
+    if (Array.isArray(aviation.airlines)) ctx.airlines = normalizeStringList(aviation.airlines, 10);
   }
 
-  const frameworks = prefs['wm-analysis-frameworks'];
-  const panelFrameworks = prefs['wm-panel-frameworks'];
-  if (frameworks && typeof frameworks === 'object') {
-    const activeId = frameworks.activeId;
-    const list = Array.isArray(frameworks.frameworks) ? frameworks.frameworks : [];
-    const active = list.find(f => f && f.id === activeId);
-    if (active && active.name) ctx.frameworkName = active.name;
+  const frameworks = parsePreferenceValue(prefs['wm-analysis-frameworks']);
+  const panelFrameworks = parsePreferenceValue(prefs['wm-panel-frameworks']);
+  let importedFrameworks = [];
+  let selectedFrameworkId = null;
+  if (Array.isArray(frameworks)) {
+    importedFrameworks = frameworks;
+  } else if (frameworks && typeof frameworks === 'object') {
+    if (Array.isArray(frameworks.frameworks)) importedFrameworks = frameworks.frameworks;
+    if (typeof frameworks.activeId === 'string' && importedFrameworks.some(f => f?.id === frameworks.activeId)) {
+      selectedFrameworkId = frameworks.activeId;
+    }
   }
-  if (!ctx.frameworkName && panelFrameworks && typeof panelFrameworks === 'object') {
-    const firstActive = Object.values(panelFrameworks).find(v => v && typeof v === 'string');
-    if (firstActive) ctx.frameworkName = firstActive;
+  if (!selectedFrameworkId && panelFrameworks && typeof panelFrameworks === 'object' && !Array.isArray(panelFrameworks)) {
+    selectedFrameworkId = [panelFrameworks.insights, ...Object.values(panelFrameworks)]
+      .find(v => typeof v === 'string' && v.trim());
+  }
+  if (selectedFrameworkId) {
+    const imported = importedFrameworks.find(f => f && typeof f === 'object' && f.id === selectedFrameworkId && typeof f.name === 'string' && f.name);
+    const builtIn = Object.hasOwn(BUILT_IN_FRAMEWORK_NAMES, selectedFrameworkId)
+      ? BUILT_IN_FRAMEWORK_NAMES[selectedFrameworkId]
+      : undefined;
+    ctx.frameworkName = normalizePreferenceText(imported ? imported.name : builtIn ?? selectedFrameworkId) || null;
   }
 
-  const panels = prefs['worldmonitor-panels'];
+  const panels = parsePreferenceValue(prefs['worldmonitor-panels']);
   if (Array.isArray(panels)) {
-    ctx.enabledPanels = panels.filter(p => typeof p === 'string').slice(0, 30);
+    ctx.enabledPanels = normalizeStringList(panels, 30);
+  } else if (panels && typeof panels === 'object') {
+    ctx.enabledPanels = normalizeStringList(
+      Object.entries(panels)
+        .filter(([, config]) => config === true || (config && typeof config === 'object' && config.enabled === true))
+        .map(([key]) => key),
+      30,
+    );
   }
 
-  const disabled = prefs['worldmonitor-disabled-feeds'];
+  const disabled = parsePreferenceValue(prefs['worldmonitor-disabled-feeds']);
   if (Array.isArray(disabled)) {
-    ctx.disabledFeeds = disabled.filter(d => typeof d === 'string').slice(0, 20);
+    ctx.disabledFeeds = normalizeStringList(disabled, 20);
   }
 
   return ctx;

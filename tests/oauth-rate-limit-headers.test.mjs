@@ -23,6 +23,14 @@ it('derives Retry-After and RateLimit-Reset from one clock read', () => {
   assert.equal(headers.RateLimit, '"default";r=0;t=31');
 });
 
+it('keeps the two in step when the clock moves on by seconds in between', () => {
+  stubClock(T0, T0 + 2_500);
+  const headers = oauthRateLimitHeaders({ limit: 10, reset: T0 + 30_000 });
+  assert.equal(headers['Retry-After'], '30');
+  assert.equal(headers['RateLimit-Reset'], '30');
+  assert.equal(headers.RateLimit, '"default";r=0;t=30');
+});
+
 it('floors both headers at one second when the reset is already past', () => {
   stubClock(T0);
   const headers = oauthRateLimitHeaders({ limit: 10, reset: T0 - 5_000 });

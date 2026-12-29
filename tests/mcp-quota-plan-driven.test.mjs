@@ -309,9 +309,11 @@ describe('api/mcp/quota.ts — reserveQuota honours the resolved plan limit', ()
       assert.notEqual(end, -1, `${name} must be an array joined with newlines`);
       return (new Function(`return ${from.slice(0, end)};`)()).join('\n');
     };
-    assert.equal(pinned('RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT'), RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT);
+    assert.equal(pinned('RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT'), RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT);
+    assert.ok(pinned('RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT').length > 0, 'legacy v1 reserve script must remain pinned during rolling deploy');
     assert.equal(pinned('READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT'), READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT);
-    assert.ok(allowlist[1].includes('RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT'), 'the reserve script must be allowlisted');
+    assert.ok(allowlist[1].includes('RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT'), 'the legacy v1 reserve script must be allowlisted');
+    assert.ok(allowlist[1].includes('RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT'), 'the v2 reserve script must be allowlisted');
     assert.ok(allowlist[1].includes('READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT'), 'the read script must be allowlisted');
     assert.doesNotMatch(
       readFileSync(fileURLToPath(new URL('../api/mcp/free-account-allowance.ts', import.meta.url)), 'utf8'),

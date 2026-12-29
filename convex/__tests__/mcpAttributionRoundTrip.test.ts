@@ -167,7 +167,8 @@ describe("first activation stamps attributionSource onto the subscription (#6716
 });
 
 describe("an agent-created checkout through the relay (#9144)", () => {
-  // The body api/mcp/checkout.ts relayMcpCheckout sends.
+  // The body the removed MCP start_upgrade tool sent. The relay stays because the
+  // web checkout gateway (api/create-checkout.ts) uses it, and it still accepts this body.
   const relay = (t: ReturnType<typeof convexTest>) =>
     t.fetch("/relay/create-checkout", {
       method: "POST",

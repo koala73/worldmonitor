@@ -18,6 +18,8 @@ message ListInternetDdosAttacksResponse {
   string date_range_start = 3;
   // ISO 8601 end of the data window.
   string date_range_end = 4;
-  // Top DDoS target locations with geo coordinates.
+  // Top L3/L4 DDoS target locations with geo coordinates.
   repeated DdosLocationHit top_target_locations = 5;
+  // Top L7 (application-layer) DDoS target locations with geo coordinates.
+  repeated DdosLocationHit top_layer7_target_locations = 6;
 }

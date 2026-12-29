@@ -44,6 +44,18 @@
  */
 export const CII_FORMULA_VERSION = 'v14';
 
+/** Editorial component weights inside CII `eventScore` (sum to 1.0). */
+export const CII_COMPONENT_WEIGHTS = {
+  unrest: 0.25,
+  conflict: 0.30,
+  security: 0.20,
+  information: 0.25,
+} as const;
+
+/** Editorial blend shares combining static country baseline and live `eventScore`. */
+export const CII_BASELINE_SHARE = 0.4;
+export const CII_DRIVER_SHARE = 0.6;
+
 /**
  * Conflict event activity log curve used before fatality/civilian/strike boosts.
  * Raw activity is weighted by event type and eventMultiplier, then mapped to

@@ -88,6 +88,16 @@ describe('check-rust-security-floors', () => {
     assert.match(errors[0], /cargo update -p tauri --precise/);
   });
 
+  it('rejects vulnerable tao releases and accepts the first X11 fix', () => {
+    for (const tao of ['0.35.3', '0.37.1']) {
+      const errors = checkRustSecurityFloors(satisfyingLock({ tao }));
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /below the security floor 0\.37\.2 .*RUSTSEC-2026-0717/);
+      assert.match(errors[0], /Tauri 2\.11 .*cargo update -p tauri --precise 2\.12\.7/);
+    }
+    assert.deepEqual(checkRustSecurityFloors(satisfyingLock({ tao: '0.37.2' })), []);
+  });
+
   it('fails when a crate sits below its floor (mutation: the openssl memory-safety regression)', () => {
     // reqwest -> native-tls -> openssl is the live TLS stack in the Linux
     // desktop binaries, so a `cargo update` that walks this back must not pass.

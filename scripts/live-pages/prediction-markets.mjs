@@ -94,8 +94,20 @@ export const predictionMarketsPage = Object.freeze({
   h1: 'Prediction markets today',
   question: 'What are prediction markets pricing right now?',
   description: 'The most traded Polymarket and Kalshi questions on geopolitics, economics and technology, with the current yes probability, volume and close date, updated live.',
+  publishedDescription: 'The most traded Polymarket and Kalshi questions on geopolitics, economics and technology, with yes probability, volume and close date, from the latest published reading.',
   dashboardPanel: 'Predictions',
   record: predictionMarketsRecord,
+  liveMeta(record) {
+    if (!record) return null;
+    const candidates = [
+      `Prediction Markets: ${record.total} Live Odds | World Monitor`,
+      `Live Prediction Markets (${record.total}) | World Monitor`,
+    ];
+    const title = (candidates.find((t) => t.length <= 60) ?? candidates.at(-1)).slice(0, 60);
+    const top = record.markets[0];
+    const description = `Right now: ${record.total} Polymarket & Kalshi markets (${formatUsdCompact(record.totalVolumeUsd, 1)} vol). Top market: "${top.title}" at ${top.yesPct}% yes.`.slice(0, 160);
+    return { title, description };
+  },
   renderSection(record, { live }) {
     return renderLiveSection({
       slug: this.slug,

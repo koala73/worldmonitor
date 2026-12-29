@@ -27,7 +27,7 @@ paths:
                 cache miss, prices are fetched live from Dodo Payments with a static
                 fallback if Dodo is unreachable. The X-Product-Catalog-Source response
                 header distinguishes cache hits ("cache") from live fetches ("dodo") and
-                fallback pricing ("fallback"). Markdown twin: https://worldmonitor.app/pricing.md
+                fallback pricing ("fallback"). Markdown twin: https://www.worldmonitor.app/pricing.md
             responses:
                 "200":
                     description: Successful response
@@ -44,7 +44,7 @@ paths:
                                 properties:
                                     tiers:
                                         type: array
-                                        description: One entry per plan (Free, Pro, API, API Business, Enterprise).
+                                        description: One entry per plan (Free, Pro, Pro Business, API, API Business, Enterprise).
                                         items:
                                             type: object
                                             properties:
@@ -60,7 +60,7 @@ paths:
                                                     type: boolean
                                                 price:
                                                     type: [number, "null"]
-                                                    description: Flat price for non-subscription tiers — 0 for Free, null for Enterprise (custom pricing). Absent on subscription tiers, which always carry monthlyPrice and add annualPrice/annualProductId only when an annual variant exists (API Business is monthly-only).
+                                                    description: Flat price for non-subscription tiers — 0 for Free, null for Enterprise (custom pricing). Absent on subscription tiers, which carry monthlyPrice and annualPrice/annualProductId when an annual variant exists.
                                                 period:
                                                     type: string
                                                 monthlyPrice:
@@ -93,19 +93,27 @@ paths:
                                       period: forever
                                     - name: Pro
                                       description: Full intelligence dashboard
-                                      features: ["Everything in Free", "AI stock analysis & backtesting"]
+                                      features: ["Everything in Free", "WM Analyst chat, Scenario Engine, Route Explorer", "50 MCP + SDK calls/day"]
                                       highlighted: true
                                       monthlyPrice: 39.99
                                       monthlyProductId: pdt_0Nbtt71uObulf7fGXhQup
-                                      annualPrice: 399.99
+                                      annualPrice: 359.99
                                       annualProductId: pdt_0NbttMIfjLWC10jHQWYgJ
+                                    - name: Pro Business
+                                      description: Commercial Pro license for client work and reporting
+                                      features: ["Everything in Pro", "Commercial license + CSV/JSON/PDF export", "250 MCP + SDK calls/day"]
+                                      highlighted: false
+                                      monthlyPrice: 49.99
+                                      monthlyProductId: pdt_0NjyFDbhURh2oROgPIU3G
+                                      annualPrice: 449.99
+                                      annualProductId: pdt_0Nk072fxPUcHWivZRtlQW
                                     - name: API
                                       description: Programmatic access to intelligence data
-                                      features: ["REST API + official SDKs (npm, PyPI, RubyGems, Go)", "1,000 requests/day included"]
+                                      features: ["REST API + official SDKs (npm, PyPI, RubyGems, Go, Rust)", "1,000 requests/day included"]
                                       highlighted: false
                                       monthlyPrice: 99.99
                                       monthlyProductId: pdt_0NbttVmG1SERrxhygbbUq
-                                      annualPrice: 999
+                                      annualPrice: 899.99
                                       annualProductId: pdt_0Nbu2lawHYE3dv2THgSEV
                                     - name: API Business
                                       description: High-volume API for teams
@@ -113,6 +121,8 @@ paths:
                                       highlighted: false
                                       monthlyPrice: 299.99
                                       monthlyProductId: pdt_0Nbttg7NuOJrhbyBGCius
+                                      annualPrice: 2699.99
+                                      annualProductId: pdt_0NkHjzMhGp3m45sZLQ7BQ
                                     - name: Enterprise
                                       description: Custom solutions for organizations
                                       features: ["Everything in Pro + API", "10,000 API requests a day, more by contract"]

@@ -12,10 +12,18 @@ import {
   createLiveTransport,
   createServiceAccountAssertion,
   decodeServiceAccount,
+  buildNonBrandQueries,
+  buildPositionBuckets,
+  buildQueryPages,
+  classifyPositionBucket,
+  computeMixAdjustedCtr,
   describeDisagreement,
   buildInventory,
+  buildWatchedPages,
+  parseWatchList,
   BRAND_QUERY_PATTERN,
   isBrandQuery,
+  queryCell,
   pickIndexStatus,
   QuotaExhaustedError,
   weeklyTotals,
@@ -25,23 +33,39 @@ import {
   toScorecardSearchExport,
 } from '../scripts/seo-gsc-collect.mjs';
 import { normalizeSearchExport } from '../scripts/seo-ai-visibility-collector.mjs';
+import { computeQuerySetDigest } from '../scripts/seo-ai-visibility-scorecard.mjs';
 
 const repoPath = (relativePath) => new URL(`../${relativePath}`, import.meta.url).pathname;
 
 const FIXTURES = 'tests/fixtures/gsc/';
+// The recorded lookups answer the queries of the set they were recorded with.
+const FIXTURE_QUERY_SET = 'docs/research/seo-ai-visibility/query-sets/seo-ai-visibility-v1.json';
 const silent = () => {};
 
 const collect = async (fixtures = FIXTURES) => {
   const { snapshot, markdown } = await runCli(
-    ['--fixtures', fixtures, '--stdout'],
+    ['--fixtures', fixtures, '--stdout', '--query-set', FIXTURE_QUERY_SET],
     { log: silent },
   );
   return { snapshot, markdown };
 };
 
-const querySet = JSON.parse(
-  readFileSync(repoPath('docs/research/seo-ai-visibility/query-set.json'), 'utf8'),
-);
+/**
+ * The repository is public: a query's text needs one page with 20 impressions,
+ * and a page is a bare www path that cannot carry a tracking parameter.
+ */
+const assertPublishableQueryPages = (list, label) => {
+  for (const row of list.rows) {
+    assert.ok(row.pages[0].impressions >= 20, `${label}: "${row.query}" is published below the floor`);
+    assert.ok(row.pages.length <= 10, `${label}: "${row.query}" lists more than 10 pages`);
+    for (const page of row.pages) {
+      assert.match(page.path, /^\/[^?#]*$/, `${label}: "${row.query}" names ${page.path}, not a bare path`);
+    }
+  }
+  assert.ok(list.rows.length <= 500, `${label}: more than 500 queries`);
+};
+
+const querySet = JSON.parse(readFileSync(repoPath(FIXTURE_QUERY_SET), 'utf8'));
 
 describe('Search Console collector', () => {
   it('produces the same snapshot from the same fixtures', async () => {
@@ -62,8 +86,9 @@ describe('Search Console collector', () => {
       );
       assert.deepEqual(
         readdirSync(outDir).sort(),
-        ['2026-09-24.json', '2026-09-24.md'],
+        ['2026-09-24.json', '2026-09-24.md', 'history'],
       );
+      assert.deepEqual(readdirSync(join(outDir, 'history')).sort(), ['search.json', 'search.md']);
       for (const path of written) assert.ok(statSync(path).size > 0, path);
     } finally {
       rmSync(outDir, { recursive: true, force: true });
@@ -292,6 +317,23 @@ describe('Search Console collector secrecy', () => {
     assert.equal(assertNoSecrets('{"ok":true}', { property: 'sc-domain:example.test' }), '{"ok":true}');
   });
 
+  it('publishes query pages only above the floor and as bare paths in every committed snapshot', () => {
+    assert.throws(
+      () => assertPublishableQueryPages({ rows: [{ query: 'rare', pages: [{ path: '/', impressions: 19 }] }] }, 'probe'),
+      /below the floor/,
+    );
+    assert.throws(
+      () => assertPublishableQueryPages({ rows: [{ query: 'q', pages: [{ path: 'https://www.worldmonitor.app/', impressions: 20 }] }] }, 'probe'),
+      /not a bare path/,
+    );
+    const directory = repoPath('docs/research/seo-ai-visibility/gsc');
+    for (const name of readdirSync(directory).filter((entry) => entry.endsWith('.json'))) {
+      const snapshot = JSON.parse(readFileSync(join(directory, name), 'utf8'));
+      const list = snapshot.performance?.queryPages;
+      if (list) assertPublishableQueryPages(list, name);
+    }
+  });
+
   it('keeps every committed research artifact free of credential markers', () => {
     const root = repoPath('docs/research/seo-ai-visibility');
     const walk = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -402,10 +444,13 @@ describe('Search Console collector units', () => {
     const { snapshot } = await collect();
     const markdown = renderGscMarkdown(snapshot);
     assert.match(markdown, /## By page family/);
-    assert.match(markdown, /## By response kind/);
+    assert.match(markdown, /## By declared kind/);
+    assert.match(markdown, /### Observed response-kind mismatches/);
+    assert.match(markdown, /\| https:\/\/www\.worldmonitor\.app\/pricing\.md \| markdown-twin \| html \| text\/html; charset=utf-8 \|/);
     assert.match(markdown, /## By host/);
     assert.match(markdown, /## Sampling/);
     assert.match(markdown, /Property identifier: withheld/);
+    assert.ok(markdown.endsWith('\n') && !markdown.endsWith('\n\n'), 'markdown ends with a single newline');
   });
 
   it('rejects an empty inventory rather than reporting an empty snapshot', async () => {
@@ -724,6 +769,217 @@ describe('Search Console site totals and brand split', () => {
     }
   });
 
+  it('joins non-brand queries to their page and desktop share across paginated rows', async () => {
+    const { snapshot } = await collect();
+    const list = snapshot.performance.nonBrandQueries;
+    assert.equal(list.status, 'available');
+    assert.equal(list.window, '28d');
+    assert.deepEqual(list.rows.map((row) => row.query), [
+      'kerch strait',
+      'pizza index',
+      'quiet desktop query',
+    ]);
+    const pizza = list.rows[1];
+    assert.equal(pizza.page, 'https://www.worldmonitor.app/blog/glossary/pentagon-pizza-index/');
+    assert.equal(pizza.impressions, 1000);
+    assert.equal(pizza.clicks, 13);
+    assert.equal(pizza.position, 7.2);
+    assert.equal(pizza.desktopShare, 0.2);
+    assert.equal(pizza.likelyAutomated, false);
+  });
+
+  it('flags only zero-click, nearly all-desktop queries with enough impressions', async () => {
+    const { snapshot } = await collect();
+    const list = snapshot.performance.nonBrandQueries;
+    const flagged = list.rows.filter((row) => row.likelyAutomated).map((row) => row.query);
+    assert.deepEqual(flagged, ['kerch strait']);
+    assert.equal(list.rows.find((row) => row.query === 'quiet desktop query').desktopShare, 1);
+    assert.deepEqual(list.summary, {
+      queries: 4,
+      nonBrandImpressions: 2155,
+      likelyAutomatedQueries: 1,
+      likelyAutomatedImpressions: 1000,
+      nonBrandImpressionsExcludingLikelyAutomated: 1155,
+    });
+  });
+
+  it('keeps rare queries out of the committed list but inside the summary', async () => {
+    const { snapshot } = await collect();
+    const list = snapshot.performance.nonBrandQueries;
+    assert.equal(list.rows.some((row) => row.query === 'tiny query'), false);
+    assert.equal(list.summary.queries, 4);
+  });
+
+  it('reports the query list as unavailable when its view was not collected', async () => {
+    const { snapshot, markdown } = await collect(`${FIXTURES}quota/`);
+    const list = snapshot.performance.nonBrandQueries;
+    assert.equal(list.status, 'unavailable');
+    assert.equal(list.summary, null);
+    assert.deepEqual(list.rows, []);
+    assert.match(list.reason, /queryNonBrandDevice view was not collected/);
+    assert.match(markdown, /Non-brand queries: unavailable/);
+  });
+
+  it('summarizes low-click non-brand queries and names the automated ones', async () => {
+    const { markdown } = await collect();
+    assert.match(markdown, /### Non-brand queries with few clicks \(28d\)/);
+    assert.match(markdown, /1 of 4 non-brand queries look automated, 1000 of 2155 impressions/);
+    assert.match(markdown, /\| kerch strait \| \/chokepoints\/kerch-strait\/ \| 1000 \| 0 \| 0\.0% \| 9\.2 \| 98% \| yes \|/);
+  });
+
+  it('asks Google for the query rows by device and by page, without brand queries', async () => {
+    const bodies = [];
+    const transport = createLiveTransport({
+      accessToken: 't',
+      property: 'sc-domain:example.com',
+      fetchImpl: async (_url, init) => {
+        bodies.push(JSON.parse(init.body));
+        return jsonResponse(200, { rows: [] });
+      },
+      sleep: async () => {},
+    });
+    const window = { startDate: '2026-08-27', endDate: '2026-09-23' };
+    await transport.searchAnalytics({ dimension: 'queryNonBrandDevice', page: 0, ...window });
+    await transport.searchAnalytics({ dimension: 'queryNonBrandPage', page: 0, ...window });
+    assert.deepEqual(bodies[0].dimensions, ['query', 'device']);
+    assert.deepEqual(bodies[1].dimensions, ['query', 'page']);
+    for (const body of bodies) {
+      assert.equal(body.dimensionFilterGroups[0].filters[0].operator, 'excludingRegex');
+    }
+  });
+
+  it('compares the unrounded desktop share with the automated cutoff', () => {
+    const row = (device, impressions) => ({ key: 'near cutoff', secondKey: device, clicks: 0, impressions, position: 5 });
+    const list = buildNonBrandQueries({
+      window: { label: '28d' },
+      device: { rows: [row('DESKTOP', 8999), row('MOBILE', 1001)], truncationReason: null, recorded: true },
+      page: { rows: [], truncationReason: null, recorded: true },
+    });
+    assert.equal(list.rows[0].desktopShare, 0.9);
+    assert.equal(list.rows[0].likelyAutomated, false);
+  });
+
+  it('withholds top pages and says why when the page view is cut short', async () => {
+    const { snapshot } = await collect();
+    const list = buildNonBrandQueries({
+      window: { label: '28d' },
+      device: {
+        rows: [{ key: 'pizza index', secondKey: 'MOBILE', clicks: 0, impressions: 500, position: 5 }],
+        truncationReason: null,
+        recorded: true,
+      },
+      page: {
+        rows: [{ key: 'pizza index', secondKey: 'https://www.worldmonitor.app/', clicks: 0, impressions: 9, position: 5 }],
+        truncationReason: 'searchanalytics quota was exhausted after 1 queryNonBrandPage rows: x',
+        recorded: true,
+      },
+    });
+    assert.equal(list.status, 'partial');
+    assert.equal(list.rows[0].page, null);
+    const copy = structuredClone(snapshot);
+    copy.performance.nonBrandQueries = list;
+    assert.match(renderGscMarkdown(copy), /Top pages are withheld: searchanalytics quota was exhausted/);
+  });
+
+  it('lists every www page each non-brand query showed over the widest window', async () => {
+    const { snapshot } = await collect();
+    const list = snapshot.performance.queryPages;
+    assert.equal(list.status, 'available');
+    assert.equal(list.window, '90d');
+    assert.deepEqual(list.rows, [
+      {
+        query: 'kerch strait',
+        impressions: 3040,
+        likelyAutomated: true,
+        pages: [
+          { path: '/chokepoints/kerch-strait/', impressions: 3000, position: 9 },
+          { path: '/blog/posts/black-sea-shipping/', impressions: 40, position: 12.5 },
+        ],
+      },
+      {
+        query: 'bab el mandeb',
+        impressions: 25,
+        likelyAutomated: false,
+        pages: [{ path: '/chokepoints/bab-el-mandeb/', impressions: 25, position: 6 }],
+      },
+    ]);
+    assertPublishableQueryPages(list, 'fixture snapshot');
+  });
+
+  it('keeps a query out of the query pages until one page alone has 20 impressions', async () => {
+    const { snapshot } = await collect();
+    // 15 + 10 page rows can be one search counted twice, so the sum is no floor.
+    assert.equal(snapshot.performance.queryPages.rows.some((row) => row.query === 'split query'), false);
+  });
+
+  it('reports the query pages as unavailable when the view was not collected or was cut short', async () => {
+    const { snapshot } = await collect(`${FIXTURES}quota/`);
+    assert.equal(snapshot.performance.queryPages.status, 'unavailable');
+    assert.match(snapshot.performance.queryPages.reason, /90d queryNonBrandPage view was not collected/);
+    assert.deepEqual(snapshot.performance.queryPages.rows, []);
+
+    const cut = buildQueryPages({
+      window: { label: '90d' },
+      page: {
+        rows: [{ key: 'pizza index', secondKey: 'https://www.worldmonitor.app/', clicks: 0, impressions: 90, position: 5 }],
+        truncationReason: 'stopped after 40 pages of queryNonBrandPage rows',
+        recorded: true,
+      },
+    }, { status: 'available', window: '28d', rows: [] });
+    assert.equal(cut.status, 'unavailable');
+    assert.equal(cut.reason, 'stopped after 40 pages of queryNonBrandPage rows');
+    assert.deepEqual(cut.rows, []);
+  });
+
+  it('caps the query pages at 500 queries of 10 pages and leaves automation unknown without the device view', () => {
+    const rows = [];
+    for (let query = 0; query < 501; query += 1) {
+      rows.push({ key: `query ${query}`, secondKey: 'https://www.worldmonitor.app/', clicks: 0, impressions: 1000 - query, position: 4 });
+    }
+    for (let page = 0; page < 12; page += 1) {
+      rows.push({ key: 'query 0', secondKey: `https://www.worldmonitor.app/p${page}/`, clicks: 0, impressions: 30, position: 8 });
+    }
+    const list = buildQueryPages(
+      { window: { label: '90d' }, page: { rows, truncationReason: null, recorded: true } },
+      { status: 'unavailable', window: '28d', rows: [] },
+    );
+    assert.equal(list.rows.length, 500);
+    assert.equal(list.rows.at(-1).query, 'query 499');
+    assert.equal(list.rows[0].pages.length, 10);
+    assert.equal(list.rows[0].impressions, 1000 + 12 * 30);
+    assert.equal(list.rows[0].likelyAutomated, null);
+  });
+
+  it('publishes a query only when one URL alone reaches the floor', () => {
+    const page = (key, url, impressions) => ({ key, secondKey: `https://www.worldmonitor.app${url}`, clicks: 0, impressions, position: 6 });
+    const list = buildQueryPages(
+      {
+        window: { label: '90d' },
+        page: {
+          rows: [
+            page('merged variants', '/tools/', 15),
+            page('merged variants', '/tools/#faq', 10),
+            page('one url', '/crises/', 20),
+            page('one url', '/crises/?x=1', 4),
+          ],
+          truncationReason: null,
+          recorded: true,
+        },
+      },
+      { status: 'available', window: '28d', rows: [] },
+    );
+    assert.deepEqual(list.rows.map((row) => row.query), ['one url']);
+    assert.deepEqual(list.rows[0].pages, [{ path: '/crises/', impressions: 24, position: 6 }]);
+  });
+
+  it('keeps Markdown in a query cell from rendering as links, images or HTML', () => {
+    const cell = queryCell('[x](https://a.example/) <img src=y> ![i](z) www.a.example `c` *b* _d_ ~e~');
+    assert.doesNotMatch(cell, /(?<!\\)</);
+    for (const live of ['[x](', '![i]', 'https://', 'www.a', '`c`', '*b*', '_d_', '~e~']) {
+      assert.equal(cell.includes(live), false, `${live} stays live in ${cell}`);
+    }
+  });
+
   it('escapes backslashes and pipes in a query cell', async () => {
     const { snapshot } = await collect();
     const copy = structuredClone(snapshot);
@@ -871,5 +1127,417 @@ describe('Search Console live transport resilience', () => {
       () => assertNoSecrets(JSON.stringify({ property: 'sc-domain:worldmonitor.app' }), { property: 'sc-domain:worldmonitor.app' }),
       /refusing to write/,
     );
+  });
+});
+
+describe('Search Console reviewed-query lookups', () => {
+  const lookupOf = (snapshot, label, queryId) => snapshot.reviewedQueries.windows
+    .find((window) => window.label === label)
+    .lookups.find((lookup) => lookup.queryId === queryId);
+  const exportedRow = (exported, label, queryId) => exported.windows
+    .find((window) => window.label === label)
+    .queryRows.find((row) => row.queryId === queryId);
+
+  it('looks up every reviewed query in every window and records the query set identity', async () => {
+    const { snapshot } = await collect();
+    const section = snapshot.reviewedQueries;
+    assert.equal(section.querySetId, querySet.querySetId);
+    assert.equal(section.querySetDigest, computeQuerySetDigest(querySet));
+    assert.equal(section.operator, 'equals');
+    assert.deepEqual(section.windows.map((window) => window.label), ['28d', '90d']);
+    for (const window of section.windows) {
+      assert.deepEqual(
+        window.lookups.map((lookup) => lookup.queryId),
+        querySet.queries.map((query) => query.id),
+      );
+    }
+  });
+
+  it('matches a reviewed query on the lowercased, space-collapsed text Google stores', async () => {
+    const { snapshot } = await collect();
+    const pricing = lookupOf(snapshot, '28d', 'q23');
+    assert.equal(pricing.query, 'World Monitor pricing');
+    assert.equal(pricing.expression, 'world monitor pricing');
+    assert.equal(pricing.status, 'reported');
+    assert.equal(pricing.reason, null);
+    assert.deepEqual(
+      [pricing.clicks, pricing.impressions, pricing.position],
+      [2, 40, 6.5],
+    );
+    const row = exportedRow(toScorecardSearchExport(snapshot, { querySet }), '28d', 'q23');
+    assert.deepEqual(row, {
+      queryId: 'q23',
+      query: 'World Monitor pricing',
+      clicks: 2,
+      impressions: 40,
+      ctr: 0.05,
+      position: 6.5,
+      reason: null,
+    });
+
+    const expressions = [];
+    const spaced = {
+      ...querySet,
+      queries: [{ ...querySet.queries[22], query: '  World   Monitor PRICING ' }],
+    };
+    const section = (await collectFrom({
+      ...memoryTransport(),
+      lookupQuery: async ({ expression }) => { expressions.push(expression); return { rows: [] }; },
+    }, { querySet: spaced })).reviewedQueries;
+    assert.deepEqual(expressions, ['world monitor pricing']);
+    assert.equal(section.windows[0].lookups[0].expression, 'world monitor pricing');
+  });
+
+  it('reports a query Google returns no row for as not reported, never as zero', async () => {
+    const { snapshot } = await collect();
+    const gdelt = lookupOf(snapshot, '28d', 'q18');
+    assert.equal(gdelt.status, 'not-reported');
+    assert.match(gdelt.reason, /not reported by Search Console/i);
+    assert.deepEqual([gdelt.clicks, gdelt.impressions, gdelt.position], [null, null, null]);
+
+    const exported = toScorecardSearchExport(snapshot, { querySet });
+    const row = exportedRow(exported, '28d', 'q18');
+    assert.deepEqual(
+      [row.clicks, row.impressions, row.ctr, row.position],
+      [null, null, null, null],
+    );
+    assert.match(row.reason, /privacy threshold/);
+
+    const normalized = normalizeSearchExport(exported, {
+      querySet,
+      observedAt: '2026-09-24T00:00:00Z',
+      provider: 'Google Search Console',
+      schemaVersion: 2,
+    });
+    const normalizedRow = normalized.queryRows.find(
+      (entry) => entry.windowLabel === '28d' && entry.queryId === 'q18',
+    );
+    assert.deepEqual(normalizedRow.metrics, {
+      impressions: null, clicks: null, ctr: null, averagePosition: null,
+    });
+    assert.equal(normalizedRow.reason, row.reason);
+    assert.equal(normalized.status, 'partial');
+  });
+
+  it('records a failed or unrecorded lookup as unavailable with its reason and keeps going', async () => {
+    const { snapshot } = await collect();
+    const failed = lookupOf(snapshot, '28d', 'q12');
+    assert.equal(failed.status, 'unavailable');
+    assert.match(failed.reason, /lookup failed: .*HTTP 500/);
+    const unrecorded = lookupOf(snapshot, '28d', 'q01');
+    assert.equal(unrecorded.status, 'unavailable');
+    assert.match(unrecorded.reason, /no lookup was recorded/);
+    assert.equal(lookupOf(snapshot, '90d', 'q23').status, 'reported');
+    assert.equal(snapshot.reviewedQueries.status, 'partial');
+    assert.match(snapshot.reviewedQueries.reason, /28d: 23 of 25 lookups unavailable/);
+
+    const row = exportedRow(toScorecardSearchExport(snapshot, { querySet }), '28d', 'q12');
+    assert.deepEqual([row.impressions, row.clicks], [null, null]);
+    assert.match(row.reason, /HTTP 500/);
+  });
+
+  it('stops looking up once the quota runs out and says so for every remaining query', async () => {
+    let calls = 0;
+    const snapshot = await collectFrom({
+      ...memoryTransport(),
+      lookupQuery: async () => {
+        calls += 1;
+        if (calls === 2) throw new QuotaExhaustedError('Search Console daily quota is exhausted (HTTP 429)');
+        return { rows: [] };
+      },
+    }, { querySet });
+    assert.equal(calls, 2);
+    const [window] = snapshot.reviewedQueries.windows;
+    assert.equal(window.lookups[0].status, 'not-reported');
+    for (const lookup of window.lookups.slice(1)) {
+      assert.equal(lookup.status, 'unavailable');
+      assert.match(lookup.reason, /quota was exhausted/);
+    }
+    assert.equal(snapshot.reviewedQueries.status, 'partial');
+  });
+
+  it('records a row with missing counts as unavailable instead of filling in a zero', async () => {
+    const snapshot = await collectFrom({
+      ...memoryTransport(),
+      lookupQuery: async ({ expression }) => ({ rows: [{ keys: [expression], impressions: 12, position: 4 }] }),
+    }, { querySet });
+    const [lookup] = snapshot.reviewedQueries.windows[0].lookups;
+    assert.equal(lookup.status, 'unavailable');
+    assert.match(lookup.reason, /without clicks or impressions/);
+    assert.deepEqual([lookup.clicks, lookup.impressions, lookup.position], [null, null, null]);
+  });
+
+  it('is unavailable with a reason when no query set is supplied', async () => {
+    const snapshot = await collectFrom(memoryTransport());
+    assert.equal(snapshot.reviewedQueries.status, 'unavailable');
+    assert.match(snapshot.reviewedQueries.reason, /no reviewed query set was supplied/);
+    assert.deepEqual(snapshot.reviewedQueries.windows, []);
+  });
+
+  it('refuses to map lookups that were made for a different query set', async () => {
+    const { snapshot } = await collect();
+    const edited = structuredClone(querySet);
+    edited.queries[22].query = 'World Monitor price';
+    const exported = toScorecardSearchExport(snapshot, { querySet: edited });
+    for (const window of exported.windows) assert.deepEqual(window.queryRows, []);
+    assert.match(exported.reason, /lookups were made for query set seo-ai-visibility-v1 \(sha256:[0-9a-f]{12}/);
+    assert.match(exported.reason, /not the supplied/);
+  });
+
+  it('maps a snapshot that predates the lookups to no query rows, with the reason', () => {
+    const committed = JSON.parse(readFileSync(
+      repoPath('docs/research/seo-ai-visibility/gsc/2026-11-03.json'),
+      'utf8',
+    ));
+    assert.equal(committed.reviewedQueries, undefined);
+    const exported = toScorecardSearchExport(committed, { querySet });
+    for (const window of exported.windows) assert.deepEqual(window.queryRows, []);
+    assert.match(exported.reason, /predates reviewed-query lookups/);
+    assert.doesNotMatch(exported.reason, /top 20/);
+  });
+
+  it('summarizes how many reviewed queries Google reported in the markdown', async () => {
+    const { markdown } = await collect();
+    assert.match(markdown, /### Reviewed queries/);
+    assert.match(markdown, /\| 28d \| 25 \| 1 \| 1 \| 23 \|/);
+    assert.match(markdown, /\| World Monitor pricing \| 40 \| 2 \| 5\.0% \| 6\.5 \|/);
+  });
+
+  it('asks Google for an exact match on the query dimension, retrying a 5xx', async () => {
+    const bodies = [];
+    let calls = 0;
+    const transport = createLiveTransport({
+      accessToken: 't',
+      property: 'sc-domain:example.com',
+      fetchImpl: async (_url, init) => {
+        calls += 1;
+        bodies.push(JSON.parse(init.body));
+        return calls === 1 ? jsonResponse(503, {}) : jsonResponse(200, { responseAggregationType: 'byProperty' });
+      },
+      sleep: async () => {},
+    });
+    const response = await transport.lookupQuery({
+      expression: 'world monitor pricing',
+      startDate: '2026-08-27',
+      endDate: '2026-09-23',
+    });
+    assert.deepEqual(response, { responseAggregationType: 'byProperty' });
+    assert.equal(calls, 2);
+    // Without a dimension Google answers an unknown query with a zero row;
+    // grouped by query it answers with no row, which is the honest outcome.
+    assert.deepEqual(bodies[1].dimensions, ['query']);
+    assert.deepEqual(bodies[1].dimensionFilterGroups[0].filters, [
+      { dimension: 'query', operator: 'equals', expression: 'world monitor pricing' },
+    ]);
+    assert.equal(bodies[1].dataState, 'final');
+    assert.deepEqual([bodies[1].startDate, bodies[1].endDate], ['2026-08-27', '2026-09-23']);
+  });
+});
+
+describe('watched pages', () => {
+  const inventory = { urls: [{ url: 'https://www.worldmonitor.app/crises/how-many-wars/' }, { url: 'https://www.worldmonitor.app/tools/free-osint-tool/' }] };
+  const records = [{
+    url: 'https://www.worldmonitor.app/crises/how-many-wars/',
+    indexStatus: { verdict: 'PASS', coverageState: 'Submitted and indexed', lastCrawlTime: '2026-11-30T04:39:34Z', googleCanonical: 'https://www.worldmonitor.app/crises/how-many-wars/' },
+    indexStatusReason: null,
+    probe: { status: 200 },
+  }];
+  const performance = (truncationReason) => [{
+    window: { label: '28d' },
+    dimensions: { page: { recorded: true, truncationReason, rows: [{ key: 'https://www.worldmonitor.app/crises/how-many-wars/', clicks: 3, impressions: 120, position: 7.5 }] } },
+  }];
+  const list = parseWatchList({ pages: [
+    { path: '/crises/how-many-wars/', label: 'How many wars', issue: 11509 },
+    { path: '/tools/free-osint-tool/', label: 'Free OSINT tool' },
+    { path: '/tools/not-shipped/', label: 'Not shipped' },
+  ] });
+
+  it('records each watched page with its own state, and no state for a page it could not inspect', () => {
+    const [wars, osint, missing] = buildWatchedPages(list, inventory, records, performance(null));
+    assert.equal(wars.coverageState, 'Submitted and indexed');
+    assert.equal(wars.lastCrawlTime, '2026-11-30T04:39:34Z');
+    assert.deepEqual(wars.windows, [{ label: '28d', clicks: 3, impressions: 120, position: 7.5 }]);
+    assert.equal(osint.inSitemap, true);
+    assert.equal(osint.coverageState, null, 'declared but not inspected is not "not indexed"');
+    assert.match(osint.reason, /not inspected/);
+    assert.equal(missing.inSitemap, false);
+    assert.match(missing.reason, /not declared in any sitemap/);
+  });
+
+  it('counts a page absent from a complete page view as zero and from a truncated one as unmeasured', () => {
+    assert.equal(buildWatchedPages(list, inventory, records, performance(null))[1].windows[0].impressions, 0);
+    assert.equal(buildWatchedPages(list, inventory, records, performance('quota ran out'))[1].windows[0].impressions, null);
+  });
+
+  it('is null without a watch list and rejects a list that is not site paths', () => {
+    assert.equal(buildWatchedPages(null, inventory, records, performance(null)), null);
+    assert.throws(() => parseWatchList({ pages: [{ path: 'https://evil.example/', label: 'x' }] }), /not a site path/);
+    assert.throws(() => parseWatchList({ pages: [{ path: '/a/', label: 'a' }, { path: '/a/', label: 'b' }] }), /listed twice/);
+  });
+
+  it('keeps the committed watch list valid', () => {
+    const committed = parseWatchList(JSON.parse(readFileSync(repoPath('docs/research/seo-ai-visibility/watched-pages.json'), 'utf8')));
+    assert.ok(committed.length > 0);
+  });
+});
+
+describe('non-brand position buckets and mix-adjusted CTR', () => {
+  it('groups queries by position bucket while separating automated desktop rows', async () => {
+    assert.equal(classifyPositionBucket(1)?.id, 'pos_1_3');
+    assert.equal(classifyPositionBucket(3)?.id, 'pos_1_3');
+    assert.equal(classifyPositionBucket(4.2)?.id, 'pos_3_5');
+    assert.equal(classifyPositionBucket(8.7)?.id, 'pos_5_10');
+    assert.equal(classifyPositionBucket(15)?.id, 'pos_10_20');
+    assert.equal(classifyPositionBucket(24)?.id, 'pos_20_plus');
+
+    const { snapshot, markdown } = await collect();
+    const pb = snapshot.performance.nonBrandQueries.positionBuckets;
+    assert.equal(pb.totalQueries, 4);
+    assert.equal(pb.humanQueries, 3);
+    assert.equal(pb.totalImpressions, 2155);
+    assert.equal(pb.humanImpressions, 1155);
+    const pos5to10 = pb.buckets.find((bucket) => bucket.id === 'pos_5_10');
+    assert.equal(pos5to10.queries, 3);
+    assert.equal(pos5to10.humanQueries, 2);
+    assert.equal(pos5to10.impressions, 2150);
+    assert.equal(pos5to10.humanImpressions, 1150);
+    assert.equal(pos5to10.humanClicks, 13);
+    assert.equal(pos5to10.humanCtr, 0.0113);
+    assert.match(markdown, /### Non-brand position buckets \(28d\)/);
+    assert.match(markdown, /\| 5-10 \| 3 \| 2150 \| 13 \| 0\.6% \| 1150 \| 13 \| 1\.1% \| 8\.05 \|/);
+  });
+
+  it('separates pure impression-mix shift from within-bucket CTR changes', () => {
+    const reference = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+    ]);
+    // Pure mix shift: Pos 5-10 impressions explode 10x while within-bucket CTRs stay 10% and 1%.
+    const pureMixShift = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 100, impressions: 10000, position: 8.0, likelyAutomated: false },
+    ]);
+    const mix = computeMixAdjustedCtr(pureMixShift.buckets, reference.buckets);
+    assert.equal(mix.referenceCtr, 0.055);
+    assert.equal(mix.currentUnadjustedCtr, 0.0182);
+    assert.equal(mix.mixAdjustedCtr, 0.055);
+    assert.equal(mix.withinBucketDelta, 0);
+    assert.equal(mix.mixShiftDelta, -0.0368);
+
+    // True CTR drop inside Pos 1-3 (10% -> 5%) with identical weights.
+    const trueCtrDrop = buildPositionBuckets([
+      { query: 'a', clicks: 50, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+    ]);
+    const drop = computeMixAdjustedCtr(trueCtrDrop.buckets, reference.buckets);
+    assert.equal(drop.mixAdjustedCtr, 0.03);
+    assert.equal(drop.withinBucketDelta, -0.025);
+    assert.equal(drop.mixShiftDelta, 0);
+
+    // Partial coverage: new Pos 20+ search traffic appears while Pos 1-3 is unchanged.
+    const withNewBucket = buildPositionBuckets([
+      { query: 'a', clicks: 100, impressions: 1000, position: 2.0, likelyAutomated: false },
+      { query: 'b', clicks: 10, impressions: 1000, position: 8.0, likelyAutomated: false },
+      { query: 'c', clicks: 5, impressions: 8000, position: 24.0, likelyAutomated: false },
+    ]);
+    const partial = computeMixAdjustedCtr(withNewBucket.buckets, reference.buckets);
+    assert.equal(partial.matchedBuckets, 2);
+    assert.equal(partial.matchedCurrentImpressionShare, 0.2);
+    assert.equal(partial.matchedReferenceImpressionShare, 1);
+    assert.equal(partial.overallReferenceCtr, 0.055);
+    assert.equal(partial.overallCurrentCtr, 0.0115);
+  });
+
+  it('renders mix-adjusted CTR comparison when previousSnapshot is supplied', async () => {
+    const { snapshot } = await collect();
+    const previous = structuredClone(snapshot);
+    previous.observedAt = '2026-09-17T00:00:00Z';
+    const md = renderGscMarkdown(snapshot, { previousSnapshot: previous });
+    assert.match(md, /Mix-adjusted human CTR vs `2026-09-17` \(2 matched buckets\):/);
+
+    const partialPrevious = structuredClone(snapshot);
+    partialPrevious.observedAt = '2026-09-17T00:00:00Z';
+    partialPrevious.performance.nonBrandQueries.positionBuckets = buildPositionBuckets([
+      { query: 'q1', clicks: 13, impressions: 1150, position: 8.0, likelyAutomated: false },
+    ]);
+    const partialMd = renderGscMarkdown(snapshot, { previousSnapshot: partialPrevious });
+    assert.match(partialMd, /covering 99\.6% of current \/ 100\.0% of prior impressions\): matched-only/);
+  });
+
+  it('uses unrounded average position for bucket selection when rounded position hits boundary', () => {
+    const res = buildNonBrandQueries({
+      window: { label: '28d' },
+      device: {
+        recorded: true,
+        truncationReason: null,
+        rows: [
+          { key: 'exact three', secondKey: 'DESKTOP', clicks: 5, impressions: 100, position: 3 },
+          { key: 'slightly above three', secondKey: 'DESKTOP', clicks: 2, impressions: 249, position: 3 },
+          { key: 'slightly above three', secondKey: 'MOBILE', clicks: 0, impressions: 1, position: 4 },
+        ],
+      },
+      page: { recorded: true, truncationReason: null, rows: [] },
+    });
+    const pos1to3 = res.positionBuckets.buckets.find((bucket) => bucket.id === 'pos_1_3');
+    const pos3to5 = res.positionBuckets.buckets.find((bucket) => bucket.id === 'pos_3_5');
+    assert.equal(pos1to3.queries, 1);
+    assert.equal(pos1to3.impressions, 100);
+    assert.equal(pos3to5.queries, 1);
+    assert.equal(pos3to5.impressions, 250);
+    assert.equal(res.rows.every((row) => !('rawPosition' in row)), true);
+  });
+
+  it('excludes indexed states from Top declined reasons and labels requested vs last returned daily cutoff', async () => {
+    const { snapshot } = await collect();
+    const copy = structuredClone(snapshot);
+    copy.indexation.byFamily.documentation = {
+      declared: 187,
+      inspected: 187,
+      indexed: 172,
+      indexedReason: null,
+      indexedShare: { value: 172 / 187, numerator: 172, denominator: 187, basis: 'inspected', extrapolated: false, reason: null },
+      crawledNotIndexed: 14,
+      discoveredNotCrawled: 0,
+      servingNoindex: 0,
+      coverageStates: {
+        'Submitted and indexed': 172,
+        'Crawled - currently not indexed': 14,
+        'Excluded by ‘noindex’ tag': 1,
+      },
+    };
+    copy.performance.daily = {
+      status: 'available',
+      reason: null,
+      startDate: '2026-09-16',
+      endDate: '2026-12-14',
+      rows: [
+        { date: '2026-12-11', impressions: 100, clicks: 10, nonBrandImpressions: 60, nonBrandClicks: 4 },
+        { date: '2026-12-12', impressions: 120, clicks: 12, nonBrandImpressions: 70, nonBrandClicks: 5 },
+      ],
+    };
+    const markdown = renderGscMarkdown(copy);
+    assert.match(
+      markdown,
+      /\| documentation \| 187 \| 187 \| 172 \| 92\.0% \| Crawled - currently not indexed \(14\); Excluded by ‘noindex’ tag \(1\) \|/,
+    );
+    assert.match(markdown, /\| homepage \| 1 \| 1 \| 1 \| 100\.0% \| None \|/);
+    assert.doesNotMatch(markdown, /Submitted and indexed \(172\)/);
+    assert.match(
+      markdown,
+      /By property, requested 2026-09-16 to 2026-12-14, last returned date 2026-12-12, final data only\./,
+    );
+  });
+
+  it('exports declaredPages on complete GSC snapshots and null when incomplete', async () => {
+    const { snapshot } = await collect();
+    const complete = structuredClone(snapshot);
+    complete.indexation.sample.complete = true;
+    const exportedComplete = toScorecardSearchExport(complete);
+    assert.equal(exportedComplete.windows[0].declaredPages, complete.indexation.htmlPages.declared);
+
+    const incomplete = structuredClone(snapshot);
+    incomplete.indexation.sample.complete = false;
+    const exportedIncomplete = toScorecardSearchExport(incomplete);
+    assert.equal(exportedIncomplete.windows[0].declaredPages, null);
   });
 });

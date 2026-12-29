@@ -33,6 +33,53 @@ describe('thermal escalation model', () => {
     assert.equal(clusters[1].detections.length, 1);
   });
 
+  it('takes cluster country and context from the detection country label', () => {
+    const nowMs = Date.UTC(2026, 2, 17, 12, 0, 0);
+    const result = computeThermalEscalationWatch([
+      makeDetection('iq', 30.2813, 47.3688, nowMs - 60 * 60 * 1000, { region: 'Iraq' }),
+      makeDetection('ae', 24.45, 54.38, nowMs - 60 * 60 * 1000, { region: 'United Arab Emirates' }),
+      makeDetection('sea', 24.85722, 53.71148, nowMs - 60 * 60 * 1000, { region: 'Other' }),
+    ], emptyThermalEscalationWatch(), { nowMs });
+    const byRegion = Object.fromEntries(result.watch.clusters.map((c) => [c.regionLabel, c]));
+    assert.equal(byRegion.Iraq.countryCode, 'IQ');
+    assert.equal(byRegion.Iraq.countryName, 'Iraq');
+    assert.equal(byRegion.Iraq.context, 'THERMAL_CONTEXT_CONFLICT_ADJACENT');
+    assert.equal(byRegion['United Arab Emirates'].countryCode, 'AE');
+    assert.equal(byRegion['United Arab Emirates'].context, 'THERMAL_CONTEXT_WILDLAND');
+    assert.equal(byRegion.Other.countryCode, 'XX');
+    assert.equal(byRegion.Other.context, 'THERMAL_CONTEXT_WILDLAND');
+  });
+
+  it('keeps a separate baseline for each country when clusters on both sides of a border share a cell', () => {
+    const hour = 60 * 60 * 1000;
+    const run1Ms = Date.UTC(2026, 2, 17, 12, 0, 0);
+    const run2Ms = run1Ms + 3 * hour;
+    const side = (prefix, region, lat, lon, count, frp, atMs) => Array.from({ length: count }, (_, i) =>
+      makeDetection(`${prefix}${i}`, lat + i * 0.001, lon, atMs - hour, { region, frp }));
+    const run1 = computeThermalEscalationWatch([
+      ...side('iq', 'Iraq', 30.25, 47.4, 4, 20, run1Ms),
+      ...side('ir', 'Iran', 30.3, 47.6, 4, 20, run1Ms),
+    ], emptyThermalEscalationWatch(), { nowMs: run1Ms });
+    const run2 = computeThermalEscalationWatch(
+      side('iq2-', 'Iraq', 30.25, 47.4, 6, 140 / 6, run2Ms),
+      run1.history,
+      { nowMs: run2Ms },
+    );
+    const [iraq] = run2.watch.clusters;
+    assert.equal(iraq.baselineExpectedCount, 4);
+    assert.equal(iraq.baselineExpectedFrp, 80);
+    assert.equal(iraq.frpDelta, 60);
+  });
+
+  it('takes the Lebanon context as conflict-adjacent', () => {
+    const nowMs = Date.UTC(2026, 2, 17, 12, 0, 0);
+    const result = computeThermalEscalationWatch([
+      makeDetection('lb', 33.27, 35.4, nowMs - 60 * 60 * 1000, { region: 'Lebanon' }),
+    ], emptyThermalEscalationWatch(), { nowMs });
+    assert.equal(result.watch.clusters[0].countryCode, 'LB');
+    assert.equal(result.watch.clusters[0].context, 'THERMAL_CONTEXT_CONFLICT_ADJACENT');
+  });
+
   it('builds an elevated or stronger conflict-adjacent cluster from raw detections', () => {
     const nowMs = Date.UTC(2026, 2, 17, 12, 0, 0);
     const detections = [
@@ -90,5 +137,72 @@ describe('thermal escalation model', () => {
     };
     const result = computeThermalEscalationWatch([prescribed], { cells: {} }, { nowMs });
     assert.equal(result.watch.clusters.length, 0);
+  });
+
+  it('compacts history to v2 tuples, prunes entries older than 7 days, and migrates v1 cells', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const nowMs = Date.UTC(2026, 2, 20, 12, 0, 0);
+    const previousHistory = {
+      updatedAt: new Date(nowMs - 3 * 60 * 60 * 1000).toISOString(),
+      cells: {
+        // Legacy v1 object cell with both in-window (<7d) and expired (>7d) entries.
+        '50.5:30.5': {
+          entries: [
+            { observedAt: new Date(nowMs - 10 * day).toISOString(), observationCount: 99, totalFrp: 999, status: 'THERMAL_STATUS_SPIKE' },
+            { observedAt: new Date(nowMs - 2 * day).toISOString(), observationCount: 2, totalFrp: 20, status: 'THERMAL_STATUS_NORMAL' },
+          ],
+        },
+        // Orphaned cell with only >7d entries should be pruned completely.
+        '10.0:10.0': {
+          entries: [
+            { observedAt: new Date(nowMs - 8 * day).toISOString(), observationCount: 5, totalFrp: 50, status: 'THERMAL_STATUS_NORMAL' },
+          ],
+        },
+      },
+    };
+    const detections = [
+      makeDetection('a', 50.45, 30.52, nowMs - 60 * 60 * 1000, { frp: 30 }),
+      makeDetection('b', 50.46, 30.53, nowMs - 30 * 60 * 1000, { frp: 40 }),
+    ];
+
+    const run1 = computeThermalEscalationWatch(detections, previousHistory, { nowMs });
+    assert.equal(run1.history.v, 2);
+    assert.equal(run1.history.cells['10.0:10.0'], undefined, 'cells older than 7d are pruned');
+    assert.deepEqual(run1.history.cells['50.5:30.5|Ukraine'], [
+      [Math.round((nowMs - 2 * day) / 60_000), 2, 20],
+      [Math.round(nowMs / 60_000), 2, 70],
+    ]);
+    // Baseline ignores the 10-day-old entry (99, 999) and uses only the 2-day-old entry (2, 20).
+    assert.equal(run1.watch.clusters[0].baselineExpectedCount, 2);
+    assert.equal(run1.watch.clusters[0].baselineExpectedFrp, 20);
+
+    // Subsequent run reading compact v2 tuples computes the exact baseline and persistence.
+    const run2Ms = nowMs + 3 * 60 * 60 * 1000;
+    const run2 = computeThermalEscalationWatch(
+      [makeDetection('c', 50.45, 30.52, run2Ms - 30 * 60 * 1000, { frp: 50 })],
+      run1.history,
+      { nowMs: run2Ms },
+    );
+    assert.equal(run2.watch.clusters[0].baselineExpectedCount, 2);
+    assert.equal(run2.watch.clusters[0].baselineExpectedFrp, 45);
+    assert.equal(run2.watch.clusters[0].persistenceHours, 3);
+  });
+
+  it('evaluates the 18h persistence cutoff on the same minute-resolution clock as stored tuples', () => {
+    const hour = 60 * 60 * 1000;
+    const run1Ms = Date.UTC(2026, 2, 20, 12, 0, 20);
+    const run2Ms = run1Ms + 18 * hour;
+    const run1 = computeThermalEscalationWatch(
+      [makeDetection('a', 50.45, 30.52, run1Ms - 5 * 60_000, { frp: 80 })],
+      { cells: {} },
+      { nowMs: run1Ms },
+    );
+    const run2 = computeThermalEscalationWatch(
+      [makeDetection('b', 50.45, 30.52, run2Ms - 5 * 60_000, { frp: 80 })],
+      run1.history,
+      { nowMs: run2Ms },
+    );
+    assert.equal(run2.watch.clusters[0].persistenceHours, 18);
+    assert.equal(run2.watch.clusters[0].status, 'THERMAL_STATUS_PERSISTENT');
   });
 });

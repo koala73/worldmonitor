@@ -35,7 +35,7 @@ function requested(url: URL, key: string): string[] {
   return url.searchParams.getAll(key);
 }
 
-type Overrides = { chokepoints?: Record<string, unknown> };
+type Overrides = { chokepoints?: Record<string, unknown>; digest?: Record<string, unknown> };
 
 // Mirrors production on 2026-11-06: each quote endpoint returns only the
 // symbols it serves and names the rest as NOT_FOUND.
@@ -69,6 +69,9 @@ function productionLikeFetch(overrides: Overrides = {}) {
           upstreamUnavailable: true,
           ...overrides.chokepoints,
         });
+      case '/api/news/v1/list-feed-digest':
+        if (!overrides.digest) return new Response('{}', { status: 503 });
+        return json({ generatedAt: new Date().toISOString(), ...overrides.digest });
       default:
         return new Response('{}', { status: 503 });
     }
@@ -109,12 +112,53 @@ describe('welcome strip upgrades to live data', () => {
     assert.equal(state.chokepoints.items[0].name, 'Strait of Hormuz');
   });
 
+  // The story-matcher chunk load races a 5 s timer. Left armed after the chunk
+  // loads, it held this suite's process open for 5 s after its last test.
+  it('leaves no timer running once the strip has loaded', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter(r => r === 'Timeout').length;
+    globalThis.fetch = productionLikeFetch({
+      digest: { categories: { world: { items: [{ title: 'Fed holds rates steady', source: 'Reuters', link: 'https://www.reuters.com/a', publishedAt: Date.now(), importanceScore: 40 }] } } },
+    }) as typeof fetch;
+    const before = timers();
+    const state = await fetchLiveTeasers();
+    assert.equal(state.headlines.live, true, 'the headline path, which waits on the chunk, ran');
+    // At most: an earlier test's timer may still be clearing; this call must add none.
+    assert.ok(timers() <= before, `${timers()} timers running after the strip loaded, ${before} before`);
+  });
+
   it('keeps the published snapshot when the chokepoint rows are old', async () => {
     globalThis.fetch = productionLikeFetch({
       chokepoints: { fetchedAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() },
     }) as typeof fetch;
     const state = await fetchLiveTeasers();
     assert.equal(state.chokepoints.live, false);
+  });
+
+  // #11190: on 2026-11-23 Meduza and NV EN led the strip with the same Poland
+  // missile story under two URLs, so four rows showed three stories.
+  it('gives one live headline row to a story two outlets cover', async () => {
+    const at = Date.now();
+    const row = (title: string, source: string, link: string, importanceScore: number) => (
+      { title, source, link, publishedAt: at, importanceScore }
+    );
+    globalThis.fetch = productionLikeFetch({
+      digest: {
+        categories: {
+          europe: { items: [
+            row('All three \u2018flying objects\u2019 that fell in Poland turned out to be Russian X-101 cruise missiles', 'Meduza', 'https://meduza.io/en/news/poland', 90),
+            row('All three \u2018flying objects\u2019 that crashed in Poland were Russian Kh-101 missiles', 'NV EN', 'https://english.nv.ua/poland.html', 85),
+          ] },
+          world: { items: [
+            row('Fed holds rates steady amid inflation concerns', 'Reuters', 'https://www.reuters.com/a', 40),
+            row('Magnitude 6.8 earthquake strikes northern Chile', 'AP News', 'https://apnews.com/b', 30),
+            row('Apple unveils new AI features at WWDC keynote', 'BBC World', 'https://www.bbc.com/c', 20),
+          ] },
+        },
+      },
+    }) as typeof fetch;
+    const state = await fetchLiveTeasers();
+    assert.equal(state.headlines.live, true);
+    assert.deepEqual(state.headlines.items.map(h => h.source), ['Meduza', 'Reuters', 'AP News', 'BBC World']);
   });
 
   it('keeps the published snapshot when no chokepoint rows come back', async () => {

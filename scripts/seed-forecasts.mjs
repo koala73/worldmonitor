@@ -20,7 +20,6 @@ import {
   getLlmAttemptTimeoutMs,
   isDeepseekV4FlashModel,
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
   DEEPSEEK_V4_FLASH_LONG_COMPLETION_TIMEOUT_MS,
 } from './_llm-model-timeouts.mjs';
@@ -136,6 +135,7 @@ const MIN_HARD_RESOLUTION_PUBLISH_RATIO = 0.8;
 const PANEL_MIN_PROBABILITY = 0.1;
 const CANONICAL_PAYLOAD_SOFT_LIMIT_BYTES = 4 * 1024 * 1024;
 const ENRICHMENT_COMBINED_MAX = 5;
+const ENRICHMENT_COMBINED_MAX_TOKENS = 3000;
 const ENRICHMENT_SCENARIO_MAX = 3;
 const ENRICHMENT_MAX_PER_DOMAIN = 2;
 const ENRICHMENT_MIN_READINESS = 0.34;
@@ -2945,6 +2945,8 @@ const CRITICAL_NEWS_ULTIMATUM_RE = /\b(ultimatum|deadline|final warning|48-hour|
 const CRITICAL_NEWS_POWER_RE = /\b(power station|power plant|grid|substation|electricity|blackout)\b/i;
 const CRITICAL_NEWS_SOURCE_TYPES = new Set(['critical_news', 'critical_news_llm', 'iran_events', 'sanctions_pressure', 'thermal_escalation']);
 const CRITICAL_SIGNAL_LLM_MAX_ITEMS = 8;
+// A frame costs up to about 200 tokens, so 8 candidates need about 1,600.
+const CRITICAL_SIGNAL_LLM_MAX_TOKENS = 2500;
 const CRITICAL_SIGNAL_CACHE_TTL_SECONDS = 20 * 60;
 const IMPACT_EXPANSION_SOURCE_TYPE = 'impact_expansion';
 
@@ -3743,7 +3745,7 @@ async function extractCriticalSignalBundle(inputs) {
   const llmOptions = {
     ...criticalLlmOptions,
     stage: 'critical_signals',
-    maxTokens: 1200,
+    maxTokens: CRITICAL_SIGNAL_LLM_MAX_TOKENS,
     temperature: 0.1,
   };
   const result = await callForecastLLM(
@@ -13629,6 +13631,34 @@ function buildSimulationStructuralWorld(selectedTheaters, { stateUnits, worldSig
   };
 }
 
+const THEATER_LABEL_CONTEXT = [
+  (c) => c.marketContext?.topBucketLabel || '',
+  (c) => (c.commodityKey ? c.commodityKey.replace(/_/g, ' ').replace(/\blng\b/, 'LNG') : ''),
+  (c) => (c.routeFacilityKey && !c.routeFacilityKey.includes(':') ? c.routeFacilityKey : ''),
+];
+
+// Distinct state units can share a base label once the producer's "(domain)"
+// suffix is stripped, so qualify colliding theaters with the first context
+// that tells every member of the collision apart.
+function disambiguateTheaterLabels(theaters, candidates) {
+  const groups = new Map();
+  theaters.forEach((theater, i) => {
+    const key = theater.label.toLowerCase();
+    groups.set(key, [...(groups.get(key) || []), i]);
+  });
+  for (const indexes of groups.values()) {
+    if (indexes.length < 2) continue;
+    const contextOf = THEATER_LABEL_CONTEXT.find((pick) => {
+      const values = indexes.map((i) => pick(candidates[i]).toLowerCase());
+      return values.every(Boolean) && new Set(values).size === values.length;
+    });
+    indexes.forEach((i, n) => {
+      theaters[i].label = `${theaters[i].label} · ${contextOf ? contextOf(candidates[i]) : `#${n + 1}`}`;
+    });
+  }
+  return theaters;
+}
+
 function buildSimulationPackageFromDeepSnapshot(snapshot, priorWorldState = null) {
   const candidates = (snapshot.impactExpansionCandidates || [])
     .filter(isSimulationEligible)
@@ -13640,7 +13670,7 @@ function buildSimulationPackageFromDeepSnapshot(snapshot, priorWorldState = null
   const top = candidates.slice(0, 3);
   if (top.length === 0) return null;
 
-  const selectedTheaters = top.map((c, i) => ({
+  const selectedTheaters = disambiguateTheaterLabels(top.map((c, i) => ({
     theaterId: `theater-${i + 1}`,
     candidateStateId: c.candidateStateId,
     label: (c.candidateStateLabel || c.dominantRegion || 'unknown theater').replace(/\s*\([^)]+\)\s*$/, '').trim(),
@@ -13658,7 +13688,7 @@ function buildSimulationPackageFromDeepSnapshot(snapshot, priorWorldState = null
         .map((s) => String(s || '').trim())
         .filter(Boolean),
     )].slice(0, 12),
-  }));
+  })), top);
 
   const simulationRequirement = Object.fromEntries(
     selectedTheaters.map((theater) => [
@@ -15189,8 +15219,8 @@ function selectForecastsForEnrichment(predictions, options = {}) {
 }
 
 // ── Phase 2: LLM Scenario Enrichment ───────────────────────
-// Forecast narrative calls try the paid OpenRouter model, then two fixed free
-// OpenRouter variants. Separate entries let application validation
+// Forecast narrative calls try the paid OpenRouter model, then one fixed free
+// OpenRouter model. Separate entries let application validation
 // advance after malformed/empty content; do not replace them with the random
 // `openrouter/free` router. Per-stage FORECAST_LLM_*_PROVIDER_ORDER still overrides.
 const FORECAST_LLM_PROVIDERS = [
@@ -15201,17 +15231,16 @@ const FORECAST_LLM_PROVIDERS = [
   // assumed but never had. Fallbacks stay enabled, so a fast backend going down
   // degrades latency rather than hard-failing the call.
   // This 25s timeout governs NON-Flash models only (critical_signals overrides this
-  // same entry onto google/gemini-2.5-flash and must keep its 25s window). Flash uses
+  // same entry onto google/gemini-3.5-flash and must keep its 25s window). Flash uses
   // its own completion deadline via getLlmAttemptTimeoutMs — see _llm-model-timeouts.
   { name: 'openrouter', envKey: 'OPENROUTER_API_KEY', apiUrl: 'https://openrouter.ai/api/v1/chat/completions', model: 'deepseek/deepseek-v4-flash', timeout: 25_000, extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING } },
-  { name: 'openrouter-free', envKey: 'OPENROUTER_API_KEY', apiUrl: 'https://openrouter.ai/api/v1/chat/completions', model: OPENROUTER_FREE_PRIMARY_MODEL, timeout: 25_000, maxRetries: 0, extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING } },
   { name: 'openrouter-free-backup', envKey: 'OPENROUTER_API_KEY', apiUrl: 'https://openrouter.ai/api/v1/chat/completions', model: OPENROUTER_FREE_BACKUP_MODEL, timeout: 25_000, maxRetries: 0, extraBody: { reasoning: { enabled: false }, provider: OPENROUTER_PROVIDER_ROUTING } },
 ];
 
 // PER-79 (upstream PR 3/3): generic OpenAI-compatible provider for the
 // forecast seeder. Activated ONLY when LLM_API_URL, LLM_API_KEY, and
 // LLM_MODEL are all set AND none of the named providers above (openrouter,
-// openrouter-free, openrouter-free-backup) have a key. Resolved-time
+// openrouter-free-backup) have a key. Resolved-time
 // append keeps the existing FORECAST_LLM_PROVIDERS table (and its
 // array-shape tests) intact. LLM_API_URL is the FULL chat/completions
 // endpoint verbatim (see SELF_HOSTING.md) and LLM_MODEL is required — the
@@ -15375,13 +15404,15 @@ function getForecastLlmCallOptions(stage = 'default') {
         // ONLY the stage-scoped model env may change the pinned model —
         // a global FORECAST_LLM_MODEL_OPENROUTER must not move the
         // probability-coupled stage either (review finding on #4965).
-        openrouter: process.env.FORECAST_LLM_CRITICAL_MODEL_OPENROUTER || 'google/gemini-2.5-flash',
+        openrouter: process.env.FORECAST_LLM_CRITICAL_MODEL_OPENROUTER || 'google/gemini-3.5-flash',
       },
-      // Legacy request-body parity: the pinned models predate the
-      // reasoning-off extraBody on the table's openrouter entry. Keep that
-      // omission, but never drop the mandatory provider-routing policy: this
-      // probability-bearing prompt still goes to OpenRouter.
-      extraBodyOverrides: { openrouter: { provider: OPENROUTER_PROVIDER_ROUTING } },
+      // Reasoning is mandatory on gemini-3.5-flash: the table entry's
+      // `enabled: false` returns HTTP 400, and leaving it unset means "medium",
+      // which used about 1,150 of the old 1,200-token cap and cut off every
+      // reply (#13111). "minimal" spent no reasoning tokens on stored inputs.
+      // OpenRouter maps an effort a model lacks to its nearest one, so a
+      // stage-scoped model override still works. Never drop the provider policy.
+      extraBodyOverrides: { openrouter: { reasoning: { effort: 'minimal' }, provider: OPENROUTER_PROVIDER_ROUTING } },
     };
   }
 
@@ -15903,7 +15934,7 @@ async function callForecastLLM(systemPrompt, userPrompt, options = {}) {
                   { role: 'system', content: systemPrompt },
                   { role: 'user', content: userPrompt },
                 ],
-                max_tokens: options.maxTokens || 1500,
+                max_tokens: llmMaxTokens,
                 temperature: options.temperature ?? 0.3,
                 ...(provider.extraBody || {}),
               }),
@@ -15967,13 +15998,19 @@ async function callForecastLLM(systemPrompt, userPrompt, options = {}) {
           tokensPrompt: json.usage?.prompt_tokens ?? 0,
           tokensCompletion: json.usage?.completion_tokens ?? 0,
         };
+        const model = json.model || provider.model;
+        if (json.choices?.[0]?.finish_reason === 'length') {
+          console.warn(`  [LLM:${stage}] ${provider.name} length-limited response model=${model} completionTokens=${tokensExtra.tokensCompletion} maxTokens=${llmMaxTokens}`);
+          sawProviderFailure = true;
+          recordLlmAttempt(provider.name, model, false, attemptT0, { ...tokensExtra, reason: 'length' });
+          continue;
+        }
         const text = json.choices?.[0]?.message?.content?.trim();
         if (!text || text.length < 20) {
           sawProviderFailure = true;
-          recordLlmAttempt(provider.name, provider.model, false, attemptT0, { ...tokensExtra, reason: 'empty' });
+          recordLlmAttempt(provider.name, model, false, attemptT0, { ...tokensExtra, reason: 'empty' });
           continue;
         }
-        const model = json.model || provider.model;
         console.log(`  [LLM:${stage}] ${provider.name} success model=${model}`);
         recordLlmAttempt(provider.name, model, true, attemptT0, tokensExtra);
         return { text, model, provider: provider.name,
@@ -16355,9 +16392,9 @@ async function enrichScenariosWithLLM(predictions) {
   // Call 1: Combined scenario + perspectives for top-2
   if (topWithPerspectives.length > 0) {
     const hash = buildNarrativeCacheHash(COMBINED_SYSTEM_PROMPT, buildUserPrompt(topWithPerspectives));
-    // v2 (2026-07-06, #4944 U6): narrative moved to deepseek-v4-flash — the
-    // prompt hash is not model-sensitive, so retire old-model rows explicitly.
-    const cacheKey = `forecast:llm-combined:v2:${hash}`;
+    // v3 (2026-12-21, #12813): combined maxTokens raised 1500 -> 3000 and
+    // finish_reason=length rejected; retire v2 rows that may hold clipped text.
+    const cacheKey = `forecast:llm-combined:v3:${hash}`;
     console.log(`  [LLM:combined] start selected=${topWithPerspectives.length} cacheKey=${cacheKey}`);
     const cached = await redisGet(url, token, cacheKey);
 
@@ -16401,7 +16438,7 @@ async function enrichScenariosWithLLM(predictions) {
       console.log('  [LLM:combined] cache miss');
       const t0 = Date.now();
       console.log('  [LLM:combined] invoking provider');
-      const result = await callForecastLLM(COMBINED_SYSTEM_PROMPT, buildUserPrompt(topWithPerspectives), { ...combinedLlmOptions, stage: 'combined' });
+      const result = await callForecastLLM(COMBINED_SYSTEM_PROMPT, buildUserPrompt(topWithPerspectives), { ...combinedLlmOptions, stage: 'combined', maxTokens: ENRICHMENT_COMBINED_MAX_TOKENS });
       if (result) {
         const parsed = extractStructuredLlmPayload(result.text);
         const raw = parsed.items;
@@ -20075,6 +20112,7 @@ export {
   __setForecastLlmCallOverrideForTests,
   __setForecastLlmTransportForTests,
   callForecastLLM,
+  enrichScenariosWithLLM,
   __setForecastLlmRunDeadlineForTests,
   __setRedisStoreForTests,
   runExtractionGate,

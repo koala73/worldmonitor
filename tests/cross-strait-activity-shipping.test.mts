@@ -34,6 +34,7 @@ import {
   writePublicationCompletion,
   writeSourceHealth,
 } from '../scripts/seed-cross-strait-activity.mjs';
+import { withoutContentFreshness } from './helpers/cross-strait-observations.mjs';
 import { withSeedLockFence } from './helpers/seed-lock-fence.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -224,7 +225,7 @@ for (const listState of ['unchanged', 'changed-date', 'empty'] as const) {
     });
     assert.equal(entry.status, listState === 'unchanged' ? 'OK' : 'SEED_ERROR');
     assert.equal(snapshot.sources[0].lastSuccessAt, listState === 'unchanged' ? new Date(nextRun).toISOString() : retrievedAt);
-    assert.deepEqual(snapshot.observations, previousSnapshot.observations);
+    assert.deepEqual(withoutContentFreshness(snapshot.observations), withoutContentFreshness(previousSnapshot.observations));
     assert.deepEqual(crossStraitActivityContentMeta(snapshot), crossStraitActivityContentMeta(previousSnapshot));
     assert.equal(projectCrossStraitActivityBootstrap(snapshot).sources[0].transportStatus,
       listState === 'unchanged' ? 'fresh' : 'error');
@@ -632,7 +633,7 @@ test('operator seed-health matches the fail-closed Japan blocked classification'
   const operatorKey = 'cross-strait-source-health-test-key';
   const japanMetaKey = 'seed-meta:military:cross-strait-activity:japan-mod';
   const taiwanMetaKey = 'seed-meta:military:cross-strait-activity:taiwan-mnd';
-  const probeKey = 'resilience:intervals:v12:US';
+  const probeKey = 'resilience:intervals:v13:US';
 
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'redis-token';
@@ -674,7 +675,7 @@ test('operator seed-health matches the fail-closed Japan blocked classification'
             fetchedAt: Date.now(),
             recordCount: 10_000,
             sourceVersion: key === 'seed-meta:resilience:intervals'
-              ? 'resilience-intervals:resilience:intervals:v12:weight-perturbation-sensitivity-v3'
+              ? 'resilience-intervals:resilience:intervals:v13:weight-perturbation-sensitivity-v3'
               : 'test',
           }),
         };

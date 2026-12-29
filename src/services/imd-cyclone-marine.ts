@@ -84,7 +84,7 @@ function sourceUrl(value: unknown): string | undefined {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
-    return ['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in'].includes(url.hostname) ? url.href : undefined;
+    return ['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in', 'tgftp.nws.noaa.gov'].includes(url.hostname) ? url.href : undefined;
   } catch {
     return undefined;
   }

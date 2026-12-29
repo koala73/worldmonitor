@@ -1,4 +1,6 @@
-import { CHROME_UA, sleep, resolveProxy, resolveProxyForConnect, httpsProxyFetchRaw, curlFetch } from './_seed-utils.mjs';
+import { CHROME_UA, sleep, resolveProxy, resolveProxyForConnect, httpsProxyFetchRaw, curlFetch, parseRetryAfterMs } from './_seed-utils.mjs';
+
+export { parseRetryAfterMs };
 
 // Production defaults for the proxy cascade. Exported so tests can assert
 // the wiring is correct without re-importing the underlying functions.
@@ -20,7 +22,6 @@ export const _PROXY_DEFAULTS = Object.freeze({
   curlFetcher: curlFetch,
 });
 
-const MAX_RETRY_AFTER_MS = 60_000;
 const CURL_PROXY_TIMEOUT_MS = 15_000;
 const RETRYABLE_STATUSES = new Set([429, 503]);
 export const OPEN_METEO_DEADLINE_CODE = 'OPEN_METEO_DEADLINE';
@@ -41,22 +42,6 @@ export function chunkItems(items, size) {
 
 export function normalizeArchiveBatchResponse(payload) {
   return Array.isArray(payload) ? payload : [payload];
-}
-
-export function parseRetryAfterMs(value) {
-  if (!value) return null;
-
-  const seconds = Number(value);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
-  }
-
-  const retryAt = Date.parse(value);
-  if (Number.isFinite(retryAt)) {
-    return Math.min(Math.max(retryAt - Date.now(), 1000), MAX_RETRY_AFTER_MS);
-  }
-
-  return null;
 }
 
 export async function fetchOpenMeteoArchiveBatch(zones, opts) {

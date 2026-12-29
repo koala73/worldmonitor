@@ -11,7 +11,7 @@ import { REFRESH_INTERVALS } from '../src/config/variants/base.ts';
 // published between them must appear on the next poll.
 const SHORTEST_JITTERED_POLL_MS = REFRESH_INTERVALS.chokepointStrip * 0.9;
 
-type Status = { chokepoints: Array<{ id: string }>; fetchedAt: string; upstreamUnavailable: boolean };
+type Status = { chokepoints: Array<{ id: string; navigationalWarningsAvailable?: boolean; aisSnapshotAvailable?: boolean; transitSummary?: { dataAvailable: boolean } }>; fetchedAt: string; upstreamUnavailable: boolean };
 type Harness = { fetchChokepointStatus: () => Promise<Status> };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +64,7 @@ afterEach(() => mock.restoreAll());
 
 describe('chokepoint strip polling freshness', () => {
   it('shows a reading published since the last poll on the next poll, even when jitter shortens the gap', async () => {
-    let served = status('first');
+    let served: Status = status('first');
     mock.method(globalThis, 'fetch', async () => Response.json(served));
     let now = Date.parse('2026-10-18T06:00:00Z');
     mock.method(Date, 'now', () => now);
@@ -74,5 +74,17 @@ describe('chokepoint strip polling freshness', () => {
     served = status('new');
     now += SHORTEST_JITTERED_POLL_MS;
     assert.equal((await harness.fetchChokepointStatus()).chokepoints[0]?.id, 'new', 'the next poll shows the new reading');
+
+    served = {
+      ...status('outage'), upstreamUnavailable: true,
+      chokepoints: [{ id: 'outage', navigationalWarningsAvailable: false, aisSnapshotAvailable: true, transitSummary: { dataAvailable: true } }],
+    };
+    now += SHORTEST_JITTERED_POLL_MS;
+    const partial = await harness.fetchChokepointStatus();
+    assert.equal(partial.upstreamUnavailable, true, 'a prior complete snapshot must not mask an NGA outage');
+    assert.equal(partial.chokepoints[0]?.id, 'outage');
+    served = status('restored');
+    now += SHORTEST_JITTERED_POLL_MS;
+    assert.equal((await harness.fetchChokepointStatus()).chokepoints[0]?.id, 'restored');
   });
 });

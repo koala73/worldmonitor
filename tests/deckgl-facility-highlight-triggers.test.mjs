@@ -164,7 +164,6 @@ function methodSource(name) {
 describe('facility layer builders (#7777)', () => {
   for (const [method, getter, catalog] of [
     ['private createNuclearLayer', 'getActiveNuclearFacilities', 'NUCLEAR_FACILITIES'],
-    ['private createDatacentersLayer', 'getActiveDatacenters', 'AI_DATA_CENTERS'],
   ]) {
     it(`${method} reuses a stable filtered catalog array`, () => {
       const src = methodSource(method);
@@ -205,6 +204,25 @@ describe('facility layer builders (#7777)', () => {
       );
     });
   }
+
+  it('createDatacentersLayer reuses a cached mark array built from the cached AI catalog', () => {
+    const src = methodSource('private createDatacentersLayer');
+    assert.doesNotMatch(src, /\.filter\(/, 'createDatacentersLayer must not allocate a fresh filtered array on every render');
+    assert.match(src, /const data = this\.getDataCenterMarks\(\);/);
+    const marksSrc = methodSource('private getDataCenterMarks');
+    assert.match(marksSrc, /this\.dataCenterMarks \?\?=/, 'getDataCenterMarks must cache the merged array so the reference stays stable');
+    assert.match(marksSrc, /this\.getActiveDatacenters\(\)/);
+    const getterSrc = methodSource('private getActiveDatacenters');
+    assert.match(getterSrc, /AI_DATA_CENTERS\.filter\([^)]*status !== 'decommissioned'/);
+    assert.match(getterSrc, /\?\?=/);
+  });
+
+  it('createDatacentersLayer invalidates size and color from the highlight signature', () => {
+    const src = methodSource('private createDatacentersLayer');
+    assert.match(src, /const highlightSignature = this\.getSetSignature\(highlightedDC\);/);
+    assert.match(src, /getSize: `\$\{zoomBand\}:\$\{highlightSignature\}`/);
+    assert.match(src, /getColor: `\$\{siteAlpha\}:\$\{highlightSignature\}`/);
+  });
 
   it('highlight mutations (add/remove/clear/expiry) flow through highlightAssets/flashAssets', () => {
     assert.match(deckGlMapSrc, /public highlightAssets\(assets/);

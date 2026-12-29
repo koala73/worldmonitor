@@ -66,6 +66,9 @@ email for a reply.
 
 - Reports are stored for review and never applied automatically.
 - Submissions are rate-limited per IP.
+- One network (an IPv6 /48 or an IPv4 /24) can have at most 10 reports
+  awaiting review at a time; further reports from it get HTTP 429 until one
+  is reviewed.
 - The review queue holds at most 1,000 pending reports. When it is full, new
   reports are refused rather than pushing older ones out unseen.
 - Reports and any email are kept for 90 days and are never published.

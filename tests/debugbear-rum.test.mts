@@ -6,16 +6,24 @@ import { fileURLToPath } from 'node:url';
 import { guardProBuiltOutput, shouldSkipProBuiltOutput } from './_lib/pro-built-output.mjs';
 
 import {
+  afterDebugBearRequestWindow,
+  debugBearRequestWindowEndMs,
   DEBUGBEAR_RUM_SAMPLE_RATE,
+  DEBUGBEAR_RUM_SCRIPT_INTEGRITY,
   DEBUGBEAR_RUM_SCRIPT_SRC,
+  DEBUGBEAR_RUM_SNIPPET_KEY,
   initDebugBearRum,
+  isDebugBearRumScriptFrame,
   reportBootstrapTransferRum,
+  reportFirstDataRum,
   resetDebugBearRumForTesting,
   shouldEnableDebugBearRum,
 } from '../src/bootstrap/debugbear-rum.ts';
 import {
   DEBUGBEAR_RUM_SAMPLE_RATE as MARKETING_DEBUGBEAR_RUM_SAMPLE_RATE,
+  DEBUGBEAR_RUM_SCRIPT_INTEGRITY as MARKETING_DEBUGBEAR_RUM_SCRIPT_INTEGRITY,
   DEBUGBEAR_RUM_SCRIPT_SRC as MARKETING_DEBUGBEAR_RUM_SCRIPT_SRC,
+  DEBUGBEAR_RUM_SNIPPET_KEY as MARKETING_DEBUGBEAR_RUM_SNIPPET_KEY,
   initDebugBearRum as initMarketingDebugBearRum,
   resetDebugBearRumForTesting as resetMarketingDebugBearRumForTesting,
   shouldEnableDebugBearRum as shouldEnableMarketingDebugBearRum,
@@ -57,6 +65,10 @@ interface FakeDebugBearScript {
   async: boolean;
   src: string;
   fetchPriority?: string;
+  crossOrigin?: string | null;
+  integrity?: string;
+  attributes?: Record<string, string>;
+  setAttribute?: (name: string, value: string) => void;
   onerror?: (() => void) | null;
 }
 
@@ -84,7 +96,16 @@ function installDebugBearHarness(
     querySelector: () => existingScript,
     createElement: (tag: string) => {
       assert.equal(tag, 'script');
-      return { async: false, src: '', fetchPriority: 'auto' } satisfies FakeDebugBearScript;
+      const attributes: Record<string, string> = {};
+      return {
+        async: false,
+        src: '',
+        fetchPriority: 'auto',
+        crossOrigin: null,
+        integrity: '',
+        attributes,
+        setAttribute: (name: string, value: string) => { attributes[name] = value; },
+      } satisfies FakeDebugBearScript;
     },
     head: {
       appendChild: (script: FakeDebugBearScript) => {
@@ -121,7 +142,26 @@ function installDebugBearHarness(
   };
 }
 
+function assertSriPinnedScript(script: FakeDebugBearScript, integrity: string, snippetKey: string): void {
+  assert.equal(script.crossOrigin, 'anonymous', 'SRI on a cross-origin script needs a CORS fetch');
+  assert.equal(script.integrity, integrity);
+  assert.equal(script.attributes?.snippetKey, snippetKey, 'collector reads snippetKey off its own tag');
+}
+
 describe('DebugBear RUM loader', () => {
+  it('pins a versioned collector by SRI instead of the hijackable per-project URL', () => {
+    // 2026-10-29: the unversioned cdn.debugbear.com/<key>.js served attacker code.
+    assert.match(DEBUGBEAR_RUM_SCRIPT_SRC, /^https:\/\/cdn\.debugbear\.com\/rum-\d+\.\d+\.\d+\.js$/);
+    assert.match(DEBUGBEAR_RUM_SCRIPT_INTEGRITY, /^sha384-[A-Za-z0-9+/]{64}$/);
+    assert.equal(DEBUGBEAR_RUM_SNIPPET_KEY, 'lpMwA9KpC6pf');
+  });
+
+  it('attributes Sentry frames from the pinned and the legacy collector paths', () => {
+    assert.equal(isDebugBearRumScriptFrame('/rum-1.1.2.js'), true);
+    assert.equal(isDebugBearRumScriptFrame('/lpMwA9KpC6pf.js'), true);
+    assert.equal(isDebugBearRumScriptFrame('/assets/main-abc123.js'), false);
+  });
+
   it('enables only first-party production dashboard hosts', () => {
     assert.equal(shouldEnableDebugBearRum('www.worldmonitor.app'), true);
     assert.equal(shouldEnableDebugBearRum('happy.worldmonitor.app'), true);
@@ -139,6 +179,7 @@ describe('DebugBear RUM loader', () => {
       assert.equal(h.appendedScripts[0]!.async, true);
       assert.equal(h.appendedScripts[0]!.src, DEBUGBEAR_RUM_SCRIPT_SRC);
       assert.equal(h.appendedScripts[0]!.fetchPriority, 'low');
+      assertSriPinnedScript(h.appendedScripts[0]!, DEBUGBEAR_RUM_SCRIPT_INTEGRITY, DEBUGBEAR_RUM_SNIPPET_KEY);
       assert.deepEqual(h.win.dbbRum?.[0], ['presampling', DEBUGBEAR_RUM_SAMPLE_RATE]);
       assert.ok(h.listeners.has('error'), 'window error listener missing');
       assert.ok(h.listeners.has('unhandledrejection'), 'window unhandledrejection listener missing');
@@ -231,6 +272,22 @@ describe('DebugBear RUM loader', () => {
     }
   });
 
+  it('queues the first-data north star in metric4 with its source in tag5', () => {
+    const h = installDebugBearHarness('www.worldmonitor.app');
+    try {
+      reportFirstDataRum(1200, 'shell-brief');
+      assert.equal(h.win.dbbRum, undefined, 'an unsampled page queues nothing');
+      initDebugBearRum();
+      reportFirstDataRum(1840, 'insights');
+      assert.deepEqual(h.win.dbbRum?.slice(2), [
+        ['metric4', 1840],
+        ['tag5', 'insights'],
+      ]);
+    } finally {
+      h.restore();
+    }
+  });
+
   it('tags each sampled session with the device tier in tag4', () => {
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
     const h = installDebugBearHarness('www.worldmonitor.app');
@@ -262,6 +319,31 @@ describe('DebugBear RUM loader', () => {
     }
   });
 
+  // Email link scanners render campaign links in automated Chrome and click
+  // every price and toggle; their 1920x1080 software-rendered views raised
+  // 2026-12-07 RUM alerts on /, /pro and /dashboard that no user saw.
+  for (const [label, init] of [
+    ['dashboard', initDebugBearRum],
+    ['/pro', initMarketingDebugBearRum],
+  ] as const) {
+    it(`${label}: skips browsers driven by automation (navigator.webdriver)`, () => {
+      const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { webdriver: true } });
+      const h = installDebugBearHarness('www.worldmonitor.app');
+      try {
+        init();
+
+        assert.equal(h.appendedScripts.length, 0);
+        assert.equal(h.win.dbbRum, undefined);
+        assert.equal(h.listeners.size, 0);
+      } finally {
+        h.restore();
+        if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
+        else delete (globalThis as Record<string, unknown>).navigator;
+      }
+    });
+  }
+
   it('does not append a duplicate script when one already exists', () => {
     const existing = { async: true, src: DEBUGBEAR_RUM_SCRIPT_SRC };
     const h = installDebugBearHarness('worldmonitor.app', existing);
@@ -285,6 +367,37 @@ describe('DebugBear RUM loader', () => {
       assert.equal(h.appendedScripts.length, 0);
       assert.equal(h.win.dbbRum, undefined);
       assert.equal(h.listeners.size, 0);
+    } finally {
+      h.restore();
+    }
+  });
+});
+
+describe('DebugBear RUM request window', () => {
+  it('ends after the pinned collector stops summarising page requests', () => {
+    assert.equal(DEBUGBEAR_RUM_SCRIPT_SRC, 'https://cdn.debugbear.com/rum-1.1.2.js', 're-derive the request window from the new collector');
+    assert.equal(debugBearRequestWindowEndMs(400), 11_000);
+    assert.equal(debugBearRequestWindowEndMs(9_000), 13_000);
+  });
+
+  it('lets point-bearing requests start at once when the collector is not loaded', async () => {
+    let settled = false;
+    await afterDebugBearRequestWindow(new AbortController().signal).then(() => { settled = true; });
+    assert.equal(settled, true);
+  });
+
+  it('holds point-bearing requests while a sampled collector would still report them, until aborted', async () => {
+    const h = installDebugBearHarness('worldmonitor.app', null, () => 0);
+    try {
+      initDebugBearRum();
+      const controller = new AbortController();
+      let outcome = 'pending';
+      const waiting = afterDebugBearRequestWindow(controller.signal).then(() => { outcome = 'resolved'; }, (error: unknown) => { outcome = (error as Error).name; });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(outcome, 'pending');
+      controller.abort();
+      await waiting;
+      assert.equal(outcome, 'AbortError');
     } finally {
       h.restore();
     }
@@ -361,6 +474,8 @@ describe('DebugBear RUM sensitive-URL gate', () => {
 describe('DebugBear RUM marketing loader', () => {
   it('uses the same script endpoint and sample rate as the dashboard loader', () => {
     assert.equal(MARKETING_DEBUGBEAR_RUM_SCRIPT_SRC, DEBUGBEAR_RUM_SCRIPT_SRC);
+    assert.equal(MARKETING_DEBUGBEAR_RUM_SCRIPT_INTEGRITY, DEBUGBEAR_RUM_SCRIPT_INTEGRITY);
+    assert.equal(MARKETING_DEBUGBEAR_RUM_SNIPPET_KEY, DEBUGBEAR_RUM_SNIPPET_KEY);
     assert.equal(MARKETING_DEBUGBEAR_RUM_SAMPLE_RATE, DEBUGBEAR_RUM_SAMPLE_RATE);
     assert.equal(MARKETING_DEBUGBEAR_RUM_SAMPLE_RATE, 10);
   });
@@ -395,6 +510,7 @@ describe('DebugBear RUM marketing loader', () => {
       assert.equal(h.appendedScripts[0]!.async, true);
       assert.equal(h.appendedScripts[0]!.src, MARKETING_DEBUGBEAR_RUM_SCRIPT_SRC);
       assert.equal(h.appendedScripts[0]!.fetchPriority, 'low');
+      assertSriPinnedScript(h.appendedScripts[0]!, MARKETING_DEBUGBEAR_RUM_SCRIPT_INTEGRITY, MARKETING_DEBUGBEAR_RUM_SNIPPET_KEY);
       assert.deepEqual(h.win.dbbRum?.[0], ['presampling', MARKETING_DEBUGBEAR_RUM_SAMPLE_RATE]);
       assert.ok(h.listeners.has('error'), 'window error listener missing');
       assert.ok(h.listeners.has('unhandledrejection'), 'window unhandledrejection listener missing');

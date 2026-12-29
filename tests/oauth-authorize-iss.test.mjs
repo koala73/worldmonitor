@@ -100,7 +100,9 @@ async function startFlow(host) {
     state: 'state_abc',
   }).toString();
   const res = await authorizeHandler(new Request(url, { headers: { host } }));
-  assert.equal(res.status, 200, 'consent page renders');
+  // Our hosts hand off to the grant page; elsewhere the consent page renders.
+  const ours = host === 'worldmonitor.app' || host.endsWith('.worldmonitor.app');
+  assert.equal(res.status, ours ? 302 : 200, 'authorize starts the flow');
   flowCookie = (res.headers.get('Set-Cookie') ?? '').split(';')[0];
   const nonceKey = [...store.keys()].find((k) => k.startsWith('oauth:nonce:'));
   assert.ok(nonceKey, 'GET stores the nonce');
@@ -123,6 +125,17 @@ describe('RFC 9207 — authorization server metadata', () => {
       const res = await asHandler(new Request(`https://${host}/.well-known/oauth-authorization-server`, { headers: { host } }));
       const json = await res.json();
       assert.equal(json.authorization_response_iss_parameter_supported, true, host);
+    }
+  });
+});
+
+describe('OpenID Connect prompt=create — authorization server metadata', () => {
+  it('lists only the prompt values /oauth/authorize honours, on every host', async () => {
+    const { default: asHandler } = await import('../api/oauth-authorization-server.ts');
+    for (const host of ['worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app']) {
+      const res = await asHandler(new Request(`https://${host}/.well-known/oauth-authorization-server`, { headers: { host } }));
+      const json = await res.json();
+      assert.deepEqual(json.prompt_values_supported, ['consent', 'create'], host);
     }
   });
 });

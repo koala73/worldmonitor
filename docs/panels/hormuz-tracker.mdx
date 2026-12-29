@@ -1,6 +1,6 @@
 ---
 title: "Hormuz Trade Tracker"
-description: "Daily WTO DataLab shipment indexes for the Strait of Hormuz: crude oil, LNG and fertilizer outbound, agricultural products inbound, with a status read from WTO's latest analysis."
+description: "Daily WTO DataLab shipment indexes for the Strait of Hormuz: outbound crude, LNG, and fertilizer, inbound agriculture, and WTO latest status analysis."
 ---
 
 The **Hormuz Trade Tracker** panel (internal id `hormuz-tracker`) is a focused drill-down on a single chokepoint: the [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/). Approximately 20% of global oil transits the Strait daily, so a dedicated view of its cargo flows is more useful than a row in a generic chokepoint table.
@@ -9,8 +9,8 @@ The **Hormuz Trade Tracker** panel (internal id `hormuz-tracker`) is a focused d
 
 A status-colored header and per-series bar charts:
 
-- **Status indicator**: `open` (green `#2ecc71`), `restricted` (amber `#f39c12`), `disrupted` (orange `#e67e22`), `closed` (red `#e74c3c`). Colours live in `statusColor()` in `src/components/HormuzPanel.ts`. The seeder derives the status from the wording of WTO's latest written analysis (`deriveStatus()` in `scripts/seed-hormuz.mjs`), and the header shows that analysis's publication date.
-- **Per-series bar charts**: crude oil, LNG and fertilizer-related shipments leaving the Persian Gulf, and agricultural products arriving. Each series is a daily voyage intake index by volume, with the January–March 2025 daily average at 100 (WTO methodological note), counting only vessels visible through AIS. Zero-value bars render in a muted red so gaps stay visible. The palette cycles through `#e67e22` / `#1abc9c` / `#9b59b6` / `#27ae60`.
+- **Status indicator**: `open` (green `#2ecc71`), `restricted` (amber `#f39c12`), `disrupted` (orange `#e67e22`), `closed` (red `#e74c3c`). Colours live in `statusColor()` in `src/components/HormuzPanel.ts`. The seeder derives the status from the wording of WTO's latest written analysis (`deriveStatus()` in `scripts/seed-hormuz.mjs`), The header leads with the newest day in the daily series ("Daily data to …"), then the commentary's publication date ("WTO commentary …"). WTO publishes commentary every few weeks while the series update daily, so the commentary date is not the data date.
+- **Per-series bar charts**: crude oil, LNG and fertilizer-related shipments leaving the Persian Gulf, and agricultural products arriving. Each series is a daily voyage intake index by volume, with the January–March 2025 daily average at 100 (WTO methodological note), counting only vessels visible through AIS. Zero-value bars render in a muted red so gaps stay visible. A series that is zero for the whole window shows "No shipments recorded *from* to *to*" instead of a flat line. The seeder drops days whose value is missing or unreadable, so only measured zeros produce that notice. The palette cycles through `#e67e22` / `#1abc9c` / `#9b59b6` / `#27ae60`.
 - **Hover tooltips**: hovering a bar shows the date and index value (via invisible hit-rects `.hbar` with data attributes).
 - **Commodity dependencies** (Pro): which countries depend most on Hormuz transits for each commodity.
 
@@ -25,7 +25,10 @@ Panel id is `hormuz-tracker`; canonical component is `src/components/HormuzPanel
 
 ## Data sources
 
-`fetchHormuzTracker()` in `@/services/hormuz-tracker` reads the Redis key `supply_chain:hormuz_tracker:v1`. `scripts/seed-hormuz.mjs` writes it once a day from the [WTO DataLab Strait of Hormuz Trade Tracker](https://datalab.wto.org/Strait-of-Hormuz-Trade-Tracker) (AXSMarine data): the last 30 days of each index from the tracker's Power BI report, plus the title, summary and body of WTO's latest written analysis, from which the status is derived.
+`fetchHormuzTracker()` in `@/services/hormuz-tracker` reads two Redis keys merged by `GET /api/supply-chain/hormuz-tracker`:
+
+1. `supply_chain:hormuz_monitor:v1` — written every 30 minutes by `scripts/seed-hormuz-monitor.mjs` from [Hormuz Ship Monitor](https://hormuz.data-tracking.net/) (CC BY 4.0): live Strait crossings (with dark-gap recovery and Iran/Oman lane classification), crude/product and LNG/LPG exports, Fujairah pipeline bypass loadings, Gulf of Oman STS exports, and dry cargo. Observed crossings are screened against WorldMonitor's own OFAC/US-CSL/SEMA sanctions index (`sanctions:entities:v1`).
+2. `supply_chain:hormuz_tracker:v1` — written once a day by `scripts/seed-hormuz.mjs` from the [WTO DataLab Strait of Hormuz Trade Tracker](https://datalab.wto.org/Strait-of-Hormuz-Trade-Tracker) (AXSMarine data): the last 30 days of each shipment volume index (crude oil, LNG, fertilizer outbound; agricultural products inbound) plus WTO's latest written analysis.
 
 This panel uses a legacy/special platform proxy rather than a generated `SupplyChainService` RPC:
 

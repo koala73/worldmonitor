@@ -86,7 +86,8 @@ describe('relay warm-ping internal auth', () => {
 describe('relay warm-ping auth wiring (source guardrail)', () => {
   it('keeps the active Service Statuses relay loop on shared warm-ping auth headers', async () => {
     const src = await readFile(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
-    assert.match(src, /const SERVICE_STATUSES_RPC_URL = 'https:\/\/api\.worldmonitor\.app\/api\/infrastructure\/v1\/list-service-statuses'/);
+    // Host comes from API_BASE_URL (self-host) via RELAY_API_BASE; see relay-warm-ping-api-base.test.mjs.
+    assert.match(src, /const SERVICE_STATUSES_RPC_URL = `\$\{RELAY_API_BASE\}\/api\/infrastructure\/v1\/list-service-statuses`/);
     assert.match(
       src,
       /fetch\(SERVICE_STATUSES_RPC_URL,\s*\{[\s\S]{0,240}?headers: warmPingHeaders\(\{ 'Content-Type': 'application\/json' \}\)/,

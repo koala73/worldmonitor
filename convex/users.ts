@@ -17,11 +17,19 @@
  * so a transient validation or auth blip on session init never crashes
  * the auth path. Client retries on next session.
  */
-import { internalMutation, mutation } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { parseSignupIntent } from "../shared/signup-intent";
+import { CHECKOUT_SESSION_EVENT_RETENTION_MS } from "./payments/checkoutSessionLog";
 import { TERMS_VERSION } from "../shared/legal";
 import { isAccountDeleting } from "./accountDeletion/guard";
+import {
+  enrollNewAccountIfEligible,
+  getEffectiveLifecycleCutoffMs,
+} from "./lifecycle/enrollment";
+import { syncLifecycleEmailVerification } from "./lifecycle/verification";
 import { agentRefColumns } from "../shared/agent-client-source";
+import { briefL10nDeliverableLanguages, isUiLanguage, resolveBriefLanguage } from "../shared/ui-languages";
 
 // Validation invariants. Length-bounded BEFORE regex (defense in depth
 // against memory-exhaustion via huge strings).
@@ -46,6 +54,89 @@ const COUNTRY_RE = /^[A-Z]{2}$/;
 // timestamp remains a dated-address lower bound that lags by at most this
 // window. Matches the 5-min touch debounce convention (apiKeys.ts).
 export const LAST_SEEN_REFRESH_WINDOW_MS = 5 * 60 * 1000;
+
+// Window after server-side user creation (Clerk webhook / checkout) during which
+// the user's first browser `ensureRecord` call may attach `signupRef` / `signupSource`.
+export const FIRST_SESSION_SIGNUP_REF_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export const MAX_BACKFILL_BATCH_SIZE = 200;
+
+export interface ClerkEmailAddressLike {
+  id?: unknown;
+  email_address?: unknown;
+  verification?: { status?: unknown } | null;
+}
+
+export interface ClerkUserPayloadLike {
+  id?: unknown;
+  primary_email_address_id?: unknown;
+  email_addresses?: unknown;
+  created_at?: unknown;
+  updated_at?: unknown;
+  last_sign_in_at?: unknown;
+  unsafe_metadata?: { wmSignupIntent?: unknown } | null;
+}
+
+/**
+ * Extract the primary email address and verification flag from a Clerk User
+ * object (webhook `data` or Backend API `/v1/users` item). Prefers the entry
+ * matching `primary_email_address_id`; falls back to the first verified email
+ * if the primary id is absent, then the first non-empty email.
+ */
+export function extractClerkPrimaryEmail(user: ClerkUserPayloadLike | null | undefined): {
+  email?: string;
+  emailVerified: boolean;
+} {
+  if (!user || typeof user !== "object") return { emailVerified: false };
+  const addresses = Array.isArray(user.email_addresses)
+    ? (user.email_addresses as ClerkEmailAddressLike[])
+    : [];
+  const primaryId =
+    typeof user.primary_email_address_id === "string"
+      ? user.primary_email_address_id
+      : null;
+
+  const normalizeEntry = (entry: ClerkEmailAddressLike | undefined) => {
+    if (!entry || typeof entry !== "object") return null;
+    const raw = typeof entry.email_address === "string" ? entry.email_address.trim() : "";
+    if (!raw) return null;
+    return {
+      email: raw,
+      emailVerified: entry.verification?.status === "verified",
+    };
+  };
+
+  if (primaryId) {
+    const primary = addresses.find((a) => a && typeof a === "object" && a.id === primaryId);
+    const parsed = normalizeEntry(primary);
+    if (parsed) return parsed;
+  }
+
+  for (const entry of addresses) {
+    const parsed = normalizeEntry(entry);
+    if (parsed?.emailVerified) return parsed;
+  }
+  for (const entry of addresses) {
+    const parsed = normalizeEntry(entry);
+    if (parsed) return parsed;
+  }
+
+  return { emailVerified: false };
+}
+
+function clampPastTimestamp(raw: number | undefined, now: number): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return undefined;
+  return Math.min(raw, now);
+}
+
+const TERMS_VERSION_EFFECTIVE_MS = Date.parse(`${TERMS_VERSION}T00:00:00Z`);
+
+function canStampCurrentTermsForSignup(createdAtMs: number): boolean {
+  // Only stamp `TERMS_VERSION` on a `user.created` webhook when the account
+  // was created on or after the effective date of the version now deployed,
+  // so a delayed delivery across a Terms bump cannot attribute a newer version.
+  return !Number.isFinite(TERMS_VERSION_EFFECTIVE_MS) || createdAtMs >= TERMS_VERSION_EFFECTIVE_MS;
+}
 
 function isValidTimezone(tz: string): boolean {
   // Use try/catch around `new Intl.DateTimeFormat(undefined, { timeZone })`
@@ -83,6 +174,8 @@ export const ensureRecord = mutation({
     // First-touch agent link (`agent-claude`), stored by the browser from an
     // inbound `?ref=`. Kept only on insert, as the sign-up source.
     signupRef: v.optional(v.string()),
+    // Explicit Settings language (wm-locale-explicit). Never navigator or ?lang=.
+    uiLanguage: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     // ──── Validation ────
@@ -121,6 +214,12 @@ export const ensureRecord = mutation({
       );
       return { ok: false as const, reason: "invalid-input" as const, field: "country" };
     }
+    if (args.uiLanguage !== undefined && !isUiLanguage(args.uiLanguage)) {
+      console.warn(
+        `[users:ensureRecord] invalid uiLanguage rejected: ${args.uiLanguage.slice(0, 64)}`,
+      );
+      return { ok: false as const, reason: "invalid-input" as const, field: "uiLanguage" };
+    }
 
     // ──── Auth ────
     const identity = await ctx.auth.getUserIdentity();
@@ -147,7 +246,7 @@ export const ensureRecord = mutation({
       // Patch policy:
       // - locale fields: always refresh (last-write-wins; users do switch
       //   browser locale legitimately).
-      // - timezone / country: refresh only if explicitly provided in this
+      // - timezone / country / uiLanguage: refresh only if explicitly provided in this
       //   call. An omitted optional arg means "no new data this session",
       //   not "clear it".
       // - email / normalizedEmail: refresh on every call when identity
@@ -166,11 +265,31 @@ export const ensureRecord = mutation({
         incomingEmail.length > 0 &&
         (existing.email !== incomingEmail ||
           existing.normalizedEmail !== incomingNormalizedEmail);
+      if (existing.firstSeenAt >= getEffectiveLifecycleCutoffMs()) {
+        await syncLifecycleEmailVerification(ctx, {
+          userId,
+          email: incomingEmail.length > 0 ? incomingEmail : existing.email,
+          emailVerified:
+            typeof identity.emailVerified === "boolean" ? identity.emailVerified : undefined,
+          now,
+        });
+      }
+      // If a server-side writer (Clerk user.created webhook or /pro checkout)
+      // inserted this row before the user's first browser session, allow the
+      // first browser `ensureRecord` within 24h to attach `signupRef` once.
+      const attachSignupSource =
+        !existing.localeTag &&
+        !existing.signupRef &&
+        now - existing.firstSeenAt < FIRST_SESSION_SIGNUP_REF_WINDOW_MS
+          ? signupSourceFields(args.signupRef)
+          : {};
       const materialChange =
         existing.localeTag !== args.localeTag ||
         existing.localePrimary !== args.localePrimary ||
         (args.timezone !== undefined && existing.timezone !== args.timezone) ||
         (args.country !== undefined && existing.country !== args.country) ||
+        (args.uiLanguage !== undefined && existing.uiLanguage !== args.uiLanguage) ||
+        attachSignupSource.signupRef !== undefined ||
         emailChanged;
       if (!materialChange && now - existing.lastSeenAt < LAST_SEEN_REFRESH_WINDOW_MS) {
         return { ok: true as const, action: "unchanged" as const };
@@ -180,12 +299,15 @@ export const ensureRecord = mutation({
         localeTag: args.localeTag,
         localePrimary: args.localePrimary,
         lastSeenAt: now,
+        ...attachSignupSource,
       };
       if (args.timezone !== undefined) patch.timezone = args.timezone;
       if (args.country !== undefined) patch.country = args.country;
+      if (args.uiLanguage !== undefined) patch.uiLanguage = args.uiLanguage;
       if (incomingEmail.length > 0) {
         patch.email = incomingEmail;
         patch.normalizedEmail = incomingNormalizedEmail;
+        patch.emailSeenAt = now;
       }
       await ctx.db.patch(existing._id, patch);
       return { ok: true as const, action: "patched" as const };
@@ -201,16 +323,24 @@ export const ensureRecord = mutation({
       email: incomingEmail.length > 0 ? incomingEmail : undefined,
       normalizedEmail:
         incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
+      emailSeenAt: incomingEmail.length > 0 ? now : undefined,
       localeTag: args.localeTag,
       localePrimary: args.localePrimary,
       timezone: args.timezone,
       country: args.country,
+      uiLanguage: args.uiLanguage,
       firstSeenAt: now,
       lastSeenAt: now,
       termsAcceptedAt: now,
       termsFirstAcceptedAt: now,
       termsVersion: TERMS_VERSION,
       ...signupSourceFields(args.signupRef),
+    });
+    await enrollNewAccountIfEligible(ctx, {
+      userId,
+      email: incomingEmail.length > 0 ? incomingEmail : undefined,
+      emailVerified: identity.emailVerified === true,
+      now,
     });
     return { ok: true as const, action: "inserted" as const };
   },
@@ -264,6 +394,7 @@ export const recordTermsAcceptance = internalMutation({
         userId,
         email: email.length > 0 ? email : undefined,
         normalizedEmail: email.length > 0 ? email.toLowerCase() : undefined,
+        emailSeenAt: email.length > 0 ? now : undefined,
         firstSeenAt: now,
         lastSeenAt: now,
         termsAcceptedAt: now,
@@ -289,5 +420,457 @@ export const recordTermsAcceptance = internalMutation({
       lastSeenAt: now,
     });
     return { ok: true as const, action: "recorded" as const };
+  },
+});
+
+/**
+ * Notification-settings override for the brief language (epic #10877).
+ * `null` clears it, so the brief follows the explicit Settings language.
+ * Identity from `ctx.auth` only. An unchanged value is a read, not a write
+ * (read-only mutations cannot OCC-conflict). No row → `no-user-record`: the
+ * settings UI is reached only from the dashboard, where `ensureRecord` ran.
+ */
+export const setBriefLanguage = mutation({
+  // expectedUserId: the account the save was started for. A save in flight
+  // across a reconnect is replayed with the token current then; if the
+  // signed-in account changed, it must not land on the new account's row.
+  args: { lang: v.union(v.string(), v.null()), expectedUserId: v.string() },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return { ok: false as const, reason: "unauthenticated" as const };
+    const userId = identity.subject;
+    if (userId !== args.expectedUserId) return { ok: false as const, reason: "account-mismatch" as const };
+    if (args.lang !== null && !isUiLanguage(args.lang)) {
+      return { ok: false as const, reason: "invalid-input" as const };
+    }
+    if (await isAccountDeleting(ctx, userId)) {
+      return { ok: false as const, reason: "account-deletion" as const };
+    }
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .unique();
+    if (!existing) return { ok: false as const, reason: "no-user-record" as const };
+    const next = args.lang ?? undefined;
+    if (existing.briefLanguage === next) return { ok: true as const };
+    await ctx.db.patch(existing._id, { briefLanguage: next, lastSeenAt: Date.now() });
+    return { ok: true as const };
+  },
+});
+
+/**
+ * The caller's stored languages, the brief language they resolve to, and the
+ * languages the brief is delivered in now (Convex BRIEF_L10N_* env). The
+ * Settings page promises a language only when it is in that list.
+ */
+export const getBriefLanguage = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const row = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+      .unique();
+    const uiLanguage = row?.uiLanguage ?? null;
+    const briefLanguage = row?.briefLanguage ?? null;
+    return {
+      uiLanguage,
+      briefLanguage,
+      effective: resolveBriefLanguage({ uiLanguage, briefLanguage }),
+      deliverableLanguages: briefL10nDeliverableLanguages(process.env),
+    };
+  },
+});
+
+/** Effective brief language for the digest cron; `'en'` when there is no row. */
+export const getBriefLanguageForUser = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, args): Promise<string> => {
+    const row = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .unique();
+    return resolveBriefLanguage({ uiLanguage: row?.uiLanguage, briefLanguage: row?.briefLanguage });
+  },
+});
+
+/**
+ * Sync a Clerk `user.created` or `user.updated` webhook into `users`.
+ *
+ * Ensures every newly created Clerk account — including sign-ups on `/pro`,
+ * desktop, MCP, or hosted Clerk pages that never visit `/dashboard` — gets a
+ * canonical `users` row on creation, and keeps primary email changes in sync.
+ *
+ * Assent & lifecycle invariants:
+ * - `user.created` inserts stamp `termsAcceptedAt`/`termsVersion` (Clerk shows
+ *   Terms/Privacy on the sign-up card, matching `ensureRecord`) and enroll the
+ *   account in lifecycle when `firstSeenAt >= getEffectiveLifecycleCutoffMs()`.
+ * - `user.updated` inserts (for pre-existing Clerk accounts without a row) do
+ *   NOT fabricate Terms assent (#6976) and do NOT trigger lifecycle enrollment.
+ * - No-op deliveries return `unchanged` without writing (zero OCC conflicts).
+ */
+export const syncFromClerkWebhook = internalMutation({
+  args: {
+    userId: v.string(),
+    email: v.optional(v.string()),
+    emailVerified: v.boolean(),
+    createdAt: v.optional(v.number()),
+    lastSignInAt: v.optional(v.number()),
+    eventTimestampMs: v.optional(v.number()),
+    signupIntent: v.optional(v.string()),
+    eventType: v.union(v.literal("user.created"), v.literal("user.updated")),
+  },
+  handler: async (ctx, args) => {
+    const userId = args.userId.trim();
+    if (!userId) {
+      return { ok: false as const, reason: "invalid-input" as const };
+    }
+    if (await isAccountDeleting(ctx, userId)) {
+      return { ok: false as const, reason: "account-deletion" as const };
+    }
+
+    const now = Date.now();
+    const incomingEmail = (args.email ?? "").trim();
+    const incomingNormalizedEmail = incomingEmail.toLowerCase();
+    const createdTs = clampPastTimestamp(args.createdAt, now);
+    const clerkCreatedAt = createdTs === args.createdAt ? createdTs : undefined;
+    const eventFreshnessMs =
+      clampPastTimestamp(args.eventTimestampMs, now) ?? createdTs ?? now;
+    const isCreated = args.eventType === "user.created";
+    const signupIntent = isCreated ? parseSignupIntent(args.signupIntent) : undefined;
+
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .unique();
+
+    if (existing) {
+      // Compare against `emailSeenAt` only (never `lastSeenAt`, which browser
+      // calls or settings writes can move without observing an email). When
+      // `emailSeenAt` is absent, freshness is unknown so we allow reconciliation.
+      const isStaleEmailEvent =
+        Boolean(existing.email) &&
+        existing.emailSeenAt !== undefined &&
+        eventFreshnessMs < existing.emailSeenAt;
+      const effectiveEmail =
+        !isStaleEmailEvent && incomingEmail.length > 0 ? incomingEmail : existing.email;
+      // Fail closed on stale events: never let an older event claim verification
+      // over a newer observation, even if the email string matches.
+      const effectiveVerified = !isStaleEmailEvent && args.emailVerified;
+
+      const patch: Record<string, unknown> = {};
+      const emailChanged =
+        incomingEmail.length > 0 &&
+        (existing.email !== incomingEmail ||
+          existing.normalizedEmail !== incomingNormalizedEmail);
+      const emailFreshnessAdvanced =
+        incomingEmail.length > 0 &&
+        (existing.emailSeenAt === undefined || eventFreshnessMs > existing.emailSeenAt);
+
+      if (!isStaleEmailEvent && (emailChanged || emailFreshnessAdvanced)) {
+        patch.email = incomingEmail;
+        patch.normalizedEmail = incomingNormalizedEmail;
+        patch.emailSeenAt = eventFreshnessMs;
+        if (emailChanged) {
+          patch.lastSeenAt = Math.max(existing.lastSeenAt, eventFreshnessMs);
+        }
+      }
+
+      // Order-independent signup work: if `user.updated` arrived before
+      // `user.created`, complete Terms assent and lifecycle enrollment without
+      // overwriting any Terms already recorded by `ensureRecord` or checkout.
+      if (clerkCreatedAt !== undefined && existing.clerkCreatedAt === undefined) {
+        patch.clerkCreatedAt = clerkCreatedAt;
+      }
+      if (signupIntent && existing.signupIntent === undefined) {
+        patch.signupIntent = signupIntent;
+      }
+      const createdFirstSeenAt = createdTs ?? existing.firstSeenAt;
+      if (
+        isCreated &&
+        !existing.termsVersion &&
+        !existing.termsAcceptedAt &&
+        canStampCurrentTermsForSignup(createdFirstSeenAt)
+      ) {
+        patch.termsAcceptedAt = createdFirstSeenAt;
+        patch.termsFirstAcceptedAt = existing.termsFirstAcceptedAt ?? createdFirstSeenAt;
+        patch.termsVersion = TERMS_VERSION;
+      }
+
+      const lifecycleOriginMs = isCreated
+        ? Math.min(existing.firstSeenAt, createdFirstSeenAt)
+        : existing.firstSeenAt;
+      if (isCreated && lifecycleOriginMs >= getEffectiveLifecycleCutoffMs()) {
+        await enrollNewAccountIfEligible(ctx, {
+          userId,
+          email: effectiveEmail,
+          emailVerified: effectiveVerified,
+          now,
+        });
+      }
+      if (!isStaleEmailEvent && lifecycleOriginMs >= getEffectiveLifecycleCutoffMs()) {
+        await syncLifecycleEmailVerification(ctx, {
+          userId,
+          email: effectiveEmail,
+          emailVerified: args.emailVerified,
+          now,
+        });
+      }
+
+      if (Object.keys(patch).length === 0) {
+        return { ok: true as const, action: "unchanged" as const };
+      }
+
+      await ctx.db.patch(existing._id, patch);
+      return { ok: true as const, action: "patched" as const };
+    }
+
+    const firstSeenAt = createdTs ?? now;
+    const clampedLastSignIn = clampPastTimestamp(args.lastSignInAt, now);
+    const lastSeenAt = Math.max(firstSeenAt, clampedLastSignIn ?? firstSeenAt);
+
+    await ctx.db.insert("users", {
+      userId,
+      email: incomingEmail.length > 0 ? incomingEmail : undefined,
+      normalizedEmail:
+        incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
+      signupIntent,
+      emailSeenAt: incomingEmail.length > 0 ? eventFreshnessMs : undefined,
+      clerkCreatedAt,
+      firstSeenAt,
+      lastSeenAt,
+      ...(isCreated && canStampCurrentTermsForSignup(firstSeenAt)
+        ? {
+            termsAcceptedAt: firstSeenAt,
+            termsFirstAcceptedAt: firstSeenAt,
+            termsVersion: TERMS_VERSION,
+          }
+        : {}),
+    });
+
+    if (isCreated && firstSeenAt >= getEffectiveLifecycleCutoffMs()) {
+      await enrollNewAccountIfEligible(ctx, {
+        userId,
+        email: incomingEmail.length > 0 ? incomingEmail : undefined,
+        emailVerified: args.emailVerified,
+        now,
+      });
+    }
+
+    return { ok: true as const, action: "inserted" as const };
+  },
+});
+
+/**
+ * Idempotent batch backfill of historical Clerk users who have no `users` row.
+ *
+ * Preserves Clerk's true `createdAt` as `firstSeenAt` (and `lastSignInAt` as
+ * `lastSeenAt`) so `lifecycle/scan.ts` never misclassifies historical accounts
+ * as new sign-ups and `signupHealth.ts` windows remain accurate. Deliberately
+ * omits `termsAcceptedAt`/`termsVersion` (#6976) and skips lifecycle enrollment.
+ */
+export const backfillFromClerkBatch = internalMutation({
+  args: {
+    records: v.array(
+      v.object({
+        userId: v.string(),
+        email: v.optional(v.string()),
+        createdAt: v.number(),
+        updatedAt: v.optional(v.number()),
+        lastSignInAt: v.optional(v.number()),
+      }),
+    ),
+    dryRun: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    if (args.records.length > MAX_BACKFILL_BATCH_SIZE) {
+      throw new Error(
+        `[users:backfillFromClerkBatch] batch size ${args.records.length} exceeds cap ${MAX_BACKFILL_BATCH_SIZE}`,
+      );
+    }
+
+    const dryRun = args.dryRun === true;
+    const now = Date.now();
+    let inserted = 0;
+    let patchedEmail = 0;
+    let alreadyExists = 0;
+    let skippedDeleting = 0;
+    let skippedInvalid = 0;
+    const seenInBatch = new Set<string>();
+
+    for (const record of args.records) {
+      const userId = record.userId.trim();
+      const firstSeenAt = clampPastTimestamp(record.createdAt, now);
+      if (!userId || firstSeenAt === undefined) {
+        skippedInvalid += 1;
+        continue;
+      }
+      if (seenInBatch.has(userId)) {
+        alreadyExists += 1;
+        continue;
+      }
+      seenInBatch.add(userId);
+
+      if (await isAccountDeleting(ctx, userId)) {
+        skippedDeleting += 1;
+        continue;
+      }
+
+      const incomingEmail = (record.email ?? "").trim();
+      const incomingNormalizedEmail = incomingEmail.toLowerCase();
+      // Preserve Clerk's snapshot timestamp (`updatedAt`, fallback `firstSeenAt`)
+      // for `emailSeenAt` so a concurrent or newer Clerk webhook is never
+      // rejected as stale behind the backfill's execution wall clock.
+      const clampedUpdatedAt = clampPastTimestamp(record.updatedAt, now);
+      const snapshotEmailSeenAt = Math.max(firstSeenAt, clampedUpdatedAt ?? firstSeenAt);
+
+      const existing = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .unique();
+
+      if (existing) {
+        if (!existing.email && incomingEmail.length > 0) {
+          if (!dryRun) {
+            await ctx.db.patch(existing._id, {
+              email: incomingEmail,
+              normalizedEmail: incomingNormalizedEmail,
+              emailSeenAt: snapshotEmailSeenAt,
+            });
+          }
+          patchedEmail += 1;
+        } else {
+          alreadyExists += 1;
+        }
+        continue;
+      }
+
+      const clampedLastSignIn = clampPastTimestamp(record.lastSignInAt, now);
+      const lastSeenAt = Math.max(firstSeenAt, clampedLastSignIn ?? firstSeenAt);
+
+      if (!dryRun) {
+        await ctx.db.insert("users", {
+          userId,
+          email: incomingEmail.length > 0 ? incomingEmail : undefined,
+          normalizedEmail:
+            incomingNormalizedEmail.length > 0 ? incomingNormalizedEmail : undefined,
+          emailSeenAt: incomingEmail.length > 0 ? snapshotEmailSeenAt : undefined,
+          clerkCreatedAt: record.createdAt === firstSeenAt ? firstSeenAt : undefined,
+          firstSeenAt,
+          lastSeenAt,
+        });
+      }
+      inserted += 1;
+    }
+
+    return {
+      dryRun,
+      inserted,
+      patchedEmail,
+      alreadyExists,
+      skippedDeleting,
+      skippedInvalid,
+    };
+  },
+});
+
+const DAY_MS = 86_400_000;
+
+function emptyIntentCounts() {
+  return { accounts: 0, hostedCheckout: 0, firstPaid: 0, paidTimingUnknown: 0 };
+}
+
+function emptyIntentCohort() {
+  return {
+    "workspace-save": emptyIntentCounts(),
+    follow: emptyIntentCounts(),
+    trial: emptyIntentCounts(),
+    plan: emptyIntentCounts(),
+    other: emptyIntentCounts(),
+    unknown: emptyIntentCounts(),
+  };
+}
+
+/**
+ * npx convex run users:signupIntentFunnel '{"sinceMs":…,"untilMs":…,"asOfMs":…,"cursor":null}'
+ * Supply UTC epoch milliseconds. Keep all times fixed and sum each bucket across
+ * pages, passing continueCursor as cursor until isDone. Use the signup health
+ * clock (users.firstSeenAt, which can be first app contact for browser-first
+ * rows). Both signup and conversion intervals are half-open. Only accounts old
+ * enough at asOfMs enter each denominator. hostedCheckout counts accounts with a
+ * recorded session. A failed log write can leave an issued session uncounted.
+ * First charges count independently of session logging, before refunds.
+ */
+export const signupIntentFunnel = internalQuery({
+  args: {
+    sinceMs: v.number(),
+    untilMs: v.number(),
+    asOfMs: v.number(),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { sinceMs, untilMs, asOfMs, cursor }) => {
+    const now = Date.now();
+    if (![sinceMs, untilMs, asOfMs].every(Number.isSafeInteger) ||
+        sinceMs >= untilMs || untilMs > asOfMs || asOfMs > now ||
+        sinceMs < now - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
+      throw new Error("Use sinceMs < untilMs <= asOfMs <= now within checkout retention (90 days)");
+    }
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("users")
+      .withIndex("by_firstSeenAt", (q) => q.gte("firstSeenAt", sinceMs).lt("firstSeenAt", untilMs))
+      .paginate({ cursor, numItems: 100 });
+
+    const day1 = emptyIntentCohort();
+    const day7 = emptyIntentCohort();
+    for (const { userId, firstSeenAt, signupIntent } of page) {
+      if (firstSeenAt + DAY_MS > asOfMs) continue;
+      const intent = parseSignupIntent(signupIntent) ?? "unknown";
+      const matureWeek = firstSeenAt + 7 * DAY_MS <= asOfMs;
+      const end = firstSeenAt + (matureWeek ? 7 : 1) * DAY_MS;
+      const checkout = await ctx.db.query("checkoutSessionEvents")
+        .withIndex("by_user_occurredAt", (q) =>
+          q.eq("userId", userId).gte("occurredAt", firstSeenAt).lt("occurredAt", end),
+        )
+        .first();
+
+      // Include earlier history to exclude renewals. A reconciled success is
+      // stamped at discovery. A pending attempt may straddle a cutoff even
+      // when another payment was recorded before the reconciliation.
+      const successes = ctx.db.query("paymentEvents")
+        .withIndex("by_userId_occurredAt", (q) => q.eq("userId", userId).lte("occurredAt", asOfMs))
+        .filter((q) => q.and(
+          q.eq(q.field("type"), "charge"),
+          q.eq(q.field("status"), "succeeded"),
+          q.gt(q.field("amount"), 0),
+        ));
+      let firstPaidAt = Infinity;
+      let earliestPending = Infinity;
+      for await (const charge of successes) {
+        firstPaidAt = Math.min(firstPaidAt, charge.occurredAt);
+        if (firstPaidAt < firstSeenAt + DAY_MS) break;
+        const marker = await ctx.db.query("paymentReconciliationAttempts")
+          .withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", charge.dodoPaymentId))
+          .first();
+        if (marker?.action === "terminal_reconciled" && marker.observedStatus === "succeeded"
+            && marker.userId === userId && marker.reconciledAt === charge.occurredAt) {
+          earliestPending = Math.min(earliestPending, marker.pendingOccurredAt);
+          if (earliestPending < firstSeenAt + DAY_MS) break;
+        }
+      }
+      const count = (bucket: ReturnType<typeof emptyIntentCounts>, until: number) => {
+        bucket.accounts++;
+        if (checkout && checkout.occurredAt < until) bucket.hostedCheckout++;
+        if (firstPaidAt < firstSeenAt) return;
+        if (firstPaidAt < until) {
+          bucket.firstPaid++;
+        } else if (earliestPending < until) {
+          bucket.paidTimingUnknown++;
+        }
+      };
+      count(day1[intent], firstSeenAt + DAY_MS);
+      if (matureWeek) count(day7[intent], end);
+    }
+    return { day1, day7, isDone, continueCursor };
   },
 });

@@ -27,6 +27,7 @@ import {
   buildStoryDescriptionPrompt,
   parseStoryDescription,
   generateStoryDescription,
+  createStoryDescriptionMemo,
   hashBriefStory,
 } from '../scripts/lib/brief-llm.mjs';
 import { assertBriefEnvelope } from '../server/_shared/brief-render.js';
@@ -348,6 +349,8 @@ describe('generateWhyMatters', () => {
     assert.ok(llm.calls[0]);
     assert.deepEqual(llm.calls[0].opts.allowedProviders, ['openrouter']);
     assert.deepEqual(llm.calls[0].opts.modelOverrides, { openrouter: 'google/gemini-3.5-flash-lite' });
+    // Rides out a container egress outage (2026-12-11: three 30-70 s bursts).
+    assert.deepEqual(llm.calls[0].opts.networkRetryDelaysMs, [2_000, 8_000, 20_000, 30_000, 30_000]);
   });
 
   it('caches shared story-hash across users (no per-user key)', async () => {
@@ -1468,6 +1471,7 @@ describe('generateDigestProsePublic — public cache shared across users', () =>
     const keys = [...cache.store.keys()];
     assert.deepEqual(llm.calls[0].opts.modelOverrides, { openrouter: 'google/gemini-3.5-flash-lite' });
     assert.ok(keys.some((k) => k.startsWith('brief:llm:digest:v9:')), 'v9 prefix used');
+    assert.deepEqual(llm.calls[0].opts.networkRetryDelaysMs, [2_000, 8_000, 20_000, 30_000, 30_000]);
     assert.ok(!keys.some((k) => k.startsWith('brief:llm:digest:v8:')), 'no v8 writes (bumped for the gemini-3.5-flash-lite move — #4944)');
     assert.ok(!keys.some((k) => k.startsWith('brief:llm:digest:v7:')), 'no v7 writes (bumped for anti-stitching prompt — May 2026)');
     assert.ok(!keys.some((k) => k.startsWith('brief:llm:digest:v6:')), 'no v6 writes (bumped for category persistence — PR #3751)');
@@ -1527,6 +1531,65 @@ describe('parseStoryDescription', () => {
       headline,
     );
     assert.ok(out && out.length > 0);
+  });
+});
+
+describe('createStoryDescriptionMemo', () => {
+  const sentence = 'Iran threatened to close the Strait of Hormuz to shipping.';
+
+  it('reuses a validated description across concurrent and later recipients only within one run', async () => {
+    let reads = 0;
+    const deps = {
+      async cacheGet() { reads++; return sentence; },
+      async callAnalystWhyMatters() { return 'A closure would disrupt tanker traffic and raise shipping costs across the region.'; },
+    };
+    const describeStory = createStoryDescriptionMemo(deps);
+    async function enrich(userId) {
+      const env = envelope();
+      env.data.user.name = userId;
+      env.data.digest.greeting = `Hello ${userId}`;
+      env.data.digest.numbers.surfaced = 1;
+      env.data.stories = [story({ sourceUrl: `https://example.com/${userId}` })];
+      const out = await enrichBriefEnvelopeWithLLM(env, { userId }, deps, { skipDigestProse: true, describeStory });
+      assertBriefEnvelope(out);
+      assert.deepEqual(out.data.user, env.data.user);
+      assert.equal(out.data.digest, env.data.digest);
+      assert.equal(out.data.stories[0].sourceUrl, env.data.stories[0].sourceUrl);
+      assert.equal(out.data.stories[0].description, sentence);
+    }
+    await Promise.all([enrich('a'), enrich('b')]);
+    await enrich('c');
+    assert.equal(reads, 1);
+    assert.equal(await createStoryDescriptionMemo(deps)(story()), sentence);
+    assert.equal(reads, 2);
+  });
+
+  it('keeps every raw input distinct, including description text past the prompt cutoff', async () => {
+    const input = story({ description: 'Context '.repeat(60) });
+    const keys = [];
+    const describeStory = createStoryDescriptionMemo({
+      async cacheGet(key) { keys.push(key); return sentence; },
+    });
+    await describeStory(input);
+    for (const field of ['headline', 'source', 'threatLevel', 'category', 'country', 'description']) {
+      await describeStory({ ...input, [field]: input[field] + ' ' });
+    }
+    assert.equal(new Set(keys).size, 7);
+  });
+
+  it('retries failed or invalid generations and keeps the first success', async () => {
+    const responses = [new Error('offline'), 'short', sentence];
+    const llm = makeLLM(() => {
+      const next = responses.shift();
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const describeStory = createStoryDescriptionMemo({ ...makeCache(), callLLM: llm.callLLM });
+    assert.equal(await describeStory(story()), null);
+    assert.equal(await describeStory(story()), null);
+    assert.equal(await describeStory(story()), sentence);
+    assert.equal(await describeStory(story()), sentence);
+    assert.equal(llm.calls.length, 3);
   });
 });
 
@@ -1607,6 +1670,7 @@ describe('generateStoryDescription', () => {
     assert.equal(setCalls[0].value, good);
     assert.match(setCalls[0].key, /^brief:llm:description:v4:/);
     assert.deepEqual(llm.calls[0].opts.modelOverrides, { openrouter: 'google/gemini-3.5-flash-lite' });
+    assert.deepEqual(llm.calls[0].opts.networkRetryDelaysMs, [2_000, 8_000, 20_000, 30_000, 30_000]);
   });
 });
 

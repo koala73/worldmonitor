@@ -577,7 +577,7 @@ function markdownListValue(value: string | number | undefined): string {
 }
 
 function escapeMarkdownLinkText(value: string): string {
-  return value.replace(/[[\]\\]/g, '\\$&');
+  return value.replace(/\s+/g, ' ').replace(/[[\]\\`<>]/g, '\\$&');
 }
 
 function escapeMarkdownInline(value: string): string {

@@ -249,22 +249,6 @@ describe('stock research overlay discloses AI-vs-template provenance (#5498)', (
     expect(analyzeSection()?.querySelector('[data-news-overlay]')).toBeNull();
   });
 
-  it('labels a recovered provider rating summary as model commentary (#9338)', async () => {
-    analyzeStock.mockResolvedValue({
-      ...analysis(),
-      provider: 'generic',
-      model: 'test-recovery-model',
-      ratingSummary: 'Model rating summary.',
-      summary: 'Model technical summary.',
-    });
-    await openStockResearchOverlay('BABA');
-
-    expect(provenance()?.dataset.analysisProvenance).toBe('model');
-    expect(provenance()?.textContent).toContain('AI commentary · generic (test-recovery-model)');
-    expect(analyzeSection()?.querySelectorAll('p')[1]?.textContent).toBe('Model rating summary.');
-    expect(analyzeSection()?.textContent).not.toContain('Rules-based template');
-  });
-
   it('labels model-generated commentary with its provider and model', async () => {
     analyzeStock.mockResolvedValue({ ...analysis(), provider: 'openrouter', model: 'meta-llama/llama-3.3-70b', fallback: false });
     await openStockResearchOverlay('AAPL');

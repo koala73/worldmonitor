@@ -73,7 +73,7 @@ const SUBRESOURCE_EXTENSIONS = Object.freeze([
   '.woff2',
   '.ttf',
 ]);
-const DATA_EXTENSIONS = Object.freeze(['.json', '.yaml', '.yml', '.csv']);
+const DATA_EXTENSIONS = Object.freeze(['.json', '.jsonl', '.ndjson', '.yaml', '.yml', '.csv']);
 const FEED_EXTENSIONS = Object.freeze(['.xml', '.rss', '.atom']);
 
 function fail(message) {
@@ -131,7 +131,8 @@ const KIND_RULES = Object.freeze([
  * match. `docs` is handled separately because it splits on the locale.
  *
  * `/country-instability-index/` is the hub for the country score surface,
- * `/accuracy/` is a published methodology record and `/monitor-the-situation/`
+ * `/accuracy/` and `/trust/` are published methodology and data-handling
+ * records, `/monitor-the-situation/`
  * is a live board over the crisis trackers, so they join the families that
  * already own those surfaces rather than each becoming a family of one.
  */
@@ -146,6 +147,8 @@ const SEGMENT_FAMILIES = Object.freeze({
   fr: 'homepage',
   de: 'homepage',
   ar: 'homepage',
+  id: 'homepage',
+  ja: 'homepage',
   blog: 'blog',
   countries: 'country_pages',
   'country-instability-index': 'country_pages',
@@ -157,6 +160,7 @@ const SEGMENT_FAMILIES = Object.freeze({
   compare: 'compare',
   research: 'research',
   accuracy: 'research',
+  trust: 'research',
   'use-cases': 'use_cases',
   story: 'story_shares',
   dashboard: 'dashboard',
@@ -178,6 +182,7 @@ const SEGMENT_FAMILIES = Object.freeze({
   'sitemap-main': 'site_infrastructure',
   'sitemap-index': 'site_infrastructure',
   schemamap: 'site_infrastructure',
+  'schema-feed': 'site_infrastructure',
   robots: 'site_infrastructure',
   assets: 'site_infrastructure',
   favico: 'site_infrastructure',
@@ -321,7 +326,8 @@ export function kindForContentType(contentType) {
   const mime = contentType.split(';')[0].trim().toLowerCase();
   if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'html';
   if (mime === 'text/markdown' || mime === 'text/plain') return 'markdown-twin';
-  if (mime.endsWith('+json') || mime === 'application/json' || mime === 'text/csv'
+  if (mime.endsWith('+json') || mime === 'application/json' || mime === 'application/x-ndjson'
+    || mime === 'application/jsonl' || mime === 'text/csv'
     || mime === 'application/yaml' || mime === 'text/yaml') return 'data';
   // Before the +xml rule: an SVG is image/svg+xml and is a render asset.
   if (mime.startsWith('image/') || mime.startsWith('font/')

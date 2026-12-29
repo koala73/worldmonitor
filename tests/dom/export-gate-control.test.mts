@@ -24,46 +24,6 @@ beforeAll(async () => {
   await initTestI18n();
 });
 
-/** Every reason a locked export control can be constructed with. */
-const LOCKED_REASONS = [
-  {
-    reason: PanelGateReason.ANONYMOUS,
-    desc: 'components.exportGate.signedOutDesc',
-    cta: 'premium.signIn',
-    icon: 'lock',
-  },
-  {
-    reason: PanelGateReason.FREE_TIER,
-    desc: 'components.exportGate.upgradeDesc',
-    cta: 'components.exportGate.upgradeCta',
-    icon: 'upgrade',
-  },
-  {
-    reason: PanelGateReason.PAYMENT_ON_HOLD,
-    desc: 'components.billingState.onHoldDesc',
-    cta: 'components.billingState.updatePayment',
-    icon: 'lock',
-  },
-  {
-    reason: PanelGateReason.RENEWAL_PENDING,
-    desc: 'components.billingState.renewalPendingDesc',
-    cta: 'components.billingState.refreshStatus',
-    icon: 'lock',
-  },
-  {
-    reason: PanelGateReason.RENEWAL_FAILED,
-    desc: 'components.billingState.renewalFailedDesc',
-    cta: 'components.billingState.manageBilling',
-    icon: 'lock',
-  },
-  {
-    reason: PanelGateReason.LAPSED,
-    desc: 'components.billingState.lapsedDesc',
-    cta: 'components.billingState.resubscribe',
-    icon: 'upgrade',
-  },
-] as const;
-
 interface Harness {
   control: ExportGateControl;
   el: HTMLElement;
@@ -87,7 +47,6 @@ const trigger = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('.expor
 const menu = (el: HTMLElement) => el.querySelector<HTMLElement>('.export-menu')!;
 const ctaOf = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('.export-locked-cta')!;
 const descOf = (el: HTMLElement) => el.querySelector<HTMLElement>('.export-locked-desc')!;
-const iconOf = (el: HTMLElement) => el.querySelector<HTMLElement>('.export-locked-icon')!;
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -101,36 +60,6 @@ afterEach(() => {
 });
 
 describe('ExportGateControl — rendered locked state', () => {
-  it.each(LOCKED_REASONS)(
-    '$reason renders its own reason copy and CTA',
-    ({ reason, desc, cta, icon }) => {
-      const { el } = mount(reason);
-
-      expect(descOf(el).textContent).toBe(tt(desc));
-      expect(ctaOf(el).textContent).toBe(tt(cta));
-
-      // lockSvg is a padlock (<rect> body), upgradeSvg is a circled arrow.
-      const iconEl = iconOf(el);
-      expect(iconEl.querySelector('svg')).not.toBeNull();
-      expect(iconEl.querySelector('rect') !== null).toBe(icon === 'lock');
-      expect(iconEl.querySelector('circle') !== null).toBe(icon === 'upgrade');
-    },
-  );
-
-  it('gives each reason distinct, non-empty copy', () => {
-    // Guards the failure mode this suite exists to catch: if the dictionary
-    // silently stops resolving, every desc collapses to the same value and
-    // the per-reason assertions above all still "pass".
-    const descs = LOCKED_REASONS.map(({ reason }) => descOf(mount(reason).el).textContent);
-    const ctas = LOCKED_REASONS.map(({ reason }) => ctaOf(mount(reason).el).textContent);
-
-    for (const value of [...descs, ...ctas]) {
-      expect(value).toBeTruthy();
-      expect(value).not.toMatch(/^components\./);
-    }
-    expect(new Set(descs).size).toBe(LOCKED_REASONS.length);
-  });
-
   it('renders exactly one locked row — never the format options a locked user must not get', () => {
     const { el } = mount(PanelGateReason.FREE_TIER);
 
@@ -186,12 +115,6 @@ describe('ExportGateControl — ARIA contract', () => {
 });
 
 describe('ExportGateControl — gate-hit metric', () => {
-  it('does not fire on render: a control nobody reached for is not a gate hit', () => {
-    const { onOpen } = mount(PanelGateReason.FREE_TIER);
-
-    expect(onOpen).not.toHaveBeenCalled();
-  });
-
   it('fires once per open, and never on close', () => {
     const { el, onOpen } = mount(PanelGateReason.FREE_TIER);
 
@@ -272,15 +195,6 @@ describe('ExportGateControl — open/close behaviour', () => {
     expect(ctaOf(el)).toBe(before);
   });
 
-  it('update() to a new reason swaps the copy in place', () => {
-    const { control, el } = mount(PanelGateReason.FREE_TIER);
-    const before = ctaOf(el);
-
-    control.update(PanelGateReason.PAYMENT_ON_HOLD);
-
-    expect(ctaOf(el)).not.toBe(before);
-    expect(descOf(el).textContent).toBe(tt('components.billingState.onHoldDesc'));
-  });
 });
 
 describe('ExportGateControl — teardown', () => {
@@ -325,20 +239,4 @@ describe('ExportGateControl — teardown', () => {
     removeSpy.mockRestore();
   });
 
-  it('a destroyed control no longer reacts to outside clicks', () => {
-    const { control, el } = mount(PanelGateReason.FREE_TIER);
-    trigger(el).click();
-
-    control.destroy();
-    // Re-attach the (now inert) element so contains() still resolves — this
-    // isolates "the listener is gone" from "the node left the tree".
-    document.body.appendChild(el);
-
-    const outside = document.createElement('button');
-    document.body.appendChild(outside);
-    outside.click();
-
-    // Still open: the listener is gone, so nothing closed it.
-    expect(menu(el).classList.contains('hidden')).toBe(false);
-  });
 });

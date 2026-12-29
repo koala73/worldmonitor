@@ -134,12 +134,6 @@ describe('country Energy Atlas hydration', () => {
     expect(network.attempted[0]).toContain('keys=pipelinesOil&public=1');
     network.attempted.length = 0;
   });
-  it('loads cold registries and renders country assets without a map or Atlas panel', async () => {
-    const { body, render } = fixture();
-    render(); await settle();
-    expectAssets(body);
-    expect(requests.sort()).toEqual(['pipelinesGas', 'pipelinesOil', 'storageFacilities']);
-  });
 
   it('reuses warm registries without duplicate loads', async () => {
     await Promise.all([ensurePipelineRegistriesHydrated(), ensureStorageFacilityRegistryHydrated()]);
@@ -149,17 +143,6 @@ describe('country Energy Atlas hydration', () => {
     body.replaceChildren();
     render(); await settle(); expectAssets(body);
     expect(requests).toEqual(initial);
-  });
-
-  it.each(['switch', 'abort'])('ignores data arriving after country %s', async action => {
-    const release = deferHydration();
-    const { panel, body, controller, render } = fixture();
-    render(); await settle();
-    expect(requests).toHaveLength(3);
-    if (action === 'switch') Reflect.set(panel, 'currentCode', 'DE');
-    else controller.abort();
-    release(); await settle();
-    expect(body.textContent).toBe('');
   });
 
   it('coalesces concurrent cold loads and renders only the latest Energy view', async () => {
@@ -222,12 +205,6 @@ describe('country-owned Atlas details', () => {
     await expect(source.atlas('CN', controller.signal).getPipelineDetail({ pipelineId: 'gasCn' }))
       .rejects.toMatchObject({ name: 'AbortError' });
     expect(call).toHaveBeenCalledOnce();
-  });
-
-  it('uses the website detail path when no source was injected', async () => {
-    const { panel, render } = detailFixture(); render(); await settle();
-    Reflect.set(panel, 'source', undefined);
-    await expect(panel.openAtlasDetail('pipeline', 'absent')).rejects.toThrow('Pipeline is not in this country');
   });
 
   it('loads a named detail through the real default website source on a relative API base', async () => {

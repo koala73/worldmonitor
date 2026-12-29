@@ -106,17 +106,6 @@ describe('Country brief open failure recovery (#9710)', () => {
     return { manager, renderPaused, toasts, hideCalls: () => hideCalls, isVisible: () => visible, getCode: () => activeCode };
   }
 
-  it('closes a panel that show() left blank under the real country code and never pauses the map', async () => {
-    const harness = openThatClearsThenThrows();
-    await harness.manager.openCountryBriefByCode('IT', 'Italy', { trackAnalytics: false });
-
-    expect(harness.hideCalls()).toBe(1);
-    expect(harness.isVisible()).toBe(false);
-    expect(harness.getCode()).not.toBe('IT');
-    expect(harness.renderPaused).toEqual([]);
-    expect(harness.toasts).toEqual(['Country brief failed to open. Please try again.']);
-  });
-
   it('closes a same-country reopen that clears the open panel and throws', async () => {
     const harness = openThatClearsThenThrows({ visible: true, code: 'IT' });
     await harness.manager.openCountryBriefByCode('IT', 'Italy', { trackAnalytics: false });

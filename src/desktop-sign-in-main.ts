@@ -3,6 +3,9 @@
  * services/desktop-sign-in-page.ts; this file wires it to the DOM and Clerk.
  */
 
+import './bootstrap/abort-signal-fallbacks';
+import './bootstrap/dom-fallbacks';
+import './bootstrap/first-touch-page';
 import { getClerk, getClerkSessionToken, getCurrentClerkUser, initClerk, openSignIn, subscribeClerk } from '@/services/clerk';
 import { resolveLaunch, runDesktopSignInContinue, type LaunchStorage } from '@/services/desktop-sign-in-page';
 import { safeStorageGet } from '@/utils/safe-storage';
@@ -49,13 +52,14 @@ async function boot(): Promise<void> {
     show('invalid');
     return;
   }
+  // Keep the listener queued if initial loading fails and Sign in retries it.
+  subscribeClerk(render);
   try {
     await initClerk();
   } catch {
     show('signedOut');
     return;
   }
-  subscribeClerk(render);
   render();
   if (!getCurrentClerkUser()) openSignIn();
 }

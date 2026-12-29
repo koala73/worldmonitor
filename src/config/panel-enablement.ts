@@ -9,8 +9,14 @@ import {
   isPanelNativeToVariant,
 } from './panels';
 
-export const SET_PANEL_ENABLED_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9@_-]*$/;
-export const SET_PANEL_ENABLED_ID_MAX_CHARS = 96;
+export {
+  SET_PANEL_ENABLED_ID_PATTERN,
+  SET_PANEL_ENABLED_ID_MAX_CHARS,
+} from './panel-enablement-pattern';
+import {
+  SET_PANEL_ENABLED_ID_PATTERN,
+  SET_PANEL_ENABLED_ID_MAX_CHARS,
+} from './panel-enablement-pattern';
 
 export type SetPanelEnabledStatus = 'applied' | 'denied' | 'invalid';
 
@@ -145,8 +151,8 @@ export function evaluateSetPanelEnabled(
   if (
     input.enabled
     && !input.isPro
-    && isFreePanelCapCounted(panelId)
-    && countFreePanelCapUsage(input.panelSettings) >= FREE_MAX_PANELS
+    && isFreePanelCapCounted(panelId, catalogConfig, input.variant)
+    && countFreePanelCapUsage(input.panelSettings, input.variant) >= FREE_MAX_PANELS
   ) {
     return result({
       ok: false,

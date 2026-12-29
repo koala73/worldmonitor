@@ -29,7 +29,7 @@ export interface RunNewsLoadPassOptions<TFeeds, TDigest, TItem> {
   categories: readonly NewsCategorySpec<TFeeds>[];
   categoryConcurrency: number;
   digestPromise: Promise<TDigest | null>;
-  fallbackDigest?: TDigest | null;
+  getFallbackDigest?: () => TDigest | null;
   digestGraceMs: number;
   loadCategory: (
     category: NewsCategorySpec<TFeeds>,
@@ -42,6 +42,12 @@ export interface RunNewsLoadPassOptions<TFeeds, TDigest, TItem> {
   ) => Promise<TItem[]>;
   onCategoryError?: (key: string | undefined, reason: unknown) => void;
   onDigestRefreshError?: (key: string | undefined, reason: unknown) => void;
+  /**
+   * Called once the categories and Intel have rendered from the fallback while
+   * the live digest is still pending, before the pass waits for it. Not called
+   * when the digest arrived within the grace window: that pass has no late tail.
+   */
+  onFirstPaint?: () => void;
 }
 
 export interface RunNewsLoadPassResult<TDigest, TItem> {
@@ -95,7 +101,7 @@ export async function resolveInitialNewsDigest<TDigest>(
   digestPromise: Promise<TDigest | null>,
   graceMs: number,
   delay: Delay = defaultDelay,
-  fallbackDigest: TDigest | null = null,
+  getFallbackDigest: () => TDigest | null = () => null,
 ): Promise<NewsDigestSnapshot<TDigest>> {
   const trackedDigest = digestPromise.then(
     value => ({ status: 'fulfilled' as const, value }),
@@ -106,14 +112,14 @@ export async function resolveInitialNewsDigest<TDigest>(
   const first = await Promise.race([trackedDigest, timeout]);
 
   if (first.status === 'rejected') {
-    return { digest: fallbackDigest, pending: false };
+    return { digest: getFallbackDigest(), pending: false };
   }
 
   if (first.status === 'fulfilled') {
-    return { digest: first.value ?? fallbackDigest, pending: false };
+    return { digest: first.value ?? getFallbackDigest(), pending: false };
   }
 
-  return { digest: fallbackDigest, pending: true };
+  return { digest: getFallbackDigest(), pending: true };
 }
 
 export async function loadNewsCategoryBatches<TFeeds, TDigest, TItem>(
@@ -153,7 +159,7 @@ export async function runNewsLoadPass<TFeeds, TDigest, TItem>(
     digestPromise,
     options.digestGraceMs,
     undefined,
-    options.fallbackDigest ?? null,
+    options.getFallbackDigest,
   );
   const categoryResults = await loadNewsCategoryBatches(
     options.categories,
@@ -179,6 +185,7 @@ export async function runNewsLoadPass<TFeeds, TDigest, TItem>(
   let finalDigest = initialDigest.digest;
 
   if (initialDigest.pending) {
+    options.onFirstPaint?.();
     // Settle every preset category against the digest this load ended with:
     // the ones it carries render from it, and the ones it does not (every one,
     // when it never arrived) take the stale or outage path they waited on.

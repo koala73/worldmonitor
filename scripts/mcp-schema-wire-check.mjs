@@ -159,8 +159,13 @@ export function collectRequiredCapabilityFailures(capabilities) {
  * Return every schema defect that can make a strict MCP client reject the
  * tools/list response. This stays dependency-free so the production smoke can
  * run from a clean checkout without npm install.
+ *
+ * tools/list ships no outputSchema (the Claude Connectors Directory limits the
+ * list to 250 KB), so an absent one is accepted and a present one is still
+ * checked. Pass `requireOutputSchema` for describe_tool definitions, which
+ * always carry it.
  */
-export function collectToolSchemaWireFailures(tools) {
+export function collectToolSchemaWireFailures(tools, { requireOutputSchema = false } = {}) {
   const failures = [];
   if (!Array.isArray(tools)) return ['tools.$: expected a tools array'];
 
@@ -172,6 +177,7 @@ export function collectToolSchemaWireFailures(tools) {
     for (const schemaName of ['inputSchema', 'outputSchema']) {
       const schema = tool?.[schemaName];
       const location = describePath(toolName, schemaName, '');
+      if (schemaName === 'outputSchema' && schema === undefined && !requireOutputSchema) continue;
       if (!isNonemptyObject(schema)) {
         failures.push(`${location} at $: expected a non-empty schema object`);
         continue;

@@ -102,6 +102,7 @@ export interface CableInput {
   id: string;
   name: string;
   points?: [number, number][];
+  segments?: [number, number][][];
   landingPoints?: { country: string; countryName?: string; city?: string; lat?: number; lon?: number }[];
   countriesServed?: { country: string; capacityShare: number; isRedundant?: boolean }[];
   capacityTbps?: number;
@@ -472,11 +473,10 @@ function buildChokepointEdges(
   for (const waterway of waterways) {
     const chokepointId = `chokepoint:${waterway.id}`;
 
-    // Find ports near this chokepoint
-    const nearbyPorts = ports.filter(port => {
-      const dist = haversineKm(waterway.lat, waterway.lon, port.lat, port.lon);
-      return dist < 500; // Within 500km
-    });
+    const accessPorts = CHOKEPOINT_ACCESS_PORTS[waterway.id];
+    const nearbyPorts = ports.filter(port => accessPorts
+      ? accessPorts.includes(port.id)
+      : haversineKm(waterway.lat, waterway.lon, port.lat, port.lon) < 500);
 
     for (const port of nearbyPorts) {
       addEdge(graph, {
@@ -517,6 +517,13 @@ function buildChokepointEdges(
   }
 }
 
+// Ports whose sea access runs through the chokepoint, where distance is the
+// wrong test: Persian Gulf terminals sit 500-700 km behind Hormuz, while
+// Fujairah is near it but loads on the Gulf of Oman (a Hormuz bypass).
+const CHOKEPOINT_ACCESS_PORTS: Record<string, readonly string[]> = {
+  hormuz_strait: ['ras_tanura', 'kharg_island', 'ras_laffan', 'jebel_ali', 'bandar_abbas'],
+};
+
 function getChokepointDependentCountries(chokepointId: string): { code: string; strength: number; redundancy: number; reason: string }[] {
   // Map using actual IDs from STRATEGIC_WATERWAYS
   const dependencies: Record<string, { code: string; strength: number; redundancy: number; reason: string }[]> = {
@@ -531,6 +538,15 @@ function getChokepointDependentCountries(chokepointId: string): { code: string; 
       { code: 'KR', strength: 0.7, redundancy: 0.2, reason: '70% oil imports' },
       { code: 'IN', strength: 0.6, redundancy: 0.3, reason: '60% oil imports' },
       { code: 'CN', strength: 0.5, redundancy: 0.4, reason: '40% oil imports' },
+      // Gulf exporters: 2024 Hormuz flows and bypass capacity from EIA
+      // (eia.gov/todayinenergy/detail.php?id=65504). Saudi and UAE share about
+      // 2.6M b/d of spare bypass pipeline capacity against 7.4M b/d of flows.
+      { code: 'SA', strength: 1, redundancy: 0.35, reason: '5.5M b/d oil via Hormuz; East-West pipeline bypass' },
+      { code: 'IQ', strength: 1, redundancy: 0, reason: '3.2M b/d oil via Hormuz' },
+      { code: 'AE', strength: 1, redundancy: 0.35, reason: '1.9M b/d oil via Hormuz; Fujairah pipeline bypass' },
+      { code: 'IR', strength: 1, redundancy: 0.2, reason: '1.4M b/d oil via Hormuz; Jask pipeline bypass' },
+      { code: 'KW', strength: 1, redundancy: 0, reason: '1.3M b/d oil via Hormuz' },
+      { code: 'QA', strength: 1, redundancy: 0, reason: '0.6M b/d oil and most LNG via Hormuz' },
     ],
     'malacca_strait': [
       { code: 'CN', strength: 0.7, redundancy: 0.3, reason: '80% oil imports transit' },
@@ -651,8 +667,13 @@ const inBox = (box: BasinBox, lat: number, lon: number) =>
   lat >= box.minLat && lat <= box.maxLat && lon >= box.minLon && lon <= box.maxLon;
 
 function cableCrossesChokepoint(cable: CableInput, chokepointKey: string, lat: number, lon: number): boolean {
-  for (const [pLon, pLat] of cable.points ?? []) {
-    if (haversineKm(pLat, pLon, lat, lon) <= CHOKEPOINT_CROSSING_RADIUS_KM) return true;
+  const segments = cable.segments && cable.segments.length > 0
+    ? cable.segments
+    : (cable.points ? [cable.points] : []);
+  for (const segment of segments) {
+    for (const [pLon, pLat] of segment) {
+      if (haversineKm(pLat, pLon, lat, lon) <= CHOKEPOINT_CROSSING_RADIUS_KM) return true;
+    }
   }
   const exit = CHOKEPOINT_BASIN_EXITS[chokepointKey];
   if (exit) {
@@ -858,10 +879,12 @@ interface PropagatedNode {
 function propagate(graph: DependencyGraph, sourceId: string, disruptionLevel: number, countryImpactCutoff: number): Map<string, PropagatedNode> {
   const reached = new Map<string, PropagatedNode>();
   const visited = new Set<string>([sourceId]);
-  const queue: { nodeId: string; depth: number; path: string[] }[] = [{ nodeId: sourceId, depth: 0, path: [sourceId] }];
+  const queue: { nodeId: string; depth: number; path: string[]; strength: number }[] = [
+    { nodeId: sourceId, depth: 0, path: [sourceId], strength: disruptionLevel },
+  ];
 
   while (queue.length > 0) {
-    const { nodeId, depth, path } = queue.shift()!;
+    const { nodeId, depth, path, strength } = queue.shift()!;
     if (depth >= 3) continue;
 
     // Strongest edge per target first, so the reported chain/strength is the best one.
@@ -872,7 +895,7 @@ function propagate(graph: DependencyGraph, sourceId: string, disruptionLevel: nu
     for (const edge of dependents) {
       if (visited.has(edge.to)) continue;
 
-      const impactStrength = edge.strength * disruptionLevel * (1 - (edge.redundancy || 0));
+      const impactStrength = strength * edge.strength * (1 - (edge.redundancy || 0));
       const target = graph.nodes.get(edge.to);
       if (!target || impactStrength < (target.type === 'country' ? countryImpactCutoff : 0.05)) continue;
       visited.add(edge.to);
@@ -885,7 +908,7 @@ function propagate(graph: DependencyGraph, sourceId: string, disruptionLevel: nu
         estimatedRecovery: edge.metadata?.estimatedImpact,
       });
 
-      queue.push({ nodeId: edge.to, depth: depth + 1, path: [...path, edge.to] });
+      queue.push({ nodeId: edge.to, depth: depth + 1, path: [...path, edge.to], strength: impactStrength });
     }
   }
 
@@ -913,7 +936,7 @@ function buildResult(
       const prev = merged.get(nodeId);
       if (node.type === 'country') {
         const code = (node.metadata?.code as string) || nodeId.replace('country:', '');
-        const capacity = getCapacityForCountry(sid, code, graph, hit.dependencyChain);
+        const capacity = disruptionLevel * getCapacityForCountry(sid, code, graph, hit.dependencyChain);
         capacityByCountry.set(nodeId, Math.min(1, (capacityByCountry.get(nodeId) ?? 0) + capacity));
         // Independent cuts on the same country add up (capped at total loss).
         merged.set(nodeId, prev
@@ -1099,10 +1122,6 @@ function findRedundancies(graph: DependencyGraph, sourceIds: string[]): CascadeR
     a.name.localeCompare(b.name));
 
   return candidates.slice(0, 5).map(({ shared: _shared, ...rest }) => rest);
-}
-
-export function getCableById(id: string, cables: CableInput[]): CableInput | undefined {
-  return cables.find(c => c.id === id);
 }
 
 export function getPipelineById(id: string, pipelines: PipelineInput[] = PIPELINES): PipelineInput | undefined {

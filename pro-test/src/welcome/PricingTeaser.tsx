@@ -1,4 +1,3 @@
-import { motion } from 'motion/react';
 import { ArrowRight, Check } from 'lucide-react';
 import { t } from '../i18n';
 import depthProofStats from '../generated/depth-stats.json';
@@ -14,13 +13,7 @@ export const PricingTeaser = () => (
         subtitle={t('welcome.pricing.sub')}
       />
       <div className="grid md:grid-cols-2 gap-6">
-        <motion.div
-          initial={false}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: '-60px' }}
-          transition={{ duration: 0.5 }}
-          className="bg-wm-card border border-wm-border rounded-xl p-8 flex flex-col"
-        >
+        <div className="bg-wm-card border border-wm-border rounded-xl p-8 flex flex-col">
           <h3 className="font-display font-medium text-2xl mb-1">{t('welcome.pricing.freeTitle')}</h3>
           <div className="font-mono text-xs text-wm-muted mb-4">$0</div>
           <p className="text-sm text-wm-muted mb-4">{t('welcome.pricing.freeDesc', depthProofStats)}</p>
@@ -40,14 +33,8 @@ export const PricingTeaser = () => (
           >
             {t('welcome.nav.launch')} <ArrowRight className="w-3 h-3" aria-hidden="true" />
           </a>
-        </motion.div>
-        <motion.div
-          initial={false}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: '-60px' }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          className="bg-wm-card border border-wm-border rounded-xl p-8 relative overflow-hidden flex flex-col"
-        >
+        </div>
+        <div className="bg-wm-card border border-wm-border rounded-xl p-8 relative overflow-hidden flex flex-col">
           <div className="absolute top-0 left-0 w-full h-0.5 bg-wm-green" aria-hidden="true" />
           <h3 className="font-display font-medium text-2xl mb-1">{t('welcome.pricing.proTitle')}</h3>
           <div className="font-mono text-xs text-wm-muted mb-4">{t('welcome.pricing.note')}</div>
@@ -68,7 +55,7 @@ export const PricingTeaser = () => (
           >
             {t('welcome.pricing.cta')} <ArrowRight className="w-3 h-3" aria-hidden="true" />
           </a>
-        </motion.div>
+        </div>
       </div>
       {/* geo.new reads roughly the first 2,500 words of the page, so the
           YMYL disclaimer (EAT-18) sits here rather than under the FAQ. */}

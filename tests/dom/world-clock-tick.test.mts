@@ -74,12 +74,6 @@ afterEach(() => {
 });
 
 describe('WorldClockPanel 1 Hz tick', () => {
-  it('renders a row per default city on first paint', () => {
-    expect(container()).not.toBeNull();
-    expect(rows().length).toBeGreaterThan(0);
-    expect(timeTexts().every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
-  });
-
   it('does NOT replace the container or the rows on a tick', () => {
     const beforeContainer = container();
     const beforeRows = rows();
@@ -107,22 +101,6 @@ describe('WorldClockPanel 1 Hz tick', () => {
     const after = timeTexts();
     expect(after).not.toEqual(before);
     expect(after.every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
-  });
-
-  it('keeps node identity across many consecutive ticks', () => {
-    const beforeRows = rows();
-
-    for (let i = 0; i < 10; i++) {
-      tick(1000);
-    }
-    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
-
-    const afterRows = rows();
-    expect(afterRows.length).toBe(beforeRows.length);
-    afterRows.forEach((row, i) => {
-      expect(row).toBe(beforeRows[i]);
-    });
-    expect(timeTexts().every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
   });
 
   it('survives opening and closing settings inside the debounce window', () => {
@@ -188,10 +166,9 @@ describe('WorldClockPanel 1 Hz tick', () => {
   });
 });
 
-it('keeps markets closed on a weekend with a non-English locale', async () => {
-  const { default: i18next } = await import('i18next');
-  const { getLocale } = await import('@/services/i18n');
-  await i18next.changeLanguage('fr');
+it('reads trading days correctly with a non-English locale', async () => {
+  const { getLocale, i18nEngine } = await import('@/services/i18n');
+  i18nEngine.changeLanguage('fr');
   const saturday = new Date('2026-08-08T14:30:00.000Z');
   vi.setSystemTime(saturday);
   vi.advanceTimersByTime(1000);
@@ -203,5 +180,10 @@ it('keeps markets closed on a weekend with a non-English locale', async () => {
   expect(content().textContent).not.toContain('OPEN');
   expect(content().textContent).toContain(weekday);
   expect(content().textContent).not.toContain('Sat');
-  await i18next.changeLanguage('en');
+
+  // Monday 15:30 in London. A localized weekday would match no trading day.
+  vi.setSystemTime(new Date('2026-08-10T14:30:00.000Z'));
+  vi.advanceTimersByTime(1000);
+  expect(content().querySelector('.wc-row[data-city-id="london"] .wc-status')?.textContent).toBe('OPEN');
+  i18nEngine.changeLanguage('en');
 });

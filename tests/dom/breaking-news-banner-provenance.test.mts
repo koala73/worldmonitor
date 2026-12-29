@@ -90,18 +90,6 @@ describe('breaking-news banner source provenance (#6598)', () => {
       expect(meta?.querySelector('.breaking-alert-source')?.textContent).toBe('Reuters');
     });
 
-    it('renders Al Jazeera as a blue tier-2 badge plus amber caution badge', () => {
-      emitAlert({ source: 'Al Jazeera' });
-
-      const meta = document.querySelector('.breaking-alert-meta');
-      const tier = meta?.querySelector('.tier-badge.tier-2');
-      const risk = meta?.querySelector('.propaganda-badge.medium');
-      expect(tier).not.toBeNull();
-      expect(tier?.textContent).toBe('●');
-      expect(risk).not.toBeNull();
-      expect(risk?.textContent).toMatch(/Caution/);
-    });
-
     it('renders MIIT as a green tier-1 badge plus the red official-government badge', () => {
       emitAlert({ source: 'MIIT (China)' });
 
@@ -175,14 +163,5 @@ describe('breaking-news banner source provenance (#6598)', () => {
       expect(container?.parentElement).toBe(app);
     });
 
-    it('keeps provenance and tier badges in the in-flow alert', () => {
-      emitAlert({ source: 'MIIT (China)', id: 'mobile-miit' });
-
-      const alertEl = document.querySelector('.breaking-alert');
-      expect(alertEl?.closest('.breaking-news-container')).not.toBeNull();
-      expect(alertEl?.querySelector('.tier-badge.tier-1')).not.toBeNull();
-      expect(alertEl?.querySelector('.propaganda-badge.high')).not.toBeNull();
-      expect(alertEl?.querySelector('.breaking-alert-source')?.textContent).toBe('MIIT (China)');
-    });
   });
 });

@@ -6,6 +6,8 @@ import {
   EMBED_MAP_FRAME_PATH,
   type EmbedMapFrameResponse,
 } from '../../shared/embed-map-frame';
+import { EMBED_PARENT_ORIGIN_HEADER } from '../../shared/embed-access';
+import type { EmbedCredential } from '@/embed/embed-credential';
 
 export interface EmbedGrant {
   token: string;
@@ -56,10 +58,20 @@ export interface EmbedEntitlementResponse {
 }
 
 /**
+ * Attach the partner key and the origin that posted it. The server refuses a
+ * key that declares origins when this origin is missing or not on its list.
+ */
+function setCredentialHeaders(headers: Headers, credential: EmbedCredential): Headers {
+  headers.set('X-WorldMonitor-Key', credential.key);
+  if (credential.origin) headers.set(EMBED_PARENT_ORIGIN_HEADER, credential.origin);
+  return headers;
+}
+
+/**
  * Fetch wrapper for keyed embed RPCs. Always omits cookies so a logged-in
  * World Monitor viewer cannot authenticate the partner's embed as themselves.
  */
-export function createKeyedEmbedFetch(apiKey: string): typeof fetch {
+export function createKeyedEmbedFetch(credential: EmbedCredential): typeof fetch {
   return (input, init) => {
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     if (init?.headers) {
@@ -67,19 +79,19 @@ export function createKeyedEmbedFetch(apiKey: string): typeof fetch {
         headers.set(key, value);
       });
     }
-    headers.set('X-WorldMonitor-Key', apiKey);
+    setCredentialHeaders(headers, credential);
     return globalThis.fetch(input, { ...init, signal: createRequestTimeoutSignal(input, init, 15_000), headers, credentials: 'omit' });
   };
 }
 
 export async function fetchEmbedEntitlement(
   panel: EmbedPanelId,
-  apiKey: string | null,
+  credential: EmbedCredential | null,
 ): Promise<{ ok: boolean; status: number; body: EmbedEntitlementResponse }> {
   const url = new URL('/api/embed/entitlement', window.location.origin);
   url.searchParams.set('panel', panel);
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (apiKey) headers['X-WorldMonitor-Key'] = apiKey;
+  const headers = new Headers({ Accept: 'application/json' });
+  if (credential) setCredentialHeaders(headers, credential);
   const resp = await globalThis.fetch(url.toString(), {
     signal: createTimeoutSignal(15_000),
     method: 'GET',
@@ -105,7 +117,7 @@ export async function fetchEmbedEntitlement(
  */
 export async function mintEmbedGrant(
   panel: EmbedPanelId,
-  apiKey: string,
+  credential: EmbedCredential,
 ): Promise<EmbedGrantResult> {
   const url = new URL('/api/embed/session', window.location.origin);
   url.searchParams.set('panel', panel);
@@ -115,7 +127,7 @@ export async function mintEmbedGrant(
     resp = await globalThis.fetch(url.toString(), {
       signal: createTimeoutSignal(15_000),
       method: 'POST',
-      headers: { Accept: 'application/json', 'X-WorldMonitor-Key': apiKey },
+      headers: setCredentialHeaders(new Headers({ Accept: 'application/json' }), credential),
       credentials: 'omit',
     });
   } catch {
@@ -131,7 +143,19 @@ export async function mintEmbedGrant(
       retryAfterMs: Number.isFinite(header) && header > 0 ? header * 1000 : DEFAULT_GRANT_RETRY_MS,
     };
   }
-  if (!resp.ok) return { status: 'denied' };
+  if (!resp.ok) {
+    const denial = await resp.json().catch(() => null) as { error?: unknown } | null;
+    if (denial?.error === 'origin_not_allowed') {
+      // The map still renders at its free tier, so without this the partner
+      // has no signal that a missing www or port in their list is the cause.
+      console.warn(
+        `[worldmonitor-embed] This embed key does not list ${credential.origin || 'this website'} `
+        + 'as an allowed website, so the map shows its free tier. Create a key that lists it: '
+        + 'World Monitor dashboard → Settings → Embeds.',
+      );
+    }
+    return { status: 'denied' };
+  }
 
   let body: { grant?: unknown; expiresAt?: unknown };
   try {

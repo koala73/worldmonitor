@@ -23,7 +23,7 @@ import { stringifyWithinBudget } from '../../server/_shared/bounded-json';
 // session, amortised across N tool calls).
 export const JMESPATH_SCHEMA = {
   type: 'string',
-  description: 'Optional JMESPath projection applied to the response. See initialize.instructions for grammar and examples.',
+  description: 'JMESPath projection: the result fields to keep.',
 } as const;
 
 // Defensive snapshot of the top-level keys / shape of an unprojected value.

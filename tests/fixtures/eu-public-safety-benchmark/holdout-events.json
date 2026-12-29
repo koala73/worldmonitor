@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "1.0.0",
+  "split": "holdout",
+  "frozenWindowUtc": {
+    "startUtc": "2026-12-07T00:00:00.000Z",
+    "endUtc": "2026-12-14T00:00:00.000Z"
+  },
+  "events": [
+    {
+      "id": "hold-fr-01",
+      "country": "FR",
+      "locality": { "name": "Rouen", "latitude": 49.4432, "longitude": 1.0999, "precision": "city" },
+      "category": "official_safety_notice",
+      "eligible": true,
+      "source": "Prefecture de Seine-Maritime (synthetic holdout)",
+      "language": "fr",
+      "occurredAt": "2026-12-08T06:00:00.000Z",
+      "publishedAt": "2026-12-08T06:15:00.000Z",
+      "impact": "Industrial warehouse fire triggers 1 km smoke-plume shelter advisory in Rouen",
+      "corroboration": "official",
+      "adjudicatedMatchIds": []
+    },
+    {
+      "id": "hold-fr-02",
+      "country": "FR",
+      "locality": { "name": "Grenoble", "latitude": 45.1885, "longitude": 5.7245, "precision": "city" },
+      "category": "transport_closure",
+      "eligible": true,
+      "source": "DIR Centre-Est (synthetic holdout)",
+      "language": "fr",
+      "occurredAt": "2026-12-11T05:40:00.000Z",
+      "publishedAt": "2026-12-11T05:55:00.000Z",
+      "impact": "Rockslide closes RN85 approach south of Grenoble",
+      "corroboration": "official",
+      "adjudicatedMatchIds": []
+    },
+    {
+      "id": "hold-fr-neg-01",
+      "country": "FR",
+      "locality": { "name": "Paris", "latitude": 48.8566, "longitude": 2.3522, "precision": "city" },
+      "category": "sports_entertainment_traffic",
+      "eligible": false,
+      "source": "Municipal traffic notice (synthetic holdout negative)",
+      "language": "fr",
+      "occurredAt": "2026-12-12T19:00:00.000Z",
+      "publishedAt": "2026-12-12T12:00:00.000Z",
+      "impact": "Routine stadium crowd control around Parc des Princes football match",
+      "corroboration": "single",
+      "adjudicatedMatchIds": []
+    },
+    {
+      "id": "hold-be-01",
+      "country": "BE",
+      "locality": { "name": "Antwerp", "latitude": 51.2194, "longitude": 4.4025, "precision": "city" },
+      "category": "evacuation",
+      "eligible": true,
+      "source": "Stad Antwerpen / Politie (synthetic holdout)",
+      "language": "nl",
+      "occurredAt": "2026-12-10T11:30:00.000Z",
+      "publishedAt": "2026-12-10T11:45:00.000Z",
+      "impact": "Dockside chemical storage leak prompts 500 m evacuation perimeter in Antwerp",
+      "corroboration": "official",
+      "adjudicatedMatchIds": []
+    },
+    {
+      "id": "hold-pl-01",
+      "country": "PL",
+      "locality": { "name": "Gdansk", "latitude": 54.352, "longitude": 18.6466, "precision": "city" },
+      "category": "infrastructure_interruption",
+      "eligible": true,
+      "source": "RCB Alert (synthetic holdout)",
+      "language": "pl",
+      "occurredAt": "2026-12-13T03:00:00.000Z",
+      "publishedAt": "2026-12-13T03:20:00.000Z",
+      "impact": "District heating main rupture leaves central Gdansk neighborhoods without heat",
+      "corroboration": "official",
+      "adjudicatedMatchIds": []
+    }
+  ]
+}

@@ -7,6 +7,8 @@ import {
   seedAnonymousDashboard,
   waitForStartup,
 } from './bootstrap-request-budget-fixtures';
+import { settleAfterInitialFanout } from './helpers/initial-fanout-settle';
+import { INITIAL_PANEL_MOUNT_BUDGET_DESKTOP } from '../src/app/panel-mount-deferral';
 
 const DEMOTED_ON_DEMAND_KEYS = ['flightDelays', 'wsbTickers'] as const;
 
@@ -146,4 +148,45 @@ test.describe('bootstrap request budget (#7046)', () => {
     // assert record counts, which is stronger than a toggle-ready CSS class.
     await expectPopulatedEnergyMapLayers(page);
   });
+});
+
+// The dashboard scrolls inside `.main-content` below 1440px and inside
+// `.panels-grid` from there up. Either one clips a shell before the observer's
+// viewport margin applies, so the margin needs a real layout to test.
+test.describe('deferred panel lookahead (#13039)', () => {
+  for (const { width, height, scroller } of [
+    { width: 1280, height: 720, scroller: '.main-content' },
+    { width: 1440, height: 900, scroller: '.panels-grid' },
+  ]) {
+    test(`${width}px: no below-fold mount at start-up, then loads before it is visible`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await installBootstrapAccounting(page);
+      await seedAnonymousDashboard(page, 'full');
+      await waitForStartup(page);
+      await settleAfterInitialFanout(page);
+
+      const next = await page.evaluate((selector) => {
+        const root = document.querySelector<HTMLElement>(selector)!;
+        const bottom = root.getBoundingClientRect().bottom;
+        const below = [...document.querySelectorAll<HTMLElement>('#panelsGrid > .panel-deferred-shell')]
+          .map((shell) => ({ key: shell.dataset.panel!, gap: shell.getBoundingClientRect().top - bottom }))
+          .filter(({ gap }) => gap > 1)
+          .sort((a, b) => a.gap - b.gap);
+        const mounted = document.querySelectorAll('#panelsGrid > .panel:not(.panel-deferred-shell, .hidden)').length;
+        // Bring the nearest one to 200px below the fold, still out of sight.
+        const target = below[0];
+        if (target) root.scrollTop = Math.max(1, target.gap - 200);
+        return { key: target?.key, mounted };
+      }, scroller);
+      expect(next.mounted, 'start-up mounts its budget and nothing more').toBe(INITIAL_PANEL_MOUNT_BUDGET_DESKTOP);
+      expect(next.key, 'a panel is waiting below the fold').toBeTruthy();
+
+      const panel = page.locator(`#panelsGrid > [data-panel="${next.key}"]`);
+      await expect(panel).not.toHaveClass(/panel-deferred-shell/, { timeout: 15_000 });
+      const gap = await panel.evaluate((element, selector) => (
+        element.getBoundingClientRect().top - document.querySelector(selector)!.getBoundingClientRect().bottom
+      ), scroller);
+      expect(gap, 'the panel mounted before any of it was on screen').toBeGreaterThan(0);
+    });
+  }
 });

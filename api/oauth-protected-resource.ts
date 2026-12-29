@@ -32,11 +32,9 @@ export const config = { runtime: 'edge' };
 // `WWW-Authenticate` pointer — used to get the SPA 404 and abandon sign-in.
 // The rewrite carries `?resource=mcp` because a rewritten request may not
 // expose the original path; the path check covers direct invocation and tests.
-// Both transport paths are real: `/mcp` is the canonical URL and `/api/mcp` is
-// the deployed route (api/mcp.ts) that docs/usage-quickstart.mdx publishes. The
-// MCP SDK accepts an advertised resource only when the requested path starts
-// with it, so each path needs its own document — `/api/mcp` is not under `/mcp`.
-const RESOURCE_PATHS = new Set(['mcp', 'api/mcp']);
+// Each supported transport has its own document so clients can discover the
+// exact resource even when they construct the metadata URL themselves.
+const RESOURCE_PATHS = new Set(['mcp', 'mcp/claude', 'api/mcp', 'api']);
 
 function resolveResourcePath(req: Request): string | null {
   const url = new URL(req.url);
@@ -71,11 +69,21 @@ export default function handler(req: Request): Response {
 
   const origin = resolveMetadataOrigin(req);
 
-  const body = JSON.stringify({
+  // REST's machine credential is an API key, not a token issued by MCP OAuth.
+  // Keep origin-wide and MCP metadata unchanged for existing OAuth clients.
+  // api_key_* are WorldMonitor extensions described in usage-auth.
+  const body = JSON.stringify(resourcePath === '/api' ? {
+    resource: `${origin}/api`,
+    authorization_servers: [],
+    scopes_supported: [],
+    resource_documentation: 'https://www.worldmonitor.app/docs/usage-auth#api-key-mode',
+    api_key_header: 'X-WorldMonitor-Key',
+    api_key_registration_uri: 'https://www.worldmonitor.app/pro',
+  } : {
     resource: `${origin}${resourcePath}`,
     authorization_servers: [origin],
     bearer_methods_supported: ['header'],
-    scopes_supported: ['mcp'],
+    scopes_supported: ['mcp', 'mcp:write'],
   });
 
   return new Response(body, {

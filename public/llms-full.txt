@@ -3,9 +3,9 @@
 
 > Real-time global intelligence dashboard — AI-powered news aggregation, geopolitical monitoring, and infrastructure tracking in a unified situational awareness interface.
 
-> Version: 2.11.8 · Last updated: 2026-11-04
+> Version: 2.11.12 · Last updated: 2026-12-27
 
-World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux. It is live in 190+ countries, with structural resilience ranked for 169 of 196 countries.
+World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux. It is live in 190+ countries, with structural resilience ranked for 170 of 196 countries.
 
 A single codebase produces specialized variants — geopolitical, technology, finance, commodity, happy, and energy — each with distinct feeds, panels, map layers, and branding. The multi-variant architecture uses build-time selection via the VITE_VARIANT environment variable, with runtime switching available via the header bar. Each variant tree-shakes unused data files so audience-specific builds can omit unrelated panels, feeds, and map registries.
 
@@ -52,25 +52,22 @@ The project is built with TypeScript, Vite, MapLibre GL JS, deck.gl, D3.js, and 
 - [Transit Anomaly](#corpus-transit-anomaly)
 - [Country Exposure](#corpus-country-exposure)
 - [Provenance](#corpus-provenance)
+- [Open data](#corpus-open-data)
 - [Known Limits](#corpus-known-limits)
 - [Corrections](#corpus-corrections)
 - [Chokepoint explainers](#corpus-chokepoint-explainers)
-- [Why chokepoints matter](#corpus-why-chokepoints-matter)
+- [The world's most critical maritime chokepoints](#corpus-the-world-s-most-critical-maritime-chokepoints)
+- [How maritime chokepoint disruptions affect global trade and the economy](#corpus-how-maritime-chokepoint-disruptions-affect-global-trade-and-the-economy)
 - [The monitored-waterway registry](#corpus-the-monitored-waterway-registry)
 - [How WorldMonitor scores chokepoint status](#corpus-how-worldmonitor-scores-chokepoint-status)
-- [How live flow estimates work](#corpus-how-live-flow-estimates-work)
-- [How to read a chokepoint alert](#corpus-how-to-read-a-chokepoint-alert)
-- [Source transparency](#corpus-source-transparency)
+- [Four questions to ask when a chokepoint alerts](#corpus-four-questions-to-ask-when-a-chokepoint-alerts)
 - [Frequently Asked Questions](#corpus-frequently-asked-questions)
-- [The Hormuz Crisis in Real Time](#corpus-the-hormuz-crisis-in-real-time)
-- [Thirteen Maritime Chokepoints Monitored in Real Time](#corpus-thirteen-maritime-chokepoints-monitored-in-real-time)
-- [What Makes This Different From Port Trackers](#corpus-what-makes-this-different-from-port-trackers)
-- [Real-Time Freight Cost Tracking](#corpus-real-time-freight-cost-tracking)
-- [Trade Policy Intelligence](#corpus-trade-policy-intelligence)
-- [Critical Minerals: Concentration Risk](#corpus-critical-minerals-concentration-risk)
-- [How It All Connects](#corpus-how-it-all-connects)
-- [The Data Sources](#corpus-the-data-sources)
-- [Frequently Asked Questions (Track Trade Routes, Chokepoints, and Freight Costs)](#corpus-frequently-asked-questions-track-trade-routes-chokepoints-and-freight-costs)
+- [Keep the evidence types separate](#corpus-keep-the-evidence-types-separate)
+- [Follow one corridor through the dashboard](#corpus-follow-one-corridor-through-the-dashboard)
+- [A practical monitoring note](#corpus-a-practical-monitoring-note)
+- [Compare like with like](#corpus-compare-like-with-like)
+- [Monitoring versus planning a response](#corpus-monitoring-versus-planning-a-response)
+- [Frequently Asked Questions (Monitor Shipping Chokepoint Risk with World Monitor)](#corpus-frequently-asked-questions-monitor-shipping-chokepoint-risk-with-world-monitor)
 - [What is energy shock monitoring?](#corpus-what-is-energy-shock-monitoring)
 - [Build the watchlist](#corpus-build-the-watchlist)
 - [Pull the core WorldMonitor signals](#corpus-pull-the-core-worldmonitor-signals)
@@ -124,7 +121,7 @@ Reach for World Monitor when a task needs live, correlated, machine-readable glo
 
 **How an agent should call it:**
 
-- **MCP server (recommended):** `https://worldmonitor.app/mcp` — Streamable HTTP; issue `tools/list` for the live inventory. Auth: OAuth2 (`scope=mcp`) or an API key header `X-WorldMonitor-Key: wm_<40-hex>`. Server card: https://worldmonitor.app/.well-known/mcp/server-card.json · Registry entries: `app.worldmonitor/mcp` in the official MCP registry (registry.modelcontextprotocol.io) · https://smithery.ai/servers/worldmonitor/wm-mcp · https://mcp.so/server/world-monitor
+- **MCP server (recommended):** `https://worldmonitor.app/mcp` — Streamable HTTP; issue `tools/list` for the live inventory. Auth: OAuth2 (`scope=mcp`) or an API key header `X-WorldMonitor-Key: wm_<40-hex>`. Server card: https://worldmonitor.app/.well-known/mcp/server-card.json · Registry entries: `app.worldmonitor/mcp` in the official MCP registry (registry.modelcontextprotocol.io) · https://smithery.ai/servers/worldmonitor/wm-mcp · https://mcp.so/server/world-monitor · ChatGPT plugin directory: https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba
 - **REST API.** Base `https://api.worldmonitor.app`. API key required. Send the `X-WorldMonitor-Key` header. Use `https://www.worldmonitor.app/sandbox/index.json` for key-free examples. The OpenAPI spec is at https://www.worldmonitor.app/openapi.yaml.
 - **CLI:** `npx worldmonitor tools` lists every tool (public, no key); `npm install -g worldmonitor` installs the `worldmonitor` command; `brew install worldmonitor` installs it with Homebrew (https://formulae.brew.sh/formula/worldmonitor). A zero-dependency, MCP-first client for the tools and REST API above — `worldmonitor call get_sources` needs no key; pass `--api-key` for every other data tool. https://www.npmjs.com/package/worldmonitor
 - **Agent Skills:** discovery manifest at https://worldmonitor.app/.well-known/agent-skills/index.json · install via `npx skills add koala73/worldmonitor` (https://skills.sh/koala73/worldmonitor)
@@ -302,7 +299,7 @@ Unique layers: stock exchanges, financial centers, and central-bank and supranat
 <a id="corpus-data-sources"></a>
 ## Data Sources
 
-The live inventory currently covers 846 attributed providers across 866 observed source hosts. The [data-source catalog](https://www.worldmonitor.app/docs/data-sources) maps coverage by domain, and the [source attribution page](https://www.worldmonitor.app/docs/source-attribution) lists hosts and observed surfaces. The [committed attribution manifest](https://github.com/koala73/worldmonitor/blob/main/shared/source-attribution-manifest.json) records license posture, required attribution, and review status, including terms-review entries.
+The live inventory currently covers 1401 attributed providers across 1439 observed source hosts. The [data-source catalog](https://www.worldmonitor.app/docs/data-sources) maps coverage by domain, and the [source attribution page](https://www.worldmonitor.app/docs/source-attribution) lists hosts and observed surfaces. The [committed attribution manifest](https://github.com/koala73/worldmonitor/blob/main/shared/source-attribution-manifest.json) records license posture, required attribution, and review status, including terms-review entries.
 
 - ACLED (Armed Conflict Location & Event Data), self-hosted deployments with ACLED credentials only: Protests, riots, conflicts — 30-day window, tokenized API
 - GDELT (Global Database of Events, Language, and Tone): Geo-events, protest keywords, topic feeds
@@ -433,10 +430,10 @@ The sections below are produced by `npm run build:llms-full` from the source cat
 <a id="corpus-source-provider-directory"></a>
 ## Source provider directory
 
-World Monitor publishes 846 named providers across 18 source catalog pages. Each linked page contains provider names, source hosts, origins and coverage in static HTML; no search or JavaScript is required.
+World Monitor publishes 1401 named providers across 27 source catalog pages. Each linked page contains provider names, source hosts, origins and coverage in static HTML; no search or JavaScript is required.
 
-- [Geopolitics & Conflict](https://www.worldmonitor.app/sources/geopolitics/): 40 providers.
-- [Military & Strategic](https://www.worldmonitor.app/sources/military/): 22 providers.
+- [Geopolitics & Conflict](https://www.worldmonitor.app/sources/geopolitics/): 56 providers.
+- [Military & Strategic](https://www.worldmonitor.app/sources/military/): 23 providers.
 - [News & OSINT](https://www.worldmonitor.app/sources/news/): 60 providers.
 - [News & OSINT — page 2](https://www.worldmonitor.app/sources/news/page/2/): 60 providers.
 - [News & OSINT — page 3](https://www.worldmonitor.app/sources/news/page/3/): 60 providers.
@@ -444,23 +441,32 @@ World Monitor publishes 846 named providers across 18 source catalog pages. Each
 - [News & OSINT — page 5](https://www.worldmonitor.app/sources/news/page/5/): 60 providers.
 - [News & OSINT — page 6](https://www.worldmonitor.app/sources/news/page/6/): 60 providers.
 - [News & OSINT — page 7](https://www.worldmonitor.app/sources/news/page/7/): 60 providers.
-- [News & OSINT — page 8](https://www.worldmonitor.app/sources/news/page/8/): 54 providers.
+- [News & OSINT — page 8](https://www.worldmonitor.app/sources/news/page/8/): 60 providers.
+- [News & OSINT — page 9](https://www.worldmonitor.app/sources/news/page/9/): 60 providers.
+- [News & OSINT — page 10](https://www.worldmonitor.app/sources/news/page/10/): 60 providers.
+- [News & OSINT — page 11](https://www.worldmonitor.app/sources/news/page/11/): 60 providers.
+- [News & OSINT — page 12](https://www.worldmonitor.app/sources/news/page/12/): 60 providers.
+- [News & OSINT — page 13](https://www.worldmonitor.app/sources/news/page/13/): 60 providers.
+- [News & OSINT — page 14](https://www.worldmonitor.app/sources/news/page/14/): 60 providers.
+- [News & OSINT — page 15](https://www.worldmonitor.app/sources/news/page/15/): 60 providers.
+- [News & OSINT — page 16](https://www.worldmonitor.app/sources/news/page/16/): 60 providers.
+- [News & OSINT — page 17](https://www.worldmonitor.app/sources/news/page/17/): 22 providers.
 - [Finance & Economics](https://www.worldmonitor.app/sources/finance/): 60 providers.
-- [Finance & Economics — page 2](https://www.worldmonitor.app/sources/finance/page/2/): 38 providers.
-- [Energy & Commodities](https://www.worldmonitor.app/sources/energy/): 49 providers.
-- [Infrastructure & Cyber](https://www.worldmonitor.app/sources/infrastructure/): 55 providers.
-- [Environment & Disasters](https://www.worldmonitor.app/sources/environment/): 48 providers.
+- [Finance & Economics — page 2](https://www.worldmonitor.app/sources/finance/page/2/): 46 providers.
+- [Energy & Commodities](https://www.worldmonitor.app/sources/energy/): 59 providers.
+- [Infrastructure & Cyber](https://www.worldmonitor.app/sources/infrastructure/): 59 providers.
+- [Environment & Disasters](https://www.worldmonitor.app/sources/environment/): 55 providers.
 - [Aviation & Airspace](https://www.worldmonitor.app/sources/aviation/): 15 providers.
 - [China Coverage](https://www.worldmonitor.app/sources/china/): 14 providers.
-- [Tech Ecosystem](https://www.worldmonitor.app/sources/technology/): 31 providers.
+- [Tech Ecosystem](https://www.worldmonitor.app/sources/technology/): 32 providers.
 
 <a id="corpus-comparisons"></a>
 ## Comparisons
 
-A comparison hub plus 12 head-to-head and category pages. Every page uses the same 11-column matrix (Product, Price, Update latency, Domains covered, Signup required, REST API, MCP server, Open source, Source count & licensing, Historical archive, Best for), states what each competitor wins, and answers the questions engines lift verbatim. Prices were checked at publication and can change.
+A comparison hub plus 21 pages. Each comparison matrix starts with 11 common columns (Product, Price, Update latency, Domains covered, Signup required, REST API, MCP server, Open source, Source count & licensing, Historical archive, Best for). The shortlist adds 3 columns (Pricing model, Free tier or trial, Seats / team plan).
 
 - [Compare World Monitor](https://www.worldmonitor.app/compare/): Compare World Monitor with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, and more: one master matrix, honest concessions, and FAQs.
-- [Liveuamap Alternatives](https://www.worldmonitor.app/compare/liveuamap-alternatives/): Eleven-column matrix comparing World Monitor with Liveuamap, Deep State Map, ACLED, ConflictZone.io, ISW, UNOSAT and ICG CrisisWatch on price, latency, API access and licensing, with the cells each competitor wins.
+- [8 Best Liveuamap Alternatives (2026)](https://www.worldmonitor.app/compare/liveuamap-alternatives/): Eleven-column matrix comparing World Monitor with Liveuamap, Deep State Map, ACLED, ConflictZone.io, ISW, UNOSAT and ICG CrisisWatch on price, latency, API access and licensing, with the cells each competitor wins.
 - [Best Geopolitical Risk Intelligence Platforms in 2026: The Buyer's Shortlist](https://www.worldmonitor.app/compare/best-geopolitical-risk-dashboards/): The 2026 buyer's shortlist of eight geopolitical risk intelligence platforms, from self-serve World Monitor to sales-led Dataminr, Recorded Future, Seerist and Crisis24, with cited prices and where each one wins.
 - [World Monitor vs Liveuamap](https://www.worldmonitor.app/compare/worldmonitor-vs-liveuamap/): Head-to-head on published numbers: World Monitor API Starter at $99.99/mo for 1,000 requests/day against Liveuamap Pro at $150/mo for 200, plus the domains only one side tracks.
 - [World Monitor vs ACLED](https://www.worldmonitor.app/compare/worldmonitor-vs-acled/): World Monitor and ACLED (myACLED) compared on access tiers, latency, API availability and licensing, and why World Monitor complements ACLED's coded-event research rather than replacing it.
@@ -468,10 +474,19 @@ A comparison hub plus 12 head-to-head and category pages. Every page uses the sa
 - [World Monitor vs Dataminr](https://www.worldmonitor.app/compare/worldmonitor-vs-dataminr/): Published prices against enterprise-negotiated licensing: World Monitor and Dataminr compared on alert latency, data domains, API access and price transparency, with the cells Dataminr wins.
 - [World Monitor vs Recorded Future](https://www.worldmonitor.app/compare/worldmonitor-vs-recorded-future/): World Monitor, Recorded Future, Flare and MISP compared on price transparency, public access, domains covered and open source, and when an enterprise threat-intelligence platform is the right call.
 - [World Monitor vs Deep State Map](https://www.worldmonitor.app/compare/worldmonitor-vs-deepstatemap/): Global multi-domain coverage against a single-theatre map: World Monitor and Deep State Map compared on scope, update method, API access and archive, and why Deep State Map wins on Ukraine frontline detail.
+- [World Monitor vs OSIRIS](https://www.worldmonitor.app/compare/worldmonitor-vs-osiris/): OSIRIS wins cameras and keyless MCP. World Monitor wins live AIS and alerts.
 - [MCP Servers for Geopolitical Data](https://www.worldmonitor.app/compare/mcp-servers-for-geopolitical-data/): Hosted versus self-hosted MCP access to geopolitical data: World Monitor against world-intel-mcp, Satellite MCP, OSINT MCP, community GDELT MCP and IMF PortWatch MCP on entitlements, quotas, OAuth and hosting burden.
 - [Chokepoint Monitoring Tools](https://www.worldmonitor.app/compare/chokepoint-monitoring-tools/): Chokepoint monitoring tools compared: World Monitor against IMF PortWatch, MarineTraffic, Kpler, Lloyd's List Intelligence, Windward and straits.live on transit counts, fused context, price and API access.
 - [Free Geopolitical Risk Dashboards](https://www.worldmonitor.app/compare/free-geopolitical-risk-dashboards/): Which geopolitical risk dashboards are free without signup: World Monitor against OrreryX, the-world-now.com, Sentinel, ConflictZone.io, BlackRock, Deep State Map and ICG CrisisWatch on gating, latency and domains.
 - [Travel Risk Intelligence vs Assistance](https://www.worldmonitor.app/compare/travel-risk-intelligence-vs-assistance/): Travel risk intelligence versus assistance: World Monitor as the always-on awareness layer next to Crisis24, International SOS, Riskline, Everbridge, Samdesk and Factal, which win on response and duty-of-care delivery.
+- [3 Best ACLED Alternatives (2026)](https://www.worldmonitor.app/compare/acled-alternatives/): ACLED alternatives for live monitoring, alerts, and published API pricing.
+- [4 Best Crisis24 Alternatives (2026)](https://www.worldmonitor.app/compare/crisis24-alternatives/): Crisis24 alternatives for country monitoring and alerts without an assistance retainer.
+- [4 Best Dataminr Alternatives (2026)](https://www.worldmonitor.app/compare/dataminr-alternatives/): Dataminr alternatives compared on published pricing, verification, alerts, and API.
+- [3 Best Factal Alternatives (2026)](https://www.worldmonitor.app/compare/factal-alternatives/): Factal alternatives compared on published pricing, alert routing, and API.
+- [5 Best GDELT Alternatives (2026)](https://www.worldmonitor.app/compare/gdelt-alternatives/): GDELT alternatives compared on story deduplication, source links, and API access.
+- [4 Best Recorded Future Alternatives (2026)](https://www.worldmonitor.app/compare/recorded-future-alternatives/): Recorded Future alternatives for self-serve geopolitical monitoring, alerts, and MCP.
+- [World Monitor vs Crisis24](https://www.worldmonitor.app/compare/worldmonitor-vs-crisis24/): Crisis24 wins traveler assistance; World Monitor wins self-serve country alerts and API.
+- [World Monitor vs Factal](https://www.worldmonitor.app/compare/worldmonitor-vs-factal/): Factal wins 24/7 journalist verification; World Monitor wins published pricing and MCP.
 
 <a id="corpus-glossary"></a>
 ## Glossary
@@ -488,7 +503,7 @@ Tier-1 membership is curated rather than algorithmic: a country is included when
 <a id="corpus-country-resilience-index-cri"></a>
 ### Country Resilience Index (CRI)
 
-The Country Resilience Index (CRI) is a 0–100 score from 72 indicators across 21 active dimensions, refreshed every six hours, ranking 169 of 196 countries.
+The Country Resilience Index (CRI) is a 0–100 score from 72 indicators across 21 active dimensions, refreshed every six hours, ranking 170 of 196 countries.
 
 The Country Resilience Index (CRI) is a composite 0–100 score of a country’s structural ability to absorb and recover from shocks. Where the CII measures short-term instability, the CRI measures durable capacity — economic, infrastructure, energy, social-governance, health-and-food, and recovery strength — refreshed every six hours from official sources with full coverage and imputation provenance.
 
@@ -735,9 +750,11 @@ The Lombok Strait, between Bali and Lombok, is a deep-water alternative to the M
 
 The standing forecast-resolution record is published at https://www.worldmonitor.app/accuracy/.
 
-Under audit since 2026-10-07. An audit found three errors in how forecasts were scored. Some outcomes were recorded as "did not happen" without reading the data that decides them. Some forecasts were counted more than once. Some were scored at a probability other than the one published. The scores previously shown on that page were not reliable and are withdrawn while corrections are made. Forecasts are still being published and logged, and their outcomes will be rescored once the fixes land.
+Over the current 180-day window, it is not yet clear whether World Monitor's headline forecasts beat always forecasting how often these events actually happened: a skill score of -0.08, 95% interval -0.73 to +0.25, where 0 means the same error as that rate, 1 means perfect, and below 0 means a larger error, over 67 scored forecasts from at least 30 forecast families. Their Brier score was 0.220 (95% interval 0.169 to 0.259), against 0.203 for always forecasting the actual rate, 71.6% of 67 forecasts, 95% interval 59.9% to 81.0%.
 
-The audit's findings and fixes are tracked at https://github.com/koala73/worldmonitor/issues/8990.
+Captured 2026-12-28.
+
+This page does not publish confidence intervals for the log scores or the per-domain skill scores yet. Brier scores and the headline skill score carry a 95% interval, resampled by forecast family, when the scorecard includes one, and each score is published with the number of forecasts behind it and whether they come from enough forecast families to judge. Void rates, calibration-bucket rates, the scored share of the ledger and the actual rates carry a 95% Wilson interval. World Monitor no longer publishes its 24-hour, 7-day and 30-day projections (since 2026-10-07), and removing them changed none of the scores here. The page grades the projections it made at each horizon, beside the curve version that produced them, and shows a grade only once that horizon has enough forecast families; a projection comes from a fixed, hand-set curve and is not a probability. Individual forecasts appear only as receipts for the most recently resolved published forecasts; judge reasoning, the full news archive and internal data locations are not published.
 
 <a id="corpus-chokepoint-methodology"></a>
 ## Chokepoint methodology
@@ -765,7 +782,7 @@ apart:
 
 | Reading | The question it answers |
 |---|---|
-| **Flow** | Is traffic actually down? Measured against this strait's own 90-day norm, not a global average. |
+| **Flow** | Is traffic actually down? Measured against this strait's own traffic a year earlier, not a global average. |
 | **Threat** | What kind of problem is it — weather, war risk, mechanical, congestion? |
 | **Disruption score** | How bad, on one scale, so waterways can be ranked. |
 | **Country exposure** | Which countries' trade routes through here, so a closure has named victims. |
@@ -779,9 +796,11 @@ scoring, and war-risk tiers, but `flowEstimate` is simply absent — not zero, n
 <a id="corpus-how-flow-is-down-is-decided"></a>
 ### How "flow is down" is decided
 
-Traffic is compared against itself. The last 7 days of shipping activity are
-measured against the previous 90 — so a quiet week in a normally quiet strait
-does not register, while the same drop in a busy one does. That ratio is then
+Traffic is compared against itself. The last 7 days of tanker activity are
+measured against the same strait a year earlier, so a quiet week in a normally
+quiet strait does not register, while the same drop in a busy one does. A
+year-earlier reference keeps a long closure visible: compared with its own
+recent months, a strait shut for a quarter would look normal. That ratio is then
 applied to the strait's known baseline oil volume to express the shortfall in
 barrels per day.
 
@@ -857,18 +876,38 @@ Live flow is computed by `scripts/seed-chokepoint-flows.mjs` on the seven-item
 subset above:
 
 1. Read PortWatch history from `supply_chain:portwatch:v1`.
-2. Choose the signal: use `capTanker` deadweight tonnage when at least half of
-   the prior-window days have DWT coverage; otherwise use tanker counts.
-3. Compute `current7d` as the average of the latest seven days.
-4. Compute `baseline90d` as the average of the previous window, up to 90 days
-   (`history.slice(-97, -7)`), requiring at least 20 baseline days.
-5. Compute `flowRatio = clamp(current7d / baseline90d, 0, 1.5)`.
+2. Read the year-earlier baseline the PortWatch seeder stores with each
+   chokepoint: daily mean tanker deadweight tonnage (`capTankerAvgDaily`) and
+   tanker count (`tankerAvgDaily`) over the 12 months ending one year before
+   the run. Each mean is stored only with its own coverage: the count mean
+   needs at least 300 days with a tanker count, and the DWT mean needs at
+   least 300 days with a capacity value, with positive DWT on at least half of
+   them, because zero-filled gaps would lower it.
+3. Choose the signal: tanker DWT when the year-earlier DWT mean is at least 1
+   and each of the last seven days that had tankers reports their tonnage (a
+   day with no tankers needs none), otherwise the tanker count when its mean
+   is at least 0.5. PortWatch stores a blank
+   capacity as 0, so a day with tankers and zero tonnage is unreported DWT,
+   not zero flow.
+4. Compute `current7d` as the average of the latest seven days of that signal.
+5. Compute `flowRatio = clamp(current7d / yearEarlierMean, 0, 1.5)`.
 6. Compute `currentMbd = baselineMbd * flowRatio`, rounded to one decimal.
 
-The published ratio is therefore a recent 7-day average against a prior
-up-to-90-day rolling baseline. The `baselineMbd` field is the annual EIA 2023
-reference level; it is used to convert the observed ratio into mb/d. Flow ratios
-can publish from 0% to 150% of baseline after the clamp.
+The published ratio is therefore a recent 7-day average against the same
+strait a year earlier. A trailing window would fail during a long closure: once
+a strait has been shut for more than 90 days, its previous 90 days are the
+closure itself, so a closed Hormuz read as 82% of normal. The `baselineMbd`
+field is the annual EIA 2023 reference level; it is used to convert the
+observed ratio into mb/d. Flow ratios can publish from 0% to 150% of baseline
+after the clamp.
+
+When neither year-earlier mean can be used, the seeder falls back to the
+previous up-to-90 days. That happens when the baseline is missing (fewer than
+300 published days in that year, or the baseline query failed), or when the DWT
+mean fails step 3 (below 1, or recent tonnage unreported) and the tanker count
+mean is missing or below 0.5. The fallback window (`history.slice(-97, -7)`)
+uses DWT when at least half of its days have DWT coverage and the recent week
+reports tonnage under the same rule as step 3, otherwise tanker counts.
 
 Live flow is eligible only when the PortWatch series has at least 40 total days
 of history. After that gate, the seeder still requires at least three recent
@@ -878,7 +917,14 @@ when using vessel counts. Rows below those floors are omitted rather than
 reported as zero flow.
 
 The `disrupted` boolean is separate from the color badge: it is true when each
-of the latest three individual days is below 85% of the same `baseline90d`.
+of the latest three individual days is below 85% of the same baseline (the
+year-earlier mean, or the trailing-window mean when it is the fallback).
+
+`latestDate` is the last PortWatch day the 7-day window covers. PortWatch
+publishes with a lag of several days (8-9 days in November 2026) and not every
+day, so `flowRatio` can stay the same across several days of requests. Read
+`latestDate` to see how current the ratio is. It is an empty string on an
+estimate cached before the field existed.
 
 Each published flow estimate may also include live hazard context from
 `portwatch:disruptions:active:v1`. The seeder looks for the nearest active
@@ -948,7 +994,7 @@ Current assignments:
 
 | Canonical id | Public name | Threat level | Weight | War-risk enum |
 |---|---|---|---:|---|
-| `suez` | Suez Canal | `high` | 30 | `WAR_RISK_TIER_HIGH` |
+| `suez` | Suez Canal | `elevated` | 15 | `WAR_RISK_TIER_ELEVATED` |
 | `malacca_strait` | Strait of Malacca | `normal` | 0 | `WAR_RISK_TIER_NORMAL` |
 | `hormuz_strait` | Strait of Hormuz | `war_zone` | 70 | `WAR_RISK_TIER_WAR_ZONE` |
 | `bab_el_mandeb` | Bab el-Mandeb | `critical` | 40 | `WAR_RISK_TIER_CRITICAL` |
@@ -1028,6 +1074,25 @@ Refresh cadence:
 - `supply_chain:chokepoints:v4`: status warm-ping every 6 minutes.
 - `supply_chain:transit-summaries:v1`: AIS relay compact transit summary.
 
+<a id="corpus-open-data"></a>
+## Open data
+
+The daily status of every tracked chokepoint is published as an open dataset under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It needs no key or
+signup.
+
+- [Latest snapshot, JSON](https://www.worldmonitor.app/data/v1/chokepoints/latest.json)
+- [Latest snapshot, CSV](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv)
+- [Available dates](https://www.worldmonitor.app/data/v1/chokepoints/index.json)
+- [Datasheet](https://www.worldmonitor.app/data/v1/chokepoints/README.md): columns, withheld fields, licence and limits
+- [JSON Schema](https://www.worldmonitor.app/data/v1/chokepoints/schema.json)
+
+One snapshot is published a day, at about 06:23 UTC, from the public
+`GetChokepointStatus` response this page describes. Each day also keeps a dated
+file (`YYYY-MM-DD.json` and `.csv`), and an earlier day is never rewritten.
+Third-party figures such as the EIA baselines and raw PortWatch counts are not
+in the dataset. The datasheet lists every withheld field and the reason.
+
 <a id="corpus-known-limits"></a>
 ## Known Limits
 
@@ -1040,8 +1105,9 @@ Refresh cadence:
   regions. Missing upstream coverage is surfaced as unavailable data, not
   synthesized as zero traffic.
 - Baselines are annual EIA reference levels used for mb/d conversion. The live
-  ratio itself uses recent PortWatch observations against the prior rolling
-  baseline window described above.
+  ratio itself uses recent PortWatch observations against the year-earlier
+  baseline described above, or the trailing window when that baseline is
+  missing.
 
 <a id="corpus-corrections"></a>
 ## Corrections
@@ -1056,59 +1122,54 @@ spot a wrong number today, open a GitHub issue at the
 <a id="corpus-blog-site-src-content-blog-what-is-a-maritime-chokepoint-md"></a>
 ### blog-site/src/content/blog/what-is-a-maritime-chokepoint.md
 
-A maritime chokepoint is a narrow passage where a large share of global trade, energy, food, or military movement must pass through a small physical space.
+A **maritime chokepoint** is a narrow strait or canal along a high-volume international shipping corridor where physical geography concentrates global trade, energy, and food flows with costly or limited bypasses. According to the [UNCTAD Review of Maritime Transport](https://unctad.org/topic/transport-and-trade-logistics/review-of-maritime-transport), more than 80% of global merchandise trade by volume moves by sea — meaning a conflict, blockade, drought, or vessel grounding at a single bottleneck rapidly transmits into longer voyage times, higher freight and war-risk insurance rates, energy price spikes, and industrial supply shortages.
 
-Chokepoints matter because rerouting is expensive, slow, or sometimes impossible. When a canal, strait, or sea lane is disrupted, the effects can move from vessel schedules to freight rates, commodity prices, insurance costs, factory inventories, and national security planning.
+<a id="corpus-the-world-s-most-critical-maritime-chokepoints"></a>
+## The world's most critical maritime chokepoints
 
-The familiar examples are the Strait of Hormuz, Suez Canal, Panama Canal, Bab el-Mandeb, Strait of Malacca, Bosporus, and Taiwan Strait. But the operational question is not just "is this place famous?" It is:
+According to the [U.S. Energy Information Administration (EIA) World Oil Transit Chokepoints analysis](https://www.eia.gov/international/content/analysis/special_topics/World_Oil_Transit_Chokepoints/) and [IMF PortWatch](https://portwatch.imf.org/), five primary corridors anchor global seaborne energy and containerized commerce, alongside key regional straits:
 
-> Is the passage strategically concentrated, exposed to disruption, and connected to a trade or energy flow that matters?
+| Chokepoint | Connects | Strategic trade & energy significance | Primary disruption drivers & bypass |
+| --- | --- | --- | --- |
+| **Strait of Hormuz** | Persian Gulf to Gulf of Oman | World's single most vital oil and LNG corridor — handles roughly 20% of global petroleum liquids consumption and about one-fifth of global LNG trade (EIA) | Naval confrontation, mines, tanker seizures; limited Saudi/UAE pipeline bypasses cannot absorb full Gulf exports |
+| **Strait of Malacca** | Indian Ocean to South China Sea | Shortest sea lane linking Middle East energy producers with East Asian manufacturing hubs; carries roughly a quarter to a third of global seaborne trade | Congestion, piracy, regional tension; rerouting via Lombok or Sunda Straits adds days and fuel |
+| **Suez Canal & Bab el-Mandeb** | Red Sea to Mediterranean (Suez) and Gulf of Aden (Bab el-Mandeb) | Primary Asia–Europe container and energy shortcut | Red Sea missile/drone attacks, naval blockades, canal groundings; rerouting around Africa's Cape of Good Hope adds ~10–14+ days per voyage |
+| **Panama Canal** | Atlantic to Pacific Oceans | Core artery for U.S. East/Gulf Coast–Asia trade, LNG, grain, and containerized goods | El Niño drought and Gatun Lake draft restrictions limit daily lock transits, forcing Cape Horn or Suez detours |
+| **Turkish Straits (Bosporus & Dardanelles)** | Black Sea to Mediterranean | Primary maritime outlet for Black Sea grain, crude oil, and refined products | Regional war-risk zones, mines, weather/fog closures, Montreux Convention transit rules |
+| **Taiwan Strait** | South China Sea to East China Sea | Major Northeast Asian container corridor carrying semiconductor, electronics, and energy shipments | Military exercises, exclusion zones, or blockade risks |
 
-That is the question WorldMonitor's chokepoint model tries to make visible.
+<a id="corpus-how-maritime-chokepoint-disruptions-affect-global-trade-and-the-economy"></a>
+## How maritime chokepoint disruptions affect global trade and the economy
 
-<a id="corpus-why-chokepoints-matter"></a>
-## Why chokepoints matter
+When a major strait or canal is restricted — even without a 100% physical closure — the economic shock moves through four predictable transmission channels documented by [UNCTAD](https://unctad.org/topic/transport-and-trade-logistics/review-of-maritime-transport) and the [Bank for International Settlements (BIS)](https://www.bis.org/):
 
-Chokepoints turn geography into market and security risk.
-
-If a ship can choose between several similar routes, a disruption may be annoying but manageable. If many routes collapse into one narrow passage, the same disruption can become systemic.
-
-Chokepoints matter for five reasons:
-
-- Volume concentration: many vessels or high-value cargoes pass through the same corridor.
-- Energy exposure: oil, LNG, refined products, or petrochemicals depend on the route.
-- Military pressure: naval conflict, mines, seizures, or escort zones change behavior.
-- Insurance and freight cost: even partial risk can raise costs before a route closes.
-- Substitution limits: alternate routes may add days, fuel, port congestion, or political constraints.
-
-A chokepoint does not need to close completely to matter. A credible threat, navigation warning, or traffic anomaly can be enough to change routing and pricing.
+1. **Effective fleet capacity squeeze and freight-rate spikes:** Rerouting Europe–Asia container ships and tankers around the Cape of Good Hope extends voyages by roughly 3,000–3,500 nautical miles (10–14+ days). Tying vessels up longer absorbs global tonnage, creating an immediate container and tanker capacity crunch that pushes spot freight rates and bunker fuel costs sharply higher.
+2. **Energy shocks and war-risk insurance premia:** Even a credible threat or active navigational warning near Hormuz or Bab el-Mandeb triggers immediate war-risk insurance surcharges and a geopolitical risk premium in Brent crude, LNG, and refined product futures — raising downstream transport, petrochemical, and fertilizer costs.
+3. **Just-in-time manufacturing bottlenecks:** Modern supply chains hold lean safety stock. Delayed arrivals of intermediate components, chemicals, or electronics passing through Suez, Malacca, or Panama force factory schedule adjustments and inventory drawdowns weeks after the initial maritime incident.
+4. **Macroeconomic inflation and policy drag:** Sustained shipping cost surges pass through into import prices and consumer inflation with a multi-month lag, complicating central bank rate decisions and weighing on trade-dependent GDP growth.
 
 <a id="corpus-the-monitored-waterway-registry"></a>
 ## The monitored-waterway registry
 
-WorldMonitor's canonical chokepoint registry includes:
+To track these physical bottlenecks continuously alongside conflict, aviation, and market data, World Monitor maintains a canonical monitored-waterway registry:
 
-| Canonical id | Public name |
-|---|---|
-| `hormuz_strait` | [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/) |
-| `malacca_strait` | [Strait of Malacca](https://www.worldmonitor.app/chokepoints/strait-of-malacca/) |
-| `suez` | [Suez Canal / SUMED](https://www.worldmonitor.app/chokepoints/suez-canal/) |
-| `bab_el_mandeb` | [Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/) |
-| `panama` | [Panama Canal](https://www.worldmonitor.app/chokepoints/panama-canal/) |
-| `taiwan_strait` | [Taiwan Strait](https://www.worldmonitor.app/chokepoints/taiwan-strait/) |
-| `cape_of_good_hope` | [Cape of Good Hope](https://www.worldmonitor.app/chokepoints/cape-of-good-hope/) |
-| `gibraltar` | [Strait of Gibraltar](https://www.worldmonitor.app/chokepoints/strait-of-gibraltar/) |
-| `bosphorus` | [Bosporus Strait](https://www.worldmonitor.app/chokepoints/bosporus-strait/) |
-| `korea_strait` | [Korea Strait](https://www.worldmonitor.app/chokepoints/korea-strait/) |
-| `dover_strait` | [Dover Strait](https://www.worldmonitor.app/chokepoints/dover-strait/) |
-| `kerch_strait` | [Kerch Strait](https://www.worldmonitor.app/chokepoints/kerch-strait/) |
-| `lombok_strait` | [Lombok Strait](https://www.worldmonitor.app/chokepoints/lombok-strait/) |
+| Canonical id | Public live tracker | EIA flow baseline? |
+| --- | --- | --- |
+| `hormuz_strait` | [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/) | Yes |
+| `malacca_strait` | [Strait of Malacca](https://www.worldmonitor.app/chokepoints/strait-of-malacca/) | Yes |
+| `suez` | [Suez Canal / SUMED](https://www.worldmonitor.app/chokepoints/suez-canal/) | Yes |
+| `bab_el_mandeb` | [Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/) | Yes |
+| `panama` | [Panama Canal](https://www.worldmonitor.app/chokepoints/panama-canal/) | Yes |
+| `taiwan_strait` | [Taiwan Strait](https://www.worldmonitor.app/chokepoints/taiwan-strait/) | Transit count only |
+| `cape_of_good_hope` | [Cape of Good Hope](https://www.worldmonitor.app/chokepoints/cape-of-good-hope/) | Transit count only |
+| `gibraltar` | [Strait of Gibraltar](https://www.worldmonitor.app/chokepoints/strait-of-gibraltar/) | Transit count only |
+| `bosphorus` | [Bosporus Strait](https://www.worldmonitor.app/chokepoints/bosporus-strait/) | Yes |
+| `korea_strait` | [Korea Strait](https://www.worldmonitor.app/chokepoints/korea-strait/) | Transit count only |
+| `dover_strait` | [Dover Strait](https://www.worldmonitor.app/chokepoints/dover-strait/) | Yes |
+| `kerch_strait` | [Kerch Strait](https://www.worldmonitor.app/chokepoints/kerch-strait/) | Transit count only |
+| `lombok_strait` | [Lombok Strait](https://www.worldmonitor.app/chokepoints/lombok-strait/) | Transit count only |
 
-All 13 can receive status, threat classification, warning context, AIS-disruption matching, disruption score, and war-risk tier.
-
-Only seven of those 13 currently publish live oil/gas flow estimates backed by EIA baseline IDs: Hormuz, Malacca, Suez, Bab el-Mandeb, Dover, Bosporus, and Panama. The other six can still be strategically important, but they do not yet carry the same baseline-backed `flowEstimate` field.
-
-That distinction prevents a common analytics mistake: showing a missing flow estimate as if it were zero traffic. Missing modeled flow is not the same thing as no flow.
+All 13 receive live status, threat classification, navigational warning context, AIS-disruption matching, a 0–100 disruption score, and war-risk tier. Seven carry live oil/gas flow estimates backed by EIA baseline IDs; the other six publish transit counts without fabricating an energy-flow estimate so missing data is never confused with zero traffic.
 
 <a id="corpus-how-worldmonitor-scores-chokepoint-status"></a>
 ## How WorldMonitor scores chokepoint status
@@ -1126,228 +1187,131 @@ Nothing else moves the number. AIS event counts, relay transit counts, and PortW
 
 The score is capped at 100. Green is below 20, yellow is 20 to 49, and red is 50 or higher.
 
-That design matters because chokepoint risk has multiple modes. A normal route with one warning is not the same as a war-zone route with falling traffic and high AIS disruption. The badge is a compact way to expose combined pressure, not a claim that a waterway is physically closed.
+For the seven EIA-baseline waterways, live million-barrels-per-day estimates scale the annual EIA baseline by the observed tanker deadweight-tonnage (or tanker-count) flow ratio (clamped up to 150%). A separate `disrupted` flag turns true only when the latest three consecutive days all sit below 85% of baseline.
 
-<a id="corpus-how-live-flow-estimates-work"></a>
-## How live flow estimates work
+<a id="corpus-four-questions-to-ask-when-a-chokepoint-alerts"></a>
+## Four questions to ask when a chokepoint alerts
 
-For the seven energy-baseline-backed waterways, WorldMonitor computes live flow by comparing recent PortWatch observations with a prior rolling baseline. The model uses tanker deadweight tonnage when coverage is good enough; otherwise it can use tanker counts. It publishes current million-barrels-per-day estimates by multiplying the observed flow ratio by the annual EIA baseline.
+1. **What is the trigger?** Separate kinetic conflict, weather/draft limits, regulatory action, and AIS receiver/jamming gaps.
+2. **Have transits actually fallen?** Threat scores and war-risk insurance often jump before physical vessel throughput drops.
+3. **Which commodities and countries depend on this corridor?** Distinguish crude/LNG exposure from container, grain, or semiconductor lanes.
+4. **What is the bypass cost?** Compare added voyage days and overland options using the [geopolitical scenario and alternative shipping routes guide](/blog/posts/stress-test-supply-chain-scenario-engine-worldmonitor/) and our [global trade route monitoring workflow](/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/).
 
-The ratio can range up to 150 percent of baseline after clamping. A separate `disrupted` boolean is true only when the latest three individual days are all below 85 percent of the same baseline window.
-
-This is a conservative approach. It avoids calling a thin or missing series "zero," and it separates a color badge from the energy-flow model.
-
-<a id="corpus-how-to-read-a-chokepoint-alert"></a>
-## How to read a chokepoint alert
-
-When a chokepoint turns yellow or red, ask four questions:
-
-1. Is the problem physical, military, weather-related, regulatory, or data-coverage related?
-2. Is traffic actually changing, or is the threat score rising before traffic moves?
-3. Which commodities, countries, or sectors depend on the route?
-4. What alternate route exists, and how costly is the detour?
-
-For operational decisions, the fourth question is often the most important. A disruption with a cheap alternate route is different from one that forces ships around a continent or cuts off a specialized cargo flow.
-
-For operational follow-through, connect this explainer to the [supply-chain scenario engine](/blog/posts/stress-test-supply-chain-scenario-engine-worldmonitor/) and the [global trade route monitoring guide](/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/).
-
-<a id="corpus-source-transparency"></a>
-## Source transparency
-
-WorldMonitor's chokepoint status combines Redis-backed transit summaries, flow estimates, navigational warnings, AIS disruption matching, and a static threat taxonomy. Upstream gaps are surfaced as unavailable data rather than silently turned into calm conditions.
-
-The model has known limits. AIS coverage can degrade near conflict zones or regions with jamming. Only the seven energy-baseline waterways have live oil/gas flow estimates today. Baseline values are used to convert observed ratios into flow estimates; they are not a promise that live observations perfectly capture every vessel.
-
-For independently published baselines and current definitions, see the U.S. Energy Information Administration's [World Oil Transit Chokepoints analysis](https://www.eia.gov/international/content/analysis/special_topics/World_Oil_Transit_Chokepoints/).
+For conflict-zone AIS caveats, see [Track global conflicts in real time](/blog/posts/track-global-conflicts-in-real-time/) and [How geopolitics impacts oil, gas, and commodity markets](/blog/posts/how-geopolitics-impacts-oil-gas-commodity-markets/).
 
 <a id="corpus-frequently-asked-questions"></a>
 ## Frequently Asked Questions
 
-**Is a red chokepoint always closed?**
+**What are the world's most critical maritime chokepoints?**
 
-No. Red means the combined disruption score is high. It can reflect military threat, active warnings, AIS disruption, anomaly signals, or several of those at once.
+The five most systemically important global trade and energy chokepoints are the Strait of Hormuz (roughly 20% of global petroleum liquids and LNG), the Strait of Malacca (primary Indian Ocean–East Asia trade artery), the Suez Canal and Bab el-Mandeb corridor (Asia–Europe shortcut), the Panama Canal (Atlantic–Pacific link), and the Turkish Straits (Black Sea grain and oil outlet), alongside strategic corridors like the Taiwan Strait and Cape of Good Hope.
 
-**Why do only some waterways have live flow estimates?**
+**How do maritime chokepoint disruptions affect global trade?**
 
-Because those seven have EIA baseline IDs in the current energy-flow seeder. The other canonical waterways can still have status and risk context without publishing an oil/gas flow estimate.
+Disruptions force ships onto longer bypasses such as the Cape of Good Hope (+10–14+ days), tightening global vessel capacity and driving up spot freight rates, war-risk insurance, bunker fuel costs, energy prices, and downstream manufacturing delays and consumer inflation.
 
-**What is the most important chokepoint?**
+**Is a red chokepoint badge on World Monitor always a full closure?**
 
-It depends on the decision. Hormuz is central for Gulf energy, Malacca for Asia-Europe trade, Suez and Bab el-Mandeb for the Red Sea corridor, Panama for canal capacity, and Taiwan for East Asian strategic risk.
+No. Red (score 50–100) indicates high combined disruption pressure across threat weight, navigational warnings, AIS disruption, and transit anomalies — not necessarily a literal zero-traffic blockade.
+
+**Why do only some waterways publish live oil/gas flow estimates?**
+
+The energy-baseline waterways have U.S. EIA baseline IDs in the energy-flow model. The remaining canonical waterways publish live transit counts, threat status, and warnings without extrapolating an unsupported barrel-per-day estimate.
 
 ---
 
-**A chokepoint is where geography removes optionality. The risk is not just traffic today, but how little room the system has when that traffic changes.**
+**A maritime chokepoint is where geography removes optionality — turning a localized security or climate incident into a global freight, energy, and inflation shock.**
 
 <a id="corpus-blog-site-src-content-blog-tracking-global-trade-routes-chokepoints-freight-costs-md"></a>
 ### blog-site/src/content/blog/tracking-global-trade-routes-chokepoints-freight-costs.md
 
-> **Key Takeaways:** In the March 15, 2026 snapshot, Strait of Hormuz traffic was down 94.4%. World Monitor combines its canonical waterway registry, freight indices, WTO trade policy, and critical-mineral concentration in one dashboard.
+To monitor a shipping chokepoint, compare its dated traffic observations with nearby disruption reports and relevant freight benchmarks. World Monitor brings these inputs together, but each answers a different question. A risk score is not a percentage of physical closure, and a freight index is not a quote for your shipment.
 
-The Strait of Hormuz carries about 20% of global petroleum liquids consumption. In the March 15, 2026 snapshot, [World Monitor's](https://www.worldmonitor.app) chokepoint tracker showed traffic down 94.4% week-over-week, with tanker transits falling from 60+ daily to single digits and a 99% disruption score.
+*Cover: an archived dashboard image. Displayed readings and interface details are illustrative, not current observations.*
 
-This was not a hypothetical scenario for a risk assessment deck. The dashboard continues to track live conditions, while the figures below remain an explicitly dated case study.
+<a id="corpus-keep-the-evidence-types-separate"></a>
+## Keep the evidence types separate
 
-*Data as of March 15, 2026. Values update in real time on the dashboard.*
+| Input | What to check before using it |
+| --- | --- |
+| Vessel positions | Observation time, receiver coverage and identity uncertainty. |
+| Transit counts or history | Corridor, reporting period, completeness and publisher. |
+| Modeled flow | Assumptions, baseline and which corridors have estimates. |
+| Disruption score | Methodology and contributing signals; not a closure probability. |
+| Freight benchmark | Index definition and observation period; not a live carrier quote. |
 
-<a id="corpus-the-hormuz-crisis-in-real-time"></a>
-## The Hormuz Crisis in Real Time
+A response retrieved today can contain an older publisher observation. Name the publisher before you compare: container indices come from the [Shanghai Shipping Exchange](https://en.sse.net.cn/), the Baltic Dry Index from the Baltic Exchange as [republished by HandyBulk](https://www.handybulk.com/baltic-dry-index/), macro series from [FRED](https://fred.stlouisfed.org/), trade-policy measures from [WTO statistics](https://stats.wto.org), and conflict context from [UCDP](https://ucdp.uu.se/) coded events and [GDELT](https://www.gdeltproject.org/) reporting. Missing counts must stay unavailable, not become zero traffic. The [chokepoint methodology](/docs/methodology/chokepoints) explains the product's measures.
 
-The Iran-Israel conflict has turned the Persian Gulf into an active confrontation zone. Iranian naval blockade risks, mines reported in shipping lanes, and 1,300+ security incidents in the past seven days have effectively shut down the world's most critical energy chokepoint.
+<a id="corpus-follow-one-corridor-through-the-dashboard"></a>
+## Follow one corridor through the dashboard
 
-World Monitor's Supply Chain panel shows this in one view:
+1. Choose a waterway relevant to an actual route, such as the [Suez Canal](https://www.worldmonitor.app/chokepoints/suez-canal/) or [Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/).
+2. Read its published evidence and dates before interpreting the headline score.
+3. Inspect available traffic and transit history. Confirm the period and whether the series covers the question you are asking.
+4. Check attributed reporting about restrictions, infrastructure or nearby conflict. Separate a reported threat from an observed operational change.
+5. Compare the relevant freight benchmark with a comparable prior period, where available.
+6. Record the observations, their limits and the next operational source to consult.
 
-- **85/100 disruption score** with red status
-- **94.4% week-over-week traffic decline**
-- **99% disruption rate** across the corridor
-- **Transit history chart** showing the cliff-edge collapse in late February
-- **AI-generated shipping advisory**: reroute via Suez Canal (adds 8-10 days, $150,000-$220,000 per transit), avoid Dubai anchorage, suspend Iran/Iraq crude exports until confrontations cease
+A ship-location map and a corridor transit series are not interchangeable. Historical corridor counts do not provide a vessel-by-vessel route archive. See the [AIS accuracy guide](/blog/posts/ais-vessel-tracking-accuracy/) for coverage limitations.
 
-The chart tells the story: tanker and cargo traffic that had been steady at 40-70 vessels daily suddenly dropped to near zero. This is not a gradual decline. It is a sudden shutdown of one of the world's most important trade arteries.
+<a id="corpus-a-practical-monitoring-note"></a>
+## A practical monitoring note
 
-<a id="corpus-thirteen-maritime-chokepoints-monitored-in-real-time"></a>
-## Thirteen Maritime Chokepoints Monitored in Real Time
+Imagine a procurement team checking reports of disruption on a route that uses Suez. This is a hypothetical workflow, not a claim about current conditions.
 
-The Hormuz crisis was the most severe in this snapshot, but it was not the only corridor under pressure. World Monitor tracks 13 critical maritime chokepoints, each scored by disruption level, vessel traffic, and [conflict intensity](/blog/posts/track-global-conflicts-in-real-time/):
+The team records the report's original source, the latest available transit period, and the freight benchmark's publication date. If the transit series ends before the reported disruption, it cannot confirm the reported effect. If the benchmark rises, that alone does not show which event caused the move.
 
-The following table highlights eight of the 13 monitored corridors as of mid-March 2026. Open a corridor name to check its latest published observations; the table remains a dated case study:
+The next checks are specific: a carrier notice, port or canal authority statement, and the team's booked itinerary. The dashboard helps prioritize those checks; it does not know the terms of a particular freight contract.
 
-| Corridor | Status | Key Risk |
-|----------|--------|----------|
-| **[Strait of Hormuz](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/)** | Critical | Iran-Israel war, naval blockade, mines |
-| **[Kerch Strait](https://www.worldmonitor.app/chokepoints/kerch-strait/)** | Red | Russia controls Kerch Bridge, Azov grain exports restricted |
-| **[Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/)** | Yellow | Houthi attacks on commercial shipping |
-| **[Suez Canal](https://www.worldmonitor.app/chokepoints/suez-canal/)** | Yellow | Red Sea conflict spillover, Iran-Israel war adjacency |
-| **[Bosporus Strait](https://www.worldmonitor.app/chokepoints/bosporus-strait/)** | Elevated | Black Sea grain corridor tensions |
-| **[Taiwan Strait](https://www.worldmonitor.app/chokepoints/taiwan-strait/)** | Yellow | PLA military exercises, semiconductor supply risk |
-| **[Cape of Good Hope](https://www.worldmonitor.app/chokepoints/cape-of-good-hope/)** | Green | Rerouting destination for Hormuz/Suez diversions |
-| **[Dover Strait](https://www.worldmonitor.app/chokepoints/dover-strait/)** | Green | Europe's busiest shipping lane, currently stable |
+<a id="corpus-compare-like-with-like"></a>
+## Compare like with like
 
-Each corridor shows live vessel counts, week-over-week traffic changes, disruption percentages, and risk levels. When you click a corridor, you get the full AI-generated situation assessment with specific shipping recommendations.
+Preserve units and dates. Do not compare a weekly total directly with a daily observation or treat different freight indices as the same route. A chart refreshed recently may still represent a periodic source. Where the previous value is missing, do not describe the change as zero.
 
-<a id="corpus-what-makes-this-different-from-port-trackers"></a>
-## What Makes This Different From Port Trackers
+[Data freshness](/blog/posts/real-time-intelligence-data-freshness/) has several clocks: the event, the source observation, ingestion and display refresh. Writing those down prevents a tidy dashboard from hiding an uneven evidence base.
 
-Traditional maritime tracking tools show you where ships are. World Monitor shows you why they are not where they should be.
+<a id="corpus-monitoring-versus-planning-a-response"></a>
+## Monitoring versus planning a response
 
-The corridor disruption table cross-references AIS vessel data with conflict events, navigational warnings, and military activity. When vessel counts drop in the Strait of Hormuz, the system does not just show a number going down. It tells you there are 1,323 security incidents in the past week, Iranian naval confrontations in the shipping lanes, and mines reported in the Persian Gulf.
+Public monitoring and paid planning tools are separate. Route Explorer and Scenario Engine have their own access requirements; check [current plans](/docs/pricing). A hypothetical closure model should not be shown as today's observed closure.
 
-The AI advisory goes further: it recommends specific alternative routes, estimates the cost increase per transit, identifies which cargo types should use air freight instead, and warns against specific anchorage points.
+For planning, continue with the [supply-chain stress-test workflow](/blog/posts/stress-test-supply-chain-scenario-engine-worldmonitor/). It explains why relative exposure scores are not monetary losses. For basic terminology, use [What is a maritime chokepoint?](/blog/posts/what-is-a-maritime-chokepoint/).
 
-<a id="corpus-real-time-freight-cost-tracking"></a>
-## Real-Time Freight Cost Tracking
+The public [chokepoint methodology](https://github.com/koala73/worldmonitor/blob/5c50df116c/docs/methodology/chokepoints.mdx) documents the behavior behind this guide.
 
-When chokepoints close, freight costs spike. World Monitor tracks nine freight indices that quantify the cost impact of disruptions:
+For a regional watchlist, inspect the [Kerch Strait](https://www.worldmonitor.app/chokepoints/kerch-strait/) and [Bosporus](https://www.worldmonitor.app/chokepoints/bosporus-strait/) for Black Sea context; [Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/) and the [Cape of Good Hope](https://www.worldmonitor.app/chokepoints/cape-of-good-hope/) for Red Sea route alternatives; and the [Taiwan Strait](https://www.worldmonitor.app/chokepoints/taiwan-strait/), [Dover Strait](https://www.worldmonitor.app/chokepoints/dover-strait/) and [Strait of Gibraltar](https://www.worldmonitor.app/chokepoints/strait-of-gibraltar/) where they match your exposure. These pages have separate evidence and coverage; they are not interchangeable measurements.
 
-**Container Rates:**
+<a id="corpus-frequently-asked-questions-monitor-shipping-chokepoint-risk-with-world-monitor"></a>
+## Frequently Asked Questions (Monitor Shipping Chokepoint Risk with World Monitor)
 
-- **SCFI** (Shanghai Containerized Freight Index): composite container shipping costs from Shanghai, the world's busiest port. Currently at 1,710, up 14.9% as rerouting demand increases
-- **CCFI** (China Containerized Freight Index): broader Chinese container export costs. At 1,072, up 1.7%
+**Does a disruption score of 60 mean a corridor is 60% closed?**
 
-**Bulk Shipping:**
+No. A derived score and measured physical capacity are different quantities. Read the methodology and the underlying observations.
 
-- **BDI** (Baltic Dry Index): the benchmark for dry bulk shipping costs (iron ore, coal, grain). At 1,972, up 2.4%
-- **BCI** (Baltic Capesize Index): largest vessels, long-haul routes. At 2,721, up 5.7%, reflecting longer Cape of Good Hope diversions
-- **BPI** (Baltic Panamax Index): mid-size vessels, grain and coal. At 1,835
-- **BSI** (Baltic Supramax Index): regional trade vessels. At 1,290
-- **BHSI** (Baltic Handysize Index): smaller vessels, coastal trade. At 807
+**Does missing AIS activity mean shipping has stopped?**
 
-**Economic Indicators:**
+No. Coverage, transmission and provider availability affect the display. Look for operational evidence and check source timestamps.
 
-- **Deep Sea Freight Producer Price Index** (BLS): long-term freight cost trends with 24-month history
-- **Freight Transportation Services Index** (BTS): overall freight sector activity
+**Can I track freight costs in real time?**
 
-When you see the Hormuz disruption score at 99% and the Capesize Index up 5.7% in the same dashboard, the connection is immediate: ships that would have taken the short route through Hormuz are now going around Africa, and the cost of booking those larger vessels is climbing. For more on how these costs ripple into [commodity markets](/blog/posts/monitor-global-supply-chains-and-commodity-disruptions/), see our commodity monitoring guide.
+The dashboard provides available benchmarks with their own publication periods. Use carrier or broker quotes for a specific shipment, route and date.
 
-<a id="corpus-trade-policy-intelligence"></a>
-## Trade Policy Intelligence
+**Is every monitoring and planning action free?**
 
-Supply chain disruptions do not happen in isolation. They intersect with trade policy: tariffs, restrictions, and barriers that shape where goods can flow even when shipping lanes are open.
+The public dashboard provides monitoring context. Planning, integration and export capabilities have separate plan requirements.
 
-World Monitor's Trade Policy panel tracks:
-
-- **Trade Restrictions**: WTO-reported measures by country, showing which economies are tightening import/export controls
-- **Tariff Trends**: applied tariff rates between major trading partners over time
-- **Trade Flows**: bilateral trade volumes between economies (e.g., US-China, US-EU), tracking shifts in trade patterns
-- **Trade Barriers**: SPS (Sanitary and Phytosanitary) and TBT (Technical Barriers to Trade) measures that create non-tariff obstacles
-- **US Customs Revenue**: Treasury collection data that reflects real trade volumes hitting US ports
-
-When the Strait of Hormuz closes, the trade policy data shows the second-order effects: which countries depend on Gulf oil imports, which alternative suppliers face their own trade restrictions, and whether tariff structures make rerouting economically viable.
-
-<a id="corpus-critical-minerals-concentration-risk"></a>
-## Critical Minerals: Concentration Risk
-
-Some supply chains cannot be rerouted because the supply itself is concentrated in a handful of countries. The Critical Minerals tab tracks this concentration risk using the HHI (Herfindahl-Hirschman Index), where anything above 2,500 indicates high concentration:
-
-| Mineral | Top Producer | Share | HHI Score | Risk |
-|---------|-------------|-------|-----------|------|
-| **Gallium** | China | 96% | 9,280 | Critical |
-| **Cobalt** | DRC | 80% | 6,633 | Critical |
-| **Germanium** | China | 77% | 6,085 | Critical |
-| **Rare Earths** | China | 71% | 5,327 | Critical |
-| **Lithium** | Australia | 50% | 3,529 | High |
-
-Gallium at 9,280 means the global supply is almost entirely dependent on a single country. When China announced gallium and germanium export controls in 2023, the semiconductor industry had no short-term alternative. World Monitor makes this concentration visible, so supply chain teams can assess exposure before restrictions are announced.
-
-<a id="corpus-how-it-all-connects"></a>
-## How It All Connects
-
-Consider the current Hormuz crisis through all four dimensions:
-
-1. **Chokepoints**: Hormuz at 99% disruption, vessels rerouting to Suez and Cape of Good Hope
-2. **Freight Costs**: Capesize Index up 5.7% (longer routes need bigger ships), SCFI up 14.9% (container demand shifting)
-3. **Trade Policy**: Gulf oil exports affected by the conflict, alternative suppliers face their own trade barriers
-4. **Critical Minerals**: Qatar LNG exports transit Hormuz. Disruption affects downstream petrochemical inputs for battery manufacturing
-
-No single data source shows this full picture. World Monitor puts chokepoint status, freight indices, trade policy, and mineral supply risk in one panel, updated in real time. Combined with [AI-powered forecasting](/blog/posts/prediction-markets-ai-forecasting-geopolitics/), you can see not just what is happening, but where the situation is heading. And if you want these signals in your own systems rather than a dashboard, the API exposes the same data: here is [how to build a supply-chain early-warning system](/blog/posts/build-supply-chain-early-warning-system-api/) with route scoring and disruption webhooks.
-
-<a id="corpus-the-data-sources"></a>
-## The Data Sources
-
-Transparency matters. Here is where the data comes from:
-
-- **Vessel transit data**: AIS (Automatic Identification System) feeds, cross-referenced with historical baselines
-- **Conflict events**: [UCDP](https://ucdp.uu.se/) coded conflict events and [GDELT](https://www.gdeltproject.org/) event reporting
-- **Shipping advisories**: AI-generated from combined conflict, navigational, and AIS disruption signals
-- **Container indices**: [Shanghai Shipping Exchange (SSE)](https://en.sse.net.cn/) public JSON API
-- **Bulk indices**: [Baltic Exchange](https://www.balticexchange.com/) via HandyBulk daily reports
-- **Economic indices**: [FRED](https://fred.stlouisfed.org/) (Federal Reserve Economic Data)
-- **Trade policy**: [WTO I-TIP](https://i-tip.wto.org/) (Integrated Trade Intelligence Portal)
-- **Critical minerals**: [USGS](https://www.usgs.gov/centers/national-minerals-information-center) mineral commodity data with HHI calculations
-
-All sources are public. No proprietary data feeds. No paywall.
-
-For vessel-level research, read [how to assess AIS tracking accuracy](/blog/posts/ais-vessel-tracking-accuracy/) before treating a position, destination field or transmission gap as evidence of a port visit.
-
-<a id="corpus-frequently-asked-questions-track-trade-routes-chokepoints-and-freight-costs"></a>
-## Frequently Asked Questions (Track Trade Routes, Chokepoints, and Freight Costs)
-
-**What is the Baltic Dry Index (BDI)?**
-
-The BDI measures the cost of shipping dry bulk commodities (iron ore, coal, grain) on major ocean routes. It is widely used as a leading indicator of global trade activity because it reflects real demand for shipping capacity, not speculation.
-
-**How does the Strait of Hormuz affect oil prices?**
-
-About 20% of global petroleum liquids consumption and a major share of LNG trade pass through Hormuz. When traffic drops or the strait is threatened, energy markets price in supply-disruption risk. The 94.4% decline cited in this article is a dated March 15, 2026 snapshot, not a current reading.
-
-**What are the world's most critical shipping chokepoints?**
-
-World Monitor monitors its canonical waterway registry, including Hormuz, Malacca, Suez/SUMED, Bab el-Mandeb, Panama, Taiwan, Cape of Good Hope, [Gibraltar](https://www.worldmonitor.app/chokepoints/strait-of-gibraltar/), Bosporus, Korea, Dover, Kerch, and Lombok. Entries with EIA-backed oil or gas baselines publish flow estimates; every entry can carry traffic, warning, threat, and disruption context. See the [maritime chokepoint methodology](/blog/posts/what-is-a-maritime-chokepoint/) for the registry and coverage limits.
-
----
-
-**Open the Supply Chain panel at [worldmonitor.app](https://www.worldmonitor.app) and click "Chokepoints" for live corridor disruption scores, or "Shipping Rates" to see real-time freight indices. Free for everyone.**
+Choose one [waterway](/chokepoints/suez-canal/) and record its evidence dates before drawing a conclusion.
 
 <a id="corpus-blog-site-src-content-blog-energy-shock-monitoring-chokepoints-worldmonitor-md"></a>
 ### blog-site/src/content/blog/energy-shock-monitoring-chokepoints-worldmonitor.md
 
-An energy shock rarely starts as a chart. It starts as a closure rumor, a tanker reroute, a fuel shortage, a policy announcement, a port delay, a pipeline disruption, or a military signal near a chokepoint. By the time the price chart explains it, the operational window has already narrowed.
+An energy shock rarely starts as a chart. It starts as a closure rumor, a tanker reroute, a fuel shortage, a policy announcement, a port delay, a pipeline disruption, or a military signal near a [chokepoint](/blog/posts/what-is-a-maritime-chokepoint/). By the time the price chart explains it, the operational window has already narrowed.
 
-WorldMonitor helps energy analysts watch the chain before it becomes one number on a terminal: maritime chokepoints, fuel shortages, energy disruptions, commodity prices, country risk, news intelligence, and policy response. For the route side of the problem, start with the guide to [tracking chokepoints and freight costs](/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/); for the market side, pair it with [real-time market intelligence for traders](/blog/posts/real-time-market-intelligence-for-traders-and-analysts/).
+WorldMonitor helps energy analysts watch the chain before it becomes one number on a terminal: [maritime chokepoints](https://www.worldmonitor.app/chokepoints/), fuel shortages, energy disruptions, commodity prices, country risk, news intelligence, and policy response. For the route side of the problem, start with the guide to [tracking chokepoints and freight costs](/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/); for the market side, pair it with [real-time market intelligence for traders](/blog/posts/real-time-market-intelligence-for-traders-and-analysts/).
 
 This is a practical workflow for monitoring energy-shock risk.
 
-For a worked example, open the [Strait of Hormuz tracker](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/) to inspect its latest published transit and disruption readings. The [historical Strait of Hormuz Transit Report for July 2026](https://www.worldmonitor.app/research/strait-of-hormuz-transit-report-2026-07/) provides a dated comparison with Suez, Bab el-Mandeb, and the Cape of Good Hope. Its figures describe that report's observation period, not current traffic.
+For a worked example, open the [Strait of Hormuz tracker](https://www.worldmonitor.app/chokepoints/strait-of-hormuz/) to inspect its latest published transit and disruption readings. The [historical Strait of Hormuz Transit Report for July 2026](https://www.worldmonitor.app/research/strait-of-hormuz-transit-report-2026-07/) provides a dated comparison with Suez, [Bab el-Mandeb](https://www.worldmonitor.app/chokepoints/bab-el-mandeb/), and the [Cape of Good Hope](https://www.worldmonitor.app/chokepoints/cape-of-good-hope/). Its figures describe that report's observation period, not current traffic.
 
 For country context, open the [Iran](https://www.worldmonitor.app/countries/iran/) and [Oman](https://www.worldmonitor.app/countries/oman/) profiles. The [Gulf security tracker](https://www.worldmonitor.app/crises/hormuz-gulf-security/) summarizes conflict data for its stated regional coverage. The separate [Iran–Israel escalation tracker](https://www.worldmonitor.app/crises/iran-israel-escalation/) covers those two countries only.
 
@@ -1800,7 +1764,7 @@ key name reflects the original draft and is not a source label. Redis key is sti
 
 **Coverage**: WB IDS publishes for World Bank borrowers only (119 countries in the 2026-08-11 payload). Jurisdictions with no IDS row but a BIS CBS row take an imputed short-term-debt slot (score 75, certainty 0.3, `imputationClass='not-applicable'`) rather than dropping it — absence from the Debtor Reporting System means no reported short-term external commercial debt, not an unknown. Countries absent from both sources keep the null/drop behaviour. FATF + BIS CBS together cover effectively all manifest countries.
 
-**Comprehensive-embargo cap**: jurisdictions under a comprehensive or government-wide Western blocking programme (RU, BY, IR, KP, CU, SY, MM, VE, LY) are capped at 15 after blending. Three of the four graded components read financial severance as strength — thin short-term debt because there is no market access, low cross-border claims because nobody lends, and FATF `compliant` because FATF assesses AML/CFT deficiency rather than sanctions. See [financial-system-exposure.md](./financial-system-exposure.md) for the membership criterion and why a band retune alone cannot carry the signal.
+**Comprehensive-embargo cap**: jurisdictions under a comprehensive or government-wide Western blocking programme (RU, BY, IR, KP, CU, MM, VE) are capped at 15 after blending. Three of the four graded components read financial severance as strength — thin short-term debt because there is no market access, low cross-border claims because nobody lends, and FATF `compliant` because FATF assesses AML/CFT deficiency rather than sanctions. See [financial-system-exposure.md](./financial-system-exposure.md) for the membership criterion and why a band retune alone cannot carry the signal.
 
 **Data sources and licensing**: BIS data (Components 2 + 4) is published under [BIS terms of use](https://www.bis.org/terms_conditions.htm) — publicly available with attribution; redistribution restricted. WB IDS (Component 1) and FATF (Component 3) are open-data. The BIS-derived indicators are tagged `non-commercial` / `enrichment` in the indicator registry per the existing BIS classification convention; the dimension itself is `core` (contributes to the headline score) per Codex R1 #8.
 
@@ -2452,10 +2416,10 @@ The CRI is designed to be auditable end-to-end: given the Redis snapshot at any 
 
 | Key | Type | TTL | Written by | Read by |
 |---|---|---|---|---|
-| `resilience:score:v29:{countryCode}` | JSON | 6 hours | `buildResilienceScore` in `server/worldmonitor/resilience/v1/_shared.ts` | `getResilienceScore` handler |
-| `resilience:ranking:v29` | JSON | 12 hours | `getResilienceRanking` warm path, only when at least 90% of countries are scored (`RANKING_CACHE_MIN_COVERAGE = 0.90`) | `getResilienceRanking` handler |
+| `resilience:score:v30:{countryCode}` | JSON | 6 hours | `buildResilienceScore` in `server/worldmonitor/resilience/v1/_shared.ts` | `getResilienceScore` handler |
+| `resilience:ranking:v30` | JSON | 12 hours | `getResilienceRanking` warm path, only when at least 90% of countries are scored (`RANKING_CACHE_MIN_COVERAGE = 0.90`) | `getResilienceRanking` handler |
 | `resilience:history:v23:{countryCode}` | sorted set | indefinite, trimmed to 30 days | `appendHistory` during scoring | trend and `change30d` computation |
-| `resilience:intervals:v12:{countryCode}` | JSON | 7 days; freshness monitored via `seed-meta`/health cadence | `scripts/seed-resilience-scores.mjs` | `getResilienceScore` (optional `scoreInterval` field) and `getResilienceRanking` (`rankStable`) |
+| `resilience:intervals:v13:{countryCode}` | JSON | 7 days; freshness monitored via `seed-meta`/health cadence | `scripts/seed-resilience-scores.mjs` | `getResilienceScore` (optional `scoreInterval` field) and `getResilienceRanking` (`rankStable`) |
 | `seed-meta:resilience:static` | JSON | 400 days | `scripts/seed-resilience-static.mjs` at the end of each successful seed run | scorer for `dataVersion` population, health checks |
 | `resilience:static:{countryCode}` | JSON | 400 days | `scripts/seed-resilience-static.mjs` | scorer for all baseline signals (WGI, WHO, FAO, GPI, RSF, and so on) |
 | `resilience:static:index:v1` | JSON | 400 days | `scripts/seed-resilience-static.mjs` | warmup path to enumerate countries |
@@ -2648,7 +2612,7 @@ The plan's non-compensatory pillar combine is the methodologically stronger form
 4. **Re-anchored release-gate bands**: `tests/resilience-pillar-combine-activation.test.mts` pins high-band anchors (NO, CH, DK) at ≥ 55 (vs the 6-domain formula's ≥ 70 floor) and low-band anchors (YE, SO) at ≤ 40 (vs ≤ 45). The snapshot test reads `methodologyFormula` from each snapshot and applies the matching bands. The reference-edition recompute confirms the bands hold with margin after domain-weighted pillar aggregation: NO = 74.85 (≥ 55 by 19.85 points), YE = 29.20 (≤ 40 by 10.80 points).
 5. **Projected and authoritative snapshots**: `docs/snapshots/resilience-ranking-pillar-combined-projected-2026-04-21.json` carries the 52-country preview tables used before activation. `docs/snapshots/resilience-ranking-2026-05-28.json` remains a labelled pre-P1-1 historical capture. `docs/snapshots/resilience-ranking-2026-08-29.json` is the current full-universe capture and applies domain design weights inside pillar aggregation.
 
-Rollback: set `RESILIENCE_PILLAR_COMBINE_ENABLED=false`, flush the current `resilience:score:v29:*`, `resilience:ranking:v29`, `resilience:history:v23:*`, and `resilience:intervals:v12:*` keys (or wait for TTLs to expire). The 6-domain formula lives alongside the pillar combine in `_shared.ts` and needs no code change to come back.
+Rollback: set `RESILIENCE_PILLAR_COMBINE_ENABLED=false`, flush the current `resilience:score:v30:*`, `resilience:ranking:v30`, `resilience:history:v23:*`, and `resilience:intervals:v13:*` keys (or wait for TTLs to expire). The 6-domain formula lives alongside the pillar combine in `_shared.ts` and needs no code change to come back.
 
 <a id="corpus-scorecard-v2-0-self-assessment"></a>
 ### Scorecard (v2.0 self-assessment)
@@ -2724,6 +2688,15 @@ See [`financial-system-exposure-flag-flip-runbook.md`](https://github.com/koala7
 - **Cache generations rotated** — score/ranking `v28`→`v29` (`resilience:score:v29:`, `resilience:ranking:v29`), history `v22`→`v23`, and intervals `v11`→`v12`. The rotation keeps scores, history, rankings, and stability bands built under the old absence rule separate from the new ones.
 - **Golden baseline (frozen 2026-08-13 whole-index fixture, 17 countries).** Only Norway moves. Its one expected fund matched no AUM, so `sovereignFiscalBuffer` goes from `not-applicable` (score 0, coverage 0) to imputed `unmonitored` (score 50, coverage 0.3). Its overall score moves from 75.67 to 75.30, which swaps it with Switzerland (75.52) at ranks 1 and 2. This is a fixture regression check, not a full-universe acceptance measurement.
 
+<a id="corpus-v2-6-december-2026-embargo-policy-review-removes-libya-from-the-cap-12244"></a>
+### v2.6 (December 2026) — embargo policy review removes Libya from the cap (#12244)
+
+**Status: active.** The comprehensive-embargo cap in `financialSystemExposure` (score capped at 15) now covers RU, BY, IR, KP, CU, MM, and VE. Libya left the list: the US Treasury unblocked the Government of Libya and the Central Bank of Libya in 2011 (31 CFR 570.512), and the UN delisted the Central Bank and the Libyan Foreign Bank. The other seven entries were re-checked against US Treasury, EU, and UN sources and kept. See the [financial-system exposure changelog](/docs/methodology/financial-system-exposure) for the per-entry review.
+
+- **Cache generations rotated**: score/ranking `v29`→`v30` (`resilience:score:v30:`, `resilience:ranking:v30`) and intervals `v12`→`v13`. Libya's score moves under the same formula tag, so the rotation keeps cached scores and stability bands from mixing the capped and uncapped values.
+- **History kept, with a per-country break.** History stays at `resilience:history:v23:`, so every other country keeps its 30-day window. `FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS` gives Libya a fresh key (`resilience:history:v23:LY:reset-2026-12-09`), so its uncapped score is never compared with capped points in `change30d` or the trend, including points the old scorer wrote before deploy. Country-history snapshots now record the ranking generation in the resilience version, so the rotation shows as a version break there.
+- **Golden baseline (frozen 2026-08-13 whole-index fixture, 17 countries).** No country moves; Libya is not in the fixture. Only the recorded cache identity changes.
+
 <a id="corpus-editorial-notes"></a>
 ### Editorial notes
 
@@ -2797,6 +2770,9 @@ email for a reply.
 
 - Reports are stored for review and never applied automatically.
 - Submissions are rate-limited per IP.
+- One network (an IPv6 /48 or an IPv4 /24) can have at most 10 reports
+  awaiting review at a time; further reports from it get HTTP 429 until one
+  is reviewed.
 - The review queue holds at most 1,000 pending reports. When it is full, new
   reports are refused rather than pushing older ones out unseen.
 - Reports and any email are kept for 90 days and are never published.
@@ -2942,179 +2918,180 @@ callout with the last update time.
 <a id="corpus-published-country-resilience-ranking"></a>
 ## Published country resilience ranking
 
-Snapshot `docs/snapshots/resilience-ranking-2026-11-01.json` captured 2026-11-01. This 2026-11-01 snapshot applies domain design weights inside pillar aggregation. Earlier published CRI numbers used coverage-only member aggregation and are not directly comparable.
+Snapshot `docs/snapshots/resilience-ranking-2026-12-01.json` captured 2026-12-01. This 2026-12-01 snapshot applies domain design weights inside pillar aggregation. Earlier published CRI numbers used coverage-only member aggregation and are not directly comparable.
 
 | Rank | Country | Code | Score | Coverage |
 | ---: | --- | --- | ---: | ---: |
-| 1 | Switzerland | CH | 76.4 | 78% |
-| 2 | Norway | NO | 75.3 | 75% |
-| 3 | Iceland | IS | 74.4 | 77% |
-| 4 | Denmark | DK | 74.0 | 78% |
-| 5 | Japan | JP | 71.4 | 79% |
-| 6 | New Zealand | NZ | 68.7 | 76% |
-| 7 | Czechia | CZ | 68.0 | 78% |
-| 8 | Sweden | SE | 67.6 | 78% |
-| 9 | Finland | FI | 67.5 | 78% |
-| 10 | Luxembourg | LU | 66.9 | 77% |
-| 11 | Samoa | WS | 66.8 | 78% |
-| 12 | Portugal | PT | 65.9 | 80% |
-| 13 | Italy | IT | 65.3 | 80% |
-| 14 | Spain | ES | 65.0 | 78% |
-| 15 | Slovenia | SI | 64.9 | 77% |
-| 16 | Lithuania | LT | 64.7 | 77% |
-| 17 | Germany | DE | 64.5 | 78% |
-| 18 | Uruguay | UY | 64.4 | 77% |
-| 19 | United Arab Emirates | AE | 64.2 | 78% |
-| 20 | Austria | AT | 64.1 | 78% |
-| 21 | Albania | AL | 64.1 | 84% |
-| 22 | Bulgaria | BG | 63.9 | 83% |
-| 23 | Netherlands | NL | 63.8 | 78% |
-| 24 | Ireland | IE | 63.5 | 77% |
-| 25 | Kuwait | KW | 62.8 | 74% |
-| 26 | Latvia | LV | 62.7 | 78% |
-| 27 | Cyprus | CY | 62.7 | 77% |
-| 28 | France | FR | 62.5 | 80% |
-| 29 | Montenegro | ME | 62.2 | 79% |
-| 30 | Qatar | QA | 62.0 | 76% |
-| 31 | Serbia | RS | 61.8 | 81% |
-| 32 | United Kingdom | GB | 61.5 | 79% |
-| 33 | Greece | GR | 61.5 | 79% |
-| 34 | Estonia | EE | 61.3 | 77% |
-| 35 | Slovakia | SK | 61.2 | 78% |
-| 36 | Barbados | BB | 61.2 | 66% |
-| 37 | Peru | PE | 61.1 | 82% |
-| 38 | Poland | PL | 61.1 | 79% |
-| 39 | Uzbekistan | UZ | 60.6 | 82% |
-| 40 | Croatia | HR | 60.6 | 77% |
-| 41 | Tajikistan | TJ | 60.4 | 80% |
-| 42 | Belgium | BE | 60.2 | 78% |
-| 43 | South Korea | KR | 59.5 | 80% |
-| 44 | Canada | CA | 59.4 | 80% |
-| 45 | Australia | AU | 59.3 | 79% |
-| 46 | Hungary | HU | 58.9 | 78% |
-| 47 | Azerbaijan | AZ | 58.4 | 81% |
-| 48 | Romania | RO | 58.4 | 77% |
-| 49 | Chile | CL | 58.4 | 77% |
-| 50 | Georgia | GE | 58.2 | 82% |
-| 51 | Brunei | BN | 58.1 | 76% |
-| 52 | United States | US | 58.0 | 80% |
-| 53 | Kazakhstan | KZ | 57.8 | 79% |
-| 54 | Solomon Islands | SB | 57.8 | 71% |
-| 55 | Israel | IL | 57.5 | 79% |
-| 56 | Singapore | SG | 57.4 | 76% |
-| 57 | Brazil | BR | 57.3 | 83% |
-| 58 | Malta | MT | 57.3 | 77% |
-| 59 | Oman | OM | 57.1 | 78% |
-| 60 | Saudi Arabia | SA | 56.7 | 77% |
-| 61 | Vanuatu | VU | 56.7 | 73% |
-| 62 | Malaysia | MY | 56.7 | 77% |
-| 63 | Fiji | FJ | 56.4 | 79% |
-| 64 | Belize | BZ | 56.1 | 77% |
+| 1 | Switzerland | CH | 76.8 | 79% |
+| 2 | Norway | NO | 75.4 | 75% |
+| 3 | Iceland | IS | 74.5 | 77% |
+| 4 | Denmark | DK | 74.1 | 78% |
+| 5 | Japan | JP | 71.9 | 79% |
+| 6 | New Zealand | NZ | 68.3 | 76% |
+| 7 | Czechia | CZ | 68.1 | 78% |
+| 8 | Samoa | WS | 67.6 | 78% |
+| 9 | Finland | FI | 67.3 | 78% |
+| 10 | Luxembourg | LU | 66.8 | 77% |
+| 11 | Sweden | SE | 66.2 | 78% |
+| 12 | Portugal | PT | 65.7 | 78% |
+| 13 | Slovenia | SI | 65.6 | 78% |
+| 14 | Italy | IT | 65.4 | 78% |
+| 15 | Spain | ES | 65.0 | 81% |
+| 16 | Germany | DE | 64.7 | 78% |
+| 17 | United Arab Emirates | AE | 64.6 | 77% |
+| 18 | Uruguay | UY | 64.6 | 77% |
+| 19 | Netherlands | NL | 64.1 | 78% |
+| 20 | Austria | AT | 64.0 | 78% |
+| 21 | Lithuania | LT | 63.8 | 78% |
+| 22 | Ireland | IE | 63.7 | 77% |
+| 23 | Bulgaria | BG | 63.5 | 83% |
+| 24 | Albania | AL | 63.4 | 82% |
+| 25 | Latvia | LV | 63.3 | 78% |
+| 26 | Cyprus | CY | 63.2 | 77% |
+| 27 | France | FR | 62.5 | 80% |
+| 28 | United Kingdom | GB | 62.3 | 79% |
+| 29 | Kuwait | KW | 62.2 | 74% |
+| 30 | Peru | PE | 61.9 | 82% |
+| 31 | Estonia | EE | 61.8 | 79% |
+| 32 | Greece | GR | 61.7 | 78% |
+| 33 | Slovakia | SK | 61.5 | 78% |
+| 34 | Qatar | QA | 61.5 | 75% |
+| 35 | Barbados | BB | 61.5 | 66% |
+| 36 | Serbia | RS | 61.1 | 80% |
+| 37 | Poland | PL | 61.0 | 78% |
+| 38 | Montenegro | ME | 61.0 | 79% |
+| 39 | Uzbekistan | UZ | 60.8 | 84% |
+| 40 | Belgium | BE | 60.8 | 78% |
+| 41 | Croatia | HR | 60.5 | 78% |
+| 42 | Australia | AU | 60.1 | 80% |
+| 43 | South Korea | KR | 60.1 | 80% |
+| 44 | Tajikistan | TJ | 59.7 | 80% |
+| 45 | Chile | CL | 59.3 | 79% |
+| 46 | Azerbaijan | AZ | 59.3 | 82% |
+| 47 | Bhutan | BT | 59.2 | 79% |
+| 48 | Romania | RO | 59.1 | 79% |
+| 49 | Canada | CA | 59.1 | 80% |
+| 50 | Kazakhstan | KZ | 59.0 | 79% |
+| 51 | Hungary | HU | 59.0 | 80% |
+| 52 | Brunei | BN | 58.7 | 76% |
+| 53 | United States | US | 58.3 | 79% |
+| 54 | Georgia | GE | 57.8 | 82% |
+| 55 | Solomon Islands | SB | 57.8 | 71% |
+| 56 | Singapore | SG | 57.7 | 76% |
+| 57 | Israel | IL | 57.7 | 78% |
+| 58 | Vanuatu | VU | 57.5 | 73% |
+| 59 | Malta | MT | 57.5 | 77% |
+| 60 | Malaysia | MY | 57.4 | 77% |
+| 61 | Oman | OM | 57.1 | 79% |
+| 62 | Brazil | BR | 57.0 | 84% |
+| 63 | Belize | BZ | 56.6 | 77% |
+| 64 | Mongolia | MN | 56.3 | 80% |
 | 65 | Suriname | SR | 55.8 | 80% |
-| 66 | Jamaica | JM | 55.7 | 82% |
-| 67 | Bosnia & Herzegovina | BA | 55.7 | 82% |
-| 68 | Nicaragua | NI | 55.4 | 80% |
-| 69 | Paraguay | PY | 55.4 | 82% |
-| 70 | Mongolia | MN | 55.4 | 80% |
-| 71 | Belarus | BY | 55.3 | 79% |
-| 72 | Moldova | MD | 55.2 | 82% |
-| 73 | China | CN | 55.0 | 85% |
-| 74 | Mauritius | MU | 55.0 | 86% |
-| 75 | Bhutan | BT | 54.9 | 76% |
-| 76 | Timor-Leste | TL | 54.8 | 82% |
-| 77 | Kyrgyzstan | KG | 54.7 | 77% |
-| 78 | Hong Kong | HK | 54.7 | 72% |
-| 79 | Armenia | AM | 54.5 | 82% |
-| 80 | Maldives | MV | 54.1 | 78% |
-| 81 | Philippines | PH | 53.8 | 82% |
-| 82 | El Salvador | SV | 53.6 | 83% |
-| 83 | Cape Verde | CV | 53.4 | 86% |
-| 84 | North Macedonia | MK | 53.3 | 79% |
-| 85 | Panama | PA | 53.3 | 78% |
-| 86 | Trinidad & Tobago | TT | 53.1 | 77% |
-| 87 | Jordan | JO | 53.0 | 82% |
-| 88 | Laos | LA | 53.0 | 81% |
-| 89 | Dominican Republic | DO | 52.9 | 83% |
-| 90 | Vietnam | VN | 52.4 | 82% |
-| 91 | Guyana | GY | 52.3 | 78% |
-| 92 | Thailand | TH | 52.1 | 82% |
-| 93 | São Tomé & Príncipe | ST | 52.1 | 74% |
-| 94 | Indonesia | ID | 51.9 | 84% |
-| 95 | Algeria | DZ | 51.4 | 84% |
-| 96 | Costa Rica | CR | 51.3 | 77% |
-| 97 | Nepal | NP | 51.1 | 81% |
-| 98 | Russia | RU | 50.8 | 81% |
-| 99 | Argentina | AR | 50.7 | 80% |
-| 100 | Colombia | CO | 50.6 | 82% |
-| 101 | Papua New Guinea | PG | 50.5 | 80% |
-| 102 | Cambodia | KH | 50.4 | 81% |
-| 103 | India | IN | 50.4 | 85% |
-| 104 | Lesotho | LS | 50.4 | 85% |
-| 105 | Morocco | MA | 50.3 | 85% |
-| 106 | Guatemala | GT | 49.7 | 82% |
-| 107 | Ghana | GH | 49.6 | 86% |
-| 108 | Honduras | HN | 49.4 | 83% |
-| 109 | Sri Lanka | LK | 49.4 | 82% |
-| 110 | Turkmenistan | TM | 49.2 | 68% |
-| 111 | Comoros | KM | 48.6 | 79% |
-| 112 | Egypt | EG | 48.6 | 84% |
-| 113 | Bahamas | BS | 48.3 | 73% |
-| 114 | Namibia | NA | 48.3 | 81% |
-| 115 | Ecuador | EC | 48.2 | 83% |
-| 116 | Ukraine | UA | 47.9 | 83% |
-| 117 | South Africa | ZA | 47.5 | 86% |
-| 118 | Zambia | ZM | 47.3 | 86% |
-| 119 | Bolivia | BO | 47.2 | 80% |
-| 120 | Gabon | GA | 46.8 | 78% |
-| 121 | Botswana | BW | 46.6 | 85% |
-| 122 | Gambia | GM | 46.4 | 84% |
-| 123 | Liberia | LR | 46.3 | 81% |
-| 124 | Bahrain | BH | 46.2 | 79% |
-| 125 | Mexico | MX | 45.9 | 82% |
-| 126 | Mauritania | MR | 45.5 | 83% |
-| 127 | Turkey | TR | 45.2 | 81% |
-| 128 | Congo - Brazzaville | CG | 44.0 | 83% |
-| 129 | Libya | LY | 43.7 | 71% |
-| 130 | Rwanda | RW | 43.3 | 84% |
-| 131 | Senegal | SN | 43.2 | 80% |
-| 132 | Togo | TG | 43.1 | 79% |
-| 133 | Angola | AO | 43.1 | 85% |
-| 134 | Lebanon | LB | 43.0 | 79% |
-| 135 | Djibouti | DJ | 42.9 | 84% |
-| 136 | Côte d’Ivoire | CI | 42.7 | 79% |
-| 137 | Madagascar | MG | 42.7 | 86% |
-| 138 | Malawi | MW | 42.7 | 74% |
-| 139 | Kenya | KE | 42.4 | 88% |
-| 140 | Tunisia | TN | 42.3 | 86% |
-| 141 | Tanzania | TZ | 42.1 | 79% |
-| 142 | Sierra Leone | SL | 41.8 | 79% |
-| 143 | Uganda | UG | 41.7 | 86% |
-| 144 | Myanmar | MM | 41.4 | 75% |
-| 145 | Eswatini | SZ | 41.2 | 86% |
-| 146 | Pakistan | PK | 41.1 | 84% |
-| 147 | Bangladesh | BD | 40.6 | 79% |
-| 148 | Nigeria | NG | 40.5 | 86% |
-| 149 | Haiti | HT | 40.5 | 74% |
-| 150 | Burundi | BI | 40.4 | 83% |
-| 151 | Guinea | GN | 40.1 | 81% |
-| 152 | Mozambique | MZ | 39.8 | 86% |
-| 153 | Guinea-Bissau | GW | 39.6 | 75% |
-| 154 | Zimbabwe | ZW | 39.4 | 84% |
-| 155 | Benin | BJ | 38.9 | 79% |
-| 156 | Congo - Kinshasa | CD | 38.5 | 86% |
-| 157 | Cameroon | CM | 38.5 | 85% |
+| 66 | Moldova | MD | 55.5 | 82% |
+| 67 | Nicaragua | NI | 55.5 | 80% |
+| 68 | Bosnia & Herzegovina | BA | 55.4 | 82% |
+| 69 | Jamaica | JM | 55.4 | 82% |
+| 70 | Kyrgyzstan | KG | 55.1 | 77% |
+| 71 | Paraguay | PY | 55.0 | 82% |
+| 72 | Fiji | FJ | 55.0 | 79% |
+| 73 | China | CN | 55.0 | 84% |
+| 74 | Timor-Leste | TL | 54.9 | 82% |
+| 75 | Hong Kong | HK | 54.8 | 72% |
+| 76 | Mauritius | MU | 54.8 | 86% |
+| 77 | Belarus | BY | 54.5 | 79% |
+| 78 | Philippines | PH | 54.5 | 82% |
+| 79 | Maldives | MV | 54.0 | 78% |
+| 80 | Argentina | AR | 53.9 | 82% |
+| 81 | Laos | LA | 53.8 | 81% |
+| 82 | Panama | PA | 53.7 | 77% |
+| 83 | Saudi Arabia | SA | 53.7 | 78% |
+| 84 | Dominican Republic | DO | 53.6 | 83% |
+| 85 | Algeria | DZ | 53.6 | 84% |
+| 86 | Cape Verde | CV | 53.5 | 86% |
+| 87 | North Macedonia | MK | 53.5 | 79% |
+| 88 | Guyana | GY | 53.4 | 78% |
+| 89 | Trinidad & Tobago | TT | 53.3 | 77% |
+| 90 | Armenia | AM | 53.0 | 83% |
+| 91 | Vietnam | VN | 52.7 | 82% |
+| 92 | São Tomé & Príncipe | ST | 52.6 | 75% |
+| 93 | El Salvador | SV | 52.5 | 83% |
+| 94 | Thailand | TH | 52.5 | 83% |
+| 95 | Jordan | JO | 52.2 | 82% |
+| 96 | Indonesia | ID | 52.1 | 83% |
+| 97 | Cambodia | KH | 51.4 | 81% |
+| 98 | Papua New Guinea | PG | 51.4 | 80% |
+| 99 | Costa Rica | CR | 51.2 | 77% |
+| 100 | Nepal | NP | 50.8 | 81% |
+| 101 | India | IN | 50.7 | 84% |
+| 102 | Russia | RU | 50.6 | 81% |
+| 103 | Morocco | MA | 50.5 | 85% |
+| 104 | Colombia | CO | 50.4 | 82% |
+| 105 | Guatemala | GT | 50.3 | 82% |
+| 106 | Sri Lanka | LK | 49.8 | 82% |
+| 107 | Turkmenistan | TM | 49.5 | 68% |
+| 108 | Ghana | GH | 49.1 | 86% |
+| 109 | Namibia | NA | 48.9 | 81% |
+| 110 | Bahamas | BS | 48.7 | 73% |
+| 111 | Egypt | EG | 48.6 | 87% |
+| 112 | Liberia | LR | 48.3 | 84% |
+| 113 | South Africa | ZA | 47.7 | 87% |
+| 114 | Comoros | KM | 47.6 | 79% |
+| 115 | Gabon | GA | 47.6 | 78% |
+| 116 | Ecuador | EC | 47.3 | 83% |
+| 117 | Zambia | ZM | 46.9 | 86% |
+| 118 | Ukraine | UA | 46.7 | 85% |
+| 119 | Gambia | GM | 46.7 | 84% |
+| 120 | Botswana | BW | 46.5 | 85% |
+| 121 | Lebanon | LB | 46.4 | 80% |
+| 122 | Mexico | MX | 46.3 | 85% |
+| 123 | Honduras | HN | 46.2 | 83% |
+| 124 | Mauritania | MR | 46.0 | 84% |
+| 125 | Bahrain | BH | 45.7 | 79% |
+| 126 | Lesotho | LS | 45.4 | 82% |
+| 127 | Bolivia | BO | 45.3 | 80% |
+| 128 | Congo - Brazzaville | CG | 45.1 | 85% |
+| 129 | Libya | LY | 44.5 | 71% |
+| 130 | Senegal | SN | 44.0 | 80% |
+| 131 | Turkey | TR | 43.9 | 82% |
+| 132 | Rwanda | RW | 43.8 | 84% |
+| 133 | Angola | AO | 43.3 | 85% |
+| 134 | Togo | TG | 43.2 | 79% |
+| 135 | Madagascar | MG | 42.9 | 86% |
+| 136 | Malawi | MW | 42.8 | 74% |
+| 137 | Tanzania | TZ | 42.6 | 79% |
+| 138 | Sierra Leone | SL | 42.2 | 79% |
+| 139 | Djibouti | DJ | 42.1 | 84% |
+| 140 | Côte d’Ivoire | CI | 41.9 | 80% |
+| 141 | Myanmar | MM | 41.8 | 75% |
+| 142 | Tunisia | TN | 41.7 | 86% |
+| 143 | Mozambique | MZ | 41.4 | 86% |
+| 144 | Bangladesh | BD | 41.4 | 79% |
+| 145 | Kenya | KE | 41.1 | 86% |
+| 146 | Uganda | UG | 41.0 | 86% |
+| 147 | Eswatini | SZ | 40.7 | 86% |
+| 148 | Haiti | HT | 40.4 | 74% |
+| 149 | Burundi | BI | 40.2 | 83% |
+| 150 | Nigeria | NG | 40.2 | 86% |
+| 151 | Guinea-Bissau | GW | 40.1 | 75% |
+| 152 | Guinea | GN | 40.1 | 81% |
+| 153 | Pakistan | PK | 39.9 | 82% |
+| 154 | Benin | BJ | 39.6 | 79% |
+| 155 | Zimbabwe | ZW | 39.4 | 84% |
+| 156 | Cameroon | CM | 39.1 | 85% |
+| 157 | Congo - Kinshasa | CD | 38.7 | 87% |
 | 158 | Central African Republic | CF | 37.2 | 80% |
-| 159 | Burkina Faso | BF | 36.9 | 79% |
-| 160 | Ethiopia | ET | 36.3 | 83% |
-| 161 | Chad | TD | 34.6 | 77% |
-| 162 | Afghanistan | AF | 34.2 | 73% |
-| 163 | Iran | IR | 33.7 | 74% |
-| 164 | Niger | NE | 32.9 | 78% |
-| 165 | Mali | ML | 31.5 | 77% |
-| 166 | Yemen | YE | 31.2 | 71% |
-| 167 | South Sudan | SS | 28.4 | 72% |
-| 168 | Somalia | SO | 21.0 | 71% |
-| 169 | Sudan | SD | 19.8 | 73% |
+| 159 | Burkina Faso | BF | 36.7 | 79% |
+| 160 | Ethiopia | ET | 35.1 | 83% |
+| 161 | Afghanistan | AF | 34.3 | 73% |
+| 162 | Chad | TD | 33.8 | 77% |
+| 163 | Iran | IR | 33.6 | 75% |
+| 164 | Niger | NE | 33.1 | 78% |
+| 165 | Mali | ML | 32.5 | 79% |
+| 166 | Venezuela | VE | 32.0 | 66% |
+| 167 | Yemen | YE | 31.7 | 73% |
+| 168 | South Sudan | SS | 27.4 | 72% |
+| 169 | Somalia | SO | 21.5 | 71% |
+| 170 | Sudan | SD | 18.6 | 73% |
 
 Unranked (greyed-out) countries in the same capture:
 
@@ -3144,4 +3121,3 @@ Unranked (greyed-out) countries in the same capture:
 - Tuvalu (TV)
 - Taiwan (TW)
 - St. Vincent & Grenadines (VC)
-- Venezuela (VE)

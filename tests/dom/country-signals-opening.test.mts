@@ -11,7 +11,7 @@ import { assembleRawSignals, failedRawSignal, RAW_SIGNAL_FAMILIES } from '../../
 
 beforeAll(initTestI18n);
 afterEach(() => { vi.unstubAllGlobals(); });
-it.each(['IR', 'CN'])('measures %s panel and controller opening reads with ten sectors and eight flight pages', async code => {
+it.each(['IR', 'CN'] as const)('measures %s panel and controller opening reads with ten sectors and eight flight pages', async (code) => {
   const calls: Array<{ section: string; arguments: Record<string, any> }> = [];
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Network is forbidden in opening fixtures'); }));
   const source = await createHostCountryBriefSource(async (_name, args: any) => {
@@ -68,7 +68,13 @@ it.each(['IR', 'CN'])('measures %s panel and controller opening reads with ten s
     expect(calls.filter(call => call.section === 'chokepoints')).toHaveLength(1);
     expect(calls.length + 2).toBeLessThanOrEqual(64);
     expect(calls.filter(call => call.section === 'countrySignals' && call.arguments.family !== 'COUNTRY_SIGNAL_FAMILY_FLIGHT_PAGE')).toHaveLength(code === 'CN' ? 4 : 5);
-    expect(qualified.families.filter(family => family.reason?.startsWith('Deferred:'))).toHaveLength(2);
+    const deferred = qualified.families.filter(family => family.reason?.startsWith('Deferred:')).map(family => family.family);
+    expect(deferred).toHaveLength(4);
+    // Families are listed in contract order; imagery is read before the budget runs out.
+    expect(deferred).not.toContain('imagery');
+    expect(deferred[deferred.length - 1]).toBe('water');
+    expect(qualified.families.map(family => family.family)).toEqual(['outages', 'unrest', 'fires', 'radiation', 'sanctions', 'conflict', 'posture', 'imagery', 'water', 'military']);
     expect(qualified.details).not.toBeNull();
+    expect(calls.filter(call => call.section === 'reservoirs')).toHaveLength(0);
   } finally { controller.dispose(); panel.hide(); }
 });

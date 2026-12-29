@@ -33,7 +33,7 @@ function makeCtx(headers = {}) {
 
 function signupReq(source, overrides = {}) {
   return {
-    email: `${source}@example.com`,
+    email: `${source}@example.com.au`,
     source,
     appVersion: '2.8.0',
     referredBy: '',
@@ -195,7 +195,7 @@ describe('LeadsService.registerInterest has no desktop bypass', () => {
     process.env.RESEND_API_KEY = 'fake-resend-key';
     const calls = stubNetwork({ turnstileSuccess: true, redis });
 
-    const req = signupReq('desktop-settings', { email: 'bridge@example.com', turnstileToken: 'desktop-token' });
+    const req = signupReq('desktop-settings', { email: 'bridge@example.com.au', turnstileToken: 'desktop-token' });
     const result = await registerInterest(makeCtx({ 'x-forwarded-for': '203.0.113.9' }), req);
 
     assert.deepEqual(result, {
@@ -211,7 +211,7 @@ describe('LeadsService.registerInterest has no desktop bypass', () => {
     assert.equal(calls.convex[0].headers['x-convex-shared-secret'], 'convex-test-secret');
     assert.equal(calls.convex[0].headers['User-Agent'], 'worldmonitor-leads/1.0');
     assert.deepEqual(calls.convex[0].body, {
-      email: 'bridge@example.com',
+      email: 'bridge@example.com.au',
       source: 'desktop-settings',
       appVersion: '2.8.0',
     });
@@ -226,7 +226,7 @@ describe('LeadsService.registerInterest has no desktop bypass', () => {
     const redis = installRedis({}, { keepVercelEnv: true });
     const calls = stubNetwork({ turnstileSuccess: true, redis, convexStatus: 'already_registered' });
 
-    const req = signupReq('desktop-settings', { email: 'repeat@example.com', turnstileToken: 'desktop-token' });
+    const req = signupReq('desktop-settings', { email: 'repeat@example.com.au', turnstileToken: 'desktop-token' });
     const result = await registerInterest(makeCtx(), req);
 
     assert.deepEqual(result, {

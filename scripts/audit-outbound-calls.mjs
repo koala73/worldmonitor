@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import ts from 'typescript';
+import { cleanLintCache } from './lib/clean-lint-cache.mjs';
 
 const excluded = /(?:^|\/)(?:node_modules|vendor|generated|tests?|e2e|demos)(?:\/|$)|\.(?:test|spec)\.|-test-preload\./;
 // -z: NUL-separated raw paths. Newline output C-quotes non-ASCII names
@@ -11,10 +12,16 @@ const excluded = /(?:^|\/)(?:node_modules|vendor|generated|tests?|e2e|demos)(?:\
 const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8' })
   .split('\0').filter(file => file && !excluded.test(file));
 const records = [];
+const check = process.argv.includes('--check');
+const cache = check && !process.env.CI ? cleanLintCache(process.cwd(), new URL(import.meta.url)) : null;
+let reusedSignals = 0;
 
 for (const file of files) {
   if (!/\.(?:[cm]?js|[cm]?ts|tsx|rs|py|rb|go|sh)$/.test(file) || !existsSync(file)) continue;
   const code = readFileSync(file, 'utf8');
+  // The gate only counts calls whose expression text ends in literal
+  // "fetch". The full review inventory still visits every source file.
+  if (check && !code.includes('fetch')) continue;
   if (!/\.(?:[cm]?js|[cm]?ts|tsx)$/.test(file)) {
     // Keep non-JS network boundaries visible for manual review as well.
     if (/\.(?:rs|py|rb|go|sh)$/.test(file)) {
@@ -26,6 +33,13 @@ for (const file of files) {
     }
     continue;
   }
+  const key = cache?.key(file, code);
+  const cached = cache?.get(key);
+  if (cached !== undefined) {
+    reusedSignals += cached;
+    continue;
+  }
+  const start = records.length;
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const record = (node, kind, extra = {}) => records.push({
     file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
@@ -64,6 +78,7 @@ for (const file of files) {
     ts.forEachChild(node, visit);
   }
   visit(source);
+  cache?.remember(key, records.slice(start).filter(r => r.kind === 'fetch-with-signal-review-deadline').length);
 }
 
 const counts = {};
@@ -71,14 +86,15 @@ for (const record of records) counts[record.kind] = (counts[record.kind] ?? 0) +
 
 // --check is the CI gate: a fetch() with no options object and no signal has
 // no deadline at all. Every other kind is a review prompt, not a failure.
-if (process.argv.includes('--check')) {
+if (check) {
   const missing = records.filter(record => record.kind === 'fetch-missing-signal');
   if (missing.length > 0) {
     for (const record of missing) process.stderr.write(`${record.file}:${record.line} fetch(${record.target ?? ''}) has no signal\n`);
     process.stderr.write(`\n${missing.length} fetch call(s) without a signal. Pass a deadline, e.g. { signal: AbortSignal.timeout(ms) }.\n`);
     process.exit(1);
   }
-  process.stdout.write(`audit-outbound-calls: no fetch without a signal (${counts['fetch-with-signal-review-deadline'] ?? 0} with a signal)\n`);
+  cache?.save();
+  process.stdout.write(`audit-outbound-calls: no fetch without a signal (${reusedSignals + (counts['fetch-with-signal-review-deadline'] ?? 0)} with a signal)\n`);
   process.exit(0);
 }
 

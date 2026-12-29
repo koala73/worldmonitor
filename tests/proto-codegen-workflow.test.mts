@@ -76,6 +76,8 @@ type ChangeClassifierOptions = {
   actor?: string;
   baseSha?: string;
   changedFiles?: number;
+  failAttempts?: number;
+  failFilesAttempts?: number;
   headRepository?: string;
   headSha?: string;
   pullRequestAuthor?: string;
@@ -115,25 +117,54 @@ function runChangeClassifier(
     };
     writeFileSync(filesJson, JSON.stringify(pages ?? []));
     writeFileSync(metadataJson, JSON.stringify(metadata));
+    const failCountFile = join(temp, 'fail-count');
+    const failFilesCountFile = join(temp, 'fail-files-count');
+    writeFileSync(failCountFile, String(options.failAttempts ?? 0));
+    writeFileSync(failFilesCountFile, String(options.failFilesAttempts ?? 0));
     writeFileSync(
       join(fakeBin, 'gh'),
       pages
-        ? `#!/bin/sh\nprintf '%s\\n' "$*" >> '${commands}'\ncase "$*" in\n  */files*) /bin/cat '${filesJson}' ;;\n  *) /bin/cat '${metadataJson}' ;;\nesac\n`
+        ? `#!/bin/sh
+printf '%s\\n' "$*" >> '${commands}'
+case "$*" in
+  */files*)
+    left=$(/bin/cat '${failFilesCountFile}')
+    if [ "$left" -gt 0 ]; then
+      printf '%s' "$(( left - 1 ))" > '${failFilesCountFile}'
+      printf '[{"filename":"partial.proto"}'
+      echo "gh: No server is currently available to service your request. (HTTP 503)" >&2
+      exit 1
+    fi
+    /bin/cat '${filesJson}'
+    ;;
+  *)
+    left=$(/bin/cat '${failCountFile}')
+    if [ "$left" -gt 0 ]; then
+      printf '%s' "$(( left - 1 ))" > '${failCountFile}'
+      echo "gh: No server is currently available to service your request. (HTTP 503)" >&2
+      exit 1
+    fi
+    /bin/cat '${metadataJson}'
+    ;;
+esac
+`
         : '#!/bin/sh\nexit 73\n',
       { mode: 0o755 },
     );
 
+    const { GH_API_RETRY_MAX_ATTEMPTS: _ignoredMaxAttempts, ...baseEnv } = process.env;
     const result = spawnSync('bash', ['-euo', 'pipefail', '-c', classifier.run ?? ''], {
       cwd: root,
       encoding: 'utf8',
       env: {
-        ...process.env,
+        ...baseEnv,
         ...workflow.env,
         EVENT_ACTION: options.action ?? 'opened',
         EVENT_ACTOR: options.actor ?? 'contributor',
         EVENT_BASE_SHA: eventBaseSha,
         EVENT_HEAD_REPOSITORY: options.headRepository ?? 'contributor/worldmonitor',
         EVENT_HEAD_SHA: eventHeadSha,
+        GH_API_RETRY_DELAY_SECONDS: '0',
         GITHUB_OUTPUT: output,
         PATH: `${fakeBin}:${process.env.PATH}`,
         PR_AUTHOR: options.pullRequestAuthor ?? 'contributor',
@@ -572,6 +603,30 @@ describe('proto codegen workflow trust boundaries (#3340)', () => {
     assert.equal(result.output, '');
   });
 
+  it('retries transient GitHub API 503 responses before classifying (#11567, #12823)', () => {
+    const recoveredMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 4 });
+    assert.equal(recoveredMeta.status, 0, recoveredMeta.stderr);
+    assert.match(recoveredMeta.output, /^codegen=true$/m);
+    assert.match(recoveredMeta.output, /^breaking=true$/m);
+
+    const exhaustedMeta = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], { failAttempts: 5 });
+    assert.equal(exhaustedMeta.status, 1, exhaustedMeta.stderr);
+    assert.equal(exhaustedMeta.output, '');
+
+    const recoveredFiles = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], {
+      failFilesAttempts: 4,
+    });
+    assert.equal(recoveredFiles.status, 0, recoveredFiles.stderr);
+    assert.match(recoveredFiles.output, /^codegen=true$/m);
+    assert.match(recoveredFiles.output, /^breaking=true$/m);
+
+    const exhaustedFiles = runChangeClassifier(['proto/worldmonitor/example/v1/service.proto'], {
+      failFilesAttempts: 5,
+    });
+    assert.equal(exhaustedFiles.status, 1, exhaustedFiles.stderr);
+    assert.equal(exhaustedFiles.output, '');
+  });
+
   it('fails closed when PR metadata moves or GitHub truncates the file list', () => {
     const moved = runChangeClassifier(['src/components/Panel.ts'], { headSha: 'moved' });
     assert.notEqual(moved.status, 0);
@@ -893,6 +948,78 @@ describe('proto codegen workflow trust boundaries (#3340)', () => {
     assert.equal(merge.fakeGitStatus, 0, 'the fake git must hide drift from an unqualified later merge step');
     assert.notEqual(merge.result.status, 0);
     assert.match(merge.result.stdout, /stale against the PR merge result/i);
+  });
+
+  it('retries transient buf.build remote module errors in generate jobs and fails fast on non-transient errors (#12525, #12526)', () => {
+    for (const [jobName, stepName] of [
+      ['internal-generate', exactHeadStepName],
+      ['internal-merge-freshness', mergeFreshnessStepName],
+    ] as const) {
+      const verdict = stepByName(jobName, stepName);
+      const generatedPaths = (workflow.env?.GENERATED_PATHS ?? '').split(/\s+/).filter(Boolean);
+
+      const runWithFakeMake = (failCount: number, errorMessage: string) => {
+        const temp = mkdtempSync(join(tmpdir(), 'wm-proto-retry-'));
+        const repo = join(temp, 'repo');
+        const fakeBin = join(temp, 'bin');
+        const countFile = join(temp, 'attempts');
+        const output = join(temp, 'output');
+        const githubPath = join(temp, 'github-path');
+        try {
+          mkdirSync(fakeBin, { recursive: true });
+          writeFileSync(countFile, '0');
+          writeFileSync(output, '');
+          writeFileSync(githubPath, '');
+          writeFileSync(
+            join(fakeBin, 'make'),
+            `#!/bin/sh
+set -eu
+if [ "\${1:-}" = generate ]; then
+  n=$(($(cat '${countFile}') + 1))
+  printf '%s' "$n" > '${countFile}'
+  if [ "$n" -le ${failCount} ]; then
+    echo '${errorMessage}' >&2
+    # Pad past the 64 KiB pipe buffer so pipefail + grep -q SIGPIPE regressions fail this test.
+    awk 'BEGIN { for (i = 0; i < 1500; i++) printf "padding-line-%04d-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n", i }' >&2
+    exit 2
+  fi
+fi
+exit 0
+`,
+            { mode: 0o755 },
+          );
+          seedGeneratedRepo(repo, generatedPaths);
+          const result = spawnSync('bash', ['-euo', 'pipefail', '-c', verdict.run ?? ''], {
+            cwd: repo,
+            encoding: 'utf8',
+            env: {
+              ...isolatedGitEnv(),
+              ...workflow.env,
+              BUF_RETRY_DELAY_SECONDS: '0',
+              GITHUB_OUTPUT: output,
+              GITHUB_PATH: githubPath,
+              OWNER_TRUSTED_HEAD: 'false',
+              PATH: `${fakeBin}:${process.env.PATH}`,
+              RUNNER_TEMP: temp,
+            },
+          });
+          return { status: result.status, attempts: Number(readFileSync(countFile, 'utf8')), stderr: result.stderr };
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+      };
+
+      const recovered = runWithFakeMake(
+        2,
+        'Failure: could not get module data for remote module "buf.build/bufbuild/protovalidate": internal: internal error',
+      );
+      assert.equal(recovered.status, 0, `${jobName} must recover from transient buf.build error: ${recovered.stderr}`);
+      assert.equal(recovered.attempts, 3);
+
+      const deterministicFailure = runWithFakeMake(1, 'syntax error in proto/worldmonitor/foo.proto');
+      assert.notEqual(deterministicFailure.status, 0, `${jobName} must fail on non-transient generate errors`);
+      assert.equal(deterministicFailure.attempts, 1, `${jobName} must not waste retries on non-transient errors`);
+    }
   });
 
   it('runs merge freshness beside generation behind the same trust gate', () => {

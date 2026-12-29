@@ -21,7 +21,7 @@ import {
 } from '../scripts/build-coverage-catalog.mjs';
 import { ALL_PANELS } from '../src/config/panels.ts';
 import { getCompleteLayerCatalogKeys } from '../src/config/map-layer-definitions.ts';
-import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { LISTED_TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
 
 const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -153,8 +153,8 @@ describe('coverage catalog page', () => {
     const panelIds = dataset.panelGroups.flatMap((group) => group.panels.map((panel) => panel.id));
     assert.deepEqual([...panelIds].sort(), Object.keys(ALL_PANELS).sort());
     assert.deepEqual(dataset.layers.map((layer) => layer.id), getCompleteLayerCatalogKeys('full'));
-    assert.deepEqual(dataset.tools.map((tool) => tool.name).sort(), TOOL_REGISTRY.map((tool) => tool.name).sort());
-    for (const tool of TOOL_REGISTRY) assert.ok(html.includes(`<code>${tool.name}</code>`), `page lists ${tool.name}`);
+    assert.deepEqual(dataset.tools.map((tool) => tool.name).sort(), LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort());
+    for (const tool of LISTED_TOOL_REGISTRY) assert.ok(html.includes(`<code>${tool.name}</code>`), `page lists ${tool.name}`);
   });
 
   it('publishes plain-text descriptions and states counts that match the lists', () => {
@@ -162,7 +162,7 @@ describe('coverage catalog page', () => {
       assert.ok(!/<\/?[a-z]/i.test(panel.description), `${panel.id} description has markup`);
     }
     assert.equal(dataset.counts.panels, Object.keys(ALL_PANELS).length);
-    assert.equal(dataset.counts.tools, TOOL_REGISTRY.length);
+    assert.equal(dataset.counts.tools, LISTED_TOOL_REGISTRY.length);
     assert.match(html, new RegExp(`${dataset.counts.panels} dashboard panels in ${dataset.counts.panelGroups} groups, ${dataset.counts.layers} map layers and ${dataset.counts.tools} MCP tools`));
   });
 
@@ -183,6 +183,25 @@ describe('coverage catalog page', () => {
     const panels = Object.fromEntries(dataset.panelGroups.flatMap((group) => group.panels).map((panel) => [panel.id, panel]));
     assert.deepEqual(panels['fear-greed'].variants, ['full', 'finance']);
     assert.ok(!panels['live-news'].variants.includes('happy'));
+  });
+
+  // A panel's description can come from a locale key no component reads
+  // (components.<id>.infoTooltip), so deleting that key as unused blanks the
+  // row. The panels below have never had a description; the list may only shrink.
+  it('describes every panel except the known undescribed ones', () => {
+    const undescribed = new Set([
+      'investigation-war-room',
+      'media-perspective',
+      'ukmto-incidents',
+      'reservoir-levels',
+      'grid-disruption-clock',
+    ]);
+    const blank = dataset.panelGroups
+      .flatMap((group) => group.panels)
+      .filter((panel) => !panel.description)
+      .map((panel) => panel.id);
+    assert.deepEqual(blank.filter((id) => !undescribed.has(id)), [], 'panels lost their coverage-page description');
+    assert.deepEqual([...undescribed].filter((id) => !blank.includes(id)), [], 'described now: remove from the undescribed list');
   });
 
   it('keeps written descriptions for panels that exist', () => {

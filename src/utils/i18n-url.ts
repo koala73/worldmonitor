@@ -6,7 +6,7 @@
 /**
  * Reads the `lang` query param from a URL string (e.g. `/dashboard?lang=fa`).
  * Returns `undefined` for an absent/empty param or an unparseable URL, so
- * i18next detection falls through to the next detector.
+ * detection falls through to the stored choice, then the browser language.
  */
 export function readQueryLanguage(href: string): string | undefined {
   try {
@@ -30,5 +30,25 @@ export function stripQueryLanguage(href: string): string {
     return url.toString();
   } catch {
     return href;
+  }
+}
+
+/** localStorage key written only by `changeLanguage` (Settings → Language). */
+export const EXPLICIT_LOCALE_KEY = 'wm-locale-explicit';
+
+/**
+ * The stored explicit language choice if it is in `allowed`, else null.
+ * Never reads the URL, i18next or navigator: `?lang=` and the browser
+ * locale are not choices. A throwing storage (private mode) reads as null.
+ */
+export function readExplicitLanguage(
+  storage: Pick<Storage, 'getItem'> | null | undefined,
+  allowed: ReadonlySet<string>,
+): string | null {
+  try {
+    const value = storage?.getItem(EXPLICIT_LOCALE_KEY);
+    return value && allowed.has(value) ? value : null;
+  } catch {
+    return null;
   }
 }

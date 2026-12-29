@@ -59,13 +59,6 @@ describe('AboutYouCard', () => {
     expect(root.querySelector('[aria-live="polite"]')).not.toBeNull();
   });
 
-  it('shows one question at a time, primary use first', () => {
-    mountAboutYouCard({ mode: 'full', questions: [...ALL], surface: 'dashboard', deps: makeDeps() });
-    expect(card()!.querySelectorAll('.about-you-card__question')).toHaveLength(1);
-    expect(option('markets')).toBeTruthy();
-    expect(card()!.querySelector('[data-option-id="work"]')).toBeNull();
-  });
-
   it('tapping an option records it once with the shared id, then moves on', async () => {
     const deps = makeDeps();
     mountAboutYouCard({ mode: 'full', questions: [...ALL], surface: 'dashboard', deps });

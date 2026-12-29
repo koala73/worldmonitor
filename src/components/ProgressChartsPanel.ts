@@ -8,7 +8,11 @@
  */
 
 import { Panel } from './Panel';
-import * as d3 from 'd3';
+import { bisector as d3Bisector, extent } from 'd3-array';
+import { axisBottom, axisLeft } from 'd3-axis';
+import { scaleLinear, type ScaleLinear } from 'd3-scale';
+import { pointer, select, type Selection } from 'd3-selection';
+import { area as d3Area, curveMonotoneX, line as d3Line } from 'd3-shape';
 import {
   type ProgressDataSet,
   type ProgressDataPoint,
@@ -18,7 +22,7 @@ import {
 import { getCSSColor } from '@/utils';
 import { replaceChildren, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 
 const CHART_MARGIN = { top: 8, right: 12, bottom: 24, left: 40 };
 const CHART_HEIGHT = 90;
@@ -86,11 +90,11 @@ export class ProgressChartsPanel extends Panel {
       gap: '6px',
       margin: '0 0 8px 0',
       padding: '6px 8px',
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim)',
       background: 'var(--bg-subtle, rgba(255,255,255,0.04))',
       border: '1px solid var(--border-subtle, rgba(255,255,255,0.12))',
-      borderRadius: '4px',
+      borderRadius: 'var(--radius-sm)',
     });
     banner.textContent = t('components.progressCharts.fallbackBadge');
     this.content.appendChild(banner);
@@ -110,9 +114,9 @@ export class ProgressChartsPanel extends Panel {
       pointerEvents: 'none',
       background: getCSSColor('--bg'),
       border: `1px solid ${getCSSColor('--border')}`,
-      borderRadius: '6px',
+      borderRadius: 'var(--radius-sm)',
       padding: '4px 8px',
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
       color: getCSSColor('--text'),
       zIndex: '9999',
       display: 'none',
@@ -127,7 +131,7 @@ export class ProgressChartsPanel extends Panel {
    * Render a single area chart for a ProgressDataSet.
    */
   private renderChart(dataset: ProgressDataSet): void {
-    const { indicator, data, changePercent } = dataset;
+    const { indicator, data, oldestValue, latestValue } = dataset;
     const oldest = data[0]!;
 
     // Container div
@@ -148,8 +152,8 @@ export class ProgressChartsPanel extends Panel {
     const labelSpan = document.createElement('span');
     labelSpan.className = 'progress-chart-label';
     Object.assign(labelSpan.style, {
-      fontWeight: '600',
-      fontSize: 'calc(12px * var(--wm-panel-effective-scale, 1))',
+      fontWeight: 'var(--fw-strong)',
+      fontSize: 'calc(var(--fs-md) * var(--wm-panel-effective-scale, 1))',
       color: indicator.color,
     });
     labelSpan.textContent = indicator.label;
@@ -157,13 +161,14 @@ export class ProgressChartsPanel extends Panel {
     const meta = document.createElement('span');
     meta.className = 'progress-chart-meta';
     Object.assign(meta.style, {
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim)',
     });
 
-    // Build change badge text
-    const sign = changePercent >= 0 ? '+' : '';
-    const changeText = `${sign}${changePercent.toFixed(1)}% since ${oldest.year}`;
+    // changePercent is inverted for lower-is-better indicators; show the real direction.
+    const actualChange = oldestValue !== 0 ? ((latestValue - oldestValue) / Math.abs(oldestValue)) * 100 : 0;
+    const sign = actualChange >= 0 ? '+' : '';
+    const changeText = `${sign}${actualChange.toFixed(1)}% since ${oldest.year}`;
     const unitText = indicator.unit ? ` (${indicator.unit})` : '';
     meta.textContent = changeText + unitText;
 
@@ -197,13 +202,14 @@ export class ProgressChartsPanel extends Panel {
   ): void {
     // Size from the chart's own box: themes pad the chart container (the happy
     // theme by 16px a side), so the panel body's width overstates it.
-    const containerWidth = container.clientWidth;
+    // clientWidth rounds up fractional grid tracks and can overflow by 1px.
+    const containerWidth = Math.floor(container.getBoundingClientRect().width);
     if (containerWidth <= 0) return;
 
     const width = containerWidth - CHART_MARGIN.left - CHART_MARGIN.right;
     const height = CHART_HEIGHT;
 
-    const svg = d3.select(container)
+    const svg = select(container)
       .append('svg')
       .attr('width', containerWidth)
       .attr('height', height + CHART_MARGIN.top + CHART_MARGIN.bottom)
@@ -213,30 +219,30 @@ export class ProgressChartsPanel extends Panel {
       .attr('transform', `translate(${CHART_MARGIN.left},${CHART_MARGIN.top})`);
 
     // Scales
-    const xExtent = d3.extent(data, d => d.year) as [number, number];
-    const yExtent = d3.extent(data, d => d.value) as [number, number];
+    const xExtent = extent(data, d => d.year) as [number, number];
+    const yExtent = extent(data, d => d.value) as [number, number];
     const yPadding = (yExtent[1] - yExtent[0]) * 0.1;
 
-    const x = d3.scaleLinear()
+    const x = scaleLinear()
       .domain(xExtent)
       .range([0, width]);
 
-    const y = d3.scaleLinear()
+    const y = scaleLinear()
       .domain([yExtent[0] - yPadding, yExtent[1] + yPadding])
       .range([height, 0]);
 
     // Area generator with smooth curve
-    const area = d3.area<ProgressDataPoint>()
+    const area = d3Area<ProgressDataPoint>()
       .x(d => x(d.year))
       .y0(height)
       .y1(d => y(d.value))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     // Line generator for top edge
-    const line = d3.line<ProgressDataPoint>()
+    const line = d3Line<ProgressDataPoint>()
       .x(d => x(d.year))
       .y(d => y(d.value))
-      .curve(d3.curveMonotoneX);
+      .curve(curveMonotoneX);
 
     // Filled area
     g.append('path')
@@ -254,7 +260,7 @@ export class ProgressChartsPanel extends Panel {
       .attr('stroke-width', 2);
 
     // X axis
-    const xAxis = d3.axisBottom(x)
+    const xAxis = axisBottom(x)
       .ticks(Math.min(5, data.length))
       .tickFormat(d => String(d));
 
@@ -264,12 +270,12 @@ export class ProgressChartsPanel extends Panel {
 
     xAxisG.selectAll('text')
       .attr('fill', 'var(--text-dim)')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))');
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))');
     xAxisG.selectAll('line').attr('stroke', 'var(--border-subtle)');
     xAxisG.select('.domain').attr('stroke', 'var(--border-subtle)');
 
     // Y axis
-    const yAxis = d3.axisLeft(y)
+    const yAxis = axisLeft(y)
       .ticks(3)
       .tickFormat(d => formatAxisValue(d as number));
 
@@ -278,7 +284,7 @@ export class ProgressChartsPanel extends Panel {
 
     yAxisG.selectAll('text')
       .attr('fill', 'var(--text-dim)')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))');
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))');
     yAxisG.selectAll('line').attr('stroke', 'var(--border-subtle)');
     yAxisG.select('.domain').attr('stroke', 'var(--border-subtle)');
 
@@ -290,10 +296,10 @@ export class ProgressChartsPanel extends Panel {
    * Add mouse hover tooltip interaction to a chart.
    */
   private addHoverInteraction(
-    g: d3.Selection<SVGGElement, unknown, null, undefined>,
+    g: Selection<SVGGElement, unknown, null, undefined>,
     data: ProgressDataPoint[],
-    x: d3.ScaleLinear<number, number>,
-    y: d3.ScaleLinear<number, number>,
+    x: ScaleLinear<number, number>,
+    y: ScaleLinear<number, number>,
     width: number,
     height: number,
     color: string,
@@ -302,7 +308,7 @@ export class ProgressChartsPanel extends Panel {
     const tooltip = this.tooltip;
     if (!tooltip) return;
 
-    const bisector = d3.bisector<ProgressDataPoint, number>(d => d.year).left;
+    const bisector = d3Bisector<ProgressDataPoint, number>(d => d.year).left;
 
     // Invisible overlay rect for mouse events
     const overlay = g.append('rect')
@@ -328,7 +334,7 @@ export class ProgressChartsPanel extends Panel {
 
     overlay
       .on('mousemove', (event: MouseEvent) => {
-        const [mx] = d3.pointer(event, overlay.node()!);
+        const [mx] = pointer(event, overlay.node()!);
         const yearVal = x.invert(mx);
         const idx = bisector(data, yearVal, 1);
         const d0 = data[idx - 1];
@@ -413,7 +419,7 @@ function formatAxisValue(value: number): string {
 }
 
 function formatTooltipValue(value: number): string {
-  if (value >= 1000) return value.toLocaleString('en-US', { maximumFractionDigits: 0 });
+  if (value >= 1000) return value.toLocaleString(getLocale(), { maximumFractionDigits: 0 });
   if (value >= 10) return value.toFixed(1);
   return value.toFixed(2);
 }

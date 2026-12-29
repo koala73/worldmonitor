@@ -85,7 +85,7 @@
     "predictionMarkets": "Jósló piacok",
     "loadingMarkets": "Jósló piacok betöltése...",
     "infrastructure": "Infrastruktúra expozíció",
-    "briefUnavailable": "AI összefoglaló nem érhető el — konfiguráljon OPENROUTER_API_KEY értéket a Beállítások között.",
+    "briefUnavailable": "AI összefoglaló jelenleg nem érhető el.",
     "cached": "Gyorsítótárban",
     "fresh": "Friss",
     "noMarkets": "Nincsenek aktív piacok ehhez az országhoz.",
@@ -195,13 +195,13 @@
     },
     "fallback": {
       "instabilityIndex": "**Instabilitási index: {{score}}/100** ({{level}}, {{trend}})",
-      "protestsDetected": "{{count}} aktív tüntetés észlelve",
-      "aircraftTracked": "{{count}} katonai repülőgép követve",
-      "vesselsTracked": "{{count}} katonai hajó követve",
-      "internetOutages": "{{count}} internet-szünet",
-      "recentEarthquakes": "{{count}} közelmúltbeli földrengés",
+      "protestsDetected": "Aktív tüntetések: {{count}}",
+      "aircraftTracked": "Nyomon követett katonai repülőgépek: {{count}}",
+      "vesselsTracked": "Nyomon követett katonai hajók: {{count}}",
+      "internetOutages": "Internetkimaradások: {{count}}",
+      "recentEarthquakes": "Közelmúltbeli földrengések: {{count}}",
       "stockIndex": "Tőzsdeindex: {{value}}",
-      "activeStrikes": "{{count}} aktív sztrájk észlelve"
+      "activeStrikes": "Támadások és elfogások: {{count}}"
     },
     "countryFacts": "Ország adatai",
     "loadingFacts": "Ország adatai betöltődnek...",
@@ -311,7 +311,6 @@
       "help": "Fagyasztott v1 bizonyítékpontszámok élelmiszer, energia, demográfia, technológia és védelem terén. Bontsa ki a sort a bemenetek, az adatforrás eredete és a hiányzó adatok okainak megtekintéséhez.",
       "loading": "Öt tényezős pontszám betöltése…",
       "unavailable": "Öt tényezős pontszám nem érhető el.",
-      "proLocked": "Frissítsen PRO-ra az öt tényezős ellenállóképesség-pontszámért",
       "insufficient": "Nem elegendő adat",
       "notAvailable": "Nem érhető el",
       "noEvidence": "Nincs elérhető bizonyíték erre a pillérre.",
@@ -370,6 +369,40 @@
     },
     "defenseIndustrialBase": {
       "proLocked": "Frissítsen PRO verzióra a fegyverszállító függőségek és katonai kapacitások megtekintéséhez"
+    },
+    "intelMemory": {
+      "title": "Történelmi Hírszerzési Memória",
+      "help": "180 napos archívum a figyelemre méltó fegyveres konfliktusokról, katonai eseményekről, energetikai helyzetekről, polgári zavargásokról, kibertámadásokról, tengeri incidensekről, természeti katasztrófákról és repülési eseményekről, igény szerinti szemantikai előzmény-keresésével.",
+      "loading": "Történelmi hírszerzési memória betöltése…",
+      "proLocked": "Frissítsen PRO verzióra a 180 napos történelmi hírszerzési memória és precedens keresés eléréséhez",
+      "unavailable": "A történelmi hírszerzési memória ideiglenesen nem elérhető.",
+      "retry": "Újra",
+      "empty": "Nincsenek olyan archiválva hírszerzési események, amelyek ehhez az országhoz és domenhez passzolnának a 180 napos ablakban.",
+      "partial": "Az archívum lefedettése ennél a lekérdezésnél részleges; az elérhető rekordok továbbra is láthatók.",
+      "domainFilterLabel": "Történelmi hírszerzés szűrése domen szerint",
+      "domains": {
+        "all": "Összes",
+        "conflict": "Konfliktus",
+        "military": "Katonai",
+        "energy": "Energia",
+        "unrest": "Zavargások",
+        "cyber": "Kibernetikai",
+        "maritime": "Tengeri",
+        "natural": "Természeti veszélyek",
+        "aviation": "Légiforgalom"
+      },
+      "loadMore": "Továbbiak betöltése",
+      "loadingMore": "Betöltés…",
+      "loadMoreError": "Nem sikerült további eseményeket betölteni. Próbálkozzon újra.",
+      "sourceLink": "Forrás ↗",
+      "similarTitle": "Hasonló korábbi események keresése",
+      "useLatestHeadline": "Legutóbbi címsor használata",
+      "similarPlaceholder": "Írjon le egy alakulóban lévő helyzetet (legalább 10 karakter)…",
+      "findSimilar": "Hasonló események keresése",
+      "similarMinLength": "Adjon meg legalább 10 karaktert a korábbi precedensek kereséséhez.",
+      "similarLoading": "Történelmi precedensek keresése…",
+      "similarEmpty": "Nincsenek olyan korábbi események, amelyek átlépték volna a hasonlósági küszöbértéket.",
+      "similarUnavailable": "A precedens keresés ideiglenesen nem elérhető. Próbálkozzon újra."
     }
   },
   "header": {
@@ -450,7 +483,9 @@
     "panelCatCommodityEcon": "Gazdaság & Kereskedelem",
     "panelCatHappyNews": "Jó Hírek",
     "panelCatHappyPlanet": "Bolygó & Adományozás",
-    "embed": "Beágyazás"
+    "embed": "Beágyazás",
+    "searchPlaceholder": "Ország, téma, ticker, panel keresése…",
+    "searchMobilePlaceholder": "Ország, téma keresése…"
   },
   "panels": {
     "liveNews": "Élő Hírek",
@@ -498,6 +533,7 @@
     "etfFlows": "Bitcoin alap tőkeáramlása",
     "stablecoins": "Stablecoinok",
     "deduction": "Helyzet leszámítása",
+    "mediaPerspective": "Médiaperspektíva",
     "wsbTickerScanner": "WallStreetBets ticker szkenner",
     "ucdpEvents": "Fegyveres konfliktusok",
     "giving": "Globális Adományozás",
@@ -561,7 +597,10 @@
     "marketBreadth": "Piaci szélesség",
     "climateNews": "Klíma hírek",
     "fx": "Devizaárfolyamok",
-    "ukmtoIncidents": "UKMTO-események"
+    "ukmtoIncidents": "UKMTO-események",
+    "reservoirLevels": "Stratégiai vízszintek",
+    "gridDisruptionClock": "Áramkimaradások időmérője az USA államaiban",
+    "ukraineSirens": "Ukrajna szirénái"
   },
   "commands": {
     "prefixes": {
@@ -643,7 +682,8 @@
         "outages": "Internetkiesések be/ki",
         "tradeRoutes": "Kereskedelmi útvonalak be/ki",
         "canadaRoads": "Kanadai utak rétegének be-/kikapcsolása",
-        "canadaAlerts": "Kanadai tartományi vészhelyzeti riasztások rétegének be-/kikapcsolása"
+        "canadaAlerts": "Kanadai tartományi vészhelyzeti riasztások rétegének be-/kikapcsolása",
+        "cyberIncidents": "Kiberincidensek be/ki"
       },
       "view": {
         "dark": "Váltás sötét módra",
@@ -699,7 +739,8 @@
         "techevent": "Technológiai Esemény",
         "techhq": "Technológiai Központ",
         "accelerator": "Akcelerátor",
-        "flight": "Járat"
+        "flight": "Járat",
+        "alert": "Értesítés"
       },
       "flightOnGround": "Földön",
       "flightAirborne": "FL{{fl}} · {{kts}} csomó",
@@ -707,7 +748,17 @@
       "flightMilitaryOnGround": "Katonai · {{type}} · földön",
       "flightSearchHint": "Nyomj Enter-t vagy kattints az élő pozíció megjelenítéséhez",
       "flightNotFound": "Nincs elérhető élő pozíció a {{callsign}} járathoz",
-      "addPanel": "Hozzáadás"
+      "addPanel": "Hozzáadás",
+      "sentAlerts": "Önnek küldött értesítések",
+      "sentAlertTime": "Elküldve: {{time}}",
+      "trySearching": "Próbáljon rákeresni",
+      "searchAllIntel": "Keresés az összes adatban",
+      "countryBrief": "Országösszefoglaló",
+      "oilEnergy": "Olaj és energia",
+      "popularSearches": "Népszerű keresések",
+      "historyUnavailable": "A címsorok előzményei nem érhetők el. A többi találat továbbra is látható.",
+      "historyLimited": "Csak az elmúlt {{hours}} óra címsorai érhetők el.",
+      "noPartialMatches": "Nincs egyezés az elérhető eredmények között"
     },
     "signal": {
       "title": "INTELLIGENCIA TALÁLAT",
@@ -749,7 +800,6 @@
     "story": {
       "generating": "Történet generálása...",
       "close": "Bezárás",
-      "shareTitle": "Történet megosztása",
       "save": "Mentés",
       "whatsapp": "WhatsApp",
       "twitter": "X",
@@ -859,74 +909,13 @@
         "duration": "Időtartam"
       }
     },
-    "countryIntel": {
-      "identifying": "Ország azonosítása...",
-      "locating": "Régió keresése...",
-      "instabilityIndex": "Instabilitási Index",
-      "protests": "tüntetések",
-      "militaryAircraft": "kat. repülőgépek",
-      "militaryVessels": "kat. hajók",
-      "outages": "kimaradások",
-      "earthquakes": "földrengések",
-      "loadingIndex": "Index betöltése...",
-      "loadingMarkets": "Jóslatpiacok betöltése...",
-      "generatingBrief": "Hírszerzési összefoglaló készítése...",
-      "cached": "Gyorsítótárazott",
-      "fresh": "Friss",
-      "noMarkets": "Nem található jóslatpiac",
-      "predictionMarkets": "Jóslatpiacok",
-      "unavailable": "AI-összefoglaló nem elérhető — állítsd be a OPENROUTER_API_KEY-t a Beállításoknál."
-    },
     "countryBrief": {
-      "identifying": "Ország azonosítása...",
-      "locating": "Régió keresése...",
-      "limitedCoverage": "Korlátozott lefedettség",
-      "instabilityIndex": "Instabilitási Index",
-      "notTracked": "Nincs nyomon követve — {{country}} nem szerepel az Országinstabilitási Index 1. szintű listáján",
-      "intelBrief": "Hírszerzési Összefoglaló",
-      "generatingBrief": "Hírszerzési összefoglaló készítése...",
-      "topNews": "Legfontosabb Hírek",
-      "activeSignals": "Országjelzések",
-      "timeline": "7 Napos Időszalag",
-      "predictionMarkets": "Jóslatpiacok",
-      "loadingMarkets": "Jóslatpiacok betöltése...",
-      "infrastructure": "Infrastruktúra Expo",
-      "briefUnavailable": "AI-összefoglaló nem elérhető — állítsd be a OPENROUTER_API_KEY-t a Beállításoknál.",
-      "cached": "Gyorsítótárazott",
-      "fresh": "Friss",
-      "noMarkets": "Nem található jóslatpiac",
-      "loadingIndex": "Index betöltése...",
-      "components": {
-        "unrest": "Társadalmi Felfordulás",
-        "conflict": "Konfliktus",
-        "security": "Biztonság",
-        "information": "Információ"
-      },
-      "signals": {
-        "protests": "tüntetések",
-        "militaryAir": "kat. repülőgépek",
-        "militarySea": "kat. hajók",
-        "outages": "szolgáltatáskiesések",
-        "earthquakes": "földrengések",
-        "displaced": "menekültek",
-        "climate": "Éghajlati stressz",
-        "conflictEvents": "konfliktusesemények",
-        "activeStrikes": "aktív sztrájkok",
-        "aviationDisruptions": "reptéri fennakadások",
-        "gpsJammingZones": "Navigációs zavarási zónák"
-      },
-      "timeAgo": {
-        "m": "{{count}}p értékkel ezelőtt",
-        "h": "{{count}}ó értékkel ezelőtt",
-        "d": "{{count}}n értékkel ezelőtt"
-      },
       "infra": {
         "pipeline": "Vezetékek",
         "cable": "Tengeri kábelek",
         "datacenter": "Adatközpontok",
         "base": "Katonai bázisok",
-        "nuclear": "Nukleáris létesítmények",
-        "port": "Kikötők"
+        "nuclear": "Nukleáris létesítmények"
       }
     }
   },
@@ -964,7 +953,6 @@
       "noCarrierData": "Még nincsenek légitársasági adatok.",
       "noTrackingData": "Nincsenek repülőgép-követési adatok.",
       "noNews": "Nincsenek légiközlekedési hírek.",
-      "enterRoute": "Adj meg egy útvonalat és keress árakat.",
       "searchFlights": "Járatok keresése",
       "bestDates": "Legjobb dátumok",
       "enterRouteAndDate": "Adj meg egy útvonalat és dátumot a kereséshez",
@@ -1030,7 +1018,6 @@
     },
     "economic": {
       "indicators": "Mutatók",
-      "gov": "Kormányzat",
       "centralBanks": "Központi bankok",
       "laborMarket": "Munkaerőpiac",
       "metroUnemployment": "Nagyvárosi munkanélküliség",
@@ -1062,9 +1049,16 @@
     },
     "energyComplex": {
       "noData": "Energiaadatok átmenetileg nem érhetők el – újra próbálkozunk",
-      "liveTape": "Élő adatcsatorna",
       "liveTapeSource": "Piaci árajánlatok",
-      "infoTooltip": "<strong>Energiakomplex</strong> Fizikai és kereskedhető energiaszignálok egy helyen:<ul><li><strong>US Energy Information Administration mutatók</strong>: WTI, Brent, amerikai termelés és készletek</li><li><strong>Élő adatok</strong>: Kereskedhető energiaárak, mint krudolaj és földgáz</li><li><strong>Cél</strong>: Fizikai energiastressz elkülönítése a szélesebb makro- és árupanelektől</li></ul>"
+      "infoTooltip": "<strong>Energiakomplex</strong> Fizikai és kereskedhető energiaszignálok egy helyen:<ul><li><strong>US Energy Information Administration mutatók</strong>: WTI, Brent, amerikai termelés és készletek</li><li><strong>Élő adatok</strong>: Kereskedhető energiaárak, mint krudolaj és földgáz</li><li><strong>Cél</strong>: Fizikai energiastressz elkülönítése a szélesebb makro- és árupanelektől</li></ul>",
+      "marketTape": "Piaci jegyzések",
+      "futures": "Határidős ügyletek",
+      "dailySpot": "Napi azonnali ár",
+      "eiaWeeklySpot": "EIA azonnali ár · heti átlag",
+      "weekEnding": "A hét vége {{date}}",
+      "unknownPriceDate": "A megfigyelés ideje nem érhető el",
+      "unknownQuoteSource": "A jegyzés forrása nem érhető el",
+      "stalePrice": "Elavult"
     },
     "supplyChain": {
       "chokepoints": "Szűk keresztmetszetek",
@@ -1076,8 +1070,10 @@
       "upstreamUnavailable": "Ellátási lánc adatok átmenetileg nem érhetők el – gyorsítótárolt adatok jelenítünk meg",
       "spikeAlert": "Kiugrás észlelve – az arány jelentősen a 52 hetes átlag fölött van (heti)",
       "warnings": "figyelmeztetés(ek)",
-      "aisDisruptions": "Hajókövetési zavarok",
+      "aisDisruptions_one": "{{count}} hajókövetési zavar",
+      "aisDisruptions_other": "{{count}} hajókövetési zavar",
       "wowChange": "Heti változás",
+      "asOf": "{{date}} állapot szerint",
       "riskLevel": "Kockázati szint",
       "disruption": "Zavar",
       "vessels": "hajók",
@@ -1102,9 +1098,23 @@
       "withheldNote": "W nem közölt",
       "productionCaption": "Az egyes országok részesedése a tényleges termelésből. A térkép lelőhelyrétege a nyersanyag helyét mutatja; ez a táblázat azt, hogy ki bányássza vagy finomítja.",
       "productionProLocked": "Frissítsen PRO-ra az erőmű- és finomítóország-részesedésekhez koncentrációval (szállítói koncentrációs index) szakaszonként.",
+      "navigationWarningsUnavailable": "A navigációs figyelmeztetések nem érhetők el. AIS- és áthaladási adatok: {{total}}/{{total}}, teljes lefedettség: 0. A hiányzó figyelmeztetések csökkenthetik a pontszámokat.",
       "partialTransitCoverage": "{{names}} tranzitadatai nem érhetők el",
       "oilPipelinesUnavailable": "Olajvezeték-adatok nem érhetők el",
-      "gasPipelinesUnavailable": "Gázvezeték-adatok nem érhetők el"
+      "gasPipelinesUnavailable": "Gázvezeték-adatok nem érhetők el",
+      "factWarning": "Figyelmeztetés",
+      "factTraffic": "Forgalom vs. normál",
+      "factCoverage": "Használható lefedettség",
+      "warningsUnavailable": "Figyelmeztetések nem érhetők el",
+      "transitCountUnavailable": "Tranzitszám nem érhető el",
+      "coverageTimeUnavailable": "Lefedettség időpontja nem érhető el",
+      "partialCoverage": "részleges lefedettség",
+      "avg7dVsBaseline": "7 napos átlag {{avg}}/nap vs. {{baseline}}/nap alapérték",
+      "baselinePerDay": "alapérték {{baseline}}/nap",
+      "flowVsNormal": "~{{current}} mb/nap (a szokásos {{baseline}} mb/nap {{pct}}%-a)",
+      "coverageTransits": "tranzitok {{date}}",
+      "coverageFlow": "forgalom {{date}}",
+      "coverageStatus": "állapot {{date}}"
     },
     "tradePolicy": {
       "overview": "Áttekintés",
@@ -1236,7 +1246,8 @@
       "skipToStart": "Ugrás az elejére",
       "previous": "Előző",
       "next": "Következő",
-      "skipToEnd": "Ugrás a végére"
+      "skipToEnd": "Ugrás a végére",
+      "storageUnavailable": "A lejátszás nem érhető el, mert a böngésző letiltja a webhelyadatok tárolását. Engedélyezze a webhelyadatokat ennél a webhelynél a pillanatképek mentéséhez."
     },
     "pizzint": {
       "indexSource": "Index: World Monitor",
@@ -1249,7 +1260,6 @@
       "defcon": "DEFCON {{level}}",
       "updated": "Frissítve: {{timeAgo}}",
       "tensionsTitle": "Geopolitikai feszültségek",
-      "tensionsSource": "Feszültségek: World Monitor a GDELT eseményei alapján",
       "insufficientData": "Nincs elegendő adat",
       "evidenceStrikes": "Jelentett csapások 3 nap alatt ({{countries}}): {{value}}",
       "evidenceAirports": "Zavart repülőterek: {{value}}",
@@ -1262,13 +1272,8 @@
       "evidenceSanctions": "Új amerikai szankciók ezen a héten ({{country}}): {{value}}",
       "evidenceUsual": "(szokásos {{value}})",
       "pizzaUnavailable": "A pizzériák forgalmi adatai nem érhetők el",
-      "source": "Forrás:",
       "statusClosed": "LEZÁRVA",
       "statusSpike": "CSÚCS",
-      "statusHigh": "MAGAS",
-      "statusElevated": "EMELT",
-      "statusNominal": "NORMÁLIS",
-      "statusQuiet": "CSENDES",
       "justNow": "az imént",
       "minutesAgo": "{{m}}p ezelőtt",
       "hoursAgo": "{{h}}ó ezelőtt",
@@ -1302,7 +1307,7 @@
         "auxiliary": "Segédhajók",
         "navalVessels": "Hadihajók"
       },
-      "infoTooltip": "<strong>Módszertan</strong><p>Katonai repülőgépeket és hadihajókat összesít a hadszíntér szerint.</p><ul><li><strong>Normális:</strong> Alapértelmezett tevékenység</li><li><strong>Megemelkedett:</strong> A küszöbérték felett (50+ repülőgép)</li><li><strong>Kritikus:</strong> Magas koncentráció (100+ repülőgép)</li></ul><p><strong>Sztrájk képes:</strong> Tankerhajók + Légköri korai figyelmeztető + Vadászrepülőgépek megfelelő számban a fenntartott műveletek érdekében.</p>",
+      "infoTooltip": "<strong>Módszertan</strong><p>Megszámolja a katonai repülőgépeket és a követett tengeri egységeket minden hadszíntéren.</p><ul><li><strong>Normál:</strong> A hadszínpad küszöbértéke alatt</li><li><strong>Fokozott:</strong> Az érték 3–8 közötti, hadszínterenként</li><li><strong>Kritikus:</strong> Az érték 8–20 közötti, hadszínterenként</li></ul><p>A hajók az érték számítására a fokozott küszöb feléig számítanak, így a hajók önmagukban soha nem emelnek szintet.</p><p><strong>Csapásmérésre képes:</strong> Támogatótartályok + Légfelderítő rendszerek + Vadászbombázók elegendő számban jelen vannak a fenntartott műveletek végrehajtásához.</p>",
       "scanningTheaters": "Színpadok átvizsgálása",
       "positions": "Repülőgépek pozíciói",
       "navalVesselsLoading": "Haditengerészeti járművek",
@@ -1344,13 +1349,18 @@
         "east-med-theater": "Keleti Mediterráneum",
         "israel-gaza-theater": "Izrael/Gáza",
         "yemen-redsea-theater": "Jemen/Vörös-tenger"
-      }
+      },
+      "instabilityChip": "Instabilitás {{score}}",
+      "instabilityNote": "{{nation}} instabilitási pontszáma: {{score}} a 100-ból. Csak tájékoztatásul. Ez nem befolyásolja a szintet, amely a színtéren lévő repülőgépek és hajók számából adódik."
     },
     "countryBrief": {
+      "moreActions": "További műveletek",
       "shareLink": "Hivatkozás megosztása",
-      "shareStory": "Történet megosztása",
-      "printPdf": "Nyomtatás / PDF",
-      "exportData": "Adatok exportálása"
+      "sources": {
+        "summary": "Források és ablakok · {{count}} csoport",
+        "note": "A források ablakai eltérnek; ez nem 24 órás összeg.",
+        "footer": "Nem bemenete a CII/CRI-nek."
+      }
     },
     "relatedAssets": {
       "pipeline": "Vezeték",
@@ -1379,7 +1389,15 @@
         "conflict": "Konfliktuszóna",
         "diseaseAlert": "Betegség-riasztás",
         "diseaseWarning": "Betegség-figyelmeztetés",
-        "diseaseWatch": "Betegség-megfigyelés"
+        "diseaseWatch": "Betegség-megfigyelés",
+        "resilienceVeryLow": "Ellenálló képesség: Nagyon alacsony",
+        "resilienceLow": "Ellenálló képesség: Alacsony",
+        "resilienceModerate": "Ellenálló képesség: Közepes",
+        "resilienceHigh": "Ellenálló képesség: Magas",
+        "resilienceVeryHigh": "Ellenálló képesség: Nagyon magas",
+        "breakthrough": "Áttörés",
+        "happyCountry": "Boldog ország",
+        "instabilityScale": "Instabilitási skála"
       },
       "layerGuide": "Réteg útmutató",
       "layerWarningTitle": "Teljesítményre vonatkozó figyelmeztetés",
@@ -1404,7 +1422,7 @@
         "techHQs": "Tech főhadiszállások",
         "accelerators": "Akcelerátorok",
         "cloudRegions": "Felhő régiók",
-        "aiDataCenters": "AI adatközpontok",
+        "aiDataCenters": "Adatközpontok",
         "underseaCables": "Tengeri kábelek",
         "internetOutages": "Internet zavarok",
         "cyberThreats": "Kiber fenyegetések",
@@ -1450,7 +1468,23 @@
         "canadaRoads": "Kanadai utak",
         "canadaAlerts": "Kanadai riasztások",
         "notamAirspace": "NOTAM légtéri korlátozások",
-        "no2Activity": "Ipari aktivitás"
+        "no2Activity": "Ipari aktivitás",
+        "reservoirLevels": "Vízszintek",
+        "radiationWatch": "Sugárzási megfigyelés",
+        "aircraftEmergencies": "Repülőgép-vészhelyzetek",
+        "resilienceScore": "Országok ellenálló képessége",
+        "sanctions": "Szankciók",
+        "miningSites": "Bányászati helyek",
+        "processingPlants": "Feldolgozóüzemek",
+        "commodityPorts": "Árukikötők",
+        "webcams": "Élő webkamerák",
+        "diseaseOutbreaks": "Járványkitörések",
+        "storageFacilities": "Tárolólétesítmények",
+        "fuelShortages": "Üzemanyaghiány",
+        "liveTankers": "Tankerek élő pozíciói",
+        "hormuzBypass": "Hormuzi elkerülő STS",
+        "aiLabs": "AI kutatólaboratóriumok",
+        "cyberIncidents": "Kiberincidensek"
       },
       "tooltip": {
         "earthquake": "Földrengés",
@@ -1463,7 +1497,6 @@
         "protestsCount": "{{count}} tüntetés",
         "techHQsCount": "{{count}} technológiai központ",
         "techEventsCount": "{{count}} technológiai esemény",
-        "dataCentersCount": "{{count}} adatközpont",
         "underseaCable": "Tengerfenéki kábel",
         "pipeline": "Csővezeték",
         "conflictZone": "Konfliktuszóna",
@@ -1474,7 +1507,6 @@
         "advisory": "Figyelmeztetés",
         "repairShip": "Javítóhajó",
         "internetOutage": "Internetkimaradás",
-        "medium": "közepes",
         "news": "Hírek",
         "undisclosed": "Nem nyilvánosított",
         "stake": "részesedés",
@@ -1484,7 +1516,87 @@
         "lastMonth": "a múlt hónapban",
         "sourceUnhcrOdp": "Forrás: az UNHCR operatív adatportálja",
         "displaced": "lakóhelyét elhagyni kényszerült",
-        "sourceIdmc": "Forrás: IDMC"
+        "sourceIdmc": "Forrás: IDMC",
+        "forecastTrack": "Előrejelzett pálya",
+        "pastTrack": "Korábbi pálya",
+        "forecastCone": "Előrejelzett bizonytalansági kúp",
+        "notObservedFootprint": "Nem megfigyelt viharlenyomat",
+        "imdCyclone": "IMD ciklon",
+        "forecastWindRadii": "Előrejelzett szélsugár {{threshold}} kt",
+        "imdSource": "India Meteorological Department · nem megfigyelt lenyomat",
+        "vsBaseline": "{{delta}} az alapértékhez képest",
+        "notamClosure": "NOTAM LEZÁRÁS",
+        "noNo2Region": "Nem tartozik NO2-aktivitási régióhoz",
+        "plantTypes": {
+          "smelter": "Olvasztómű",
+          "refinery": "Finomító",
+          "separation": "Szétválasztó üzem",
+          "processing": "Feldolgozóüzem"
+        },
+        "gpsJamming": "GPS-zavarás",
+        "trafficAnomaly": "Forgalmi anomália",
+        "positiveEvent": "Pozitív esemény",
+        "happiness": "Boldogság",
+        "noCiiData": "Nincs országinstabilitási adat",
+        "noResilienceData": "Nincs rugalmassági adat",
+        "insufficientData": "Elégtelen adatok",
+        "lowConfidence": "Alacsony megbízhatóság",
+        "outsideHeadlineRanking": "A fő rangsoron kívül",
+        "visualBand": "Vizuális sáv",
+        "apiLevel": "API szint",
+        "renewable": "Megújuló",
+        "resolution": "Felbontás",
+        "webcam": "Webkamera",
+        "parties": "Felek",
+        "casualties": "Veszteségek",
+        "escalation": "Eszkaláció: {{score}}/5",
+        "usniInPort": "kikötőben, USNI szerint",
+        "usniApprox": "hozzávetőleges, USNI szerint",
+        "activity": "Tevékenység",
+        "ddosTarget": "DDoS cél: {{country}}",
+        "attackTrafficShare": "{{share}} a támadási forgalomból",
+        "wildfire": "Erdőtűz",
+        "fire": "Tűz",
+        "brightness": "Fényerősség",
+        "versus": "{{a}} vs {{b}}",
+        "displacement": "Kényszerű menekülés",
+        "refugees": "Menekültek",
+        "level": "Szint",
+        "launchFrequency": "Indítási gyakoriság",
+        "avgDelay": "átl. {{minutes}} perc",
+        "noUcdpData": "Nincs UCDP adat.",
+        "historyLoadFailed": "Az előzmények nem tölthetők be.",
+        "namedFinancialCenter": "{{name}} pénzügyi központ",
+        "basesCount_one": "{{value}} támaszpont",
+        "basesCount_other": "{{value}} támaszpont",
+        "cases_one": "{{value}} eset",
+        "cases_other": "{{value}} eset",
+        "sourcesReporting_one": "{{value}} forrás jelenti",
+        "sourcesReporting_other": "{{value}} forrás jelenti",
+        "webcamsCount_one": "{{value}} webkamera",
+        "webcamsCount_other": "{{value}} webkamera",
+        "conflictEventsCount_one": "{{value}} konfliktus esemény",
+        "conflictEventsCount_other": "{{value}} konfliktus esemény",
+        "fatalitiesCount_one": "{{value}} halott",
+        "fatalitiesCount_other": "{{value}} halott",
+        "climateTypes": {
+          "warm": "Meleg anomália",
+          "cold": "Hideg anomália",
+          "wet": "Nedves anomália",
+          "dry": "Száraz anomália",
+          "mixed": "Vegyes anomália"
+        },
+        "renewableTypes": {
+          "solar": "Napenergia",
+          "wind": "Szélenergia",
+          "hydro": "Vízenergia",
+          "geothermal": "Geotermikus energia"
+        },
+        "recoveryStatus": {
+          "recovered": "Helyreállítva",
+          "recovering": "Helyreállítás alatt",
+          "stabilized": "Stabilizálva"
+        }
       },
       "layerHelp": {
         "title": "Térképrétegek útmutatója",
@@ -1515,7 +1627,7 @@
           "techHQs": "Nagyobb technológiai cégek központjai",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups helyszínek",
           "infraCables": "Nagyobb tengerfenéki optikai kábelek (internetes gerinc)",
-          "infraDatacenters": "AI számítási fürtök >=10 000 GPU-val",
+          "infraDatacenters": "AI campusok, amelyekben legalább 10 000 GPU működik, lila körökben ábrázolva, a teljesítménnyel arányos mérettel. A WebGL térkép az összes többi adatközpontot is megjeleníti, amelyről rendelkezünk helyadattal",
           "infraOutages": "Internet leállások és szolgáltatáskiesések",
           "naturalEventsTech": "Földrengések, viharok, tüzek (adatközpontokat érinthetnek)",
           "weatherAlerts": "Nemzeti meteorológiai szolgálatok hivatalos súlyos időjárási riasztásai (NWS, ECCC, WMO SWIC)",
@@ -1544,7 +1656,6 @@
           "militaryActivity": "Élő katonai repülőgép és hajó követés",
           "infraCablesFull": "Nagyobb tengeralatti száloptikai kábelek (20 gerincútvonal)",
           "infraPipelinesFull": "Olaj-/gázvezetékek (Nord Stream, TAPI stb.)",
-          "infraDatacentersFull": "AI számítási fürtök >=10 000 GPU-val csak",
           "transportShipping": "Élő hajópozíciók a hajó-transzponderekből",
           "transportDelays": "Repülőtéri késések, földi leállások és NOTAM lezárások",
           "naturalEventsFull": "Földrengések (USGS) + viharok, tüzek, vulkánok, árvizek (NASA EONET)",
@@ -1567,7 +1678,11 @@
           "canadaRoads": "Hivatalos közúti események, figyelmeztetések, útviszonyok, lezárások, építkezések és veszélyek a támogatott kanadai joghatóságokból.",
           "canadaAlerts": "Tartományi közbiztonsági riasztások az Alberta Emergency Alert, a B.C. Evacuation Orders and Alerts és a SaskAlert forrásaiból.",
           "notamAirspace": "Ideiglenes repüléskorlátozások, valamint korlátozott, veszélyes és tiltott légtér az FAA NOTAM-jaiból, amely jelenleg érvényes vagy 24 órán belül kezdődik",
-          "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz."
+          "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
+          "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
+          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok",
+          "cyberIncidents": "Az elmúlt 7 napban támadás áldozataiként jelentett szervezetek és országok, az áldozat országa szerint elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcikkek és összefoglalóik címeiből; mindegyik jelölő a forrásaira hivatkozik.",
+          "dataCenters": "Minden olyan adatközpont, amelynek helyét ismerjük. A lila körök az Epoch AI és a CNAS szervezetek AI campusai; a kék pontok az OpenStreetMap önkénteseinek térképéből és a PNNL 2026 adathalmazból származnak (helyek és IT teljesítmény az 451 Research S&P Global forrásból). A nagyobb körök nagyobb teljesítményt jeleznek (IT teljesítmény a térképezett helyekhez, létesítmény teljesítmény az AI campusokhoz); egy adatközponttal nem rendelkező AI campus méretezése a GPU-számából történik. A lefedettség országonként egyenlőtlen"
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -1586,10 +1701,73 @@
         "exitShort": "Kilépés",
         "reset": "Mérés alaphelyzete",
         "exit": "Kilépés a mérésből"
+      },
+      "explainLayer": "{{layer}} réteg magyarázata",
+      "timeRange": "Időtartomány",
+      "markerBudget": "{{shown}}/{{total}} jelölő",
+      "markerBudgetHint": "{{total}} jelölőből {{shown}} látható — a legjelentősebbek és a jelenlegi nézethez legközelebbiek. A térkép rétegenként korlátozza a jelölők számát, hogy a kezelés gyors maradjon; mozgassa vagy nagyítsa a térképet a többi megjelenítéséhez.",
+      "webcamMarker": "Jelölő",
+      "webcamModeToggle": "Webkamera-jelölő stílusának váltása",
+      "webcamIconMode": "ikon mód",
+      "webcamEmojiMode": "emoji mód",
+      "webcam": {
+        "openOnWindy": "Megnyitás a Windyn ↗",
+        "poweredByWindy": "A Windy szolgáltatása",
+        "previewUnavailable": "Előnézet nem elérhető",
+        "loadingPreview": "Előnézet betöltése…",
+        "loadingList": "Lista betöltése…",
+        "listFailed": "Webkamera lista betöltése sikertelen",
+        "countLoading_one": "{{value}} webkamera — betöltés…",
+        "countLoading_other": "{{value}} webkamera — betöltés…"
+      },
+      "notam": {
+        "kinds": {
+          "closure": "Légtér lezárva",
+          "tfr": "Ideiglenes repülési korlátozás",
+          "prohibited": "Tiltott terület",
+          "restricted": "Korlátozott terület",
+          "danger": "Veszélyes terület",
+          "military": "Katonai műveleti terület",
+          "reserved": "Légtér foglalás",
+          "overflight": "Átrepülési korlátozás"
+        },
+        "feet": "{{value}} láb",
+        "feetAboveGround": "{{value}} láb a földtől",
+        "anyAltitude": "Bármilyen magasság",
+        "andHigher": "{{from}} és afölött",
+        "upTo": "Legfeljebb: {{to}}",
+        "groundTo": "Talajszinttől: {{to}}",
+        "range": "{{from}} és {{to}} között",
+        "at": "{{at}} magasságban",
+        "startsToday": "Kezdés: ma {{time}}",
+        "startsOn": "Kezdés: {{date}}, {{time}}",
+        "permanent": "Állandó",
+        "todayAt": "ma {{time}}",
+        "setTimesUntil": "Meghatározott időpontokban, vége: {{until}}",
+        "until": "Vége: {{until}}"
+      },
+      "no2": {
+        "states": {
+          "strengthening": "Erősödik",
+          "weakening": "Gyengül",
+          "unchanged": "Változatlan",
+          "pending": "Alapérték függőben",
+          "excluded": "Nincs leolvasás"
+        },
+        "exclusions": {
+          "requestFailed": "Forrás lekérése nem sikerült",
+          "baselineBackfillPending": "Alapérték visszatöltése függőben",
+          "insufficientValidDays": "Nincs elegendő érvényes nap",
+          "insufficientBaselineYears": "Nincs elegendő alapérték év"
+        },
+        "vsPriorYears": "{{state}} {{change}} az előző évekhez képest",
+        "industrialCluster": "Ipari klaszter",
+        "country": "Ország",
+        "kindLine": "{{kind}} · NO2 aktivitás",
+        "window": "{{start}} és {{end}} között · {{days}} érvényes nap"
       }
     },
     "cii": {
-      "noSignals": "Nincs instabilitási jelzés észlelve",
       "infoTooltip": "<strong>Módszertan</strong><ul><li><strong>U</strong> (Unrest): polgári rendzavarások és tüntetések</li><li><strong>C</strong> (Conflict): fegyveres konfliktus intenzitása</li><li><strong>S</strong> (Security): katonai járművek/hajók a terület felett</li><li><strong>I</strong> (Information): hírek sebessége és fókuszpont korrelációja</li><li>Fókuszpont közelségi növelés (stratégiai helyek)</li></ul><em>Az U:C:S:I értékek az összetevő pontszámait mutatják.</em> A Fókuszpont-detektálás korrelál a hírjellegzetességeket a térképi jelekkel a pontos pontozáshoz.",
       "_methodologyLink_translatorNote": "TRANSLATION TODO (#3725): localize methodologyLink. English value is shipped to every locale as a stop-gap so the methodology link is present in all languages. Safe to translate independently of infoTooltip — the two render as a single tooltip via concatenation in CIIPanel.ts.",
       "methodologyLink": "Tartalmazza az országonkénti alapértéket + eseményszorzót — lásd /docs/methodology/cii-risk-scores a közzétett táblázathoz",
@@ -1651,7 +1829,6 @@
       "frameworkNote": "Csak az ügyfél által generált elemzésre vonatkozik",
       "loadingServerInsights": "Szerver insights betöltése...",
       "usingCachedBrief": "Gyorsítótározott összefoglalás használata...",
-      "multiPerspectiveAnalysis": "Többszempontú elemzés...",
       "generatingBriefSub": "Összefoglalás generálása: {{msg}}",
       "breakingConfirmed": "FRISS ÉS MEGERŐSÍTETT",
       "multiSource": "Többforrású",
@@ -1673,13 +1850,14 @@
       "tonePositive": "Pozitív",
       "overall": "Összes: {{tone}}",
       "signalTypesEvents": "{{types}} szignáltípus • {{events}} esemény",
-      "newsSignals": "{{news}} hír • {{signals}} szignál",
+      "newsSignals_one": "{{news}} hír • {{count}} szignál",
+      "newsSignals_other": "{{news}} hír • {{count}} szignál",
       "provenanceTitle": "Lefedettség eredete: hány feldolgozott történetből és különálló forrásból választotta ki ezt az összefoglalót",
       "compiledFrom": "{{stories}} történetből és {{sources}} forrásból összeállítva",
       "briefFreshness": "Generálva {{minutes}}m idővel ezelőtt · legfrissebb forrás {{hours}}ó régi",
       "briefStoryDetails": "A hír részletei ({{count}})",
       "streamIdleStopLabel": "Élő videó leállítása üresjárat során",
-      "streamIdleStopDesc": "Az Élő Hírek és Élő Webkamerák leállnak ennyi idő után inaktivitás esetén, és egy értesítés jelenik meg a panelen.",
+      "streamIdleStopDesc": "Az Élő Hírek és Élő Webkamerák leállnak ennyi idő után inaktivitás esetén, és egy értesítés jelenik meg a panelen. Az Élő Hírek lejátszása folytatódik, amíg a hang be van kapcsolva.",
       "streamIdleStopNever": "Soha",
       "liveNewsAutoplayLabel": "Élő hírek automatikus lejátszása",
       "liveNewsAutoplayDesc": "Az élő hírek videója néma hanggal elindul, amint megjelenik a képernyőn. Ezt kikapcsolva a videó csak akkor töltődik be, amikor Ön elindítja."
@@ -1729,8 +1907,7 @@
       "noRisks": "Nem észleltek jelentős kockázatokat",
       "levels": {
         "high": "Magas",
-        "medium": "Mérsékelt",
-        "low": "Alacsony"
+        "medium": "Mérsékelt"
       },
       "trend": "Tendencia",
       "trends": {
@@ -1738,19 +1915,9 @@
         "deEscalating": "Csökkenő",
         "stable": "Stabil"
       },
-      "insufficientData": "Elégtelen adat",
-      "unableToAssess": "Nem lehet értékelni a kockázati szintet.",
-      "enableDataSources": "Adatforrások engedélyezésével kezdje meg a monitorozást.",
-      "requiredDataSources": "Szükséges adatforrások",
-      "optionalSources": "Opcionális források",
-      "enableCoreFeeds": "Alap csatornák engedélyezése",
-      "waitingForData": "Adatra várakozás...",
       "refresh": "Frissítés",
-      "learningMode": "Tanulási mód – {{minutes}}m az megbízhatóságig",
-      "noData": "nincs adat",
-      "enable": "Engedélyezés",
       "convergenceMetric": "Konvergencia",
-      "ciiDeviation": "Ország Instabilitási Index Eltérés",
+      "topCiiScore": "Legmagasabb országinstabilitási pontszám",
       "infraEvents": "Infra események",
       "highAlerts": "Magas riasztások",
       "topRisks": "Legfontosabb kockázatok",
@@ -1787,6 +1954,10 @@
       "soon": "HAMAROSAN"
     },
     "techReadiness": {
+      "ranked": "Rangsorolt",
+      "unranked": "Rangsorolatlan",
+      "coverageRequirement": "A rangsoroláshoz szükséges lefedettség",
+      "coverageLabel": "Elérhető mutatók",
       "internetUsers": "Internethasználók",
       "mobileSubscriptions": "Mobil előfizetések",
       "rdSpending": "Kutatás és fejlesztés kiadások",
@@ -1802,10 +1973,17 @@
       "infoTooltip": "<strong>Technológiai felkészültség</strong> Világbank összetett pontszáma, 0–100. A súlyozások: kutatás és fejlesztés 35%, internet 30%, szélessáv 20% és mobil 15%. Az internetes felhasználók a lakosság százaléka; a mobil előfizetések száma 100 emberenként; a kutatási kiadások a gazdasági kibocsátás aránya. A hiányzó értékeket kötőjel jelzi. Az adatok 2019–2024 közötti időszakot foglalnak magukban."
     },
     "populationExposure": {
-      "totalAffected": "Érintett összesen",
-      "affectedCount": "{{count}} érintett",
-      "radiusKm": "{{km}} km sugár",
-      "infoTooltip": "<strong>Népességi expozícióbecslések</strong> Becsült népesség az esemény hatásvonalán belül. A WorldPop országsűrűség-adatok alapján.<ul><li>Konfliktus: 50 km sugár</li><li>Földrengés: 100 km sugár</li><li>Árvíz: 100 km sugár</li><li>Erdőtűz: 30 km sugár</li></ul>"
+      "estimateWithin": "Körülbelül {{count}} ember {{km}} km-es körzetben",
+      "method": "A becslések az ország átlagos népsűrűségén alapulnak.",
+      "empty": "Nincs megfelelő eseményhelyszín",
+      "infoTooltip": "Az ország népsűrűségi adataival rendelkező események jelennek meg. A pontossági információ nélküli UCDP-események helyei frissítésre váró jelölést kapnak. A becsült területek átfedhetik egymást. A zavargásokhoz pontos hely szükséges; a pontatlannak jelölt UCDP-események kimaradnak. Egy két forrásban (zavargások és UCDP) szereplő hely két sorban jelenik meg.",
+      "eventCount_one": "{{count}} esemény",
+      "eventCount_other": "{{count}} esemény",
+      "locationPending": "A hely pontossága frissítésre vár",
+      "unrestCoverage": "Zavargások lefedettsége",
+      "ucdpPending": "Az UCDP lefedettsége frissítésre vár",
+      "coverageShown": "Megjelenített események: {{shown}} / {{total}}",
+      "coverageLeftOut": "Nem látható: {{imprecise}} pontos hely nélkül, {{noEstimate}} sűrűségadat nélküli országokban, {{otherPlaces}} a forrásonkénti első 10 helyen túl"
     },
     "securityAdvisories": {
       "loading": "Utazási tanácsok letöltése...",
@@ -1852,7 +2030,10 @@
       },
       "infoTooltip": "NASA FIRMS VIIRS műhold termális detektálása a megfigyelési területeken. Magas intenzitás = fényerő >360K és megbízhatóság >80%.",
       "possibleExplosions": "{{count}} lehetséges robbanás detektálva",
-      "explosionTooltip": "Hőjelenség konzisztens a robbanással (tűz sugárzási teljesítménye >80 MW, fényesség >380 K)"
+      "explosionTooltip": "Hőjelenség konzisztens a robbanással (tűz sugárzási teljesítménye >80 MW, fényesség >380 K)",
+      "agencyReports": "Hatóságok által jelentett tüzek",
+      "agencyDates": "Ügynökségi dátumok",
+      "shownOfTotal": "{{total}} tűzrekordból {{shown}} látható"
     },
     "ucdpEvents": {
       "stateBased": "Állami szintű",
@@ -1867,32 +2048,14 @@
       "infoTooltip": "<strong>Fegyveres konfliktusok eseményei</strong> Eseményszintű konfliktusadatok az Uppsala Egyetemtől (UCDP).<ul><li><strong>Állami szintű</strong>: Kormány vs lázadó csoport</li><li><strong>Nem-állami</strong>: Fegyveres csoport vs fegyveres csoport</li><li><strong>Egyoldalú</strong>: Erőszak a polgárokkal szemben</li></ul>A halálozások legjobb becslésként jelennek meg (alacsony-magas tartomány). Az ACLED duplikátumok automatikusan szűrve vannak."
     },
     "giving": {
-      "activityIndex": "Aktivitásindex",
-      "trend": "Trend",
-      "estDailyFlow": "Becsült napi áramlás",
-      "cryptoDaily": "Kripto napi",
       "tabs": {
         "platforms": "Platformok",
         "categories": "Kategóriák",
-        "crypto": "Kripto",
         "institutional": "Intézményi"
       },
       "platform": "Platform",
-      "dailyVol": "Napi térfogat",
-      "velocity": "Sebesség",
-      "freshness": "Adatok",
-      "category": "Kategória",
-      "share": "Arány",
-      "trending": "TREND",
-      "dailyInflow": "24 órás beáramlás",
-      "wallets": "Tárcák",
-      "ofTotal": "Az összes %-a",
-      "topReceivers": "Legjobb címzettek",
       "oecdOda": "OECD Gazdasági Együttműködési és Fejlesztési Szervezet fejlesztési segélye",
-      "cafIndex": "CAF-index",
       "candidGrants": "Candid Grants",
-      "dataLag": "Adatforgalom",
-      "infoTooltip": "<strong>Global Giving Activity Index</strong> Összetett index, amely a személyes adományozást követi nyomauxiliar platformokon és kriptopénz pénztárcákon.<ul><li><strong>Platformok</strong>: GoFundMe, GlobalGiving, JustGiving kampánymintavételezés</li><li><strong>Kriptó</strong>: On-chain jótékonysági pénztárca beáramlása (Endaoment, Giving Block)</li><li><strong>Intézményi</strong>: OECD ODA, CAF World Giving Index, Candid grants</li></ul>Az index irányjellegű (nem pontos dollárösszegek). Élő mintavételezést egyesít a megjelent éves jelentésekkel.",
       "benchmarkTitle": "Globális adományozási referenciák",
       "benchmarkInfoTooltip": "<strong>Globális adományozási referenciák</strong> Közzétett platform és intézményi igények forrásidőszakokkal és ellenőrzési státusszal. Az éves számadatok becslések, nem valós idejű tevékenység.",
       "status": {
@@ -1917,6 +2080,7 @@
       "refugees": "Menekültek",
       "asylumSeekers": "Menedékkérelmezők",
       "idps": "Menekültek",
+      "stateless": "Hontalanok",
       "total": "Összesen",
       "origins": "Származási helyek",
       "hosts": "Befogadó országok",
@@ -1937,7 +2101,6 @@
       "latestChange": "Legutóbbi változás",
       "accelerating": "Gyorsul",
       "inDays": "{{days}} nap alatt",
-      "crossBorderNote": "ENSZ Menekültügyi Ügynökség Operatív Adatportál: olyan emberek, akik az egyes krízisekben átlépték a határokat, a legutóbbi országjelentésekből. A helyzetek átfedésben vannak, ezért nem összegzik őket.",
       "last7And30": "Utolsó 7 / 30 nap",
       "staleReport": "Elavult jelentés",
       "reported": "Létszám",
@@ -1994,8 +2157,10 @@
       "none": "Nincsenek közelmúltbeli intelligencia-eredmények",
       "monitoring": "FIGYELÉS",
       "scanning": "Korrelációk és anomáliák keresése folyamatban...",
-      "reviewRecommended": "{{count}} híreszerzési megállapítás - felülvizsgálat javasolt",
-      "count": "{{count}} híreszerzési megállapítás",
+      "reviewRecommended_one": "{{count}} híreszerzési megállapítás - felülvizsgálat javasolt",
+      "reviewRecommended_other": "{{count}} híreszerzési megállapítás - felülvizsgálat javasolt",
+      "count_one": "{{count}} híreszerzési megállapítás",
+      "count_other": "{{count}} híreszerzési megállapítás",
       "detected": "{{count}} ÉSZLELT",
       "critical": "{{count}} KRITIKUS",
       "highPriority": "{{count}} MAGAS PRIORITÁS",
@@ -2021,7 +2186,8 @@
         "minutesAgo": "{{count}}p ezelőtt",
         "hoursAgo": "{{count}}ó ezelőtt",
         "daysAgo": "{{count}}n ezelőtt"
-      }
+      },
+      "breakingAlertsNotSaved": "Nem sikerült menteni. Engedélyezze az adattárolást erre a webhelyre, vagy szabadítson fel böngészőtárolót, majd próbálja újra."
     },
     "countryTimeline": {
       "now": "most",
@@ -2086,7 +2252,6 @@
       "divested": "Eladott",
       "asset": "Eszköz",
       "country": "Ország",
-      "sector": "Szektor",
       "investment": "Befektetés",
       "year": "Év",
       "noMatch": "Nincsenek befektetések, amelyek megfelelnek a szűrőknek",
@@ -2315,8 +2480,11 @@
       "infoTooltip": "<strong>Valódi Big Mac Index</strong> Az Economist Big Mac Indexe a vásárlóerő-paritást méri a McDonald's hamburger árak összehasonlítása révén az országok között. Frissítve, amikor új adatok vannak közzétéve (negyedéves/éves)."
     },
     "fuelPrices": {
+      "unit": "USD/l",
       "infoTooltip": "<strong>Üzemanyagárak</strong> Benzin és dízel üzemanyag-töltőállomási árai 30+ országban, USD/literben normalizálva az összehasonlíthatóság érdekében. Az árak a kormányzati nyílt adatprogramokból származnak és hetente frissülnek. A legolcsóbb és legdrágább országok kiemelésre kerülnek. Heti változás jelenik meg, ha az előző heti adatok rendelkezésre állnak.",
-      "countries": "országok"
+      "countries": "országok",
+      "observedStale": "{{date}}, {{days}} napos",
+      "monthlyMean": "{{month}} átlag"
     },
     "faoFoodPriceIndex": {
       "infoTooltip": "<strong>FAO Élelmiszerár-index</strong> Az ENSZ Élelmezési és Mezőgazdasági Szervezete Élelmiszerár-indexe az élelmiszeráru-kosár nemzetközi exportárainak nyomon követése (Gabonák, Tejtermékek, Hús, Olajok, Cukor), 2014-2016=100 alap. Havonta, minden hónap első péntekén frissítve.",
@@ -2339,10 +2507,8 @@
       "closePanel": "Panel bezárása",
       "collapsePanel": "Panel összecsukása",
       "expandPanel": "Panel kiterjesztése",
-      "addPanel": "Panel hozzáadása"
-    },
-    "languageSelector": {
-      "mapLabelsFallbackVi": "A térképcímkék jelenleg angolra esnek vissza a vietnámi nyelvben."
+      "addPanel": "Panel hozzáadása",
+      "addPanelsMore": "Panelek hozzáadása (még {{count}})"
     },
     "internetDisruptions": {
       "noOutages": "Nincsenek aktív leállások detektálva",
@@ -2351,7 +2517,33 @@
       "byProtocol": "Támadási Protokoll",
       "byVector": "Támadási Vektor",
       "topTargets": "Fő Célország",
-      "infoTooltip": "<strong>Internet Zavarok</strong> Valós idejű internetes leállások, DDoS-támadások és forgalomrendellenességek a globális hálózatfigyelésből:<ul><li><strong>Leállások</strong>: BGP-által detektált csatlakozási hibák ország szerint</li><li><strong>DDoS</strong>: Volumetrikus támadás jelentések protokoll és vektor szerint</li><li><strong>Rendellenességek</strong>: Szokatlan forgalommintázatok a Cloudflare Radar-ból</li></ul>"
+      "infoTooltip": "<strong>Internetkimaradások</strong> Valós idejű internetkimaradások, DDoS-támadások és forgalmi anomáliák a globális hálózatmonitorozásból:<ul><li><strong>Kimaradások</strong>: Cloudflare Radar kimaradási jelentések országonként, összehasonlítva az IODA elérhető mérésekkel, ha IODA adatok elérhetők</li><li><strong>DDoS</strong>: Volumetrikus támadási jelentések protokoll és vektor szerint</li><li><strong>Anomáliák</strong>: Szokatlan forgalmi minták a Cloudflare Radarból</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: országszerte",
+        "radarRegional": "Radar: regionális",
+        "radarNone": "Nincs a Radarban",
+        "band": {
+          "normal": "IODA: normális",
+          "degraded": "IODA: leromlott",
+          "outage": "IODA: kimaradás",
+          "blackout": "IODA: teljes szünet",
+          "unmeasured": "IODA: nincs mérve"
+        },
+        "verdict": {
+          "agree": "Mindkét forrás látja a kimaradást",
+          "disagree": "A források egyet nem értenek: az IODA az országot elérhetőnek észleli",
+          "partial": "Az IODA csak egy kis esést lát",
+          "regional": "Regionális kimaradás; az IODA az egész országot méri",
+          "iodaOnly": "Az IODA egy esést lát, amelyet a Cloudflare Radar nem jelez",
+          "unmeasured": "Az IODA-nak nincs aktuális leolvasása ehhez az országhoz"
+        },
+        "ratio": "Elérhetőség {{pct}}% a 28 napos mediánhoz képest",
+        "allNormal": "Az IODA az összes {{count}} mért országot elérhetőnek észleli",
+        "noneInFocus": "Nincs IODA vagy Radar kimaradás a kijelölt országokban",
+        "caveat": "Az IODA az egyes országok legújabb leolvasásait összehasonlítja a 28 napos mediánjával. Ha egy leállás hetekig tart, az alaptervvé válik és normálisnak mutatkozik.",
+        "attribution": "Forrás: IODA, Georgia Tech · frissítve: {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Szolgáltatás Állapot</strong> A fő felhőplatformok, pénzügyi infrastruktúra és kritikus internetes szolgáltatások élő üzemeltetési állapota. Az hivatalos állapotoldalakból származó (AWS, Azure, GCP, Cloudflare, tőzsde). Az incidensek szélesebb körű üzemszünetre utalhatnak.",
@@ -2367,31 +2559,6 @@
         "comm": "Kommunikáció",
         "ai": "AI",
         "saas": "SaaS"
-      }
-    },
-    "verification": {
-      "title": "Információ-ellenőrzési ellenőrzőlista",
-      "hint": "A Bellingcat OSH keretrendszere alapján",
-      "verdicts": {
-        "verified": "IGAZOLT",
-        "likely": "VALÓSZÍNŰLEG AUTENTIKUS",
-        "uncertain": "BIZONYTALAN",
-        "unreliable": "MEGBÍZHATATLAN"
-      },
-      "notesTitle": "Ellenőrzési megjegyzések",
-      "noNotes": "Nincs megjegyzés hozzáadva",
-      "addNotePlaceholder": "Ellenőrzési megjegyzés hozzáadása...",
-      "add": "Hozzáadás",
-      "resetChecklist": "Ellenőrzőlista alaphelyzetbe állítása",
-      "checks": {
-        "recency": "Közelmúltbeli időbélyeg megerősítve",
-        "geolocation": "Hely ellenőrizve",
-        "source": "Elsődleges forrás azonosítva",
-        "crossref": "Más forrásokkal kereszthivatkozva",
-        "noAi": "Nincs AI-generálási műtermék",
-        "noRecrop": "Nem újrahasznosított/régi videó",
-        "metadata": "Metaadatok ellenőrizve",
-        "context": "Kontextus meghatározva"
       }
     },
     "liveNews": {
@@ -2434,16 +2601,26 @@
       "channelOrVideoUrl": "YouTube-csatorna vagy videó URL",
       "channelUrlHint": "Illesszen be egy csatorna URL-t (youtube.com/channel/UC…) vagy egy élő videó URL-t",
       "youtubeChannel": "YouTube-csatorna",
-      "httpsStreamHint": "A böngészők blokkolják a nem biztonságos (http) streameket. Illesszen be egy biztonságos (https) stream URL-t"
+      "httpsStreamHint": "A böngészők blokkolják a nem biztonságos (http) streameket. Illesszen be egy biztonságos (https) stream URL-t",
+      "tapToPlay": "Koppintson a lejátszáshoz"
     },
     "map": {
       "showMap": "Térkép megjelenítése",
       "hideMap": "Térkép elrejtése",
-      "clearTrails": "Nyomok törlése"
+      "clearTrails": "Nyomok törlése",
+      "locate": "Saját helyzet megjelenítése"
+    },
+    "mapLocate": {
+      "locating": "Helymeghatározás…",
+      "denied": "A helyhozzáférés megtagadva. Hely kereséséhez használja a Keresést.",
+      "unavailable": "A helyzet nem található. Hely kereséséhez használja a Keresést.",
+      "noCountry": "Az Ön helyén nincs ország. Hely kereséséhez használja a Keresést."
     },
     "climateNews": {
       "infoTooltip": "<strong>Climate News</strong> A legfrissebb környezeti és éghajlati intelligencia a Carbon Brief, az UNEP, a NASA, a The Guardian és más megbízható forrásokból. 30 percenként frissítve.",
-      "loadError": "Éghajlat hírek átmenetileg nem érhetőek el"
+      "loadError": "Éghajlat hírek átmenetileg nem érhetőek el",
+      "restoreOriginal": "Eredeti szöveg visszaállítása",
+      "translate": "Fordítás"
     },
     "chatAnalyst": {
       "infoTooltip": "<strong>WM Analyst</strong> AI-elemző élő kontextussal a geopolitikai, piaci, katonai és gazdasági területeken. A Claude által működtetett, valós idejű adatok az aktív WorldMonitor feedekből."
@@ -2537,6 +2714,7 @@
       "infoTooltip": "<strong>Pénzügyi stressz mutató</strong> WorldMonitor magas hozamú hitel-Treasury hosszú arány, tőzsdei volatilitásra és magas hozamú spread-re korrigálva: (HYG / TLT) / (VIX × magas hozamú spread / 100). Ez nem a Kansas City Fed pénzügyi stressz indexe. Az 1,5 vagy magasabb érték alacsony stresszt jelent; 0,3 alatt magas stresszt.",
       "title": "Pénzügyi stresszmutató",
       "usFsiValue": "US pénzügyi stressz mutató érték",
+      "asOf": "{{date}} állapot szerint",
       "cissTitle": "EU CISS (Euró Terület Szisztematikus Stressz)",
       "cissStale": "Az Európai Központi Bank nem tett közzé újabb értéket – ez az érték elavult lehet.",
       "notAvailable": "N/A",
@@ -2596,7 +2774,7 @@
       "proLocked": "Frissítsen PRO verzióra az árucikk-sebezhetőségi pontszám megtekintéséhez"
     },
     "hormuzTracker": {
-      "infoTooltip": "<strong>Hormuzi kereskedelemkövető</strong> WTO DataLab napi szállítmányindexei a Hormuz-szorosra: az Öbölből eltávozó kőolaj, LNG és műtrágya, valamint az érkező mezőgazdasági termékek. Volumen szerint, 2025. január–márciusi átlag = 100, csak AIS-látható hajók. Az állapot és dátum a WTO legújabb elemzéséből származik.",
+      "infoTooltip": "<strong>Hormuzi kereskedelemkövető</strong> WTO DataLab napi szállítmányindexei a Hormuz-szorosra: az Öbölből eltávozó kőolaj, LNG és műtrágya, valamint az érkező mezőgazdasági termékek. Volumen szerint, 2025. január–márciusi átlag = 100, csak AIS-látható hajók. A diagramok napi adatok; az állapot a WTO megjegyzéseiből származik.",
       "title": "Hormuzi kereskedelemkövető",
       "noData": "Nincs adat",
       "notAvailable": "N/A",
@@ -2606,11 +2784,13 @@
         "unavailable": "Hormuz adatok nem érhetőek el",
         "failedToLoad": "Betöltés sikertelen"
       },
-      "analysisDate": "WTO elemzés {{date}}",
+      "analysisDate": "WTO-kommentár {{date}}",
       "indexNote": "Szállítmányi index térfogat szerint, 2025. január–márciusi átlag = 100",
       "units": {
         "index": "index"
-      }
+      },
+      "dataThrough": "Napi adatok eddig: {{date}}",
+      "noShipments": "Nincs szállítmány rögzítve {{from}} és {{to}} között"
     },
     "liveWebcams": {
       "infoTooltip": "<strong>Live Webcams</strong> Élő kameranyitások geopolitikailag szignifikáns helyekről világszerte: konfliktuszónák, fővárosok, határátkelések és stratégiai szűk keresztmetszetek. Streamek YouTube-ból és közös hálózatokból."
@@ -2644,7 +2824,13 @@
       "headline": "Napi AI-összefoglalók e-mailben vagy Slacken",
       "tagline": "plusz WM Analyst, riasztási szabályok és MCP a Claudehez",
       "cta": "Frissítés Pro-ra →",
-      "dismiss": "Eltüntetés"
+      "dismiss": "Eltüntetés",
+      "promoBadge": "Meghosszabbított Black Friday",
+      "promoHeadline": "{{savings}}% kedvezmény a Pro verzióra első évben",
+      "promoTagline": "{{perMonth}} havonként {{monthly}} helyett, éves számlázással. Bármikor lemondható. Lejár: {{date}}.",
+      "promoHeadlineYearlyOnly": "{{percent}}% kedvezmény a Pro Éves verzióra első évben",
+      "promoTaglineYearlyOnly": "Bármikor lemondható. Lejár: {{date}}.",
+      "promoCta": "Ajánlat aktiválása"
     },
     "billingState": {
       "onHoldDesc": "A fizetés sikertelen. Frissítse fizetési módját a prémium hozzáférés visszaállításához.",
@@ -2670,6 +2856,9 @@
       "retry": "Próbáld újra",
       "retrying": "Újrapróbálás…",
       "dismiss": "Eltüntetés"
+    },
+    "checkoutPendingBanner": {
+      "message": "Nem tudtuk megerősíteni a fizetést. Ha jóváhagyta, az előfizetés automatikusan elindul. Ha nem, próbálja újra."
     },
     "proActivation": {
       "badge": "PRO",
@@ -2767,7 +2956,7 @@
     },
     "sanctionsPressure": {
       "title": "Szankciók & Kijelölések",
-      "infoTooltip": "Az Office of Foreign Assets Control Kijelölt Nationals és Consolidated Lists, valamint a Global Affairs Canada SEMA/JVCFOA lezárások. Megmutatja, mely országok szembesülnek a legmagasabb lezárási nyomással, mely programok hajtják azt, és mi volt az utolsó frissítés óta új hozzáadott.",
+      "infoTooltip": "OFAC SDN és összevont listák, valamint Kanada SEMA/JVCFOA szankciói. Az országok sorai közvetlen kapcsolatokat használnak. A hajólobogók és a repülőgép-lajstromok külön szerepelnek a nyilvántartásokban; egy ország nulla eszközszáma nem jelenti a szankcionált eszközök hiányát.",
       "loading": "Szankció adatok betöltése...",
       "unavailable": "Szankció adatok nem érhetőek el.",
       "summary": {
@@ -2779,7 +2968,9 @@
       "sections": {
         "countries": "Szankcionált országok",
         "entries": "Legutóbbi bejelentések",
-        "programs": "Programok"
+        "programs": "Programok",
+        "flagRegistries": "Hajólobogó- és légijármű-nyilvántartások",
+        "regulationTargets": "A SEMA-rendeletek célországai"
       },
       "empty": {
         "countries": "Nincs országattribúció elérhető.",
@@ -2789,7 +2980,7 @@
       "footer": {
         "updated": "Frissítve: {{time}}",
         "dataset": "adatkészlet {{date}}",
-        "source": "Forrás: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Forrás: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} új",
@@ -2802,7 +2993,8 @@
         "unattributed": "Nem tulajdonított",
         "program": "Program",
         "undated": "Dátum nélkül"
-      }
+      },
+      "targetExplanation": "A rendeletek célországai nem igazolják az állampolgárságot vagy a címet. Nem szerepelnek az országkockázati pontszámokban és az összefoglalókban."
     },
     "radiationWatch": {
       "title": "Sugárzásfigyelés",
@@ -2876,7 +3068,21 @@
       "saved": "Utolsó ismert frissítés {{time}} · Frissítések keresése",
       "savedOffline": "Utolsó ismert frissítés {{time}} · Nincs kapcsolat",
       "localSignals": "A betöltött irányítópult-jelzések alapján",
-      "emptySaved": "Az utolsó ismert frissítésben nem volt konvergencia."
+      "emptySaved": "Az utolsó ismert frissítésben nem volt konvergencia.",
+      "signalTypes": {
+        "militaryFlight": "Katonai repülés",
+        "militaryVessel": "Katonai hajó",
+        "aisGap": "AIS-kiesés",
+        "conflictEvent": "Konfliktusesemény",
+        "escalationOutage": "Kommunikációs kiesés",
+        "newsSeverity": "Súlyos hírek",
+        "sanctionsNews": "Szankciós hírek",
+        "marketMove": "Piaci mozgás",
+        "commoditySpike": "Nyersanyag-ugrás",
+        "earthquake": "Földrengés",
+        "infraOutage": "Infrastruktúra-kiesés",
+        "other": "Jelzés"
+      }
     },
     "thermalEscalation": {
       "title": "Hőmérsékleti Eszkaláció",
@@ -3178,6 +3384,231 @@
           "placeholder": "Opcionális"
         }
       }
+    },
+    "githubStarPrompt": {
+      "title": "Tetszik a World Monitor?",
+      "body": "A GitHub-on adott csillag segít másoknak megtalálni.",
+      "star": "Csillagozás a GitHubon",
+      "dismiss": "Bezárás és többé ne kérdezz rá"
+    },
+    "reservoirLevels": {
+      "note": "Vízfelszín szintje a NASA ICESat-2 műholdas lidarja alapján. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé, ezért ez hetek és évszakok változását követi, nem napokét. Csak vízszint, nem térfogat.",
+      "source": "Forrás:",
+      "processedWith": "feldolgozás:",
+      "empty": "Még nincs mérés",
+      "filterEmpty": "Egy víztest sem felel meg ennek a szűrőnek",
+      "unavailable": "A vízszintadatok jelenleg nem érhetők el",
+      "filterLabel": "Víztestek szűrése",
+      "filter": {
+        "all": "Mind",
+        "attention": "Figyelmet igényel",
+        "transboundary": "Határokon átnyúló"
+      },
+      "status": {
+        "record_low": "Rekordalacsony",
+        "record_high": "Rekordmagas",
+        "falling_fast": "Gyorsan csökken",
+        "rising_fast": "Gyorsan emelkedik",
+        "low": "Alacsony az évszakhoz",
+        "high": "Magas az évszakhoz",
+        "normal": "Szokásos",
+        "insufficient_history": "Túl rövid előzmény",
+        "no_recent_data": "Nincs friss áthaladás",
+        "lowInRange": "Alacsony a tartományában",
+        "highInRange": "Magas a tartományában"
+      },
+      "vsUsual": "{{value}} a szokásoshoz képest ({{month}})",
+      "in12Months": "{{value}} 12 hónap alatt",
+      "noComparison": "Még nincs összevetés",
+      "measured": "mérve: {{date}} ({{age}})",
+      "noPass": "Még nincs használható áthaladás",
+      "popup": {
+        "level": "Szint",
+        "levelValue": "{{value}} tengerszint felett (EGM2008)",
+        "anomaly": "A szokásoshoz képest ({{month}})",
+        "anomalyPlain": "A hónapra szokásoshoz képest",
+        "changePrev": "Az előző áthaladás óta",
+        "change90": "90 nap alatt",
+        "change365": "12 hónap alatt",
+        "measured": "Mérés ideje",
+        "sparkline": "Vízszint 36 hónap alatt"
+      },
+      "nextPass": {
+        "label": "Következő ICESat-2 áthaladás",
+        "loading": "Betöltés…",
+        "at": "{{date}} (előrejelzés a(z) {{epoch}} pályaadatai alapján; a felhőzet blokkolhatja a lidart)",
+        "none": "Nincs mérés ebben az időszakban ({{date}}-ig); pályaadatok: {{epoch}}",
+        "unavailable": "Pályaadatok nem érhetők el"
+      },
+      "siteContext": {
+        "label": "Stratégiai víztározó ezen a helyen"
+      },
+      "energyContext": {
+        "heading": "Stratégiai víztározók",
+        "hydro": "Vízenergia: a primer energia {{share}}%-a"
+      },
+      "countryEvidence": {
+        "heading": "Vízszintek",
+        "empty": "Az ország egyetlen stratégiai tározója sincs az utolsó áthaladáskor a szezonális alapvonalán kívül.",
+        "measured": "Mérve: {{date}}"
+      },
+      "card": {
+        "measured": "Mérve: {{date}} · {{age}}",
+        "noCrossing": "ebben az ablakban nincs ({{date}}-ig)",
+        "crossing": "Várható ICESat-2 átvonulás",
+        "summary": "{{total}} tározóból {{beyond}} a szezonális alapvonalon kívül",
+        "latestPass": "utolsó ICESat-2 áthaladás: {{date}}",
+        "sparkline": "36 havi szint, a szezonális alapvonal szaggatott vonallal",
+        "source": "NASA ICESat-2 ATL13 / ATL06 (NSIDC). Lidaros vízfelszín-szintek dátumozott áthaladásokból, nem élő értékek vagy tárolt térfogatok."
+      },
+      "water": {
+        "heading": "Víz: {{name}}",
+        "level": "Lidaros vízszint",
+        "extent": "Radaros vízfelület",
+        "extentValue": "{{percent}}% nyílt víz ({{area}} km²), {{date}}",
+        "extentChange": "{{delta}} pont {{date}} óta ugyanazon a pályán",
+        "extentNoComparison": "Nincs korábbi mérés ugyanazon a pályán az összevetéshez",
+        "extentNone": "Még nincs radaros mérés",
+        "unavailable": "Nem sikerült betölteni; nyissa meg újra a próbálkozáshoz",
+        "optical": "Legújabb optikai kép",
+        "opticalNone": "Nincs optikai kép 30 napon belül",
+        "note": "Minden sor egy külön átvonulásból származó, dátummal ellátott mérés, nem élő adat. A radar a víztározó magterületén méri a nyílt vizet; a szél által fodrozott víz szárazföldnek tűnhet."
+      }
+    },
+    "gridDisruptionClock": {
+      "region": "Válasszon tagállamot",
+      "unknown": "Ismeretlen",
+      "customers": "A jelentések szerint áram nélkül maradt fogyasztók",
+      "lastCustomers": "Áram nélkül maradt fogyasztók az utolsó jelentéskor",
+      "denominatorUnknown": "A megfigyelt fogyasztók teljes száma ismeretlen",
+      "tracked": "Megfigyelt fogyasztók száma: {{amount}}",
+      "dataAge": "A jelentés óta",
+      "minutes": "{{amount}} perc",
+      "hours": "{{amount}} óra",
+      "warnings": "Figyelmeztetések",
+      "recovery": "Jelentett változások",
+      "decreased": "A jelentett adatok szerint {{amount}} fogyasztóval kevesebb van áram nélkül",
+      "increased": "A jelentett adatok szerint {{amount}} fogyasztóval több van áram nélkül",
+      "unchanged": "A jelentett létszám változatlan",
+      "since": "ettől az időponttól",
+      "peakLoad": "A szokásos csúcsterhelés {{percent}}%-át ismét ki tudják szolgálni",
+      "noComparison": "Nincsenek összehasonlítható adatok az áram nélkül maradt fogyasztók számáról.",
+      "history": "Az áram nélkül maradt fogyasztók száma a legutóbbi jelentésekben ({{total}})",
+      "priorNotice": "Korábban kiadott figyelmeztetés",
+      "sources": "A figyelmeztetési források lefedettsége",
+      "operatorLink": "A hálózati közlemények itt érhetők el:",
+      "issued": "Kiadva",
+      "until": "érvényes eddig",
+      "noActive": "A figyelt forrásokban nincs érvényes figyelmeztetés.",
+      "unknownWarnings": "A figyelmeztetések lefedettsége jelenleg hiányos.",
+      "noObservation": "Az aktuális szám és a lefedettség nem ismert.",
+      "loadError": "Az áramkimaradásokról jelenleg nincsenek adatok.",
+      "retained": "A frissítés sikertelen. Az utolsó beérkezett jelentés látható.",
+      "phase": {
+        "unknown": "A hatás ismeretlen",
+        "monitoring": "Megfigyelés",
+        "watch": "Készenlét",
+        "disrupted": "Áramkimaradást jelentettek",
+        "recovering": "Folyamatban lévő helyreállítást jelentettek",
+        "restored": "Az ellátás helyreállítását jelentették"
+      },
+      "kind": {
+        "grid": "Hálózati közlemény",
+        "weather": "Időjárási riasztás",
+        "space-weather": "Űridőjárás"
+      },
+      "checks": {
+        "available": "Ellenőrizve",
+        "unavailable": "Nem érhető el",
+        "not_monitored": "Tájékozódjon közvetlenül a hálózatüzemeltetőnél",
+        "stale": "A legutóbbi ellenőrzés elavult"
+      },
+      "warningAge": "Az első, még érvényes figyelmeztetés óta",
+      "days": "{{amount}} nap"
+    },
+    "externalNavigation": {
+      "blocked": "A böngésződ letiltotta az új fület.",
+      "openLink": "{{host}} megnyitása"
+    },
+    "mediaPerspective": {
+      "tooltip": "Milyen típusú médiumok számoltak be az egyes hírekről, melyek nem, és hogyan számoltak be az egyes országok médiumai egy kiválasztott országról.",
+      "tabStories": "Hírek",
+      "tabCountries": "Országok",
+      "outletCount": "Médiumok: {{count}}",
+      "headlineCount": "Címek: {{count}}",
+      "groups": {
+        "state": "Államhoz kötődő médiumok",
+        "wire": "Hírügynökségek",
+        "mainstream": "Nagy hírmédiumok",
+        "official": "Kormányzati és hivatalos források",
+        "specialist": "Szak- és elemző médiumok",
+        "other": "Egyéb vagy nem ellenőrzött médiumok"
+      },
+      "loadingStories": "Tudósítások betöltése a hírcsatornákból…",
+      "noStories": "Még egyik hírről sem számolt be 3 vagy több médium.",
+      "storyMethodCluster": "Minden hír egy hírcsoport címeit fogja össze. Csak azok a hírek jelennek meg, amelyekről 3 vagy több különböző médium beszámolt.",
+      "storyMethodGroups": "A médiumcsoportok a WorldMonitor ellenőrzött forráslistájából származnak: először az állami kötődés, majd a médium típusa.",
+      "storyMethodNoCoverage": "A „Nincs tudósítás” azokat a csoportokat sorolja fel, amelyek más aktuális hírekről beszámoltak, erről azonban nem.",
+      "storyMethodWording": "Az „Eltérő megfogalmazás” azt a címet jelöli, amely több olyan szót használ, amelyet egyetlen másik médium sem használt ugyanarra a hírre. Csak a hír fő nyelvén írt címeket hasonlítjuk össze.",
+      "coveredBy": "Beszámolt róla",
+      "noCoverageFrom": "Nincs tudósítás innen:",
+      "differentWording": "Eltérő megfogalmazás",
+      "uniqueWords": "Csak ez a médium által használt szavak: {{terms}}",
+      "chooseCountryPrompt": "Válasszon országot, hogy lássa, hogyan számoltak be róla az egyes országok médiumai.",
+      "readingCountry": "Tudósítások olvasása erről: {{country}}…",
+      "countryUnavailable": "Az ország tudósításait most nem sikerült beolvasni.",
+      "tryAgain": "Újra",
+      "countryCovered": "Érintett ország",
+      "chooseCountry": "Válasszon országot",
+      "outletsFrom": "Médiumok innen:",
+      "allCountries": "Minden ország",
+      "partial": "Néhány csatorna nem töltődött be. Ez a nézet hiányos.",
+      "noOutletCovered": "Ebben az időszakban egyetlen médium sem számolt be erről: {{country}}.",
+      "framingNotLabelled": "A keretezés még nincs címkézve.",
+      "outletCountry": "A médium országa: {{country}}",
+      "notRecorded": "Nincs rögzítve",
+      "audienceDomestic": "Hazai közönség",
+      "audienceInternational": "Nemzetközi közönség",
+      "audienceUnknown": "Közönség nincs rögzítve",
+      "framing": "Keretezés: {{counts}}",
+      "framingFavorable": "Kedvező: {{count}}",
+      "framingNeutral": "Semleges: {{count}}",
+      "framingCritical": "Kritikus: {{count}}",
+      "framingHostile": "Ellenséges: {{count}}",
+      "framingUnlabeled": "Címkézetlen: {{count}}",
+      "noCoverageFromCountries": "Nincs tudósítás ezen országok médiumaitól:",
+      "chooseRegionHint": "Válassza ki, honnan származnak a médiumok, hogy lássa, mely országokból nem volt tudósítás.",
+      "unattributed": "Címek rögzített anyaország nélküli médiumoktól: {{count}}.",
+      "countryMethodScope": "Az elmúlt {{hours}} óra címei, amelyek említik ezt: {{country}}, a médium anyaországa és célközönsége szerint csoportosítva.",
+      "countryMethodFeeds": "Beolvasott csatornák: {{cached}} / {{total}}.",
+      "countryMethodLabels": "Keretezési címkék: {{method}}.",
+      "countryMethodNoLabels": "Keretezési címkék: még nincsenek.",
+      "howBuilt": "Hogyan készül ez a nézet",
+      "upgrade": "Váltás Pro-ra",
+      "gateDescription": "Az országonkénti tudósítás a Pro része. Nézze meg, hogyan számoltak be az egyes országok médiumai bármely országról, és honnan hiányzott a tudósítás.",
+      "noOutletFromRegion": "Ebben az időszakban egyetlen {{region}} régióbeli médium sem számolt be erről: {{country}}.",
+      "intlOrganisations": "Nemzetközi szervezetek",
+      "checkingPlan": "Az előfizetés ellenőrzése…",
+      "storyMethodSharedWording": "Az „Azonos szövegezés” öt vagy több egymást követő szót mutat, amely különböző szerkesztőségek címeiben megegyezik. Hírügynökségi anyag, ha a Reuters, az AP vagy az AFP is ugyanezeket a szavakat használta, vagy egy cím valamelyiküket forrásként nevezi meg. Az egyezés azt mutatja, hogy a szavak azonosak, azt nem, hogy miért.",
+      "sameWording": "Azonos szövegezés",
+      "sameWordingWire": "Hírügynökségi anyag, médiumok: {{count}}",
+      "sameWordingUnrelated": "Nem kapcsolódó médiumok: {{count}}",
+      "audienceDiaspora": "Diaszpóra közönség"
+    },
+    "widgetBuilder": {
+      "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
+    },
+    "ukraineSirens": {
+      "checking": "Ukrajnai légirtvény-riasztások ellenőrzése...",
+      "noAlerts": "Nincsenek aktív riasztások a {{total}} megfigyelésben lévő régióban",
+      "unavailable": "Szirénafeed nem elérhető",
+      "reasonStale": "A felsőbb szintű feed időbélyege 10 percnél régebbi — az all-clear nem jelenik meg.",
+      "reasonFrozen": "A felsőbb szintű riasztási feed megrekedtnek tűnik (nincs új aktív riasztás több mint 24 órája).",
+      "reasonOffline": "Nem lehet elérni az Ukrajnai légirtvény-riasztási feedet.",
+      "activeSirens": "{{count}} a {{total}} régióból légirtvény-riasztás alatt",
+      "clearing": "tisztítás",
+      "justNow": "éppen most",
+      "infoTooltip": "<strong>Ukrajna szirénái</strong><br>Oblaszszintű ukrajnai légirtvény-riasztások az Ubilling Aerial Alerts szolgáltatáson keresztül, 15 másodpercenként lekérdezve.<br><br>Kizárja a 2022-es állandó riasztásokat (Luhanszk oblaszt, Szevasztopol, Krím) és 90 másodpercig megtartja a törölt riasztásokat a villogás megelőzésére."
     }
   },
   "popups": {
@@ -3215,7 +3646,6 @@
       }
     },
     "protest": {
-      "acledVerified": "ACLED (ellenőrzött)",
       "gdelt": "GDELT",
       "records": "rekord",
       "mediaSignal": "Nem ellenőrzött médiajelzés",
@@ -3373,7 +3803,11 @@
       "health": {
         "evidence": "EGÉSZSÉGÜGYI BIZONYÍTÉK"
       },
-      "description": "Tengeralatti telekommunikációs kábel a nemzetközi internet forgalom szállítására. Ezek a száloptikai kábelek a globális internetkapcsolat gerincét képezik, az interkontinentális adatok 95%-át továbbítják."
+      "description": "Tengeralatti telekommunikációs kábel a nemzetközi internet forgalom szállítására. Ezek a száloptikai kábelek a globális internetkapcsolat gerincét képezik, az interkontinentális adatok 95%-át továbbítják.",
+      "history": "Az NGA által legutóbb jelentett tevékenység",
+      "routeHistory": "Útvonal előzményei · A kábel nem igazolt",
+      "routeNotice": "Útvonalértesítés · A kábel nem igazolt",
+      "countryContext": "Országon belüli zavar · Az ok nem igazolt"
     },
     "repairShip": {
       "note": "A javítóhajó követésből aktív bevetés látható a hibahely felé.",
@@ -3448,10 +3882,10 @@
     "fatalities": "HALÁLOZÁSOK",
     "actors": "SZEREPLŐK",
     "near": "Közelében",
-    "moreEvents": "további események",
     "monitoring": "Monitorozás",
     "viewUSGS": "Megtekintés az USGS-en",
     "viewNRCan": "Megtekintés az Earthquakes Canada-n",
+    "viewEMSC": "Megtekintés az EMSC-en",
     "expired": "Lejárt",
     "timeAgo": {
       "s": "{{count}}s ezzel ezelőtt",
@@ -3496,7 +3930,11 @@
         "sourceDate": "A forrás közzétételének dátuma",
         "metadataReviewedAt": "Metaadatok ellenőrzése",
         "firstOperationalDate": "Első üzembe helyezés dátuma (adatkészlet)",
-        "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak."
+        "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak.",
+        "leadSponsor": "Vezető szponzor (Sovereign AI Index)",
+        "budget": "Bejelentett projektköltségvetés",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers adatkészlet"
       },
       "status": {
         "existing": "MŰKÖDIK",
@@ -3510,20 +3948,16 @@
       "sector": "SZEKTOR",
       "attribution": "Adatok: Epoch AI GPU fürtök",
       "chips": "chipek",
-      "cluster": {
-        "title": "{{count}} adatközpont",
-        "totalChips": "ÖSSZES CHIP",
-        "totalPower": "ÖSSZES TELJESÍTMÉNY",
-        "operational": "MŰKÖDŐ",
-        "planned": "TERVEZETT",
-        "moreDataCenters": "+ {{count}} további adatközpont",
-        "sampledSites": "{{count}} hely mintavételes listáját mutatjuk."
-      },
       "sectors": {
         "private": "Magán",
         "public": "Állami",
         "publicPrivate": "Állami/magán"
-      }
+      },
+      "attributionSovereign": "Adatok: CNAS Sovereign AI Index",
+      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index",
+      "attributionFrontier": "Adatok: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Adatok: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EGYENÉRTÉKESEK (BECSÜLT)"
     },
     "startupHub": {
       "tiers": {
@@ -3697,13 +4131,23 @@
     },
     "financialCenter": {
       "gfciRank": "GFCI RANGSOR",
-      "specialties": "SZAKTERÜLETEK"
+      "specialties": "SZAKTERÜLETEK",
+      "types": {
+        "global": "Globális",
+        "regional": "Regionális",
+        "offshore": "Offshore"
+      }
     },
     "centralBank": {
       "currency": "VALUTA"
     },
     "commodityHub": {
-      "commodities": "ÁRUCIKKEK"
+      "commodities": "ÁRUCIKKEK",
+      "types": {
+        "exchange": "Tőzsde",
+        "port": "Kikötő",
+        "refinery": "Olajfinomító"
+      }
     },
     "iranEvent": {
       "relatedEvents": "Kapcsolódó események"
@@ -3750,13 +4194,16 @@
       "unknown": "Ismeretlen",
       "critical": "Kritikus",
       "high": "Magas",
+      "veryHigh": "Nagyon magas",
       "medium": "Közepes",
       "low": "Alacsony",
+      "veryLow": "Nagyon alacsony",
       "elevated": "Emelkedett",
       "normal": "Normál",
       "spike": "Kiugrás",
       "watch": "Figyelés",
-      "stable": "Stabil"
+      "stable": "Stabil",
+      "confirmed": "Megerősített"
     },
     "statusValues": {
       "active": "Aktív",
@@ -3788,7 +4235,10 @@
       "operational": "Üzemel",
       "reduced": "Csökkentett",
       "offline": "Üzemen kívül",
-      "disputed": "Vitatott"
+      "disputed": "Vitatott",
+      "flowing": "Áramlik",
+      "cancelled": "Törölve",
+      "closed": "Lezárva"
     },
     "aptTactics": {
       "reconnaissance": "Felderítés",
@@ -3944,7 +4394,6 @@
         "conflictSince": "Konfliktus kezdete",
         "peaceAgreements": "Békemegállapodások",
         "recordedFatalities": "Rögzített halálos áldozatok",
-        "totalFatalities": "Összes halálos áldozat",
         "operationalSince": "Üzemel ekkortól",
         "treaties": "Szerződések",
         "iaeaStatus": "NAÜ-státusz",
@@ -4154,6 +4603,68 @@
       "yellowWarning": "Sárga figyelmeztetés",
       "orangeWarning": "Narancs figyelmeztetés",
       "redWarning": "Piros figyelmeztetés"
+    },
+    "displacement": {
+      "event": "Esemény",
+      "cause": "Ok",
+      "date": "Dátum",
+      "operation": "Művelet",
+      "reportDate": "Jelentés dátuma",
+      "measure": "Mérőszám",
+      "kinds": {
+        "outflow": "Kiáramlás",
+        "return": "Visszatérők",
+        "arrival": "Érkezők",
+        "death": "Halálesetek",
+        "encounter": "Határon rögzített esetek"
+      }
+    },
+    "hotspotActivity": {
+      "breaking": "Friss hírek",
+      "high": "Magas aktivitás",
+      "elevated": "Megemelkedett aktivitás",
+      "recent": "Friss említések"
+    },
+    "aiLab": {
+      "types": {
+        "corporate": "VÁLLALATI",
+        "academic": "TUDOMÁNYOS",
+        "government": "KORMÁNYZATI",
+        "nonprofit": "NONPROFIT",
+        "industry": "IPARI",
+        "researchInstitute": "KUTATÓINTÉZET"
+      },
+      "founded": "ALAPÍTVA",
+      "parent": "ANYASZERVEZET",
+      "focusAreas": "FÓKUSZTERÜLETEK",
+      "labsCount": "{{count}} LABOR"
+    },
+    "cyberIncident": {
+      "countryTitle": "Jelentett kibertámadások: {{country}}",
+      "kinds": {
+        "breach": "Adatszivárgás",
+        "ransomware": "Zsarolóprogram",
+        "ddos": "DDoS-támadás",
+        "intrusion": "Behatolás",
+        "other": "Kibertámadás"
+      },
+      "firstReported": "Első jelentés",
+      "lastReported": "Utolsó jelentés",
+      "sources": "Forráscímek",
+      "countryLevel": "Ehhez a jelölőhöz nincs egyetlen szervezet sem hozzárendelve.",
+      "method": "Egy nyelvi modell ezekből a hírcikkekből és összefoglalóikból olvasta ki az áldozatot és a támadás típusát. A jelölő az áldozat országa szerint helyezkedik el, nem egy címen."
+    },
+    "allDataCenter": {
+      "title": "Adatközpont",
+      "unnamed": "Névtelen adatközpont",
+      "operator": "OPERÁTOR",
+      "country": "ORSZÁG",
+      "itPower": "IT-TELJESÍTMÉNY",
+      "powerSource": "451 Research",
+      "noteOsm": "Az OpenStreetMap önkéntesei által feltérképezve. Az országonkénti lefedettség egyenlőtlen, és egy itt szereplő bejegyzés nem jelzi, hogy mit üzemeltet bent.",
+      "note451": "A hely egy kutatási adatkészletből származik; nincsen neve. Az országonkénti lefedettség egyenlőtlen.",
+      "viewOnOsm": "Megtekintés az OpenStreetMap oldalon",
+      "dataset": "PNNL Global Data Center Environmental Footprint adatkészlet (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4242,12 +4753,16 @@
     "indexFell": "Az instabilitási index {{from}}-ről {{to}}-ra csökkent ({{change}}). Tényező: {{driver}}",
     "geoAlert": "Földrajzi riasztás: {{location}}",
     "cascadeAlert": "Infrastruktúra-kaszkád riasztás",
-    "infraAlert": "Infrastruktúra riasztás: {{name}}",
-    "countriesAffected": "{{count}} ország érintett, legnagyobb hatás: {{impact}}",
     "alert": "Riasztás: {{location}}",
     "multipleRegions": "Több régió",
     "trending": "„{{term}}\" Trending - {{count}} említés {{hours}}h alatt",
-    "eventsDetected": "{{count}} esemény észlelve a régióban ({{lat}}°, {{lon}}°)"
+    "eventsDetected": "{{count}} esemény észlelve: {{types}} ({{lat}}°, {{lon}}°)",
+    "eventTypes": {
+      "protest": "tüntetések",
+      "military_flight": "katonai repülések",
+      "military_vessel": "haditengerészeti hajók",
+      "earthquake": "szeizmikus aktivitás"
+    }
   },
   "intel": {
     "topics": {
@@ -4322,7 +4837,6 @@
     "security": "Biztonság",
     "information": "Információ",
     "shareStory": "Történet megosztása",
-    "exportImage": "Kép exportálása",
     "exportPdf": "PDF exportálása",
     "new": "ÚJ",
     "live": "ÉLŐ",
@@ -4336,6 +4850,11 @@
     "all": "Összes",
     "dismiss": "Bezárás"
   },
+  "telegramReconnect": {
+    "label": "Telegram-értesítések",
+    "message": "A Telegram-összefoglalók küldése szünetel. Erősítse meg a csevegést az értesítési beállításokban.",
+    "action": "Telegram újracsatlakoztatása"
+  },
   "connectivity": {
     "offlineCached": "Offline — {{freshness}} időpontjából származó gyorsítótárazott adatok megjelenítése.",
     "offlineUnavailable": "Offline — az élő adatok jelenleg nem érhetők el.",
@@ -4343,13 +4862,9 @@
   },
   "preferences": {
     "display": "Megjelenítés",
-    "intelligence": "Intelligencia",
-    "media": "Média",
-    "panels": "Panelek",
     "dataAndCommunity": "Adatok és közösség",
     "theme": "Téma",
     "themeDesc": "Automatikusan követi a rendszer beállítását.",
-    "themeAuto": "Automatikus (rendszerbeállítás követése)",
     "themeDark": "Sötét",
     "themeLight": "Világos",
     "mapProvider": "Térképcsempe-szolgáltató",
@@ -4404,7 +4919,9 @@
         "lapsed": "A fiók Pro csomagja nem aktív.",
         "unavailable": "Nem lehetett elérni a World Monitort a kulcs ellenőrzéséhez. Próbálja újra később."
       }
-    }
+    },
+    "productAnalytics": "Termékanalitika",
+    "productAnalyticsDesc": "Feljegyezzük az oldalnézeteket és a funkciók használatát, hogy lássuk, mi működik. Bejelentkezéskor az események az azonosítódat és a csomagod adatait tartalmazzák. Kapcsold ki, hogy megállítsd a termékanalitikát; egy bejelentkezett fiók megtartja a választást minden eszközön."
   },
   "premium": {
     "pro": "PRO",
@@ -4416,20 +4933,24 @@
     "features": {
       "orefSirens1": "Valós idejű izraeli rakéta- és légicsapás-riasztások",
       "orefSirens2": "Szirénazóna térképezése veszélyforrás besorolással",
-      "telegramIntel1": "Kurátorált Telegram nyílt forráskódú hírszerzési csatornák",
-      "telegramIntel2": "Közeli valós idejű konfliktus- és geopolitikai frissítések",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Valós idejű oblaszszintű ukrajnai légirtvény-riasztások",
+      "ukraineSirens2": "DST-kompatibilis Kijev feed elavulás- és befagyott-felsőszint védelmekkel"
     }
   },
   "contextMenu": {
     "openCountryBrief": "Országbeszámoló megnyitása",
-    "copyCoordinates": "Koordináták másolása"
+    "copyCoordinates": "Koordináták másolása",
+    "satellitePasses": "Műholdas áthaladások itt",
+    "imageryEvidenceHere": "Képi bizonyíték itt"
   },
   "auth": {
     "signIn": "Bejelentkezés",
     "createAccount": "Fiók létrehozása",
+    "freeReason": "Ingyenes: elrendezés és riasztások mentése",
     "settings": "Beállítások",
+    "planBilling": "Csomag és számlázás",
     "passkeyOffer": {}
   },
   "mcp": {
@@ -4473,7 +4994,17 @@
     "renameHint": "{{name}} — dupla kattintás az átnevezéshez",
     "deleteTab": "Fül törlése",
     "deleteTabAria": "{{name}} fül törlése",
-    "tabNameAria": "Fül neve"
+    "tabNameAria": "Fül neve",
+    "addTabTitleSaved": "Új fül (az elmentett panelek alapján indít)",
+    "newTabOptions": "Új fül beállításai",
+    "newTabStartsDefault": "Az új fülek az alapértelmezett panelek alapján indulnak.",
+    "newTabStartsSaved": "Az új fülek az elmentett panelek alapján indulnak.",
+    "newTabOptionsHint": "A meglévő fülek nem változnak.",
+    "useThisTabPanels": "E fül paneljeit használja",
+    "useDefaultPanels": "Az alapértelmezett panelek használata",
+    "newTabPanelsNotSaved": "Nem sikerült menteni. A böngésző letiltotta a webhelytárolást.",
+    "team": "Csapat",
+    "teamDashboards": "Csapat-irányítópultok"
   },
   "theaterPresets": {
     "label": "Lefedettségi csomagok",
@@ -4521,7 +5052,8 @@
     "resilienceMissing": "Az ellenálló képesség nem érhető el",
     "noEvents": "Erre a napra nem rögzítettek kiválasztott hírcímeket. Ez nem bizonyítja az események hiányát.",
     "unlock90": "90 nap feloldása Pro csomaggal",
-    "unlock365": "365 nap feloldása API-csomaggal"
+    "unlock365": "365 nap feloldása API-csomaggal",
+    "snapshotNoteWithTime": "Napi pillanatfelvétel ({{time}} UTC) · a fenti élő Instabilitási Index napközben frissül."
   },
   "layerExplanation": {
     "labels": {
@@ -4566,6 +5098,21 @@
         "related": {
           "0": "Kína aktivitási nowcast",
           "1": "Országösszefoglaló"
+        }
+      },
+      "reservoirLevels": {
+        "category": "Éghajlat",
+        "purpose": "Megjelöli a stratégiai víztározókat és tavakat aszerint, hogyan viszonyul vízszintjük az évszakra jellemző szinthez, és milyen gyorsan változik.",
+        "source": "Szárazföldi vizek felszínmagassága a NASA ICESat-2 ATL13 adataiból az NSIDC-n keresztül, a SlideRule Earth feldolgozásával, műholdas áthaladásonként összesítve a seed-reservoir-levels szolgáltatással.",
+        "freshness": "Naponta frissül. A NASA minden áthaladást 50–70 nappal a mérés után tesz közzé, és egy tározót néhány naponta vagy nagyjából havonta mérnek újra.",
+        "confidence": "Egy áthaladás csak akkor számít, ha legalább 5 vízszakasz 0,25 m-en belül egyezik. Az évszakos összevetéshez legalább 3 korábbi év azonos időszakából kellenek áthaladások.",
+        "limitations": {
+          "0": "Csak vízszint, nem térfogat: ugyanaz a csökkenés minden tározóban más készletveszteséget jelent.",
+          "1": "Ha egy víztestnél 150 napja nem volt áthaladás, „nincs friss áthaladás” jelölést kap; az utolsó értéke, a változások és a dátum továbbra is látszanak."
+        },
+        "related": {
+          "0": "Stratégiai vízszintek panel",
+          "1": "Éghajlati anomáliák"
         }
       },
       "conflicts": {
@@ -4742,7 +5289,7 @@
         "category": "Természeti katasztrófák",
         "purpose": "Földrengéseket, súlyos katasztrófariasztásokat és aktív földmegfigyelési eseményeket mutat a helyzet áttekintéséhez.",
         "source": "USGS-földrengések, GDACS-riasztások és NASA EONET események, a természeti események szolgáltatásában összevonva.",
-        "freshness": "A természeti események 3 óránként töltődnek fel. Az USGS-földrengéseknél a leírt várakozás nagyjából 5 perces forrásütem.",
+        "freshness": "A természeti események 30 percenként töltődnek fel. Az USGS-földrengéseknél a leírt várakozás nagyjából 5 perces forrásütem.",
         "confidence": "Erős a kimutatott nyilvános katasztrófajeleknél. A megbízhatóság a veszély típusától és a forrás jelentési késésétől függ.",
         "limitations": {
           "0": "Az alacsony súlyosságú GDACS-riasztások kiszűrődnek, hogy a térkép olvasható maradjon.",
@@ -4787,6 +5334,38 @@
           "2": "Az adatfrissesség állapota",
           "3": "Hírszerzési összefoglaló"
         }
+      },
+      "fires": {
+        "category": "Természeti események",
+        "purpose": "Aktív műholdas hőanomáliákat és tűzészleléseket jelenít meg a nagyobb tüzek, ipari fáklyák és konfliktusok közeli tüzek azonosításához.",
+        "source": "NASA FIRMS műholdas hőészlelések a kanadai CWFIS és BC tűzvédelmi adatokkal egyesítve a seed-fire-detections szolgáltatáson keresztül.",
+        "freshness": "10 percenként frissül a NASA FIRMS és a tűzvédelmi ügynökségek adataiból; az egyes műholdátvonulások percektől néhány óráig késhetnek.",
+        "confidence": "A magas FRP értékű észlelések megbízható hőjelek, de a műholdak helyi kontextus nélkül nem különböztetik meg az erdőtüzet a mezőgazdasági égetéstől vagy ipari fáklyától.",
+        "limitations": {
+          "0": "A térkép frissítésenként legfeljebb 500 észlelést jelenít meg; vágás esetén a rétegsor a megjelenített/összes arányt mutatja.",
+          "1": "A sűrű felhőzet, füst vagy az átvonulások közötti szünetek késleltethetik vagy elfedhetik az aktív tüzeket."
+        },
+        "related": {
+          "0": "Természeti események réteg",
+          "1": "Időjárási riasztások réteg",
+          "2": "Éghajlati anomáliák réteg"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kiber",
+        "purpose": "Megjelöl minden országot, ahol az elmúlt 7 napban egy szervezet elleni támadásról számoltak be: adatszivárgás, zsarolóprogram, DDoS-támadás és behatolás. A jelölő az áldozatot mutatja, soha nem a támadót.",
+        "source": "A World Monitor hírösszefoglalójának kiberként besorolt hírcímei. Egy nyelvi modell megnevezi az áldozatot, annak országát és a támadás típusát, és minden jelölő azokra a hírcímekre hivatkozik, amelyekből származik.",
+        "freshness": "30 percenként készül az aktuális hírösszefoglalóból. Egy incidens az utolsó jelentés után 7 napig marad.",
+        "confidence": "Jól mutatja, mely szervezetek és országok szerepelnek áldozatként a hírekben. Egy jelentés csak akkor marad meg, ha a megnevezett áldozat szerepel a hírcímben vagy annak összefoglalójában.",
+        "limitations": {
+          "0": "A jelölő az áldozat országán áll, eltolva, hogy több is elférjen. Az országon belüli helyzete nem hordoz jelentést.",
+          "1": "A lefedettség a hírforrásokat követi: az a támadás, amelynek nincs hírcíme az összefoglalóban, nem jelenik meg, a meg nem erősített állítás pedig az időablaka végéig marad.",
+          "2": "A szervezetet meg nem nevező jelentés egyetlen országszintű jelölőként jelenik meg."
+        },
+        "related": {
+          "0": "réteg Kiber fenyegetések",
+          "1": "Kiberbiztonsági hírek panel"
+        }
       }
     },
     "fallback": {
@@ -4811,7 +5390,8 @@
     "current": "Forrás ellenőrizve",
     "reportedClaims": "A kiadó jelentései. Az állítások vizsgálata még folyamatban lehet.",
     "occurred": "Esemény",
-    "reported": "Közzétéve"
+    "reported": "Közzétéve",
+    "listed": "Rögzítve"
   },
   "panelVariants": {
     "finance": {
@@ -4835,6 +5415,895 @@
     },
     "happy": {
       "map": "Jó Hírek Térképe"
+    }
+  },
+  "pwaInstall": {
+    "title": "Alkalmazás telepítése",
+    "share": "A Safariban koppintson a Megosztás ikonra (négyzet felfelé mutató nyíllal). Előfordulhat, hogy előbb a Továbbiak menüt kell megnyitnia.",
+    "add": "Válassza a Főképernyőhöz adás lehetőséget.",
+    "confirm": "Koppintson a Hozzáadás gombra, majd nyissa meg a World Monitort a főképernyőről.",
+    "close": "Bezárás",
+    "alertsHint": "Telepítse a World Monitort a főképernyőre, hogy értesítéseket kapjon ezen az iPhone-on vagy iPaden.",
+    "how": "Telepítési útmutató"
+  },
+  "teamDashboards": {
+    "desc": "A csapatod által megosztott irányítópultok. Nyiss meg egyet, és új fülként kerül a többi mellé.",
+    "empty": "A csapatod még nem osztott meg irányítópultot. Oszd meg ezt a fület, és a csapat minden tagja megkapja a paneljeit, méreteit és térképét.",
+    "open": "{{name}} megnyitása új fülön",
+    "stopSharing": "{{name}} megosztásának leállítása",
+    "confirmStop": "Leállítod a(z) {{name}} megosztását a csapattal? A belőle már megnyitott fülek változatlanok maradnak.",
+    "shareTab": "Oszd meg ezt a fület a csapattal",
+    "shareChanges": "Oszd meg a fül módosításait a csapattal",
+    "behind": "A csapat megváltoztatta ezt az irányítópultot, miután megnyitottad.",
+    "getLatest": "Legújabb verzió letöltése",
+    "opened": "{{name}} megnyitva a csapattól.",
+    "shared": "{{name}} megosztva a csapattal.",
+    "updated": "Ez a fül most a csapat legújabb verzióját tartalmazza.",
+    "stopped": "{{name}} megosztása leállítva.",
+    "failed": "Nem sikerült elérni a csapat irányítópultjait. Próbáld újra.",
+    "limit": "A csapat már {{limit}} irányítópultot oszt meg itt. Előbb állítsd le az egyik megosztását.",
+    "focusNotEntitled": "Az Ön csomagja nem tartalmazza a fókuszált irányítópult megosztásának lehetőségét. Törölje ennek a lapnak a fókuszát a panelek megosztásához.",
+    "focusUnreadable": "{{name}} olyan fókusszal rendelkezik, amelyet ez a verzió nem tud megjeleníteni. Frissítse az oldalt a frissítéshez, majd nyissa meg újra."
+  },
+  "focus": {
+    "barLabel": "Fókusz",
+    "summary": "Fókuszálva erre: {{countries}}",
+    "neighboursOff": "Szomszédok nem szerepelnek",
+    "chosenLabel": "Kiválasztott",
+    "neighboursLabel": "Szomszédok",
+    "neighbourItem": "Szomszéd: {{name}}",
+    "range": "{{start}} – {{end}}",
+    "windowEnded": "Időablak vége: {{date}}",
+    "windowStarts": "Kezdete: {{date}}",
+    "windowUntil": "Időablak vége: {{date}}",
+    "windowFrom": "Kezdete: {{date}}",
+    "edit": "Szerkesztés",
+    "clear": "Törlés",
+    "clearAria": "Törölje a fókuszt és jelenítse meg az egész világot",
+    "clearFocus": "Fókusz törlése",
+    "notFiltered": "Nincs szűrve",
+    "notFilteredGlobal": "Globális adatok: nem szűrve ország szerint",
+    "notFilteredYet": "Még nem szűrve ország szerint",
+    "gateSignedOutDesc": "Jelentkezzen be egy irányítópult-lap fókuszálásához az Ön által lefedett országokra.",
+    "gateUpgradeDesc": "A lap fókuszálása kiválasztott országokra Pro Business, API Business és Enterprise csomagban érhető el.",
+    "gateUpgradeCta": "Frissítés",
+    "tabButton": "Fókusz",
+    "tabButtonTitle": "Ennek a lapnak a fókuszálása a kiválasztott országokra",
+    "tabButtonTitleActive": "Ennek a lapnak a fókuszának szerkesztése",
+    "newTitle": "Lap fókuszálása",
+    "editTitle": "Fókusz szerkesztése",
+    "intro": "Az ország szerint szűrhető panelek csak ezeket az országokat mutatják. A többiek azt jelzik: „Nincs szűrve\".",
+    "countriesLabel": "Országok",
+    "count": "{{n}} / {{max}}",
+    "searchPlaceholder": "Országok keresése",
+    "resultsLabel": "Megegyező országok",
+    "limitReached": "{{max}} országot választott ki, amely a maximális a fókuszban.",
+    "removeCountry": "{{name}} eltávolítása",
+    "includeNeighbours": "Szomszéd országok bevonása",
+    "neighboursHint": "A kockázat átlépi a határokat. A szomszédok így jelölve vannak, és nem számítanak bele a {{max}} országba.",
+    "startLabel": "Ettől (nem kötelező)",
+    "endLabel": "Eddig (nem kötelező)",
+    "datesHint": "Utazáshoz vagy feladathoz. Amikor az időablak vége érkezik, a fókusz megmarad, és a sáv ezt jelzi.",
+    "errorNoCountries": "Válasszon legalább egy országot.",
+    "errorTooMany": "A fókusz legfeljebb {{max}} országot tartalmazhat.",
+    "errorDates": "A befejezési dátum a kezdési dátum előtt van.",
+    "save": "Mentés",
+    "cancel": "Mégse",
+    "saved": "Ez a lap fókusza: {{countries}}.",
+    "cleared": "Fókusz törölve. Ez a lap a világot mutatja.",
+    "notSaved": "Nem sikerült menteni. A böngésző blokkolja az oldal tárolását.",
+    "plusNeighbours_one": "+ {{count}} szomszéd",
+    "plusNeighbours_other": "+ {{count}} szomszéd",
+    "filter": {
+      "showing": "{{countries}} megjelenítése",
+      "showingNeighbours": "{{countries}} + szomszédos országok megjelenítése",
+      "showAll": "Összes megjelenítése",
+      "focusOff": "Fókusz ki ebben a panelben: minden megjelenik",
+      "applyFocus": "Fókusz alkalmazása",
+      "applyFocusAria": "Panel szűrése a fókuszra újra",
+      "show": "Megjelenítés",
+      "hide": "Elrejtés",
+      "noCountryTag": "Nincs ország",
+      "emptyHint": "Minden más fent számításba van véve.",
+      "emptyNews": "Nincs híradás ezekből az országokból az aktuális manchetekben",
+      "emptyAdvisories": "Nincsenek utazási tanácsok ezekre az országokra",
+      "emptyConflict": "Nincsenek UCDP konfliktus események ezekre az országokra",
+      "emptyConflictPartial": "Nincsenek konfliktus események ezekre az országokra az utolsó események között. A teljes lista nem töltődött be.",
+      "loadingConflict": "Összes konfliktus esemény betöltése ezekre az országokra…",
+      "emptyAirports": "A megfigyelt repülőterek közül egyik sem található ezekben az országokban",
+      "emptyFlights": "Nincsenek járatok ezekből vagy ezekbe az országokba ezen a táblán",
+      "emptyAviationNews": "Nincsenek repülési hírek ezekre az országokra az utolsó 24 órában",
+      "tabNotFiltered": "Ez a fül nincs szűrve ország szerint",
+      "hidden_one": "{{count}} elrejtve a fókusz által",
+      "hidden_other": "{{count}} elrejtve a fókusz által",
+      "showAllAria_one": "Minden megjelenítése ebben a panelben, beleértve {{count}} elemet a fókuszon kívülről",
+      "showAllAria_other": "Minden megjelenítése ebben a panelben, beleértve {{count}} elemet a fókuszon kívülről",
+      "unattributed_one": "{{count}} elem ország nélkül",
+      "unattributed_other": "{{count}} elem ország nélkül",
+      "showUnattributedAria_one": "{{count}} elem megjelenítése ország nélkül",
+      "showUnattributedAria_other": "{{count}} elem megjelenítése ország nélkül",
+      "hideUnattributedAria_one": "{{count}} elem elrejtése ország nélkül",
+      "hideUnattributedAria_other": "{{count}} elem elrejtése ország nélkül",
+      "partialConflict": "Konfliktusesemények jelenítve meg a legutóbbi 150-ből. A teljes lista nem töltődött be.",
+      "partialConflictLoading": "Konfliktusesemények megjelenítése az utolsó 150-ből, miközben a teljes lista betöltődik.",
+      "emptyInstability": "Nincs stabilitási pontszám ezekhez az országokhoz",
+      "emptyOutbreaks": "Nincs megbetegedési kitörés ezekhez az országokhoz",
+      "emptyOutages": "Nincs internetszünet ezekhez az országokhoz",
+      "emptyRadiation": "Nincs sugárzási érték ezekhez az országokhoz",
+      "emptyFuelShortages": "Nincs üzemanyaghiány ezekhez az országokhoz",
+      "emptyEnergyDisruptions": "Nincs energiaszünet ezekhez az országokhoz",
+      "emptyDisplacement": "Nincs menekültadatok ezekhez az országokhoz",
+      "emptyCorrelation": "Nincs szignál ezekhez az országokhoz",
+      "emptyExposure": "Nincsenek lakossági kitettségi helyszínek ezekben az országokban",
+      "emptyExposurePartial": "A rendelkezésre álló adatokban nincsenek kitettségi helyszínek ezekhez az országokhoz. A teljes UCDP-lefedettség még függőben van.",
+      "partialExposureLoading": "Az összes UCDP-helyszín betöltése a kitettség szűrése előtt. A lefedettségi számok csak a zavargásokat tartalmazzák.",
+      "partialExposure": "Nem sikerült betölteni az összes UCDP-helyszínt. A kitettségi adatok hiányosak; a lefedettségi számok csak a zavargásokat tartalmazzák."
+    },
+    "draftAssessment": "Utazási értékelés",
+    "draftAssessmentAria": "Az utazási értékelés megnyitása, amely ezzel a fókusszal van kitöltve",
+    "draftCopied": "Kérés másolva. Illessze be az AI asszisztensébe.",
+    "draftCopiedPartial": "A kérés az első {{count}} országra lett másolva. Egy értékelés legfeljebb {{max}} országot fed le. Kihagyva: {{omitted}}.",
+    "draftCopyFailed": "A kérés másolása nem sikerült."
+  },
+  "tripAssessment": {
+    "heading": "Utazási értékelés",
+    "intro": "Egy forrásolt első változat az utazási kockázat értékeléséről, amelyet az elemzőnek kell befejezni. Azt jelenti, hogy az adatok milyen információt tartalmaznak, tanácsot nem ad.",
+    "privacy": "Csak országok, városok és dátumok. Ne adjon meg utazó neveket, szállodákat vagy utcacímeket. A megadott információ semmilyen módon nem kerül tárolásra.",
+    "taskLabel": "Feladat címkéje (opcionális)",
+    "taskLabelPlaceholder": "Regionális helyszíni látogatások",
+    "windowStart": "Utazás kezdete",
+    "windowEnd": "Utazás vége",
+    "countriesLabel": "Országok, utazási sorrendben",
+    "count": "{{n}} a {{max}} közül",
+    "searchPlaceholder": "Ország hozzáadása",
+    "addCountry": "Ország hozzáadása az utazáshoz",
+    "limit": "Egy utazás legfeljebb {{max}} országot tartalmazhat.",
+    "omitted": "Kihagyva, mert egy utazás legfeljebb {{max}} országot tartalmazhat: {{names}}.",
+    "cities": "Városok, vesszővel elválasztva (max. {{max}})",
+    "arrive": "Érkezés",
+    "depart": "Indulás",
+    "moveEarlier": "{{name}} korábbra mozgatása az utazásban",
+    "moveLater": "{{name}} később mozgatása az utazásban",
+    "remove": "{{name}} eltávolítása az utazásból",
+    "downloadMarkdown": "Letöltés Markdown formátumban",
+    "downloadWord": "Letöltés Word-hez",
+    "print": "Nyomtatás vagy mentés PDF-ként",
+    "copyRequest": "Kérés másolása AI asszisztensnek",
+    "close": "Bezárás",
+    "building": "Az első változat összeállítása a legfrissebb adatokból…",
+    "downloaded": "Letöltve: {{file}}. Minden letöltés frissen összeállított és a saját rögzítési időbélyegzővel ellátott.",
+    "printOpened": "Nyomtatási párbeszédablak megnyitva. A PDF-ként mentéshez válassza a Mentés PDF-ként lehetőséget.",
+    "errNoCountries": "Adjon hozzá legalább egy országot.",
+    "errTooMany": "Egy utazás legfeljebb {{max}} országot tartalmazhat.",
+    "errWindow": "Az utazásnak a kezdés napján vagy azt követően kell véget érnie.",
+    "errCities": "{{name}}: legfeljebb {{max}} város.",
+    "errCountryDates": "{{name}}: az indulás az érkezés napján vagy azt követően kell, hogy legyen.",
+    "errOutsideWindow": "{{name}}: a dátumok az utazási ablak időtartamán belül kell, hogy legyenek.",
+    "errInvalid": "Az első változat nem állítható össze ebből az utazásból:",
+    "errAuth": "Jelentkezzen be újra az első változat összeállításához.",
+    "errUpgrade": "Az utazási értékelés a Pro Business, API Business és Enterprise csomagokban érhető el.",
+    "errBusy": "Túl sok kérés. Próbálja újra egy perc múlva.",
+    "errUnavailable": "Az első változat mögötti adatok jelenleg nem érhetők el. Próbálja újra egy perc múlva.",
+    "errGeneric": "Az első változat nem állítható össze. Próbálja újra.",
+    "errDownload": "A fájl innen nem tölthető le. Használja a Nyomtatást vagy a PDF-ként mentést helyette.",
+    "errLoad": "Az utazási értékelés nem nyitható meg. Töltse be újra az oldalt, és próbálja újra."
+  },
+  "orbitalWatch": {
+    "track": {},
+    "replay": {},
+    "counts": {},
+    "tier": {
+      "checking": "archívum ellenőrzése",
+      "notInArchive": "nincs az archívumban",
+      "confirmed": "megerősített",
+      "likely": "valószínű",
+      "unmatchedImage": "kép számított áthaladás nélkül",
+      "weatherFrame": "időjárási felvétel",
+      "unavailable": "nem érhető el",
+      "inReach": "célozható",
+      "capability": "felvételt készíthet",
+      "inRange": "hatótávolságon belül",
+      "mosaic": "mozaik",
+      "upcoming": "közelgő"
+    },
+    "row": {
+      "offNadir": "{{deg}}° a nadírtól",
+      "distance": "{{km}} km a pályáig",
+      "orbitAge": "Pályaadatok",
+      "imageLoading": "Jelenet betöltése…",
+      "satellite": "Műhold",
+      "sensor": "Szenzor",
+      "time": "Idő",
+      "in": "Mikor",
+      "tier": "Állapot",
+      "elevation": "Eleváció",
+      "point": "Pont",
+      "pixel": "Képpont",
+      "credit": "Archívum",
+      "orbitAgeValue": "kora {{age}}"
+    },
+    "ui": {
+      "tab": {},
+      "caption": {},
+      "tile": {},
+      "grid": {},
+      "group": {},
+      "order": {},
+      "row": {},
+      "section": {},
+      "status": {},
+      "step": {}
+    },
+    "viewer": {
+      "open": "Jelenet megnyitása: {{image}}",
+      "imageAlt": "{{name}} jelenet, {{time}}",
+      "close": "Jelenetmegjelenítő bezárása",
+      "northUp": "Észak felfelé",
+      "unreferenced": "Archív tájolás; észak nincs jelölve",
+      "compareDates": "Dátumok ebben a gyűjteményben",
+      "compareNone": "Nincs második jelenet ebben a gyűjteményben.",
+      "divider": "Referencia-elválasztó",
+      "searching": "{{days}} nap archív jeleneteinek keresése",
+      "historyFailed": "A(z) {{archive}} hibát adott vissza; a régebbi jelenetek hiányoznak.",
+      "historyTimeout": "A(z) {{archive}} nem válaszolt időben; a régebbi jelenetek hiányoznak.",
+      "loading": "Betöltött képkockák: {{loaded}} / {{total}}",
+      "closeLabel": "Bezárás",
+      "agoNow": "Most",
+      "agoHours": "{{count}} órája",
+      "agoDays": "{{count}} napja",
+      "clear": "Derült",
+      "cloudAtPoint": "Felhőzet a pontban",
+      "sceneCloud": "A jelenet felhőzete {{pct}}%",
+      "tabImage": "Jelenet",
+      "tabChange": "Összehasonlítás",
+      "metaAcquired": "Felvétel",
+      "metaDate": "Dátum",
+      "metaPixel": "Pixel",
+      "metaSpot": "Felhőzet a pontban",
+      "metaScene": "Jelenet felhőzete",
+      "metaSun": "Nap magassági szöge",
+      "showCloudy": "Felhős dátumok megjelenítése ({{count}})",
+      "eventMark": "Esemény {{date}}",
+      "reportAnchor": "Az első jelentéshez rögzítve · {{date}}",
+      "reportMark": "Első jelentés {{date}}"
+    },
+    "timelapse": {},
+    "passDetail": {
+      "dir": {},
+      "heading": {}
+    },
+    "search": {
+      "label": "Hely vagy koordináták",
+      "placeholder": "Hely vagy 25.11, 55.14",
+      "submit": "Keresés",
+      "locate": "Saját hely",
+      "hint": "A beírt koordináták és az Ön tartózkodási helye soha nem kerülnek a WorldMonitorhoz. A beírt helynevek a WorldMonitorhoz és az OpenStreetMap Nominatimhez kerülnek.",
+      "results": "Helyek",
+      "searching": "Keresés…",
+      "tooShort": "Adjon meg legalább két karaktert, vagy koordinátákat, például 25.11, 55.14.",
+      "invalidCoordinates": "A szélesség -90 és 90 között, a hosszúság -180 és 180 között kell legyen.",
+      "failed": "A helykeresés sikertelen volt. A koordináták és a térképkattintások továbbra is működnek.",
+      "noResults": "Nincs megfelelő hely.",
+      "locating": "Helymeghatározás…",
+      "locationDenied": "A helyhozzáférés megtagadva. Írjon be bármilyen helynevet, vagy kattintson jobb gombbal a térképre.",
+      "locationUnavailable": "A hely nem található. Írjon be bármilyen helynevet, vagy kattintson jobb gombbal a térképre.",
+      "idle": "Írjon be egy helynevet, használja az eszköz helyét, vagy kattintson jobb gombbal a térképre a hely képi bizonyítékainak megnyitásához."
+    },
+    "share": {
+      "copied": "Link másolva",
+      "copyManually": "Hivatkozás másolása",
+      "link": "Megosztási link",
+      "dismiss": "Bezárás",
+      "passOutsideWindow": "A linkben szereplő áthaladás kívül esik ezen az ablakon; nincs kiválasztás.",
+      "passNotFound": "A linkben szereplő áthaladás hiányzik az újraszámított listából; nincs kiválasztás."
+    },
+    "timeline": {
+      "now": "most",
+      "nowAt": "Most: {{time}}",
+      "density": "{{label}}, {{start}} – {{end}}: {{count}}",
+      "daylight": "Nappali fény itt: {{start}}–{{end}}",
+      "unavailable": "nem elérhető",
+      "notRetained": "a hírcsatorna nem őrzi meg az előzményeket",
+      "notRetainedSpan": "{{label}}: a hírcsatornának nincs előzménye {{start}} – {{end}} között",
+      "countryWide": "egész ország",
+      "source": {
+        "conflict": "Konfliktusok",
+        "fires": "Tűz",
+        "unrest": "Zavargások",
+        "outages": "Kimaradás"
+      },
+      "live": {
+        "vessels": "Hajózás",
+        "militaryFlights": "Katonai repülés",
+        "gpsJamming": "GPS-zavarás"
+      },
+      "name": "Idővonal",
+      "span": "{{days}} n vissza · {{hours}} ó előre",
+      "daylightHere": "Nappali fény a pontban",
+      "row": {
+        "images": "Képek",
+        "events": "Események",
+        "passes": "Áthaladások"
+      },
+      "retained": "előzmények {{start}} – {{end}}",
+      "retainedDay": "előzmények csak {{day}}",
+      "geoLine": "Geostacionárius nézet: {{names}}",
+      "away": "{{km}} km",
+      "densityTip_one": "{{count}} áthaladás {{start}} óta · {{names}}",
+      "densityTip_other": "{{count}} áthaladás {{start}} óta · {{names}}"
+    },
+    "satelliteSites": {
+      "heading": "Megfigyelt helyek · következő {{hours}} h",
+      "projecting": "Áthaladások kiszámítása…",
+      "notLoaded": "Kattintson ismét a műholdra; a pályaelemei nincsenek betöltve.",
+      "failed": "Kattintson ismét a műholdra az újrapróbálkozáshoz; az áthaladások kiszámítása sikertelen.",
+      "viewFailed": "Kattintson ismét a műholdra az újrapróbálkozáshoz; a helylista nem töltődött be.",
+      "unavailable": "Kattintson ismét a műholdra az újrapróbálkozáshoz; az áthaladási geometria elutasította ezeket a pályaelemeket.",
+      "signals": "Jelfelderítő műhold. Nincs képalkotó érzékelője, így a földi lefedettsége nincs modellezve.",
+      "noProfile": "Ehhez a műholdhoz nincs érzékelőprofil, így a földi lefedettsége nincs modellezve.",
+      "geostationary": "Geostacionárius: egyetlen földrajzi hosszúság felett áll, így nincsenek listázható áthaladások.",
+      "badElements": "A pályaelemek nem olvashatók.",
+      "none": "{{hours}} órán belül egyetlen megfigyelt hely sem esik a lábnyomába.",
+      "utc": "{{time}} UTC",
+      "inMinutes": "{{minutes}} perc múlva",
+      "inHours": "{{hours}} óra {{minutes}} perc múlva",
+      "offTrack": "{{km}} km-re a talajnyomtól",
+      "swathEdge": "a sáv szélén",
+      "card": {
+        "norad": "NORAD {{id}}",
+        "type": "Típus",
+        "operator": "Üzemeltető",
+        "over": "Felett",
+        "ocean": "Óceán",
+        "altBand": "Magassági sáv",
+        "inclination": "Hajl.",
+        "velocity": "Sebesség",
+        "types": {
+          "sar": "SAR képalkotás",
+          "optical": "Optikai képalkotás",
+          "military": "Katonai",
+          "sigint": "SIGINT",
+          "signals": "Jelfelderítés"
+        }
+      },
+      "tooOld_one": "A pályaelemek {{count}} naposak, túl régiek az áthaladások kiszámításához.",
+      "tooOld_other": "A pályaelemek {{count}} naposak, túl régiek az áthaladások kiszámításához.",
+      "count_one": "{{family}}: {{count}} megfigyelt hely a lábnyomon belül",
+      "count_other": "{{family}}: {{count}} megfigyelt hely a lábnyomon belül",
+      "passes_one": "{{count}} áthaladás",
+      "passes_other": "{{count}} áthaladás"
+    },
+    "siteSatellites": {
+      "heading": "Követett műholdak a hely felett · következő {{hours}} h",
+      "none": "Egyetlen követett képalkotó műhold sem fedi le ezt a helyet {{hours}} órán belül.",
+      "notLoaded": "Az újrapróbáláshoz nyissa meg újra a helyet; a pályaelemek nem töltődtek be.",
+      "failed": "Az újrapróbáláshoz nyissa meg újra a helyet; az áthaladások számítása sikertelen."
+    },
+    "sheet": {
+      "heading": "Képi bizonyíték",
+      "window": "Utolsó {{days}} nap, következő {{hours}} ó",
+      "apart": "Nem számolva:",
+      "newest": "legújabb {{when}}",
+      "newestNoPreview": "A legújabb felvétel {{when}} nem rendelkezik előnézettel; régebbi jelenet látható.",
+      "noneConfirmed": "Nulla megerősített kép ebben az időszakban",
+      "noneYet": "Az archívumok még feldolgozást végeznek",
+      "latest": "Legutolsó kép",
+      "latestNone": "Az archívumok nem találtak semmit erre a pontra és időszakra.",
+      "latestChecking": "Archívumkeresés folyamatban. A kiszámított áthaladások alább láthatók.",
+      "compareWith": "Összehasonlítás ezzel:",
+      "compareDate": "Referencia dátum",
+      "moreImages": "Egyéb megerősített képek",
+      "imageAlt": "{{sensor}} jelenet, {{time}}",
+      "dailyMosaic": "napi mozaik",
+      "weatherFrame": "időjárási műholdkép",
+      "change": "Hely módosítása",
+      "showUtc": "UTC",
+      "showLocal": "Helyi idő",
+      "alert": "Értesítés képalkotási ablakokról és megerősített változásokról.",
+      "alertCta": "Értesítés beállítása · Pro",
+      "height": {
+        "collapsed": "Panel összecsukva. Kibontás fél magasságra",
+        "half": "Panel fél magasságon. Kibontás teljes magasságra",
+        "full": "Panel kibontva. Összecsukás"
+      },
+      "apartMosaics_one": "{{count}} napi mozaik",
+      "apartMosaics_other": "{{count}} napi mozaik",
+      "apartFrames_one": "{{count}} időjárási műholdkép",
+      "apartFrames_other": "{{count}} időjárási műholdkép",
+      "apartInRange_one": "{{count}} áthaladás hatótávolságon belül",
+      "apartInRange_other": "{{count}} áthaladás hatótávolságon belül",
+      "confirmedCount_one": "{{count}} megerősített kép",
+      "confirmedCount_other": "{{count}} megerősített kép"
+    },
+    "tierDef": {
+      "confirmed": "Az archívumban található jelenet lefedi a pontot.",
+      "likely": "A rögzített felvételi sáv lefedte a pontot; még nincs archivált jelenet.",
+      "inReach": "Egy irányítható szenzor ide célozhatott volna. A felvételi tervek nem nyilvánosak.",
+      "capability": "Nyilvános archívum nélküli szenzorosztály haladt el a pont fölött."
+    },
+    "events": {
+      "heading": "Események ezen a ponton",
+      "kindLabel": "Típus",
+      "detail": "Részlet",
+      "now": "most",
+      "loading": "Eseményhírcsatornák betöltése…",
+      "none": "Nincs esemény {{km}} km-en belül az elmúlt {{days}} napban.",
+      "unavailable": "Nem elérhető: {{sources}}",
+      "kind": {
+        "conflict": "Konfliktus",
+        "fires": "Tűz",
+        "unrest": "Zavargás",
+        "outages": "Kimaradás",
+        "vessels": "Hajózás",
+        "military-flights": "Katonai repülés",
+        "gps-jamming": "GPS-zavarás"
+      }
+    },
+    "capability": {
+      "heading": "Ki tud felvételt készíteni erről a pontról",
+      "none": "Nincs szenzor áthaladás ebben az időszakban.",
+      "tooOld": "Pályaadatok túl régiek a számításhoz: {{names}}",
+      "showAll": "Az összes megjelenítése ({{count}})",
+      "showFewer": "Kevesebb megjelenítése",
+      "group": {
+        "open": "Nyílt adat",
+        "commercial": "Kereskedelmi",
+        "government": "Kormányzati",
+        "military": "Katonai",
+        "other": "Egyéb"
+      }
+    },
+    "windows": {
+      "heading": "Következő felvételi ablakok",
+      "optical": "Nyílt optikai",
+      "radar": "Nyílt radar",
+      "none": "Nincs nyílt optikai vagy radar áthaladás {{hours}} órán belül."
+    },
+    "status": {
+      "catalog": "Műholdkatalógus betöltése…",
+      "computing": "Áthaladások számítása · {{done}} műhold {{total}} közül",
+      "checking": "Archívumok válasza: {{done}} {{total}} közül",
+      "partial": "Nincs válasz innen: {{sources}}. A számok alacsonyabbak lehetnek.",
+      "staleCatalog": "A katalógus {{age}} régi; az előre jelzett időpontok eltolódhatnak.",
+      "empty": "Egyetlen műhold sem érkezett ezen pont elérési távolságán belülre ebben az időszakban.",
+      "unavailable": "Áthaladási adatok nem érhetők el. Próbálja később."
+    },
+    "privacy": {
+      "line": "A pont csak a képarchívumokba kerül.",
+      "more": "Részletek",
+      "body": "Az áthaladásokat ez az eszköz számítja ki. A képek megkereséséhez a böngésző közvetlenül az Earth Search, a Planetary Computer, a NASA GIBS és az EUMETSAT felé küldi a pontot; a WorldMonitor nem kapja meg. Megfigyelt helyszínen a WorldMonitor a helyszín napi rekordját a helyszín azonosítója alapján kapja kérésként, nem az Ön pontja alapján. A beírt helynév a WorldMonitorhoz és az OpenStreetMap Nominatimhez kerül a megtalálásához. A megosztott hivatkozások két tizedesjegyet őriznek meg (0,01°)."
+    },
+    "sources": {
+      "heading": "Források ({{count}})",
+      "docs": "Módszer és lefedettség",
+      "conflict": "konfliktus- és zavargásesemények",
+      "fires": "tűzérzékelések",
+      "outages": "internetes kimaradás adatcsatorna",
+      "vessels": "hajópozíciók"
+    },
+    "caption": {
+      "clear": "Nincs felhőzet a pontban",
+      "clearSceneCloud": "Nincs felhőzet a pontban · a jelenet felhőzete {{pct}}%",
+      "clouded": "Felhőzet a pontban · {{pct}}%",
+      "cloudShadow": "Árnyék a pontban",
+      "spotNotChecked": "Felhőzet a pontban ismeretlen",
+      "sceneCloud": "A jelenet felhőzete {{pct}}% · a pontban ismeretlen",
+      "radar": "Radar · a felhőzet nem befolyásolja"
+    },
+    "tile": {
+      "failed": "Jelenet nem töltődött be · {{archive}}",
+      "noPreview": "Ehhez a jelenethez még nincs előnézet közzétéve",
+      "processing": "A felvétel feldolgozása még folyamatban van. Próbálja újra később.",
+      "radar": "radar"
+    },
+    "target": {
+      "acquired": "RÖGZÍTVE {{time}} · {{resolution}}"
+    },
+    "popup": {
+      "title": "Műholdképek",
+      "loading": "Műholdas archívumok ellenőrzése…",
+      "latest": "Legutóbbi felvétel",
+      "nextPass": "Következő áthaladás",
+      "noImage": "Nincs friss felvétel",
+      "noGeostationary": "Nincs geostacionárius kép e riasztás ideje körül",
+      "noPass": "72 órán belül nincs áthaladás",
+      "openEvidence": "Bizonyítékok megnyitása",
+      "compareEvent": "Előtte / utána",
+      "compareEventLocked": "Előtte / utána · Pro",
+      "compareReport": "Felvételek a jelentés dátuma körül",
+      "compareReportLocked": "Felvételek a jelentés dátuma körül · Pro",
+      "compareSearching": "Felvételek keresése {{date}} előtt és után…",
+      "compareNoAfter": "{{date}} óta még nincs tiszta felvétel.",
+      "predatesEvent": "Az esemény kezdete ({{date}}) előtt készült",
+      "compareNoAfterWindow": "{{date}} után {{days}} napon belül nincs tiszta felvétel.",
+      "compareNoBefore": "{{date}} előtt nincs tiszta felvétel az archív időszakban.",
+      "compareFailed": "Az archívumkeresés sikertelen. Próbálja újra.",
+      "imageAlt": "Műholdas nézet innen: {{source}}",
+      "unavailable": "A műholdképek nem töltődtek be.",
+      "evidenceWildfires": "Optikai és radaros égési kiterjedés",
+      "evidenceFloods": "Radaros vízkiterjedés (átlát a felhőkön)",
+      "evidenceFloodsOptical": "Optikai vízkiterjedés (radar nem elérhető)",
+      "evidenceStorms": "Geostacionárius időjárási kép a riasztás ideje körül",
+      "evidenceVolcanoes": "Optikai hamu-, láva- és égési kiterjedés",
+      "evidenceVolcanoesRadar": "Radaros felszínváltozás (optika takarva)",
+      "evidenceLandslides": "Optikai felszínváltozás",
+      "evidenceLandslidesRadar": "Radaros lejtőváltozás (optika takarva)",
+      "fire": {
+        "title": "Műhold tűzdetektálás",
+        "detected": "Észlelve",
+        "satellite": "Műhold",
+        "confidence": "Megbízhatóság",
+        "confidenceHigh": "Magas",
+        "confidenceNominal": "Normális",
+        "confidenceLow": "Alacsony",
+        "power": "Tűz teljesítménye",
+        "powerValue": "{{value}} MW",
+        "region": "Régió",
+        "source": "Forrás",
+        "sourceCredit": "NASA FIRMS",
+        "mosaicTitle": "Napi mozaik",
+        "mosaicLoading": "NASA GIBS ellenőrzése…",
+        "mosaicCaption": "A nap {{source}} áthaladásainak összeállítása {{date}} napra; a tűz felhő vagy füst alatt rejtve lehet.",
+        "mosaicNone": "A NASA GIBS nem rendelkezik {{source}} mozaikkal {{date}} napra.",
+        "mosaicNoLayer": "Ehhez a műholdhoz nincs elérhető napi mozaik.",
+        "mosaicUnavailable": "A napi mozaik nem töltődött be.",
+        "mosaicAlt": "NASA GIBS {{source}} napi mozaik {{date}} napra"
+      },
+      "startTerminal": "Kiinduló terminál",
+      "endTerminal": "Végterminál"
+    },
+    "site": {
+      "heading": "Megfigyelt helyszín",
+      "loading": "A helyszín napi rekordjának betöltése…",
+      "failed": "A helyszín napi rekordja nem töltődött be; nyissa meg újra a pontot az újrapróbálkozáshoz.",
+      "stale": "Ehhez a helyszínhez nincs aktuális napi ellenőrzés.",
+      "checked": "Ellenőrizve",
+      "noPass": "Nincs rögzített közelgő áthaladás",
+      "list": {
+        "hotspot": "válsággóc",
+        "conflictZone": "konfliktuszóna",
+        "militaryBase": "katonai bázis",
+        "nuclearFacility": "nukleáris létesítmény",
+        "port": "kikötő",
+        "chokepoint": "szoros",
+        "reservoir": "víztározó"
+      }
+    }
+  },
+  "settings": {
+    "back": "Vissza a beállításokhoz",
+    "signIn": {
+      "label": "Bejelentkezés",
+      "desc": "Beállítások szinkronizálása és csomag kezelése"
+    },
+    "summary": {
+      "themeAuto": "Automatikus",
+      "count": "{{on}} / {{total}}"
+    },
+    "groups": {
+      "dashboard": "Dashboard",
+      "preferences": "Preferenciák",
+      "developer": "Fejlesztő",
+      "app": "Alkalmazás"
+    },
+    "sections": {
+      "account": "Fiók",
+      "map": "Térkép",
+      "ai": "Mesterséges intelligencia és elemzés",
+      "video": "Videó és streamek",
+      "apiKeys": "API-kulcsok",
+      "embeds": "Beágyazások",
+      "aiAgents": "Mesterséges intelligencia ügynökök (MCP)",
+      "sync": "Szinkronizálás, import és export",
+      "about": "Rólunk"
+    },
+    "descriptions": {
+      "panels": "Megjelenítés, elrejtés és átrendezés",
+      "sources": "Régiók és feedek",
+      "notifications": "Csatornák és riasztási szabályok",
+      "display": "Téma, betűkészlet és nyelv",
+      "map": "Szolgáltató, téma és földgömb",
+      "ai": "Modellek, memória és keretrendszerek",
+      "video": "Minőség és automatikus lejátszás",
+      "apiKeys": "World Monitor API-kulcsok",
+      "embeds": "Widgetek saját webhelyhez",
+      "aiAgents": "Csatlakoztatott MCP-kliensek",
+      "about": "Webhely-hivatkozások, feltételek és adatvédelem"
+    },
+    "signOut": "Kijelentkezés",
+    "signOutFailed": "Nem sikerült kijelentkezni. Próbálja újra.",
+    "search": {
+      "empty": "Nincs egyező beállítás"
+    },
+    "account": {
+      "intro": "Tekintse meg aktuális csomagját, és kezelje fizetési módját, számláit vagy a lemondást.",
+      "planFree": "Ingyenes",
+      "planPremium": "Premium",
+      "external": {
+        "heading": "Premium hozzáférés",
+        "desc": "Ez a hozzáférés nem a WorldMonitor-fiókjának számlázásán keresztül működik. Itt nem érhetők el fizetési módok vagy számlák."
+      },
+      "checking": {
+        "heading": "Csomag ellenőrzése…",
+        "desc": "Ez általában csak egy pillanat."
+      },
+      "status": {
+        "cancelScheduled": "Lemondás ütemezve – hozzáférés eddig: {{date}}",
+        "renews": "Megújítás: {{date}}",
+        "onHold": "Szüneteltetett – frissítse fizetési módját",
+        "cancelled": "Lemondva – hozzáférés eddig: {{date}}",
+        "expired": "Lejárt",
+        "unknown": "Aktuális csomagja részleteit a Számlázás kezelése menüpontban találja.",
+        "ownerManaged": "A számlázást a csomag tulajdonosa kezeli."
+      },
+      "upgradeToBusiness": "Váltás Business csomagra",
+      "unavailable": {
+        "heading": "Csomag státusza nem érhető el",
+        "desc": "Nem sikerült ellenőrizni aktuális csomagját. Próbálja újra, vagy tekintse meg a csomagokat új lapon."
+      },
+      "free": {
+        "heading": "WorldMonitor Ingyenes",
+        "desc": "Jelenlegi csomagja: Ingyenes. Váltson nagyobb csomagra az összes panelért, az AI-elemzésért és az elsőbbségi adatfrissítésért."
+      },
+      "portal": {
+        "openFailed": "Nem sikerült megnyitni a számlázási portált. Engedélyezze az előugró ablakokat és próbálja újra.",
+        "unavailable": "A számlázási portál nem érhető el. Támogatásért írjon a support@worldmonitor.app címre."
+      },
+      "deletion": {
+        "heading": "Fiók törlése",
+        "desc": "A World Monitor-fiók végleges törlése. Az előfizetések azonnal megszűnnek, a hátralévő előre kifizetett időszakért nincs visszatérítés. Az API-kulcsok, a beágyazási kulcsok és az MCP-tokenek nem működnek tovább. A számvitelhez, vitarendezéshez és jogszerű megkeresésekhez szükséges számlázási nyilvántartásokat megőrizzük a bennük szereplő ügyfél-kapcsolattartási adatokkal együtt; ezek a továbbiakban nem nevezik meg a bejelentkezési fiókját, a fizetési szolgáltató törlés előtt rögzített webhook-naplói azonban megtartják azokat az azonosítókat, amelyekkel kézbesítették őket. Az irányítópult-beállításokat és az asztali alkalmazás rendszerkulcstartójában (Keychain) tárolt titkokat ezen az eszközön nem töröljük távolról.",
+        "dialogTitle": "Törli ezt a fiókot?",
+        "dialogCopy": "Ez a művelet nem vonható vissza. Az előfizetések megszűnnek, a kulcsok azonnal leállnak, a számlázási nyilvántartásokat pedig megőrizzük számviteli, vitarendezési és jogszerű megkeresési célokra – a bennük szereplő kapcsolattartási adatokkal együtt. Ezután jelentkezzen ki a többi eszközön, és törölje a webhelyadatokat ezen az eszközön – ezeket a szerver nem éri el.",
+        "phraseLabel": "A megerősítéshez írja be: {{phrase}}",
+        "deleted": "Fiók törölve. Jelentkezzen ki más eszközökön, és törölje ennek az eszköznek a webhelyhez kapcsolódó adatait.",
+        "failed": "A fiók törlése sikertelen. Próbálja újra."
+      },
+      "seats": {
+        "used": "{{used}} / {{cap}} használt",
+        "invite": "Meghívás",
+        "inviting": "Meghívás küldése...",
+        "remove": "Eltávolítás",
+        "removing": "Eltávolítás...",
+        "inviteSent": "Meghívás elküldve",
+        "alreadyInvited": "Már meghívva"
+      },
+      "businessSeats": {
+        "heading": "Business-helyek",
+        "statusAccepted": "Elfogadva",
+        "statusExpired": "Lejárt",
+        "statusPending": "Függőben",
+        "expires": "Lejár: {{date}}",
+        "hintCorporate": "Hívjon meg munkatársakat bármilyen vállalati e-mail tartományból.",
+        "hintPersonal": "Adjon hozzá egy vállalati e-mail címet munkatársak meghívásához.",
+        "personalDomain": "Ingyenes vagy eldobható e-mail-tartományból nem lehet munkatársakat meghívni. A funkció használatához adjon hozzá egy vállalati e-mail-címet.",
+        "empty": "Még nem hívott meg senkit.",
+        "confirmRemove": "Eltávolítja ezt a helyet? A meghívott azonnal elveszíti a Pro hozzáférést.",
+        "removed": "Hely eltávolítva",
+        "alreadyInactive": "A hely már inaktív volt",
+        "loadFailed": "Nem sikerült betölteni a helyeket",
+        "inviteFailed": "Nem sikerült elküldeni a meghívást",
+        "removeFailed": "Nem sikerült eltávolítani a helyet",
+        "errors": {
+          "seatCap": "Mind a 4 hely használatban van. Előbb távolítson el egy helyet.",
+          "ownerDomain": "Munkatársak meghívásához a fiókja e-mail-címének vállalati tartományból kell származnia.",
+          "self": "Nem hívhatja meg saját magát.",
+          "inviteeDomain": "A meghívott személy e-mail-címének vállalati tartományból kell származnia.",
+          "rateLimited": "Elérte a gördülő 24 órás időablakban küldhető legfeljebb 20 meghívó korlátját. Kérjük, várjon, mielőtt további munkatársakat hívna meg."
+        }
+      },
+      "enterpriseSeats": {
+        "heading": "{{account}} Enterprise helyek",
+        "memberHint": "A fiók rendszergazdája adja hozzá és távolítja el az embereket ebből a fiókból.",
+        "hintFull": "Minden hely foglalt. Egy hely felszabadításához távolítson el valakit, vagy vonjon vissza egy meghívást.",
+        "hintOpen": "Hívjon meg embereket vállalati e-mail-címmel. 14 napig érvényes linket kapnak, és közösen használják ennek a fióknak a keretét.",
+        "emailLabel": "Meghívandó e-mail cím",
+        "statusActive": "Aktív",
+        "statusExpired": "Meghívás lejárt",
+        "statusInvited": "Meghívva",
+        "emailFailed": "A meghívó e-mail nem küldhető el. Ellenőrizze a címet, majd vonja vissza és hívja meg újra.",
+        "inviteExpires": "Meghívás lejár: {{date}}",
+        "roleAdmin": "Rendszergazda",
+        "you": "Ön",
+        "withdraw": "Visszavonás",
+        "unknownEmail": "Ismeretlen e-mail",
+        "alreadyMember": "Már tag",
+        "confirmRemove": "Eltávolítja: {{email}}? Azonnal elveszíti az Enterprise-hozzáférést.",
+        "confirmRemoveUnknown": "Eltávolítja ezt a személyt? Azonnal elveszíti az Enterprise hozzáférést.",
+        "confirmWithdraw": "Visszavonja a meghívást {{email}} számára?",
+        "confirmWithdrawUnknown": "Visszavonja a meghívást erre a címre?",
+        "removed": "Tag eltávolítva",
+        "withdrawn": "Meghívás visszavonva",
+        "loadFailed": "Nem sikerült betölteni a helyeket. Próbálja újra.",
+        "inviteFailed": "Nem sikerült elküldeni a meghívást. Próbálja újra.",
+        "removeFailed": "Nem sikerült eltávolítani. Próbálja újra.",
+        "errors": {
+          "seatCap": "Minden hely foglalt. Előbb távolítson el valakit vagy vonjon vissza egy meghívást.",
+          "inviteeDomain": "Vállalati e-mail-címet adjon meg. Ingyenes és eldobható e-mail-tartományok nem fogadhatók el.",
+          "self": "Már van egy helye.",
+          "contractEnded": "Az Enterprise szerződés lejárt. Forduljon az ügyfélszolgálathoz a megújításhoz.",
+          "notAdmin": "Csak a fiók rendszergazdája kezelheti a helyeket.",
+          "removeSelf": "Nem távolíthatja el a saját helyét. Forduljon az ügyfélszolgálathoz a rendszergazda megváltoztatásához.",
+          "tooMany": "Egyszerre legfeljebb 10 személyt hívhat meg.",
+          "rateLimited": "Elérte a napi meghívások maximális számát. Próbálja újra holnap."
+        },
+        "ema": {
+          "heading": "Bejelentkezés a Claude-ból",
+          "statusOn": "Bekapcsolva",
+          "statusOff": "Kikapcsolva",
+          "turnOn": "Bekapcsolás",
+          "turnOff": "Kikapcsolás",
+          "description": "Az Enterprise Managed Auth segítségével a Claude-szervezetének tagjai külön bejelentkezés nélkül csatlakoztathatják a World Monitort a Claude-ban. Csak a Claude által kibocsátott bejelentkezések érvényesek; a tagok csak olvasási hozzáférést kapnak.",
+          "setupGuide": "Beállítási útmutató",
+          "tenantId": "Bérlő azonosítója",
+          "copy": "Másolás",
+          "copied": "Bérlő azonosítója másolva",
+          "copyFailed": "A bérlő azonosítóját nem sikerült másolni",
+          "issuersLabel": "Megbízható Claude kibocsátók",
+          "noIssuers": "Még nincs kibocsátó. Kattintson a „Connect” gombra a Claude automatikus csatlakozási beállításában, vagy illessze be ide a Claude-kibocsátó URL-jét.",
+          "issuerLabel": "Claude kibocsátó URL",
+          "add": "Hozzáadás",
+          "added": "Kibocsátó hozzáadva",
+          "removed": "Kibocsátó eltávolítva",
+          "confirmRemove": "Visszavonja a bizalmat a következő kibocsátótól: {{issuer}}? Az ezen keresztül bejelentkezett tagok legfeljebb egy óráig megtartják a hozzáférésüket.",
+          "confirmTurnOff": "Kikapcsolja a Claude-ból való bejelentkezést? A már bejelentkezett tagok legfeljebb egy óráig megtartják a hozzáférésüket.",
+          "errors": {
+            "invalid": "Adjon meg egy Claude kibocsátó URL-t az alábbi formában: https://identity.anthropic.com/issuers/<issuer-id>.",
+            "limit": "Ez a fiók már a megengedett legfeljebb 10 kibocsátóban bízik meg. Előbb távolítson el egyet.",
+            "failed": "Nem sikerült frissíteni a Claude-ból való bejelentkezést. Próbálja újra.",
+            "loadFailed": "Nem sikerült betölteni a Claude-ból való bejelentkezés beállításait."
+          }
+        }
+      },
+      "switchYearly": {
+        "entryLabel": "Váltás éves csomagra",
+        "offerLine": "Black Friday: {{monthly}} helyett havi {{perMonth}}, éves számlázással. Ez az első évben {{percent}}%-kal kevesebb, mint a havi fizetés. Évi {{renewal}} áron újul meg. Bármikor lemondható.",
+        "title": "Váltás Pro Éves csomagra",
+        "confirm": "Váltás most",
+        "dismiss": "Most nem",
+        "previewMoves": "Pro Havi előfizetése most Pro Éves előfizetésre vált.",
+        "previewChargeOffer": "Ma fizetendő összeg: {{charge}} – az első év {{percent}}%-os kedvezménnyel, az aktuális hónap fel nem használt részével csökkentve.",
+        "previewCharge": "Ma fizetendő összeg: {{charge}} – az aktuális hónap fel nem használt részével csökkentve.",
+        "previewRestart": "Számlázási időszaka ma újraindul.",
+        "renewsPriceDate": "Az előfizetés évi {{price}} áron (plusz az esetleges adó) újul meg ekkor: {{date}}.",
+        "renewsPrice": "Az előfizetés évi {{price}} áron (plusz az esetleges adó) újul meg.",
+        "renewsListDate": "Az előfizetés a Pro Éves csomag árán újul meg ekkor: {{date}}.",
+        "renewsList": "Az előfizetés a Pro Éves csomag árán újul meg.",
+        "previewTerms": "Addig bármikor lemondhatja, és nem terheljük meg újra. Ha a fizetés sikertelen, a Pro Havi csomagban marad.",
+        "offerNotApplied": "Az ajánlat erre a váltásra nem érvényes. Íme az ár az ajánlat nélkül.",
+        "quoteChanged": "Az ajánlat már nem érhető el, és a csomagja nem változott. Íme az ár az ajánlat nélkül.",
+        "chargeChanged": "Az ár megváltozott az árajánlat óta, és a csomagja nem változott. Íme az új ár.",
+        "successTitle": "Sikeres váltás Pro Éves csomagra",
+        "successBody": "Csomagja a fizetés megerősítése után azonnal módosul, általában egy percen belül.",
+        "done": "Kész",
+        "cancelScheduledTitle": "Először aktiválja újra a Pro Havi előfizetést",
+        "cancelScheduledBody": "Pro Havi előfizetése a jelenlegi időszak végén megszűnik. Először aktiválja újra a számlázási portálon, majd váltson Pro Éves csomagra.",
+        "openPortal": "Számlázási portál megnyitása",
+        "failedTitle": "A váltás nincs megerősítve",
+        "failedBody": "Nem tudtuk megerősíteni a váltást. Mielőtt újra próbálkozna, ellenőrizze csomagját a számlázási portálon, vagy írjon a support@worldmonitor.app címre.",
+        "accountChangedTitle": "A fiók megváltozott",
+        "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
+        "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre.",
+        "declinedTitle": "Fizetés elutasítva",
+        "declinedBody": "A fizetését elutasították, és a csomagja nem változott. Frissítse fizetési módját a számlázási portálon, majd próbálja újra."
+      },
+      "dataExport": {
+        "heading": "Az adataid",
+        "desc": "Töltsd le az adatok JSON másolatát, amelyet ez a fiók tárol: profil, beállítások, riasztások, kulcsok (titkok nélkül), számlázási nyilvántartások és e-mail történet.",
+        "button": "Az adataim letöltése",
+        "preparing": "Letöltés előkészítése…",
+        "failed": "A letöltés meghiúsult. Próbálkozz újra, vagy írj az ügyfélszolgálatnak a fiók e-mail címéről."
+      }
+    },
+    "keywords": {
+      "panels": {
+        "0": "elrendezés",
+        "1": "widgetek",
+        "2": "szövegméret",
+        "3": "elrendezés visszaállítása"
+      },
+      "sources": {
+        "0": "hírek",
+        "1": "feedek",
+        "2": "források",
+        "3": "régiók",
+        "4": "lefedettség"
+      },
+      "notifications": {
+        "0": "riasztások",
+        "1": "értesítések",
+        "2": "slack",
+        "3": "e-mail",
+        "4": "discord",
+        "5": "webhook",
+        "6": "push"
+      },
+      "display": {
+        "0": "téma",
+        "1": "sötét",
+        "2": "világos",
+        "3": "betűtípus",
+        "4": "nyelv",
+        "5": "szövegméret"
+      },
+      "map": {
+        "0": "földgömb",
+        "1": "szolgáltató",
+        "2": "csempék",
+        "3": "alaptérkép"
+      },
+      "ai": {
+        "0": "MI",
+        "1": "ollama",
+        "2": "keretrendszerek",
+        "3": "címsor-memória",
+        "4": "böngésző modell"
+      },
+      "video": {
+        "0": "videó",
+        "1": "automatikus lejátszás",
+        "2": "minőség",
+        "3": "élő"
+      },
+      "apiKeys": {
+        "0": "kulcs",
+        "1": "token",
+        "2": "asztali kulcs"
+      },
+      "embeds": {
+        "0": "widget",
+        "1": "iframe",
+        "2": "beágyazási kulcs"
+      },
+      "aiAgents": {
+        "0": "MCP",
+        "1": "claude",
+        "2": "ügynökök",
+        "3": "chatgpt",
+        "4": "kliensek"
+      },
+      "sync": {
+        "0": "importálás",
+        "1": "exportálás",
+        "2": "biztonsági mentés",
+        "3": "felhő"
+      },
+      "about": {
+        "0": "feltételek",
+        "1": "adatvédelem",
+        "2": "licenc",
+        "3": "jogi"
+      },
+      "account": {
+        "0": "csomag",
+        "1": "számlázás",
+        "2": "előfizetés",
+        "3": "számla",
+        "4": "helyek",
+        "5": "kijelentkezés",
+        "6": "fiók törlése"
+      }
+    },
+    "reservoirAlert": {
+      "title": "Vízszint-riasztások",
+      "description": "Riasztás, ha egy stratégiai tározó lidar által mért vízszintje alacsony. A NASA minden műholdas áthaladást körülbelül két hónappal a mérés után tesz közzé, így minden riasztás a mérés dátumát tartalmazza.",
+      "scopeHint": "Válasszon legfeljebb {{max}} tározót. A riasztások csak az itt felsorolt tározókat fedik le.",
+      "searchPlaceholder": "Tározó hozzáadása név alapján",
+      "searchLabel": "Tározó hozzáadása",
+      "removeLabel": "{{name}} eltávolítása",
+      "thresholdLabel": "Szinthatár",
+      "thresholdHint": "Riasztás, ha a legutóbb mért szint a tározó saját mért tartományának ezen százaléka alatt van, ahol 0 a legalacsonyabb mért szint és 100 a legmagasabb. Hagyja üresen, ha nincs szinthatár.",
+      "thresholdInputLabel": "Szinthatár, a mért tartomány százalékában",
+      "seasonalLabel": "Csökkenés a szezonális alaphoz képest",
+      "seasonalHint": "Riasztás, ha a legutóbb mért szint jelentősen alacsonyabb az adott tározó szokásos értékénél az év ezen időszakában.",
+      "quietNote": "Ezek a riasztások akkor is megérkeznek, ha a valós idejű riasztások csak kritikusra vannak állítva. A csendes órák elnémítják őket.",
+      "quietNoteBatch": "Ezek a riasztások akkor is megérkeznek, ha a valós idejű riasztások csak kritikusra vannak állítva. A csendes órák elnémítják őket, vagy ha a Batch módot választja, a csendes órák végéig visszatartják őket."
+    },
+    "briefLanguage": {
+      "label": "Az összefoglaló nyelve",
+      "hint": "A napi összefoglaló nyelve: {{language}}.",
+      "sameAsApp": "Megegyezik az alkalmazás nyelvével",
+      "loadFailed": "Betöltés sikertelen",
+      "saveFailed": "Nem sikerült elmenteni. Próbáld újra."
     }
   }
 }

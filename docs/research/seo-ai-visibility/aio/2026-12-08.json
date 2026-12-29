@@ -1,0 +1,832 @@
+{
+  "schemaVersion": 1,
+  "snapshotId": "aio-2026-12-08",
+  "observedAt": "2026-12-08T06:45:47.619Z",
+  "source": "openseo-dataforseo-labs",
+  "target": "worldmonitor.app",
+  "locationCode": 2840,
+  "languageCode": "en",
+  "availability": "available",
+  "reason": null,
+  "totalCitations": 102,
+  "reportedTotalCount": 102,
+  "uniqueUrls": 19,
+  "byUrl": [
+    {
+      "url": "/",
+      "citations": 47,
+      "totalSearchVolume": 66020
+    },
+    {
+      "url": "/blog/glossary/pentagon-pizza-index/",
+      "citations": 17,
+      "totalSearchVolume": 74640
+    },
+    {
+      "url": "/crises/",
+      "citations": 7,
+      "totalSearchVolume": 8200
+    },
+    {
+      "url": "/tools/national-debt-clock/",
+      "citations": 6,
+      "totalSearchVolume": 22720
+    },
+    {
+      "url": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/",
+      "citations": 3,
+      "totalSearchVolume": 280
+    },
+    {
+      "url": "/docs/natural-disasters",
+      "citations": 3,
+      "totalSearchVolume": 160
+    },
+    {
+      "url": "/tools/fear-and-greed-index/",
+      "citations": 3,
+      "totalSearchVolume": 6590
+    },
+    {
+      "url": "/blog/posts/real-time-radiation-monitoring-radnet-safecast/",
+      "citations": 2,
+      "totalSearchVolume": 500
+    },
+    {
+      "url": "/blog/posts/track-global-conflicts-in-real-time/",
+      "citations": 2,
+      "totalSearchVolume": 290
+    },
+    {
+      "url": "/chokepoints/kerch-strait/",
+      "citations": 2,
+      "totalSearchVolume": 1760
+    },
+    {
+      "url": "/dashboard",
+      "citations": 2,
+      "totalSearchVolume": 2950
+    },
+    {
+      "url": "/blog/glossary/prediction-market/",
+      "citations": 1,
+      "totalSearchVolume": 90
+    },
+    {
+      "url": "/blog/posts/cyber-threat-intelligence-for-security-teams/",
+      "citations": 1,
+      "totalSearchVolume": 30
+    },
+    {
+      "url": "/blog/posts/what-is-worldmonitor-real-time-global-intelligence/",
+      "citations": 1,
+      "totalSearchVolume": 20
+    },
+    {
+      "url": "/docs/about",
+      "citations": 1,
+      "totalSearchVolume": 40
+    },
+    {
+      "url": "/docs/country-instability-index",
+      "citations": 1,
+      "totalSearchVolume": 40
+    },
+    {
+      "url": "/docs/military-tracking",
+      "citations": 1,
+      "totalSearchVolume": 480
+    },
+    {
+      "url": "/pro",
+      "citations": 1,
+      "totalSearchVolume": 70
+    },
+    {
+      "url": "/tools/internet-outages/",
+      "citations": 1,
+      "totalSearchVolume": 9900
+    }
+  ],
+  "keywords": [
+    {
+      "keyword": "pentagon pizza index",
+      "rankGroup": 3,
+      "searchVolume": 40500,
+      "etv": 1284.6,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza index",
+      "rankGroup": 1,
+      "searchVolume": 18100,
+      "etv": 355.2,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world monitor",
+      "rankGroup": 1,
+      "searchVolume": 12100,
+      "etv": 6.72,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitoring",
+      "rankGroup": 1,
+      "searchVolume": 12100,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "warmonitor",
+      "rankGroup": 2,
+      "searchVolume": 9900,
+      "etv": 5.87,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "websites that are down",
+      "rankGroup": 1,
+      "searchVolume": 9900,
+      "etv": 3.42,
+      "relativeUrl": "/tools/internet-outages/"
+    },
+    {
+      "keyword": "monitor the situation",
+      "rankGroup": 1,
+      "searchVolume": 6600,
+      "etv": 57.06,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitoring the situation",
+      "rankGroup": 6,
+      "searchVolume": 6600,
+      "etv": 175.79,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app",
+      "rankGroup": 1,
+      "searchVolume": 6600,
+      "etv": 61.11,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pentagon pizza tracker",
+      "rankGroup": 3,
+      "searchVolume": 5400,
+      "etv": 109.22,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "debt clock of the world",
+      "rankGroup": 3,
+      "searchVolume": 4400,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "debt clock world",
+      "rankGroup": 1,
+      "searchVolume": 4400,
+      "etv": 4.35,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world clock debt",
+      "rankGroup": 1,
+      "searchVolume": 4400,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "world debt clock",
+      "rankGroup": 4,
+      "searchVolume": 4400,
+      "etv": 402.31,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "worldwide debt clock",
+      "rankGroup": 4,
+      "searchVolume": 4400,
+      "etv": 0,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "ww3 monitor",
+      "rankGroup": 1,
+      "searchVolume": 4400,
+      "etv": 262.44,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "fear index",
+      "rankGroup": 1,
+      "searchVolume": 3600,
+      "etv": 192.63,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "pizza index pentagon",
+      "rankGroup": 3,
+      "searchVolume": 3600,
+      "etv": 122.01,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "warmonitors",
+      "rankGroup": 8,
+      "searchVolume": 2900,
+      "etv": 2.07,
+      "relativeUrl": "/dashboard"
+    },
+    {
+      "keyword": "fear and greed index today",
+      "rankGroup": 6,
+      "searchVolume": 2400,
+      "etv": 89.47,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "global conflict tracker",
+      "rankGroup": 3,
+      "searchVolume": 2400,
+      "etv": 23.89,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "pizza tracker pentagon",
+      "rankGroup": 3,
+      "searchVolume": 2400,
+      "etv": 1.5,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world conflict tracker",
+      "rankGroup": 3,
+      "searchVolume": 2400,
+      "etv": 2.65,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "world tracker",
+      "rankGroup": 1,
+      "searchVolume": 2400,
+      "etv": 0.61,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pizza pentagon index",
+      "rankGroup": 2,
+      "searchVolume": 1600,
+      "etv": 11.8,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "worldmonitor app",
+      "rankGroup": 1,
+      "searchVolume": 1300,
+      "etv": 1.08,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "who's at war right now",
+      "rankGroup": 3,
+      "searchVolume": 1000,
+      "etv": 47.64,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "global war news map",
+      "rankGroup": 2,
+      "searchVolume": 880,
+      "etv": 11.68,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "kerch strait",
+      "rankGroup": 4,
+      "searchVolume": 880,
+      "etv": 42.39,
+      "relativeUrl": "/chokepoints/kerch-strait/"
+    },
+    {
+      "keyword": "strait of kerch",
+      "rankGroup": 5,
+      "searchVolume": 880,
+      "etv": 0,
+      "relativeUrl": "/chokepoints/kerch-strait/"
+    },
+    {
+      "keyword": "dc pizza index",
+      "rankGroup": 3,
+      "searchVolume": 720,
+      "etv": 0.45,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "debt clock live",
+      "rankGroup": 4,
+      "searchVolume": 720,
+      "etv": 49.7,
+      "relativeUrl": "/tools/national-debt-clock/"
+    },
+    {
+      "keyword": "what wars are currently happening",
+      "rankGroup": 11,
+      "searchVolume": 720,
+      "etv": 0.1,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "what wars are going on now",
+      "rankGroup": 11,
+      "searchVolume": 720,
+      "etv": 24.46,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "cnn greed fear index",
+      "rankGroup": 2,
+      "searchVolume": 590,
+      "etv": 15.82,
+      "relativeUrl": "/tools/fear-and-greed-index/"
+    },
+    {
+      "keyword": "pentagon pizza watch",
+      "rankGroup": 3,
+      "searchVolume": 590,
+      "etv": 14.92,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pizza index right now",
+      "rankGroup": 1,
+      "searchVolume": 590,
+      "etv": 35.19,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "situation monitor",
+      "rankGroup": 1,
+      "searchVolume": 590,
+      "etv": 0.33,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "dc pizza tracker",
+      "rankGroup": 1,
+      "searchVolume": 480,
+      "etv": 16.18,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "military tracker",
+      "rankGroup": 3,
+      "searchVolume": 480,
+      "etv": 3.18,
+      "relativeUrl": "/docs/military-tracking"
+    },
+    {
+      "keyword": "real-time radiation world map",
+      "rankGroup": 3,
+      "searchVolume": 480,
+      "etv": 5.11,
+      "relativeUrl": "/blog/posts/real-time-radiation-monitoring-radnet-safecast/"
+    },
+    {
+      "keyword": "the pizza index",
+      "rankGroup": 4,
+      "searchVolume": 480,
+      "etv": 18.17,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "where is war happening right now",
+      "rankGroup": 1,
+      "searchVolume": 480,
+      "etv": 18.3,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "who is at war",
+      "rankGroup": 2,
+      "searchVolume": 480,
+      "etv": 22.87,
+      "relativeUrl": "/crises/"
+    },
+    {
+      "keyword": "conflict app",
+      "rankGroup": 3,
+      "searchVolume": 260,
+      "etv": 0.16,
+      "relativeUrl": "/blog/posts/track-global-conflicts-in-real-time/"
+    },
+    {
+      "keyword": "world monitor v2",
+      "rankGroup": 1,
+      "searchVolume": 260,
+      "etv": 0.32,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "osint dashboard",
+      "rankGroup": 1,
+      "searchVolume": 210,
+      "etv": 2.92,
+      "relativeUrl": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
+    },
+    {
+      "keyword": "global monitor",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 5.59,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "intelligence map",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0.74,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "map intelligence",
+      "rankGroup": 2,
+      "searchVolume": 140,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world dashboard",
+      "rankGroup": 1,
+      "searchVolume": 140,
+      "etv": 0.83,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global war news map live",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 1.04,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global war news map live google",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 8.2,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "news dashboard",
+      "rankGroup": 1,
+      "searchVolume": 110,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "situation monitoring",
+      "rankGroup": 2,
+      "searchVolume": 110,
+      "etv": 8.39,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "status world",
+      "rankGroup": 8,
+      "searchVolume": 110,
+      "etv": 0.52,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global intelligence dashboard",
+      "rankGroup": 1,
+      "searchVolume": 90,
+      "etv": 0.34,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "prediction market meaning",
+      "rankGroup": 6,
+      "searchVolume": 90,
+      "etv": 1.79,
+      "relativeUrl": "/blog/glossary/prediction-market/"
+    },
+    {
+      "keyword": "intelligent dashboards",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 1.59,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitor pro",
+      "rankGroup": 5,
+      "searchVolume": 70,
+      "etv": 3.68,
+      "relativeUrl": "/pro"
+    },
+    {
+      "keyword": "monitor the situation website",
+      "rankGroup": 6,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "monitor world",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 1.16,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "natural disaster tracker",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 0.46,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "natural disasters tracker",
+      "rankGroup": 2,
+      "searchVolume": 70,
+      "etv": 0.81,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "world monitor dot app",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor map",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 2.61,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor real-time",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 0.69,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor: real-time",
+      "rankGroup": 1,
+      "searchVolume": 70,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "finance monitor",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 3.81,
+      "relativeUrl": "/dashboard"
+    },
+    {
+      "keyword": "monitor war",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 2.83,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "open source intelligence dashboard",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 2.02,
+      "relativeUrl": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
+    },
+    {
+      "keyword": "world monitor ai",
+      "rankGroup": 1,
+      "searchVolume": 50,
+      "etv": 4.52,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world signal",
+      "rankGroup": 3,
+      "searchVolume": 50,
+      "etv": 0.41,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "instability index",
+      "rankGroup": 24,
+      "searchVolume": 40,
+      "etv": 0.2,
+      "relativeUrl": "/docs/country-instability-index"
+    },
+    {
+      "keyword": "monitor the",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 2.54,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pentagon pizza monitor",
+      "rankGroup": 2,
+      "searchVolume": 40,
+      "etv": 0.4,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "war monitor app",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 0.35,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app android",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 0.89,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world tracker app",
+      "rankGroup": 5,
+      "searchVolume": 40,
+      "etv": 1.33,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "worldmonitor app review",
+      "rankGroup": 1,
+      "searchVolume": 40,
+      "etv": 5.85,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "worldview osint",
+      "rankGroup": 2,
+      "searchVolume": 40,
+      "etv": 0.66,
+      "relativeUrl": "/docs/about"
+    },
+    {
+      "keyword": "current events map",
+      "rankGroup": 7,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global war map live google maps",
+      "rankGroup": 3,
+      "searchVolume": 30,
+      "etv": 1.11,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "index pizza",
+      "rankGroup": 2,
+      "searchVolume": 30,
+      "etv": 0.87,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "international war monitor",
+      "rankGroup": 2,
+      "searchVolume": 30,
+      "etv": 1.49,
+      "relativeUrl": "/blog/posts/track-global-conflicts-in-real-time/"
+    },
+    {
+      "keyword": "live war tracker",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "malware tracker",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0.23,
+      "relativeUrl": "/blog/posts/cyber-threat-intelligence-for-security-teams/"
+    },
+    {
+      "keyword": "map of current events",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "pentagon pizza index meaning",
+      "rankGroup": 7,
+      "searchVolume": 30,
+      "etv": 0.99,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "pentagon pizza track",
+      "rankGroup": 3,
+      "searchVolume": 30,
+      "etv": 0.61,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "the pizza index pentagon",
+      "rankGroup": 3,
+      "searchVolume": 30,
+      "etv": 1.23,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "world monitoring app",
+      "rankGroup": 1,
+      "searchVolume": 30,
+      "etv": 0,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "global news map",
+      "rankGroup": 3,
+      "searchVolume": 20,
+      "etv": 0.22,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "natural disaster risk map world",
+      "rankGroup": 8,
+      "searchVolume": 20,
+      "etv": 1.09,
+      "relativeUrl": "/docs/natural-disasters"
+    },
+    {
+      "keyword": "pizza index meaning",
+      "rankGroup": 11,
+      "searchVolume": 20,
+      "etv": 0.6,
+      "relativeUrl": "/blog/glossary/pentagon-pizza-index/"
+    },
+    {
+      "keyword": "war news map",
+      "rankGroup": 8,
+      "searchVolume": 20,
+      "etv": 0.17,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app download",
+      "rankGroup": 1,
+      "searchVolume": 20,
+      "etv": 1.13,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app real-time",
+      "rankGroup": 1,
+      "searchVolume": 20,
+      "etv": 0.1,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app review",
+      "rankGroup": 1,
+      "searchVolume": 20,
+      "etv": 0.42,
+      "relativeUrl": "/"
+    },
+    {
+      "keyword": "world monitor app safe",
+      "rankGroup": 1,
+      "searchVolume": 20,
+      "etv": 0.67,
+      "relativeUrl": "/blog/posts/what-is-worldmonitor-real-time-global-intelligence/"
+    },
+    {
+      "keyword": "world monitor open source",
+      "rankGroup": 1,
+      "searchVolume": 20,
+      "etv": 0.81,
+      "relativeUrl": "/blog/posts/osint-for-everyone-open-source-intelligence-democratized/"
+    },
+    {
+      "keyword": "world radiation map real time satellite",
+      "rankGroup": 2,
+      "searchVolume": 20,
+      "etv": 0.64,
+      "relativeUrl": "/blog/posts/real-time-radiation-monitoring-radnet-safecast/"
+    }
+  ],
+  "comparison": null,
+  "guardrails": [
+    "Counts US Google AI Overview citations reported by DataForSEO Labs through OpenSEO (modeled SERP index, not Google Search Console).",
+    "Credentials stay in operator configuration and never reach this file."
+  ]
+}

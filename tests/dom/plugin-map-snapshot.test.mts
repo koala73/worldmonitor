@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { loadPluginHazardSnapshot, parsePluginHazardSnapshot } from '@/services/plugin-map-snapshot';
 
-const quake = { id: 'fixture', place: 'Fixture', magnitude: 5, depthKm: 10, location: { latitude: 0, longitude: 0 }, occurredAt: Date.now(), sourceUrl: 'https://example.com/quake', source: 'USGS fixture', category: 'earthquake' };
+const quake = { id: 'fixture', place: 'Fixture', magnitude: 5, depthKm: 10, location: { latitude: 0, longitude: 0 }, occurredAt: Date.now(), sourceUrl: 'https://example.com/quake', source: 'USGS fixture', category: 'earthquake', agencyIds: { usgs: 'fixture', emsc: 'emsc:fixture' } };
 const event = { id: 'storm', title: 'Storm fixture', category: 'severeStorms', categoryTitle: 'Storms', lat: 20, lon: -60, date: Date.now(), sourceUrl: 'https://example.com/storm', sourceName: 'NHC fixture', closed: false };
 const result = (earthquakes: unknown[], events: unknown[] = []) => ({ structuredContent: { data: { earthquakes: { earthquakes }, events: { events, dataAvailable: true } } } });
 
 describe('plugin hazard snapshot boundary', () => {
-  it('accepts USGS earthquakes without the optional NRCan category', () => {
-    const { category: _category, ...usgs } = { ...quake, source: 'usgs' };
+  it('accepts USGS earthquakes without the optional NRCan category or agency ids', () => {
+    const { category: _category, agencyIds: _agencyIds, ...usgs } = { ...quake, source: 'usgs' };
     const snapshot = parsePluginHazardSnapshot(result([usgs]), ['natural']);
-    expect(snapshot.earthquakes).toEqual([{ ...usgs, category: '' }]);
+    expect(snapshot.earthquakes).toEqual([{ ...usgs, category: '', agencyIds: {} }]);
     expect(snapshot.coverage.earthquakes).toEqual({ accepted: 1, skipped: 0, received: 1 });
   });
 

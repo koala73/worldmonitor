@@ -23,7 +23,8 @@ import {
   selectTorontoRoadRecords,
   validateTorontoRoadEnvelope,
 } from '../scripts/lib/toronto-road-restrictions.mjs';
-import { CANADA_ROAD_SOURCES } from '../src/services/canada-roads-core.ts';
+import { CANADA_ROAD_SOURCES, recordsFromPayload } from '../src/services/canada-roads-core.ts';
+import { isReportableCanadaRoad } from '../src/services/canada-road-report.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_PATH = join(root, 'tests/fixtures/toronto-road-restrictions.json');
@@ -56,36 +57,69 @@ test('fixture envelope is a Closure list with district and coordinates', () => {
   assert.ok(types.has('HAZARD'));
 });
 
-test('normalise preserves district, lat/lon centroid, type, and currImpact', () => {
+test('normalise emits compact UI-used fields that satisfy CanadaRoadRecord validation', () => {
   const records = normalizeTorontoRoadList(FIXTURE);
   assert.equal(records.length, 3);
   const construction = records.find((r) => r.id === 'Tor-RD52026-4842');
-  assert.equal(construction.district, 'NORTH YORK');
-  assert.equal(construction.type, 'CONSTRUCTION');
   assert.equal(construction.eventType, 'CONSTRUCTION');
-  assert.equal(construction.currImpact, 'Low');
-  assert.equal(construction.lat, 43.731550);
-  assert.equal(construction.lon, -79.424030);
-  assert.deepEqual(construction.centroid, [-79.424030, 43.731550]);
+  assert.equal(construction.severity, 'Moderate');
+  assert.equal(construction.kind, 'event');
+  assert.equal(construction.lat, null);
+  assert.equal(construction.lon, null);
+  assert.deepEqual(construction.centroid, [-79.42403, 43.73155]);
   assert.ok(Array.isArray(construction.path) && construction.path.length > 1);
-  assert.equal(construction.source, TORONTO_ROADS_SOURCE);
   assert.equal(construction.jurisdiction, TORONTO_ROADS_JURISDICTION);
-  assert.equal(construction.createdTime, 1786652617000);
+  assert.equal(construction.description, '');
+  // Unused/redundant fields omitted to keep the payload under 50% of its prior size.
+  assert.equal(construction.type, undefined);
+  assert.equal(construction.source, undefined);
+  assert.equal(construction.resource, undefined);
+  assert.equal(construction.createdTime, undefined);
+  assert.equal(construction.lastUpdated, undefined);
+  assert.equal(construction.startTime, undefined);
+  assert.equal(construction.endTime, undefined);
+  // Tooltip fallback fields are omitted when lanesAffected is already present.
+  assert.equal(construction.lanesAffected, 'ONE_DIRECTION');
+  assert.equal(construction.currImpact, undefined);
+  assert.equal(construction.district, undefined);
+
+  // Client validator and reportability filter accept every compacted record.
+  const validated = recordsFromPayload({ records });
+  assert.ok(validated && validated.length === 3);
+  assert.ok(validated.every(isReportableCanadaRoad));
 });
 
-test('ROAD_CLOSED records are full closures; HAZARD keeps High currImpact', () => {
+test('ROAD_CLOSED records are full closures; HAZARD derives Extreme severity and tooltip fallbacks survive when lanesAffected is absent', () => {
   const records = normalizeTorontoRoadList(FIXTURE);
-  const closed = records.find((r) => r.type === 'ROAD_CLOSED');
-  assert.equal(closed.district, 'SCARBOROUGH');
+  const closed = records.find((r) => r.eventType === 'ROAD_CLOSED');
   assert.equal(closed.isFullClosure, true);
   assert.equal(closed.severity, 'Extreme');
   assert.ok(closed.centroid);
-  const hazard = records.find((r) => r.type === 'HAZARD');
-  assert.equal(hazard.district, 'NORTH YORK');
-  assert.equal(hazard.currImpact, 'High');
+  const hazard = records.find((r) => r.eventType === 'HAZARD');
   assert.equal(hazard.severity, 'Extreme');
   assert.equal(hazard.isFullClosure, false);
-  assert.equal(hazard.path, null, 'single-point geoPolyline is a dot, not a path');
+  assert.equal(hazard.path, undefined, 'single-point geoPolyline is a dot, not a path');
+
+  const noLanes = normalizeTorontoRoadRecord({
+    id: 'fallback-1',
+    district: 'NORTH YORK',
+    latitude: '43.73',
+    longitude: '-79.42',
+    type: 'CONSTRUCTION',
+    currImpact: 'High',
+  });
+  assert.equal(noLanes.lanesAffected, null);
+  assert.equal(noLanes.currImpact, 'High');
+  assert.equal(noLanes.district, undefined);
+
+  const districtOnly = normalizeTorontoRoadRecord({
+    id: 'fallback-2',
+    district: 'SCARBOROUGH',
+    latitude: '43.76',
+    longitude: '-79.23',
+    type: 'CONSTRUCTION',
+  });
+  assert.equal(districtOnly.district, 'SCARBOROUGH');
 });
 
 test('missing lat/lon falls back to a geoPolyline centroid', () => {
@@ -132,8 +166,8 @@ test('invalid JSON escapes in CART descriptions still parse', () => {
   const parsed = parseRestrictionsJson(body);
   const records = normalizeTorontoRoadList(parsed);
   assert.equal(records.length, 1);
-  assert.equal(records[0].district, 'TORONTO');
-  assert.equal(records[0].lat, 43.65);
+  assert.equal(records[0].currImpact, 'Low');
+  assert.deepEqual(records[0].centroid, [-79.38, 43.65]);
 });
 
 test('host allowlist is secure.toronto.ca only', () => {
@@ -174,7 +208,7 @@ test('selectTorontoRoadRecords prefers closures and hazards so the record cap ca
   assert.equal(selected.length, MAX_RECORDS);
   assert.equal(selected[0].id, 'closed-1');
   assert.ok(selected.some((r) => r.id === 'hazard-1'));
-  assert.equal(selected.filter((r) => r.type === 'CONSTRUCTION').length, MAX_RECORDS - 2);
+  assert.equal(selected.filter((r) => r.eventType === 'CONSTRUCTION').length, MAX_RECORDS - 2);
 });
 
 test('fetchTorontoRoadRestrictions records truncated:true when the record cap fires', async () => {
@@ -195,7 +229,7 @@ test('fetchTorontoRoadRestrictions records truncated:true when the record cap fi
   assert.equal(result.records.length, MAX_RECORDS);
   assert.equal(result.truncated, true);
   assert.equal(result.records[0].id, 'n-0');
-  assert.equal(result.records[0].type, 'ROAD_CLOSED');
+  assert.equal(result.records[0].eventType, 'ROAD_CLOSED');
 });
 
 test('live-shaped CART with more than 400 ROAD_CLOSED keeps leftover closures and High construction', () => {
@@ -249,9 +283,9 @@ test('live-shaped CART with more than 400 ROAD_CLOSED keeps leftover closures an
   assert.ok(closedCount > 400, 'live CART has more ROAD_CLOSED than the old 400 cap');
   assert.equal(records.length, 2379);
   const selected = selectTorontoRoadRecords(records);
-  assert.equal(selected.filter((r) => r.type === 'ROAD_CLOSED').length, closedCount);
-  assert.equal(selected.filter((r) => r.type === 'CONSTRUCTION' && String(r.currImpact).toLowerCase() === 'high').length, highConstruction);
-  assert.equal(selected.filter((r) => r.type === 'CONSTRUCTION').length, constructionCount);
+  assert.equal(selected.filter((r) => r.eventType === 'ROAD_CLOSED').length, closedCount);
+  assert.equal(selected.filter((r) => r.eventType === 'CONSTRUCTION' && r.severity === 'Severe').length, highConstruction);
+  assert.equal(selected.filter((r) => r.eventType === 'CONSTRUCTION').length, constructionCount);
   assert.equal(selected.length, records.length);
   assert.ok(selected.length > 400);
 });
@@ -272,7 +306,7 @@ test('fetchTorontoRoadRestrictions uses CHROME_UA and the CART v3 URL', async ()
   };
   const result = await fetchTorontoRoadRestrictions({ fetchFn, userAgent: CHROME_UA });
   assert.equal(result.records.length, 3);
-  assert.equal(result.records[0].district, 'NORTH YORK');
+  assert.equal(result.records[0].jurisdiction, TORONTO_ROADS_JURISDICTION);
   assert.ok(result.records[0].centroid);
   assert.equal(urls[0].url, TORONTO_ROADS_URL);
   assert.equal(urls[0].init.redirect, 'error');

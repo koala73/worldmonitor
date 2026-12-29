@@ -14,7 +14,18 @@ const dns = require('node:dns');
 const TARGET = process.env.RSS_TEST_TARGET;
 const LOCAL_PORT = Number(process.env.RSS_TEST_LOCAL_PORT);
 const CTL = process.env.RSS_TEST_CTL;
-const mode = () => fs.readFileSync(CTL, 'utf8').trim();
+const mode = () => CTL ? fs.readFileSync(CTL, 'utf8').trim() : 'reroute';
+
+// The build-watch fixture drives two real monitor ticks without waiting two minutes.
+if (process.send) {
+  const interval = global.setInterval;
+  global.setInterval = (fn, ms, ...args) => {
+    if (ms === 60_000 && String(fn).includes('[Monitor] rss=')) {
+      process.on('message', message => { if (message === 'monitor') fn(); });
+    }
+    return interval(fn, ms, ...args);
+  };
+}
 
 const originalCreateConnection = http.globalAgent.createConnection;
 http.globalAgent.createConnection = function createConnection(options, callback) {

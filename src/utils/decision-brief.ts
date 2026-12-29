@@ -126,6 +126,10 @@ export function buildDecisionBrief(selection: DecisionBriefSelection, captures: 
   };
 }
 
+/** Label for imports reconstructed from partner-reported exports (#11663). */
+export const PARTNER_MIRROR_LABEL = 'Partner-reported (mirror) · FOB';
+export const PARTNER_MIRROR_NOTE = 'This economy files no import returns, so these rows are its partners\' reported exports to it, not observed imports. Values are FOB, excluding the freight and insurance a CIF import value carries, and origins are as exporters attribute them, so a transshipment hub can appear where the producer would.';
+
 export const COMMODITY_BRIEF_OPTIONS = commodityRegistry.commodities;
 
 /** Reviewed entrepot origins (KTD9); the flag annotates and steers the next action only. */
@@ -285,6 +289,7 @@ export function buildCommodityBrief(selection: CommodityBriefSelection, input: C
     : product?.denominatorBasis === 'observed_partners'
       ? `Shares use the sum of observed partner values, without a reported World total. ${originsAvailable}; preview limits and unreported trade can affect coverage.`
       : `${originsAvailable}. The stored denominator is not independently verified against a complete World total; preview limits and unreported trade can affect coverage.`);
+  if (capture.products.evidence?.state === 'partner_mirror') caveats.push(`${PARTNER_MIRROR_LABEL}: ${PARTNER_MIRROR_NOTE}`);
   // R5: a hub's recorded exports may be someone else's production, so the next
   // action prefers a non-hub origin from the same route-state tier as the leader.
   // The preference never crosses tiers: an origin whose modeled route avoids the

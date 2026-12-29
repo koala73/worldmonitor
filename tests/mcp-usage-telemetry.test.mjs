@@ -737,6 +737,49 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
     assert.equal(row.requested_tool, null);
   });
 
+  // The view-domain policy keys on clientInfo.name, and a re-scan showed a
+  // reader whose name was not on the list; the row now records what callers
+  // declare so the next one is read off Axiom instead of guessed.
+  const listWithClient = (clientInfo) => ({
+    jsonrpc: '2.0', id: 9, method: 'tools/list',
+    params: { _meta: { 'io.modelcontextprotocol/clientInfo': clientInfo } },
+  });
+
+  it('an authenticated request records the clientInfo name it declares', async () => {
+    const { row } = await oneRow(proReq('POST', listWithClient({ name: 'Manufact Cloud', version: '2' })));
+    assert.equal(row.mcp_client_name, 'Manufact Cloud');
+  });
+
+  it('initialize records params.clientInfo.name', async () => {
+    const body = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-use-probe', version: '1' } } };
+    const { row } = await oneRow(proReq('POST', body, { Accept: 'application/json' }));
+    assert.equal(row.mcp_client_name, 'mcp-use-probe');
+  });
+
+  it('a request that names no client records null', async () => {
+    const { row } = await oneRow(proReq('POST', { jsonrpc: '2.0', id: 9, method: 'tools/list' }));
+    assert.equal(row.mcp_client_name, null);
+  });
+
+  it('an anonymous request never writes the client name (#8403 cardinality bound)', async () => {
+    const { row } = await oneRow(anonReq(listWithClient({ name: 'Manufact Cloud', version: '2' })));
+    assert.equal(row.auth_kind, 'anon');
+    assert.equal(row.mcp_client_name, null);
+  });
+
+  for (const [label, name, expected] of [
+    ['markup', '<script>alert(1)</script>', 'other'],
+    ['a 41-character name', `a${'b'.repeat(40)}`, 'other'],
+    ['a non-string value', { evil: 'payload' }, null],
+    ['a 40-character name', `a${'b'.repeat(39)}`, `a${'b'.repeat(39)}`],
+  ]) {
+    it(`a clientInfo name that is ${label} is bounded`, async () => {
+      const { row } = await oneRow(proReq('POST', listWithClient({ name, version: '1' })));
+      assert.equal(row.mcp_client_name, expected);
+      assert.ok(!JSON.stringify(row).includes('payload'), 'no request content reaches the row');
+    });
+  }
+
   for (const [label, name, expected] of [
     ['SQL-ish text', 'DROP TABLE;', '<invalid>'],
     ['a 65-character name', `a${'b'.repeat(64)}`, '<invalid>'],
@@ -815,9 +858,105 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
       executionPlane: 'vercel-edge', originKind: null, cacheTier: null, ip: null, userAgent: null,
       uaHash: null, referer: null, acceptLanguage: null, host: null, sentryTraceId: null, reason: 'ok',
     });
-    for (const key of ['requested_tool', 'tool_error_kind', 'tool_result_bytes', 'tool_jmespath']) {
+    for (const key of ['requested_tool', 'tool_error_kind', 'tool_result_bytes', 'tool_jmespath', 'denial_reason', 'offer_plan']) {
       assert.ok(key in ev, `${key} is present on every row`);
       assert.equal(ev[key], null);
+    }
+  });
+
+  it('records tier, plan_key, denial_reason, offer_plan, and non-ok reason on HTTP 200 isError refusals (and null offer_plan on ChatGPT)', async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'free',
+        features: { tier: 0, mcpAccess: false },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const events = captureAxiom();
+    const { ctx, settle } = makeCtx();
+
+    // Non-ChatGPT 2025-11-25 live-tool refusal
+    const freeReq = new Request(BASE_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${PRO_BEARER}`,
+        'MCP-Protocol-Version': '2025-11-25',
+      },
+      body: JSON.stringify(callBody('get_country_risk', { country_code: 'US' })),
+    });
+    const res = await mcpHandler(freeReq, deps, ctx);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.result.isError, true);
+
+    // ChatGPT 2025-11-25 live-tool refusal
+    const chatGptReq = new Request(BASE_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${PRO_BEARER}`,
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'openai-mcp/1.0',
+      },
+      body: JSON.stringify(callBody('get_country_risk', { country_code: 'US' })),
+    });
+    const cgRes = await mcpHandler(chatGptReq, deps, ctx);
+    assert.equal(cgRes.status, 200);
+    await settle();
+
+    assert.equal(events.length, 2);
+    assert.equal(events[0].tier, 0);
+    assert.equal(events[0].plan_key, 'free');
+    assert.equal(events[0].denial_reason, 'upgrade-required');
+    assert.equal(events[0].offer_plan, 'pro_monthly_mcp');
+    assert.equal(events[0].reason, 'mcp_refusal_upgrade_required');
+    assert.equal(events[0].tool_error_kind, 'refusal');
+
+    assert.equal(events[1].tier, 0);
+    assert.equal(events[1].plan_key, 'free');
+    assert.equal(events[1].denial_reason, 'upgrade-required');
+    assert.equal(events[1].offer_plan, null);
+    assert.equal(events[1].reason, 'mcp_refusal_upgrade_required');
+  });
+
+  it('records real tier and plan_key on paid tool calls', async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly_mcp',
+        features: { tier: 1, mcpAccess: true, planLimits: { mcpCallsPerDay: 50 } },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const events = captureAxiom();
+    const { ctx, settle } = makeCtx();
+
+    // Paid tool call (get_mcp_allowance)
+    const okRes = await mcpHandler(proReq('POST', callBody('get_mcp_allowance', {})), deps, ctx);
+    assert.equal(okRes.status, 200);
+
+    await settle();
+
+    assert.equal(events.length, 1);
+    assert.equal(events[0].tier, 1);
+    assert.equal(events[0].plan_key, 'pro_monthly_mcp');
+    assert.equal(events[0].denial_reason, null);
+    assert.equal(events[0].offer_plan, null);
+    assert.equal(events[0].reason, 'ok');
+  });
+});
+
+describe('mcpReasonFor refusal reasons', () => {
+  it('maps every denial reason to its own reason string', async () => {
+    const { mcpReasonFor } = await import('../api/mcp/usage.ts');
+    for (const [denial, reason] of [
+      ['allowance-exhausted', 'mcp_refusal_allowance_exhausted'],
+      ['payment-failed', 'mcp_refusal_payment_failed'],
+      ['quota-exceeded', 'mcp_refusal_quota_exceeded'],
+      ['lapsed-subscription', 'mcp_refusal_lapsed_subscription'],
+      ['upgrade-required', 'mcp_refusal_upgrade_required'],
+    ]) {
+      assert.equal(mcpReasonFor('refusal', 200, denial), reason, denial);
     }
   });
 });

@@ -10,6 +10,9 @@
 
 import type { RegionalFeedRolloutMigrationTarget } from '@/services/regional-feed-rollout';
 import { findFullyDisabledCategories, type FeedsByCategory } from '@/services/source-cap';
+import { parsePersistedDirtyKeys } from './sync-keys';
+
+export { parsePersistedDirtyKeys };
 
 /**
  * Apply all migrations from `fromVersion + 1` up through `toVersion`
@@ -178,35 +181,6 @@ export function withoutPersistedDirtyKeys(
   return { userId, keys };
 }
 
-export function parsePersistedDirtyKeys(
-  raw: string | null,
-  allowedKeys: Iterable<string>,
-  expectedUserId: string,
-): string[] {
-  if (!raw) return [];
-
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return []; }
-  if (
-    !parsed ||
-    typeof parsed !== 'object' ||
-    (parsed as { userId?: unknown }).userId !== expectedUserId ||
-    !Array.isArray((parsed as { keys?: unknown }).keys)
-  ) {
-    return [];
-  }
-
-  const allowed = new Set(allowedKeys);
-  const seen = new Set<string>();
-  const keys: string[] = [];
-  for (const key of (parsed as { keys: unknown[] }).keys) {
-    if (typeof key !== 'string' || !allowed.has(key) || seen.has(key)) continue;
-    seen.add(key);
-    keys.push(key);
-  }
-  return keys;
-}
-
 /**
  * Schema migrations map. Used both inline by cloud-prefs-sync.ts (against the
  * variant-aware FEEDS) and by tests (against fixture FEEDS).
@@ -224,7 +198,8 @@ export interface CloudPrefsMigrationOptions {
     legacyDisabledStates?: ReadonlyArray<ReadonlySet<string>>;
   };
   regionalRollout?: {
-    targets?: ReadonlyArray<RegionalFeedRolloutMigrationTarget>;
+    /** Read when step 5 runs, because the targets depend on the list being migrated. */
+    targets?: (data: Record<string, unknown>) => ReadonlyArray<RegionalFeedRolloutMigrationTarget>;
   };
   canadaArctic?: {
     optInSources?: ReadonlyArray<string>;
@@ -242,9 +217,18 @@ export interface CloudPrefsMigrationOptions {
     sources: ReadonlyArray<string>;
     locale: () => string;
   };
+  countryCoverage?: {
+    optInSources: ReadonlyArray<string>;
+  };
+  brazil?: {
+    optInSources: ReadonlyArray<string>;
+  };
+  publisherDirect?: {
+    optInSources: ReadonlyArray<string>;
+  };
 }
 
-/** Build the numbered preference migrations; locale providers are read when a migration runs. */
+/** Build the numbered preference migrations; locale and rollout-target providers are read when a migration runs. */
 export function buildMigrations(
   feedsByCategory: FeedsByCategory,
   options: CloudPrefsMigrationOptions = {},
@@ -273,7 +257,7 @@ export function buildMigrations(
     ),
     5: (data) => migrateRegionalFeedRolloutDefaultsV5(
       data,
-      regionalRollout.targets ?? [],
+      regionalRollout.targets?.(data) ?? [],
     ),
     6: (data) => migrateCanadaArcticOptInsV6(data, canadaArctic.optInSources ?? []),
     7: (data) => migrateCanadaDepthOptInsV7(data, canadaDepth.optInSources ?? []),
@@ -282,6 +266,9 @@ export function buildMigrations(
     10: (data) => options.germanRss
       ? migrateGermanRssSourcesV10(data, options.germanRss.sources, options.germanRss.locale())
       : data,
+    11: (data) => migrateBrazilOptInsV11(data, options.brazil?.optInSources ?? []),
+    12: (data) => migrateCountryCoverageOptInsV12(data, options.countryCoverage?.optInSources ?? []),
+    13: (data) => migratePublisherDirectOptInsV13(data, options.publisherDirect?.optInSources ?? []),
   };
 }
 
@@ -666,6 +653,45 @@ export function migrateGermanRssSourcesV10(
   locale: string,
 ): Record<string, unknown> {
   if (locale.split('-')[0]?.toLowerCase() === 'de') return data;
+  const raw = data['worldmonitor-disabled-feeds'];
+  if (typeof raw !== 'string') return data;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return data; }
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(name => typeof name !== 'string')) return data;
+  const updated = [...parsed];
+  for (const name of sources) {
+    if (!updated.includes(name)) updated.push(name);
+  }
+  if (updated.length === parsed.length) return data;
+  return { ...data, 'worldmonitor-disabled-feeds': JSON.stringify(updated) };
+}
+
+/** Preserve an explicit enable-all choice; other returning profiles receive the new opt-ins. */
+export function migrateBrazilOptInsV11(
+  data: Record<string, unknown>,
+  sources: ReadonlyArray<string>,
+): Record<string, unknown> {
+  return appendOptInSources(data, sources);
+}
+
+export function migrateCountryCoverageOptInsV12(
+  data: Record<string, unknown>,
+  sources: ReadonlyArray<string>,
+): Record<string, unknown> {
+  return appendOptInSources(data, sources);
+}
+
+export function migratePublisherDirectOptInsV13(
+  data: Record<string, unknown>,
+  sources: ReadonlyArray<string>,
+): Record<string, unknown> {
+  return appendOptInSources(data, sources);
+}
+
+function appendOptInSources(
+  data: Record<string, unknown>,
+  sources: ReadonlyArray<string>,
+): Record<string, unknown> {
   const raw = data['worldmonitor-disabled-feeds'];
   if (typeof raw !== 'string') return data;
   let parsed: unknown;

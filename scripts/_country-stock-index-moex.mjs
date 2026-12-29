@@ -13,6 +13,7 @@
 // free of network calls: the seeder injects fetch so this stays unit-testable.
 
 import { buildCountryStockIndexSnapshotFromCloses } from './_country-stock-index.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 export const MOEX_SOURCE = 'moex-iss';
 export const MOEX_CURRENCY = 'RUB';
@@ -83,7 +84,7 @@ function currentIndex(payload, symbol) {
   if (symbolAt < 0 || priceAt < 0 || dateAt < 0) return null;
   const row = market.data.find((row) => Array.isArray(row) && row[symbolAt] === symbol);
   if (!row || !positivePrice(row[priceAt]) || typeof row[dateAt] !== 'string'
-    || !/^\d{4}-\d{2}-\d{2}$/.test(row[dateAt]) || !Number.isFinite(Date.parse(row[dateAt]))) return null;
+    || !calendarIsoDate(row[dateAt])) return null;
   return { price: Number(row[priceAt]), tradeDate: row[dateAt] };
 }
 

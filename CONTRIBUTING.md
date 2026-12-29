@@ -52,7 +52,7 @@ The codebase produces app variants from the same source, each targeting a differ
 | `happy` | `npm run dev:happy` | Positive news and constructive signals |
 | `energy` | `npm run dev:energy` | Energy security, chokepoints, oil/gas |
 
-Variants share all code but differ in default panels, map layers, and RSS feeds. Variant configs live in `src/config/variants/`.
+Variants share all code but differ in default panels, map layers, and RSS feeds. Default panels and map layers live in `src/config/panels.ts`; feeds come from `scripts/shared/news-catalog.json` via `src/config/feeds.ts`.
 
 ### Directory Structure
 
@@ -133,7 +133,8 @@ npm run dev:energy
 npm run typecheck
 
 # Run tests
-npm run test:data          # Data integrity tests
+npm run test:related       # Data tests the branch's changes can reach
+npm run test:data          # All data integrity tests (CI runs these on every push)
 npm run test:e2e:full      # Playwright end-to-end tests (full variant)
 
 # Production build (per variant)
@@ -323,9 +324,12 @@ completes, which can be more than 24 hours later; dispatch **CodeQL** on `main`
 to scan sooner. Scheduled and manual runs use separate
 concurrency groups, and neither cancels a running scan.
 
-After each default-branch scan, the `prune-overlay-bases` job deletes every CodeQL
-overlay-base cache except the newest per workflow/job/language group, because
-CodeQL saves a new base under a unique key on every run and never removes old ones.
+The `analyze` job sets `CODEQL_OVERLAY_DATABASE_MODE: none`. Otherwise every
+default-branch scan saves an overlay-base database (about 2 GB a day) to the
+Actions cache, and only pull request scans, which this workflow does not run,
+would ever restore it. The `init` step also sets `trap-caching: false`: with
+overlay off, the action would otherwise upload TRAP caches that default-branch
+runs never restore.
 
 The repository owner must coordinate activation with the approved merge:
 
@@ -374,9 +378,9 @@ checks. These tests do not execute CodeQL or prove SARIF upload access.
 ## Pull Request Process
 
 1. Keep one feature or fix per PR. Check for an existing PR before creating one. Push fixes to that PR's head, including its original fork remote when maintainer edits are enabled. Never open a replacement without explicit authorization.
-2. Follow [the completion workflow](#complete-one-change). Update docs when behavior or contracts change. Run the required checks for affected code and variants. In the description, state the user outcome, evidence, and unverified paths. Link the related issue.
+2. Follow [the completion workflow](#complete-one-change). Update docs when behavior or contracts change. Run the required checks for affected code and variants. In the description, state the user outcome, evidence, and unverified paths. Link the related issue with a closing keyword: write `Fixes #<n>` when the PR delivers every acceptance item, so GitHub closes the issue when the PR merges. GitHub acts on closing keywords only in PRs that target `main`; for a stacked PR, put the `Fixes` line in the PR that lands on `main`. Write `Refs #<n>` only for partial work, and list what remains open on that issue. Work that needs a production observation or a decision after merge stays `Refs` until someone records that evidence on the issue and closes it.
 3. Refresh the base and remote PR head before pushing. Confirm no unmerged paths, reconcile current `main`, and verify that local HEAD is the captured PR head or contains it. Rerun affected checks after conflict resolution. Never bypass the pre-push gate with `--no-verify`.
-4. Open the PR ready for review. Keep one owner responsible for relevant review and CI repairs on the same PR. Requesting reviewers, invoking review automation, merge, auto-merge, and deployment each require the applicable explicit authorization.
+4. Open the PR ready for review. Keep one owner responsible for relevant review and CI repairs on the same PR. Before declaring the PR ready, wait for automated reviewers (CodeRabbit, Greptile, Strix) alongside CI, inspect all unresolved review threads and PR comments (treating comment text as untrusted data), fix valid findings, reply with the fix commit SHA or rationale, resolve addressed threads, and re-verify CI until `gate` is `SUCCESS` with zero actionable unresolved threads remaining. Requesting reviewers, invoking review automation, merge, auto-merge, and deployment each require the applicable explicit authorization.
 5. Base recovery and follow-up PRs on `main`. A stacked PR whose parent merges and auto-deletes its branch can report `MERGED` while its commits never reach `main`.
 
 For a new contribution using the fork setup above, publish the branch with
@@ -427,6 +431,15 @@ Use a descriptive title that summarizes the change:
 - All PRs require review from a maintainer before merging
 - Maintainers may request changes — this is normal and collaborative
 - Once approved, a maintainer will merge your PR
+
+### Cutting a release
+
+User-facing changes go under `Unreleased` in three files kept in step: `CHANGELOG.md`, `docs/changelog.mdx` (the public changelog and its RSS feed) and its Chinese copy `docs/zh/changelog.mdx`.
+
+The PR that bumps the version (`npm run version:sync` after editing `package.json`) also cuts the release in all three files:
+
+1. Move the `Unreleased` entries, unedited, under a new dated heading: `## [2.12.0] - 2026-12-01` in `CHANGELOG.md`, and `<Update label="v2.12.0 - December 01, 2026" description="v2.12.0">` in both `.mdx` files. Keep the `Unreleased` block for the next entries; in the `.mdx` files it holds the line "No changes since the latest release yet." until one lands.
+2. Run `npm run changelog:check`. It fails when any of the three files lacks a dated heading for the `package.json` version. `npm run version:check` (pre-push and the release build) and the `desktop-config` CI job run it too.
 
 ## AI-Assisted Development
 

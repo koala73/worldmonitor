@@ -1,5 +1,4 @@
 // Base configuration shared across all variants
-import type { PanelConfig, MapLayers } from '@/types';
 
 // Shared exports (re-exported by all variants)
 export { SECTORS, COMMODITIES, MARKET_SYMBOLS } from '../markets';
@@ -30,6 +29,7 @@ export const REFRESH_INTERVALS = {
   cableHealth: 2 * 60 * 60 * 1000,
   flights: 2 * 60 * 60 * 1000,
   cyberThreats: 10 * 60 * 1000,
+  cyberIncidents: 15 * 60 * 1000, // the seeder publishes every 30 minutes
   stockAnalysis: 15 * 60 * 1000,
   dailyMarketBrief: 60 * 60 * 1000,
   marketImplications: 3 * 60 * 60 * 1000,
@@ -71,8 +71,10 @@ export const REFRESH_INTERVALS = {
   energyCrisis: 6 * 60 * 60 * 1000, // 6h — policy data updates infrequently
   pipelineStatus: 24 * 60 * 60 * 1000, // curated registry reseeds weekly; daily poll keeps long-lived sessions fresh
   storageFacilityMap: 24 * 60 * 60 * 1000, // curated registry reseeds weekly; daily poll keeps long-lived sessions fresh
+  reservoirLevels: 6 * 60 * 60 * 1000, // seeded daily; NASA publishes each pass 50-70 days after the overpass
   fuelShortages: 60 * 60 * 1000, // active shortage alerts can change intra-day
   energyDisruptions: 60 * 60 * 1000, // disruption log is low-volume but needs intra-day freshness
+  gridDisruptionClock: 10 * 60 * 1000,
   energyRiskOverview: 15 * 60 * 1000, // mixed market + supply-chain overview; refresh more often than the underlying weekly registries
   chokepointStrip: 10 * 60 * 1000, // the status refreshes every 6 min; the 5-min client cache never answers a poll
   macroTiles: 30 * 60 * 1000,
@@ -130,12 +132,3 @@ export const STORAGE_KEYS = {
 
 export type MapModePreference = 'flat' | 'globe';
 export const DEFAULT_MAP_MODE: MapModePreference = 'flat';
-
-// Type definitions for variant configs
-export interface VariantConfig {
-  name: string;
-  description: string;
-  panels: Record<string, PanelConfig>;
-  mapLayers: MapLayers;
-  mobileMapLayers: MapLayers;
-}

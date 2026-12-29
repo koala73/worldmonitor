@@ -22,13 +22,22 @@ describe('official food prices card', () => {
     expect(host.textContent).toContain('55 PHP');
     expect(host.textContent).toContain('2026-10-29');
   });
-  it('shows the publisher credit as text next to the source, and nothing when none is stated', () => {
+  it('dates only the rows observed on a different day from the source report date', () => {
+    new FoodPricesCard(host).update([source({ prices: [
+      { ...row, item: 'Tomatoes' },
+      { ...row, item: 'Cooking oil', unit: '5 kg', date: '2026-10-26', wowAvailable: true, wowPct: 3.3, previousDate: '2026-10-15', previousPrice: 30 },
+    ] })]);
+    const rows = [...host.querySelectorAll('tbody tr')];
+    expect(rows[0]!.textContent).not.toContain('Report date');
+    expect(rows[1]!.textContent).toContain('Report date: 2026-10-26');
+    expect(rows[1]!.textContent).toContain('vs 2026-10-15');
+  });
+  it('keeps the publisher attribution off the card and still links the source name', () => {
     const credit = 'Source: <b>Stat</b> (CC BY 4.0)';
     new FoodPricesCard(host).update([source({ attribution: credit })]);
-    expect(host.querySelector('.food-prices-attribution')?.textContent).toBe(credit);
+    expect(host.textContent).not.toContain('CC BY 4.0');
     expect(host.querySelector('b')).toBeNull();
-    new FoodPricesCard(host).update([source()]);
-    expect(host.querySelector('.food-prices-attribution')).toBeNull();
+    expect(host.querySelector('.food-prices-source a')?.textContent).toBe('DA');
   });
   it('switches countries and markets without mixing retail and wholesale prices', () => {
     new FoodPricesCard(host).update([source(), source({ id: 'cbsl', country: 'Sri Lanka', prices: [
@@ -94,17 +103,6 @@ it('keeps the context disclosure and keyboard focus through updates', () => {
 it('preserves the three-decimal precision of Tunisian dinar prices', () => {
   new FoodPricesCard(host).update([source({ id: 'onagri', country: 'Tunisia', contextOnly: true, prices: [{ ...row, price: 0.574, currency: 'TND' }] })]);
   expect(host.textContent).toContain('0.574 TND');
-});
-
-it('restores focus to the Tunisia table rather than the weekly table after refresh', () => {
-  const card = new FoodPricesCard(host);
-  const sources = [source(), source({ id: 'onagri', country: 'Tunisia', contextOnly: true })];
-  card.update(sources);
-  host.querySelector('details')!.open = true;
-  host.querySelector<HTMLElement>('details [role="region"]')!.focus();
-  card.update(sources);
-  expect(document.activeElement).toBe(host.querySelector('details [role="region"]'));
-  expect(host.querySelector('details')!.open).toBe(true);
 });
 
 it('restores focus to the Uzbekistan table, not the first monthly table, after refresh', () => {

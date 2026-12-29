@@ -12,6 +12,7 @@ const {
   parseProxyConfigForAttempt,
   proxyConnectTunnel,
   proxyFetch,
+  resolveOrefProxyUrl,
   resolveProxyString,
   resolveProxyStringForAttempt,
 } = createRequire(import.meta.url)('../scripts/_proxy-utils.cjs');
@@ -393,6 +394,21 @@ describe('proxy utilities', () => {
     assert.equal(exactLimit.byteLength, 128);
   });
 
+  it('can stop at the response limit and return the bounded RSS prefix', async () => {
+    const limit = 1_500_000;
+    const xml = Buffer.from('<rss><channel><title>Édition</title></channel></rss>');
+    const response = Readable.from([xml, Buffer.alloc(limit, 32)]);
+    response.statusCode = 200;
+    response.headers = {};
+    const harness = proxyFetchHarness(response, { maxResponseBytes: limit });
+    const result = await proxyFetch('https://origin.example/feed', {}, {
+      ...harness.options, truncateAtLimit: true,
+    });
+    assert.deepEqual(result.buffer, Buffer.concat([xml, Buffer.alloc(limit - xml.length, 32)]));
+    assert.equal(response.destroyed, true);
+    assert.equal(harness.destroyed(), 1);
+  });
+
   it('preserves redirect Location through proxyFetch and still bounds its body', async () => {
     const redirectResponse = Readable.from([Buffer.from('redirect')]);
     redirectResponse.statusCode = 302;
@@ -463,5 +479,76 @@ describe('proxy utilities', () => {
     assert.equal(result.status, 200);
     const hostLine = written.split('\r\n').find((line) => /^host:/i.test(line));
     assert.equal(hostLine, 'Host: web-api.tp.entsoe.eu');
+  });
+});
+
+describe('resolveOrefProxyUrl', () => {
+  it('pins a Decodo login to an Israeli exit, since OREF answers only Israeli IPs', () => {
+    assert.equal(
+      resolveOrefProxyUrl('gate.decodo.com:10001:sp123:pa+ss/wd'),
+      'https://user-sp123-country-il:pa%2Bss%2Fwd@us.decodo.com:10001',
+    );
+  });
+
+  it('keeps the configured proxy transport instead of downgrading to http', () => {
+    assert.equal(
+      resolveOrefProxyUrl('https://user-sp123:secret@gate.decodo.com:7000'),
+      'https://user-sp123-country-il:secret@us.decodo.com:7000',
+    );
+    assert.equal(
+      resolveOrefProxyUrl('http://sp123:secret@gate.decodo.com:7000'),
+      'http://user-sp123-country-il:secret@us.decodo.com:7000',
+    );
+  });
+
+  it('re-encodes credentials the URL parser decoded, and never encodes verbatim ones twice', () => {
+    assert.equal(
+      resolveOrefProxyUrl('http://sp123:pa%2Fss%40wd@gate.decodo.com:7000'),
+      'http://user-sp123-country-il:pa%2Fss%40wd@us.decodo.com:7000',
+    );
+    assert.equal(
+      resolveOrefProxyUrl('user-sp123-country-il:pa%2Bss@gate.decodo.com:7000'),
+      'https://user-sp123-country-il:pa%2Bss@us.decodo.com:7000',
+    );
+  });
+
+  it('keeps a Decodo login that already names a country', () => {
+    assert.equal(
+      resolveOrefProxyUrl('gate.decodo.com:10001:user-sp123-country-il:secret'),
+      'https://user-sp123-country-il:secret@us.decodo.com:10001',
+    );
+  });
+
+  it('pins a Decodo attempt config to the requested country while rotating sticky ports', () => {
+    const pinned = parseProxyConfigForAttempt('gate.decodo.com:10001:sp123:secret', 2, { country: 'TW' });
+    assert.deepEqual(pinned, {
+      host: 'gate.decodo.com',
+      port: 10003,
+      auth: 'user-sp123-country-tw:secret',
+      tls: true,
+    });
+    assert.equal(
+      parseProxyConfigForAttempt('gate.decodo.com:10000:user-sp123:secret', 1, { country: 'tw' }).auth,
+      'user-sp123-country-tw:secret',
+    );
+    assert.equal(
+      parseProxyConfigForAttempt('gate.decodo.com:10001:user-sp123-country-il:secret', 1, { country: 'tw' }).auth,
+      'user-sp123-country-il:secret',
+    );
+    assert.equal(
+      parseProxyConfigForAttempt('https://sp123:secret@proxy.example:443', 1, { country: 'tw' }).auth,
+      'sp123:secret',
+    );
+    assert.throws(
+      () => parseProxyConfigForAttempt('gate.decodo.com:10001:sp123:secret', 0, { country: 'taiwan' }),
+      /invalid proxy country code/,
+    );
+  });
+
+  it('passes other providers through as before', () => {
+    assert.equal(resolveOrefProxyUrl('u:p@proxy.froxy.com:9000'), 'http://u:p@proxy.froxy.com:9000');
+    assert.equal(resolveOrefProxyUrl('https://u:p@proxy.example:443'), 'https://u:p@proxy.example:443');
+    assert.equal(resolveOrefProxyUrl(''), '');
+    assert.equal(resolveOrefProxyUrl('   '), '');
   });
 });

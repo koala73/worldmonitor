@@ -15,72 +15,58 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    # Distinct check-run name: test.yml and lint-code.yml each define a job with
-    # the same `changes` id, and the deploy gate matches check runs by name only
-    # — same-named runs collapse to whichever finished last, hiding the others'
-    # failures behind it (#5822). The job id stays `changes` so `needs: changes`
-    # below keeps resolving; only the published check-run name changes.
-    name: typecheck-changes
+  # Skip the dependency setup and typechecks when the shared classifier finds
+  # no code changes. Keep the typecheck check-run name for branch protection.
+  typecheck:
+    # No secrets needed — run for all PRs including forks
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          classifier=.github/scripts/lint-code-changes.sh
+          # Compare the exact bytes Bash would read, including line endings.
+          if [ "$EVENT_NAME" = pull_request ] &&
+             git fetch --no-tags --depth=1 origin "$PR_BASE_SHA" &&
+             base_blob=$(git rev-parse --verify "$PR_BASE_SHA:$classifier") &&
+             checkout_blob=$(git hash-object --no-filters "$classifier") &&
+             [ "$base_blob" = "$checkout_blob" ]; then
+            bash "$classifier"
+          else
+            printf '%s\n' code=true markdown=true docs=true >> "$GITHUB_OUTPUT"
           fi
-          FILES=$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.number }}/files" \
-            --paginate --jq '.[].filename')
-          CODE=$(echo "$FILES" | grep -vcE '\.md$|^docs/|^src-tauri/|^CHANGELOG\.md$|^LICENSE$|\.github/workflows/(build-desktop|docker-publish)\.yml$' || echo 0)
-          echo "code=$( [ "$CODE" -gt 0 ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
-
-  typecheck:
-    # No secrets needed — run for all PRs including forks
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+      - if: steps.diff.outputs.code == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
-          cache: 'npm'
-      - uses: ./.github/actions/install-root-deps
-        with:
-          # setup-node restores the npm cache for this job's other install.
-          npm-cache: 'false'
-      - run: npm run typecheck
-      - run: npm run typecheck:api
-      # `npm run typecheck` covers src/ only, so tests/ and shared modules reached only from tests
-      # were never type-checked by any job. Runs inside the existing required `typecheck` context
-      # rather than as a new job, so no branch-protection context list has to change.
-      - run: npm run typecheck:contract-tests
-      # Playwright strips types without checking them, so e2e/ had drifted to
-      # 616 errors before the TypeScript 7 move. Same required context.
-      - run: npm run typecheck:e2e
-      # Mirror the pre-push convex typecheck so direct pushes to main
-      # and `--no-verify` bypasses can't land stale convex/_generated
-      # types. See .husky/pre-push for the rationale.
-      - run: npx tsc --noEmit -p convex/tsconfig.json
-      # Mirror the pre-push Convex probe-filter drift check (#8405). Also
-      # covered by `npm run typecheck:api`, but keep it next to the convex
-      # tsc step so a convex-only bypass still fails closed.
-      - run: npm run check:sentry-convex-probe-filters
-      # The marketing bundle has its own tsconfig and node_modules, so nothing
-      # above reaches it and no other workflow ran its `lint` — `pro-test` was
-      # sitting on six undetected type errors, five of them at the Sentry
-      # `beforeSend` boundary that decides what gets filtered. Installed
-      # separately because it is a distinct package root; scripts stay blocked,
-      # matching `build:pro`. Same required context as the checks above, so no
-      # branch-protection list has to change.
-      - run: npm --prefix pro-test ci --prefer-offline
-        env:
-          npm_config_allow_scripts: ''
-      - run: npm --prefix pro-test run lint
+      - if: steps.diff.outputs.code == 'true'
+        uses: ./.github/actions/install-root-deps
+      - if: steps.diff.outputs.code == 'true'
+        uses: ./.github/actions/install-pro-deps
+      - name: Run typechecks
+        if: steps.diff.outputs.code == 'true'
+        # Run the TypeScript projects in parallel with bounded concurrency
+        # (matching the 2 physical cores on ubuntu-latest, same pattern as
+        # lint-code.yml). Covers src/, Web Workers, api/server (+ Convex string-call &
+        # Sentry probe-filter drift checks), contract tests, e2e/, convex/
+        # (direct tsc, no npx startup cost), and pro-test/. All checks run to
+        # completion so one push reports every failure.
+        run: >-
+          node scripts/run-parallel-checks.mjs --concurrency=2
+          typecheck
+          typecheck:workers
+          typecheck:api
+          typecheck:contract-tests
+          typecheck:e2e
+          typecheck:convex
+          typecheck:pro

@@ -119,7 +119,8 @@ describe('trigger news_breaking (REST hook)', () => {
   });
 
   it('performList shapes digest headlines like deliveries, applies the scope, and keeps ids unique', async () => {
-    nock(BASE_URL).get(PATHS.feedDigest).query({ variant: 'full' }).reply(200, DIGEST);
+    nock(BASE_URL).get(PATHS.feedDigest).matchHeader('x-worldmonitor-key', AUTH.apiKey)
+      .query({ variant: 'full' }).reply(200, DIGEST);
     const rows = await appTester(trigger.performList, { authData: AUTH, inputData: { keywords: ['hormuz', 'microsoft'], importance_floor: '69' } });
     assert.deepEqual(rows.map((r) => r.title), ['Iran’s Guards Say Two Tankers Hit Mines In Strait Of Hormuz', 'Hackers breach Microsoft 365 tenants via supply-chain flaw']);
     assert.deepEqual(rows[0].matchedKeywords, ['hormuz']);

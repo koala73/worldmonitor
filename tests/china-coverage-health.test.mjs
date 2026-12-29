@@ -277,7 +277,7 @@ describe('China coverage manifest', () => {
     );
     assert.equal(providerFailure.entries[0].status, 'degraded');
     assert.deepEqual(providerFailure.entries[0].content, {
-      status: 'partial', ageMin: null, maxAgeMin: 120, required: 8, present: 7,
+      status: 'partial', ageMin: null, maxAgeMin: 120, required: 8, present: 7, missingValues: ['URC'],
     });
     assert.ok(providerFailure.entries[0].reasonCodes.includes(CHINA_COVERAGE_REASON_CODES.CHINA_COVERAGE_PARTIAL));
 
@@ -293,7 +293,7 @@ describe('China coverage manifest', () => {
     );
     assert.equal(providerOmission.entries[0].status, 'degraded');
     assert.deepEqual(providerOmission.entries[0].content, {
-      status: 'partial', ageMin: null, maxAgeMin: 120, required: 8, present: 7,
+      status: 'partial', ageMin: null, maxAgeMin: 120, required: 8, present: 7, missingValues: ['KMG'],
     });
     assert.ok(providerOmission.entries[0].reasonCodes.includes(CHINA_COVERAGE_REASON_CODES.CHINA_COVERAGE_PARTIAL));
   });
@@ -308,7 +308,13 @@ describe('China coverage manifest', () => {
       },
     };
 
-    const healthy = evaluate(market, data, { 'seed-meta:market:stocks': { fetchedAt: NOW, status: 'ok' } });
+    const transport = { 'seed-meta:market:stocks': { fetchedAt: NOW, status: 'ok' } };
+    const rpcOnly = { 'market:stock-index:rpc:v1:CN': data[market.content.key] };
+    assert.deepEqual(evaluate(market, rpcOnly, transport).entries[0].reasonCodes, ['CHINA_ROW_MISSING']);
+    const stale = { [market.content.key]: { available: true, fetchedAt: NOW - 8 * 86_400_000 } };
+    assert.deepEqual(evaluate(market, stale, transport).entries[0].reasonCodes, ['CONTENT_STALE']);
+
+    const healthy = evaluate(market, data, transport);
     assert.equal(healthy.entries[0].status, 'healthy');
 
     const staleTransport = evaluate(market, data, {
@@ -473,9 +479,27 @@ describe('China coverage manifest', () => {
     }, { 'seed-meta:news:insights': { fetchedAt: NOW, status: 'ok' } });
     assert.equal(sourceOutage.entries[0].status, 'degraded');
     assert.deepEqual(sourceOutage.entries[0].content, {
-      status: 'partial', ageMin: null, maxAgeMin: 10_080, required: 3, present: 2,
+      status: 'partial', ageMin: null, maxAgeMin: 10_080, required: 3, present: 2, missingValues: ['MIIT (China)'],
     });
     assert.ok(sourceOutage.entries[0].reasonCodes.includes(CHINA_COVERAGE_REASON_CODES.CHINA_COVERAGE_PARTIAL));
+    const projected = healthTesting.projectChinaCoverageStatus(sourceOutage, false, NOW);
+    assert.deepEqual(projected.problems, [{
+      id: 'news.china',
+      status: 'degraded',
+      reasonCodes: [CHINA_COVERAGE_REASON_CODES.CHINA_COVERAGE_PARTIAL],
+      missingValues: ['MIIT (China)'],
+    }]);
+
+    const missingPayload = evaluate(news, {}, { 'seed-meta:news:insights': { fetchedAt: NOW, status: 'ok' } });
+    assert.deepEqual(missingPayload.entries[0].content, {
+      status: 'missing', ageMin: null, maxAgeMin: 10_080, required: 3, present: 0,
+      missingValues: ['MIIT (China)', 'MOFCOM (China)', 'Xinhua'],
+    });
+    const missingArray = evaluate(news, { 'news:insights:v1:CN': { countryCode: 'CN' } }, { 'seed-meta:news:insights': { fetchedAt: NOW, status: 'ok' } });
+    assert.deepEqual(missingArray.entries[0].content, {
+      status: 'missing', ageMin: null, maxAgeMin: 10_080, required: 3, present: 0,
+      missingValues: ['MIIT (China)', 'MOFCOM (China)', 'Xinhua'],
+    });
   });
 
   it('fails read-only audits cleanly on missing credentials and partial pipelines', async () => {

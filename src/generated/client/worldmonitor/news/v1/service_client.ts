@@ -31,6 +31,7 @@ export interface GetSummarizeArticleCacheRequest {
 export interface ListFeedDigestRequest {
   variant: string;
   lang: string;
+  category: string;
 }
 
 export interface ListFeedDigestResponse {
@@ -59,6 +60,10 @@ export interface NewsItem {
   snippet: string;
   tickers: string[];
   credibilityScore: number;
+  linkVerified: boolean;
+  originPublisher: string;
+  publisherName: string;
+  credibilityUnassessed: boolean;
 }
 
 export interface ThreatClassification {
@@ -97,6 +102,8 @@ export interface DigestCoverage {
   servedStale: boolean;
   staleAgeSeconds: number;
   staleReason: string;
+  itemsConsidered: number;
+  publishersConsidered: number;
 }
 
 export interface ListCountryHeadlinesRequest {
@@ -353,6 +360,115 @@ export interface ClaimHeadline {
   publishedAt: number;
 }
 
+export interface VerifyClaimPhysicalRequest {
+  claim: string;
+  lat?: number;
+  lon?: number;
+  claimedAtMs?: number;
+  mediaUrls: string[];
+}
+
+export interface VerifyClaimPhysicalResponse {
+  physicalState: string;
+  observations: PhysicalSensorObservation[];
+  mediaOrigins: PhysicalMediaOrigin[];
+  verdictTrace?: PhysicalVerdictTrace;
+  degraded: boolean;
+  caveat: string;
+  generatedAtMs: number;
+}
+
+export interface PhysicalSensorObservation {
+  modality: string;
+  state: string;
+  summary: string;
+  observedAtMs?: number;
+  distanceKm?: number;
+  cloudCoverPct?: number;
+  sourceKey: string;
+  evidenceIds: string[];
+  reasonCode: string;
+}
+
+export interface PhysicalMediaOrigin {
+  originId: string;
+  canonicalUrl: string;
+  firstSeenAt: string;
+  firstSeenUploader: string;
+  itemCount: number;
+  repostCount: number;
+  recycledAcrossWindows: boolean;
+  priorSeenAt: string;
+  priorTitle: string;
+}
+
+export interface PhysicalVerdictTrace {
+  claim: string;
+  claimCategory: string;
+  resolvedSpacetime?: PhysicalSpacetime;
+  locationAbstained: boolean;
+  sensorsQueried: string[];
+  evidenceIds: string[];
+  rulesEvaluated: string[];
+  overrides: PhysicalVerdictOverride[];
+  finalState: string;
+}
+
+export interface PhysicalSpacetime {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+  windowStartMs: number;
+  windowEndMs: number;
+  source: string;
+  locationConfidence: number;
+  placeLabel: string;
+}
+
+export interface PhysicalVerdictOverride {
+  ruleId: string;
+  fromState: string;
+  toState: string;
+  reason: string;
+}
+
+export interface SearchHeadlinesRequest {
+  query: string;
+  variant: string;
+  lang: string;
+}
+
+export interface SearchHeadlinesResponse {
+  headlines: HeadlineMatch[];
+  searchedHeadlines: number;
+  windowHours: number;
+  state: string;
+  newestServedAt: number;
+}
+
+export interface HeadlineMatch {
+  source: string;
+  title: string;
+  link: string;
+  publishedAt: number;
+  lastServedAt: number;
+}
+
+export interface ListSentAlertsRequest {
+}
+
+export interface ListSentAlertsResponse {
+  alerts: SentAlert[];
+  state: string;
+}
+
+export interface SentAlert {
+  title: string;
+  source: string;
+  link: string;
+  sentAt: number;
+}
+
 export type StoryPhase = "STORY_PHASE_UNSPECIFIED" | "STORY_PHASE_BREAKING" | "STORY_PHASE_DEVELOPING" | "STORY_PHASE_SUSTAINED" | "STORY_PHASE_FADING";
 
 export type SummarizeStatus = "SUMMARIZE_STATUS_UNSPECIFIED" | "SUMMARIZE_STATUS_SUCCESS" | "SUMMARIZE_STATUS_CACHED" | "SUMMARIZE_STATUS_SKIPPED" | "SUMMARIZE_STATUS_ERROR";
@@ -461,6 +577,7 @@ export class NewsServiceClient {
     const params = new URLSearchParams();
     if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
     if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    if (req.category != null && req.category !== "") params.set("category", String(req.category));
     const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
 
     const headers: Record<string, string> = {
@@ -738,6 +855,107 @@ export class NewsServiceClient {
     }
 
     return await resp.json() as SearchClaimHeadlinesResponse;
+  }
+
+  async verifyClaimPhysical(req: VerifyClaimPhysicalRequest, options?: NewsServiceCallOptions): Promise<VerifyClaimPhysicalResponse> {
+    let path = "/api/news/v1/verify-claim-physical";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as VerifyClaimPhysicalResponse;
+  }
+
+  async searchHeadlines(req: SearchHeadlinesRequest, options?: NewsServiceCallOptions): Promise<SearchHeadlinesResponse> {
+    let path = "/api/news/v1/search-headlines";
+    const params = new URLSearchParams();
+    if (req.query != null && req.query !== "") params.set("query", String(req.query));
+    if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
+    if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as SearchHeadlinesResponse;
+  }
+
+  async searchHeadlineArchive(req: SearchHeadlinesRequest, options?: NewsServiceCallOptions): Promise<SearchHeadlinesResponse> {
+    let path = "/api/news/v1/search-headline-archive";
+    const params = new URLSearchParams();
+    if (req.query != null && req.query !== "") params.set("query", String(req.query));
+    if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
+    if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as SearchHeadlinesResponse;
+  }
+
+  async listSentAlerts(_req: ListSentAlertsRequest, options?: NewsServiceCallOptions): Promise<ListSentAlertsResponse> {
+    let path = "/api/news/v1/list-sent-alerts";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListSentAlertsResponse;
   }
 
   private async handleError(resp: Response): Promise<never> {

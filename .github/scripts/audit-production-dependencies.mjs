@@ -42,6 +42,7 @@ export const BASELINE_ADVISORIES_BY_LOCKFILE = {
   'pro-test/package-lock.json': [],
   'scripts/package-lock.json': [],
   'docker/runtime-package-lock.json': [],
+  'docker/redis-rest/package-lock.json': [],
 };
 
 /**

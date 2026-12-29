@@ -2,15 +2,18 @@ import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import {
   getCurrentClerkUser,
   isClerkAuthEnabled,
+  isClerkReady,
   scheduleClerkLoad,
   subscribeClerk,
 } from './clerk';
+import { recordSentryAuth } from './sentry-plan-tags';
 
 /** Minimal user profile exposed to UI components. */
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  emailVerified?: boolean;
   image?: string | null;
   role: 'free' | 'pro';
 }
@@ -26,15 +29,24 @@ let _currentSession: AuthSession = { user: null, isPending: true };
 function snapshotSession(): AuthSession {
   const cu = getCurrentClerkUser();
   if (!cu) {
-    enqueueSentryCall((s) => s.setUser(null));
+    // Only record a viewer as anonymous when Clerk is disabled or actually
+    // loaded and confirmed no session. When initClerk() failed, identity is
+    // unknown rather than signed out — tagging Sentry as `anonymous` hides
+    // paying-customer incidents behind a false plan label (WORLDMONITOR-1HT).
+    if (!isClerkAuthEnabled() || isClerkReady()) {
+      enqueueSentryCall((s) => s.setUser(null));
+      recordSentryAuth(null);
+    }
     return { user: null, isPending: false };
   }
   enqueueSentryCall((s) => s.setUser({ id: cu.id }));
+  recordSentryAuth(cu.id);
   return {
     user: {
       id: cu.id,
       name: cu.name,
       email: cu.email,
+      emailVerified: cu.emailVerified,
       image: cu.image,
       role: cu.plan,
     },
@@ -75,6 +87,12 @@ export async function initAuthState(): Promise<void> {
  * @returns Unsubscribe function.
  */
 export function subscribeAuthState(callback: (state: AuthSession) => void): () => void {
+  // If an eager caller (e.g. post-checkout return) finished initClerk() before
+  // any auth subscriber attached, sync the cached snapshot so the initial
+  // emission reflects the live session instead of stale isPending=true.
+  if (_currentSession.isPending && isClerkReady()) {
+    _currentSession = snapshotSession();
+  }
   // Emit current state immediately
   callback(_currentSession);
 

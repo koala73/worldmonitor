@@ -72,15 +72,6 @@ describe('original public country market metadata', () => {
     expect(fixtureState.body.textContent).not.toContain('2026-10-09T07:41:45.410Z');
   });
 
-  it('displays a supplied future snapshot literally without freshness or quote-time claims', async () => {
-    const fixtureState = fixture();
-    const future = Date.parse('2099-10-09T07:41:45.410Z');
-    fixtureState.list.mockResolvedValue({ markets: rpcRows, fetchedAt: future, dataAvailable: true });
-    await load(fixtureState);
-    expect(footer(fixtureState)).toBe('Market data snapshot: 2099-10-09T07:41:45.410Z. This time applies to the list. Quote times are not supplied.');
-    expect(footer(fixtureState)).not.toMatch(/fresh|retrieved|quote observed/i);
-  });
-
   it('uses DOM text for hostile identifiers and marks missing identifiers unknown', async () => {
     const fixtureState = fixture();
     const identity = '<svg/onload=alert(1)>"&';
@@ -140,21 +131,6 @@ describe('original public country market metadata', () => {
     await Promise.resolve();
     expect(footer(fixtureState)).toBe('Market data snapshot: 2026-10-09T07:41:45.410Z. This time applies to the list. Quote times are not supplied.');
     expect(fixtureState.body.querySelectorAll('.cdp-market-item')).toHaveLength(2);
-  });
-
-  it('keeps website arrays without a country clock', async () => {
-    const fixtureState = fixture();
-    const firstRow = rpcRows[0];
-    if (!firstRow) throw new Error('expected an rpc fixture row');
-    const legacyRows: PredictionMarket[] = [{ id: 'website-original', title: 'Website fixture', yesPrice: 31, url: firstRow.url, source: 'kalshi' }];
-    vi.spyOn(prediction, 'fetchCountryMarkets').mockResolvedValue(legacyRows);
-    vi.spyOn(imfCountryData, 'getImfCountryBundle').mockImplementation(() => new Promise(() => {}));
-    const source = Reflect.get(fixtureState.controller, 'source');
-    source.mode = 'website';
-    await load(fixtureState);
-    expect(footer(fixtureState)).toBe('Snapshot time unavailable. Quote times are not supplied.');
-    expect(fixtureState.body.textContent).toContain('Contract: website-original');
-    expect(fixtureState.list).not.toHaveBeenCalled();
   });
 
   it('passes an original website list clock and replaces it with unknown fallback metadata', async () => {

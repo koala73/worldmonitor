@@ -1,0 +1,1399 @@
+{
+  "schemaVersion": "1.0.0",
+  "issueRef": "#12543",
+  "parentEpicRef": "#12530",
+  "benchmarkSpecRef": "tests/fixtures/eu-public-safety-benchmark/benchmark-spec.json",
+  "recurringBenchmarkCadenceDays": 7,
+  "globalMonitoringOwner": "eu-public-safety-oncall",
+  "globalRollbackProcedure": "Flip per-country feature flag to inactive/rolled_back, flush country Redis seed key, and preserve degraded coverage status until root cause is resolved.",
+  "countries": [
+    {
+      "country": "FR",
+      "name": "France",
+      "rolloutGroup": "pilot_fr",
+      "benchmarkWave": 0,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["fr"], "minorityAndRegional": ["br", "oc", "eu", "ca", "co", "gsw"] },
+      "localPlaceAliases": [
+        { "canonical": "Strasbourg", "aliases": ["Straßburg", "Strassburg"] },
+        { "canonical": "Lille", "aliases": ["Rijsel"] },
+        { "canonical": "Dunkerque", "aliases": ["Dunkirk", "Duinkerke"] },
+        { "canonical": "Marseille", "aliases": ["Marseilles"] }
+      ],
+      "sources": [
+        {
+          "id": "fr-cert-fr",
+          "name": "CERT-FR",
+          "tier": "official_national",
+          "url": "https://www.cert.ssi.gouv.fr/feed/",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 30,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-eu-civil-protection",
+          "name": "EU Civil Protection",
+          "tier": "official_eu",
+          "url": "https://civil-protection-humanitarian-aid.ec.europa.eu/node/1/rss_en",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 30,
+          "languages": ["en", "fr"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "fr-ici-france-bleu",
+          "name": "ICI (France Bleu)",
+          "tier": "public_broadcaster_regional",
+          "url": "https://www.francebleu.fr/rss/a-la-une.xml",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-ouest-france",
+          "name": "Ouest-France",
+          "tier": "regional_press",
+          "url": "https://www.ouest-france.fr/rss/une",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-sud-ouest",
+          "name": "Sud Ouest",
+          "tier": "regional_press",
+          "url": "https://www.sudouest.fr/essentiel/rss.xml",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-la-depeche-du-midi",
+          "name": "La Dépêche du Midi",
+          "tier": "regional_press",
+          "url": "https://www.ladepeche.fr/rss.xml",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-le-progres",
+          "name": "Le Progrès",
+          "tier": "regional_press",
+          "url": "https://www.leprogres.fr/rss",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-dna",
+          "name": "Dernières Nouvelles d'Alsace",
+          "tier": "regional_press",
+          "url": "https://www.dna.fr/rss",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "fr-nice-matin",
+          "name": "Nice-Matin",
+          "tier": "regional_press",
+          "url": "https://www.nicematin.com/rss",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        },
+        {
+          "id": "fr-bfmtv-police-justice",
+          "name": "BFMTV Police-Justice",
+          "tier": "national_press",
+          "url": "https://www.bfmtv.com/rss/police-justice/",
+          "licensingStatus": "public_rss_metadata",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["fr"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 5,
+      "knownGaps": [
+        "Météo-France Vigilance CAP deferred/rejected pending direct open CAP endpoint verification",
+        "Bison Futé / DIR Highway Closures deferred/rejected pending redistribution-cleared structured feed onboarding",
+        "Préfectures RSS bulletins deferred/rejected due to non-uniform departmental portal coverage",
+        "Overseas departments (DROM-COM) require separate timezone and geometry verification",
+        "Municipal press releases lack uniform CAP XML feeds"
+      ],
+      "activation": {
+        "state": "pilot",
+        "featureFlag": "eu_public_safety_country_fr",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_fr=rolled_back and retain degraded coverage indicator on FR queries."
+      },
+      "monitoring": {
+        "owner": "eu-public-safety-oncall",
+        "escalationChannel": "#ops-eu-public-safety",
+        "recurringBenchmarkCadenceDays": 7
+      },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "pass_on_synthetic_fixture",
+        "liveEvidence": {
+          "deploymentVersion": null,
+          "scheduledIngestion": "pending_post_deploy",
+          "apiDelivery": "pending_post_deploy",
+          "webhookDelivery": "pending_post_deploy",
+          "sevenDayWindowUtc": null,
+          "liveGateVerdict": "pending_post_deploy"
+        }
+      },
+      "followUp": {
+        "owner": "eu-public-safety-oncall",
+        "issueRef": "#12543",
+        "reason": "Awaiting prospective 7-day post-deploy live production evidence after #12533, #12535, #12538, and #12540 deploy."
+      },
+      "remainingExclusions": [
+        "Météo-France Vigilance CAP (excluded/deferred from Wave 0 live FR source set)",
+        "Bison Futé / DIR Highway Closures (excluded/deferred from Wave 0 live FR source set)",
+        "Préfectures RSS bulletins (excluded/deferred from Wave 0 live FR source set)",
+        "DROM-COM overseas territories excluded until separate regional geometry validation completes"
+      ]
+    },
+    {
+      "country": "DE",
+      "name": "Germany",
+      "rolloutGroup": "wave2_expansion",
+      "benchmarkWave": 1,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["de"], "minorityAndRegional": ["da", "hsb", "dsb", "frr", "nds"] },
+      "localPlaceAliases": [
+        { "canonical": "München", "aliases": ["Munich", "Muenchen"] },
+        { "canonical": "Köln", "aliases": ["Cologne", "Koeln"] },
+        { "canonical": "Nürnberg", "aliases": ["Nuremberg", "Nuernberg"] },
+        { "canonical": "Aachen", "aliases": ["Aix-la-Chapelle", "Aken"] }
+      ],
+      "sources": [
+        {
+          "id": "de-bbk-nina-mowas",
+          "name": "BBK NINA / MoWaS Federal Warning Feed",
+          "tier": "official_national",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 5,
+          "languages": ["de", "en"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "de-autobahn-gmbh",
+          "name": "Autobahn GmbH Open Traffic Warnings API",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["de"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "de-polizei-laender",
+          "name": "Länder Police Public Safety Advisories",
+          "tier": "official_regional",
+          "licensingStatus": "syndication_review_required",
+          "redistributionAllowed": "pending_review",
+          "publishingCadenceMinutes": 20,
+          "languages": ["de"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 5,
+      "knownGaps": [
+        "Federal-state police press portals vary across 16 Bundesländer",
+        "Danish and Sorbian minority-language municipal notices are rarely mirrored in MoWaS"
+      ],
+      "activation": {
+        "state": "shadow",
+        "featureFlag": "eu_public_safety_country_de",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_de=rolled_back without affecting FR or other Wave 2 members."
+      },
+      "monitoring": {
+        "owner": "eu-wave2-de-owner",
+        "escalationChannel": "#ops-eu-public-safety",
+        "recurringBenchmarkCadenceDays": 7
+      },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "thin_sample",
+        "liveEvidence": {
+          "deploymentVersion": null,
+          "scheduledIngestion": "pending_post_deploy",
+          "apiDelivery": "pending_post_deploy",
+          "webhookDelivery": "pending_post_deploy",
+          "sevenDayWindowUtc": null,
+          "liveGateVerdict": "pending_post_deploy"
+        }
+      },
+      "followUp": {
+        "owner": "eu-wave2-de-owner",
+        "issueRef": "#12533",
+        "reason": "Complete Länder police syndication review and post-deploy 7-day benchmark after FR pilot passes."
+      },
+      "remainingExclusions": [
+        "Länder police feeds with pending redistribution review excluded from public API delivery"
+      ]
+    },
+    {
+      "country": "IT",
+      "name": "Italy",
+      "rolloutGroup": "wave2_expansion",
+      "benchmarkWave": 1,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["it"], "minorityAndRegional": ["de", "fr", "sl", "lld", "sc"] },
+      "localPlaceAliases": [
+        { "canonical": "Milano", "aliases": ["Milan", "Mailand"] },
+        { "canonical": "Torino", "aliases": ["Turin"] },
+        { "canonical": "Bolzano", "aliases": ["Bozen", "Bulsan"] },
+        { "canonical": "Trieste", "aliases": ["Trst", "Triest"] }
+      ],
+      "sources": [
+        {
+          "id": "it-dpc-allerte",
+          "name": "Dipartimento della Protezione Civile Bulletins",
+          "tier": "official_national",
+          "licensingStatus": "cc_by",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["it"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "it-cciss-anas",
+          "name": "CCISS / ANAS Road Closure Feed",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["it"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "it-alto-adige-civil-protection",
+          "name": "Provincia Autonoma di Bolzano Bilingual Alerts",
+          "tier": "official_regional",
+          "licensingStatus": "cc_by",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["it", "de", "lld"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": [
+        "Regional civil protection feeds in southern regions publish PDF notices without structured timestamps",
+        "Valle d'Aosta French and Friuli-Venezia Giulia Slovene advisories need alias normalization"
+      ],
+      "activation": {
+        "state": "shadow",
+        "featureFlag": "eu_public_safety_country_it",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_it=rolled_back without affecting FR or other Wave 2 members."
+      },
+      "monitoring": {
+        "owner": "eu-wave2-it-owner",
+        "escalationChannel": "#ops-eu-public-safety",
+        "recurringBenchmarkCadenceDays": 7
+      },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "fail",
+        "liveEvidence": {
+          "deploymentVersion": null,
+          "scheduledIngestion": "pending_post_deploy",
+          "apiDelivery": "pending_post_deploy",
+          "webhookDelivery": "pending_post_deploy",
+          "sevenDayWindowUtc": null,
+          "liveGateVerdict": "pending_post_deploy"
+        }
+      },
+      "followUp": {
+        "owner": "eu-wave2-it-owner",
+        "issueRef": "#12533",
+        "reason": "Backfill missing publication timestamps on regional civil protection feeds and run 7-day live evaluation."
+      },
+      "remainingExclusions": [
+        "PDF-only regional civil protection notices without machine-readable publication timestamps"
+      ]
+    },
+    {
+      "country": "ES",
+      "name": "Spain",
+      "rolloutGroup": "wave2_expansion",
+      "benchmarkWave": 1,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "multilingual_regional",
+      "languages": { "primary": ["es"], "minorityAndRegional": ["ca", "eu", "gl", "oc"] },
+      "localPlaceAliases": [
+        { "canonical": "Donostia-San Sebastián", "aliases": ["Donostia", "San Sebastian", "San Sebastián"] },
+        { "canonical": "València", "aliases": ["Valencia"] },
+        { "canonical": "A Coruña", "aliases": ["La Coruña", "La Coruna"] },
+        { "canonical": "Girona", "aliases": ["Gerona"] }
+      ],
+      "sources": [
+        {
+          "id": "es-dgt-datex2",
+          "name": "DGT DATEX II Traffic & Road Closure Feed",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 5,
+          "languages": ["es"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "es-aemet-cap",
+          "name": "AEMET CAP Severe Weather & Civil Safety Warnings",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["es", "ca", "eu", "gl"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "es-gencat-112",
+          "name": "Proteccio Civil Catalunya / 112 Advisories",
+          "tier": "official_regional",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["ca", "es", "oc"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 5,
+      "knownGaps": [
+        "Autonomous community 112 portals outside Catalonia and Basque Country have uneven RSS/CAP support",
+        "Canary Islands maritime/volcanic notices require separate polygon geometry checks"
+      ],
+      "activation": {
+        "state": "shadow",
+        "featureFlag": "eu_public_safety_country_es",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_es=rolled_back without affecting FR or other Wave 2 members."
+      },
+      "monitoring": {
+        "owner": "eu-wave2-es-owner",
+        "escalationChannel": "#ops-eu-public-safety",
+        "recurringBenchmarkCadenceDays": 7
+      },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "thin_sample",
+        "liveEvidence": {
+          "deploymentVersion": null,
+          "scheduledIngestion": "pending_post_deploy",
+          "apiDelivery": "pending_post_deploy",
+          "webhookDelivery": "pending_post_deploy",
+          "sevenDayWindowUtc": null,
+          "liveGateVerdict": "pending_post_deploy"
+        }
+      },
+      "followUp": {
+        "owner": "eu-wave2-es-owner",
+        "issueRef": "#12533",
+        "reason": "Complete Basque/Galician 112 regional adapters and run 7-day live benchmark after FR pilot passes."
+      },
+      "remainingExclusions": [
+        "Unstructured social-only regional 112 posts without official web/CAP canonical URLs"
+      ]
+    },
+    {
+      "country": "BE",
+      "name": "Belgium",
+      "rolloutGroup": "wave2_expansion",
+      "benchmarkWave": 1,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "multilingual_regional",
+      "languages": { "primary": ["nl", "fr", "de"], "minorityAndRegional": ["wa", "vls"] },
+      "localPlaceAliases": [
+        { "canonical": "Bruxelles", "aliases": ["Brussel", "Brussels", "Brüssel"] },
+        { "canonical": "Antwerpen", "aliases": ["Anvers", "Antwerp"] },
+        { "canonical": "Liège", "aliases": ["Luik", "Lüttich", "Liege"] },
+        { "canonical": "Gent", "aliases": ["Gand", "Ghent"] }
+      ],
+      "sources": [
+        {
+          "id": "be-nccn-be-alert",
+          "name": "NCCN / BE-Alert Public Safety Notices",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["nl", "fr", "de"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "be-verkeerscentrum-perex",
+          "name": "Vlaams Verkeerscentrum & Wallonie PEREX Closures",
+          "tier": "official_regional",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["nl", "fr"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": [
+        "Trilingual syndication (NL/FR/DE) creates duplicate candidate risk around Brussels and Eupen",
+        "Cross-border rail and highway incidents with FR and NL require strict cross-border deduplication"
+      ],
+      "activation": {
+        "state": "shadow",
+        "featureFlag": "eu_public_safety_country_be",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_be=rolled_back without affecting FR or other Wave 2 members."
+      },
+      "monitoring": {
+        "owner": "eu-wave2-be-owner",
+        "escalationChannel": "#ops-eu-public-safety",
+        "recurringBenchmarkCadenceDays": 7
+      },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "thin_sample",
+        "liveEvidence": {
+          "deploymentVersion": null,
+          "scheduledIngestion": "pending_post_deploy",
+          "apiDelivery": "pending_post_deploy",
+          "webhookDelivery": "pending_post_deploy",
+          "sevenDayWindowUtc": null,
+          "liveGateVerdict": "pending_post_deploy"
+        }
+      },
+      "followUp": {
+        "owner": "eu-wave2-be-owner",
+        "issueRef": "#12535",
+        "reason": "Verify trilingual deduplication on live 7-day data after FR pilot passes."
+      },
+      "remainingExclusions": [
+        "Local police zone bulletins lacking public RSS/JSON feeds"
+      ]
+    },
+    {
+      "country": "NL",
+      "name": "Netherlands",
+      "rolloutGroup": "wave2_expansion",
+      "benchmarkWave": 1,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["nl"], "minorityAndRegional": ["fy", "nds", "li"] },
+      "localPlaceAliases": [
+        { "canonical": "Den Haag", "aliases": ["'s-Gravenhage", "The Hague", "La Haye"] },
+        { "canonical": "'s-Hertogenbosch", "aliases": ["Den Bosch"] },
+        { "canonical": "Maastricht", "aliases": ["Mestreech"] },
+        { "canonical": "Leeuwarden", "aliases": ["Ljouwert"] }
+      ],
+      "sources": [
+        {
+          "id": "nl-crisis-nl-alert",
+          "name": "NL-Alert / Crisis.nl Public Safety Advisories",
+          "tier": "official_national",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 5,
+          "languages": ["nl", "en"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "nl-ndw-datex2",
+          "name": "NDW DATEX II National Road & Bridge Closures",
+          "tier": "official_national",
+          "licensingStatus": "cc_by",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 5,
+          "languages": ["nl"],
+          "crossBorderAdvisory": true
+        },
+        {
+          "id": "nl-veiligheidsregios",
+          "name": "Veiligheidsregio Regional Incident Feeds",
+          "tier": "official_regional",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["nl", "fy"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 5,
+      "knownGaps": [
+        "Caribbean Netherlands (BES) excluded from EU-27 continental bounding queries",
+        "Frisian municipal advisories require alias resolution to Dutch canonical place names"
+      ],
+      "activation": {
+        "state": "shadow",
+        "featureFlag": "eu_public_safety_country_nl",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_nl=rolled_back without affecting FR or other Wave 2 members."
+      },
+      "monitoring": {
+        "owner": "eu-wave2-nl-owner",
+        "escalationChannel": "#ops-eu-public-safety",
+        "recurringBenchmarkCadenceDays": 7
+      },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "thin_sample",
+        "liveEvidence": {
+          "deploymentVersion": null,
+          "scheduledIngestion": "pending_post_deploy",
+          "apiDelivery": "pending_post_deploy",
+          "webhookDelivery": "pending_post_deploy",
+          "sevenDayWindowUtc": null,
+          "liveGateVerdict": "pending_post_deploy"
+        }
+      },
+      "followUp": {
+        "owner": "eu-wave2-nl-owner",
+        "issueRef": "#12543",
+        "reason": "Run 7-day live benchmark and verify DE/BE cross-border dedup after FR pilot passes."
+      },
+      "remainingExclusions": [
+        "Caribbean Netherlands (Bonaire, Sint Eustatius, Saba) excluded from EU-27 bounding box"
+      ]
+    },
+    {
+      "country": "AT",
+      "name": "Austria",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["de"], "minorityAndRegional": ["sl", "hr", "hu"] },
+      "localPlaceAliases": [{ "canonical": "Wien", "aliases": ["Vienna"] }],
+      "sources": [
+        {
+          "id": "at-bmi-at-alert",
+          "name": "AT-Alert / BMI Civil Protection CAP",
+          "tier": "official_national",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["de", "en"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Alpine pass closures split across Länder road operators"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_at",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_at=rolled_back and flag AT degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-dach-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-dach-owner", "issueRef": "#12543", "reason": "Onboard AT-Alert and ASFINAG DATEX II after Wave 2." },
+      "remainingExclusions": ["Länder-level mountain pass feeds pending onboarding"]
+    },
+    {
+      "country": "BG",
+      "name": "Bulgaria",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_3_adapter_needed",
+      "languageSupportTier": "cyrillic_translation_needed",
+      "languages": { "primary": ["bg"], "minorityAndRegional": ["tr"] },
+      "localPlaceAliases": [{ "canonical": "София", "aliases": ["Sofia", "Sofiya"] }],
+      "sources": [
+        {
+          "id": "bg-alert-mvr",
+          "name": "BG-ALERT / Ministry of Interior Notices",
+          "tier": "official_national",
+          "licensingStatus": "pending_verification",
+          "redistributionAllowed": "pending_review",
+          "publishingCadenceMinutes": 30,
+          "languages": ["bg"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Cyrillic locality normalization and BG-ALERT redistribution license verification pending"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_bg",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_bg=rolled_back and flag BG degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-see-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-see-owner", "issueRef": "#12533", "reason": "Verify BG-ALERT licensing and Cyrillic gazetteer aliases." },
+      "remainingExclusions": ["All BG providers held pending license verification"]
+    },
+    {
+      "country": "HR",
+      "name": "Croatia",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["hr"], "minorityAndRegional": ["it", "sr"] },
+      "localPlaceAliases": [{ "canonical": "Zagreb", "aliases": ["Agram"] }],
+      "sources": [
+        {
+          "id": "hr-civilna-zastita",
+          "name": "Ravnateljstvo civilne zastite / SRUUK",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 20,
+          "languages": ["hr"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Coastal ferry and Adriatic wildfire notices split across county portals"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_hr",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_hr=rolled_back and flag HR degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-see-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-see-owner", "issueRef": "#12543", "reason": "Onboard SRUUK and HAK traffic feed in Wave 3." },
+      "remainingExclusions": ["County wildfire press feeds pending structured adapter"]
+    },
+    {
+      "country": "CY",
+      "name": "Cyprus",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_3_adapter_needed",
+      "languageSupportTier": "greek_translation_needed",
+      "languages": { "primary": ["el", "tr"], "minorityAndRegional": ["en"] },
+      "localPlaceAliases": [{ "canonical": "Λευκωσία", "aliases": ["Nicosia", "Lefkosia", "Lefkoşa"] }],
+      "sources": [
+        {
+          "id": "cy-civil-defence",
+          "name": "Cyprus Civil Defence / Police Public Notices",
+          "tier": "official_national",
+          "licensingStatus": "pending_verification",
+          "redistributionAllowed": "pending_review",
+          "publishingCadenceMinutes": 30,
+          "languages": ["el", "en"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Low weekly incident volume risks thin_sample; Greek/Turkish place alias mapping needed"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_cy",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_cy=rolled_back and flag CY degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-med-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-med-owner", "issueRef": "#12533", "reason": "Verify CY Civil Defence feed licensing and Greek-script alias map." },
+      "remainingExclusions": ["Unstructured police bulletins pending feed verification"]
+    },
+    {
+      "country": "CZ",
+      "name": "Czechia",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["cs"], "minorityAndRegional": ["sk", "pl", "de"] },
+      "localPlaceAliases": [{ "canonical": "Praha", "aliases": ["Prague", "Prag"] }],
+      "sources": [
+        {
+          "id": "cz-chmi-cap",
+          "name": "CHMI / HZS CR Civil Safety CAP Feed",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["cs", "en"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Regional fire-rescue (HZS) feeds require per-kraj aggregation"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_cz",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_cz=rolled_back and flag CZ degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-cee-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-cee-owner", "issueRef": "#12543", "reason": "Onboard CHMI CAP and NDIC DATEX II in Wave 2." },
+      "remainingExclusions": ["Per-kraj HZS HTML bulletins pending adapter"]
+    },
+    {
+      "country": "DK",
+      "name": "Denmark",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["da"], "minorityAndRegional": ["de"] },
+      "localPlaceAliases": [{ "canonical": "København", "aliases": ["Copenhagen", "Koebenhavn"] }],
+      "sources": [
+        {
+          "id": "dk-ber-sirene-politi",
+          "name": "Beredskabsstyrelsen / Politi Public Warnings",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["da"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Oresund cross-border bridge closures require DK/SE deduplication"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_dk",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_dk=rolled_back and flag DK degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-nordics-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-nordics-owner", "issueRef": "#12543", "reason": "Onboard Danish police and Vejdirektoratet feeds in Wave 2." },
+      "remainingExclusions": ["Faroe Islands and Greenland excluded from EU-27 scope"]
+    },
+    {
+      "country": "EE",
+      "name": "Estonia",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["et"], "minorityAndRegional": ["ru"] },
+      "localPlaceAliases": [{ "canonical": "Tallinn", "aliases": ["Reval"] }],
+      "sources": [
+        {
+          "id": "ee-alarm-paasteamet",
+          "name": "EE-ALARM / Rescue Board Public Warnings",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["et", "en", "ru"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Low weekly event count requires 7-day thin-sample monitoring"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_ee",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_ee=rolled_back and flag EE degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-baltics-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-baltics-owner", "issueRef": "#12543", "reason": "Onboard EE-ALARM and Tark Tee traffic feed in Wave 3." },
+      "remainingExclusions": ["Municipal HTML notices without structured timestamps"]
+    },
+    {
+      "country": "FI",
+      "name": "Finland",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "multilingual_regional",
+      "languages": { "primary": ["fi", "sv"], "minorityAndRegional": ["se"] },
+      "localPlaceAliases": [
+        { "canonical": "Helsinki", "aliases": ["Helsingfors"] },
+        { "canonical": "Turku", "aliases": ["Åbo", "Abo"] }
+      ],
+      "sources": [
+        {
+          "id": "fi-112-suomi-digitraffic",
+          "name": "112 Suomi / Fintraffic Digitraffic Open API",
+          "tier": "official_national",
+          "licensingStatus": "cc_by",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 5,
+          "languages": ["fi", "sv", "en"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Bilingual FI/SV duplicate normalization required"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_fi",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_fi=rolled_back and flag FI degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-nordics-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-nordics-owner", "issueRef": "#12543", "reason": "Onboard Digitraffic and 112 Suomi in Wave 2." },
+      "remainingExclusions": ["Sami-language municipal advisories pending alias map"]
+    },
+    {
+      "country": "GR",
+      "name": "Greece",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "greek_translation_needed",
+      "languages": { "primary": ["el"], "minorityAndRegional": ["en"] },
+      "localPlaceAliases": [
+        { "canonical": "Αθήνα", "aliases": ["Athens", "Athina"] },
+        { "canonical": "Θεσσαλονίκη", "aliases": ["Thessaloniki", "Salonica"] }
+      ],
+      "sources": [
+        {
+          "id": "gr-112-civil-protection",
+          "name": "112 Greece / Ministry of Climate Crisis & Civil Protection",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["el", "en"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Greek-script wildfire evacuation polygons require coordinate verification"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_gr",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_gr=rolled_back and flag GR degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-med-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-med-owner", "issueRef": "#12533", "reason": "Onboard 112 Greece CAP and Greek gazetteer aliases in Wave 2." },
+      "remainingExclusions": ["Island municipal social-only fire notices"]
+    },
+    {
+      "country": "HU",
+      "name": "Hungary",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["hu"], "minorityAndRegional": ["de", "sk"] },
+      "localPlaceAliases": [{ "canonical": "Budapest", "aliases": ["Buda", "Pest"] }],
+      "sources": [
+        {
+          "id": "hu-katasztrofavedelem",
+          "name": "BM OKF Disaster Management / VEDA Advisories",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["hu"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Hungarian diacritic normalization and border crossing closure feeds"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_hu",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_hu=rolled_back and flag HU degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-cee-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-cee-owner", "issueRef": "#12543", "reason": "Onboard BM OKF and Utinform feeds in Wave 2." },
+      "remainingExclusions": ["County-level non-RSS press notices"]
+    },
+    {
+      "country": "IE",
+      "name": "Ireland",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["en", "ga"], "minorityAndRegional": [] },
+      "localPlaceAliases": [{ "canonical": "Dublin", "aliases": ["Baile Átha Cliath"] }],
+      "sources": [
+        {
+          "id": "ie-met-eireann-tii",
+          "name": "Met Eireann CAP & TII Traffic Incidents",
+          "tier": "official_national",
+          "licensingStatus": "cc_by",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["en", "ga"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Northern Ireland (GB) cross-border incidents must exclude GB-only events from EU-27 query"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_ie",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_ie=rolled_back and flag IE degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-west-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-west-owner", "issueRef": "#12543", "reason": "Onboard Met Eireann CAP and TII feeds in Wave 2." },
+      "remainingExclusions": ["Northern Ireland (GB) incidents excluded as non-EU-27"]
+    },
+    {
+      "country": "LV",
+      "name": "Latvia",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["lv"], "minorityAndRegional": ["ru"] },
+      "localPlaceAliases": [{ "canonical": "Rīga", "aliases": ["Riga"] }],
+      "sources": [
+        {
+          "id": "lv-vugd-lvgmc",
+          "name": "VUGD / LVGMC Civil Safety Alerts",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["lv", "en"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Low weekly event count requires thin-sample reporting"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_lv",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_lv=rolled_back and flag LV degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-baltics-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-baltics-owner", "issueRef": "#12543", "reason": "Onboard VUGD/LVGMC CAP feeds in Wave 3." },
+      "remainingExclusions": ["Municipal HTML bulletins without coordinates"]
+    },
+    {
+      "country": "LT",
+      "name": "Lithuania",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["lt"], "minorityAndRegional": ["pl", "ru"] },
+      "localPlaceAliases": [{ "canonical": "Vilnius", "aliases": ["Wilno"] }],
+      "sources": [
+        {
+          "id": "lt-pagd-gpais",
+          "name": "PAGD / LT72 Public Safety Warnings",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["lt", "en"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Road closure geometry needs Eismoinfo adapter"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_lt",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_lt=rolled_back and flag LT degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-baltics-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-baltics-owner", "issueRef": "#12543", "reason": "Onboard LT72 and Eismoinfo feeds in Wave 3." },
+      "remainingExclusions": ["Unstructured regional fire bulletins"]
+    },
+    {
+      "country": "LU",
+      "name": "Luxembourg",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "multilingual_regional",
+      "languages": { "primary": ["lb", "fr", "de"], "minorityAndRegional": [] },
+      "localPlaceAliases": [{ "canonical": "Luxembourg", "aliases": ["Lëtzebuerg", "Luxemburg"] }],
+      "sources": [
+        {
+          "id": "lu-lu-alert-cita",
+          "name": "LU-Alert / CITA Motorway Incidents",
+          "tier": "official_national",
+          "licensingStatus": "open_government_license",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["fr", "de", "lb", "en"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["High share of cross-border commuter highway incidents with FR, BE, and DE; low standalone volume"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_lu",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_lu=rolled_back and flag LU degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-benelux-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-benelux-owner", "issueRef": "#12543", "reason": "Onboard LU-Alert and CITA DATEX II in Wave 3." },
+      "remainingExclusions": ["Local commune announcements without CAP/RSS"]
+    },
+    {
+      "country": "MT",
+      "name": "Malta",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_3_adapter_needed",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["mt", "en"], "minorityAndRegional": [] },
+      "localPlaceAliases": [{ "canonical": "Valletta", "aliases": ["Il-Belt Valletta"] }],
+      "sources": [
+        {
+          "id": "mt-cpd-tm",
+          "name": "Civil Protection Malta / Transport Malta Advisories",
+          "tier": "official_national",
+          "licensingStatus": "pending_verification",
+          "redistributionAllowed": "pending_review",
+          "publishingCadenceMinutes": 30,
+          "languages": ["en", "mt"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Very low weekly incident count guarantees frequent thin_sample windows"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_mt",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_mt=rolled_back and flag MT degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-med-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-med-owner", "issueRef": "#12533", "reason": "Verify CPD Malta redistribution status and structured endpoint." },
+      "remainingExclusions": ["Unstructured press releases pending license verification"]
+    },
+    {
+      "country": "PL",
+      "name": "Poland",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 1,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["pl"], "minorityAndRegional": ["csb", "de"] },
+      "localPlaceAliases": [
+        { "canonical": "Warszawa", "aliases": ["Warsaw", "Warschau"] },
+        { "canonical": "Gdańsk", "aliases": ["Gdansk", "Danzig"] },
+        { "canonical": "Kraków", "aliases": ["Krakow", "Cracow"] }
+      ],
+      "sources": [
+        {
+          "id": "pl-rcb-alert",
+          "name": "RCB Alert / GDDKiA National Road Closures",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["pl"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Voivodeship crisis center feeds vary in format across 16 voivodeships"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_pl",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_pl=rolled_back and flag PL degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-cee-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-cee-owner", "issueRef": "#12543", "reason": "Complete RCB and GDDKiA DATEX II live 7-day benchmark." },
+      "remainingExclusions": ["Voivodeship HTML notices without timestamps"]
+    },
+    {
+      "country": "PT",
+      "name": "Portugal",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["pt"], "minorityAndRegional": ["mwl"] },
+      "localPlaceAliases": [{ "canonical": "Lisboa", "aliases": ["Lisbon"] }],
+      "sources": [
+        {
+          "id": "pt-anepc-prociv",
+          "name": "ANEPC / Prociv Active Civil Protection Incidents",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["pt"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Azores and Madeira regional civil protection feeds require separate adapters"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_pt",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_pt=rolled_back and flag PT degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-iberia-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-iberia-owner", "issueRef": "#12543", "reason": "Onboard ANEPC and IPMA CAP feeds in Wave 2." },
+      "remainingExclusions": ["Azores and Madeira regional portals pending adapter"]
+    },
+    {
+      "country": "RO",
+      "name": "Romania",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["ro"], "minorityAndRegional": ["hu", "de"] },
+      "localPlaceAliases": [
+        { "canonical": "București", "aliases": ["Bucharest", "Bucuresti"] },
+        { "canonical": "Cluj-Napoca", "aliases": ["Kolozsvár", "Klausenburg"] }
+      ],
+      "sources": [
+        {
+          "id": "ro-dsu-ro-alert",
+          "name": "DSU / IGSU RO-ALERT Public Advisories",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["ro"],
+          "crossBorderAdvisory": false
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["County ISU portals lack uniform coordinate geometry"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_ro",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_ro=rolled_back and flag RO degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-see-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-see-owner", "issueRef": "#12543", "reason": "Onboard DSU/IGSU and CNAIR traffic feeds in Wave 2." },
+      "remainingExclusions": ["County ISU PDF notices"]
+    },
+    {
+      "country": "SK",
+      "name": "Slovakia",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_2_structured_available",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["sk"], "minorityAndRegional": ["hu"] },
+      "localPlaceAliases": [{ "canonical": "Bratislava", "aliases": ["Pressburg", "Pozsony"] }],
+      "sources": [
+        {
+          "id": "sk-shmu-hazz",
+          "name": "SHMU CAP / HaZZ Civil Safety Advisories",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 15,
+          "languages": ["sk"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 15,
+      "knownGaps": ["Danube and border highway closures require AT/HU cross-border deduplication"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_sk",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_sk=rolled_back and flag SK degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-cee-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-cee-owner", "issueRef": "#12543", "reason": "Onboard SHMU CAP and Stella Centrum feeds in Wave 3." },
+      "remainingExclusions": ["Regional police social-only advisories"]
+    },
+    {
+      "country": "SI",
+      "name": "Slovenia",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 3,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "translation_assisted",
+      "languages": { "primary": ["sl"], "minorityAndRegional": ["it", "hu"] },
+      "localPlaceAliases": [{ "canonical": "Ljubljana", "aliases": ["Laibach"] }],
+      "sources": [
+        {
+          "id": "si-spin-promet",
+          "name": "URSZA SPIN / Promet.si DATEX II Feed",
+          "tier": "official_national",
+          "licensingStatus": "open_public_sector",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 10,
+          "languages": ["sl", "en"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 10,
+      "knownGaps": ["Karawanks tunnel closures require AT/SI cross-border deduplication"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_si",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_si=rolled_back and flag SI degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-see-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-see-owner", "issueRef": "#12543", "reason": "Onboard SPIN and Promet.si DATEX II in Wave 3." },
+      "remainingExclusions": ["Municipal PDF notices"]
+    },
+    {
+      "country": "SE",
+      "name": "Sweden",
+      "rolloutGroup": "eu27_remaining",
+      "benchmarkWave": 2,
+      "sourceReadinessTier": "tier_1_ready",
+      "languageSupportTier": "native_supported",
+      "languages": { "primary": ["sv"], "minorityAndRegional": ["fi", "se"] },
+      "localPlaceAliases": [
+        { "canonical": "Göteborg", "aliases": ["Gothenburg", "Goteborg"] },
+        { "canonical": "Malmö", "aliases": ["Malmo"] }
+      ],
+      "sources": [
+        {
+          "id": "se-krisinformation-vma",
+          "name": "Krisinformation.se VMA / Trafikverket Open API",
+          "tier": "official_national",
+          "licensingStatus": "cc_by",
+          "redistributionAllowed": true,
+          "publishingCadenceMinutes": 5,
+          "languages": ["sv", "en"],
+          "crossBorderAdvisory": true
+        }
+      ],
+      "pollingIntervalMinutes": 5,
+      "knownGaps": ["Oresund bridge advisories require DK/SE cross-border deduplication"],
+      "activation": {
+        "state": "inactive",
+        "featureFlag": "eu_public_safety_country_se",
+        "independentRollbackSupported": true,
+        "rollbackProcedure": "Set eu_public_safety_country_se=rolled_back and flag SE degraded."
+      },
+      "monitoring": { "owner": "eu-rollout-nordics-owner", "escalationChannel": "#ops-eu-public-safety", "recurringBenchmarkCadenceDays": 7 },
+      "verification": {
+        "lastFixtureVerifiedAt": "2026-12-14T00:00:00.000Z",
+        "fixtureGateVerdict": "inconclusive_unobserved",
+        "liveEvidence": { "deploymentVersion": null, "scheduledIngestion": "pending_post_deploy", "apiDelivery": "pending_post_deploy", "webhookDelivery": "pending_post_deploy", "sevenDayWindowUtc": null, "liveGateVerdict": "pending_post_deploy" }
+      },
+      "followUp": { "owner": "eu-rollout-nordics-owner", "issueRef": "#12543", "reason": "Onboard VMA and Trafikverket API in Wave 2." },
+      "remainingExclusions": ["Non-EU Norway (NO) border advisories excluded from EU-27 query"]
+    }
+  ]
+}

@@ -14,6 +14,8 @@
 export const config = { runtime: 'edge' };
 
 // @ts-expect-error — JS module
+import { proPricePreview } from './_pro-price-preview.js';
+// @ts-expect-error — JS module
 import { getCorsHeaders, getPublicCorsHeaders, isDisallowedOrigin } from './_cors.js';
 // @ts-expect-error — JS module
 import { timingSafeEqualSecret } from './_crypto.js';
@@ -217,6 +219,13 @@ export default async function handler(req) {
   // GET = return cached or fresh catalog
   if (req.method !== 'GET') {
     return json({ error: 'Method not allowed' }, 405, { ...cors, Allow: 'GET, DELETE, OPTIONS' });
+  }
+
+  // Per-visitor estimates must never enter the public catalog cache.
+  const query = new URL(req.url).searchParams;
+  if (query.has('preview')) {
+    const estimate = await proPricePreview(req, query.get('preview'));
+    return json(estimate, 200, cors, 'private, no-store');
   }
 
   const publicCors = getPublicCorsHeaders('GET, DELETE, OPTIONS');

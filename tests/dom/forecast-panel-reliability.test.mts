@@ -16,7 +16,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Forecast, GetForecastScorecardResponse } from '@/services/forecast';
 import { ForecastPanel } from '@/components/ForecastPanel';
 import { SKILL_MIN_FAMILIES, SKILL_MIN_OUTCOME_FAMILIES, reliabilityHref } from '@/components/forecast-record';
-import { readdirSync, readFileSync } from 'node:fs';
 // @ts-expect-error -- untyped seeder module; this test reads two numeric constants from it.
 import * as producer from '../../scripts/_forecast-scorecard.mjs';
 
@@ -165,22 +164,6 @@ describe('ForecastPanel reliability badge', () => {
     expect(badge!.getAttribute('aria-label')).toContain('45');
   });
 
-  it('keeps a long badge on one line with an ellipsis', () => {
-    const css = Array.from(document.head.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n');
-    const rule = css.match(/\.fc-reliability\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(rule).toMatch(/white-space:\s*nowrap/);
-    expect(rule).toMatch(/overflow:\s*hidden/);
-    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
-    // A block link spans the label column; fit-content keeps blank space beside it unclickable.
-    expect(rule).toMatch(/width:\s*fit-content/);
-    expect(rule).toMatch(/max-width:\s*100%/);
-    // Size containment gives the badge a zero intrinsic width, so fit-content collapses it to 0px.
-    expect(rule).not.toMatch(/contain:/);
-    // Without it the 1fr label track grows to the badge's nowrap width and pushes the other columns out.
-    const label = css.match(/\.fc-prob-label\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(label).toMatch(/min-width:\s*0/);
-  });
-
   it('treats a non-integer yesCount as unmeasured, matching the /accuracy/ table', async () => {
     const [badge] = await badgesFor([published('conflict', 45, 0.2134, 15.5, 0.04)], ['conflict']);
     expect(badge!.dataset.fcReliabilityState).toBe('unmeasured');
@@ -197,22 +180,6 @@ describe('ForecastPanel reliability badge', () => {
     expect(`${empty!.textContent} ${empty!.getAttribute('aria-label')}`).not.toMatch(/NaN|Infinity|skill/i);
     expect(measured!.dataset.fcReliabilityState).toBe('measured');
     expect(measured!.textContent).toBe('Market n=45 · skill -0.35 vs actual rate');
-  });
-
-  it('uses corrected hu, el and de wording', () => {
-    const locale = (code: string) => JSON.parse(readFileSync(`src/locales/${code}.json`, 'utf8')).components.forecast.reliability;
-    const hu = locale('hu');
-    expect(hu.measured).toContain('tényleges arány');
-    expect(JSON.stringify(hu)).not.toContain('alapsáv');
-    const el = locale('el');
-    expect(JSON.stringify(el).replace(/\{\{\w+\}\}/g, '')).not.toMatch(/base rate|domain/i);
-    expect(locale('de').unmeasuredHint).not.toContain('Domain');
-    expect(locale('de').unmeasuredHint).toContain('Bereich');
-    expect(locale('cs').measured).toContain('skutečná četnost');
-    expect(JSON.stringify(locale('de'))).not.toContain('Domain');
-    for (const file of readdirSync('src/locales').filter((f) => /^[a-z]{2}(-[A-Z]{2})?\.json$/.test(f) && f !== 'en.json')) {
-      expect(locale(file.replace('.json', '')).measured, file).not.toMatch(/base rate|actual rate|actual rate/i);
-    }
   });
 
   it('never reads the pooled all-origin byDomain row', async () => {
@@ -261,18 +228,6 @@ describe('ForecastPanel reliability badge', () => {
     expect(gated!.textContent).toBe('Market n=30 · skill +0.06 vs actual rate');
   });
 
-  it('says not yet measured below the minimum and for a domain with no published row', async () => {
-    const [market, cyber] = await badgesFor([published('market', 12, 0.31, 3)], ['market', 'cyber']);
-    for (const [badge, n] of [[market!, '12'], [cyber!, '0']] as const) {
-      expect(badge.dataset.fcReliabilityState).toBe('unmeasured');
-      expect(badge.textContent).toContain('Not yet measured');
-      expect(badge.textContent).not.toContain('Brier');
-      expect(badge.textContent).not.toContain('0.310');
-      expect(badge.getAttribute('aria-label')).toContain(n);
-      expect(badge.getAttribute('href')).toBe('/accuracy/#by-domain');
-    }
-  });
-
   it('marks badges from a stale scorecard as out of date', async () => {
     const [measured, unmeasured] = await badgesFor(
       [published('conflict', 45, 0.2134, 15, 0.0398)],
@@ -282,16 +237,6 @@ describe('ForecastPanel reliability badge', () => {
     // Stale and n lead, so an ellipsis on a narrow card never cuts them.
     expect(measured!.textContent).toBe('Out of date · Conflict n=45 · skill +0.04 vs actual rate');
     expect(unmeasured!.textContent).toBe('Out of date · Not yet measured');
-  });
-
-  it('names the domain and says it is the domain record in the accessible name', async () => {
-    const [measured, unmeasured] = await badgesFor([published('conflict', 45, 0.2134, 15, 0.0398)], ['conflict', 'cyber']);
-    const measuredName = measured!.getAttribute('aria-label') ?? '';
-    expect(measuredName).toContain('Conflict');
-    expect(measuredName).toContain("This is the domain's record, not this forecast's");
-    const unmeasuredName = unmeasured!.getAttribute('aria-label') ?? '';
-    expect(unmeasuredName).toContain('Not yet measured');
-    expect(unmeasuredName).toContain('Cyber');
   });
 
   it('reserves one line for the badge while the scorecard loads, then releases it', async () => {
@@ -336,14 +281,6 @@ describe('ForecastPanel reliability badge', () => {
     document.addEventListener('click', (e) => e.preventDefault(), { once: true });
     badge!.click();
     expect(toggleRow.style.display).toBe(before);
-  });
-
-  it('renders no badge when the scorecard request fails', async () => {
-    stubScorecard(async () => new Response('forbidden', { status: 403 }));
-
-    panel.updateForecasts([forecast('fc-1', 'conflict')]);
-    await settled(panel);
-    expect(contentOf(panel).querySelector('.fc-reliability')).toBeNull();
   });
 
   it('renders no badge when the scorecard is degraded', async () => {

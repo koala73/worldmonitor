@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { motion } from 'motion/react';
 import { Newspaper, ShieldAlert, Anchor, LineChart } from 'lucide-react';
 import { t } from '../i18n';
 import { CardLinkArrow, cardLinkFocusRing } from './CardLink';
@@ -219,19 +218,11 @@ export const LiveStrip = () => {
   return (
     <section className="py-16 px-6 border-y border-wm-border bg-wm-bg relative">
       <div className="max-w-7xl mx-auto">
-        <motion.div
-          initial={false}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, margin: '-80px' }}
-          transition={{ duration: 0.5 }}
-          className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-8"
-        >
-          <div>
-            <div className="font-mono text-xs text-wm-muted mb-2">{t('welcome.live.eyebrow')}</div>
-            <h2 className="text-2xl md:text-3xl font-display font-medium">{t('welcome.live.title')}</h2>
-          </div>
-          <p className="text-sm text-wm-muted font-mono">{t('welcome.live.subtitle')}</p>
-        </motion.div>
+        <div className="mb-8">
+          <div className="font-mono text-xs text-wm-muted mb-2">{t('welcome.live.eyebrow')}</div>
+          <h2 className="text-2xl md:text-3xl font-display font-medium">{t('welcome.live.title')}</h2>
+          <p className="mt-3 text-sm text-wm-muted">{t('welcome.live.subtitle')}</p>
+        </div>
 
         <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
           <Card icon={<Newspaper className="w-4 h-4" aria-hidden="true" />} title={t('welcome.live.cardHeadlines')} live={teasers.headlines.live} capturedAt={teasers.capturedAt}>
@@ -297,16 +288,27 @@ export const LiveStrip = () => {
         {/* The same readings, and every crisis tracker, on one crawlable page.
             Search shows this homepage for "monitor the situation"; the link is
             how a crawler and a reader reach the board built for that search. */}
-        <a
-          href="/monitor-the-situation/"
-          data-umami-event="welcome-cta"
-          data-umami-event-target="welcome-live-situation"
-          className={`group mt-6 inline-block font-mono text-xs text-wm-green hover:text-wm-text transition-colors ${cardLinkFocusRing}`}
-        >
-          {t('welcome.live.situationLink')}
-          {/* Inline, not flex: a wrapped label keeps the arrow after its last word. */}
-          <CardLinkArrow className="ms-1.5 inline-block align-[-2px]" />
-        </a>
+        <div className="mt-6 flex flex-wrap gap-x-8 gap-y-3">
+          <a
+            href="/monitor-the-situation/"
+            data-umami-event="welcome-cta"
+            data-umami-event-target="welcome-live-situation"
+            className={`group inline-block font-mono text-xs text-wm-green hover:text-wm-text transition-colors ${cardLinkFocusRing}`}
+          >
+            {t('welcome.live.situationLink')}
+            {/* Inline, not flex: a wrapped label keeps the arrow after its last word. */}
+            <CardLinkArrow className="ms-1.5 inline-block align-[-2px]" />
+          </a>
+          <a
+            href="/blog/glossary/pentagon-pizza-index/"
+            data-umami-event="welcome-cta"
+            data-umami-event-target="welcome-live-pizza-index"
+            className={`group inline-block font-mono text-xs text-wm-green hover:text-wm-text transition-colors ${cardLinkFocusRing}`}
+          >
+            {t('welcome.live.pizzaIndexLink')}
+            <CardLinkArrow className="ms-1.5 inline-block align-[-2px]" />
+          </a>
+        </div>
         {!allLive && (
           <p className="mt-6 font-mono text-xs text-wm-muted">{t('welcome.live.refreshNote')}</p>
         )}

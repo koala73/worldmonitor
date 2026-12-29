@@ -2,6 +2,7 @@ import type {
   FiveFactorPillar,
   ScorecardEvidence,
 } from '@/generated/client/worldmonitor/scorecard/v1/service_client';
+import { getLocale } from '@/utils/ui-locale';
 
 export const FIVE_FACTOR_PILLARS = ['food', 'energy', 'demographics', 'technology', 'defense'] as const;
 export type FiveFactorPillarId = typeof FIVE_FACTOR_PILLARS[number];
@@ -32,7 +33,7 @@ export interface FormattedScorecardEvidence {
 }
 
 function formatEvidenceValue(value: number, unit: string): string {
-  const formatted = value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  const formatted = value.toLocaleString(getLocale(), { maximumFractionDigits: 1 });
   if (unit === 'percent') return `${formatted}%`;
   if (unit === 'ratio') return formatted;
   return unit ? `${formatted} ${unit}` : formatted;

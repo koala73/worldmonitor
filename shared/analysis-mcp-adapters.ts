@@ -19,9 +19,16 @@ import {
 } from './entity-extraction-core.js';
 import {
   GEO_CONVERGENCE_WINDOW_MS,
+  GeoConvergenceEngine,
   type GeoEventInput,
   type GeoPlaceDatasets,
 } from './analysis-geo-convergence';
+import {
+  computeEscalationScore,
+  countMilitaryNearHotspot,
+  type EscalationComponents,
+} from './analysis-hotspot-escalation';
+import { getHotspotCountryScore } from './hotspot-country-map';
 import type {
   CountrySignalCluster,
   FocalClusterInput,
@@ -35,7 +42,7 @@ import type {
   TheaterActivity,
   TheaterPostureSummary,
 } from './analysis-military-surge';
-import { CONFLICT_ZONES, INTEL_HOTSPOTS, STRATEGIC_WATERWAYS } from './geo-data';
+import { CONFLICT_ZONES, INTEL_HOTSPOTS, STRATEGIC_WATERWAYS, type EscalationTrend, type Hotspot } from './geo-data';
 import {
   asArray,
   asRecord,
@@ -347,7 +354,7 @@ export function crossSourceSignalsToSignalSummary(
 }
 
 /**
- * `risk:scores:sebuf:v14` -> the `MilitarySurgeCiiLookup` contract, also used as
+ * `risk:scores:sebuf:v14` -> a country-code to CII score lookup, used as
  * per-focal-point CII context. `region` on a CII row is the ISO-2 country code.
  */
 export function riskScoresToCiiLookup(payload: unknown): (countryCode: string) => number | null {
@@ -452,8 +459,22 @@ export function submarineCablesToCableInputs(payload: unknown): CableInput[] {
       if (lon !== null && lat !== null) points.push([lon, lat]);
     }
 
+    const segments: [number, number][][] = [];
+    for (const rawSegment of asArray(record.segments)) {
+      if (!Array.isArray(rawSegment)) continue;
+      const segment: [number, number][] = [];
+      for (const entry of rawSegment) {
+        if (!Array.isArray(entry)) continue;
+        const lon = finiteNumber(entry[0]);
+        const lat = finiteNumber(entry[1]);
+        if (lon !== null && lat !== null) segment.push([lon, lat]);
+      }
+      if (segment.length >= 2) segments.push(segment);
+    }
+
     const cable: CableInput = { id, name, countriesServed, landingPoints };
     if (points.length > 0) cable.points = points;
+    if (segments.length > 0) cable.segments = segments;
     const rfsYear = finiteNumber(record.rfsYear);
     if (rfsYear !== null) cable.rfsYear = rfsYear;
     const owners = asArray(record.owners).map((owner) => nonEmptyString(owner)).filter(Boolean);
@@ -510,42 +531,67 @@ export function militaryFlightsToSurgeInputs(payload: unknown): MilitaryFlightIn
   return flights;
 }
 
+/** A theater's level and vessel count as the AIS relay published them. */
+export interface PublishedTheaterPosture {
+  postureLevel: 'normal' | 'elevated' | 'critical';
+  trackedVessels: number;
+}
+
 /**
- * `theater-posture:sebuf:v1` -> per-theater tracked-vessel counts.
+ * `theater-posture:sebuf:v1` -> per-theater published level and vessel count.
  *
- * Two producers write this key: the flights seeder (which always publishes
- * `trackedVessels: 0`, it has no AIS) and the AIS relay (which publishes real
- * counts). Whichever wrote last wins, so a 0 here means "no vessels seen by
- * the last writer", not "no vessels".
+ * The AIS relay is the only writer (scripts/shared/theater-posture.js holds its rule),
+ * so the level here is the one the dashboard shows. A theater with a missing
+ * or unknown level is left out rather than guessed.
  */
-export function theaterPostureVesselCounts(payload: unknown): Map<string, number> {
-  const counts = new Map<string, number>();
-  if (!hasRedistributableProviderAttribution(asRecord(payload)?.provider)) return counts;
+export function publishedTheaterPostures(payload: unknown): Map<string, PublishedTheaterPosture> {
+  const published = new Map<string, PublishedTheaterPosture>();
+  if (!hasRedistributableProviderAttribution(asRecord(payload)?.provider)) return published;
 
   for (const raw of arrayField(payload, 'theaters')) {
     const record = asRecord(raw);
     if (!record) continue;
     const theaterId = nonEmptyString(record.theater) || nonEmptyString(record.theaterId);
-    const vessels = finiteNumber(record.trackedVessels);
-    if (!theaterId || vessels === null) continue;
-    counts.set(theaterId, vessels);
+    const level = record.postureLevel;
+    if (!theaterId || (level !== 'normal' && level !== 'elevated' && level !== 'critical')) continue;
+    published.set(theaterId, { postureLevel: level, trackedVessels: Math.max(0, finiteNumber(record.trackedVessels) ?? 0) });
   }
 
-  return counts;
+  return published;
 }
 
-/** Write tracked-vessel counts onto posture summaries in place. */
-export function applyVesselCountsToPostures(
+/**
+ * Replace the flight-derived level and vessel total with the published ones, in
+ * place. The aircraft breakdown, trend and strike flag stay as computed from
+ * the flight snapshot; only the relay knows the vessels, so only it rates the
+ * theater. When anything was published, a theater without a published entry is
+ * dropped rather than reported with an aircraft-only level as if published.
+ * With nothing published, every theater keeps its aircraft-only rating.
+ */
+export function applyPublishedPostures(
   postures: TheaterPostureSummary[],
-  counts: ReadonlyMap<string, number>,
-): void {
+  published: ReadonlyMap<string, PublishedTheaterPosture>,
+): TheaterPostureSummary[] {
+  if (published.size === 0) return postures;
+  const kept: TheaterPostureSummary[] = [];
   for (const posture of postures) {
-    const vessels = counts.get(posture.theaterId);
-    if (vessels === undefined) continue;
-    // Only the total is recoverable: the posture cache carries no per-class
-    // breakdown, and `recalcPostureWithVessels` scores on the total anyway.
-    posture.totalVessels = vessels;
+    const entry = published.get(posture.theaterId);
+    if (!entry) continue;
+    kept.push(posture);
+    // Only the total is recoverable: the posture cache carries no per-class breakdown.
+    posture.totalVessels = entry.trackedVessels;
+    posture.postureLevel = entry.postureLevel;
+    const assets = [
+      posture.totalAircraft > 0 ? `${posture.totalAircraft} aircraft` : '',
+      posture.totalVessels > 0 ? `${posture.totalVessels} vessels` : '',
+    ].filter(Boolean).join(' + ');
+    posture.headline = entry.postureLevel === 'critical'
+      ? `Critical military buildup - ${posture.theaterName} (${assets || 'No assets'})`
+      : entry.postureLevel === 'elevated'
+        ? `Elevated military activity - ${posture.theaterName} (${assets || 'No assets'})`
+        : `Normal activity - ${posture.theaterName}`;
   }
+  return kept;
 }
 
 /**
@@ -591,4 +637,88 @@ export function surgeHistoryToActivityHistory(payload: unknown): Map<string, The
   }
 
   return history;
+}
+
+// ---------------------------------------------------------------------------
+// Hotspot escalation
+// ---------------------------------------------------------------------------
+
+/** The five seeded feeds a server-side hotspot escalation reading is scored from. A feed that did not load is null. */
+export interface HotspotEscalationFeeds {
+  insights: unknown;
+  riskScores: unknown;
+  militaryFlights: unknown;
+  unrest: unknown;
+  earthquakes: unknown;
+}
+
+export interface HotspotEscalationReading {
+  hotspotId: string;
+  name: string;
+  lat: number;
+  lon: number;
+  staticBaseline: number;
+  dynamicScore: number;
+  combinedScore: number;
+  components: EscalationComponents;
+  trend: EscalationTrend;
+}
+
+/**
+ * The dashboard escalation engine over seeded feeds, highest composite first.
+ * A server has no browser session, so breaking-news flags, news velocity,
+ * score history and vessel positions are scored as absent.
+ */
+export function scoreHotspotEscalation(
+  feeds: HotspotEscalationFeeds,
+  now: number,
+  targets: readonly Hotspot[] = INTEL_HOTSPOTS,
+): HotspotEscalationReading[] {
+  const clusters = insightsToFocalClusters(feeds.insights);
+  const ciiLookup = riskScoresToCiiLookup(feeds.riskScores);
+  const flights = militaryFlightsToSurgeInputs(feeds.militaryFlights);
+
+  const geoEngine = new GeoConvergenceEngine({ now: () => now });
+  geoEngine.ingestEvents(unrestEventsToGeoEvents(feeds.unrest, { now }), 'protest');
+  geoEngine.ingestEvents(militaryFlightsToGeoEvents(feeds.militaryFlights, { now }), 'military_flight');
+  geoEngine.ingestEvents(earthquakesToGeoEvents(feeds.earthquakes, { now }), 'earthquake');
+
+  const scored = targets.map((hotspot) => {
+    const keywords = (hotspot.keywords ?? []).map((keyword) => keyword.toLowerCase());
+    const matchesKeyword = (title: string) => {
+      const lower = title.toLowerCase();
+      return keywords.some((keyword) => lower.includes(keyword));
+    };
+    const newsMatches = clusters.filter(
+      (cluster) => matchesKeyword(cluster.primaryTitle) || (cluster.allItems ?? []).some((item) => matchesKeyword(item.title)),
+    ).length;
+    const nearby = geoEngine.alertsNear(hotspot.lat, hotspot.lon, 300);
+    const ciiScore = getHotspotCountryScore(hotspot.id, ciiLookup);
+    const score = computeEscalationScore(
+      hotspot,
+      {
+        newsMatches,
+        hasBreaking: false,
+        newsVelocity: 0,
+        ciiScore,
+        geoAlertScore: nearby?.score ?? 0,
+        geoAlertTypes: nearby?.types ?? 0,
+        flightsNearby: countMilitaryNearHotspot(hotspot, flights, []).flights,
+        vesselsNearby: 0,
+      },
+      { now, previousHistory: [] },
+    );
+    return {
+      hotspotId: score.hotspotId,
+      name: hotspot.name,
+      lat: hotspot.lat,
+      lon: hotspot.lon,
+      staticBaseline: score.staticBaseline,
+      dynamicScore: score.dynamicScore,
+      combinedScore: score.combinedScore,
+      components: score.components,
+      trend: score.trend,
+    };
+  });
+  return scored.sort((a, b) => b.combinedScore - a.combinedScore || b.dynamicScore - a.dynamicScore);
 }

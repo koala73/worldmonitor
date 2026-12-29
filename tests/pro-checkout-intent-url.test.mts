@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  cancelledCheckoutPlan,
   parseCheckoutIntentFromSearch,
   stripCheckoutIntentFromSearch,
   buildCheckoutReturnUrl,
@@ -22,11 +23,41 @@ import {
   CHECKOUT_DISCOUNT_PARAM,
   CHECKOUT_ATTRIBUTION_PARAM,
 } from '../pro-test/src/services/checkout-intent-url.ts';
-import {
-  CHECKOUT_HANDOFF_PARAM,
-  CHECKOUT_MISSION_PARAM,
-  CHECKOUT_PANEL_PARAM,
-} from '../shared/checkout-attribution.ts';
+import { CHECKOUT_MISSION_PARAM, CHECKOUT_PANEL_PARAM } from '../shared/checkout-attribution.ts';
+import { CHECKOUT_HANDOFF_PARAM } from '../shared/desktop-checkout-handoff.ts';
+import { resumedBillingMode, resolveCheckoutProduct } from '../pro-test/src/components/pricing-billing-mode.ts';
+
+it('cancellation selects a catalog card without resuming or poisoning a later explicit retry', () => {
+  const tiers = [{ monthlyProductId: 'monthly', annualProductId: 'annual', localeKey: 'pro' }];
+  const search = '?wm_checkout_cancel=annual&wm_checkout_product=monthly';
+  const plan = cancelledCheckoutPlan(search, tiers);
+  assert.deepEqual(plan, { productId: 'annual', hash: '#plan-pro' });
+  assert.equal(resumedBillingMode(tiers, plan?.productId), 'annual');
+  assert.equal(parseCheckoutIntentFromSearch(search), null);
+  assert.equal(cancelledCheckoutPlan('?wm_checkout_cancel=other', tiers), null);
+  const retry = new URL(buildCheckoutReturnUrl('https://www.worldmonitor.app/pro' + search, 'monthly'));
+  assert.equal(parseCheckoutIntentFromSearch(retry.search)?.productId, 'monthly');
+});
+
+describe('checkout retry after authentication', () => {
+  const tier = { monthlyProductId: 'pdt_A', annualProductId: 'pdt_B' };
+  for (const productId of [tier.monthlyProductId, tier.annualProductId]) {
+    it(`keeps ${productId} selected after the return URL is consumed`, () => {
+      const url = new URL(buildCheckoutReturnUrl('https://www.worldmonitor.app/pro#pricing', productId));
+      const intent = parseCheckoutIntentFromSearch(url.search);
+      url.search = stripCheckoutIntentFromSearch(url.search);
+      assert.equal(parseCheckoutIntentFromSearch(url.search), null);
+      const billing = resumedBillingMode([{}, tier], intent?.productId);
+      assert.ok(billing);
+      assert.equal(resolveCheckoutProduct(tier, billing)?.productId, productId);
+    });
+  }
+
+  it('leaves the page default intact for missing or unknown products', () => {
+    assert.equal(resumedBillingMode([{}, tier]), undefined);
+    assert.equal(resumedBillingMode([tier], 'other_annual'), undefined);
+  });
+});
 
 describe('parseCheckoutIntentFromSearch', () => {
   it('returns null when no productId param is present (normal page load)', () => {
@@ -79,7 +110,7 @@ describe('parseCheckoutIntentFromSearch', () => {
       missionId: 'energy-security',
       panelKey: 'pipeline-status',
     });
-    assert.equal(intent?.desktopHandoff, true);
+    assert.deepEqual(intent?.desktopHandoff, {});
 
     const mismatched = parseCheckoutIntentFromSearch(
       `?${CHECKOUT_PRODUCT_PARAM}=pro_monthly&${CHECKOUT_MISSION_PARAM}=energy-security`
@@ -143,12 +174,12 @@ describe('stripCheckoutIntentFromSearch', () => {
     assert.equal(result, '?keep=me');
   });
 
-  it('strips mission preview and desktop handoff intent', () => {
+  it('strips mission preview intent but keeps the desktop handoff for later plan clicks (#10342)', () => {
     const result = stripCheckoutIntentFromSearch(
       `?${CHECKOUT_PRODUCT_PARAM}=X&${CHECKOUT_MISSION_PARAM}=crisis-desk`
-      + `&${CHECKOUT_PANEL_PARAM}=cii&${CHECKOUT_HANDOFF_PARAM}=desktop&keep=me`,
+      + `&${CHECKOUT_PANEL_PARAM}=cii&${CHECKOUT_HANDOFF_PARAM}=desktop&wm_checkout_account=0123456789abcdef&keep=me`,
     );
-    assert.equal(result, '?keep=me');
+    assert.equal(result, `?${CHECKOUT_HANDOFF_PARAM}=desktop&wm_checkout_account=0123456789abcdef&keep=me`);
   });
 
   it('is idempotent — second call on a stripped URL is a no-op', () => {
@@ -217,12 +248,18 @@ describe('buildCheckoutReturnUrl', () => {
         missionId: 'crisis-desk',
         panelKey: 'cii',
       },
-      desktopHandoff: true,
+      desktopHandoff: { account: '0123456789abcdef' },
     });
     const url = new URL(returnUrl);
     assert.equal(url.searchParams.get(CHECKOUT_MISSION_PARAM), 'crisis-desk');
     assert.equal(url.searchParams.get(CHECKOUT_PANEL_PARAM), 'cii');
     assert.equal(url.searchParams.get(CHECKOUT_HANDOFF_PARAM), 'desktop');
+    assert.equal(url.searchParams.get('wm_checkout_account'), '0123456789abcdef');
+    assert.deepEqual(parseCheckoutIntentFromSearch(url.search)?.desktopHandoff, { account: '0123456789abcdef' });
+    assert.equal(
+      stripCheckoutIntentFromSearch(url.search),
+      `?${CHECKOUT_HANDOFF_PARAM}=desktop&wm_checkout_account=0123456789abcdef`,
+    );
   });
 });
 

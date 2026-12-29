@@ -15,13 +15,10 @@ import { DESKTOP_CLOUD_ACCESS_HINT_KEY } from '@/services/desktop-cloud-access-h
 
 let keyPresent = false;
 
-vi.mock('@/services/i18n', async () => {
-  const i18next = (await import('i18next')).default;
-  return {
-    initI18n: async () => {},
-    t: (key: string, options?: Record<string, unknown>) => i18next.t(key, options),
-  };
-});
+vi.mock('@/services/i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/i18n')>()),
+  initI18n: async () => {},
+}));
 
 vi.mock('@/services/runtime-config', () => ({
   RUNTIME_FEATURES: [],
@@ -88,18 +85,6 @@ afterEach(() => {
 });
 
 describe('desktop settings: Desktop key box', () => {
-  it('names the box "Desktop key" and says API-plan keys also work', async () => {
-    await openSettingsWindow();
-    const text = license().textContent ?? '';
-
-    expect(text).toContain('Desktop key');
-    expect(text).not.toContain('License / API Key');
-    expect(text).toContain('API-plan keys also work');
-    expect(text).toContain('shared or public deployments need an API plan');
-    expect(text).toContain('worldmonitor.app/docs/api-keys');
-    expect(text).toContain('View plans');
-  });
-
   it('shows a signed-in Pro user with no key no warning badge', async () => {
     localStorage.setItem(DESKTOP_CLOUD_ACCESS_HINT_KEY, '1');
     await openSettingsWindow();

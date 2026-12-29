@@ -18,7 +18,11 @@ import { hasPremiumIntent } from './premium-intent';
 import type { WmSessionDeadReason } from './wm-session-copy';
 import { isPublicSharedRpcRequest } from '@/shared/public-rpc-cache';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
-import { PUBLIC_WEATHER_BOOTSTRAP_KEY, bootstrapTierKeyNames } from '../../shared/bootstrap-tier-keys.js';
+import {
+  PUBLIC_UCDP_BOOTSTRAP_KEY,
+  PUBLIC_WEATHER_BOOTSTRAP_KEY,
+  bootstrapTierKeyNames,
+} from '../../shared/bootstrap-tier-keys.js';
 
 const STORAGE_KEY = 'wm-session-exp';
 // Refresh well before expiry so a half-loaded page doesn't fail mid-flight.
@@ -62,13 +66,15 @@ const SESSION_DEAD_CORROBORATION_MS = 60 * 1000;
 // blank the whole surface") — tuning one must not silently retune the other.
 const SESSION_DEAD_ROUTE_STRIKE_TTL_MS = SESSION_DEAD_COOLDOWN_MS;
 // Every logical key that `/api/bootstrap?keys=<name>&public=1` serves without
-// credentials: the on-demand tier plus weatherAlerts, which rides the fast tier
-// but has its own public URL (#5386). A credential-less read of one of these is
-// public by contract, so a denial there is NOT evidence the anonymous session
-// cookie is dead and must not trigger session recovery.
+// credentials: the on-demand tier plus weatherAlerts (fast tier, #5386) and
+// ucdpEvents (slow-tier dashboard projection refresh, #12508). A
+// credential-less read of one of these is public by contract, so a denial
+// there is NOT evidence the anonymous session cookie is dead and must not
+// trigger session recovery.
 const PUBLIC_SINGLE_KEY_BOOTSTRAP_KEYS = new Set([
   ...bootstrapTierKeyNames('on-demand'),
   PUBLIC_WEATHER_BOOTSTRAP_KEY,
+  PUBLIC_UCDP_BOOTSTRAP_KEY,
 ]);
 export const WM_SESSION_DEGRADED_EVENT = 'wm-session-degraded';
 

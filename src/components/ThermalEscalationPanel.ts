@@ -1,5 +1,5 @@
 import { Panel } from './Panel';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import type { ThermalEscalationCluster, ThermalEscalationWatch } from '@/services/thermal-escalation';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { bindActivationKeys } from '@/utils/activation';
@@ -61,7 +61,7 @@ export class ThermalEscalationPanel extends Panel {
     }
 
     const footer = this.fetchedAt && this.fetchedAt.getTime() > 0
-      ? t('components.thermalEscalation.footer.updated', { time: this.fetchedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })
+      ? t('components.thermalEscalation.footer.updated', { time: this.fetchedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' }) })
       : '';
 
     this.setSafeContent(unsafeRawHtml(`
@@ -129,6 +129,7 @@ export class ThermalEscalationPanel extends Panel {
         <div class="te-card-accent"></div>
         <div class="te-card-body">
           <div class="te-region">${escapeHtml(c.regionLabel)}</div>
+          <div class="te-coords">${escapeHtml(formatCoords(c.lat, c.lon))}</div>
           <div class="te-meta">${escapeHtml(t('components.thermalEscalation.observations', { count: c.observationCount }))} · ${escapeHtml(t('components.thermalEscalation.sources', { count: c.uniqueSourceCount }))}</div>
           <div class="te-badges">${badges}</div>
         </div>
@@ -141,6 +142,10 @@ export class ThermalEscalationPanel extends Panel {
       </div>
     `;
   }
+}
+
+function formatCoords(lat: number, lon: number): string {
+  return `${Math.abs(lat).toFixed(2)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(2)}°${lon < 0 ? 'W' : 'E'}`;
 }
 
 function formatAge(date: Date): string {

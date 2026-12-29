@@ -18,6 +18,12 @@
     "language": "es",
     "ownershipClass": "private"
   },
+  "15min.lt": {
+    "country": "LT",
+    "audience": "domestic",
+    "language": "lt",
+    "ownershipClass": "private"
+  },
   "20VC Episodes": {
     "country": "GB",
     "audience": "international",
@@ -29,6 +35,24 @@
     "country": "HU",
     "audience": "domestic",
     "language": "hu",
+    "ownershipClass": "private"
+  },
+  "24.kg": {
+    "country": "KG",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
+  "2424.mg": {
+    "country": "MG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "24ur.com": {
+    "country": "SI",
+    "audience": "domestic",
+    "language": "sl",
     "ownershipClass": "private"
   },
   "36Kr English": {
@@ -50,6 +74,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "A Nação": {
+    "country": "CV",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "a16z Blog": {
     "country": "US",
     "audience": "international",
@@ -57,11 +87,10 @@
     "ownershipClass": "private"
   },
   "a16z Insights": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search with no site: filter; its rows come from many publishers."
+    "ownershipClass": "private"
   },
   "a16z Podcast": {
     "country": "US",
@@ -81,11 +110,29 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "ABC News Albania": {
+    "country": "AL",
+    "audience": "domestic",
+    "language": "sq",
+    "ownershipClass": "private"
+  },
   "ABC News Australia": {
     "country": "AU",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "public-service"
+  },
+  "ABS TV Radio Antigua & Barbuda": {
+    "country": "AG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "ABS-CBN News": {
+    "country": "PH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Abu Ali Express": {
     "country": "IL",
@@ -114,6 +161,18 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "ACSC Advisories": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "ACSC Alerts": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Actualite.cd": {
     "country": "CD",
     "audience": "domestic",
@@ -124,6 +183,18 @@
     "country": "NE",
     "audience": "domestic",
     "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Addis Fortune": {
+    "country": "ET",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Addis Standard": {
+    "country": "ET",
+    "audience": "domestic",
+    "language": "en",
     "ownershipClass": "private"
   },
   "AEI": {
@@ -138,6 +209,13 @@
     "language": "en",
     "ownershipClass": "public-service",
     "note": "Agence France-Presse, a statutory autonomous agency funded partly by the French state."
+  },
+  "Africa Digital Infrastructure": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Google News topic search aggregating many publishers; no single owner."
   },
   "Africa News": {
     "country": "INTL",
@@ -160,6 +238,13 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
   },
+  "Africa Tech Policy": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Google News topic search aggregating many publishers; no single owner."
+  },
   "Africanews": {
     "country": "CG",
     "audience": "international",
@@ -173,12 +258,48 @@
     "language": "no",
     "ownershipClass": "private"
   },
+  "Agence de Presse Senegalaise (APS)": {
+    "country": "SN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "Agence Ivoirienne de Presse (AIP)": {
+    "country": "CI",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "Agência Brasil": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "state"
+  },
+  "Agência de Notícias da Guiné (ANG)": {
+    "country": "GW",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "state"
+  },
   "Agriculture": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "AHORAEG Guinea Ecuatorial": {
+    "country": "GQ",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Ahram Online": {
+    "country": "EG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "AI Interviews": {
     "country": "INTL",
@@ -240,6 +361,18 @@
     "language": "fr",
     "ownershipClass": "private"
   },
+  "Akipress": {
+    "country": "KG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Aktuality.sk": {
+    "country": "SK",
+    "audience": "domestic",
+    "language": "sk",
+    "ownershipClass": "private"
+  },
   "Al Arabiya": {
     "country": "SA",
     "audience": "international",
@@ -253,6 +386,48 @@
     "language": "en",
     "ownershipClass": "state"
   },
+  "Al Jazeera — Micronesia": {
+    "country": "QA",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Al Mada Newspaper": {
+    "country": "IQ",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Al Wasat": {
+    "country": "LY",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Al-Ayam (الأيام)": {
+    "country": "YE",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Al-Jumhuriya": {
+    "country": "SY",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Al-Quds Newspaper": {
+    "country": "PS",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Al-Roya": {
+    "country": "OM",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
   "Al-Saa EN": {
     "country": "INTL",
     "audience": "international",
@@ -260,12 +435,29 @@
     "ownershipClass": "unreviewed",
     "note": "Ownership and base of this Telegram desk are not identifiable."
   },
+  "Al-Sumaria": {
+    "country": "IQ",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Alakhbar": {
+    "country": "MR",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Algérie Presse Service": {
+    "country": "DZ",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "state"
+  },
   "All-In Podcast": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search with no site: filter; its rows come from many publishers."
+    "ownershipClass": "private"
   },
   "Aluminum & Zinc": {
     "country": "INTL",
@@ -280,10 +472,22 @@
     "language": "fr",
     "ownershipClass": "private"
   },
+  "Amandala": {
+    "country": "BZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Amar Ujala": {
     "country": "IN",
     "audience": "domestic",
     "language": "hi",
+    "ownershipClass": "private"
+  },
+  "Ammon News": {
+    "country": "JO",
+    "audience": "domestic",
+    "language": "ar",
     "ownershipClass": "private"
   },
   "AMNA": {
@@ -317,12 +521,216 @@
     "language": "it",
     "ownershipClass": "private"
   },
+  "ANTARA News": {
+    "country": "ID",
+    "audience": "domestic",
+    "language": "id",
+    "ownershipClass": "state"
+  },
   "Anthropic News": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
+  },
+  "Antigua News Room": {
+    "country": "AG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Antigua Observer": {
+    "country": "AG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Antigua.news": {
+    "country": "AG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "AP — Bahrain": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Comoros": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Denmark": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Dominica": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — El Salvador": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Equatorial Guinea": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Eritrea": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Eswatini": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Guinea-Bissau": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Kiribati": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Liechtenstein": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Marshall Islands": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Micronesia": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Montenegro": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Myanmar (Burma)": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Nauru": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — North Macedonia": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Palau": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Panama": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Paraguay": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Seychelles": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — St. Kitts & Nevis": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — St. Vincent & Grenadines": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Suriname": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Tonga": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Trinidad & Tobago": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Tuvalu": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Vanuatu": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Vatican City": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "AP — Zambia": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
   },
   "AP Mexico": {
     "country": "US",
@@ -343,6 +751,12 @@
     "ownershipClass": "state",
     "note": "SRMG daily, Saudi-government-linked."
   },
+  "Arab Times Kuwait": {
+    "country": "KW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Arabian Business": {
     "country": "AE",
     "audience": "international",
@@ -353,6 +767,12 @@
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Äripäev": {
+    "country": "EE",
+    "audience": "domestic",
+    "language": "et",
     "ownershipClass": "private"
   },
   "Armenpress": {
@@ -426,6 +846,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Asia-Plus": {
+    "country": "TJ",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
   "Atlantic Council": {
     "country": "US",
     "audience": "international",
@@ -451,6 +877,24 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Avesta": {
+    "country": "TJ",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
+  "Awate.com": {
+    "country": "US",
+    "audience": "diaspora",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Awoko": {
+    "country": "SL",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "AWS Status": {
     "country": "INTL",
     "audience": "international",
@@ -470,11 +914,23 @@
     "language": "fr",
     "ownershipClass": "private"
   },
+  "Azadliq Radiosu (RFE/RL - Azerbaijan)": {
+    "country": "CZ",
+    "audience": "diaspora",
+    "language": "az",
+    "ownershipClass": "public-service"
+  },
   "Azertag": {
     "country": "AZ",
     "audience": "international",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "Bahrain Mirror": {
+    "country": "GB",
+    "audience": "diaspora",
+    "language": "ar",
+    "ownershipClass": "private"
   },
   "Balkan Insight": {
     "country": "BA",
@@ -504,6 +960,114 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Barbados Today": {
+    "country": "BB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "BBC — Angola": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Barbados": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Central African Republic": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Comoros": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Côte d’Ivoire": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — El Salvador": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Equatorial Guinea": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Eswatini": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Kiribati": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Laos": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Liechtenstein": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Micronesia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Nauru": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Tonga": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Tuvalu": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Vanuatu": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC — Vatican City": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
   "BBC Africa": {
     "country": "GB",
     "audience": "international",
@@ -529,6 +1093,12 @@
     "ownershipClass": "public-service",
     "note": "BBC World Service language service run from London for audiences abroad."
   },
+  "BBC Korean": {
+    "country": "GB",
+    "audience": "diaspora",
+    "language": "ko",
+    "ownershipClass": "public-service"
+  },
   "BBC Latin America": {
     "country": "GB",
     "audience": "international",
@@ -545,6 +1115,18 @@
     "country": "GB",
     "audience": "international",
     "language": "es",
+    "ownershipClass": "public-service"
+  },
+  "BBC News": {
+    "country": "GB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "BBC News Brasil": {
+    "country": "GB",
+    "audience": "international",
+    "language": "pt",
     "ownershipClass": "public-service"
   },
   "BBC Northern Ireland": {
@@ -586,17 +1168,36 @@
     "language": "en",
     "ownershipClass": "public-service"
   },
+  "BBC Ukrainian": {
+    "country": "GB",
+    "audience": "diaspora",
+    "language": "uk",
+    "ownershipClass": "public-service",
+    "note": "BBC World Service language service run from London for audiences abroad."
+  },
   "BBC World": {
     "country": "GB",
     "audience": "international",
     "language": "en",
     "ownershipClass": "public-service"
   },
+  "bdnews24": {
+    "country": "BD",
+    "audience": "domestic",
+    "language": "bn",
+    "ownershipClass": "private"
+  },
   "Bellingcat": {
     "country": "NL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "Belsat TV": {
+    "country": "PL",
+    "audience": "diaspora",
+    "language": "be",
+    "ownershipClass": "public-service"
   },
   "Benchmark Mineral": {
     "country": "INTL",
@@ -611,12 +1212,30 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Bernama": {
+    "country": "MY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "BFMTV Police-Justice": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "BHP News": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "Bhutan Broadcasting Service": {
+    "country": "BT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "Bihus.Info": {
     "country": "UA",
@@ -644,7 +1263,25 @@
     "ownershipClass": "unreviewed",
     "note": "Local southern Lebanon Telegram desk; ownership not verifiable."
   },
+  "BioBioChile": {
+    "country": "CL",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "BirGün": {
+    "country": "TR",
+    "audience": "domestic",
+    "language": "tr",
+    "ownershipClass": "private"
+  },
   "Bitcoin Magazine": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "BleepingComputer": {
     "country": "US",
     "audience": "international",
     "language": "en",
@@ -670,11 +1307,10 @@
     "ownershipClass": "private"
   },
   "Bloomberg Crypto": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search with no site: filter; its rows come from many publishers."
+    "ownershipClass": "private"
   },
   "Bloomberg Energy": {
     "country": "US",
@@ -701,18 +1337,16 @@
     "ownershipClass": "private"
   },
   "BoE Watch": {
-    "country": "INTL",
-    "audience": "international",
+    "country": "GB",
+    "audience": "domestic",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search aggregating many publishers; no single owner."
+    "ownershipClass": "state"
   },
   "BoJ Watch": {
-    "country": "INTL",
-    "audience": "international",
+    "country": "JP",
+    "audience": "domestic",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News topic query aggregating many publishers; no single owner."
+    "ownershipClass": "state"
   },
   "Bond Market": {
     "country": "INTL",
@@ -721,10 +1355,28 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
   },
+  "Bondia": {
+    "country": "AD",
+    "audience": "domestic",
+    "language": "ca",
+    "ownershipClass": "private"
+  },
+  "Borneo Bulletin": {
+    "country": "BN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Brasil Paralelo": {
     "country": "BR",
     "audience": "domestic",
     "language": "pt",
+    "ownershipClass": "private"
+  },
+  "Brazil Reports": {
+    "country": "BR",
+    "audience": "international",
+    "language": "en",
     "ownershipClass": "private"
   },
   "Brazil Tech": {
@@ -745,6 +1397,12 @@
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Brecha": {
+    "country": "UY",
+    "audience": "domestic",
+    "language": "es",
     "ownershipClass": "private"
   },
   "Brookings": {
@@ -771,9 +1429,21 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "Burkina24": {
+    "country": "BF",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Business Insider": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Business Recorder": {
+    "country": "PK",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -789,11 +1459,23 @@
     "language": "zh",
     "ownershipClass": "state"
   },
+  "Caixin Global": {
+    "country": "CN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Calgary Herald": {
     "country": "CA",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "CamboJA News": {
+    "country": "KH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
   },
   "Caracas Chronicles": {
     "country": "VE",
@@ -801,9 +1483,27 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Caribbean Broadcasting Corporation (CBC)": {
+    "country": "BB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Carnegie": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Carta de Moçambique": {
+    "country": "MZ",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "Catholic Radio Network": {
+    "country": "SS",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "nonprofit"
   },
@@ -845,6 +1545,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "CERT-FR": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
   "CGTN": {
     "country": "CN",
     "audience": "international",
@@ -860,6 +1566,18 @@
   "Changelog": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Channel 4 News": {
+    "country": "GB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "Channel 5 Belize": {
+    "country": "BZ",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -936,6 +1654,18 @@
     "language": "ko",
     "ownershipClass": "private"
   },
+  "Chronicles of Turkmenistan": {
+    "country": "AT",
+    "audience": "diaspora",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
+  "Ciperchile": {
+    "country": "CL",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "nonprofit"
+  },
   "CISA": {
     "country": "US",
     "audience": "domestic",
@@ -948,11 +1678,23 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Citizen TV": {
+    "country": "KE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Civil.ge": {
     "country": "GE",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "CivilNet": {
+    "country": "AM",
+    "audience": "domestic",
+    "language": "hy",
+    "ownershipClass": "private"
   },
   "Clarín": {
     "country": "AR",
@@ -973,6 +1715,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
+  },
+  "Club of Mozambique": {
+    "country": "MZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "CNA": {
     "country": "SG",
@@ -1009,6 +1757,18 @@
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "CNC3": {
+    "country": "TT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "CNN Chile": {
+    "country": "CL",
+    "audience": "domestic",
+    "language": "es",
     "ownershipClass": "private"
   },
   "CNN Greece": {
@@ -1062,6 +1822,24 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
   },
+  "Confidencial": {
+    "country": "CR",
+    "audience": "diaspora",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "CongoPage": {
+    "country": "CG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Connection Ivoirienne": {
+    "country": "CI",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Conservation Optimism": {
     "country": "GB",
     "audience": "international",
@@ -1080,6 +1858,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
+  },
+  "Corbeau News Centrafrique": {
+    "country": "CF",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
   },
   "Corporate Bonds": {
     "country": "INTL",
@@ -1100,6 +1884,12 @@
     "language": "it",
     "ownershipClass": "private"
   },
+  "Courrier international": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "CP24": {
     "country": "CA",
     "audience": "domestic",
@@ -1111,6 +1901,12 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "Criterio.hn": {
+    "country": "HN",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
   },
   "Critical Mineral Companies": {
     "country": "INTL",
@@ -1124,6 +1920,12 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "CRTV (Cameroon Radio Television)": {
+    "country": "CM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "Crunchbase News": {
     "country": "US",
@@ -1164,10 +1966,22 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "ČT24": {
+    "country": "CZ",
+    "audience": "domestic",
+    "language": "cs",
+    "ownershipClass": "public-service"
+  },
   "CTV News": {
     "country": "CA",
     "audience": "domestic",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Cumhuriyet": {
+    "country": "TR",
+    "audience": "domestic",
+    "language": "tr",
     "ownershipClass": "private"
   },
   "CyberDetective": {
@@ -1191,6 +2005,18 @@
     "ownershipClass": "unreviewed",
     "note": "Anonymous cyber aggregator channel; ownership not public."
   },
+  "Cyprus Mail": {
+    "country": "CY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Cyprus News Agency": {
+    "country": "CY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Dabanga Sudan": {
     "country": "NL",
     "audience": "diaspora",
@@ -1204,11 +2030,48 @@
     "language": "sv",
     "ownershipClass": "private"
   },
+  "Dagsavisen": {
+    "country": "NO",
+    "audience": "domestic",
+    "language": "no",
+    "ownershipClass": "private"
+  },
+  "Daily Maverick": {
+    "country": "ZA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Daily Mirror Sri Lanka": {
+    "country": "LK",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Daily Nation": {
     "country": "KE",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "Daily News": {
+    "country": "TZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Daily News Egypt": {
+    "country": "EG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Daily NK": {
+    "country": "KR",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "North Korea reporting from outside North Korea; publisher contact page confirms location."
   },
   "Daily Sabah": {
     "country": "TR",
@@ -1228,6 +2091,13 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "Danas": {
+    "country": "LU",
+    "audience": "international",
+    "language": "sr",
+    "ownershipClass": "private",
+    "note": "United Media publisher group domiciled in Luxembourg; local newsroom country RS."
+  },
   "Dark Reading": {
     "country": "US",
     "audience": "international",
@@ -1241,8 +2111,20 @@
     "ownershipClass": "unreviewed",
     "note": "Individually run monitoring channel; ownership not public."
   },
+  "DataBreaches.net": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Dawn": {
     "country": "PK",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "DBS TV St Lucia": {
+    "country": "LC",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
@@ -1254,8 +2136,32 @@
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram aggregator with no disclosed operator."
   },
+  "De Standaard": {
+    "country": "BE",
+    "audience": "domestic",
+    "language": "nl",
+    "ownershipClass": "private"
+  },
   "De Telegraaf": {
     "country": "NL",
+    "audience": "domestic",
+    "language": "nl",
+    "ownershipClass": "private"
+  },
+  "de Volkskrant": {
+    "country": "NL",
+    "audience": "domestic",
+    "language": "nl",
+    "ownershipClass": "private"
+  },
+  "De Ware Tijd": {
+    "country": "SR",
+    "audience": "domestic",
+    "language": "nl",
+    "ownershipClass": "private"
+  },
+  "De West": {
+    "country": "SR",
     "audience": "domestic",
     "language": "nl",
     "ownershipClass": "private"
@@ -1316,12 +2222,42 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Delfi Latvia": {
+    "country": "LV",
+    "audience": "domestic",
+    "language": "lv",
+    "ownershipClass": "private"
+  },
+  "DELFI Lithuania": {
+    "country": "LT",
+    "audience": "domestic",
+    "language": "lt",
+    "ownershipClass": "private"
+  },
+  "Delo": {
+    "country": "SI",
+    "audience": "domestic",
+    "language": "sl",
+    "ownershipClass": "private"
+  },
+  "Demerara Waves Online News": {
+    "country": "GY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Demo Day News": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "Denník N": {
+    "country": "SK",
+    "audience": "domestic",
+    "language": "sk",
+    "ownershipClass": "private"
   },
   "Department of War": {
     "country": "US",
@@ -1334,6 +2270,24 @@
     "audience": "domestic",
     "language": "de",
     "ownershipClass": "private"
+  },
+  "Der Standard": {
+    "country": "AT",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
+  },
+  "Dernières Nouvelles d'Alsace": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Deutschlandfunk": {
+    "country": "DE",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "public-service"
   },
   "Dev Events": {
     "country": "INTL",
@@ -1366,16 +2320,58 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Dhauru": {
+    "country": "MV",
+    "audience": "domestic",
+    "language": "dv",
+    "ownershipClass": "private"
+  },
   "DHS": {
     "country": "US",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
   },
+  "Diari d'Andorra": {
+    "country": "AD",
+    "audience": "domestic",
+    "language": "ca",
+    "ownershipClass": "private"
+  },
+  "Diario Co Latino": {
+    "country": "SV",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Diario de Cuba": {
+    "country": "ES",
+    "audience": "diaspora",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Diario Libre": {
+    "country": "DO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Die Presse": {
+    "country": "AT",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
+  },
   "Die Zeit": {
     "country": "DE",
     "audience": "domestic",
     "language": "de",
+    "ownershipClass": "private"
+  },
+  "Diena": {
+    "country": "LV",
+    "audience": "domestic",
+    "language": "lv",
     "ownershipClass": "private"
   },
   "Digi24": {
@@ -1391,6 +2387,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search with no site: filter; its rows come from many publishers."
   },
+  "Divergentes": {
+    "country": "CR",
+    "audience": "diaspora",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "DL News": {
     "country": "GB",
     "audience": "international",
@@ -1401,6 +2403,12 @@
     "country": "BG",
     "audience": "domestic",
     "language": "bg",
+    "ownershipClass": "private"
+  },
+  "Doha News": {
+    "country": "QA",
+    "audience": "domestic",
+    "language": "en",
     "ownershipClass": "private"
   },
   "DOJ": {
@@ -1416,6 +2424,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Dominica News Online": {
+    "country": "DM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "DR Nyheder": {
     "country": "DK",
     "audience": "domestic",
@@ -1423,18 +2437,11 @@
     "ownershipClass": "public-service",
     "note": "State-funded Danish broadcaster with statutory editorial independence."
   },
-  "Dragon Watch": {
-    "country": "INTL",
+  "DW Brasil": {
+    "country": "DE",
     "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram OSINT aggregator; operator unknown."
-  },
-  "Drop Site News": {
-    "country": "US",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private"
+    "language": "pt",
+    "ownershipClass": "public-service"
   },
   "DW News": {
     "country": "DE",
@@ -1464,11 +2471,10 @@
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
   "ECB Watch": {
-    "country": "INTL",
+    "country": "EU",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News topic query aggregating many publishers; no single owner."
+    "ownershipClass": "intergovernmental"
   },
   "ECFR": {
     "country": "DE",
@@ -1483,6 +2489,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "EconomyNext": {
+    "country": "LK",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Edmonton Journal": {
     "country": "CA",
@@ -1508,17 +2520,53 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "EIA Press Room": {
-    "country": "US",
-    "audience": "domestic",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "EIA Reports": {
     "country": "US",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "El Comercio": {
+    "country": "EC",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Comercio Peru": {
+    "country": "PE",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Deber": {
+    "country": "BO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Día": {
+    "country": "DO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Espectador": {
+    "country": "CO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Faro": {
+    "country": "CR",
+    "audience": "diaspora",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Khabar": {
+    "country": "DZ",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
   },
   "El Mundo": {
     "country": "ES",
@@ -1528,6 +2576,24 @@
   },
   "El País": {
     "country": "ES",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El País Uruguay": {
+    "country": "UY",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "El Periòdic d'Andorra": {
+    "country": "AD",
+    "audience": "domestic",
+    "language": "ca",
+    "ownershipClass": "private"
+  },
+  "El Pitazo": {
+    "country": "VE",
     "audience": "domestic",
     "language": "es",
     "ownershipClass": "private"
@@ -1544,11 +2610,29 @@
     "language": "es",
     "ownershipClass": "private"
   },
+  "elDiario.es": {
+    "country": "ES",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "Emirates News Agency (WAM)": {
     "country": "AE",
     "audience": "international",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "Emonews": {
+    "country": "DM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "EMTV Online": {
+    "country": "PG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Enab Baladi English": {
     "country": "TR",
@@ -1584,6 +2668,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Entekhab.ir": {
+    "country": "IR",
+    "audience": "domestic",
+    "language": "fa",
+    "ownershipClass": "private"
+  },
   "Entrackr (India)": {
     "country": "IN",
     "audience": "domestic",
@@ -1611,11 +2701,35 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Estadão Internacional": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "Estadão Política": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "Ethiopia Insight": {
     "country": "ET",
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "Etilaat Roz": {
+    "country": "US",
+    "audience": "diaspora",
+    "language": "fa",
+    "ownershipClass": "private"
+  },
+  "EU Civil Protection": {
+    "country": "EU",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "intergovernmental"
   },
   "EU Commission Digital": {
     "country": "EU",
@@ -1664,6 +2778,12 @@
     "ownershipClass": "private",
     "note": "Lyon-based, majority-owned by Alpac Capital since 2022, no longer a public broadcaster consortium."
   },
+  "Euroradio": {
+    "country": "PL",
+    "audience": "diaspora",
+    "language": "be",
+    "ownershipClass": "private"
+  },
   "EV Battery Supply": {
     "country": "INTL",
     "audience": "international",
@@ -1671,9 +2791,57 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "EVN Report": {
+    "country": "AM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Evrensel": {
+    "country": "TR",
+    "audience": "domestic",
+    "language": "tr",
+    "ownershipClass": "private"
+  },
+  "Expreso": {
+    "country": "EC",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Express Tribune": {
+    "country": "PK",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Expresso": {
+    "country": "PT",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "Expresso das Ilhas": {
+    "country": "CV",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "Eye on AI": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Eye Radio": {
+    "country": "SS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Eyewitness News": {
+    "country": "BS",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -1683,6 +2851,12 @@
     "language": "en",
     "ownershipClass": "private",
     "note": "Commercial threat-intel service run by an India-based company."
+  },
+  "Falter": {
+    "country": "AT",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
   },
   "FAO GIEWS": {
     "country": "INTL",
@@ -1703,12 +2877,6 @@
     "ownershipClass": "state",
     "note": "IRGC-linked agency; ingested via an English Google News site: query."
   },
-  "Fars News EN": {
-    "country": "IR",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "state"
-  },
   "FAS": {
     "country": "US",
     "audience": "international",
@@ -1721,6 +2889,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "FBC News": {
+    "country": "FJ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Federal Reserve": {
     "country": "US",
     "audience": "domestic",
@@ -1732,6 +2906,18 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "Fiji Sun": {
+    "country": "FJ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Fiji Times": {
+    "country": "FJ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Financial Post": {
     "country": "CA",
@@ -1785,6 +2971,12 @@
     "language": "pt",
     "ownershipClass": "private"
   },
+  "Folha Mundo": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "Foreign Affairs": {
     "country": "US",
     "audience": "international",
@@ -1803,6 +2995,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
+  },
+  "Foroyaa": {
+    "country": "GM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Fortune Term Sheet": {
     "country": "INTL",
@@ -1864,6 +3062,12 @@
     "ownershipClass": "public-service",
     "note": "State-funded France Medias Monde broadcaster with a statutory independence charter."
   },
+  "France 24 Français": {
+    "country": "FR",
+    "audience": "international",
+    "language": "fr",
+    "ownershipClass": "public-service"
+  },
   "France 24 LatAm": {
     "country": "FR",
     "audience": "international",
@@ -1871,12 +3075,24 @@
     "ownershipClass": "public-service",
     "note": "State-funded France Médias Monde broadcaster with statutory editorial independence."
   },
+  "Franceinfo": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "public-service"
+  },
   "Freeport & Copper Miners": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "FrontPage Africa": {
+    "country": "LR",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "FT Energy": {
     "country": "GB",
@@ -1904,10 +3120,46 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "g1": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "g1 Mundo": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "G1 Política": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "G4Media": {
     "country": "RO",
     "audience": "domestic",
     "language": "ro",
+    "ownershipClass": "private"
+  },
+  "Gabon Actu": {
+    "country": "GA",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Gabonews": {
+    "country": "GA",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Gabonreview": {
+    "country": "GA",
+    "audience": "domestic",
+    "language": "fr",
     "ownershipClass": "private"
   },
   "GACC (China)": {
@@ -1916,10 +3168,22 @@
     "language": "zh",
     "ownershipClass": "state"
   },
+  "Garowe Online": {
+    "country": "SO",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Gazeta Wyborcza": {
     "country": "PL",
     "audience": "domestic",
     "language": "pl",
+    "ownershipClass": "private"
+  },
+  "Gazeta.uz": {
+    "country": "UZ",
+    "audience": "domestic",
+    "language": "uz",
     "ownershipClass": "private"
   },
   "gCaptain": {
@@ -1941,19 +3205,24 @@
     "ownershipClass": "unreviewed",
     "note": "Anonymous geopolitical aggregator; ownership not public."
   },
-  "GeopoliticalCenter": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram aggregator; owner not identifiable."
-  },
   "Geopolitics Prime": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram aggregator with no disclosed operator."
+  },
+  "Ghana Business News": {
+    "country": "GH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Giornale.sm": {
+    "country": "SM",
+    "audience": "domestic",
+    "language": "it",
+    "ownershipClass": "private"
   },
   "GitHub Blog": {
     "country": "US",
@@ -1985,8 +3254,7 @@
     "country": "INTL",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News topic search aggregating many publishers; no single owner."
+    "ownershipClass": "intergovernmental"
   },
   "Global News": {
     "country": "CA",
@@ -2012,6 +3280,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Topic search across many publishers (Taiwan press releases); no single owner."
+  },
+  "GMA News": {
+    "country": "PH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "GMF": {
     "country": "US",
@@ -2055,6 +3329,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "GoGo Mongolia": {
+    "country": "MN",
+    "audience": "domestic",
+    "language": "mn",
+    "ownershipClass": "private"
+  },
   "Gold & Metals": {
     "country": "INTL",
     "audience": "international",
@@ -2088,6 +3368,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Goobjoog News": {
+    "country": "SO",
+    "audience": "domestic",
+    "language": "so",
+    "ownershipClass": "private"
+  },
   "Good Good Good": {
     "country": "US",
     "audience": "international",
@@ -2112,11 +3398,102 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Graphic Online": {
+    "country": "GH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Greater Good (Berkeley)": {
     "country": "US",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "Grenada Broadcasting Network (GBN)": {
+    "country": "GD",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "Majority privately owned with a government minority shareholding, as disclosed by the publisher."
+  },
+  "GroundUp": {
+    "country": "ZA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Guardian — Angola": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Barbados": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Bolivia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Kiribati": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Laos": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Liechtenstein": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Marshall Islands": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Micronesia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Nauru": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Palau": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Paraguay": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guardian — Tuvalu": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Guardian Africa": {
     "country": "GB",
@@ -2136,6 +3513,12 @@
     "language": "en",
     "ownershipClass": "private",
     "note": "Australian edition run in Sydney; kept GB to match the Guardian family."
+  },
+  "Guardian Brazil": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Guardian Caribbean": {
     "country": "GB",
@@ -2161,9 +3544,39 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Guardian UK": {
+    "country": "GB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Guardian World": {
     "country": "GB",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Guinee7.com": {
+    "country": "GN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Guineematin.com": {
+    "country": "GN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Guinéenews.org": {
+    "country": "GN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Gulf Daily News": {
+    "country": "BH",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -2181,10 +3594,28 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Gulf News": {
+    "country": "AE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Gulf Times": {
+    "country": "QA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Haaretz": {
     "country": "IL",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Habari Za Comores": {
+    "country": "KM",
+    "audience": "domestic",
+    "language": "fr",
     "ownershipClass": "private"
   },
   "Hacker News": {
@@ -2199,25 +3630,23 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Hamas-Israel War": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous faction-aligned aggregator; ownership not public."
-  },
   "Handelsblatt": {
     "country": "DE",
     "audience": "domestic",
     "language": "de",
     "ownershipClass": "private"
   },
+  "Hankyoreh": {
+    "country": "KR",
+    "audience": "domestic",
+    "language": "ko",
+    "ownershipClass": "private"
+  },
   "Hard Fork (NYT)": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search with no site: filter; its rows come from many publishers."
+    "ownershipClass": "private"
   },
   "Havana Times": {
     "country": "CU",
@@ -2231,6 +3660,24 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
+  },
+  "Helsingin Sanomat": {
+    "country": "FI",
+    "audience": "domestic",
+    "language": "fi",
+    "ownershipClass": "private"
+  },
+  "Hespress": {
+    "country": "MA",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Hetq": {
+    "country": "AM",
+    "audience": "domestic",
+    "language": "hy",
+    "ownershipClass": "nonprofit"
   },
   "Hiiraan Online": {
     "country": "CA",
@@ -2246,6 +3693,12 @@
     "ownershipClass": "state",
     "note": "News site of MTVA/Duna Médiaszolgáltató, government-controlled Hungarian public media."
   },
+  "Hospodářské noviny": {
+    "country": "CZ",
+    "audience": "domestic",
+    "language": "cs",
+    "ownershipClass": "private"
+  },
   "HotNews": {
     "country": "RO",
     "audience": "domestic",
@@ -2260,11 +3713,16 @@
     "note": "Google News topic search aggregating many publishers; no single owner."
   },
   "How I Built This": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News topic query aggregating many publishers; no single owner."
+    "ownershipClass": "private"
+  },
+  "Hoy": {
+    "country": "DO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
   },
   "Hromadske": {
     "country": "UA",
@@ -2277,6 +3735,12 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "Hufvudstadsbladet": {
+    "country": "FI",
+    "audience": "domestic",
+    "language": "sv",
+    "ownershipClass": "private"
   },
   "Human Progress": {
     "country": "US",
@@ -2302,6 +3766,24 @@
     "language": "en",
     "ownershipClass": "intergovernmental"
   },
+  "Iceland Review": {
+    "country": "IS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "ICI (France Bleu)": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "public-service"
+  },
+  "IciLome": {
+    "country": "TG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "IDF": {
     "country": "IL",
     "audience": "international",
@@ -2313,6 +3795,12 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "IDL-Reporteros": {
+    "country": "PE",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "nonprofit"
   },
   "IEA Critical Minerals": {
     "country": "INTL",
@@ -2330,6 +3818,12 @@
     "country": "GR",
     "audience": "domestic",
     "language": "el",
+    "ownershipClass": "private"
+  },
+  "Il Post": {
+    "country": "IT",
+    "audience": "domestic",
+    "language": "it",
     "ownershipClass": "private"
   },
   "in.gr": {
@@ -2417,6 +3911,30 @@
     "ownershipClass": "private",
     "note": "Run by Toronto-based C4Media on a generic .com host."
   },
+  "Informburo.kz": {
+    "country": "KZ",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
+  "Inforpress": {
+    "country": "CV",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "state"
+  },
+  "Inkyfada": {
+    "country": "TN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "nonprofit"
+  },
+  "Insajder": {
+    "country": "RS",
+    "audience": "domestic",
+    "language": "sr",
+    "ownershipClass": "private"
+  },
   "InSight Crime": {
     "country": "CO",
     "audience": "international",
@@ -2449,6 +3967,13 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "IPO Filing News": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "Google News keyword search aggregating many publishers; no single owner."
+  },
   "IPO News": {
     "country": "INTL",
     "audience": "international",
@@ -2462,6 +3987,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Ir": {
+    "country": "LV",
+    "audience": "domestic",
+    "language": "lv",
+    "ownershipClass": "private"
+  },
   "Iran International": {
     "country": "GB",
     "audience": "diaspora",
@@ -2469,18 +4000,17 @@
     "ownershipClass": "state",
     "note": "London-based Iranian exile broadcaster, Saudi-funded per repo state affiliation."
   },
-  "Iran International EN": {
-    "country": "GB",
-    "audience": "diaspora",
-    "language": "en",
-    "ownershipClass": "state",
-    "note": "London-based Iranian exile broadcaster with Saudi-linked funding."
-  },
   "IRGC Official": {
     "country": "IR",
     "audience": "domestic",
     "language": "fa",
     "ownershipClass": "state"
+  },
+  "Irish Independent": {
+    "country": "IE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "IRNA": {
     "country": "IR",
@@ -2509,8 +4039,20 @@
     "ownershipClass": "state",
     "note": "Statutory research institute under the Singapore government."
   },
+  "Island Sun": {
+    "country": "SB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Island Times (Palau)": {
     "country": "PW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Islands Business": {
+    "country": "FJ",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
@@ -2527,9 +4069,39 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "ITV Tanzania": {
+    "country": "TZ",
+    "audience": "domestic",
+    "language": "sw",
+    "ownershipClass": "private"
+  },
+  "Iwacu": {
+    "country": "BI",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "nonprofit"
+  },
+  "iWitness News": {
+    "country": "VC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Jakarta Post": {
     "country": "ID",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Jamaica Information Service (JIS)": {
+    "country": "JM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Jamaica Observer": {
+    "country": "JM",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -2584,6 +4156,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Japan Wire by Kyodo News": {
+    "country": "JP",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Jerusalem Post": {
     "country": "IL",
     "audience": "international",
@@ -2602,10 +4180,52 @@
     "language": "zh",
     "ownershipClass": "private"
   },
+  "Jordan News": {
+    "country": "JO",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Jornal Tropical": {
+    "country": "ST",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "Journal de Brazza": {
+    "country": "CG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Journal du Mali": {
+    "country": "ML",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Jutarnji list": {
     "country": "HR",
     "audience": "domestic",
     "language": "hr",
+    "ownershipClass": "private"
+  },
+  "Jyllands-Posten": {
+    "country": "DK",
+    "audience": "domestic",
+    "language": "da",
+    "ownershipClass": "private"
+  },
+  "Kaieteur News": {
+    "country": "GY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Kallxo": {
+    "country": "XK",
+    "audience": "domestic",
+    "language": "sq",
     "ownershipClass": "private"
   },
   "Kaspersky": {
@@ -2632,12 +4252,23 @@
     "language": "en",
     "ownershipClass": "private"
   },
-  "Kian Meli (Iran)": {
-    "country": "IR",
+  "Khaleej Times": {
+    "country": "AE",
     "audience": "domestic",
-    "language": "fa",
-    "ownershipClass": "unreviewed",
-    "note": "Personal Persian-language Telegram channel; operator and location undisclosed."
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Khaosod English": {
+    "country": "TH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Kiripost": {
+    "country": "KH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Kitco Gold": {
     "country": "CA",
@@ -2649,6 +4280,30 @@
     "country": "CA",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Klix.ba": {
+    "country": "BA",
+    "audience": "domestic",
+    "language": "bs",
+    "ownershipClass": "private"
+  },
+  "Kloop.kg": {
+    "country": "KG",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "nonprofit"
+  },
+  "Koha": {
+    "country": "XK",
+    "audience": "domestic",
+    "language": "sq",
+    "ownershipClass": "private"
+  },
+  "Kompas": {
+    "country": "ID",
+    "audience": "domestic",
+    "language": "id",
     "ownershipClass": "private"
   },
   "Korea Startups": {
@@ -2665,6 +4320,18 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Korea Times": {
+    "country": "KR",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Kosovo 2.0": {
+    "country": "XK",
+    "audience": "domestic",
+    "language": "sq",
+    "ownershipClass": "nonprofit"
+  },
   "KrASIA": {
     "country": "SG",
     "audience": "international",
@@ -2677,16 +4344,142 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "KRIK": {
+    "country": "RS",
+    "audience": "domestic",
+    "language": "sr",
+    "ownershipClass": "nonprofit"
+  },
+  "KT Press": {
+    "country": "RW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Kuensel": {
+    "country": "BT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Kun.uz": {
+    "country": "UZ",
+    "audience": "domestic",
+    "language": "uz",
+    "ownershipClass": "private"
+  },
+  "Kuwait News Agency": {
+    "country": "KW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "Kuwait Times": {
+    "country": "KW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Kyiv Independent": {
     "country": "UA",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "L'Express": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "L'Express de Madagascar": {
+    "country": "MG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "L'Express Mauritius": {
+    "country": "MU",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "L'Orient Today": {
     "country": "LB",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "L'Union": {
+    "country": "GA",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "La Dépêche du Midi": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "La Diaria": {
+    "country": "UY",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Hora": {
+    "country": "GT",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Nación": {
+    "country": "CR",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Nación Argentina": {
+    "country": "AR",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Nación Paraguay": {
+    "country": "PY",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Nation": {
+    "country": "DJ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "La Nouvelle Tribune": {
+    "country": "BJ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "La Prensa": {
+    "country": "PA",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Prensa Honduras": {
+    "country": "HN",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Prensa Nicaragua": {
+    "country": "NI",
+    "audience": "domestic",
+    "language": "es",
     "ownershipClass": "private"
   },
   "La Presse": {
@@ -2696,10 +4489,46 @@
     "ownershipClass": "nonprofit",
     "note": "Owned by a nonprofit social trust since 2018."
   },
+  "La Presse de Tunisie": {
+    "country": "TN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "La República Colombia": {
+    "country": "CO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La República Peru": {
+    "country": "PE",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "La Silla Vacía": {
     "country": "CO",
     "audience": "domestic",
     "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Tercera": {
+    "country": "CL",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "La Voix de Djibouti": {
+    "country": "DJ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Laotian Times": {
+    "country": "LA",
+    "audience": "domestic",
+    "language": "en",
     "ownershipClass": "private"
   },
   "LATAM Fintech": {
@@ -2744,8 +4573,44 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic search aggregating many publishers; no single owner."
   },
+  "Le Calame": {
+    "country": "MR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Défi Media Group": {
+    "country": "MU",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Desk": {
+    "country": "MA",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Le Devoir": {
     "country": "CA",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Figaro": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Jour": {
+    "country": "CM",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Mauricien": {
+    "country": "MU",
     "audience": "domestic",
     "language": "fr",
     "ownershipClass": "private"
@@ -2757,8 +4622,80 @@
     "ownershipClass": "private",
     "note": "Ingests the English edition (lemonde.fr/en)."
   },
+  "Le Monde à la une": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Monde International": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Nouvel Obs": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Nouvelliste": {
+    "country": "HT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Le Pays Tchad": {
+    "country": "TD",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Potentiel": {
+    "country": "CD",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Progrès": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Le Quotidien": {
     "country": "SN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Quotidien Luxembourg": {
+    "country": "LU",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Sahel": {
+    "country": "NE",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "Le Soir": {
+    "country": "BE",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Le Soleil": {
+    "country": "SN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "Le Temps": {
+    "country": "CH",
     "audience": "domestic",
     "language": "fr",
     "ownershipClass": "private"
@@ -2788,17 +4725,46 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Les Dépêches de Brazzaville": {
+    "country": "CG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Lesotho Times": {
+    "country": "LS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Lex Fridman Tech": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search with no site: filter; its rows come from many publishers."
+    "ownershipClass": "private"
   },
   "Liberal GR": {
     "country": "GR",
     "audience": "domestic",
     "language": "el",
+    "ownershipClass": "private"
+  },
+  "Libération": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Liberian Observer": {
+    "country": "LR",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Libertas.sm": {
+    "country": "SM",
+    "audience": "domestic",
+    "language": "it",
     "ownershipClass": "private"
   },
   "Libya Herald": {
@@ -2807,11 +4773,23 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Liechtensteiner Vaterland": {
+    "country": "LI",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
+  },
   "Lighthouse Reports": {
     "country": "NL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "Linfodrome": {
+    "country": "CI",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
   },
   "Lithium Market": {
     "country": "INTL",
@@ -2845,6 +4823,18 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Los Tiempos": {
+    "country": "BO",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Love FM": {
+    "country": "BZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Lowy Institute": {
     "country": "AU",
     "audience": "international",
@@ -2863,6 +4853,18 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "public-service"
+  },
+  "Lusaka Times": {
+    "country": "ZM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Luxemburger Wort": {
+    "country": "LU",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
   },
   "M&A News": {
     "country": "INTL",
@@ -2883,9 +4885,69 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Madagascar-Tribune.com": {
+    "country": "MG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Magnitt": {
     "country": "AE",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Mail & Guardian": {
+    "country": "ZA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Makfax": {
+    "country": "MK",
+    "audience": "domestic",
+    "language": "mk",
+    "ownershipClass": "private"
+  },
+  "Malagen": {
+    "country": "GM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Malawi Nyasa Times": {
+    "country": "MW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Malawi24": {
+    "country": "MW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Malay Mail": {
+    "country": "MY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Malaysiakini": {
+    "country": "MY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Maldives Independent": {
+    "country": "MV",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "MaltaToday": {
+    "country": "MT",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -2912,6 +4974,30 @@
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Matangi Tonga": {
+    "country": "TO",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Matichon": {
+    "country": "TH",
+    "audience": "domestic",
+    "language": "th",
+    "ownershipClass": "private"
+  },
+  "Matin Libre": {
+    "country": "BJ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Mediapool.bg": {
+    "country": "BG",
+    "audience": "domestic",
+    "language": "bg",
     "ownershipClass": "private"
   },
   "Meduza": {
@@ -2941,11 +5027,23 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "MercoPress": {
+    "country": "UY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Messari": {
     "country": "US",
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "Meta.mk": {
+    "country": "MK",
+    "audience": "domestic",
+    "language": "mk",
+    "ownershipClass": "nonprofit"
   },
   "Metals Bulletin": {
     "country": "INTL",
@@ -2974,6 +5072,12 @@
     "ownershipClass": "unreviewed",
     "note": "Topic search across many publishers (Mexican tech); no single owner."
   },
+  "Meydan TV": {
+    "country": "DE",
+    "audience": "diaspora",
+    "language": "az",
+    "ownershipClass": "private"
+  },
   "Middle East Eye": {
     "country": "GB",
     "audience": "international",
@@ -2994,19 +5098,18 @@
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram aggregator; owner not identifiable."
   },
-  "Middle East Observer": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Telegram observer channel with no disclosed operator."
-  },
   "Middle East Spectator": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram OSINT aggregator; operator unknown."
+  },
+  "Midi Madagasikara": {
+    "country": "MG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
   },
   "MIIT (China)": {
     "country": "CN",
@@ -3086,11 +5189,49 @@
     "ownershipClass": "nonprofit",
     "note": "Owned by MIT."
   },
+  "MIT Tech Review AI": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "nonprofit",
+    "note": "Owned by MIT."
+  },
+  "Mmegi": {
+    "country": "BW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "MOFCOM (China)": {
     "country": "CN",
     "audience": "domestic",
     "language": "zh",
     "ownershipClass": "state"
+  },
+  "Moldova 1": {
+    "country": "MD",
+    "audience": "domestic",
+    "language": "ro",
+    "ownershipClass": "public-service"
+  },
+  "Monaco Life": {
+    "country": "MC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Monaco Tribune": {
+    "country": "MC",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Monaco-Matin": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private",
+    "note": "Monaco edition published by French regional group Nice-Matin (nicematin.com)."
   },
   "Mongabay": {
     "country": "US",
@@ -3111,6 +5252,24 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Montsame": {
+    "country": "MN",
+    "audience": "domestic",
+    "language": "mn",
+    "ownershipClass": "state"
+  },
+  "Morocco World News": {
+    "country": "MA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Mosaique FM": {
+    "country": "TN",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
   "Moscow Times": {
     "country": "NL",
     "audience": "diaspora",
@@ -3118,11 +5277,29 @@
     "ownershipClass": "private",
     "note": "Russian outlet relocated to Amsterdam after 2022."
   },
+  "Mothership": {
+    "country": "SG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Muscat Daily": {
+    "country": "OM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "My Modern Met": {
     "country": "US",
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "Myanmar Now": {
+    "country": "TH",
+    "audience": "diaspora",
+    "language": "en",
+    "ownershipClass": "nonprofit"
   },
   "MyJoyOnline": {
     "country": "GH",
@@ -3130,11 +5307,33 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "N1 Bosna i Hercegovina": {
+    "country": "LU",
+    "audience": "international",
+    "language": "bs",
+    "ownershipClass": "private",
+    "note": "United Media publisher group domiciled in Luxembourg; local newsroom country BA."
+  },
   "N1 Croatia": {
-    "country": "HR",
-    "audience": "domestic",
+    "country": "LU",
+    "audience": "international",
     "language": "hr",
-    "ownershipClass": "private"
+    "ownershipClass": "private",
+    "note": "United Media publisher group domiciled in Luxembourg; local newsroom country HR."
+  },
+  "N1 Info": {
+    "country": "LU",
+    "audience": "international",
+    "language": "sr",
+    "ownershipClass": "private",
+    "note": "United Media publisher group domiciled in Luxembourg; local newsroom country RS."
+  },
+  "N1 Slovenia": {
+    "country": "LU",
+    "audience": "international",
+    "language": "sl",
+    "ownershipClass": "private",
+    "note": "United Media publisher group domiciled in Luxembourg; local newsroom country SI."
   },
   "Naftemporiki": {
     "country": "GR",
@@ -3148,12 +5347,24 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Namibia Economist": {
+    "country": "NA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Nasdaq-100 & QQQ": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "Nasha Niva": {
+    "country": "LT",
+    "audience": "diaspora",
+    "language": "be",
+    "ownershipClass": "private"
   },
   "National Post": {
     "country": "CA",
@@ -3187,6 +5398,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Nawaat": {
+    "country": "TN",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "nonprofit"
+  },
   "Naya for Iraq": {
     "country": "IQ",
     "audience": "domestic",
@@ -3199,6 +5416,12 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "NBC Radio": {
+    "country": "VC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "NBS (China)": {
     "country": "CN",
@@ -3226,6 +5449,30 @@
     "ownershipClass": "private",
     "note": "Feed served via FeedBurner (US host); publisher is Indian."
   },
+  "Nepali Times": {
+    "country": "NP",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Netgazeti": {
+    "country": "GE",
+    "audience": "domestic",
+    "language": "ka",
+    "ownershipClass": "private"
+  },
+  "Neue Zürcher Zeitung": {
+    "country": "CH",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
+  },
+  "New Era": {
+    "country": "NA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "New Scientist": {
     "country": "GB",
     "audience": "international",
@@ -3251,8 +5498,50 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "New Zealand Herald": {
+    "country": "NZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "News Diggers!": {
+    "country": "ZM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "News First Sri Lanka": {
+    "country": "LK",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "News Room Guyana": {
+    "country": "GY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "News.MN": {
+    "country": "MN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "News24": {
     "country": "ZA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Newsbook Malta": {
+    "country": "MT",
+    "audience": "domestic",
+    "language": "mt",
+    "ownershipClass": "private"
+  },
+  "NewsDay Zimbabwe": {
+    "country": "ZW",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
@@ -3261,6 +5550,18 @@
     "country": "MD",
     "audience": "domestic",
     "language": "ru",
+    "ownershipClass": "private"
+  },
+  "Newsroom": {
+    "country": "NZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Nexo Jornal": {
+    "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
     "ownershipClass": "private"
   },
   "NEXTA": {
@@ -3277,12 +5578,37 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "NHK (日本放送協会)": {
+    "country": "JP",
+    "audience": "domestic",
+    "language": "ja",
+    "ownershipClass": "public-service"
+  },
+  "NHK News": {
+    "country": "JP",
+    "audience": "domestic",
+    "language": "ja",
+    "ownershipClass": "public-service",
+    "note": "Japanese public broadcaster with statutory independence; domestic news service."
+  },
   "NHK World": {
     "country": "JP",
     "audience": "international",
     "language": "en",
     "ownershipClass": "public-service",
     "note": "Japanese public broadcaster with statutory independence; foreign-facing English service."
+  },
+  "Nicaragua Investiga": {
+    "country": "CR",
+    "audience": "diaspora",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Nice-Matin": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
   },
   "Nickel News": {
     "country": "INTL",
@@ -3303,6 +5629,13 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "NK News": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private",
+    "note": "North Korea reporting from outside North Korea; publisher contact page confirms location."
+  },
   "Northern Miner": {
     "country": "CA",
     "audience": "international",
@@ -3315,6 +5648,12 @@
     "language": "nl",
     "ownershipClass": "public-service"
   },
+  "Notícias do Norte": {
+    "country": "CV",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "Novaya Gazeta Europe": {
     "country": "LV",
     "audience": "diaspora",
@@ -3322,7 +5661,25 @@
     "ownershipClass": "private",
     "note": "Russian exile outlet operating from Riga."
   },
+  "Novi list": {
+    "country": "HR",
+    "audience": "domestic",
+    "language": "hr",
+    "ownershipClass": "private"
+  },
+  "NOW Grenada": {
+    "country": "GD",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "NPR News": {
+    "country": "US",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "NPR World": {
     "country": "US",
     "audience": "domestic",
     "language": "en",
@@ -3367,8 +5724,26 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "O Democrata": {
+    "country": "GW",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "O Globo": {
     "country": "BR",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "O País": {
+    "country": "MZ",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
+  "Observador": {
+    "country": "PT",
     "audience": "domestic",
     "language": "pt",
     "ownershipClass": "private"
@@ -3424,6 +5799,12 @@
     "language": "pl",
     "ownershipClass": "private"
   },
+  "Online Khabar": {
+    "country": "NP",
+    "audience": "domestic",
+    "language": "ne",
+    "ownershipClass": "private"
+  },
   "OPEC & Crude": {
     "country": "INTL",
     "audience": "international",
@@ -3472,6 +5853,18 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "ORF.at": {
+    "country": "AT",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "public-service"
+  },
+  "ORTB Benin": {
+    "country": "BJ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
   "Oryx OSINT": {
     "country": "NL",
     "audience": "international",
@@ -3498,13 +5891,6 @@
     "ownershipClass": "unreviewed",
     "note": "Pseudonymous X OSINT account with no disclosed operator."
   },
-  "Osint Updates": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram OSINT aggregator; operator unknown."
-  },
   "OSINTdefender": {
     "country": "INTL",
     "audience": "international",
@@ -3519,12 +5905,11 @@
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram aggregator; owner not identifiable."
   },
-  "OsintTV": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Anonymous Telegram video aggregator."
+  "Oslobođenje": {
+    "country": "BA",
+    "audience": "domestic",
+    "language": "bs",
+    "ownershipClass": "private"
   },
   "Ottawa Citizen": {
     "country": "CA",
@@ -3532,9 +5917,27 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Ouest-France": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Página/12": {
+    "country": "AR",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "Pajhwok Afghan News": {
     "country": "AF",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Palestine News Network": {
+    "country": "PS",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -3549,6 +5952,12 @@
     "audience": "domestic",
     "language": "pl",
     "ownershipClass": "state"
+  },
+  "Papua New Guinea Post-Courier": {
+    "country": "PG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Paul Graham Essays": {
     "country": "INTL",
@@ -3582,6 +5991,24 @@
     "language": "en",
     "ownershipClass": "state"
   },
+  "Phileleftheros": {
+    "country": "CY",
+    "audience": "domestic",
+    "language": "el",
+    "ownershipClass": "private"
+  },
+  "Philippine Daily Inquirer": {
+    "country": "PH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Phnom Penh Post": {
+    "country": "KH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Pipelines & Chokepoints": {
     "country": "INTL",
     "audience": "international",
@@ -3607,6 +6034,18 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Plaza Pública": {
+    "country": "GT",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "nonprofit"
+  },
+  "Podrobno.uz": {
+    "country": "UZ",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
   "Politico": {
     "country": "US",
     "audience": "domestic",
@@ -3617,6 +6056,12 @@
     "country": "US",
     "audience": "domestic",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Politis": {
+    "country": "CY",
+    "audience": "domestic",
+    "language": "el",
     "ownershipClass": "private"
   },
   "Polityka": {
@@ -3657,10 +6102,22 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Postimees": {
+    "country": "EE",
+    "audience": "domestic",
+    "language": "et",
+    "ownershipClass": "private"
+  },
   "PR Newswire": {
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Prachatai": {
+    "country": "TH",
+    "audience": "domestic",
+    "language": "th",
     "ownershipClass": "private"
   },
   "Precious Metals": {
@@ -3676,11 +6133,23 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Prensa Comunitaria": {
+    "country": "GT",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "nonprofit"
+  },
   "Press TV": {
     "country": "IR",
     "audience": "international",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "PressAfrik": {
+    "country": "SN",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
   },
   "PressTV (Iran State)": {
     "country": "IR",
@@ -3701,10 +6170,28 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Proceso Digital": {
+    "country": "HN",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "Product Hunt": {
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "ProPublica": {
+    "country": "US",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "Prothom Alo": {
+    "country": "BD",
+    "audience": "domestic",
+    "language": "bn",
     "ownershipClass": "private"
   },
   "Proto Thema": {
@@ -3713,12 +6200,54 @@
     "language": "el",
     "ownershipClass": "private"
   },
+  "Public Eye": {
+    "country": "LS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Quds News": {
     "country": "PS",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Palestinian news network Telegram channel; ownership opaque."
+  },
+  "Radio Azatlyk": {
+    "country": "CZ",
+    "audience": "diaspora",
+    "language": "tk",
+    "ownershipClass": "public-service"
+  },
+  "Radio Azattyk": {
+    "country": "CZ",
+    "audience": "diaspora",
+    "language": "ky",
+    "ownershipClass": "public-service"
+  },
+  "Radio Azattyq": {
+    "country": "CZ",
+    "audience": "diaspora",
+    "language": "kk",
+    "ownershipClass": "public-service"
+  },
+  "Radio Ergo": {
+    "country": "DK",
+    "audience": "diaspora",
+    "language": "so",
+    "ownershipClass": "nonprofit"
+  },
+  "Radio Jamaica News": {
+    "country": "JM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Rádio Nacional de Angola (RNA)": {
+    "country": "AO",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "state"
   },
   "Radio Ndeke Luka": {
     "country": "CF",
@@ -3732,6 +6261,24 @@
     "language": "fr",
     "ownershipClass": "intergovernmental",
     "note": "Run by the UN peacekeeping mission MONUSCO with Fondation Hirondelle."
+  },
+  "Radio Ozodi": {
+    "country": "CZ",
+    "audience": "diaspora",
+    "language": "tg",
+    "ownershipClass": "public-service"
+  },
+  "Radio Prague International": {
+    "country": "CZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "Rádio Somos Todos Primos (RSTP)": {
+    "country": "ST",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
   },
   "Radio Tamazuj": {
     "country": "NL",
@@ -3778,6 +6325,12 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "Recorder": {
+    "country": "RO",
+    "audience": "domestic",
+    "language": "ro",
+    "ownershipClass": "nonprofit"
+  },
   "Refinery & Disruptions": {
     "country": "INTL",
     "audience": "international",
@@ -3785,11 +6338,23 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Reforma": {
+    "country": "MX",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "Renaissance IPO": {
     "country": "US",
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "Reporter.al": {
+    "country": "AL",
+    "audience": "domestic",
+    "language": "sq",
+    "ownershipClass": "nonprofit"
   },
   "Repubblica": {
     "country": "IT",
@@ -3818,6 +6383,456 @@
     "ownershipClass": "nonprofit"
   },
   "Reuters": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Algeria": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Andorra": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Angola": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Bahrain": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Benin": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Bhutan": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Bolivia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Botswana": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Brunei": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Bulgaria": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Burkina Faso": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Burundi": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Cameroon": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Central African Republic": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Chad": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Comoros": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Congo - Brazzaville": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Congo - Kinshasa": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Costa Rica": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Cuba": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Denmark": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Djibouti": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Dominica": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Dominican Republic": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Equatorial Guinea": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Eritrea": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Estonia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Grenada": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Guatemala": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Guinea": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Guinea-Bissau": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Guyana": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Honduras": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Iceland": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Jordan": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Kiribati": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Kuwait": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Laos": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Lesotho": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Liberia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Libya": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Maldives": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Mali": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Marshall Islands": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Mauritania": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Mauritius": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Mexico": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Monaco": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Montenegro": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Myanmar (Burma)": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Namibia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Nauru": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — North Korea": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Palau": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Palestinian Territories": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Panama": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Papua New Guinea": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Paraguay": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Portugal": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Rwanda": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Samoa": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Saudi Arabia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Seychelles": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Sierra Leone": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — St. Kitts & Nevis": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Sudan": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Timor-Leste": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Togo": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Tonga": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Tuvalu": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — United Arab Emirates": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Vatican City": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Yemen": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Zambia": {
+    "country": "GB",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Reuters — Zimbabwe": {
     "country": "GB",
     "audience": "international",
     "language": "en",
@@ -3903,12 +6918,24 @@
     "ownershipClass": "public-service",
     "note": "US-government-funded broadcaster editorially run from Prague; host is rferl.org."
   },
+  "RFI": {
+    "country": "FR",
+    "audience": "international",
+    "language": "fr",
+    "ownershipClass": "public-service"
+  },
   "RFI Afrique": {
     "country": "FR",
     "audience": "international",
     "language": "en",
     "ownershipClass": "public-service",
     "note": "Ingests the RFI English Africa feed."
+  },
+  "RFI Brasil": {
+    "country": "FR",
+    "audience": "international",
+    "language": "pt",
+    "ownershipClass": "public-service"
   },
   "RIETI (Japan)": {
     "country": "JP",
@@ -3944,11 +6971,23 @@
     "ownershipClass": "unreviewed",
     "note": "Anonymous Telegram OSINT aggregator."
   },
+  "RNZ": {
+    "country": "NZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
   "Rocket Alert": {
     "country": "IL",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "RPP Noticias": {
+    "country": "PE",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
   },
   "RT": {
     "country": "RU",
@@ -3962,6 +7001,54 @@
     "language": "en",
     "ownershipClass": "state"
   },
+  "RTBF Info": {
+    "country": "BE",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "public-service"
+  },
+  "RTD Djibouti": {
+    "country": "DJ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "RTÉ News": {
+    "country": "IE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
+  "RTL Luxembourg": {
+    "country": "LU",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
+  },
+  "RTL Nieuws": {
+    "country": "NL",
+    "audience": "domestic",
+    "language": "nl",
+    "ownershipClass": "private"
+  },
+  "RTP Notícias": {
+    "country": "PT",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "public-service"
+  },
+  "RTV Slovenija": {
+    "country": "SI",
+    "audience": "domestic",
+    "language": "sl",
+    "ownershipClass": "public-service"
+  },
+  "RTVE Noticias": {
+    "country": "ES",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "public-service"
+  },
   "Rudaw": {
     "country": "IQ",
     "audience": "international",
@@ -3969,11 +7056,36 @@
     "ownershipClass": "private",
     "note": "Erbil-based Kurdish network with ruling-party links."
   },
+  "Rukhshana Media": {
+    "country": "GB",
+    "audience": "diaspora",
+    "language": "fa",
+    "ownershipClass": "nonprofit"
+  },
   "RUSI": {
     "country": "GB",
     "audience": "international",
     "language": "en",
     "ownershipClass": "nonprofit"
+  },
+  "Russian Ministry of Defence": {
+    "country": "RU",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "state"
+  },
+  "RÚV (Ríkisútvarpið)": {
+    "country": "IS",
+    "audience": "domestic",
+    "language": "is",
+    "ownershipClass": "public-service"
+  },
+  "Rybar": {
+    "country": "RU",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "state",
+    "note": "Pro-Kremlin military blog; US Rewards for Justice cites Prigozhin funding and Rostec contracts."
   },
   "Rzeczpospolita": {
     "country": "PL",
@@ -4011,6 +7123,12 @@
     "language": "zh",
     "ownershipClass": "state"
   },
+  "Sahara Medias": {
+    "country": "MR",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
   "Sahel Crisis": {
     "country": "INTL",
     "audience": "international",
@@ -4018,10 +7136,40 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Sahelien.com": {
+    "country": "ML",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Samoa Global News": {
+    "country": "WS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Samoa Observer": {
+    "country": "WS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "SAMR (China)": {
     "country": "CN",
     "audience": "domestic",
     "language": "zh",
+    "ownershipClass": "state"
+  },
+  "San Marino Fixing": {
+    "country": "SM",
+    "audience": "domestic",
+    "language": "it",
+    "ownershipClass": "private"
+  },
+  "San Marino RTV": {
+    "country": "SM",
+    "audience": "domestic",
+    "language": "it",
     "ownershipClass": "state"
   },
   "Sana'a Center": {
@@ -4036,15 +7184,39 @@
     "language": "ar",
     "ownershipClass": "state"
   },
+  "Saudi Gazette": {
+    "country": "SA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "SBS News": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "public-service"
+  },
   "Schneier": {
     "country": "US",
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
   },
+  "Schweizer Radio und Fernsehen (SRF)": {
+    "country": "CH",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "public-service"
+  },
   "ScienceDaily": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Scroll.in": {
+    "country": "IN",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4067,13 +7239,6 @@
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
-  },
-  "SEC Filings": {
-    "country": "INTL",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search aggregating many publishers; no single owner."
   },
   "Securelist by Kaspersky": {
     "country": "RU",
@@ -4133,10 +7298,41 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Setit": {
+    "country": "US",
+    "audience": "diaspora",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "US contact inferred from publisher contact details; legal ownership status not independently verified."
+  },
+  "Setopati": {
+    "country": "NP",
+    "audience": "domestic",
+    "language": "ne",
+    "ownershipClass": "private"
+  },
+  "Seychelles Broadcasting Corporation": {
+    "country": "SC",
+    "audience": "domestic",
+    "language": "crs",
+    "ownershipClass": "state"
+  },
+  "Seychelles Nation": {
+    "country": "SC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Seznam Zprávy": {
     "country": "CZ",
     "audience": "domestic",
     "language": "cs",
+    "ownershipClass": "private"
+  },
+  "Shafaq News": {
+    "country": "IQ",
+    "audience": "domestic",
+    "language": "ar",
     "ownershipClass": "private"
   },
   "Shanghai Financial Portal (People’s Bank of China republication)": {
@@ -4157,6 +7353,12 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "Shargh Daily": {
+    "country": "IR",
+    "audience": "domestic",
+    "language": "fa",
+    "ownershipClass": "private"
+  },
   "Shenzhen Stock Exchange": {
     "country": "CN",
     "audience": "domestic",
@@ -4175,6 +7377,12 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "SIBC": {
+    "country": "SB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "Sifted (Europe)": {
     "country": "GB",
@@ -4208,6 +7416,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Sixth Tone": {
+    "country": "CN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Sky News": {
     "country": "GB",
     "audience": "domestic",
@@ -4218,6 +7432,30 @@
     "country": "UA",
     "audience": "domestic",
     "language": "uk",
+    "ownershipClass": "nonprofit"
+  },
+  "Sme": {
+    "country": "SK",
+    "audience": "domestic",
+    "language": "sk",
+    "ownershipClass": "private"
+  },
+  "Solomon Star": {
+    "country": "SB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Solomon Times": {
+    "country": "SB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "SOS Médias Burundi": {
+    "country": "BI",
+    "audience": "domestic",
+    "language": "fr",
     "ownershipClass": "nonprofit"
   },
   "South China Morning Post": {
@@ -4239,6 +7477,18 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "St Lucia Times": {
+    "country": "LC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "St Vincent Times": {
+    "country": "VC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Stablecoin Policy": {
     "country": "INTL",
@@ -4293,6 +7543,18 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "STP-Press": {
+    "country": "ST",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "state"
+  },
+  "Straits Times": {
+    "country": "SG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Stratechery": {
     "country": "US",
     "audience": "international",
@@ -4306,16 +7568,70 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Studio Kalangou": {
+    "country": "NE",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Studio Tamani": {
     "country": "ML",
     "audience": "domestic",
     "language": "fr",
     "ownershipClass": "nonprofit"
   },
+  "Studio Yafa": {
+    "country": "BF",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "nonprofit"
+  },
+  "Stuff NZ": {
+    "country": "NZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Sud Ouest": {
+    "country": "FR",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Sudan Tribune": {
+    "country": "FR",
+    "audience": "diaspora",
+    "language": "ar",
+    "ownershipClass": "nonprofit"
+  },
+  "Sudan War Monitor": {
+    "country": "SD",
+    "audience": "domestic",
+    "language": "ar",
+    "ownershipClass": "private"
+  },
+  "Sudans Post": {
+    "country": "SS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Sun Online": {
+    "country": "MV",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Sunny Skyz": {
     "country": "US",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Suriname Herald": {
+    "country": "SR",
+    "audience": "domestic",
+    "language": "nl",
     "ownershipClass": "private"
   },
   "Suspilne": {
@@ -4331,11 +7647,29 @@
     "language": "sv",
     "ownershipClass": "private"
   },
+  "Sveriges Radio": {
+    "country": "SE",
+    "audience": "domestic",
+    "language": "sv",
+    "ownershipClass": "public-service"
+  },
   "SVT Nyheter": {
     "country": "SE",
     "audience": "domestic",
     "language": "sv",
     "ownershipClass": "public-service"
+  },
+  "Swaziland News": {
+    "country": "SZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Sydney Morning Herald": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Syria Direct": {
     "country": "JO",
@@ -4348,6 +7682,24 @@
     "country": "GR",
     "audience": "domestic",
     "language": "el",
+    "ownershipClass": "private"
+  },
+  "TA3": {
+    "country": "SK",
+    "audience": "domestic",
+    "language": "sk",
+    "ownershipClass": "private"
+  },
+  "Taarifa Rwanda": {
+    "country": "RW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Tages-Anzeiger": {
+    "country": "CH",
+    "audience": "domestic",
+    "language": "de",
     "ownershipClass": "private"
   },
   "Tagesschau": {
@@ -4388,6 +7740,18 @@
     "ownershipClass": "unreviewed",
     "note": "Topic search across many publishers (Taiwanese tech); no single owner."
   },
+  "Tal Cual": {
+    "country": "VE",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
+  "Talamua Online News": {
+    "country": "WS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Tanker & Shipping": {
     "country": "INTL",
     "audience": "international",
@@ -4411,6 +7775,12 @@
     "country": "RU",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "state"
+  },
+  "Tatoli": {
+    "country": "TL",
+    "audience": "domestic",
+    "language": "tet",
     "ownershipClass": "state"
   },
   "Tchadinfos": {
@@ -4453,9 +7823,21 @@
     "ownershipClass": "private",
     "note": "Host uses a .eu domain; publisher is Brussels-based."
   },
+  "TechAfrica News": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "TechCabal (Africa)": {
     "country": "NG",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "TechCentral (South Africa)": {
+    "country": "ZA",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4502,16 +7884,40 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Téla Nón": {
+    "country": "ST",
+    "audience": "domestic",
+    "language": "pt",
+    "ownershipClass": "private"
+  },
   "Telegraph": {
     "country": "GB",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
+  "Telenoticias (Teletica)": {
+    "country": "CR",
+    "audience": "domestic",
+    "language": "es",
+    "ownershipClass": "private"
+  },
   "Telex": {
     "country": "HU",
     "audience": "domestic",
     "language": "hu",
+    "ownershipClass": "private"
+  },
+  "TelQuel": {
+    "country": "MA",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
+  "Tempo Indonesia": {
+    "country": "ID",
+    "audience": "domestic",
+    "language": "id",
     "ownershipClass": "private"
   },
   "Thai PBS": {
@@ -4521,14 +7927,32 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search with no site: filter; its rows come from many publishers."
   },
+  "Thanh Niên": {
+    "country": "VN",
+    "audience": "domestic",
+    "language": "vi",
+    "ownershipClass": "state"
+  },
   "The Astana Times": {
     "country": "KZ",
     "audience": "international",
     "language": "en",
     "ownershipClass": "state"
   },
+  "The Atlantic": {
+    "country": "US",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Better India": {
     "country": "IN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Bhutanese": {
+    "country": "BT",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
@@ -4539,9 +7963,45 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Botswana Gazette": {
+    "country": "BW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Bridge (Japan)": {
     "country": "JP",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Bruneian": {
+    "country": "BN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Calabash Newspaper": {
+    "country": "SL",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Cambodia Daily": {
+    "country": "US",
+    "audience": "diaspora",
+    "language": "km",
+    "ownershipClass": "private"
+  },
+  "The Chanzo": {
+    "country": "TZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Citizen Tanzania": {
+    "country": "TZ",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4577,6 +8037,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Dili Weekly": {
+    "country": "TL",
+    "audience": "domestic",
+    "language": "tet",
+    "ownershipClass": "private"
+  },
   "The Diplomat": {
     "country": "US",
     "audience": "international",
@@ -4586,6 +8052,18 @@
   "The Economist": {
     "country": "GB",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Financial Gazette": {
+    "country": "ZW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Gleaner": {
+    "country": "JM",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4601,6 +8079,12 @@
     "language": "en",
     "ownershipClass": "private",
     "note": "India-run cybersecurity publication; feed served via a US feedburner host."
+  },
+  "The Haitian Times": {
+    "country": "US",
+    "audience": "diaspora",
+    "language": "en",
+    "ownershipClass": "nonprofit"
   },
   "The Hill": {
     "country": "US",
@@ -4620,9 +8104,82 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Independent (Uganda)": {
+    "country": "UG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Information": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Insider": {
+    "country": "LV",
+    "audience": "diaspora",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
+  "The Iran Watcher": {
+    "country": "INTL",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "unreviewed",
+    "note": "English-language Iran and Persian Gulf monitor; ownership not public."
+  },
+  "The Irish Times": {
+    "country": "IE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Island": {
+    "country": "LK",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Jordan Times": {
+    "country": "JO",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Kathmandu Post": {
+    "country": "NP",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Korea Herald": {
+    "country": "KR",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Libya Observer": {
+    "country": "LY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Marshall Islands Journal": {
+    "country": "MH",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Monitor Uganda": {
+    "country": "UG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Namibian": {
+    "country": "NA",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4632,6 +8189,18 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "The Nassau Guardian": {
+    "country": "BS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Nation Malawi": {
+    "country": "MW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The National": {
     "country": "AE",
     "audience": "international",
@@ -4639,9 +8208,27 @@
     "ownershipClass": "state",
     "note": "Owned by International Media Investments, controlled by a senior Abu Dhabi royal who is UAE deputy PM."
   },
+  "The National PNG": {
+    "country": "PG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The New Dawn Liberia": {
+    "country": "LR",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The New Stack": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The New Times Rwanda": {
+    "country": "RW",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4651,9 +8238,33 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Observer": {
+    "country": "UG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Online Citizen": {
+    "country": "TW",
+    "audience": "diaspora",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "The Peninsula Qatar": {
+    "country": "QA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Pitch": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Point": {
+    "country": "GM",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4669,8 +8280,50 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Public Source": {
+    "country": "LB",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "The Record": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Reporter": {
+    "country": "TW",
+    "audience": "domestic",
+    "language": "zh",
+    "ownershipClass": "nonprofit"
+  },
   "The Reporter Ethiopia": {
     "country": "ET",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Reporter Lesotho": {
+    "country": "LS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Reykjavík Grapevine": {
+    "country": "IS",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The San Pedro Sun": {
+    "country": "BZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Scoop": {
+    "country": "BN",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
@@ -4681,12 +8334,47 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
-  "The Spectator Index": {
-    "country": "GB",
-    "audience": "international",
+  "The Shift News": {
+    "country": "MT",
+    "audience": "domestic",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Headline aggregator account; ownership not disclosed."
+    "ownershipClass": "nonprofit"
+  },
+  "The Sierra Leone Telegraph": {
+    "country": "SL",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Sofia Globe": {
+    "country": "BG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The St Lucia Star": {
+    "country": "LC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The St. Kitts-Nevis Observer": {
+    "country": "KN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Standard": {
+    "country": "GM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Standard Kenya": {
+    "country": "KE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "The Star (Malaysia)": {
     "country": "MY",
@@ -4694,9 +8382,45 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Star Kenya": {
+    "country": "KE",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Syrian Observer": {
+    "country": "SY",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Tashkent Times": {
+    "country": "UZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Tico Times": {
+    "country": "CR",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "nonprofit"
+  },
+  "The Times Group Malawi": {
+    "country": "MW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The Times of Central Asia": {
     "country": "KG",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Tribune": {
+    "country": "BS",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4708,6 +8432,12 @@
   },
   "The Tyee": {
     "country": "CA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The UB Post": {
+    "country": "MN",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
@@ -4730,9 +8460,33 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "The Voice": {
+    "country": "BW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Voice of Saint Lucia": {
+    "country": "LC",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "The War Zone": {
     "country": "US",
     "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Zimbabwe Independent": {
+    "country": "ZW",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "TheJournal.ie": {
+    "country": "IE",
+    "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
   },
@@ -4748,6 +8502,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Times of Eswatini": {
+    "country": "SZ",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Times of India": {
     "country": "IN",
     "audience": "domestic",
@@ -4758,6 +8518,42 @@
     "country": "IL",
     "audience": "international",
     "language": "en",
+    "ownershipClass": "private"
+  },
+  "Times of Malta": {
+    "country": "MT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Times of Oman": {
+    "country": "OM",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Timor Post": {
+    "country": "TL",
+    "audience": "domestic",
+    "language": "tet",
+    "ownershipClass": "private"
+  },
+  "Tirana Times": {
+    "country": "AL",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Togo‑Presse": {
+    "country": "TG",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "state"
+  },
+  "Togotopnews": {
+    "country": "TG",
+    "audience": "domestic",
+    "language": "fr",
     "ownershipClass": "private"
   },
   "Tom's Hardware": {
@@ -4806,6 +8602,18 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
   },
+  "Trinidad Express": {
+    "country": "TT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Trinidad Guardian": {
+    "country": "TT",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "TRT World": {
     "country": "TR",
     "audience": "international",
@@ -4819,6 +8627,12 @@
     "ownershipClass": "private",
     "note": "Third-party archive of Donald Trump's Truth Social posts."
   },
+  "TSA Algérie (Tout Sur l'Algérie)": {
+    "country": "DZ",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "private"
+  },
   "Tuoi Tre News": {
     "country": "VN",
     "audience": "international",
@@ -4826,10 +8640,52 @@
     "ownershipClass": "state",
     "note": "news.tuoitre.vn is the English edition; the catalog lang vi only routes it to Vietnamese digests."
   },
+  "Turan": {
+    "country": "AZ",
+    "audience": "domestic",
+    "language": "az",
+    "ownershipClass": "private"
+  },
+  "Turkmen.news": {
+    "country": "NL",
+    "audience": "diaspora",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
+  "Turun Sanomat": {
+    "country": "FI",
+    "audience": "domestic",
+    "language": "fi",
+    "ownershipClass": "private"
+  },
+  "TV 2": {
+    "country": "NO",
+    "audience": "domestic",
+    "language": "no",
+    "ownershipClass": "private"
+  },
+  "TV5Monde Info": {
+    "country": "FR",
+    "audience": "international",
+    "language": "fr",
+    "ownershipClass": "public-service"
+  },
+  "TV8": {
+    "country": "MD",
+    "audience": "domestic",
+    "language": "ro",
+    "ownershipClass": "nonprofit"
+  },
   "TVA Nouvelles": {
     "country": "CA",
     "audience": "domestic",
     "language": "fr",
+    "ownershipClass": "private"
+  },
+  "TVN Noticias": {
+    "country": "PA",
+    "audience": "domestic",
+    "language": "es",
     "ownershipClass": "private"
   },
   "TVN24": {
@@ -4846,17 +8702,22 @@
     "note": "State-funded Polish public broadcaster with a statutory public-service remit."
   },
   "TWIST Episodes": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News topic search aggregating many publishers; no single owner."
+    "ownershipClass": "private"
   },
   "U.S. Trade Representative": {
     "country": "US",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "state"
+  },
+  "Uganda Radio Network (URN)": {
+    "country": "UG",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "UK MOD": {
     "country": "GB",
@@ -4870,6 +8731,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
+  },
+  "Ukraine General Staff": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "state"
   },
   "Ukraine State Emergency Service": {
     "country": "UA",
@@ -4887,8 +8754,7 @@
     "country": "UA",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "nonprofit",
-    "note": "Feed actually ingests euromaidanpress.com (Euromaidan Press, NGO-run), not Ukrainska Pravda."
+    "ownershipClass": "private"
   },
   "Ukrinform": {
     "country": "UA",
@@ -4914,6 +8780,12 @@
     "audience": "international",
     "language": "en",
     "ownershipClass": "intergovernmental"
+  },
+  "UNIAN": {
+    "country": "UA",
+    "audience": "domestic",
+    "language": "uk",
+    "ownershipClass": "private"
   },
   "Unicorn News": {
     "country": "INTL",
@@ -4966,6 +8838,24 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Vanuatu Daily Post": {
+    "country": "VU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "Vatican News English": {
+    "country": "VA",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "VBTC Vanuatu": {
+    "country": "VU",
+    "audience": "domestic",
+    "language": "bi",
+    "ownershipClass": "state"
+  },
   "VC Insights": {
     "country": "INTL",
     "audience": "international",
@@ -4993,11 +8883,22 @@
     "ownershipClass": "private"
   },
   "Verge Shows": {
-    "country": "INTL",
+    "country": "US",
     "audience": "international",
     "language": "en",
-    "ownershipClass": "unreviewed",
-    "note": "Google News keyword search with no site: filter; its rows come from many publishers."
+    "ownershipClass": "private"
+  },
+  "Verslo žinios": {
+    "country": "LT",
+    "audience": "domestic",
+    "language": "lt",
+    "ownershipClass": "private"
+  },
+  "Vietnam News": {
+    "country": "VN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
   },
   "Vietnam Tech": {
     "country": "INTL",
@@ -5006,12 +8907,24 @@
     "ownershipClass": "unreviewed",
     "note": "Google News topic query aggregating many publishers; no single owner."
   },
+  "Vijesti": {
+    "country": "ME",
+    "audience": "domestic",
+    "language": "cnr",
+    "ownershipClass": "private"
+  },
   "Vision 2030": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search aggregating many publishers; no single owner."
+  },
+  "Vlast.kz": {
+    "country": "KZ",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
   },
   "VnExpress": {
     "country": "VN",
@@ -5026,6 +8939,12 @@
     "language": "en",
     "ownershipClass": "public-service",
     "note": "US government-funded international broadcaster with a statutory editorial firewall."
+  },
+  "VRT NWS": {
+    "country": "BE",
+    "audience": "domestic",
+    "language": "nl",
+    "ownershipClass": "public-service"
   },
   "VSquare": {
     "country": "PL",
@@ -5083,6 +9002,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "WEE FM Radio Grenada": {
+    "country": "GD",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Welt": {
     "country": "DE",
     "audience": "domestic",
@@ -5113,6 +9038,12 @@
     "language": "en",
     "ownershipClass": "nonprofit"
   },
+  "WINNFM 98.9": {
+    "country": "KN",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "Winnipeg Free Press": {
     "country": "CA",
     "audience": "domestic",
@@ -5139,6 +9070,12 @@
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search (gold reserves, central bank gold) aggregating many publishers, not the WGC itself."
   },
+  "Woxx": {
+    "country": "LU",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "private"
+  },
   "Wu Blockchain": {
     "country": "CN",
     "audience": "international",
@@ -5157,6 +9094,12 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "Yaga Burundi": {
+    "country": "BI",
+    "audience": "domestic",
+    "language": "fr",
+    "ownershipClass": "nonprofit"
+  },
   "Yahoo Finance": {
     "country": "US",
     "audience": "international",
@@ -5170,17 +9113,17 @@
     "ownershipClass": "private"
   },
   "YC Launches": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "YC News": {
     "country": "INTL",
     "audience": "international",
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Google News keyword search with no site: filter; its rows come from many publishers."
-  },
-  "YC News": {
-    "country": "US",
-    "audience": "international",
-    "language": "en",
-    "ownershipClass": "private"
   },
   "Yedioth News": {
     "country": "IL",
@@ -5220,11 +9163,23 @@
     "ownershipClass": "public-service",
     "note": "Yonhap News TV, subsidiary of the state-funded national agency Yonhap with statutory independence."
   },
+  "Your.tj": {
+    "country": "TJ",
+    "audience": "domestic",
+    "language": "ru",
+    "ownershipClass": "private"
+  },
   "YourStory": {
     "country": "IN",
     "audience": "domestic",
     "language": "en",
     "ownershipClass": "private"
+  },
+  "ZDFheute": {
+    "country": "DE",
+    "audience": "domestic",
+    "language": "de",
+    "ownershipClass": "public-service"
   },
   "ZDNet": {
     "country": "US",
@@ -5245,29 +9200,28 @@
     "language": "ro",
     "ownershipClass": "private"
   },
+  "Zitamar News": {
+    "country": "GB",
+    "audience": "diaspora",
+    "language": "en",
+    "ownershipClass": "private"
+  },
   "ZN.UA": {
     "country": "UA",
     "audience": "domestic",
     "language": "uk",
     "ownershipClass": "private"
   },
-  "MIT Tech Review AI": {
-    "country": "US",
-    "audience": "international",
+  "ZNS Bahamas": {
+    "country": "BS",
+    "audience": "domestic",
     "language": "en",
-    "ownershipClass": "nonprofit",
-    "note": "Owned by MIT."
+    "ownershipClass": "state"
   },
-  "Deutschlandfunk": {
-    "country": "DE",
+  "Українська правда": {
+    "country": "UA",
     "audience": "domestic",
-    "language": "de",
-    "ownershipClass": "public-service"
-  },
-  "ZDFheute": {
-    "country": "DE",
-    "audience": "domestic",
-    "language": "de",
-    "ownershipClass": "public-service"
+    "language": "uk",
+    "ownershipClass": "private"
   }
 }

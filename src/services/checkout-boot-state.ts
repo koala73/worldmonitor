@@ -1,0 +1,162 @@
+/**
+ * Lightweight checkout boot-state helpers shared by App / panel-layout.
+ *
+ * Kept separate from `checkout.ts` so ordinary dashboard visits (no checkout
+ * return, no pending checkout intent) never pull the full checkout dialog,
+ * error-classification, transport, and entitlement-wait stack (~80 kB src)
+ * into the deferred App graph. `checkout.ts` re-exports these functions so
+ * existing callers and tests stay unchanged.
+ */
+
+import { getCurrentClerkUser } from './clerk';
+import { subscribeAuthState } from './auth-state';
+import { saveCheckoutAttempt, clearCheckoutAttempt } from './checkout-attempt';
+import type { CheckoutContext } from './analytics';
+import { parseCheckoutContext, resolveCheckoutContext } from '../../shared/checkout-attribution';
+
+export const CHECKOUT_PRODUCT_PARAM = 'checkoutProduct';
+export const CHECKOUT_REFERRAL_PARAM = 'checkoutReferral';
+export const CHECKOUT_DISCOUNT_PARAM = 'checkoutDiscount';
+export const PENDING_CHECKOUT_KEY = 'wm-pending-checkout';
+export const POST_CHECKOUT_FLAG_KEY = 'wm-post-checkout';
+
+export interface PendingCheckoutIntent {
+  productId: string;
+  referralCode?: string;
+  discountCode?: string;
+  /** Validated checkout origin that survives sign-in without losing preview attribution. */
+  checkoutContext?: CheckoutContext;
+  savedByUserId?: string | null;
+  savedAt?: number;
+}
+
+const PENDING_INTENT_TTL_MS = 15 * 60 * 1000;
+
+let _watchersInitialized = false;
+let _pendingCheckoutRevision = 0;
+
+export function getPendingCheckoutRevision(): number {
+  return _pendingCheckoutRevision;
+}
+
+/**
+ * Consume a legacy overlay-return flag from an existing tab. Hosted checkout
+ * does not write this flag; its return state is handled by handleCheckoutReturn.
+ */
+export function consumePostCheckoutFlag(): boolean {
+  try {
+    if (sessionStorage.getItem(POST_CHECKOUT_FLAG_KEY) === '1') {
+      sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY);
+      return true;
+    }
+  } catch {
+    // Private browsing / storage disabled — fall through to false.
+  }
+  return false;
+}
+
+export function loadPendingCheckoutIntent(): PendingCheckoutIntent | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingCheckoutIntent;
+    if (typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > PENDING_INTENT_TTL_MS) {
+      clearPendingCheckoutIntent();
+      return null;
+    }
+    return {
+      ...parsed,
+      checkoutContext: parseCheckoutContext(parsed.checkoutContext) ?? undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePendingCheckoutIntent(intent: PendingCheckoutIntent): void {
+  _pendingCheckoutRevision++;
+  try {
+    const stamped: PendingCheckoutIntent = {
+      ...intent,
+      savedAt: intent.savedAt ?? Date.now(),
+    };
+    sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify(stamped));
+  } catch {
+    // Ignore storage failures; the current page load still has the URL params.
+  }
+}
+
+export function clearPendingCheckoutIntent(): void {
+  _pendingCheckoutRevision++;
+  try {
+    sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+/**
+ * Wire lifecycle watchers that need to fire outside the direct
+ * startCheckout() call path. Idempotent.
+ */
+export function initCheckoutWatchers(): void {
+  if (_watchersInitialized) return;
+  _watchersInitialized = true;
+
+  let _lastUserId: string | null = null;
+  let _initialized = false;
+  subscribeAuthState((state) => {
+    const nextId = state.user?.id ?? null;
+    if (!_initialized) {
+      _initialized = true;
+      _lastUserId = nextId;
+      if (nextId === null) {
+        clearCheckoutAttempt('signout');
+        clearPendingCheckoutIntent();
+        try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
+      }
+      return;
+    }
+    if (nextId !== _lastUserId) {
+      const isSignIn = _lastUserId === null && nextId !== null;
+      if (!isSignIn) {
+        clearCheckoutAttempt('signout');
+        clearPendingCheckoutIntent();
+        try { sessionStorage.removeItem(POST_CHECKOUT_FLAG_KEY); } catch { /* ignore */ }
+      }
+    }
+    _lastUserId = nextId;
+  });
+}
+
+export function capturePendingCheckoutIntentFromUrl(): PendingCheckoutIntent | null {
+  const url = new URL(window.location.href);
+  const productId = url.searchParams.get(CHECKOUT_PRODUCT_PARAM);
+  if (!productId) return null;
+
+  console.log(`[checkout] Captured intent from URL: product=${productId}`);
+
+  const intent: PendingCheckoutIntent = {
+    productId,
+    referralCode: url.searchParams.get(CHECKOUT_REFERRAL_PARAM) ?? undefined,
+    discountCode: url.searchParams.get(CHECKOUT_DISCOUNT_PARAM) ?? undefined,
+    savedByUserId: getCurrentClerkUser()?.id ?? null,
+  };
+  savePendingCheckoutIntent(intent);
+  saveCheckoutAttempt({
+    version: 2,
+    productId,
+    referralCode: intent.referralCode,
+    discountCode: intent.discountCode,
+    startedAt: Date.now(),
+    context: resolveCheckoutContext({ surface: 'dashboard' }),
+  });
+
+  url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
+  url.searchParams.delete(CHECKOUT_REFERRAL_PARAM);
+  url.searchParams.delete(CHECKOUT_DISCOUNT_PARAM);
+  const cleanUrl = url.pathname + (url.searchParams.toString() ? `?${url.searchParams.toString()}` : '') + url.hash;
+  window.history.replaceState({}, '', cleanUrl);
+
+  return intent;
+}

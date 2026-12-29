@@ -25,6 +25,7 @@ import {
   listPullsByHead,
   planStackRetargets,
   retargetStackedChildren,
+  runGh,
 } from '../scripts/check-stacked-merge.mjs';
 
 const PARENT_6996 = Object.freeze({
@@ -1331,5 +1332,105 @@ describe('retargetStackedChildren executor', () => {
     });
     assert.equal(result.exitCode, 0);
     assert.equal(result.reason, 'no-stacked-base');
+  });
+});
+
+describe('transient GitHub server errors', () => {
+  it('recovers the retarget step from one HTTP 503 on the child listing (run 50618541564)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stacked-503-'));
+    const script = resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/check-stacked-merge.mjs');
+    try {
+      const eventPath = join(dir, 'event.json');
+      const logPath = join(dir, 'calls.log');
+      writeFileSync(eventPath, JSON.stringify(pullEvent({
+        number: 12754,
+        state: 'closed',
+        merged: true,
+        merged_at: '2026-12-20T11:21:12Z',
+        base: { ref: 'main' },
+        head: { ref: 'fix/12752-first-touch-cookie-cache', repo: { full_name: 'koala73/worldmonitor' } },
+      }, { action: 'closed' })));
+      writeFileSync(join(dir, 'gh'), `#!/bin/sh
+echo "$*" >> "$GH_CALL_LOG"
+if [ "$(wc -l < "$GH_CALL_LOG")" -eq 1 ]; then
+  echo 'gh: HTTP 503' >&2
+  exit 1
+fi
+echo '[[]]'
+`, { mode: 0o755 });
+      const result = spawnSync(process.execPath, [script, '--mode', 'retarget'], {
+        encoding: 'utf8',
+        timeout: 30_000,
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          GH_CALL_LOG: logPath,
+          GITHUB_EVENT_PATH: eventPath,
+          GITHUB_EVENT_NAME: 'pull_request',
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const calls = readFileSync(logPath, 'utf8').trim().split('\n');
+      assert.equal(calls.length, 3);
+      assert.match(calls[0], /state=open/);
+      assert.equal(calls[1], calls[0]);
+      assert.match(calls[2], /state=closed/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function attempt(args, results) {
+    const sleeps = [];
+    let calls = 0;
+    const spawn = () => results[Math.min(calls++, results.length - 1)];
+    let output;
+    let error;
+    try {
+      output = runGh(args, {}, { spawn, sleep: (ms) => sleeps.push(ms) });
+    } catch (caught) {
+      error = caught;
+    }
+    return { calls, sleeps, output, error };
+  }
+  const failure = (stderr) => ({ status: 1, stdout: '', stderr });
+  const READ = ['api', '--paginate', '--slurp', 'repos/koala73/worldmonitor/pulls?state=open'];
+
+  it('retries the alarm-issue search too', () => {
+    const result = attempt(['issue', 'list', '--repo', 'koala73/worldmonitor'], [
+      failure('HTTP 502: Bad Gateway (https://api.github.com/graphql)'),
+      { status: 0, stdout: '[]', stderr: '' },
+    ]);
+    assert.equal(result.output, '[]');
+    assert.equal(result.calls, 2);
+  });
+
+  it('gives up on a lasting outage and still reports the GitHub error', () => {
+    const result = attempt(READ, [failure('gh: HTTP 503')]);
+    assert.match(result.error.message, /failed \(1\): gh: HTTP 503/);
+    assert.equal(result.sleeps.length, 3);
+    [1_000, 3_000, 8_000].forEach((max, index) => {
+      assert.ok(result.sleeps[index] >= max / 2 && result.sleeps[index] <= max, `sleep ${index}: ${result.sleeps[index]}`);
+    });
+    assert.equal(result.calls, 4);
+  });
+
+  it('never repeats a write, which may have applied before the 5xx', () => {
+    for (const args of [
+      ['api', '--method', 'PATCH', 'repos/koala73/worldmonitor/pulls/1', '--input', '-'],
+      ['api', '--method', 'POST', 'repos/koala73/worldmonitor/actions/runs/1/rerun'],
+      ['api', 'repos/koala73/worldmonitor/issues/1/comments', '--input', '-'],
+    ]) {
+      const result = attempt(args, [failure('gh: HTTP 503')]);
+      assert.equal(result.calls, 1, args.join(' '));
+      assert.match(result.error.message, /HTTP 503/);
+    }
+  });
+
+  it('does not retry a client error or a timeout', () => {
+    assert.equal(attempt(READ, [failure('gh: Not Found (HTTP 404)')]).calls, 1);
+    const timedOut = attempt(READ, [{ signal: 'SIGTERM', status: null, stdout: '', stderr: '' }]);
+    assert.equal(timedOut.calls, 1);
+    assert.equal(timedOut.error.timedOut, true);
   });
 });

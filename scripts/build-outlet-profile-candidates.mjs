@@ -44,12 +44,12 @@ const telegramRegions = new Map(
     .map((channel) => [channel.handle, channel.region]),
 );
 const telegramByName = new Map(TELEGRAM_CHANNEL_TRUST.map((entry) => [entry.name, entry]));
-const profiles = JSON.parse(readFileSync(join(repoRoot, 'shared/outlet-profile.json'), 'utf8'));
+const profiles = JSON.parse(readFileSync(join(repoRoot, 'scripts/shared/outlet-profile.json'), 'utf8'));
 const geography = loadSourceGeography(repoRoot);
 const catalog = await loadOutletCatalog(repoRoot);
 
 const candidates = {};
-for (const [name, outlet] of [...catalog].sort(([a], [b]) => a.localeCompare(b))) {
+for (const [name, outlet] of [...catalog].sort(([a], [b]) => a.localeCompare(b, 'en-US'))) {
   if (!includeProfiled && Object.prototype.hasOwnProperty.call(profiles, name)) continue;
   const hosts = [...new Set([...outlet.urls].map(publisherHost).filter(Boolean))];
   const hostOrigins = Object.fromEntries(hosts.map((host) => [host, resolveHostOrigin(host) ?? null]));

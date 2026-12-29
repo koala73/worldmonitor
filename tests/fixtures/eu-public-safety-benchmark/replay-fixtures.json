@@ -1,0 +1,471 @@
+{
+  "schemaVersion": "1.0.0",
+  "reconstructionType": "synthetic",
+  "originalCaseReproduced": false,
+  "originalCaseNote": "Original API integration request parameters, plan tier, filters, and missed stories are unavailable. All requests and records below are sanitized synthetic reconstructions with zero customer identifiers, credentials, or private logs.",
+  "frozenWindowUtc": {
+    "start": "2026-12-07T00:00:00.000Z",
+    "end": "2026-12-14T00:00:00.000Z",
+    "replayReferenceNow": "2026-12-13T12:00:00.000Z"
+  },
+  "syntheticIntegrationProfile": {
+    "plan": "API Starter (synthetic assumption)",
+    "pollingIntervalSeconds": 300,
+    "language": "en",
+    "targetRegion": "EU-27",
+    "clientPinRules": {
+      "strict": {
+        "requireCoordinates": true,
+        "eu27Only": true,
+        "excludeUnverifiedConfidence": true
+      },
+      "permissive": {
+        "requireCoordinates": true,
+        "eu27Only": true,
+        "excludeUnverifiedConfidence": false
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "digest-europe-zero-pins",
+      "kind": "zero_result_map_pins",
+      "endpoint": "GET /api/news/v1/list-feed-digest",
+      "request": {
+        "variant": "full",
+        "lang": "en",
+        "category": "europe"
+      },
+      "pinRuleProfile": "strict",
+      "rawUpstreamRowCount": 28,
+      "droppedByFeedCap": 4,
+      "droppedByCategoryCap": 4,
+      "cachedItems": [
+        {
+          "source": "France 24",
+          "title": "France closes Paris Gare du Nord platforms after bomb disposal alert",
+          "link": "https://www.france24.com/en/france/20261213-gare-du-nord-alert",
+          "publishedAt": "2026-12-13T10:30:00.000Z",
+          "level": "high",
+          "category": "security",
+          "country": "FR"
+        },
+        {
+          "source": "DW News",
+          "title": "Germany evacuates central Munich station during unexploded ordnance removal",
+          "link": "https://www.dw.com/en/munich-station-evacuation/a-20261213",
+          "publishedAt": "2026-12-13T09:15:00.000Z",
+          "level": "high",
+          "category": "security",
+          "country": "DE"
+        },
+        {
+          "source": "ANSA",
+          "title": "Italy halts Milan commuter rail lines after substation fire",
+          "link": "https://www.ansa.it/english/news/20261213-milan-rail-fire",
+          "publishedAt": "2026-12-13T08:00:00.000Z",
+          "level": "medium",
+          "category": "infrastructure",
+          "country": "IT"
+        }
+      ],
+      "expectedReadStatus": "ok",
+      "expectedMissClasses": ["no_coordinates", "per_feed_or_category_cap"]
+    },
+    {
+      "id": "digest-stale-snapshot",
+      "kind": "stale_read",
+      "endpoint": "GET /api/news/v1/list-feed-digest",
+      "request": {
+        "variant": "full",
+        "lang": "en",
+        "category": "europe"
+      },
+      "pinRuleProfile": "strict",
+      "servedStale": true,
+      "staleAgeSeconds": 1800,
+      "staleReason": "rebuild-failed",
+      "rawUpstreamRowCount": 3,
+      "cachedItems": [
+        {
+          "source": "France 24",
+          "title": "France closes Paris Gare du Nord platforms after bomb disposal alert",
+          "link": "https://www.france24.com/en/france/20261213-gare-du-nord-alert",
+          "publishedAt": "2026-12-13T10:30:00.000Z",
+          "level": "high",
+          "category": "security",
+          "country": "FR"
+        }
+      ],
+      "expectedReadStatus": "stale",
+      "expectedMissClasses": ["no_coordinates"]
+    },
+    {
+      "id": "digest-revocation-read-failure",
+      "kind": "failed_read",
+      "endpoint": "GET /api/news/v1/list-feed-digest",
+      "request": {
+        "variant": "full",
+        "lang": "en",
+        "category": "europe"
+      },
+      "pinRuleProfile": "strict",
+      "simulateRevocationFailure": true,
+      "rawUpstreamRowCount": 3,
+      "expectedReadStatus": "failed_or_unavailable",
+      "expectedMissClasses": ["fetch_or_cache_failure"]
+    },
+    {
+      "id": "country-headlines-eu-city-miss-and-cap",
+      "kind": "zero_result_map_pins",
+      "endpoint": "GET /api/news/v1/list-country-headlines",
+      "request": {
+        "countryCodes": ["FR", "DE", "BE"]
+      },
+      "pinRuleProfile": "strict",
+      "feedName": "BBC World",
+      "rawFeedItems": [
+        {
+          "title": "France suspends Lyon TGV corridor after signaling power outage",
+          "link": "https://www.bbc.com/news/world-europe-fr-1",
+          "publishedAt": "2026-12-13T11:30:00.000Z"
+        },
+        {
+          "title": "France issues red coastal flood evacuation notice in Brittany",
+          "link": "https://www.bbc.com/news/world-europe-fr-2",
+          "publishedAt": "2026-12-13T11:00:00.000Z"
+        },
+        {
+          "title": "France deploys civil security teams to Marseille port chemical leak",
+          "link": "https://www.bbc.com/news/world-europe-fr-3",
+          "publishedAt": "2026-12-13T10:30:00.000Z"
+        },
+        {
+          "title": "France closes A6 motorway near Dijon due to multi-truck hazmat crash",
+          "link": "https://www.bbc.com/news/world-europe-fr-4",
+          "publishedAt": "2026-12-13T10:00:00.000Z"
+        },
+        {
+          "title": "France shuts Toulouse tramway during downtown security perimeter",
+          "link": "https://www.bbc.com/news/world-europe-fr-5",
+          "publishedAt": "2026-12-13T09:30:00.000Z"
+        },
+        {
+          "title": "France reports major grid outage affecting Lille hospitals",
+          "link": "https://www.bbc.com/news/world-europe-fr-6",
+          "publishedAt": "2026-12-13T09:00:00.000Z"
+        },
+        {
+          "title": "Bordeaux metro line C evacuated after tunnel smoke alert",
+          "link": "https://www.bbc.com/news/world-europe-fr-city-only",
+          "publishedAt": "2026-12-13T11:15:00.000Z"
+        },
+        {
+          "title": "Germany halts Frankfurt airport departures during drone intrusion",
+          "link": "https://www.bbc.com/news/world-europe-de-1",
+          "publishedAt": "2026-12-13T10:45:00.000Z"
+        }
+      ],
+      "expectedReadStatus": "ok",
+      "expectedMissClasses": ["no_coordinates", "per_feed_or_category_cap", "country_mention_miss"]
+    },
+    {
+      "id": "country-headlines-unavailable-read",
+      "kind": "failed_read",
+      "endpoint": "GET /api/news/v1/list-country-headlines",
+      "request": {
+        "countryCodes": ["FR"]
+      },
+      "pinRuleProfile": "strict",
+      "simulateRevocationFailure": true,
+      "rawFeedItems": [],
+      "expectedReadStatus": "failed_or_unavailable",
+      "expectedMissClasses": ["fetch_or_cache_failure"]
+    },
+    {
+      "id": "country-headlines-valid-empty",
+      "kind": "valid_empty",
+      "endpoint": "GET /api/news/v1/list-country-headlines",
+      "request": {
+        "countryCodes": ["MT"]
+      },
+      "pinRuleProfile": "strict",
+      "rawFeedItems": [],
+      "expectedReadStatus": "valid_empty",
+      "expectedMissClasses": []
+    },
+    {
+      "id": "unrest-eu-positive-control",
+      "kind": "positive_control",
+      "endpoint": "GET /api/unrest/v1/list-unrest-events",
+      "request": {
+        "country": "FR",
+        "start": "2026-12-13T10:00:00.000Z",
+        "end": "2026-12-13T12:00:00.000Z"
+      },
+      "pinRuleProfile": "strict",
+      "seedEvents": [
+        {
+          "id": "syn-unrest-fr-acled-1",
+          "title": "Transport strike blocks Paris ring road exits",
+          "summary": "Verified regional transport disruption in Ile-de-France.",
+          "city": "Paris",
+          "country": "FR",
+          "region": "Ile-de-France",
+          "eventType": "UNREST_EVENT_TYPE_STRIKE",
+          "sourceType": "UNREST_SOURCE_TYPE_ACLED",
+          "severity": "SEVERITY_LEVEL_HIGH",
+          "occurredAt": "2026-12-13T11:00:00.000Z",
+          "location": { "latitude": 48.8566, "longitude": 2.3522 },
+          "fatalities": 0,
+          "sources": ["Synthetic ACLED Fixture"],
+          "sourceUrls": ["https://example.test/fr-strike-1"],
+          "tags": ["transport", "strike"],
+          "actors": ["Transport unions"],
+          "confidence": "CONFIDENCE_LEVEL_HIGH"
+        },
+        {
+          "id": "syn-unrest-de-acled-2",
+          "title": "Berlin transit protest",
+          "summary": "Outside FR country filter.",
+          "city": "Berlin",
+          "country": "DE",
+          "region": "Berlin",
+          "eventType": "UNREST_EVENT_TYPE_PROTEST",
+          "sourceType": "UNREST_SOURCE_TYPE_ACLED",
+          "severity": "SEVERITY_LEVEL_MEDIUM",
+          "occurredAt": "2026-12-13T11:10:00.000Z",
+          "location": { "latitude": 52.52, "longitude": 13.405 },
+          "fatalities": 0,
+          "sources": ["Synthetic ACLED Fixture"],
+          "sourceUrls": ["https://example.test/de-protest-2"],
+          "tags": ["protest"],
+          "actors": ["Demonstrators"],
+          "confidence": "CONFIDENCE_LEVEL_HIGH"
+        }
+      ],
+      "expectedReadStatus": "ok",
+      "expectedMissClasses": []
+    },
+    {
+      "id": "unrest-eu-gdelt-downgrade-and-window-zero",
+      "kind": "zero_result_map_pins",
+      "endpoint": "GET /api/unrest/v1/list-unrest-events",
+      "request": {
+        "country": "FR",
+        "start": "2026-12-13T10:00:00.000Z",
+        "end": "2026-12-13T12:00:00.000Z"
+      },
+      "pinRuleProfile": "strict",
+      "seedEvents": [
+        {
+          "id": "syn-unrest-fr-gdelt-live",
+          "title": "Demonstrations reported near Marseille port",
+          "summary": "GDELT unrest mention.",
+          "city": "Marseille",
+          "country": "FR",
+          "region": "Provence-Alpes-Cote d'Azur",
+          "eventType": "UNREST_EVENT_TYPE_PROTEST",
+          "sourceType": "UNREST_SOURCE_TYPE_GDELT",
+          "severity": "SEVERITY_LEVEL_HIGH",
+          "occurredAt": "2026-12-13T11:20:00.000Z",
+          "location": { "latitude": 43.2965, "longitude": 5.3698 },
+          "fatalities": 0,
+          "sources": ["GDELT"],
+          "sourceUrls": ["https://example.test/fr-gdelt-1"],
+          "tags": ["unrest"],
+          "actors": [],
+          "confidence": "CONFIDENCE_LEVEL_MEDIUM"
+        },
+        {
+          "id": "syn-unrest-fr-expired",
+          "title": "Earlier Lyon transit blockade",
+          "summary": "Outside 2-hour GDELT retention window.",
+          "city": "Lyon",
+          "country": "FR",
+          "region": "Auvergne-Rhone-Alpes",
+          "eventType": "UNREST_EVENT_TYPE_STRIKE",
+          "sourceType": "UNREST_SOURCE_TYPE_GDELT",
+          "severity": "SEVERITY_LEVEL_MEDIUM",
+          "occurredAt": "2026-12-13T07:00:00.000Z",
+          "location": { "latitude": 45.764, "longitude": 4.8357 },
+          "fatalities": 0,
+          "sources": ["GDELT"],
+          "sourceUrls": ["https://example.test/fr-gdelt-expired"],
+          "tags": ["strike"],
+          "actors": [],
+          "confidence": "CONFIDENCE_LEVEL_MEDIUM"
+        }
+      ],
+      "expectedReadStatus": "ok",
+      "expectedMissClasses": ["request_window_exclusion", "gdelt_unverified_downgrade", "client_confidence_filter"]
+    },
+    {
+      "id": "unrest-seed-unavailable",
+      "kind": "failed_read",
+      "endpoint": "GET /api/unrest/v1/list-unrest-events",
+      "request": {
+        "country": "FR",
+        "start": "2026-12-13T10:00:00.000Z",
+        "end": "2026-12-13T12:00:00.000Z"
+      },
+      "pinRuleProfile": "strict",
+      "simulateMissingSeed": true,
+      "seedEvents": [],
+      "expectedReadStatus": "failed_or_unavailable",
+      "expectedMissClasses": ["fetch_or_cache_failure"]
+    },
+    {
+      "id": "unrest-valid-empty",
+      "kind": "valid_empty",
+      "endpoint": "GET /api/unrest/v1/list-unrest-events",
+      "request": {
+        "country": "LU",
+        "start": "2026-12-13T10:00:00.000Z",
+        "end": "2026-12-13T12:00:00.000Z"
+      },
+      "pinRuleProfile": "strict",
+      "seedEvents": [],
+      "expectedReadStatus": "valid_empty",
+      "expectedMissClasses": []
+    },
+    {
+      "id": "intel-timeline-eu-no-coords",
+      "kind": "zero_result_map_pins",
+      "endpoint": "GET /api/intelligence/v1/get-intel-timeline",
+      "request": {
+        "domain": "unrest",
+        "country": "FR",
+        "from": "2026-12-07T00:00:00.000Z",
+        "to": "2026-12-14T00:00:00.000Z",
+        "limit": 50
+      },
+      "pinRuleProfile": "strict",
+      "convexRecords": [
+        {
+          "id": "hist-fr-1",
+          "domain": "unrest",
+          "resource": "gdelt-unrest",
+          "country": "FR",
+          "category": "protest",
+          "title": "Rail union strike halts Paris commuter trains",
+          "summary": "Country-scoped history row with no coordinates.",
+          "sourceUrl": "https://example.test/hist-fr-1",
+          "occurredAt": "2026-12-12T08:00:00.000Z",
+          "ingestedAt": "2026-12-12T08:12:00.000Z"
+        },
+        {
+          "id": "hist-fr-2",
+          "domain": "unrest",
+          "resource": "gdelt-unrest",
+          "country": "FR",
+          "category": "demonstration",
+          "title": "Port blockade reported in Le Havre",
+          "summary": "Country-scoped history row with no coordinates.",
+          "sourceUrl": "https://example.test/hist-fr-2",
+          "occurredAt": "2026-12-11T14:00:00.000Z",
+          "ingestedAt": "2026-12-11T14:20:00.000Z"
+        }
+      ],
+      "expectedReadStatus": "ok",
+      "expectedMissClasses": ["no_coordinates"]
+    },
+    {
+      "id": "intel-timeline-outage",
+      "kind": "failed_read",
+      "endpoint": "GET /api/intelligence/v1/get-intel-timeline",
+      "request": {
+        "domain": "unrest",
+        "country": "FR",
+        "from": "2026-12-07T00:00:00.000Z",
+        "to": "2026-12-14T00:00:00.000Z",
+        "limit": 50
+      },
+      "pinRuleProfile": "strict",
+      "simulateConvexOutage": true,
+      "convexRecords": [],
+      "expectedReadStatus": "failed_or_unavailable",
+      "expectedMissClasses": ["fetch_or_cache_failure"]
+    },
+    {
+      "id": "intel-timeline-valid-empty",
+      "kind": "valid_empty",
+      "endpoint": "GET /api/intelligence/v1/get-intel-timeline",
+      "request": {
+        "domain": "unrest",
+        "country": "MT",
+        "from": "2026-12-07T00:00:00.000Z",
+        "to": "2026-12-14T00:00:00.000Z",
+        "limit": 50
+      },
+      "pinRuleProfile": "strict",
+      "convexRecords": [],
+      "expectedReadStatus": "valid_empty",
+      "expectedMissClasses": []
+    },
+    {
+      "id": "intel-timeline-region-over-limit",
+      "kind": "region_cap_rejection",
+      "endpoint": "GET /api/intelligence/v1/get-intel-timeline",
+      "request": {
+        "domain": "unrest",
+        "region": "europe",
+        "from": "2026-12-07T00:00:00.000Z",
+        "to": "2026-12-14T00:00:00.000Z",
+        "limit": 50
+      },
+      "pinRuleProfile": "strict",
+      "expectedReadStatus": "failed_or_unavailable",
+      "expectedMissClasses": ["region_country_limit"]
+    },
+    {
+      "id": "intel-search-eu-no-coords",
+      "kind": "zero_result_map_pins",
+      "endpoint": "POST /api/intelligence/v1/search-intel-history",
+      "request": {
+        "query": "Paris rail evacuation",
+        "domain": "unrest",
+        "country": "FR",
+        "from": "2026-12-07T00:00:00.000Z",
+        "to": "2026-12-14T00:00:00.000Z",
+        "limit": 20
+      },
+      "pinRuleProfile": "strict",
+      "convexRecords": [
+        {
+          "id": "search-fr-1",
+          "domain": "unrest",
+          "resource": "gdelt-unrest",
+          "country": "FR",
+          "category": "evacuation",
+          "title": "Paris Gare de Lyon briefly evacuated during security alert",
+          "summary": "History search result without latitude or longitude.",
+          "sourceUrl": "https://example.test/search-fr-1",
+          "occurredAt": "2026-12-10T16:30:00.000Z",
+          "ingestedAt": "2026-12-10T16:45:00.000Z",
+          "_score": 0.91
+        }
+      ],
+      "expectedReadStatus": "ok",
+      "expectedMissClasses": ["no_coordinates"]
+    },
+    {
+      "id": "intel-search-embedding-failure",
+      "kind": "failed_read",
+      "endpoint": "POST /api/intelligence/v1/search-intel-history",
+      "request": {
+        "query": "Paris rail evacuation",
+        "domain": "unrest",
+        "country": "FR",
+        "from": "2026-12-07T00:00:00.000Z",
+        "to": "2026-12-14T00:00:00.000Z",
+        "limit": 20
+      },
+      "pinRuleProfile": "strict",
+      "simulateEmbeddingFailure": true,
+      "convexRecords": [],
+      "expectedReadStatus": "failed_or_unavailable",
+      "expectedMissClasses": ["fetch_or_cache_failure"]
+    }
+  ]
+}

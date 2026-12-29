@@ -24,6 +24,8 @@ import { CHROME_UA } from '../../../_shared/constants';
 import { resolveTechEventsPaging, type TechEventsPagingPresence } from './_tech-events-paging';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
+// @ts-expect-error — JS module, no declaration file
+import { captureSilentError } from '../../../../api/_sentry-edge.js';
 
 const REDIS_CACHE_KEY = 'research:tech-events:v1';
 const REDIS_CACHE_TTL = 21600; // 6 hr — weekly event data
@@ -139,6 +141,13 @@ function normalizeLocation(location: string | null): (TechEventCoords) | null {
 
 // ---------- ICS Parser ----------
 
+// All-day DTEND is exclusive (RFC 5545), so the event's last day is the day before it.
+function inclusiveIcsEndDate(startDate: string, dtend: string | undefined): string {
+  if (!dtend || dtend <= startDate) return startDate;
+  const lastDay = new Date(Date.UTC(Number(dtend.slice(0, 4)), Number(dtend.slice(4, 6)) - 1, Number(dtend.slice(6, 8)) - 1));
+  return lastDay.toISOString().slice(0, 10).replace(/-/g, '');
+}
+
 function parseICS(icsText: string): TechEvent[] {
   const events: TechEvent[] = [];
   const eventBlocks = icsText.split('BEGIN:VEVENT').slice(1);
@@ -155,7 +164,7 @@ function parseICS(icsText: string): TechEvent[] {
       const summary = summaryMatch[1]!.trim();
       const location = locationMatch ? locationMatch[1]!.trim() : '';
       const startDate = dtstartMatch[1]!;
-      const endDate = dtendMatch ? dtendMatch[1]! : startDate;
+      const endDate = inclusiveIcsEndDate(startDate, dtendMatch?.[1]);
       const url = urlMatch ? urlMatch[1]!.trim() : '';
       const uid = uidMatch ? uidMatch[1]!.trim() : '';
 
@@ -213,7 +222,7 @@ function parseDevEventsRSS(rssText: string): TechEvent[] {
     const dateMatch = description.match(/on\s+(\w+\s+\d{1,2},?\s+\d{4})/i);
     let startDate: string | null = null;
     if (dateMatch) {
-      const parsed = new Date(dateMatch[1]!);
+      const parsed = new Date(`${dateMatch[1]} GMT`);
       if (!Number.isNaN(parsed.getTime())) {
         startDate = parsed.toISOString().split('T')[0]!;
       }
@@ -231,12 +240,8 @@ function parseDevEventsRSS(rssText: string): TechEvent[] {
       location = 'Online';
     }
 
-    // Skip events without valid dates or in the past
+    // The shared cache must retain dates that may still be today for a viewer.
     if (!startDate) continue;
-    const eventDate = new Date(startDate);
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
-    if (eventDate < now) continue;
 
     const coords = location && location !== 'Online' ? normalizeLocation(location) : null;
 
@@ -306,11 +311,10 @@ async function fetchAllTechEvents(): Promise<ListTechEventsResponse> {
     console.warn(`[tech-events] dev.events RSS: no data (direct + relay both failed)`);
   }
 
-  // Deduplicate by title similarity (rough match)
+  // Deduplicate by normalized title and start date
   const seen = new Set<string>();
   events = events.filter(e => {
-    const year = e.startDate.slice(0, 4);
-    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + year;
+    const key = e.title.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 30) + e.startDate;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -350,6 +354,13 @@ function geocodeEvents(events: TechEvent[]): TechEvent[] {
   });
 }
 
+// Yesterday in UTC may still be today for a viewer west of UTC.
+function earliestViewerDay(now = new Date()): string {
+  const earliest = new Date(now);
+  earliest.setUTCDate(earliest.getUTCDate() - 1);
+  return earliest.toISOString().slice(0, 10);
+}
+
 function filterEvents(
   events: TechEvent[],
   req: ListTechEventsRequest,
@@ -358,7 +369,9 @@ function filterEvents(
   const { type, mappable } = req;
   const { limit, days } = resolveTechEventsPaging(req, pagingPresence);
 
-  let filtered = [...events];
+  const now = new Date();
+  const earliestDay = earliestViewerDay(now);
+  let filtered = events.filter(e => (e.endDate || e.startDate) >= earliestDay);
 
   if (type && type !== 'all') {
     filtered = TECH_EVENT_TYPES.has(type) ? filtered.filter(e => e.type === type) : [];
@@ -367,9 +380,10 @@ function filterEvents(
     filtered = filtered.filter(e => e.coords && !e.coords.virtual);
   }
   if (days > 0) {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() + days);
-    filtered = filtered.filter(e => new Date(e.startDate) <= cutoff);
+    const cutoff = new Date(now);
+    cutoff.setUTCDate(cutoff.getUTCDate() + days);
+    const cutoffDay = cutoff.toISOString().slice(0, 10);
+    filtered = filtered.filter(e => e.startDate <= cutoffDay);
   }
   if (limit > 0) {
     filtered = filtered.slice(0, limit);
@@ -430,7 +444,9 @@ export async function fetchWidestTechEvents(): Promise<ListTechEventsResponse | 
   // A PARTIAL fetch still caches: one live feed is materially complete
   // (~26 or ~100 events), and refusing it would drop every caller into the
   // empty-response window for as long as the other feed stayed down.
-  const hasUpstreamData = response.events.some(e => e.source !== 'curated');
+  const earliestDay = earliestViewerDay();
+  const hasUpstreamData = response.events.some(e =>
+    e.source !== 'curated' && (e.endDate || e.startDate) >= earliestDay);
   return hasUpstreamData ? response : null;
 }
 
@@ -467,7 +483,8 @@ export async function listTechEvents(
     // `dataAvailable`/`upstreamUnavailable` proto field (as consumer-prices
     // and natural-events have) would model this better than overloading
     // `error`, but that needs a schema change beyond this fix.
-    if (!result || result.events.length === 0) {
+    const earliestDay = earliestViewerDay();
+    if (!result || !result.events.some(e => (e.endDate || e.startDate) >= earliestDay)) {
       return { success: true, count: 0, conferenceCount: 0, mappableCount: 0, lastUpdated: new Date().toISOString(), events: [], error: TECH_EVENTS_UNAVAILABLE_ERROR };
     }
 
@@ -475,6 +492,11 @@ export async function listTechEvents(
     const geocoded = geocodeEvents(result.events);
     return filterEvents(geocoded, req, pagingPresence);
   } catch (error) {
+    // Fixed string only: exception text can carry internals (the shared-cache
+    // backoff error embeds cache-key names). Stays non-empty so the gateway's
+    // no-store contract (getRpcNoStoreReasonFromJson) still applies.
+    console.error('[tech-events] listTechEvents failed:', error instanceof Error ? error.message : String(error));
+    captureSilentError(error, { tags: { route: 'research/list-tech-events', step: 'handler-catch' } });
     return {
       success: false,
       count: 0,
@@ -482,7 +504,7 @@ export async function listTechEvents(
       mappableCount: 0,
       lastUpdated: new Date().toISOString(),
       events: [],
-      error: error instanceof Error ? error.message : String(error),
+      error: 'tech events unavailable: request failed',
     };
   }
 }

@@ -14,10 +14,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   OPENROUTER_FREE_BACKUP_MODEL,
-  OPENROUTER_FREE_PRIMARY_MODEL,
 } from '../scripts/_llm-model-timeouts.mjs';
 import { extractDelimitedBlock } from '../scripts/lib/js-source-structure.mjs';
 import { ACCUMULATOR_RETENTION_MS } from '../scripts/_forecast-evidence-archive.mjs';
+import { dataSourcesPagePaths, readDataSourcesDocs } from './helpers/data-sources-docs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
@@ -42,10 +42,7 @@ const latestBriefPanelText = readFileSync(
   resolve(repoRoot, 'docs/panels/latest-brief.mdx'),
   'utf8',
 );
-const dataSourcesText = readFileSync(
-  resolve(repoRoot, 'docs/data-sources.mdx'),
-  'utf8',
-);
+const dataSourcesText = readDataSourcesDocs();
 const panelNewsFeedsText = readFileSync(
   resolve(repoRoot, 'docs/panels/news-feeds.mdx'),
   'utf8',
@@ -94,6 +91,7 @@ const cooldownDecisionSrc = readFileSync(
   resolve(repoRoot, 'scripts/lib/digest-cooldown-decision.mjs'),
   'utf8',
 );
+const briefStoreSrc = readFileSync(resolve(repoRoot, 'scripts/lib/brief-l10n.mjs'), 'utf8');
 const seedDigestSrc = readFileSync(
   resolve(repoRoot, 'scripts/seed-digest-notifications.mjs'),
   'utf8',
@@ -440,7 +438,7 @@ describe('news digest methodology parity', () => {
 
   it('documents the server news feed inventory in public data-source docs', () => {
     assert.ok(
-      dataSourcesText.includes('source-backed from `shared/news-catalog.json`'),
+      dataSourcesText.includes('source-backed from `scripts/shared/news-catalog.json`'),
       'data sources page must identify the news catalog as the server inventory source of truth',
     );
 
@@ -465,7 +463,7 @@ describe('news digest methodology parity', () => {
       panelNewsFeedsText.includes('server digest feed inventory'),
       'news-feeds panel docs should point readers to disclosed server inventory',
     );
-    for (const [label, text] of [
+      for (const [label, text] of [
       ['news-feeds panel docs', panelNewsFeedsText],
       ['indicators-and-signals panel docs', panelIndicatorsText],
     ]) {
@@ -474,6 +472,16 @@ describe('news digest methodology parity', () => {
         /full upstream source list/i,
         `${label} must not reintroduce the unbacked full upstream source list claim`,
       );
+    }
+
+    for (const lang of ['en', 'zh']) {
+      for (const pagePath of dataSourcesPagePaths(lang)) {
+        const pageText = readFileSync(resolve(repoRoot, pagePath), 'utf8');
+        assert.ok(
+          pageText.length < 80_000,
+          `${pagePath} is ${pageText.length} characters; keep each data-sources page under 80,000 characters (~20K tokens) so extracted text stays within the 25K-token agent page budget`,
+        );
+      }
     }
   });
 
@@ -858,22 +866,20 @@ describe('news digest methodology parity', () => {
       .map((m) => m[1]);
     const sharedModels = {
       OPENROUTER_FREE_BACKUP_MODEL,
-      OPENROUTER_FREE_PRIMARY_MODEL,
-    };
+        };
     const providerModels = [...weeklyBriefSrc.matchAll(/model:\s*(?:'([^']+)'|([A-Z_]+))/g)]
       .map((m) => m[1] || sharedModels[m[2]]);
     const weeklyTemperature = extractNumericConst(weeklyBriefSrc, 'BRIEF_TEMPERATURE');
 
-    assert.deepEqual(providerNames, ['openrouter', 'openrouter-free', 'openrouter-free-backup']);
+    assert.deepEqual(providerNames, ['openrouter', 'openrouter-free-backup']);
     assert.deepEqual(providerModels, [
       'deepseek/deepseek-v4-flash',
-      'google/gemma-4-26b-a4b-it:free',
       'nvidia/nemotron-3.5-super-vl:free',
     ]);
     assert.equal(weeklyTemperature, 0.3);
 
     assertDocMatches(
-      /Regional weekly briefs[\s\S]*tr(?:y|ies) OpenRouter first[\s\S]*`deepseek\/deepseek-v4-flash`[\s\S]*`google\/gemma-4-26b-a4b-it:free`[\s\S]*`nvidia\/nemotron-3\.5-super-vl:free`[\s\S]*temperature\s+`0\.3`/, // pragma: allowlist secret
+      /Regional weekly briefs[\s\S]*tr(?:y|ies) OpenRouter first[\s\S]*`deepseek\/deepseek-v4-flash`[\s\S]*`nvidia\/nemotron-3\.5-super-vl:free`[\s\S]*temperature\s+`0\.3`/, // pragma: allowlist secret
       'regional weekly brief provider order, models, and temperature',
     );
     assertDocMatches(
@@ -913,8 +919,8 @@ describe('news digest methodology parity', () => {
   it('documents brief Redis slot keys and supported digest cadences', () => {
     const latestBriefApiHeader = latestBriefApiSrc.match(/^\/\*\*[\s\S]*?\*\//)?.[0] ?? '';
     assert.ok(
-      seedDigestSrc.includes('const key = `brief:${userId}:${issueSlot}`') &&
-        seedDigestSrc.includes('const latestPointerKey = `brief:latest:${userId}`'),
+      briefStoreSrc.includes("['SETEX', `brief:${userId}:${issueSlot}`") &&
+        briefStoreSrc.includes("['SETEX', `brief:latest:${userId}`"),
       'digest cron must still write slot-keyed brief envelope and latest pointer',
     );
     assert.ok(
@@ -925,12 +931,12 @@ describe('news digest methodology parity', () => {
     );
     assert.match(
       latestBriefApiHeader,
-      /\{ status: 'ready', issueDate, issueSlot, dateLong, greeting,\s*\*\s+threadCount, magazineUrl \}/,
+      /\{ status: 'ready', issueDate, issueSlot, dateLong, greeting,\s*\*\s+threadCount, magazineUrl(, trialEndsAt\?)? \}/,
       'latest-brief header must document the ready response shape including status and issueSlot',
     );
     assert.match(
       latestBriefApiHeader,
-      /\{ status: 'composing', issueDate, issueSlot\? \}/,
+      /\{ status: 'composing', issueDate, issueSlot\?(, trialEndsAt\?)? \}/,
       'latest-brief header must document the composing response shape including issueDate and optional issueSlot',
     );
     assert.match(
