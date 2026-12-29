@@ -487,6 +487,8 @@ export class EventHandlerManager implements AppModule {
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private snapshotIntervalId: ReturnType<typeof setInterval> | null = null;
   private clockIntervalId: ReturnType<typeof setInterval> | null = null;
+  private panelViewObserver: IntersectionObserver | null = null;
+  private panelViewMutationObserver: MutationObserver | null = null;
 
   private readonly idlePauseMs = IDLE_PAUSE_MS;
   private readonly writeUrlState = (): void => {
@@ -707,6 +709,14 @@ export class EventHandlerManager implements AppModule {
     if (this.clockIntervalId) {
       clearInterval(this.clockIntervalId);
       this.clockIntervalId = null;
+    }
+    if (this.panelViewObserver) {
+      this.panelViewObserver.disconnect();
+      this.panelViewObserver = null;
+    }
+    if (this.panelViewMutationObserver) {
+      this.panelViewMutationObserver.disconnect();
+      this.panelViewMutationObserver = null;
     }
     if (this.boundStorageHandler) {
       window.removeEventListener('storage', this.boundStorageHandler);
@@ -3405,6 +3415,8 @@ export class EventHandlerManager implements AppModule {
   }
 
   setupPanelViewTracking(): void {
+    this.panelViewObserver?.disconnect();
+    this.panelViewMutationObserver?.disconnect();
     const viewedPanels = new Set<string>();
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -3418,6 +3430,7 @@ export class EventHandlerManager implements AppModule {
         }
       }
     }, { threshold: 0.3 });
+    this.panelViewObserver = observer;
 
     const grid = document.getElementById('panelsGrid');
     if (grid) {
@@ -3434,6 +3447,7 @@ export class EventHandlerManager implements AppModule {
       // re-scan per childList change is cheap and cannot double-count.
       const lateMounts = new MutationObserver(() => observeGridPanels());
       lateMounts.observe(grid, { childList: true });
+      this.panelViewMutationObserver = lateMounts;
     }
   }
 

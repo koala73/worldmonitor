@@ -18,9 +18,15 @@ export function placeTimeZone(point: { lat: number; lon: number }, atMs = Date.n
   return { zone, abbr: zoneAbbreviation(zone, atMs) };
 }
 
+const ZONE_ABBR_FMT_CACHE = new Map<string, Intl.DateTimeFormat>();
+
 export function zoneAbbreviation(zone: string, atMs: number): string {
-  const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
-    .formatToParts(atMs).find((part) => part.type === 'timeZoneName')?.value ?? 'UTC';
+  let fmt = ZONE_ABBR_FMT_CACHE.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' });
+    if (ZONE_ABBR_FMT_CACHE.size < 128) ZONE_ABBR_FMT_CACHE.set(zone, fmt);
+  }
+  const name = fmt.formatToParts(atMs).find((part) => part.type === 'timeZoneName')?.value ?? 'UTC';
   return name.replace(/^GMT/, 'UTC');
 }
 

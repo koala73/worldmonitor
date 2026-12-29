@@ -20,7 +20,15 @@ const OPTICAL_NAMES: Record<string, string> = { 'sentinel-2': 'Sentinel-2', land
 const readingDate = (reading: WaterReading, ctx: Pick<ReservoirFormatContext, 'locale' | 'nowMs'>) =>
   formatPassDate(new Date(reading.timeMs), ctx.locale, ctx.nowMs);
 
-const number = (value: number, locale: string) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
+const WATER_NUM_FMT = new Map<string, Intl.NumberFormat>();
+const number = (value: number, locale: string) => {
+  let fmt = WATER_NUM_FMT.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+    if (WATER_NUM_FMT.size < 32) WATER_NUM_FMT.set(locale, fmt);
+  }
+  return fmt.format(value);
+};
 
 /** "62.4% open water (318.5 km²) on 9 Nov", then the change since the last reading from the same orbit. */
 export function waterExtentLines(extent: Loaded<WaterExtent>, ctx: ReservoirFormatContext): string[] {

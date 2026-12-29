@@ -1617,7 +1617,8 @@ export class PanelLayoutManager implements AppModule {
     for (const deferred of this.deferredPanelMounts.values()) {
       deferred.observer?.disconnect();
       if (deferred.retryTimer !== null) {
-        clearTimeout(deferred.retryTimer);
+        clearInterval(deferred.retryTimer);
+        deferred.retryTimer = null;
       }
       this.clearDeferredOnlineListener(deferred);
     }
@@ -4449,7 +4450,7 @@ export class PanelLayoutManager implements AppModule {
     if (!placeholder) return;
     deferred.observer?.disconnect();
     if (deferred.retryTimer !== null) {
-      clearTimeout(deferred.retryTimer);
+      clearInterval(deferred.retryTimer);
       deferred.retryTimer = null;
     }
     if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
@@ -4571,10 +4572,21 @@ export class PanelLayoutManager implements AppModule {
       content.replaceChildren(state);
       this.offerReload(state);
     }
+    if (deferred.retryTimer !== null) {
+      clearInterval(deferred.retryTimer);
+      deferred.retryTimer = null;
+    }
     deferred.retryTimer = setInterval(() => {
+      if (this.ctx.isDestroyed) {
+        if (deferred.retryTimer !== null) {
+          clearInterval(deferred.retryTimer);
+          deferred.retryTimer = null;
+        }
+        return;
+      }
       remaining -= 1;
       showRemaining();
-      if (remaining > 0 || this.ctx.isDestroyed) return;
+      if (remaining > 0) return;
       deferred.failed = false;
       deferred.retryAttempts = 0;
       this.observeDeferredPanelShell(key, deferred);
