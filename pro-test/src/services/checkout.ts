@@ -342,6 +342,8 @@ let startCheckoutEntryInFlight = false;
 export async function startCheckout(
   productId: string,
   options?: {
+    /** Display only. Never put review text into a return URL or a payment request. */
+    review?: string;
     referralCode?: string;
     discountCode?: string;
     attributionSource?: string;
@@ -400,14 +402,7 @@ export function trackProAuthUnavailable(
 
 async function startCheckoutInner(
   productId: string,
-  options?: {
-    referralCode?: string;
-    discountCode?: string;
-    attributionSource?: string;
-    checkoutAttribution?: CheckoutAttribution;
-    desktopHandoff?: DesktopCheckoutHandoff;
-    bypassPendingGuard?: boolean;
-  },
+  options?: Parameters<typeof startCheckout>[1],
   trigger: HTMLElement | null = null,
 ): Promise<boolean> {
   let c: LoadedClerk;
@@ -469,7 +464,7 @@ async function startCheckoutInner(
     let form: CheckoutAuthForm = 'sign-up';
     if (!direct) {
       trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', ...fields });
-      const choice = await askCheckoutAuthForm(trigger);
+      const choice = await askCheckoutAuthForm(trigger, options?.review);
       // Another tab can sign in while the chooser is open.
       trackFunnelEvent('checkout-auth-choice', {
         productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice, ...(!c.user && fields),
@@ -1693,11 +1688,14 @@ const PRO_AUTH_FORM_DIALOG_ID = 'wm-pro-auth-form-dialog';
  * Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842).
  * 'cancel' is the Cancel button; 'dismiss' is Escape or a tap outside the dialog.
  */
-function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+function askCheckoutAuthForm(returnFocusTo: HTMLElement | null, review?: string): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+  const summary = review
+    ? `<strong style="display:block;margin-bottom:12px;color:#44ff88;font-size:15px;">${escapeHtml(review)}</strong>`
+    : '';
   return askChoice<CheckoutAuthForm | 'cancel' | 'dismiss'>(
     PRO_AUTH_FORM_DIALOG_ID,
     'Continue to checkout',
-    'Checkout needs a World Monitor account. Secure checkout opens right after.',
+    summary + 'Sign in or create an account. If you sign up by email, we’ll send a verification code. Review the final total with taxes and discounts before you pay.',
     [
       { choice: 'sign-up', label: 'New here? Create account', style: PRIMARY_CHOICE_STYLE },
       { choice: 'sign-in', label: 'Have an account? Sign in', style: SECONDARY_CHOICE_STYLE },

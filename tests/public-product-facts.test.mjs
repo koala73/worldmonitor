@@ -398,6 +398,23 @@ describe('public product facts generation contract', () => {
     assert.equal(summaryPlans['API Business'].price_usd_monthly, plans.api_business.price);
   });
 
+  it('publishes display-only links for every subscription and billing period', () => {
+    const plans = machineReadablePricing().plans;
+    const tiers = JSON.parse(read('pro-test/src/generated/tiers.json'));
+    for (const tier of tiers) {
+      const plan = plans.find(p => p.name === (tier.name === 'API Starter' ? 'API' : tier.name));
+      assert.ok(plan, tier.name);
+      if (!tier.monthlyProductId) {
+        assert.equal(plan.review_urls, undefined);
+        continue;
+      }
+      for (const period of ['monthly', 'annual']) {
+        assert.ok(tier[period + 'ProductId']);
+        assert.equal(plan.review_urls[period], `https://www.worldmonitor.app/pro?billing=${period}#plan-${tier.localeKey}`);
+      }
+    }
+  });
+
   it('distinguishes API keys from MCP access and hands Enterprise enquiries to a human', () => {
     const plans = Object.fromEntries(machineReadablePricing().plans.map(plan => [plan.name, plan]));
     for (const [name, key] of Object.entries({
