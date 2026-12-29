@@ -41,6 +41,7 @@ export interface GetVesselSnapshotResponse {
   snapshot?: VesselSnapshot;
   fetchedAt: number;
   dataAvailable: boolean;
+  positionsWithheld: boolean;
 }
 
 export interface VesselSnapshot {

@@ -2040,7 +2040,7 @@
         "hoursAgo": "{{count}}sa önce",
         "daysAgo": "{{count}}g önce"
       },
-      "breakingAlertsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolamayı boşaltın, ardından tekrar deneyin."
+      "breakingAlertsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin."
     },
     "countryTimeline": {
       "now": "şimdi",
@@ -4730,6 +4730,8 @@
   "common": {
     "loading": "Yükleniyor...",
     "error": "Hata",
+    "openFailed": "Açılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "openFailedOther": "Açılamadı.",
     "noData": "Veri mevcut değil",
     "noDataAvailable": "Veri mevcut değil",
     "retrying": "Tekrar deneniyor...",
@@ -5006,7 +5008,7 @@
     "newTabOptionsHint": "Zaten sahip olduğunuz sekmeler değişmez.",
     "useThisTabPanels": "Bu sekmenin panellerini kullan",
     "useDefaultPanels": "Varsayılan panelleri kullan",
-    "newTabPanelsNotSaved": "Kaydedilemedi. Bu tarayıcı site depolamayı engelliyor.",
+    "newTabPanelsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin.",
     "team": "Takım",
     "teamDashboards": "Takım panoları"
   },
@@ -5495,7 +5497,7 @@
     "cancel": "İptal",
     "saved": "Bu sekme {{countries}} üzerinde odaklanmıştır.",
     "cleared": "Odak temizlendi. Bu sekme tüm dünyayı göstermektedir.",
-    "notSaved": "Kaydedilemedi. Bu tarayıcı site depolamasını engelliyor.",
+    "notSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin.",
     "plusNeighbours_one": "+ {{count}} komşu",
     "plusNeighbours_other": "+ {{count}} komşu",
     "filter": {

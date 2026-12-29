@@ -19,6 +19,7 @@ export interface MapDimensionApplyResult {
   alreadyActive: boolean;
   adjustedLayers: MapDimensionLayerAdjustment[];
   fellBack: boolean;
+  fallbackError?: unknown;
   /** The requested renderer and its SVG fallback both failed to load. */
   rendererFailed: boolean;
   persisted: boolean;
@@ -169,6 +170,7 @@ export async function applyVisibleMapDimension(
     alreadyActive: false,
     adjustedLayers: layerAdjustment.adjustments,
     fellBack,
+    ...(fellBack ? { fallbackError: switchResult?.error } : {}),
     rendererFailed,
     persisted: modePersisted && layerAdjustment.persisted,
   };

@@ -1,4 +1,5 @@
 import type { OrbitalTrackSurface } from '@/app/orbital-watch';
+import { reportOpenFailure } from '@/services/open-failure';
 import { ORBITAL_SHARE_KEY, parseOrbitalShareFragment, withoutOrbitalShareFragment, type OrbitalShareLink } from '@/utils/urlState';
 
 /**
@@ -21,7 +22,8 @@ export function scheduleOrbitalShareLink(link: OrbitalShareLink, delayMs: number
   const timer = window.setTimeout(() => {
     if (isDestroyed()) return;
     void import('@/app/orbital-watch').then(({ openOrbitalShareLink }) =>
-      openOrbitalShareLink(link, document.getElementById('mapContainer'), map()));
+      openOrbitalShareLink(link, document.getElementById('mapContainer'), map()))
+      .catch(reportOpenFailure('orbital-watch'));
   }, delayMs);
   return () => window.clearTimeout(timer);
 }

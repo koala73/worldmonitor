@@ -9,6 +9,8 @@ import {
 } from '../../shared/cloud-preferences-contract';
 import { safeStorageGet } from './safe-storage';
 
+/** Device-local: the dashboard tab the live panel and order keys describe (src/app/live-layout.ts). */
+export const LIVE_LAYOUT_TAB_KEY = 'worldmonitor-live-layout-tab';
 export const LAST_SIGNED_IN_AS_KEY = 'wm-last-signed-in-as';
 export const MARKET_WATCHLIST_STORAGE_KEY = 'wm-market-watchlist-v1';
 export const MARKET_CATALOG_SELECTION_STORAGE_KEY = 'wm-market-catalog-selection-v1';

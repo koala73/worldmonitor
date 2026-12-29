@@ -70,16 +70,28 @@ export function keywordMatcher(lowercaseText: string): (keyword: string) => bool
   };
 }
 
+/** One monitor holds a few keywords; a pasted article would match everything and bury the list. */
+const MONITOR_INPUT_MAX_LENGTH = 300;
+
+/** Older saves can hold repeated and blank keywords. */
+const sameKeywords = (saved: readonly string[], entered: readonly string[]): boolean => {
+  const unique = new Set(saved.filter(Boolean));
+  return unique.size === entered.length && entered.every((keyword) => unique.has(keyword));
+};
+
 export class MonitorPanel extends Panel {
   private monitors: Monitor[] = [];
-  private onMonitorsChange?: (monitors: Monitor[]) => void;
+  private unsaved = false;
+  private onMonitorsChange?: (monitors: Monitor[]) => boolean | void;
   private readonly input = h('input', {
     type: 'text',
     className: 'monitor-input panel-input',
     id: 'monitorKeywords',
     placeholder: t('components.monitor.placeholder'),
+    maxLength: MONITOR_INPUT_MAX_LENGTH,
     onKeypress: (e: Event) => { if ((e as KeyboardEvent).key === 'Enter') this.addMonitor(); },
   }) as HTMLInputElement;
+  private readonly saveError = h('div', { className: 'monitor-save-error', role: 'alert' });
   private readonly monitorsList = h('div', { id: 'monitorsList' });
   private readonly monitorsResults = h('div', { id: 'monitorsResults' });
 
@@ -99,33 +111,44 @@ export class MonitorPanel extends Panel {
 
     // Route through the sanctioned helper (#6557): the monitor UI is the
     // panel's authoritative content — atomic replace with error-state clear.
-    this.setContentNodes(inputContainer, this.monitorsList, this.monitorsResults);
+    this.setContentNodes(inputContainer, this.saveError, this.monitorsList, this.monitorsResults);
 
     this.renderMonitorsList();
   }
 
   private addMonitor(): void {
     const input = this.input;
-    const keywords = input.value.trim();
+    const keywords = [...new Set(input.value.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean))];
 
-    if (!keywords) return;
+    if (keywords.length === 0) return;
+    input.value = '';
+    if (this.monitors.some((monitor) => sameKeywords(monitor.keywords, keywords))) {
+      // Entered again after "try again".
+      if (this.saveError.textContent) this.saveMonitors();
+      return;
+    }
 
     const monitor: Monitor = {
       id: generateId(),
-      keywords: keywords.split(',').map((k) => k.trim().toLowerCase()),
+      keywords,
       color: MONITOR_COLORS[this.monitors.length % MONITOR_COLORS.length] ?? getCSSColor('--status-live'),
     };
 
     this.monitors.push(monitor);
-    input.value = '';
     this.renderMonitorsList();
-    this.onMonitorsChange?.(this.monitors);
+    this.saveMonitors();
   }
 
   public removeMonitor(id: string): void {
     this.monitors = this.monitors.filter((m) => m.id !== id);
     this.renderMonitorsList();
-    this.onMonitorsChange?.(this.monitors);
+    this.saveMonitors();
+  }
+
+  private saveMonitors(): void {
+    const saved = this.onMonitorsChange?.(this.monitors) !== false;
+    this.unsaved = !saved;
+    this.saveError.textContent = saved ? '' : t('dashboardTabs.newTabPanelsNotSaved');
   }
 
   private renderMonitorsList(): void {
@@ -133,7 +156,7 @@ export class MonitorPanel extends Panel {
       ...this.monitors.map((m) =>
         h('span', { className: 'monitor-tag' },
           h('span', { className: 'monitor-tag-color', style: { background: m.color } }),
-          m.keywords.join(', '),
+          m.keywords.filter(Boolean).join(', '),
           h('span', {
             className: 'monitor-tag-remove',
             onClick: () => this.removeMonitor(m.id),
@@ -163,7 +186,7 @@ export class MonitorPanel extends Panel {
       // Use word boundary matching to avoid false positives like "ai" in "train"
       const matchesKeyword = keywordMatcher(searchText);
       this.monitors.forEach((monitor) => {
-        const matched = monitor.keywords.some((kw) => matchesKeyword(kw));
+        const matched = monitor.keywords.some((kw) => kw !== '' && matchesKeyword(kw));
         if (matched) {
           matchedItems.push({ ...item, monitorColor: monitor.color });
         }
@@ -211,7 +234,8 @@ export class MonitorPanel extends Panel {
     );
   }
 
-  public onChanged(callback: (monitors: Monitor[]) => void): void {
+  /** The callback returns false when the monitors could not be saved. */
+  public onChanged(callback: (monitors: Monitor[]) => boolean | void): void {
     this.onMonitorsChange = callback;
   }
 
@@ -219,8 +243,14 @@ export class MonitorPanel extends Panel {
     return [...this.monitors];
   }
 
+  public hasUnsavedChanges(): boolean {
+    return this.unsaved;
+  }
+
   public setMonitors(monitors: Monitor[]): void {
     this.monitors = monitors;
+    this.unsaved = false;
+    this.saveError.textContent = '';
     this.renderMonitorsList();
   }
 }

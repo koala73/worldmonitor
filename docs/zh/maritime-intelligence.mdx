@@ -55,7 +55,7 @@ Route Explorer 是一个键盘优先的工作流，用于规划任意两国之�
 
 | 访问面 | 端点 | 备注 |
 |---|---|---|
-| 船舶快照 | `GET /api/maritime/v1/get-vessel-snapshot` | 用于交通和中断上下文的民用 AIS 时间点视图。 |
+| 船舶快照 | `GET /api/maritime/v1/get-vessel-snapshot` | 用于交通和中断上下文的民用 AIS 时间点视图。单艘船舶的位置只在 World Monitor 应用中显示；API 返回船舶数量、密度和中断。使用 API 范围密钥、运营方密钥或 MCP 时，`include_candidates=true` 或 `include_tankers=true` 不返回位置报告，响应中 `positionsWithheld` 为 `true`；两者都不为 `true` 时它为 `false`。桌面应用使用的桌面范围密钥仍可获得位置报告。此限制只适用于托管服务；Docker 自托管部署会从自己的中继向其任何密钥提供位置。 |
 | 航行警告 | `GET /api/maritime/v1/list-navigational-warnings` | 咽喉要道和海底电缆感知使用的 NGA 海上安全警告。 |
 
 ## WebSocket 架构

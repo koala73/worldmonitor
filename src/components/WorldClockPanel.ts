@@ -135,7 +135,7 @@ function loadSelectedCities(): string[] {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {
       const parsed = JSON.parse(stored) as string[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch { /* ignore */ }
   const home = detectHomeCity();
@@ -255,6 +255,8 @@ export class WorldClockPanel extends Panel {
       }
     });
 
+    window.addEventListener('storage', this.handleStorage);
+
     this.setupDragHandlers();
     this.renderClocks();
     // Patch the live values in place (#4487 INP): rebuilding the whole clock
@@ -265,6 +267,14 @@ export class WorldClockPanel extends Panel {
       if (!this.showingSettings && !this.dragging) this.tickClocks();
     }, 1000);
   }
+
+  /** Another window changed the cities. A drag in progress saves its own list when it ends. */
+  private readonly handleStorage = (e: StorageEvent): void => {
+    if (e.key !== STORAGE_KEY || !e.newValue || this.dragCityId) return;
+    this.selectedCities = loadSelectedCities();
+    if (this.showingSettings) this.renderSettings();
+    else this.renderClocks();
+  };
 
   private toggleSettings(): void {
     this.showingSettings = !this.showingSettings;
@@ -530,6 +540,7 @@ export class WorldClockPanel extends Panel {
   }
 
   destroy(): void {
+    window.removeEventListener('storage', this.handleStorage);
     if (this.tickInterval) {
       clearInterval(this.tickInterval);
       this.tickInterval = null;

@@ -86,6 +86,55 @@ async function search(query: string): Promise<string> {
   return status?.textContent ?? '';
 }
 
+describe('SearchModal long input', () => {
+  it.each(['desktop', 'mobile'] as const)('limits a pasted query on %s', (viewport) => {
+    openModal(viewport, ['Suez Canal']);
+    const { maxLength } = document.querySelector<HTMLInputElement>('.search-input')!;
+    expect(maxLength).toBeGreaterThan(0);
+    expect(maxLength).toBeLessThanOrEqual(200);
+  });
+
+  it('limits a query set by a link or an agent, which maxlength does not cover', () => {
+    openModal('desktop', ['Suez Canal']);
+    modal!.applyQuery('word '.repeat(100_000));
+    expect(document.querySelector<HTMLInputElement>('.search-input')!.value.length).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('SearchModal recent searches', () => {
+  it('keeps a search saved by another window', () => {
+    openModal('desktop', []);
+    const save = (term: string) => Reflect.get(modal!, 'saveRecentSearch').call(modal, term);
+    save('ukraine');
+    localStorage.setItem('worldmonitor_recent_searches', JSON.stringify(['taiwan', 'ukraine']));
+    save('suez');
+    expect(JSON.parse(localStorage.getItem('worldmonitor_recent_searches')!)).toEqual(['suez', 'taiwan', 'ukraine']);
+  });
+
+  it.each(['{}', 'null', '7', '[null, 3, {}]'])('opens and saves when the stored history is %s', (stored) => {
+    localStorage.setItem('worldmonitor_recent_searches', stored);
+    openModal('desktop', []);
+    Reflect.get(modal!, 'saveRecentSearch').call(modal, 'suez');
+    expect(JSON.parse(localStorage.getItem('worldmonitor_recent_searches')!)).toEqual(['suez']);
+  });
+
+  it('keeps searches the browser refused to save until one is saved', () => {
+    const key = 'worldmonitor_recent_searches';
+    localStorage.setItem(key, JSON.stringify(['saved']));
+    openModal('desktop', []);
+    const save = (term: string) => Reflect.get(modal!, 'saveRecentSearch').call(modal, term);
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    save('alpha');
+    save('bravo');
+    modal!.close();
+    modal!.open();
+    expect(Reflect.get(modal!, 'recentSearches')).toEqual(['bravo', 'alpha', 'saved']);
+    spy.mockRestore();
+    save('charlie');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['charlie', 'bravo', 'alpha', 'saved']);
+  });
+});
+
 describe('SearchModal result-status announcements', () => {
   it('applies a SearchAction query to an open modal without a keystroke', () => {
     Object.defineProperty(window, 'innerWidth', {

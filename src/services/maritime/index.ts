@@ -11,7 +11,7 @@ import { recordAisSources } from './ais-sources';
 
 const client = new MaritimeServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
 const snapshotBreaker = createCircuitBreaker<GetVesselSnapshotResponse>({ name: 'Maritime Snapshot', cacheTtlMs: 10 * 60 * 1000, persistCache: true });
-const emptySnapshotFallback: GetVesselSnapshotResponse = { snapshot: undefined, fetchedAt: 0, dataAvailable: false };
+const emptySnapshotFallback: GetVesselSnapshotResponse = { snapshot: undefined, fetchedAt: 0, dataAvailable: false, positionsWithheld: false };
 
 const DISRUPTION_TYPE_REVERSE: Record<string, AisDisruptionType> = {
   AIS_DISRUPTION_TYPE_GAP_SPIKE: 'gap_spike',
@@ -164,6 +164,7 @@ interface ParsedSnapshot {
   disruptions: AisDisruptionEvent[];
   density: AisDensityZone[];
   candidateReports: SnapshotCandidateReport[];
+  positionsWithheld: boolean;
 }
 
 function snapshotContentTimestamp(result: GetVesselSnapshotResponse): number {
@@ -194,10 +195,14 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
     emptySnapshotFallback,
     {
       cacheKey: includeCandidates ? 'candidates' : 'density',
-      shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined && isSnapshotContentFresh(result) && pollId >= lastAppliedPollId,
+      // Withheld replies must not poison recovery after switching callers, and
+      // position-bearing candidate snapshots carry Cache-Control: no-store so
+      // they stay out of persistent IndexedDB storage.
+      shouldCache: (result) => result.dataAvailable && result.snapshot !== undefined && (!includeCandidates || !result.positionsWithheld) && isSnapshotContentFresh(result) && pollId >= lastAppliedPollId,
       evictOnRefreshFailure: includeCandidates,
       // Otherwise a lost AIS feed leaves the last density zones on the map for good.
       maxServeAgeMs: SNAPSHOT_MAX_SERVE_AGE_MS,
+      persist: !includeCandidates,
     },
   );
 
@@ -222,6 +227,7 @@ async function fetchSnapshotPayload(includeCandidates: boolean, signal?: AbortSi
       .filter((e): e is AisDisruptionEvent => e !== null),
     density: snapshot.densityZones.map(toDensityZone),
     candidateReports: snapshot.candidateReports.map(toLegacyCandidateReport),
+    positionsWithheld: response.positionsWithheld === true,
   };
 }
 
@@ -315,7 +321,10 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
 
     if (includeCandidates && pollId > latestCandidateOutcomePollId) {
       latestCandidateOutcomePollId = pollId;
+      // Withheld positions refresh the aggregates only; their empty report
+      // list says nothing about which ships are present.
       candidateDataState = positionCallbacks.size > 0
+        && !snapshot.positionsWithheld
         && Number.isFinite(snapshot.sequence)
         && snapshot.sequence > 0
         && (lastCandidateSequence === 0 || snapshot.sequence > lastCandidateSequence)
@@ -325,6 +334,7 @@ async function pollSnapshot(force = false, signal?: AbortSignal): Promise<void> 
 
     if (
       includeCandidates
+      && !snapshot.positionsWithheld
       && positionCallbacks.size > 0
       && (lastCandidateSequence === 0 || snapshot.sequence > lastCandidateSequence)
     ) {

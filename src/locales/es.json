@@ -4763,6 +4763,8 @@
   "common": {
     "loading": "Cargando...",
     "error": "Error",
+    "openFailed": "No se pudo abrir. Comprueba tu conexión e inténtalo de nuevo.",
+    "openFailedOther": "No se pudo abrir.",
     "noData": "No hay datos disponibles",
     "retrying": "Reintentando...",
     "failedToLoad": "Error al cargar los datos",
@@ -5039,7 +5041,7 @@
     "newTabOptionsHint": "Las pestañas que ya tienes no cambian.",
     "useThisTabPanels": "Usa los paneles de esta pestaña",
     "useDefaultPanels": "Usa los paneles predeterminados",
-    "newTabPanelsNotSaved": "No se pudo guardar. Este navegador está bloqueando el almacenamiento del sitio.",
+    "newTabPanelsNotSaved": "No se pudo guardar. Permite datos del sitio para este sitio o libera espacio de almacenamiento del navegador e intenta de nuevo.",
     "team": "Equipo",
     "teamDashboards": "Dashboards del equipo"
   },
@@ -5528,7 +5530,7 @@
     "cancel": "Cancelar",
     "saved": "Esta pestaña está enfocada en {{countries}}.",
     "cleared": "Enfoque borrado. Esta pestaña muestra el mundo entero.",
-    "notSaved": "No se pudo guardar. Este navegador está bloqueando el almacenamiento del sitio.",
+    "notSaved": "No se pudo guardar. Permite datos del sitio para este sitio o libera espacio de almacenamiento del navegador e intenta de nuevo.",
     "plusNeighbours_one": "+ {{count}} vecino",
     "plusNeighbours_many": "+ {{count}} vecinos",
     "plusNeighbours_other": "+ {{count}} vecinos",

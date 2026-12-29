@@ -101,6 +101,9 @@ async function fetchOne(
     },
     { signal },
   );
+  // An API key or tester cookie gets no ship positions. Its empty list says
+  // nothing about how many tankers there are, so the zone fails instead.
+  if (resp.positionsWithheld) throw new Error('Ship positions are withheld from this caller');
   // An unavailable snapshot is not a zone without tankers.
   if (!resp.dataAvailable || !resp.snapshot) throw new Error('AIS snapshot unavailable');
   const now = Date.now();

@@ -118,13 +118,13 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
       ` : ''}
       <div class="mcp-form-group">
         <label class="mcp-label">${escapeHtml(t('mcp.serverUrl'))}</label>
-        <input class="mcp-input mcp-server-url" type="url"
+        <input class="mcp-input mcp-server-url" type="url" maxlength="2048"
           placeholder="https://my-mcp-server.com/mcp"
           value="${escapeHtml(existing?.serverUrl ?? '')}" />
       </div>
       <div class="mcp-form-group mcp-api-key-group" style="${initialSimpleMode ? '' : 'display:none'}">
         <label class="mcp-label">${escapeHtml(t('mcp.apiKey'))}</label>
-        <input class="mcp-input mcp-api-key" type="text" autocomplete="off"
+        <input class="mcp-input mcp-api-key" type="text" autocomplete="off" maxlength="8192"
           placeholder="${escapeHtml(t('mcp.apiKeyPlaceholder'))}"
           value="${escapeHtml(initialApiKey)}" />
         <span class="mcp-api-key-hint"></span>
@@ -132,7 +132,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
       </div>
       <div class="mcp-form-group mcp-auth-header-group" style="${initialSimpleMode ? 'display:none' : ''}">
         <label class="mcp-label">${escapeHtml(t('mcp.authHeader'))} <span class="mcp-optional">(${t('mcp.optional')})</span></label>
-        <input class="mcp-input mcp-auth-header" type="text"
+        <input class="mcp-input mcp-auth-header" type="text" maxlength="8192"
           placeholder="Authorization: Bearer token123; x-api-key: key456"
           value="${escapeHtml(initialRawHeader)}" />
         <button type="button" class="mcp-auth-mode-btn mcp-to-simple" style="display:none">${escapeHtml(t('mcp.useApiKey'))}</button>
@@ -148,12 +148,12 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
       <div class="mcp-tool-config" style="display:none">
         <div class="mcp-form-group">
           <label class="mcp-label">${escapeHtml(t('mcp.toolArgs'))}</label>
-          <textarea class="mcp-input mcp-tool-args" rows="3" placeholder="{}"></textarea>
+          <textarea class="mcp-input mcp-tool-args" rows="3" maxlength="20000" placeholder="{}"></textarea>
           <span class="mcp-args-error" style="display:none;color:var(--red)"></span>
         </div>
         <div class="mcp-form-group">
           <label class="mcp-label">${escapeHtml(t('mcp.panelTitle'))}</label>
-          <input class="mcp-input mcp-panel-title" type="text"
+          <input class="mcp-input mcp-panel-title" type="text" maxlength="100"
             placeholder="${escapeHtml(t('mcp.panelTitlePlaceholder'))}"
             value="${escapeHtml(existing?.title ?? '')}" />
         </div>

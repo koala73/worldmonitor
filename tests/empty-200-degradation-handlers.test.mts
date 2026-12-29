@@ -85,6 +85,7 @@ describe('empty 200 degraded handler responses', () => {
       snapshot: undefined,
       fetchedAt: 0,
       dataAvailable: false,
+      positionsWithheld: false,
     });
   });
 
