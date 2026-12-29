@@ -302,7 +302,8 @@ export function scoreSources(chokepoint) {
  * records the score sources it saw. disarmed --(score < threshold)--> armed,
  * unless the sources present at delivery but missing now could add back
  * enough points to reach the threshold: the drop may then be the outage, not
- * the disruption ending. Missing state is armed.
+ * the disruption ending. AIS points cannot come back while no active feed covers
+ * the strait (aisCoverageGap), so they do not count. Missing state is armed.
  * A crossing keeps its `pending` delivery id and triggeredAt until it is
  * delivered or re-armed, so a retry is the same event to the receiver.
  *
@@ -314,7 +315,7 @@ export function scoreSources(chokepoint) {
  * subsided (CHOKEPOINT_LIVE_RULE, the in-app chokepoint_disruption rule's
  * hysteresis) and refires at most once per cooldown.
  */
-export function nextChokepointState(previous, score, threshold, sources = {}, { live = null, minLive = 0, nowMs = Date.now(), rule = CHOKEPOINT_LIVE_RULE } = {}) {
+export function nextChokepointState(previous, score, threshold, sources = {}, { live = null, minLive = 0, nowMs = Date.now(), rule = CHOKEPOINT_LIVE_RULE, aisCoverageGap = false } = {}) {
   const withLive = minLive > 0;
   const armed = previous?.armed ?? true;
   const liveOk = !withLive || (Number.isFinite(live) && live >= minLive);
@@ -322,7 +323,7 @@ export function nextChokepointState(previous, score, threshold, sources = {}, { 
   const cooled = !withLive || !Number.isFinite(lastDeliveredMs) || nowMs - lastDeliveredMs >= rule.cooldownMs;
   const fire = armed && score >= threshold && liveOk && cooled;
   const missingPoints = Object.entries(previous?.sources ?? {})
-    .filter(([name, present]) => present && !sources[name])
+    .filter(([name, present]) => present && !sources[name] && !(name === 'ais' && aisCoverageGap))
     .reduce((sum, [name]) => sum + (SCORE_SOURCE_MAX_POINTS[name] ?? 0), 0);
   const subsided = withLive
     ? score + missingPoints < threshold - rule.rearmScoreMargin
@@ -916,7 +917,7 @@ function planChokepointRecord({ record, previous, next, byId, now, triggeredAt, 
     const score = chokepoint.disruptionScore;
     const sources = scoreSources(chokepoint);
     const live = liveSignal(chokepoint);
-    const { fire, state } = nextChokepointState(previous[chokepointId], score, record.alertThreshold, sources, { live, minLive, nowMs: now });
+    const { fire, state } = nextChokepointState(previous[chokepointId], score, record.alertThreshold, sources, { live, minLive, nowMs: now, aisCoverageGap: chokepoint.aisCoverageGap === true });
     next[chokepointId] = state;
     if (!fire) continue;
     state.pending ??= { deliveryId: makeId(), triggeredAt };

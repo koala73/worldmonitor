@@ -138,6 +138,19 @@ describe('planTick state machine', () => {
     assert.equal(ended.nextStates.get(SUB_ID).suez.armed, true, 'a real drop with every source present re-arms');
   });
 
+  it('re-arms a strait that lost AIS coverage since delivery, but not one in an AIS outage', () => {
+    const delivered = { armed: false, lastScore: 75, sources: { navigationalWarnings: true, ais: true, transit: true } };
+    for (const aisCoverageGap of [true, false]) {
+      const { nextStates } = planTick({
+        chokepoints: [chokepoint('suez', 50, { aisSnapshotAvailable: false, aisCoverageGap })],
+        records: [record()],
+        states: new Map([[SUB_ID, { suez: delivered }]]),
+        now: NOW,
+      });
+      assert.equal(nextStates.get(SUB_ID).suez.armed, aisCoverageGap);
+    }
+  });
+
   it('re-arms when the score is below threshold even with every missing source at its maximum', () => {
     const delivered = { armed: false, lastScore: 60, sources: { navigationalWarnings: true, ais: true, transit: true } };
     const ended = planTick({

@@ -150,8 +150,8 @@ message ChokepointInfo {
   TransitSummary transit_summary = 14;
   FlowEstimate flow_estimate = 15;
   WarRiskTier war_risk_tier = 16;
-  // True when NGA warnings returned a valid response, empty list included; a
-  // missing value fails closed.
+  // True on a valid NGA warnings response, empty or not; a missing value
+  // fails closed.
   bool navigational_warnings_available = 17;
   // True when a valid AIS snapshot covers this strait; owns ais_disruptions
   // and congestion_level. A missing value fails closed.

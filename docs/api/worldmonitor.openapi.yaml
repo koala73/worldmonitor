@@ -67103,7 +67103,7 @@ components:
                     type: boolean
                     description: |-
                         True when upstream data is unavailable or partial; an empty chokepoints
-                         array is then degradation, not confirmed zero data.
+                         array is then not confirmed zero data.
                 aisSources:
                     type: array
                     items:
@@ -67173,8 +67173,8 @@ components:
                 navigationalWarningsAvailable:
                     type: boolean
                     description: |-
-                        True when NGA warnings returned a valid response, empty list included; a
-                         missing value fails closed.
+                        True on a valid NGA warnings response, empty or not; a missing value
+                         fails closed.
                 aisSnapshotAvailable:
                     type: boolean
                     description: |-

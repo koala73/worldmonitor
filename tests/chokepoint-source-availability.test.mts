@@ -605,6 +605,8 @@ describe('chokepoint source availability', () => {
         assert.equal(cp.aisDisruptions, 0);
         assert.equal(cp.congestionLevel, '', `${id}: no "normal" congestion from an empty sea`);
         assert.equal(cp.transitSummary?.todayCountsAvailable, false, `${id}: no AIS transit count`);
+        const { todayTotal, todayTanker, todayCargo, todayOther } = cp.transitSummary!;
+        assert.deepEqual([todayTotal, todayTanker, todayCargo, todayOther], [0, 0, 0, 0], `${id}: no count from before the gap`);
         assert.match(cp.description, /No AIS coverage/);
       }
       const hormuz = row('hormuz_strait').transitSummary!;

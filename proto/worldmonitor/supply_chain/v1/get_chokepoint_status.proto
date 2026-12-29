@@ -12,7 +12,7 @@ message GetChokepointStatusResponse {
   // ISO-8601 fetch time; empty only if unavailable (degraded).
   string fetched_at = 2;
   // True when upstream data is unavailable or partial; an empty chokepoints
-  // array is then degradation, not confirmed zero data.
+  // array is then not confirmed zero data.
   bool upstream_unavailable = 3;
   // AIS feeds behind the AIS fields, e.g. "pelyr".
   repeated string ais_sources = 4;

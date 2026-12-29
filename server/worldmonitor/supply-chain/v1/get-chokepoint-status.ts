@@ -613,10 +613,10 @@ async function fetchChokepointData() {
       // carry absence in todayCountsAvailable instead; clients withhold on
       // that flag rather than inferring it from a 0 they cannot interpret.
       transitSummary: ts ? {
-        todayTotal: ts.todayTotal ?? 0,
-        todayTanker: ts.todayTanker ?? 0,
-        todayCargo: ts.todayCargo ?? 0,
-        todayOther: ts.todayOther ?? 0,
+        todayTotal: aisCoverageGap ? 0 : ts.todayTotal ?? 0,
+        todayTanker: aisCoverageGap ? 0 : ts.todayTanker ?? 0,
+        todayCargo: aisCoverageGap ? 0 : ts.todayCargo ?? 0,
+        todayOther: aisCoverageGap ? 0 : ts.todayOther ?? 0,
         todayCountsAvailable: ts.todayTotal != null && !aisCoverageGap,
         wowChangePct: ts.wowChangePct,
         // IMF PortWatch official figures. The proto carries absence as an

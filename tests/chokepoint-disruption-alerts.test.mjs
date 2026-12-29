@@ -14,3 +14,12 @@ test('losing and regaining warnings cannot re-arm a fired disruption alert', () 
   assert.equal(cleared.next.phase, 'armed');
   assert.ok(advance(cleared.next, restored, now).publish);
 });
+
+test('a strait no active AIS feed covers re-arms; an AIS outage does not', () => {
+  const now = 24 * 60 * 60 * 1000;
+  const quiet = { warRiskTier: 'WAR_RISK_TIER_CRITICAL', disruptionScore: 40, navigationalWarningsAvailable: true, aisSnapshotAvailable: false };
+  for (const previous of [{ phase: 'fired', firedAt: 1 }, { phase: 'pending', crossingAt: new Date(1).toISOString() }]) {
+    assert.equal(advance(previous, { ...quiet, aisCoverageGap: true }, now).next.phase, 'armed');
+    assert.equal(advance(previous, { ...quiet, aisCoverageGap: false }, now).next.phase, previous.phase);
+  }
+});
