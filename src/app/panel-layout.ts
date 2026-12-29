@@ -2270,6 +2270,7 @@ export class PanelLayoutManager implements AppModule {
     }
     const isPanels = event.key === STORAGE_KEYS.panels;
     if (!isPanels && event.key !== this.ctx.PANEL_ORDER_KEY && event.key !== `${this.ctx.PANEL_ORDER_KEY}-bottom-set`) return;
+    this.ctx.liveLayout?.noteOtherWindowWrote(event.key, event.newValue);
     if (this.ctx.liveLayout?.isForeign()) {
       this.adoptStoredTabs();
       // Account sync carries the layouts; a copy from here could be the older one.
@@ -2360,11 +2361,15 @@ export class PanelLayoutManager implements AppModule {
         const stored = readStoredTabs();
         const tab = stored.ok ? stored.state?.tabs.find((candidate) => candidate.id === tabId) : undefined;
         if (!tab) return stored.ok;
+        // This window's next save writes every tab from memory.
+        const mine = this.tabsState?.tabs.find((candidate) => candidate.id === tabId);
+        const [panelsStale, orderStale, bottomSetStale] = this.ctx.liveLayout!.stale(tabId);
+        if (mine && panelsStale) tab.panelSettings = mine.panelSettings;
+        if (mine && orderStale) tab.panelOrder = mine.panelOrder;
+        if (mine && bottomSetStale) tab.bottomSet = mine.bottomSet;
         this.readLiveLayoutInto(tab);
         const { panelSettings, panelOrder, bottomSet } = tab;
         const layout = { panelSettings, panelOrder, bottomSet };
-        // This window's next save writes every tab from memory.
-        const mine = this.tabsState?.tabs.find((candidate) => candidate.id === tabId);
         if (mine) Object.assign(mine, structuredClone(layout));
         return storeTabLayout(tabId, layout);
       },

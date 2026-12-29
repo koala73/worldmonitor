@@ -72,6 +72,14 @@ export class LiveLayout {
   }
 
   /**
+   * A storage event: another window wrote `key`. An event for the value a
+   * refused save left in place is a late one, from before that save.
+   */
+  noteOtherWindowWrote(key: string, value: string): void {
+    if (this.refused && this.refused.held.get(key) !== value) this.refused.held.delete(key);
+  }
+
+  /**
    * Save part of this window's layout. When the keys held another tab, all of
    * them are written, and if any write is refused they are all put back: a
    * marker over another tab's panels would open them under this tab on reload.
@@ -92,7 +100,7 @@ export class LiveLayout {
       }
       return refused.length === 0;
     }
-    if (owner !== null && !this.stale(owner).some(Boolean) && !this.keepLayoutOf(owner)) return false;
+    if (owner !== null && !this.keepLayoutOf(owner)) return false;
 
     const before = [LIVE_LAYOUT_TAB_KEY, ...liveKeys(this.panelOrderKey)].map((key) => [key, safeStorageGet(key)] as const);
     const saved = safeStorageSetChecked(LIVE_LAYOUT_TAB_KEY, mine)

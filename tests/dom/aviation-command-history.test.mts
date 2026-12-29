@@ -19,4 +19,12 @@ describe('Aviation command history', () => {
     const shown = [...document.querySelectorAll('.cmd-hist-btn')].map((button) => button.textContent);
     expect(shown).toEqual(stored.includes('ops Dubai') ? ['ops Dubai'] : []);
   });
+
+  it('drops a stored command longer than the input allows', () => {
+    localStorage.setItem(KEY, JSON.stringify(['word '.repeat(100), 'ops Dubai']));
+    bar = new AviationCommandBar();
+    bar.open();
+    const shown = [...document.querySelectorAll('.cmd-hist-btn')].map((button) => button.textContent);
+    expect(shown).toEqual(['ops Dubai']);
+  });
 });

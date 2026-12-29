@@ -330,6 +330,52 @@ describe('dashboard tabs in two windows', () => {
       w.switchToTab('tab-a1-main');
       expect(shown(w.ctx.panelSettings)).toEqual(['markets', 'insights']);
     });
+
+    it('takes an order another window changed and then put back', async () => {
+      const { w, accept } = await changeTabWhileRefusing('order');
+      accept();
+      const original = localStorage.getItem('panel-order')!;
+      for (const order of ['["insights","markets","politics"]', original]) {
+        localStorage.setItem('panel-order', order);
+        w.handleTabsStorage?.({ key: 'panel-order', newValue: order });
+      }
+      w.switchToTab('tab-a1-main');
+      expect(w.order).toEqual(JSON.parse(original));
+    });
+
+    it('is not confused by a late event for the value it could not replace', async () => {
+      const { w, accept } = await changeTabWhileRefusing('order');
+      accept();
+      w.handleTabsStorage?.({ key: 'panel-order', newValue: localStorage.getItem('panel-order') });
+      w.switchToTab('tab-a1-main');
+      expect(w.order).toEqual(['politics', 'markets', 'insights']);
+    });
+
+    it('keeps an order another window saved when this window then stores a different tab', async () => {
+      const { w, accept } = await changeTabWhileRefusing('panels');
+      accept();
+      localStorage.setItem('panel-order', '["insights","markets","politics"]');
+      w.toggle('politics', true);
+      expect(localStorage.getItem('worldmonitor-live-layout-tab')).toBe('tab-a2-energy');
+      expect(shown(storedTab('Main')!.panelSettings)).toEqual(['markets', 'politics']);
+      expect(storedTab('Main')!.panelOrder).toEqual(['insights', 'markets', 'politics']);
+    });
+
+    it('keeps this window\'s newer change to the tab when its record was refused too', async () => {
+      const w = await openWindow();
+      w.toggle('markets', true);
+      const setItem = localStorage.setItem.bind(localStorage);
+      const spy = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+        if (key === PANELS_KEY || key === TABS_KEY) throw new DOMException('full', 'QuotaExceededError');
+        setItem(key, value);
+      });
+      w.toggle('insights', false);
+      w.switchToTab('tab-a2-energy');
+      spy.mockRestore();
+      w.toggle('politics', true);
+      w.switchToTab('tab-a1-main');
+      expect(shown(w.ctx.panelSettings)).toEqual(['markets', 'politics']);
+    });
   });
 
   it('does not leave another tab\'s order under panels the account applied', async () => {
