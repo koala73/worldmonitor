@@ -35,7 +35,6 @@ type WidgetAgentHealth = {
   error?: string;
 };
 
-const MAX_PROMPT_CHARS = 2000;
 const EXAMPLE_PROMPT_KEYS = [
   'widgets.examples.oilGold',
   'widgets.examples.cryptoMovers',
@@ -147,7 +146,7 @@ export function openWidgetChatModal(options: WidgetChatOptions): void {
           <div class="widget-chat-examples-list"></div>
         </div>
         <div class="widget-chat-input-row">
-          <textarea class="widget-chat-input" maxlength="${MAX_PROMPT_CHARS}" placeholder="${t('widgets.inputPlaceholder')}" rows="3"></textarea>
+          <textarea class="widget-chat-input" maxlength="2000" placeholder="${t('widgets.inputPlaceholder')}" rows="3"></textarea>
           <button class="widget-chat-send">${t('widgets.send')}</button>
         </div>
       </section>
@@ -312,7 +311,7 @@ export function openWidgetChatModal(options: WidgetChatOptions): void {
 
     const existing = options.existingSpec;
     const body = JSON.stringify({
-      prompt: prompt.slice(0, MAX_PROMPT_CHARS),
+      prompt: prompt.slice(0, 2000),
       mode: options.mode,
       tier: currentTier,
       currentHtml: currentSessionHtml,

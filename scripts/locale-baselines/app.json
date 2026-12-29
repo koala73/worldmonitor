@@ -107,6 +107,7 @@
   "common.currentVariant": "(current)",
   "common.dismiss": "Dismiss",
   "common.error": "Error",
+  "common.openFailed": "Couldn't open this. Check your connection and try again.",
   "common.exportCsv": "Export CSV",
   "common.exportData": "Export Data",
   "common.exportJson": "Export JSON",

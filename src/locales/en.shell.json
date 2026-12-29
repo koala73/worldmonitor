@@ -1013,6 +1013,7 @@
     }
   },
   "dashboardTabs": {
+    "newTabPanelsNotSaved": "Couldn't save. This browser is blocking site storage.",
     "ariaLabel": "Dashboard tabs",
     "defaultName": "Main",
     "newTabName": "New Tab",
