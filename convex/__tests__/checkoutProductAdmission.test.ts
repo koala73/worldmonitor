@@ -97,19 +97,29 @@ test("relay returns a non-retryable product rejection", async () => {
 });
 
 test.each([
-  { clients: ["Connected via Claude"], direct: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "claude" } },
-  { clients: ["Connected via Claude", "Connected via ChatGPT"], direct: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "claude" } },
-  { clients: ["Connected via Claude", "Connected via Cursor"], direct: undefined, channel: "mcp", expected: {} },
-  { clients: ["Connected via ChatGPT"], direct: undefined, channel: "mcp", expected: {} },
-  { clients: ["Connected via Claude"], direct: "cursor", channel: "mcp", expected: { wm_mcp_client: "cursor" } },
-  { clients: ["Connected via Claude"], direct: "cursor", channel: undefined, expected: {} },
-])("relay records MCP client evidence for $clients with source $direct and channel $channel", async ({ clients, direct, channel, expected }) => {
+  { clients: ["Connected via Claude"], direct: undefined, directName: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "claude" } },
+  { clients: ["Connected via Perplexity"], direct: undefined, directName: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "perplexity" } },
+  { clients: ["Connected via Hermes Agent"], direct: undefined, directName: undefined, isChatGpt: false, channel: "mcp", expected: { wm_mcp_connected_client: "other", wm_mcp_connected_client_name: "Hermes Agent" } },
+  { clients: ["Connected via Claude", "Connected via ChatGPT"], direct: undefined, directName: undefined, channel: "mcp", expected: { wm_mcp_connected_client: "claude" } },
+  { clients: ["Connected via Claude", "Connected via Cursor"], direct: undefined, directName: undefined, channel: "mcp", expected: {} },
+  { clients: ["Connected via ChatGPT"], direct: undefined, directName: undefined, channel: "mcp", expected: {} },
+  { clients: ["Connected via Claude"], direct: "cursor", directName: "Cursor", channel: "mcp", expected: { wm_mcp_client: "cursor" } },
+  { clients: ["Connected via Claude"], direct: "perplexity", directName: "Perplexity", channel: "mcp", expected: { wm_mcp_client: "perplexity" } },
+  { clients: ["Connected via Claude"], direct: "other", directName: "Hermes Agent", channel: "mcp", expected: { wm_mcp_client: "other", wm_mcp_client_name: "Hermes Agent" } },
+  { clients: ["Connected via Claude"], direct: "other", directName: "Unknown Client", channel: "mcp", expected: { wm_mcp_client: "other" } },
+  { clients: ["Connected via Claude"], direct: "cursor", directName: "Cursor", channel: undefined, expected: {} },
+])("relay records MCP client evidence for $clients with source $direct ($directName) and channel $channel", async ({ clients, direct, directName, isChatGpt, channel, expected }) => {
   vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
   vi.mocked(createDodoCheckoutSession).mockResolvedValue({ checkout_url: "https://checkout.example/session" });
   const t = convexTest(schema, modules);
   await t.run(async (ctx) => {
     for (const name of clients) {
-      await ctx.db.insert("mcpProTokens", { userId: buyer.subject, name, createdAt: Date.now() });
+      await ctx.db.insert("mcpProTokens", {
+        userId: buyer.subject,
+        name,
+        ...(isChatGpt !== undefined ? { isChatGpt } : {}),
+        createdAt: Date.now(),
+      });
     }
   });
 
@@ -122,11 +132,43 @@ test.each([
       attributionSource: "mcp-upgrade-web",
       checkoutChannel: channel,
       mcpClientSource: direct,
+      mcpClientName: directName,
     }),
   });
   expect(response.status).toBe(200);
   const metadata = vi.mocked(createDodoCheckoutSession).mock.calls[0][0].metadata ?? {};
   expect(Object.fromEntries(Object.entries(metadata).filter(([key]) => key.startsWith("wm_mcp_")))).toEqual(expected);
+});
+
+test("relay upgrades legacy Perplexity grant stored with clientSource=other to perplexity", async () => {
+  vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-relay-secret");
+  vi.mocked(createDodoCheckoutSession).mockResolvedValue({ checkout_url: "https://checkout.example/session" });
+  const t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    await ctx.db.insert("mcpProTokens", {
+      userId: buyer.subject,
+      name: "Connected via Perplexity",
+      clientSource: "other",
+      isChatGpt: false,
+      createdAt: Date.now(),
+    });
+  });
+
+  const response = await t.fetch("/relay/create-checkout", {
+    method: "POST",
+    headers: { Authorization: "Bearer synthetic-relay-secret", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId: buyer.subject,
+      productId: PRODUCT_CATALOG.pro_monthly_mcp.dodoProductId,
+      attributionSource: "mcp-upgrade-web",
+      checkoutChannel: "mcp",
+    }),
+  });
+  expect(response.status).toBe(200);
+  const metadata = vi.mocked(createDodoCheckoutSession).mock.calls[0][0].metadata ?? {};
+  expect(Object.fromEntries(Object.entries(metadata).filter(([key]) => key.startsWith("wm_mcp_")))).toEqual({
+    wm_mcp_connected_client: "perplexity",
+  });
 });
 
 test.each(["currentForCheckout", "selfServe"] as const)("requires %s independently", async (flag) => {

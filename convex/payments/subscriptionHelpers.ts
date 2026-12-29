@@ -28,7 +28,7 @@ import {
 } from "../lib/identitySigning";
 import { DEV_USER_ID, isDev } from "../lib/auth";
 import { isChargedEventType, recordUnattributedEvent } from "./unattributedPayments";
-import { normalizeAgentClientSource } from "../../shared/agent-client-source";
+import { normalizeAgentClientSource, normalizeMcpClientName } from "../../shared/agent-client-source";
 import { MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE, normalizeCheckoutAttributionSource } from "../../shared/mcp-attribution";
 import { acquisitionFromCheckoutMetadata } from "../../shared/acquisition-source";
 import { extractCorporateEmailDomain } from "../../shared/free-email-domains";
@@ -2255,8 +2255,14 @@ export function buildConversionContext(input: {
     mcpClientSource: fromMcpUpgrade
       ? normalizeAgentClientSource(input.metadata?.wm_mcp_client)
       : undefined,
+    mcpClientName: fromMcpUpgrade
+      ? normalizeMcpClientName(input.metadata?.wm_mcp_client_name) ?? undefined
+      : undefined,
     mcpConnectedClientSource: fromMcpUpgrade
       ? normalizeAgentClientSource(input.metadata?.wm_mcp_connected_client)
+      : undefined,
+    mcpConnectedClientName: fromMcpUpgrade
+      ? normalizeMcpClientName(input.metadata?.wm_mcp_connected_client_name) ?? undefined
       : undefined,
     referralCode,
     referrerEmail: referralCode ? input.referrerEmail?.trim() || undefined : undefined,
