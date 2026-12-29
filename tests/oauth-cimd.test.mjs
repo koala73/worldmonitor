@@ -659,6 +659,7 @@ describe('CIMD — rejected documents and client_ids', () => {
     it('refuses a stored redirect_uri carrying a fragment or credentials', () => {
       for (const uri of [
         'http://localhost:8787/callback#x',
+        'http://localhost:8787/callback#',
         'http://127.0.0.1:33418/#evil',
         'http://[::1]/oauth_callback#x',
         'http://user:pw@localhost:8787/callback',

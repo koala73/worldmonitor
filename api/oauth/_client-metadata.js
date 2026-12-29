@@ -417,12 +417,13 @@ export function clientAllowsRedirectUri(client, redirectUri) {
     // branch below refuses, so the authorization endpoint fails closed rather
     // than relying on what registration happened to accept at the time.
     // RFC 6749 §3.1.2: a redirection endpoint URI MUST NOT carry a fragment.
+    // Look for the '#' itself: URL.hash is empty for a bare trailing one.
     // Every registered value is parseable — the hosted allowlist entries are
     // absolute URLs and the loopback branch parses before admitting — so an
     // unparseable one is corrupt state, not a shape to honour.
     let u;
     try { u = new URL(redirectUri); } catch { return false; }
-    return !u.username && !u.password && !u.hash;
+    return !u.username && !u.password && !redirectUri.includes('#');
   }
 
   if (encoder.encode(redirectUri).byteLength > MAX_REDIRECT_URI_BYTES) return false;
