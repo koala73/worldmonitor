@@ -6887,7 +6887,7 @@ export class DeckGLMap {
       return;
     }
     existing?.remove();
-    this.container.querySelector('.layer-help-popup')?.remove();
+    document.querySelector('.layer-help-popup')?.remove();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
 
     const def = getLayersForVariant((SITE_VARIANT || 'full') as MapVariant, 'deck').find(item => item.key === layer);
@@ -6913,7 +6913,7 @@ export class DeckGLMap {
 
   /** Show layer help popup explaining each layer */
   private showLayerHelp(): void {
-    const existing = this.container.querySelector('.layer-help-popup');
+    const existing = document.querySelector('.layer-help-popup');
     if (existing) {
       existing.remove();
       return;
@@ -7062,7 +7062,21 @@ export class DeckGLMap {
         ? financeHelpContent
         : fullHelpContent, "legacy direct innerHTML migration"));
 
-    popup.querySelector('.layer-help-close')?.addEventListener('click', () => popup.remove());
+    let closeOutsideHandler: ((e: MouseEvent) => void) | null = null;
+    const closeKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePopup();
+    };
+    const closePopup = () => {
+      popup.remove();
+      document.removeEventListener('keydown', closeKeyHandler);
+      if (closeOutsideHandler) {
+        document.removeEventListener('click', closeOutsideHandler);
+        closeOutsideHandler = null;
+      }
+    };
+
+    popup.querySelector('.layer-help-close')?.addEventListener('click', closePopup);
+    document.addEventListener('keydown', closeKeyHandler);
 
     // Prevent scroll events from propagating to map
     const content = popup.querySelector('.layer-help-content');
@@ -7073,16 +7087,15 @@ export class DeckGLMap {
 
     // Close on click outside
     setTimeout(() => {
-      const closeHandler = (e: MouseEvent) => {
-        if (!popup.contains(e.target as Node)) {
-          popup.remove();
-          document.removeEventListener('click', closeHandler);
-        }
+      if (!popup.isConnected) return;
+      closeOutsideHandler = (e: MouseEvent) => {
+        if (!popup.contains(e.target as Node)) closePopup();
       };
-      document.addEventListener('click', closeHandler);
+      document.addEventListener('click', closeOutsideHandler);
     }, 100);
 
-    this.container.appendChild(popup);
+    const host = window.matchMedia('(max-width: 768px)').matches ? document.body : this.container;
+    host.appendChild(popup);
   }
 
   private createLegend(): void {
