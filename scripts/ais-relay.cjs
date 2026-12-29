@@ -24,6 +24,7 @@ const { execFile } = require('child_process');
 const crypto = require('crypto');
 const { isIP } = require('node:net');
 const { MIMEType } = require('node:util');
+const { Worker } = require('node:worker_threads');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
 const { parseProxyConfig, proxyFetch, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
@@ -210,7 +211,8 @@ const {
   classifyAisFailure,
   createAisReconnectPolicy,
 } = require('../shared/ais-watchdog.js');
-const { resolveAisFeeds } = require('../shared/ais-feeds.js');
+const { resolveAisFeeds, sanitizeLogField } = require('../shared/ais-feeds.js');
+const PELYR_WORKER_PATH = path.join(__dirname, 'lib', 'pelyr-worker.mjs');
 const chinaCountryStockIndexHelpersPromise = import('./_country-stock-index.mjs');
 // Terminal handler attached AT DECLARATION. This promise is created at module
 // load but not awaited until seedWeatherAlerts() runs, so without a .catch()
@@ -11414,11 +11416,14 @@ function getRelayRollingMetrics() {
       last429At: openskyLast429At ? new Date(openskyLast429At).toISOString() : null,
       requestSpacingMs: OPENSKY_REQUEST_SPACING_MS,
     },
-    // The counters describe the primary. Readiness describes AIS as a whole.
+    // The counters describe the primary. Readiness, queue depth and pause state
+    // describe AIS as a whole so top-level /health fields stay consistent.
     ais: {
       ...describeAisFeed(aisFeeds[0], nowMs),
       enabled: aisFeeds.some((feed) => feed.enabled),
       connected: isAisConnected(),
+      currentQueue: getTotalUpstreamQueueSize(),
+      upstreamPaused: aisFeeds.some((feed) => feed.paused),
       ...getAisPositionFreshness(nowMs),
       positionFreshnessMs: AIS_POSITION_FRESHNESS_MS,
       positionStaleMs: AIS_POSITION_STALE_MS,
@@ -11693,9 +11698,13 @@ function getUpstreamQueueSize(feed) {
   return feed.queue.length - feed.queueReadIndex;
 }
 
+function getTotalUpstreamQueueSize() {
+  return aisFeeds.reduce((sum, item) => sum + getUpstreamQueueSize(item), 0);
+}
+
 function enqueueUpstreamMessage(feed, raw) {
   feed.queue.push(raw);
-  sampleRelayQueueSize(getUpstreamQueueSize(feed));
+  sampleRelayQueueSize(getTotalUpstreamQueueSize());
 }
 
 function dequeueUpstreamMessage(feed) {
@@ -11713,7 +11722,7 @@ function clearUpstreamQueue(feed) {
   feed.queue = [];
   feed.queueReadIndex = 0;
   feed.drainScheduled = false;
-  sampleRelayQueueSize(0);
+  sampleRelayQueueSize(getTotalUpstreamQueueSize());
 }
 
 function evictMapByTimestamp(map, maxSize, getTimestamp) {
@@ -11959,10 +11968,18 @@ function processAisPosition(record, feed) {
   updateVesselChokepoints(mmsi, lat, lon);
   transitTracker.observe(mmsi, lat, lon, classifyVesselType(shipType), now);
 
-  // This fix may come from a feed that has not typed the ship yet. The other feed's
-  // report is then an older position, so drop it instead of serving it.
+  // Only drop another feed's active tanker/military report when this feed has
+  // authoritative type metadata to replace or reclassify it, or when the other
+  // feed's report has gone stale past AIS_POSITION_FRESHNESS_MS. Never mix two
+  // providers' fields, and never erase an active report merely because this
+  // feed has not received Type 5 static data yet.
+  const hasAuthoritativeType = shipType != null;
   for (const reports of [candidateReports, tankerReports]) {
-    if ((reports.get(mmsi)?.source ?? source) !== source) reports.delete(mmsi);
+    const existing = reports.get(mmsi);
+    if (!existing || (existing.source ?? source) === source) continue;
+    if (hasAuthoritativeType || now - (existing.timestamp || 0) > AIS_POSITION_FRESHNESS_MS) {
+      reports.delete(mmsi);
+    }
   }
 
   if (isLikelyMilitaryCandidate({ mmsi, name, shipType })) {
@@ -12065,18 +12082,20 @@ function cleanupAggregates() {
       vesselMeta.delete(mmsi);
     }
   }
-  // Per-feed hard size cap as defense-in-depth against a high-churn or hostile
-  // upstream evicting static metadata owned by a quieter peer feed.
-  for (const feed of aisFeeds) {
-    if (!feed.id) continue;
+  // Per-feed hard size cap split across enabled feeds so total vesselMeta stays
+  // bounded by MAX_VESSEL_META while preventing a high-churn upstream from
+  // evicting static metadata owned by a quieter peer feed.
+  const activeMetaFeeds = aisFeeds.filter((feed) => feed.id && feed.enabled !== false);
+  const perFeedMetaCap = Math.max(1, Math.floor(MAX_VESSEL_META / Math.max(1, activeMetaFeeds.length)));
+  for (const feed of activeMetaFeeds) {
     const prefix = `${feed.id}:`;
     const owned = [];
     for (const [key, entry] of vesselMeta) {
       if (key.startsWith(prefix)) owned.push([key, entry.lastSeen || 0]);
     }
-    if (owned.length > MAX_VESSEL_META) {
+    if (owned.length > perFeedMetaCap) {
       owned.sort((a, b) => a[1] - b[1]);
-      const toEvict = owned.length - MAX_VESSEL_META;
+      const toEvict = owned.length - perFeedMetaCap;
       for (let i = 0; i < toEvict; i++) vesselMeta.delete(owned[i][0]);
     }
   }
@@ -17273,10 +17292,45 @@ function connectUpstream(feed) {
 
   console.log(`[Relay] Connecting to ${feed.label}...`);
   feed.metrics.connectionAttempts++;
-  const socket = new WebSocket(feed.url, {
-    handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
-    headers: feed.headers,
-  });
+
+  let socket;
+  let worker = null;
+  let workerReadyState = WebSocket.CONNECTING;
+  let workerTerminateTimer = null;
+
+  if (feed.useWorker) {
+    worker = new Worker(PELYR_WORKER_PATH, {
+      workerData: {
+        url: feed.url,
+        headers: feed.headers,
+        testBbox: feed.testBbox,
+        handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
+      },
+    });
+    socket = {
+      get readyState() {
+        return workerReadyState;
+      },
+      terminate() {
+        if (workerReadyState === WebSocket.CLOSED) return;
+        workerReadyState = WebSocket.CLOSED;
+        try { worker.postMessage({ type: 'terminate' }); } catch {}
+        if (!workerTerminateTimer) {
+          workerTerminateTimer = setTimeout(() => {
+            workerTerminateTimer = null;
+            worker.terminate().catch(() => {});
+          }, 250);
+          workerTerminateTimer.unref?.();
+        }
+      },
+    };
+  } else {
+    socket = new WebSocket(feed.url, {
+      handshakeTimeout: AIS_HANDSHAKE_TIMEOUT_MS,
+      headers: feed.headers,
+    });
+  }
+
   let socketServedData = false;
   let socketFailureRecorded = false;
   let socketOpenedAt = 0;
@@ -17284,13 +17338,28 @@ function connectUpstream(feed) {
   let socketHttpStatus = 0;
   let socketRetryAfterMs = null;
   let positionWatchdogTimer = null;
+
+  const invalidateSnapshotIfAvailabilityChanged = () => {
+    if (!lastSnapshot) return;
+    const freshness = getAisPositionFreshness();
+    const cachedSources = Array.isArray(lastSnapshot.sources) ? lastSnapshot.sources.join(',') : '';
+    if (
+      lastSnapshot.status.connected !== isAisConnected()
+      || lastSnapshot.status.currentPositionReady !== freshness.currentPositionReady
+      || lastSnapshot.status.positionStale !== freshness.positionStale
+      || cachedSources !== getAisSources().join(',')
+    ) {
+      lastSnapshotAt = 0;
+    }
+  };
+
   feed.socket = socket;
   feed.lastPositionAt = 0;
   feed.lastPositionMono = 0;
   feed.socketOpenedMono = 0;
-  lastSnapshotAt = 0;
   clearUpstreamQueue(feed);
   feed.paused = false;
+  invalidateSnapshotIfAvailabilityChanged();
 
   // The single place a socket outcome becomes: health telemetry, the failure the
   // reconnect policy sees, and the delay the next attempt uses. Exactly one outcome
@@ -17342,13 +17411,18 @@ function connectUpstream(feed) {
   // path that forgot one of these fields would wedge the reconnect.
   const releaseUpstreamSocket = () => {
     clearPositionWatchdog();
+    if (workerTerminateTimer) {
+      clearTimeout(workerTerminateTimer);
+      workerTerminateTimer = null;
+    }
+    workerReadyState = WebSocket.CLOSED;
     feed.socket = null;
     feed.lastPositionAt = 0;
     feed.lastPositionMono = 0;
     feed.socketOpenedMono = 0;
-    lastSnapshotAt = 0;
     clearUpstreamQueue(feed);
     feed.paused = false;
+    invalidateSnapshotIfAvailabilityChanged();
   };
 
   const armPositionWatchdog = () => {
@@ -17375,10 +17449,28 @@ function connectUpstream(feed) {
     positionWatchdogTimer.unref?.();
   };
 
-  const scheduleUpstreamDrain = () => {
-    if (feed.drainScheduled) return;
-    feed.drainScheduled = true;
-    setImmediate(drainUpstreamQueue);
+  const recordAcceptedFrame = (acceptedType) => {
+    // A successful WebSocket upgrade or arbitrary JSON frame is not AIS
+    // recovery. Only a validated frame accepted into relay state resets
+    // provider failure telemetry and reconnect backoff.
+    if (!socketServedData) {
+      socketServedData = true;
+      feed.metrics.success++;
+      feed.metrics.lastSuccessAt = Date.now();
+      feed.metrics.lastFailure = null;
+    }
+    // Valid data is the ONLY event that proves the feed works, so it is also
+    // the only one that clears the ladder, the throttle escalation and a
+    // refused credential.
+    feed.policy.onAcceptedFrame();
+    if (acceptedType === 'position') {
+      const nowMs = Date.now();
+      feed.lastPositionAt = nowMs;
+      feed.lastPositionMono = monoNow();
+      feed.lastObservedMono = feed.lastPositionMono;
+      armPositionWatchdog();
+      invalidateSnapshotIfAvailabilityChanged();
+    }
   };
 
   const onFeedError = (message, statusCode = 0) => {
@@ -17388,8 +17480,142 @@ function connectUpstream(feed) {
     socket.terminate();
   };
 
+  const handleUpstreamClose = (code, rawReason) => {
+    if (feed.socket !== socket) return;
+    const { statusCode = 0, reconnectAfterMs = null } = feed.closeDetail?.(code) ?? {};
+    const reasonText = sanitizeLogField(rawReason ?? '');
+    if (!relayShuttingDown && !socketFailureRecorded) {
+      const failure = classifyAisFailure({ message: reasonText, statusCode });
+      if (failure.kind !== 'rate-limit') feed.policy.onCleanClose();
+      recordUpstreamOutcome({
+        // A generic policy close can mean a malformed subscription, not auth.
+        message: failure.kind === 'transport' ? '' : reasonText,
+        statusCode,
+        servedData: socketServedData,
+        positionTimedOut: socketPositionTimedOut,
+      });
+    }
+    if (reconnectAfterMs) {
+      feed.pendingReconnectDelayMs = Math.max(feed.pendingReconnectDelayMs ?? 0, reconnectAfterMs);
+    }
+    releaseUpstreamSocket();
+    console.log(`[Relay] Disconnected from ${feed.label} (code=${code ?? 'unknown'}${reasonText ? `, reason=${reasonText}` : ''})`);
+    scheduleUpstreamReconnect(feed);
+  };
+
+  const handleUnexpectedResponse = (statusCode, retryAfterHeader) => {
+    if (feed.socket !== socket) return;
+    socketHttpStatus = Number(statusCode) || 0;
+    socketRetryAfterMs = parseRetryAfterHeaderMs(retryAfterHeader);
+    recordUpstreamOutcome({
+      statusCode: socketHttpStatus,
+      retryAfterMs: socketRetryAfterMs,
+      message: `Unexpected server response: ${socketHttpStatus}`,
+    });
+    if (!relayShuttingDown) {
+      releaseUpstreamSocket();
+      scheduleUpstreamReconnect(feed);
+    }
+  };
+
+  if (worker) {
+    worker.on('message', (msg) => {
+      if (feed.socket !== socket) return;
+      switch (msg?.type) {
+        case 'open': {
+          workerReadyState = WebSocket.OPEN;
+          console.log(`[Relay] Connected to ${feed.label}`);
+          socketOpenedAt = Date.now();
+          feed.socketOpenedMono = monoNow();
+          armPositionWatchdog();
+          invalidateSnapshotIfAvailabilityChanged();
+          break;
+        }
+        case 'batch': {
+          const frames = Number(msg.frames) || 0;
+          const prevCount = messageCount;
+          messageCount += frames;
+          feed.messageCount += frames;
+          if (frames > 0 && Math.floor(prevCount / 5000) < Math.floor(messageCount / 5000)) {
+            const mem = process.memoryUsage();
+            console.log(`[Relay] ${messageCount} msgs, ${clients.size} ws-clients, ${vessels.size} vessels, queue=${getTotalUpstreamQueueSize()}, dropped=${droppedMessages}, rss=${(mem.rss / 1024 / 1024).toFixed(0)}MB heap=${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB, cache: opensky=${openskyResponseCache.size} opensky_neg=${openskyNegativeCache.size} rss_feed=${rssResponseCache.size} rss_neg=${rssNegativeCache.size} rss_backoff=${rssFailureCount.size}`);
+          }
+          let acceptedStatic = false;
+          let acceptedPosition = false;
+          for (const rec of msg.statics ?? []) {
+            if (processAisStatic(rec, feed)) acceptedStatic = true;
+          }
+          for (const rec of msg.positions ?? []) {
+            if (processAisPosition(rec, feed)) {
+              // Advance lastObservedMono on the first accepted position so a
+              // recovery batch applies the sharedBlindMs outage shift at most
+              // once instead of repeating a full-map scan and erasing real
+              // pre-outage ship silence for every position in the batch.
+              if (!acceptedPosition) {
+                feed.lastObservedMono = monoNow();
+                acceptedPosition = true;
+              }
+            }
+          }
+          if (acceptedPosition) recordAcceptedFrame('position');
+          else if (acceptedStatic) recordAcceptedFrame('static');
+          try { worker.postMessage({ type: 'ack' }); } catch {}
+          break;
+        }
+        case 'log': {
+          const level = msg.level === 'warn' || msg.level === 'error' ? msg.level : 'log';
+          console[level](`[Relay] ${feed.label} ${msg.message}`);
+          break;
+        }
+        case 'feedError':
+          console.error(`[Relay] ${feed.label} error ${msg.message}`);
+          onFeedError(msg.message, msg.statusCode || 0);
+          break;
+        case 'error':
+          recordUpstreamOutcome({
+            message: String(msg.message || ''),
+            statusCode: socketHttpStatus,
+            retryAfterMs: socketRetryAfterMs,
+          });
+          console.error(`[Relay] ${feed.label} upstream error:`, String(msg.message || ''));
+          break;
+        case 'unexpectedResponse':
+          handleUnexpectedResponse(msg.statusCode, msg.retryAfterHeader);
+          break;
+        case 'close':
+          handleUpstreamClose(msg.code, msg.reason);
+          break;
+      }
+    });
+
+    worker.on('error', (err) => {
+      const message = sanitizeLogField(err?.message || 'worker error');
+      recordUpstreamOutcome({ message, statusCode: socketHttpStatus, retryAfterMs: socketRetryAfterMs });
+      console.error(`[Relay] ${feed.label} worker error:`, message);
+    });
+
+    worker.on('exit', (exitCode) => {
+      if (feed.socket !== socket) return;
+      handleUpstreamClose(exitCode === 0 ? 1006 : exitCode, exitCode === 0 ? '' : `worker exited (${exitCode})`);
+    });
+    return;
+  }
+
+  const scheduleUpstreamDrain = () => {
+    if (feed.drainScheduled) return;
+    feed.drainScheduled = true;
+    setImmediate(drainUpstreamQueue);
+  };
+
   const sendSubscription = (message) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    if (socket.readyState !== WebSocket.OPEN) return;
+    try {
+      socket.send(JSON.stringify(message));
+    } catch (err) {
+      const errMsg = sanitizeLogField(err?.message || 'subscription write failed') || 'subscription write failed';
+      console.error(`[Relay] ${feed.label} subscription write failed: ${errMsg}`);
+      onFeedError(errMsg);
+    }
   };
 
   const drainUpstreamQueue = () => {
@@ -17410,30 +17636,7 @@ function connectUpstream(feed) {
       if (!raw) break;
       const acceptedType = processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription });
       if (socketFailureRecorded) return;
-      if (acceptedType) {
-        // A successful WebSocket upgrade or arbitrary JSON frame is not AIS
-        // recovery. Only a validated frame accepted into relay state resets
-        // provider failure telemetry and reconnect backoff.
-        if (!socketServedData) {
-          socketServedData = true;
-          feed.metrics.success++;
-          feed.metrics.lastSuccessAt = Date.now();
-          feed.metrics.lastFailure = null;
-        }
-        // Valid data is the ONLY event that proves the feed works, so it is also
-        // the only one that clears the ladder, the throttle escalation and a
-        // refused credential.
-        feed.policy.onAcceptedFrame();
-        if (acceptedType === 'position') {
-          const wasCurrentPositionReady = getFeedPositionFreshness(feed).currentPositionReady;
-          const nowMs = Date.now();
-          feed.lastPositionAt = nowMs;
-          feed.lastPositionMono = monoNow();
-          feed.lastObservedMono = feed.lastPositionMono;
-          armPositionWatchdog();
-          if (!wasCurrentPositionReady) lastSnapshotAt = 0;
-        }
-      }
+      if (acceptedType) recordAcceptedFrame(acceptedType);
       processed++;
     }
 
@@ -17465,6 +17668,7 @@ function connectUpstream(feed) {
     socketOpenedAt = Date.now();
     feed.socketOpenedMono = monoNow();
     armPositionWatchdog();
+    invalidateSnapshotIfAvailabilityChanged();
     if (feed.subscription) sendSubscription(feed.subscription);
   });
 
@@ -17488,27 +17692,7 @@ function connectUpstream(feed) {
   });
 
   socket.on('close', (code, reason) => {
-    if (feed.socket === socket) {
-      const { statusCode = 0, reconnectAfterMs = null } = feed.closeDetail?.(code) ?? {};
-      if (!relayShuttingDown && !socketFailureRecorded) {
-        const message = reason.toString();
-        const failure = classifyAisFailure({ message, statusCode });
-        if (failure.kind !== 'rate-limit') feed.policy.onCleanClose();
-        recordUpstreamOutcome({
-          // A generic policy close can mean a malformed subscription, not auth.
-          message: failure.kind === 'transport' ? '' : message,
-          statusCode,
-          servedData: socketServedData,
-          positionTimedOut: socketPositionTimedOut,
-        });
-      }
-      if (reconnectAfterMs) {
-        feed.pendingReconnectDelayMs = Math.max(feed.pendingReconnectDelayMs ?? 0, reconnectAfterMs);
-      }
-      releaseUpstreamSocket();
-      console.log(`[Relay] Disconnected from ${feed.label}`);
-      scheduleUpstreamReconnect(feed);
-    }
+    handleUpstreamClose(code, reason ? reason.toString() : '');
   });
 
   socket.on('error', (err) => {
@@ -17534,18 +17718,7 @@ function connectUpstream(feed) {
   socket.on('unexpected-response', (req, res) => {
     res.resume();
     req.destroy();
-    if (feed.socket !== socket) return;
-    socketHttpStatus = Number(res?.statusCode) || 0;
-    socketRetryAfterMs = parseRetryAfterHeaderMs(res?.headers?.['retry-after']);
-    recordUpstreamOutcome({
-      statusCode: socketHttpStatus,
-      retryAfterMs: socketRetryAfterMs,
-      message: `Unexpected server response: ${socketHttpStatus}`,
-    });
-    if (!relayShuttingDown) {
-      releaseUpstreamSocket();
-      scheduleUpstreamReconnect(feed);
-    }
+    handleUnexpectedResponse(res?.statusCode, res?.headers?.['retry-after']);
   });
 }
 

@@ -133,6 +133,32 @@ describe('live tanker layer', () => {
     clock += 3 * MINUTE; // 11 minutes after upstream snapshotAt, even though only 3 minutes since client fetch
     assert.deepEqual(await fetchLiveTankers(zone), []);
   });
+
+  it('prevents a slow older tanker fetch from overwriting a newer cache slot', async () => {
+    const olderTanker = { ...tanker, mmsi: '111000111' };
+    const newerTanker = { ...tanker, mmsi: '222000222' };
+    let resolveOlder!: (res: Response) => void;
+    let call = 0;
+    globalThis.fetch = (async () => {
+      call += 1;
+      if (call === 1) {
+        return new Promise<Response>((resolve) => { resolveOlder = resolve; });
+      }
+      return Response.json({ dataAvailable: true, snapshot: { snapshotAt: clock, tankerReports: [newerTanker] } });
+    }) as typeof fetch;
+
+    const first = fetchLiveTankers(zone);
+    clock += 1_000;
+    const second = await fetchLiveTankers(zone);
+    assert.equal(second[0]?.tankers[0]?.mmsi, '222000222');
+
+    resolveOlder(Response.json({ dataAvailable: true, snapshot: { snapshotAt: clock - 1_000, tankerReports: [olderTanker] } }));
+    await first;
+
+    // Subsequent cache hit within 60s TTL must return the newer tanker, not the slow older response.
+    const cached = await fetchLiveTankers(zone);
+    assert.equal(cached[0]?.tankers[0]?.mmsi, '222000222');
+  });
 });
 
 describe('military CII job', { concurrency: 4 }, () => {
