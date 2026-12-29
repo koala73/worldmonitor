@@ -143,10 +143,13 @@ export default async function handler(req, ctx) {
     }
 
     const data = await resp.json();
-    const addr = data && typeof data === 'object' ? data.address : undefined;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return jsonResponse({ error: 'Nominatim request failed' }, 502, cors);
+    }
+    const addr = data.address && typeof data.address === 'object' ? data.address : undefined;
     const country = addr?.country || '';
     const code = (addr?.country_code || '').toUpperCase();
-    const displayName = (data && typeof data === 'object' ? data.display_name : '') || country || '';
+    const displayName = data.display_name || country || '';
 
     // Write unconditionally, matching the gateway RPC
     // (server/worldmonitor/infrastructure/v1/reverse-geocode.ts): ocean and

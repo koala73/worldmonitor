@@ -192,7 +192,15 @@ export default async function handler(req) {
   try {
     const commands = keyList.map(k => ['DEL', prefix ? `${prefix}${k}` : k]);
     const results = await redisPipeline(commands);
-    deleted = Array.isArray(results) ? results.reduce((sum, r) => sum + (Number(r?.result) || 0), 0) : 0;
+    if (!Array.isArray(results) || results.length !== commands.length) {
+      throw new Error('Redis pipeline returned malformed response');
+    }
+    for (const r of results) {
+      if (!r || typeof r !== 'object' || r.error) {
+        throw new Error(`Redis pipeline command failed: ${r?.error || 'malformed entry'}`);
+      }
+      deleted += Number(r.result) || 0;
+    }
   } catch (err) {
     console.log('[cache-purge]', { mode: 'purge-error', matched: keyList.length, error: err.message, ip, ts });
     return jsonResponse({ error: 'Redis pipeline failed' }, 502, corsHeaders);

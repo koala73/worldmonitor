@@ -65,7 +65,10 @@ async function fetchOAuthValue(key) {
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
 
   const data = await resp.json();
-  if (!data?.result) return null;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Redis malformed response');
+  }
+  if (!data.result) return null;
   try { return JSON.parse(data.result); } catch { return null; }
 }
 
