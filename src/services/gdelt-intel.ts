@@ -258,17 +258,21 @@ export async function fetchHotspotContext(hotspot: Hotspot): Promise<GdeltArticl
   if (countryCodes.length === 0) {
     return fetchGdeltArticles(selectHotspotTopicId(hotspot), 8, '48h');
   }
-  const batches = await Promise.all(
+  const results = await Promise.allSettled(
     countryCodes.map((code) => fetchGdeltArticles(`country:${code}`, 8, '48h')),
   );
   const seen = new Set<string>();
   const merged: GdeltArticle[] = [];
-  for (const batch of batches) {
-    for (const article of batch) {
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    for (const article of result.value) {
       if (!article.url || seen.has(article.url)) continue;
       seen.add(article.url);
       merged.push(article);
     }
+  }
+  if (merged.length === 0) {
+    return fetchGdeltArticles(selectHotspotTopicId(hotspot), 8, '48h');
   }
   merged.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   return merged.slice(0, 8);
