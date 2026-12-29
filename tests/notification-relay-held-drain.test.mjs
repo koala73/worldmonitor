@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import Module, { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { evalCommand } from './helpers/redis-lua.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -496,4 +497,118 @@ describe('free-tier horizontal beat gate — live delivery & quiet-hours drain (
       else process.env.RESEND_API_KEY = prevKey;
     }
   });
+});
+
+describe('one drain per user and edition at a time (#12997)', () => {
+  const CLAIM = 'digest:quiet-held-drain:user-1:full';
+  const flush = { eventType: 'flush_quiet_held', userId: 'user-1', variant: 'full' };
+
+  // A Redis that keeps claims and runs the relay's real Lua, and a Telegram whose first send waits for `release`.
+  function world({ firstSendFails = false } = {}) {
+    const held = asHeld(heldEvents(2));
+    const keys = new Map();
+    const queue = [];
+    const sent = [];
+    let release;
+    const released = new Promise((done) => { release = done; });
+    let started;
+    const sending = new Promise((done) => { started = done; });
+    const redis = ([name, key, ...args]) => {
+      switch (name) {
+        case 'LLEN': return held.length;
+        case 'LRANGE': return [...held];
+        case 'LPUSH': return key === 'wm:events:queue' ? queue.unshift(args[0]) : 1;
+        case 'GET': return keys.get(key) ?? null;
+        case 'DEL': return keys.delete(key) ? 1 : 0;
+        case 'EXPIRE': return keys.has(key) ? 1 : 0;
+        case 'SET':
+          if (args.includes('NX') && keys.has(key)) return null;
+          keys.set(key, args[0]);
+          return 'OK';
+        case 'LREM': {
+          const at = held.indexOf(args[1]);
+          if (at >= 0) held.splice(at, 1);
+          return at >= 0 ? 1 : 0;
+        }
+        case 'EVAL': return evalCommand([name, key, ...args], (verb, rest) => redis([verb, ...rest]));
+        default: return null;
+      }
+    };
+    globalThis.fetch = async (url, init) => {
+      const { hostname, pathname } = new URL(String(url));
+      if (hostname === 'api.telegram.org') {
+        const first = !sent.length;
+        sent.push(JSON.parse(init.body).text);
+        if (first) {
+          started();
+          await released;
+          if (firstSendFails) return Response.json({}, { status: 500 });
+        }
+        return Response.json({ ok: true, result: { message_id: 1 } });
+      }
+      if (pathname === '/relay/enabled-rules') {
+        return Response.json([{ userId: 'user-1', digestMode: 'realtime', eventTypes: [], sensitivity: 'critical', channels: ['telegram'], variant: 'full', quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 0, quietHoursOverride: 'batch_on_wake' }]);
+      }
+      if (pathname === '/relay/channels') return Response.json([{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: 'chat-1' }]);
+      if (pathname === '/relay/entitlement') return Response.json({ tier: 1 });
+      if (hostname !== new URL(process.env.UPSTASH_REDIS_REST_URL).hostname) return Response.json({ ok: true });
+      const command = init?.body ? JSON.parse(init.body) : pathname.slice(1).split('/').map(decodeURIComponent);
+      if (Array.isArray(command[0])) return Response.json(command.map((one) => ({ result: redis(one) })));
+      return Response.json({ result: redis(command) });
+    };
+    return { held, keys, queue, sent, sending, release };
+  }
+
+  const quietly = async (run) => {
+    const loud = [console.log, console.warn, console.error];
+    console.log = console.warn = console.error = () => {};
+    try { await run(); } finally { [console.log, console.warn, console.error] = loud; }
+  };
+
+  it('a settings flush during a wake drain sends each held alert once', () => quietly(async () => {
+    const { held, keys, queue, sent, sending, release } = world();
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    const flushed = relay.processEvent(flush);
+    setTimeout(release, 50);
+    await Promise.all([wake, flushed]);
+    for (const n of [0, 1]) assert.equal(countOf(sent, titleOf(n)), 1);
+    assert.deepEqual(held, []);
+    assert.deepEqual(queue, []);
+    assert.ok(!keys.has(CLAIM), 'the claim is released');
+  }));
+
+  it('a second wake drain skips a user whose batch is still being sent', () => quietly(async () => {
+    const { sent, sending, release } = world();
+    const slow = relay.drainBatchOnWake();
+    await sending;
+    await relay.drainBatchOnWake();
+    assert.equal(sent.length, 1);
+    release();
+    await slow;
+    assert.equal(sent.length, 1);
+  }));
+
+  it('a failed send leaves the alerts held, and the waiting flush delivers them', () => quietly(async () => {
+    const { held, sent, sending, release } = world({ firstSendFails: true });
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    const flushed = relay.processEvent(flush);
+    release();
+    await wake;
+    assert.equal(held.length, 2, 'nothing is removed after a failed send');
+    await flushed;
+    assert.equal(sent.length, 2);
+    assert.deepEqual(held, []);
+  }));
+
+  it('a flush blocked by another relay goes back to the queue and leaves that claim alone', () => quietly(async () => {
+    const { held, keys, queue, sent } = world();
+    keys.set(CLAIM, 'other-relay');
+    await relay.processEvent(flush);
+    assert.deepEqual(sent, []);
+    assert.equal(held.length, 2);
+    assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
+    assert.equal(keys.get(CLAIM), 'other-relay');
+  }));
 });

@@ -804,15 +804,60 @@ async function removeHeldItems(key, rawItems) {
   return { ...result, failed };
 }
 
+// One drain per user and edition at a time, across the wake timer, a settings
+// flush and the two relays that overlap during a deploy. A drain removes held
+// alerts only after sending them, so a second reader would send them again.
+// The claim expires on its own when a relay dies mid-send.
+const HELD_DRAIN_CLAIM_SECONDS = 120;
+const HELD_DRAIN_RENEW_MS = 30_000;
+const HELD_DRAIN_CLAIM_RETRY_MS = 500;
+// A settings flush waits this long for a running drain before it goes back to the queue.
+const HELD_DRAIN_FLUSH_WAIT_MS = 5000;
+const RENEW_HELD_DRAIN_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end";
+
+async function runHeldDrainScript(script, claimKey, ...args) {
+  try {
+    await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify(['EVAL', script, '1', claimKey, ...args]),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch { /* the claim expires on its own */ }
+}
+
+// Returns false when another drain still holds the claim after `waitMs`; nothing was sent then.
+async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats = null, { waitMs = 0 } = {}) {
+  const len = await upstashRest('LLEN', `digest:quiet-held:${userId}:${variant}`);
+  if (!len || len === 0) return true;
+
+  const claimKey = `digest:quiet-held-drain:${userId}:${variant}`;
+  const token = randomUUID();
+  const giveUpAt = Date.now() + waitMs;
+  while ((await upstashRest('SET', claimKey, token, 'NX', 'EX', String(HELD_DRAIN_CLAIM_SECONDS))) !== 'OK') {
+    if (shuttingDown || Date.now() >= giveUpAt) return false;
+    await new Promise(r => setTimeout(r, HELD_DRAIN_CLAIM_RETRY_MS));
+  }
+  // A long 429 wait must not let the claim expire under a live drain.
+  const renewal = setInterval(() => {
+    void runHeldDrainScript(RENEW_HELD_DRAIN_SCRIPT, claimKey, token, String(HELD_DRAIN_CLAIM_SECONDS));
+  }, HELD_DRAIN_RENEW_MS);
+  renewal.unref();
+  try {
+    await deliverHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats);
+  } finally {
+    clearInterval(renewal);
+    await runHeldDrainScript(COMPARE_AND_DELETE_SCRIPT, claimKey, token);
+  }
+  return true;
+}
+
 // Delivers (or discards) the held queue for a single user+variant.
-// Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change).
+// Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change), through drainHeldForUser.
 // allowedChannelTypes: which channels to attempt delivery on; null = use rule's channels.
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
-async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats = null) {
+async function deliverHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats) {
   const key = `digest:quiet-held:${userId}:${variant}`;
-  const len = await upstashRest('LLEN', key);
-  if (!len || len === 0) return;
-
   const items = await upstashRest('LRANGE', key, String(-QUIET_HELD_MAX), '-1');
   if (!Array.isArray(items) || items.length === 0) return;
 
@@ -1041,6 +1086,7 @@ async function drainBatchOnWakeDelivery() {
   );
   for (const rule of batchRules) {
     if (shuttingDown) return;
+    // A user whose drain is already running is skipped; the next timer retries what it leaves held.
     await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
   }
 }
@@ -1077,7 +1123,10 @@ async function processFlushQuietHeld(event) {
     console.log(`[relay] flush_quiet_held: no active rule with channels for ${userId} (${variant}) — held alerts preserved`);
     return;
   }
-  await drainHeldForUser(userId, variant, allowedChannels, ruleCountries, ruleFollowedBeats);
+  if (await drainHeldForUser(userId, variant, allowedChannels, ruleCountries, ruleFollowedBeats, { waitMs: HELD_DRAIN_FLUSH_WAIT_MS })) return;
+  // No later timer drains this user once batch_on_wake is off, so the flush must not be dropped.
+  const requeued = await upstashRest('LPUSH', EVENT_QUEUE_KEY, JSON.stringify(event));
+  console.log(`[relay] flush_quiet_held: another drain is running for ${userId} (${variant}); ${requeued === null ? 're-queue failed' : 're-queued'}`);
 }
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
