@@ -19169,6 +19169,29 @@
           "serverOrder": 269
         }
       ]
+    },
+    {
+      "name": "Unraavelling Geopolitics",
+      "url": "https://unravellinggeopolitics.com/original_analysis/feed/",
+      "type": "intl",
+      "notes": [
+        "Original strategic intelligence and geopolitical forecasting covering emerging security risks, maritime chokepoints, and supply chain disruptions."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "thinktanks",
+          "browserOrder": 11,
+          "serverOrder": 13
+        },
+        {
+          "edition": "intel",
+          "category": "intel",
+          "browserOrder": 44,
+          "serverOrder": 44,
+          "type": "intl"
+        }
+      ]
     }
   ]
 }
