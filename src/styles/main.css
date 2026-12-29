@@ -9460,7 +9460,7 @@ a.prediction-link:hover {
 }
 
 .monitor-save-error {
-  color: var(--semantic-critical);
+  color: var(--semantic-critical-text, var(--semantic-critical));
   font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
 }
 
