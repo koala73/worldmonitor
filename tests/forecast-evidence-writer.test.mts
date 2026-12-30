@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { FORECAST_EVIDENCE_KEEP_LINK_SCRIPT, FORECAST_EVIDENCE_MAX_LOOKBACK_MS } from '../scripts/_forecast-evidence-archive.mjs';
+import { FORECAST_EVIDENCE_KEEP_LINK_SCRIPT, FORECAST_EVIDENCE_MAX_LOOKBACK_MS, FORECAST_EVIDENCE_TTL_S } from '../scripts/_forecast-evidence-archive.mjs';
 import { __testing__ } from '../server/worldmonitor/news/v1/list-feed-digest';
 
 const nowMs = 1_750_000_000_000;
@@ -63,8 +63,9 @@ describe('forecast evidence writer cutover gate (#7082)', () => {
 // ---------------------------------------------------------------------------
 
 type RedisCall = { url: string; body: unknown };
+type EvidenceReply = 'short' | 'record-error' | 'index-error' | 'zero';
 
-function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean } = {}) {
+function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean; evidenceReply?: EvidenceReply } = {}) {
   const calls: RedisCall[] = [];
   const fetchImpl = async (input: unknown, init?: { body?: string }) => {
     const url = String(input);
@@ -88,14 +89,27 @@ function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean } = {
     if (options.failEvidence && touchesEvidence) {
       return { ok: false, status: 500, json: async () => ({}) };
     }
-    return { ok: true, status: 200, json: async () => commands.map(() => ({ result: 'OK' })) };
+    const results: Array<{ result: string | number } | { error: string }> = commands.map(() => ({ result: 'OK' }));
+    const index = commands.findIndex(([verb, key]) => verb === 'ZADD' && key === 'forecast:evidence:v1');
+    if (index >= 0) {
+      switch (options.evidenceReply) {
+        case 'short': results.pop(); break;
+        case 'record-error': results[0] = { error: 'record failed' }; break;
+        case 'index-error': results[index] = { error: 'index failed' }; break;
+        case 'zero': results[index] = { result: 0 }; break;
+      }
+    }
+    return { ok: true, status: 200, json: async () => results };
   };
   const commandsOf = (predicate: (verb: string, key: string) => boolean) =>
     calls
       .flatMap(({ body }) => (Array.isArray(body) ? (body as unknown[][]) : []))
       .filter((command) => predicate(String(command?.[0]), String(command?.[1])));
-  return { calls, fetchImpl, commandsOf };
+  const transactions = () => calls.filter(({ url }) => url.endsWith('/multi-exec')).map(({ body }) => body as unknown[][]);
+  return { calls, fetchImpl, commandsOf, transactions };
 }
+
+const storyHash = (index: number) => (index + 1).toString(16).padStart(64, '0');
 
 function storyItem(overrides: Record<string, unknown> = {}) {
   return {
@@ -133,12 +147,13 @@ async function runWriter(config: {
   coverage?: unknown;
   items?: Array<Record<string, unknown>>;
   failEvidence?: boolean;
+  evidenceReply?: EvidenceReply;
 } = {}) {
   const {
     variant = 'full', lang = 'en', vercelEnv = 'production',
     cutover = false, coverage: marker, items = [storyItem()], failEvidence = false,
   } = config;
-  const redis = fakeUpstash({ coverage: marker, failEvidence });
+  const redis = fakeUpstash({ coverage: marker, failEvidence, evidenceReply: config.evidenceReply });
   const saved = {
     now: Date.now,
     fetch: globalThis.fetch,
@@ -157,7 +172,7 @@ async function runWriter(config: {
   if (cutover) process.env.FORECAST_EVIDENCE_CUTOVER_ENABLED = '1';
   else delete process.env.FORECAST_EVIDENCE_CUTOVER_ENABLED;
   try {
-    const hashes = items.map((_, index) => String(index + 1).repeat(64).slice(0, 64));
+    const hashes = items.map((item, index) => typeof item.titleHash === 'string' ? item.titleHash : storyHash(index));
     items.forEach((item, index) => { item.titleHash = hashes[index]; });
     await __testing__.writeStoryTracking(items as never, variant, lang, hashes);
   } finally {
@@ -177,41 +192,92 @@ async function runWriter(config: {
 }
 
 describe('forecast evidence publication wiring (#7082)', () => {
-  it('keeps record and index aligned across overlapping or interrupted publications', async () => {
-    const publications = [];
-    for (const now of [nowMs + 213, nowMs]) {
-      const redis = await runWriter({ now });
-      publications.push(redis.calls.find(({ body }) => Array.isArray(body)
-        && body.some((cmd) => cmd[0] === 'ZADD' && cmd[1] === 'forecast:evidence:v1'))!);
-    }
-    // A REST pipeline permits a competing client between commands. A
-    // transaction exposes only the complete batch as an execution boundary.
-    const units = publications.map(({ url, body }) => url.endsWith('/multi-exec')
-      ? [body as unknown[][]] : (body as unknown[][]).map((cmd) => [cmd]));
-    const state = new Map<string, unknown>();
-    const apply = (commands: unknown[][]) => {
-      for (const [verb, key, value, member] of commands) {
-        if (verb === 'SET') state.set(String(key), JSON.parse(String(value)));
-        if (verb === 'ZADD') state.set(`${key}:${member}`, Number(value));
-      }
-    };
-    const hash = '1'.repeat(64);
-    const aligned = () => assert.equal(
-      (state.get(`forecast:evidence:record:v1:${hash}`) as { lastSeen: number }).lastSeen,
-      state.get(`forecast:evidence:v1:${hash}`),
-      'record.lastSeen and index score must stay equal at each publication boundary',
+  it('indexes each valid hash once across the 80-item boundary, after its SET or EVAL', async () => {
+    const items = Array.from({ length: 80 }, () => storyItem());
+    items[1].link = '';
+    items.push(
+      storyItem({ titleHash: storyHash(0), importanceScore: 20, title: 'Better representative' }),
+      storyItem({ publishedAt: Number.NaN }),
+      storyItem(),
     );
-    // Newer writer starts, older writer finishes, newer writer resumes.
-    apply(units[0][0]);
-    units[1].forEach(apply);
-    units[0].slice(1).forEach(apply);
-    aligned();
-    // An interrupted newer request must not expose half of the pair either.
-    state.clear();
-    units[1].forEach(apply);
-    apply(units[0][0]);
-    aligned();
+    const redis = await runWriter({ now: nowMs, items });
+    const transactions = redis.transactions();
+    assert.equal(transactions.length, 2);
+    const [first, second] = transactions;
+    assert.equal(first.length, 81);
+    assert.equal(JSON.parse(String(first[0][2])).title, 'Better representative');
+    for (let i = 0; i < 80; i++) {
+      const record = first[i];
+      const key = `forecast:evidence:record:v1:${storyHash(i)}`;
+      if (i === 1) {
+        assert.deepEqual(record.slice(0, 4), ['EVAL', FORECAST_EVIDENCE_KEEP_LINK_SCRIPT, '1', key]);
+        assert.deepEqual(record.slice(5, 7), [String(FORECAST_EVIDENCE_TTL_S), String(nowMs)]);
+      } else {
+        assert.deepEqual(record.slice(0, 2), ['SET', key]);
+        assert.deepEqual(record.slice(3), ['EX', FORECAST_EVIDENCE_TTL_S]);
+      }
+    }
+    assert.deepEqual(first.at(-1), ['ZADD', 'forecast:evidence:v1',
+      ...items.slice(0, 80).flatMap((_, i) => [String(nowMs), storyHash(i)])]);
+    assert.equal(second.length, 2);
+    assert.deepEqual(second[0].slice(0, 2), ['SET', `forecast:evidence:record:v1:${storyHash(82)}`]);
+    assert.deepEqual(second[1], ['ZADD', 'forecast:evidence:v1', String(nowMs), storyHash(82)]);
   });
+
+  it('skips the evidence transaction when every member is dropped', async () => {
+    const redis = await runWriter({ coverage, items: [storyItem({ publishedAt: Number.NaN })] });
+    assert.deepEqual(redis.transactions(), []);
+    assert.deepEqual(redis.commandsOf((verb, key) => verb === 'ZADD' && key === 'forecast:evidence:v1'), []);
+  });
+
+  it('keeps every record and score aligned at each transaction boundary in either publication order', async () => {
+    const publications = [];
+    for (const now of [nowMs, nowMs + 213]) {
+      const redis = await runWriter({ now, items: [storyItem(), storyItem({ link: '' })] });
+      // A competing writer or interruption can occur only between transactions.
+      const transactions = redis.transactions();
+      assert.equal(transactions.length, 1);
+      publications.push({ now, commands: transactions[0] });
+    }
+    for (const order of [publications, [...publications].reverse()]) {
+      const records = new Map<string, number>();
+      const scores = new Map<string, number>();
+      for (const { now, commands } of order) {
+        for (const command of commands) {
+          const [verb, key, value] = command;
+          if (verb === 'SET') records.set(String(key), JSON.parse(String(value)).lastSeen);
+          // Both branches of the keep-link script write the supplied lastSeen.
+          if (verb === 'EVAL') records.set(String(command[3]), Number(command[6]));
+          if (verb === 'ZADD') {
+            for (let i = 2; i < command.length; i += 2) {
+              scores.set(String(command[i + 1]), Number(command[i]));
+            }
+          }
+        }
+        for (const hash of [storyHash(0), storyHash(1)]) {
+          assert.equal(records.get(`forecast:evidence:record:v1:${hash}`), now);
+          assert.equal(scores.get(hash), now);
+        }
+      }
+    }
+  });
+
+  for (const evidenceReply of ['short', 'record-error', 'index-error', 'zero'] as const) {
+    it(`handles a ${evidenceReply} transaction reply when refreshing coverage`, async (t) => {
+      const now = nowMs + 213;
+      // Zero newly inserted members means existing scores were refreshed successfully.
+      const confirmed = evidenceReply === 'zero';
+      const log = t.mock.method(console, confirmed ? 'info' : 'warn', () => {});
+      const redis = await runWriter({ now, coverage, evidenceReply, items: [storyItem(), storyItem()] });
+      const message = log.mock.calls.map(({ arguments: args }) => args[0]).join('\n');
+      assert.ok(message.includes(`attempted=2 published=${confirmed ? 2 : 0} dropped=0`));
+      assert.ok(message.includes(`writes_confirmed=${confirmed} coverage_advanced=${confirmed}`));
+      const markers = redis.commandsOf((verb, key) => verb === 'SET' && key === 'forecast:evidence:coverage:v1');
+      assert.equal(markers.length, 1);
+      assert.deepEqual(markers[0].slice(3), ['EX', FORECAST_EVIDENCE_TTL_S]);
+      assert.equal(JSON.parse(String(markers[0][2])).coverageEndMs, confirmed ? now : coverage.coverageEndMs);
+    });
+  }
 
   it('publishes a self-contained record and a stable index member per story', async () => {
     const redis = await runWriter({ coverage });
