@@ -151,6 +151,19 @@ describe('the shadow observer', () => {
     assert.deepEqual(almost.writes.map((write) => [write.asked, write.skipped]), [[2, 0], [0, 3]]);
   });
 
+  it('asks nothing while Redis cannot give the total, and counts those headlines later', async () => {
+    let up = false;
+    const { shadow, calls, writes } = harness({ total: (asked) => (up ? asked : null) });
+    shadow.observe('full', [entry('One'), entry('Two')]);
+    await shadow.idle();
+    assert.equal(calls.length, 0);
+    up = true;
+    shadow.observe('full', [entry('Three')]);
+    await shadow.idle();
+    assert.equal(calls.length, 2);
+    assert.equal(writes.reduce((sum, write) => sum + write.skipped, 0), 2);
+  });
+
   it('asks again the next day', async () => {
     let total = 40_000;
     const { shadow, calls, clock } = harness({ total: () => total });
@@ -210,8 +223,9 @@ describe('the shadow observer', () => {
   });
 
   it('counts a batch whose write was not confirmed as lost, once Redis answers again', async () => {
-    let up = false;
-    const { shadow, writes } = harness({ total: () => (up ? 1 : null) });
+    let up = true;
+    const { shadow, writes } = harness({ total: (asked) => (up || asked === 0 ? asked : null) });
+    up = false;
     shadow.observe('full', [entry('One'), entry('Two')]);
     await shadow.idle();
     up = true;
@@ -239,7 +253,7 @@ describe('the shadow observer', () => {
 
   it('survives a thrown request, a malformed answer and a failed write', async () => {
     const { shadow, writes, warnings } = harness({
-      total: () => null,
+      total: (asked) => (asked === 0 ? 0 : null),
       answer: (body) => {
         if (body.state.headline === 'One') throw new Error('socket');
         return body.state.headline === 'Two' ? reply({ ...PAGE, grave: 7 }) : reply(PAGE);

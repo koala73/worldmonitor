@@ -177,9 +177,11 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
     if (asked === null) {
       skipped += dropped + rows.length;
       warn(`[page-shadow] the log write was not confirmed, ${kept.length} rows may be lost`);
+      if (spent.day === day) spent.asked += rows.length;
+      return;
     }
     // Redis holds the day's total, so a restart does not start a new budget.
-    spent = { day, asked: asked ?? (spent.day === day ? spent.asked : 0) + rows.length };
+    spent = { day, asked };
   }
 
   async function runBatch(key, batch) {
@@ -213,11 +215,13 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
       if (!key) { queue.length = 0; return; }
       // A restart and a new day both start from the total Redis holds.
       if (spent.day !== today()) await record([], [], []);
+      const counted = spent.day === today();
       const left = MAX_TITLES_PER_DAY - spent.asked;
-      if (now() < pausedUntil || left <= 0) {
+      if (!counted || now() < pausedUntil || left <= 0) {
+        // Without the total, Redis could not have saved the answers either.
         skipped += queue.length;
         queue.length = 0;
-        await record([], [], []);
+        if (counted) await record([], [], []);
         return;
       }
       await runBatch(key, queue.splice(0, Math.min(BATCH, left)));
