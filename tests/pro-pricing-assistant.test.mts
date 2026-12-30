@@ -83,6 +83,8 @@ test('compares both named plans even when an API or an integration is mentioned'
   for (const [question, first, second] of [
     ['Is Pro cheaper than Pro Business?', 'Pro costs', 'Pro Business costs'],
     ['Is Free cheaper than Pro?', 'free dashboard', 'Pro costs'],
+    ['How much are Free and Pro Business?', 'free dashboard costs $0', 'Pro Business costs $49.99'],
+    ['API Starter & Free pricing?', 'API Starter costs $99.99', 'free dashboard costs $0'],
     ['Is Pro Business cheaper than Enterprise?', 'Pro Business costs', 'Enterprise has custom pricing'],
     ['Can I try Free or Pro Business?', 'free dashboard', 'Pro Business costs'],
     ['Can I try Pro Business or Free?', 'Pro Business costs', 'free dashboard'],
@@ -99,6 +101,7 @@ test('compares both named plans even when an API or an integration is mentioned'
   }
   assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
   assert.equal(answerPricingQuestion('Enterprise with Pro', tiers).href, '/pro#enterprise-contact');
+  assert.equal(answerPricingQuestion('Free and Enterprise pricing?', tiers).href, '/pro#enterprise-contact');
   assert.equal(answerPricingQuestion('Do Pro and Pro Business include SSO?', tiers).href, '/pro#enterprise-contact');
   assert.match(answerPricingQuestion('Can I cancel Pro and Pro Business?', tiers).text, /end of the period/);
 });
@@ -132,15 +135,20 @@ test('a plan name alone is a shortcut but does not make unrelated questions pric
   }
 });
 
-test('free key questions explain paid API access and keep the named tier for follow-ups', () => {
+test('key questions explain paid API access and keep the named tier for follow-ups', () => {
   assert.match(answerPricingQuestion('Are REST API keys free?', tiers).text, /REST keys require a paid plan.*API Starter/);
   for (const [name, key] of [['API Starter', 'api'], ['API Business', 'apiBusiness']]) {
+    const access = answerPricingQuestion(`Does ${name} include keys?`, tiers, 'proBusiness');
+    assert.equal(access.href, '/pro?billing=monthly#plan-' + key);
+    assert.ok(access.text.includes(name + ' includes REST keys'), access.text);
+    assert.equal(answerPricingQuestion('And annually?', tiers, access.plan).href, '/pro?billing=annual#plan-' + key);
     const answer = answerPricingQuestion(`Are ${name} keys free?`, tiers, 'proBusiness');
     assert.equal(answer.href, '/pro#pricing');
     assert.match(answer.text, /REST keys require a paid plan/);
     assert.ok(answer.text.includes(name), answer.text);
     assert.equal(answerPricingQuestion('And annually?', tiers, answer.plan).href, '/pro?billing=annual#plan-' + key);
     assert.ok(answerPricingQuestion(`Is there a free ${name} trial?`, tiers).text.includes(name + ' trial'));
+    assert.equal(answerPricingQuestion(`Are ${name} keys free and available now?`, tiers).plan, key);
   }
 });
 
