@@ -58,7 +58,12 @@ export const MCP_PRODUCT_PATHS = [
   '/.well-known/mcp.json',
 ] as const;
 
-const MCP_POLICY_PATHS: ReadonlySet<string> = new Set(MCP_PRODUCT_PATHS);
+// The pinned function behind the credentialed rewrites (api/mcp-near-redis.ts).
+// Its own URL is not a product path, so every alias host answers it with the
+// migration response. A rewritten request keeps its original path.
+export const MCP_NEAR_REDIS_PATH = '/api/mcp-near-redis';
+
+const MCP_POLICY_PATHS: ReadonlySet<string> = new Set([...MCP_PRODUCT_PATHS, MCP_NEAR_REDIS_PATH]);
 
 export function normalizeMcpHost(raw: string): string {
   return raw.toLowerCase().replace(/\.+$/, '').replace(/:\d+$/, '');
@@ -80,7 +85,7 @@ export function isMcpAliasRequest(host: string, pathname: string): boolean {
 }
 
 export function mcpCanonicalLocation(pathname: string): string {
-  return pathname === '/api/mcp'
+  return pathname === '/api/mcp' || pathname === MCP_NEAR_REDIS_PATH
     ? MCP_CANONICAL_ENDPOINT
     : `${MCP_CANONICAL_ORIGIN}${pathname}`;
 }

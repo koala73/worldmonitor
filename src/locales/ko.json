@@ -683,7 +683,10 @@
       "searchAllIntel": "전체 정보 검색",
       "countryBrief": "국가 개요",
       "oilEnergy": "석유·에너지",
-      "popularSearches": "인기 검색어"
+      "popularSearches": "인기 검색어",
+      "historyUnavailable": "헤드라인 기록을 불러올 수 없습니다. 다른 결과는 계속 표시됩니다.",
+      "historyLimited": "최근 {{hours}}시간의 헤드라인만 표시됩니다.",
+      "noPartialMatches": "사용 가능한 결과에 일치하는 항목이 없습니다"
     },
     "signal": {
       "title": "정보 발견",
@@ -1000,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 백만 배럴/일 (평시 {{baseline}} 백만 배럴/일의 {{pct}}%)",
       "coverageTransits": "통과 {{date}}",
       "coverageFlow": "유동 {{date}}",
-      "coverageStatus": "상태 {{date}}"
+      "coverageStatus": "상태 {{date}}",
+      "noAisCoverage": "AIS 커버리지 없음"
     },
     "tradePolicy": {
       "tariffs": "관세",
@@ -2219,7 +2223,10 @@
       "showMap": "지도 표시",
       "hideMap": "지도 숨기기",
       "clearTrails": "추적 기록 삭제",
-      "locate": "내 위치 표시"
+      "locate": "내 위치 표시",
+      "aisNotice": "선박 위치 정보가 불완전하거나 지연될 수 있습니다. 항해, 안전 또는 규정 준수에 사용할 수 없습니다.",
+      "aisNoCoverage": "AIS 커버리지 없음: {{names}}",
+      "aisCredits": "선박 데이터:"
     },
     "mapLocate": {
       "locating": "위치 확인 중…",
@@ -4690,6 +4697,8 @@
   "common": {
     "loading": "불러오는 중...",
     "error": "오류",
+    "openFailed": "열지 못했습니다. 연결을 확인하고 다시 시도해 주세요.",
+    "openFailedOther": "열지 못했습니다.",
     "noData": "데이터 없음",
     "noDataAvailable": "데이터 없음",
     "retrying": "재시도 중...",
@@ -4883,6 +4892,11 @@
       "tabbedComparison": "지역별 분쟁 이벤트 탭 비교"
     }
   },
+  "telegramReconnect": {
+    "label": "텔레그램 알림",
+    "message": "텔레그램 요약 전송이 일시 중지되었습니다. 알림 설정에서 채팅을 확인하세요.",
+    "action": "텔레그램 다시 연결"
+  },
   "connectivity": {
     "offlineCached": "오프라인 — {{freshness}}의 캐시된 데이터를 표시 중입니다.",
     "offlineUnavailable": "오프라인 — 실시간 데이터를 현재 사용할 수 없습니다.",
@@ -4961,7 +4975,7 @@
     "newTabOptionsHint": "이미 있는 탭은 변경되지 않습니다.",
     "useThisTabPanels": "이 탭의 패널 사용",
     "useDefaultPanels": "기본 패널 사용",
-    "newTabPanelsNotSaved": "저장할 수 없습니다. 이 브라우저가 사이트 저장소를 차단하고 있습니다.",
+    "newTabPanelsNotSaved": "저장할 수 없습니다. 이 사이트의 사이트 데이터를 허용하거나 브라우저 저장소를 확보한 후 다시 시도하세요.",
     "team": "팀",
     "teamDashboards": "팀 대시보드"
   },
@@ -5450,7 +5464,7 @@
     "cancel": "취소",
     "saved": "이 탭은 {{countries}}에 포커스되어 있습니다.",
     "cleared": "포커스가 해제되었습니다. 이 탭은 전 세계를 표시합니다.",
-    "notSaved": "저장할 수 없습니다. 이 브라우저가 사이트 저장소를 차단하고 있습니다.",
+    "notSaved": "저장할 수 없습니다. 이 사이트의 사이트 데이터를 허용하거나 브라우저 저장소를 확보한 후 다시 시도하세요.",
     "plusNeighbours_other": "+ {{count}}개 인접 국가",
     "filter": {
       "showing": "{{countries}}을(를) 표시 중",

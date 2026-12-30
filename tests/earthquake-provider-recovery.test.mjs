@@ -269,6 +269,7 @@ async function seedProcess(initial, now, nrcanMode, failStateWrite = false, { em
     const [name, key, value] = command;
     if (name === 'SET') { store.set(key, value); return 'OK'; }
     if (name === 'GET') return store.get(key) ?? null;
+    if (name === 'STRLEN') return Buffer.byteLength(store.get(key) ?? '');
     if (name === 'DEL') return Number(store.delete(key));
     if (name === 'EXPIRE' || name === 'EVAL') return 1;
     throw new Error(`unexpected Redis command ${name}`);

@@ -755,7 +755,10 @@
       "searchAllIntel": "Keresés az összes adatban",
       "countryBrief": "Országösszefoglaló",
       "oilEnergy": "Olaj és energia",
-      "popularSearches": "Népszerű keresések"
+      "popularSearches": "Népszerű keresések",
+      "historyUnavailable": "A címsorok előzményei nem érhetők el. A többi találat továbbra is látható.",
+      "historyLimited": "Csak az elmúlt {{hours}} óra címsorai érhetők el.",
+      "noPartialMatches": "Nincs egyezés az elérhető eredmények között"
     },
     "signal": {
       "title": "INTELLIGENCIA TALÁLAT",
@@ -1111,7 +1114,8 @@
       "flowVsNormal": "~{{current}} mb/nap (a szokásos {{baseline}} mb/nap {{pct}}%-a)",
       "coverageTransits": "tranzitok {{date}}",
       "coverageFlow": "forgalom {{date}}",
-      "coverageStatus": "állapot {{date}}"
+      "coverageStatus": "állapot {{date}}",
+      "noAisCoverage": "Nincs AIS lefedettség"
     },
     "tradePolicy": {
       "overview": "Áttekintés",
@@ -2605,7 +2609,10 @@
       "showMap": "Térkép megjelenítése",
       "hideMap": "Térkép elrejtése",
       "clearTrails": "Nyomok törlése",
-      "locate": "Saját helyzet megjelenítése"
+      "locate": "Saját helyzet megjelenítése",
+      "aisNotice": "A hajópozíciók hiányosak vagy késleltetett adatok lehetnek. Nem használható navigációhoz, biztonsági vagy megfelelőségi célokra.",
+      "aisNoCoverage": "Nincs AIS lefedettség: {{names}}",
+      "aisCredits": "Hajóadatok:"
     },
     "mapLocate": {
       "locating": "Helymeghatározás…",
@@ -4792,6 +4799,8 @@
   "common": {
     "loading": "Betöltés...",
     "error": "Hiba",
+    "openFailed": "Nem sikerült megnyitni. Ellenőrizd a kapcsolatot, és próbáld újra.",
+    "openFailedOther": "Nem sikerült megnyitni.",
     "noData": "Nincs elérhető adat",
     "noDataAvailable": "Nincs elérhető adat",
     "retrying": "Újra próbálkozás...",
@@ -4846,6 +4855,11 @@
     "refresh": "Frissítés",
     "all": "Összes",
     "dismiss": "Bezárás"
+  },
+  "telegramReconnect": {
+    "label": "Telegram-értesítések",
+    "message": "A Telegram-összefoglalók küldése szünetel. Erősítse meg a csevegést az értesítési beállításokban.",
+    "action": "Telegram újracsatlakoztatása"
   },
   "connectivity": {
     "offlineCached": "Offline — {{freshness}} időpontjából származó gyorsítótárazott adatok megjelenítése.",
@@ -4994,7 +5008,7 @@
     "newTabOptionsHint": "A meglévő fülek nem változnak.",
     "useThisTabPanels": "E fül paneljeit használja",
     "useDefaultPanels": "Az alapértelmezett panelek használata",
-    "newTabPanelsNotSaved": "Nem sikerült menteni. A böngésző letiltotta a webhelytárolást.",
+    "newTabPanelsNotSaved": "Nem sikerült menteni. Engedélyezze az adattárolást erre a webhelyre, vagy szabadítson fel böngészőtárolót, majd próbálja újra.",
     "team": "Csapat",
     "teamDashboards": "Csapat-irányítópultok"
   },
@@ -5483,7 +5497,7 @@
     "cancel": "Mégse",
     "saved": "Ez a lap fókusza: {{countries}}.",
     "cleared": "Fókusz törölve. Ez a lap a világot mutatja.",
-    "notSaved": "Nem sikerült menteni. A böngésző blokkolja az oldal tárolását.",
+    "notSaved": "Nem sikerült menteni. Engedélyezze az adattárolást erre a webhelyre, vagy szabadítson fel böngészőtárolót, majd próbálja újra.",
     "plusNeighbours_one": "+ {{count}} szomszéd",
     "plusNeighbours_other": "+ {{count}} szomszéd",
     "filter": {

@@ -41,6 +41,7 @@ export interface GetVesselSnapshotResponse {
   snapshot?: VesselSnapshot;
   fetchedAt: number;
   dataAvailable: boolean;
+  positionsWithheld: boolean;
 }
 
 export interface VesselSnapshot {
@@ -81,6 +82,7 @@ export interface AisSnapshotStatus {
   connected: boolean;
   vessels: number;
   messages: number;
+  sources: string[];
 }
 
 export interface SnapshotCandidateReport {

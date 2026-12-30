@@ -1043,13 +1043,13 @@ export function composeBriefFromDigestStories(rule, digestStories, insightsNumbe
  * sentence; the filter-stage `description = rawDescription || headline`
  * fallback guarantees a non-empty string either way.
  *
- * @param {Array<{ clusterId?: string; category?: string; headline?: string; description?: string }>} stories
+ * @param {Array<{ clusterId?: string; category?: string; headline?: string; description?: string; lang?: 'en' }>} stories
  *   the FINAL ordered `envelope.data.stories[]`
- * @returns {Array<{ tag: string; teaser: string }>}
+ * @returns {Array<{ tag: string; teaser: string; lang?: 'en' }>}
  */
 export function deriveThreadsFromOrderedStories(stories) {
   if (!Array.isArray(stories)) return [];
-  /** @type {Array<{ tag: string; teaser: string }>} */
+  /** @type {Array<{ tag: string; teaser: string; lang?: 'en' }>} */
   const threads = [];
   let lastClusterId;
   let started = false;
@@ -1070,7 +1070,8 @@ export function deriveThreadsFromOrderedStories(stories) {
     const teaser = description.length > 0 ? description : headline;
     // Skip a cluster lead with no usable text rather than emit an
     // invalid `{tag, teaser:''}` the renderer's assert would reject.
-    if (teaser.length > 0) threads.push({ tag, teaser });
+    // An English story in a localized brief leads an English thread.
+    if (teaser.length > 0) threads.push(s?.lang === 'en' ? { tag, teaser, lang: 'en' } : { tag, teaser });
     lastClusterId = clusterId;
     started = true;
   }

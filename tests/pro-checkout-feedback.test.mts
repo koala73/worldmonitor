@@ -205,6 +205,22 @@ it('asks a signed-out buyer to create an account or sign in before Clerk opens',
   assert.equal(document.querySelector('[role="alert"]'), null);
 });
 
+it('shows the chosen plan as text before authentication and keeps the review out of the return URL', async () => {
+  const f = await fixture({ signedOut: true, authChoice: null });
+  const review = 'Pro · $359.99/yr USD <img src=x>';
+  const attempt = f.checkout.startCheckout('synthetic-product', { review });
+  for (let i = 0; i < 100 && !chooser(); i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(chooser()?.querySelector('strong')?.textContent, review);
+  assert.equal(chooser()?.querySelector('img'), null);
+  assert.match(chooser()?.textContent ?? '', /verification code.*final total/);
+  assert.equal(f.requests(), 0);
+  chooserButton(/create account/i)?.click();
+  await attempt;
+  const url = new URL(f.signUps[0]!.forceRedirectUrl!);
+  assert.equal(url.searchParams.get('wm_checkout_product'), 'synthetic-product');
+  assert.doesNotMatch(decodeURIComponent(url.href), /359|review/);
+});
+
 it('returns keyboard focus to the clicked checkout button when the chooser is cancelled', async () => {
   const f = await fixture({ signedOut: true, authChoice: null });
   // Stand-in for PricingSection: the clicked CTA is disabled while auth loads,

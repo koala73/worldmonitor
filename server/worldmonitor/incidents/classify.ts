@@ -516,6 +516,7 @@ function incidentPublisherFamily(report: RawIncidentReport): string {
 export function classifyReport(
   report: RawIncidentReport,
   nowMs: number = report.ingestedAt ?? report.publishedAt,
+  consensus?: IncidentClass | 'none',
 ): ClassifiedReport {
   const reportId = asReportId(report.reportId);
   const baseFamily = incidentPublisherFamily(report);
@@ -575,7 +576,8 @@ export function classifyReport(
     };
   }
 
-  const incidentClass = detectIncidentClass(normText, title);
+  const decision = authority === 'local_media' ? consensus : undefined;
+  const incidentClass = decision && decision !== 'none' ? decision : detectIncidentClass(normText, title);
   // A proposed venue opening may reference a past evacuation. Keep separate
   // current sentences and structured impact fields when assessing the proposal.
   const proposedOpening = incidentClass === 'unknown' &&
@@ -716,6 +718,16 @@ export function classifyReport(
       reportKind: 'current_incident',
       reason: `Active ${incidentClass} incident with observable public-safety impact.`,
     };
+  }
+
+  // Keep explicit evidence, historical exclusions and lifecycle handling intact.
+  if (validTitle && !report.reportKindHint && decision &&
+      !['historical_reference', 'correction', 'denial'].includes(inclusion.reportKind)) {
+    if (decision === 'none') {
+      inclusion = { included: false, reportKind: 'unrelated', reason: 'Both classifiers excluded this report.' };
+    } else if (!inclusion.included) {
+      inclusion = { included: true, reportKind: 'current_incident', reason: 'Both classifiers identified a current incident.' };
+    }
   }
 
   const effectiveKind: ReportKind = inclusion.included

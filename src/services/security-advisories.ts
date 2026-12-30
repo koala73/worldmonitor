@@ -1,4 +1,5 @@
 import { createLazyClient, getRpcBaseUrl } from '@/services/rpc-client';
+import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { normalizeAdvisorySnapshot, type AdvisorySnapshotRecord } from '../../shared/intelligence-snapshots.js';
 import { getHydratedData } from '@/services/bootstrap';
 import { dataFreshness } from './data-freshness';
@@ -20,7 +21,9 @@ export interface SecurityAdvisoriesFetchResult {
   cachedAt?: string;
 }
 
-const getClient = createLazyClient(() => new IntelligenceServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) }));
+// Every caller gets the same advisories, so read the shared public URL that the
+// CDN can serve. A session-bearing read is private and runs the function each time.
+const getClient = createLazyClient(() => new IntelligenceServiceClient(getRpcBaseUrl(), { fetch: publicRpcFetch }));
 
 function normalizeAdvisories(raw: { advisories: AdvisorySnapshotRecord[] }): SecurityAdvisory[] {
   return raw.advisories.map(a => ({

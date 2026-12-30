@@ -35,7 +35,7 @@ function fetchSeries(symbol: string, name: string, range: string): Promise<Price
   return cachedFetchJson<PriceSeries>(`market:price-history:v1:${symbol}:${range}`, CACHE_TTL_SECONDS, async () => {
     await yahooGate();
     const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(range)}&interval=1d`,
       { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
     );
     if (!res.ok) return null;

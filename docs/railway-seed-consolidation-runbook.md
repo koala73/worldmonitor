@@ -36,7 +36,7 @@ The normal deployment architecture is intentionally small:
 | Service selection | Railway's native watch paths, backed by `scripts/railway-services.json`, its closure audit, and the exact identity roster in `scripts/railway-native-autodeploy-fleet.json` | A source migration may change `source.checkSuites` only. It must not change watch paths, fleet identity, or another service field. |
 | Desired configuration sync | Main-only `Railway Registry Sync` workflow | Apply registry-managed watch paths, Dockerfile paths, and cron schedules from the current `main` revision. Verify through the separate Viewer identity. |
 | Deployment creation | Railway's native GitHub integration on explicit branch `main` | No GitHub Actions workflow dispatches, retries, leases, or repairs a normal deployment. |
-| Drift detection | One six-hourly, read-only Railway workflow after the monitor migration | Missing, detached, replaced, unexpected, unknown, failed, skipped, overdue, or contradictory state is red. The monitor has no mutation token, dispatch permission, retry, reviewer, or acceptance baseline. |
+| Drift detection | One six-hourly, read-only Railway workflow after the monitor migration | Missing, detached, replaced, unexpected, unknown, failed, skipped, overdue, or contradictory state is red. The monitor has no mutation token, dispatch permission, deployment retry, reviewer, or acceptance baseline. |
 | Recovery | Operator diagnosis followed by an explicit Railway action or batch rollback | Recovery is never automatic and never turns missing evidence green. Seed/ingestion freshness remains a separate acceptance surface. |
 
 The permanent monitor uses a credential issued to a dedicated Railway
@@ -621,6 +621,12 @@ history and Git closure. It normally makes one bounded fleet-history request
 after the per-service projection and performs direct history fallback only when
 a service has no stable active-deployment baseline.
 
+The check repeats the service-list and environment-id reads once when the
+first attempt times out, loses its connection, or returns an unreadable body. A
+rejected token or any other answer from Railway fails at once. Both attempts
+count against the 13-minute run budget, and the run fails if the second one
+does.
+
 The job runs only for the literal `refs/heads/main`. It freezes the event SHA
 against the checkout SHA, uses full Git history with a blobless filter, and
 fails if the exact comparison commit cannot be fetched. It passes that
@@ -654,8 +660,15 @@ stream then reads only far enough to cross the frozen comparison commit's
 timestamp, which preserves newer `SKIPPED`, `FAILED`, and in-flight evidence.
 Only a service with no active running source, or one whose source changes while
 the two read-only snapshots are taken, falls back to a direct history read. If
-the recent stream cannot cross the comparison timestamp, the check still fails
-closed; it does not turn a capped or rate-limited read into health.
+the fleet stream itself fails, every service is read directly. Direct reads keep
+the same `activeDeployments` baseline, because skipped pushes can fill the whole
+window, and a newer running record in the direct read still replaces it.
+Railway can return fewer rows than a request asks for (100 for `--limit 1000`
+on 2026-12-30), so the fleet stream and the deep re-read count records and
+follow the cursor. The fleet stream may use half of the time left in the run,
+which leaves the rest for direct reads. If the recent stream cannot cross the
+comparison timestamp, the check still fails closed; it does not turn a capped or
+rate-limited read into health.
 
 The watch-path filter is one way a merge fails to reach production; a GitHub
 integration that stopped delivering (#6064) and a build that failed after the
@@ -1671,6 +1684,25 @@ The two crons run in the private `world-monitor-incidents` production project. T
 Keep both workers on the production Upstash REST URL and token. On the dispatcher, set `CONVEX_URL`, `CONVEX_SITE_URL`, `CONVEX_NOTIFICATION_RELAY_SECRET`, and the relay's `ENCRYPTION_KEY_V<n>` values (or `NOTIFICATION_ENCRYPTION_KEY` for legacy v1). Keep `INCIDENTS_CURSOR_SECRET` identical to Vercel production. Rotate copied credentials in both projects.
 
 Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, follow the France trial rollback precautions below before restoring the previous successful worker image, then verify the next scheduled execution.
+
+##### Live France incident decisions
+
+Set `FRANCE_INCIDENT_CONSENSUS=1` only on `seed-public-safety-incidents` with
+`OPENROUTER_API_KEY`. This takes precedence over the shadow trial. The worker
+sends redacted headlines and permitted excerpts to Jev and Gemini for French
+local media with event evidence in France. Official sources always use rules.
+Each run allows 48 recent reports (ingested within two hours) and a 20-second
+model budget. Disagreement, errors and unprocessed inputs use rules. An agreed
+class or exclusion still passes through historical and lifecycle safeguards.
+
+Check the scheduled run's `France consensus` counts and subsequent seed success.
+`accepted` and `rejected` count new model agreements. `addedByClassifier` and
+`removedByClassifier` compare inclusion with rules across the rebuilt batch,
+including reused decisions, before incident grouping and map eligibility.
+Verify the published snapshot separately. Only the private reconciliation
+snapshot retains decisions keyed by input hash. Clear the flag to restore
+rules and drop cached decisions on the next successful rebuild. This cannot
+recall notifications already delivered.
 
 ##### Optional France incident comparison
 

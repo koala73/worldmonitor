@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
-import { limitDeploymentHistory } from './railway-deployments.mjs';
+import { limitDeploymentHistory, withActiveDeployments } from './railway-deployments.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -138,13 +138,19 @@ export function runRailway(args, options = {}, spawnImpl = spawnSync) {
       RAILWAY_HTTP_TIMEOUT: String(Math.ceil(timeout / 1000)),
     },
   });
-  if (result.signal) {
-    throw new Error(`railway ${args.join(' ')} timed out after ${timeout}ms`);
+  // An oversized response and an outside kill also set `signal`.
+  if (result.error?.code === 'ETIMEDOUT') {
+    throw Object.assign(
+      new Error(`railway ${args.join(' ')} timed out after ${timeout}ms`),
+      { code: 'ETIMEDOUT' },
+    );
   }
   if (result.error) throw result.error;
+  if (result.signal) throw new Error(`railway ${args.join(' ')} was stopped by ${result.signal}`);
   if (result.status !== 0) {
-    throw new Error(
-      `railway ${args.join(' ')} failed (${result.status}): ${result.stderr.trim()}`,
+    throw Object.assign(
+      new Error(`railway ${args.join(' ')} failed (${result.status}): ${result.stderr.trim()}`),
+      { stderr: result.stderr },
     );
   }
   return result.stdout;
@@ -370,7 +376,14 @@ export function resolveEnvironmentId(
   return match.id;
 }
 
-/** One service's deployment history, newest first, up to `window` records. */
+/**
+ * One service's deployment history, newest first, up to `window` records.
+ *
+ * Railway can return fewer rows than `window` while more exist: on 2026-12-30
+ * it returned 100 for `--limit 400` and `--limit 1000`. A short answer is not a
+ * complete history. Use `readAllDeployments` for more than 100 rows or for
+ * proof that nothing older exists.
+ */
 export async function readDeployments(service, environment, window, {
   env = process.env,
   projectId = env.RAILWAY_PROJECT_ID,
@@ -397,10 +410,9 @@ export async function readDeployments(service, environment, window, {
   return JSON.parse(stdout);
 }
 
-// One page of the fleet-wide stream. 500 is what the measured 78-service fleet
-// needed 6 of to surface every service's newest running deployment; larger
-// pages mostly buy depth for the slow-ticking tail, which the per-service
-// fallback handles more cheaply.
+// Rows to ask for per page of the fleet-wide stream. Railway decides how many it
+// returns: 500 until 2026-12-29, then 100 on 2026-12-30. So the budget below
+// counts records, not pages.
 // Declaration order below is not call order: readDeploymentsForFleet uses
 // readDeployments and mapWithConcurrency, which are hoisted function
 // declarations defined further down.
@@ -408,7 +420,11 @@ export const FLEET_PAGE_SIZE = 500;
 
 // Bounded so a pathological fleet cannot page forever. Whatever is still
 // unresolved at the cap falls back to a direct read rather than being guessed.
-export const FLEET_MAX_PAGES = 10;
+// The measured 78-service fleet needed about 3,000 records to surface every
+// service's newest running deployment. The page cap allows the full record
+// budget at 100 rows per page and stops a stream of short or empty pages.
+export const FLEET_MAX_RECORDS = 5000;
+export const FLEET_MAX_PAGES = 50;
 
 const FLEET_QUERY = `query FleetDeployments($input: DeploymentListInput!, $first: Int, $after: String) {
   deployments(input: $input, first: $first, after: $after) {
@@ -452,31 +468,47 @@ export async function runRailwayApiAsync(query, variables, {
   env = process.env,
   execFileImpl = execFileAsync,
 } = {}) {
-  const { stdout } = await execFileImpl('railway', [
-    'api', query, '--variables', JSON.stringify(variables), '--compact',
-  ], {
-    encoding: 'utf8',
-    maxBuffer: 10 * 1024 * 1024,
-    timeout: timeoutMs,
-    env: createRailwayCliEnv(env),
-  });
+  let stdout;
+  try {
+    ({ stdout } = await execFileImpl('railway', [
+      'api', query, '--variables', JSON.stringify(variables), '--compact',
+    ], {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+      timeout: timeoutMs,
+      env: createRailwayCliEnv(env),
+    }));
+  } catch (error) {
+    // Node reports its own timeout kill with no code. An oversized response is
+    // also killed, but carries one.
+    if (error?.killed && error.code == null) {
+      throw Object.assign(
+        new Error(`railway api timed out after ${timeoutMs}ms`, { cause: error }),
+        { code: 'ETIMEDOUT' },
+      );
+    }
+    throw error;
+  }
   return parseRailwayApiOutput(stdout);
 }
 
 /**
- * Read one service's complete deployment history with cursor pagination.
+ * Read one service's deployment history with cursor pagination.
  *
- * Most callers need only a bounded recent window. Manual recovery is
- * different: before it authorizes another mutation, it must prove that no
- * older deployment is still in flight. The CLI caps a direct history read at
- * 1,000 records, so a full first page is not exhaustion. This reader is used
- * only for that uncommon fallback and returns only after Railway says there is
- * no next page. A repeated cursor or the defensive page budget fails closed.
+ * Returns only after Railway says there is no next page, or once it holds the
+ * newest `maxRecords`. The row count of one response proves neither, because
+ * Railway can return fewer rows than requested. A repeated cursor or the
+ * defensive page budget fails closed.
+ *
+ * `excludeStatuses` filters on the server. A status it does not name, including
+ * one Railway adds later, is still returned.
  */
 export async function readAllDeployments(service, environmentId, {
   pageSize = 500,
   maxPages = 200,
-  api = runRailwayApi,
+  maxRecords = Number.POSITIVE_INFINITY,
+  excludeStatuses = [],
+  api = runRailwayApiAsync,
   deadline = Number.POSITIVE_INFINITY,
   now = () => performance.now(),
 } = {}) {
@@ -489,10 +521,17 @@ export async function readAllDeployments(service, environmentId, {
   for (let page = 1; page <= maxPages; page += 1) {
     const remainingMs = deadline - now();
     if (!(remainingMs > 0)) {
-      throw new Error(`Railway provider proof deadline expired before page ${page} for ${service.name}`);
+      throw Object.assign(
+        new Error(`Railway deployment history deadline expired before page ${page} for ${service.name}`),
+        { code: 'ETIMEDOUT' },
+      );
     }
     const data = await api(FLEET_QUERY, {
-      input: { serviceId: service.id, environmentId },
+      input: {
+        serviceId: service.id,
+        environmentId,
+        ...(excludeStatuses.length > 0 ? { status: { notIn: excludeStatuses } } : {}),
+      },
       first: pageSize,
       ...(after ? { after } : {}),
     }, {
@@ -511,6 +550,7 @@ export async function readAllDeployments(service, environmentId, {
       throw new Error(`Railway returned a malformed deployment history record for ${service.name}`);
     }
     deployments.push(...pageDeployments);
+    if (deployments.length >= maxRecords) return deployments.slice(0, maxRecords);
     if (connection.pageInfo.hasNextPage !== true) return deployments;
     const next = connection.pageInfo.endCursor;
     if (typeof next !== 'string' || next === '' || seenCursors.has(next)) {
@@ -527,9 +567,9 @@ export async function readAllDeployments(service, environmentId, {
  * instead of one per service.
  *
  * `deployments(input: {projectId, environmentId})` is a single newest-first
- * stream across the whole environment, so the 77 per-service round trips that
- * made a sweep take ~7 minutes collapse to ~6 pages and ~16 seconds. That is
- * what makes running the reconciler often affordable.
+ * stream across the whole environment, so it replaces the 77 per-service round
+ * trips that made a sweep take ~7 minutes. That is what makes running the
+ * reconciler often affordable.
  *
  * Returns `unresolved` for histories the stream did not prove complete; the
  * caller reads those directly. This is an optimisation with a proven fallback,
@@ -543,6 +583,7 @@ export async function readFleetDeployments({
   notBefore,
   pageSize = FLEET_PAGE_SIZE,
   maxPages = FLEET_MAX_PAGES,
+  maxRecords = FLEET_MAX_RECORDS,
   api = runRailwayApi,
   accumulatorFactory,
   deadlineAt = Number.POSITIVE_INFINITY,
@@ -556,14 +597,17 @@ export async function readFleetDeployments({
   let pages = 0;
   let records = 0;
   const seenCursors = new Set();
-  while (pages < maxPages) {
-    if (monotonicNow() >= deadlineAt) {
+  while (pages < maxPages && records < maxRecords) {
+    const remainingMs = deadlineAt - monotonicNow();
+    if (!(remainingMs > 0)) {
       throw new Error(DEPLOYMENT_READ_DEADLINE_ERROR);
     }
     const data = api(FLEET_QUERY, {
       input: { projectId, environmentId },
       first: pageSize,
       ...(after ? { after } : {}),
+    }, {
+      timeoutMs: Math.min(RAILWAY_CALL_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs))),
     });
     const connection = data?.deployments;
     if (!Array.isArray(connection?.edges)) {
@@ -601,7 +645,7 @@ export async function readFleetDeployments({
   const complete = accumulator.done;
   return {
     ...result,
-    // Reaching the page cap without satisfying the stopping rule proves
+    // Reaching either cap without satisfying the stopping rule proves
     // nothing about ANY service, including one that appeared with a RUNNING
     // record. A later page may still contain its head/refusal record or a
     // newer running record, so the caller must use the proven direct path for
@@ -615,13 +659,19 @@ export async function readFleetDeployments({
 /**
  * Deployment history for every service, by whichever route is available.
  *
- * Tries the one-query fleet stream, then fills any gap with direct per-service
- * reads. Both callers use this so neither carries its own fetch strategy — the
- * duplication that had already let them disagree about which record is running.
+ * Given an `accumulatorFactory`, tries the one-query fleet stream, then fills
+ * any gap with direct per-service reads. Both callers use this so neither
+ * carries its own fetch strategy — the duplication that had already let them
+ * disagree about which record is running.
  *
  * Returns a Map of serviceId -> { deployments, error }. `error` non-null means
  * that service could not be read at all; callers must report it rather than
  * treat it as an empty history.
+ *
+ * `activeDeploymentsByService` (serviceId -> Viewer active deployments) is
+ * applied to direct reads only. The fleet route gets the same evidence through
+ * `accumulatorFactory`. Records the fleet stream saw before it was capped or
+ * failed are merged in, so a direct read cannot hide them.
  */
 export async function readDeploymentsForFleet({
   services,
@@ -632,6 +682,7 @@ export async function readDeploymentsForFleet({
   concurrency = DEFAULT_CONCURRENCY,
   notBefore = Number.NEGATIVE_INFINITY,
   accumulatorFactory,
+  activeDeploymentsByService = new Map(),
   onRoute = () => {},
   deadlineAt = Number.POSITIVE_INFINITY,
   monotonicNow = Date.now,
@@ -641,8 +692,13 @@ export async function readDeploymentsForFleet({
   const byId = new Map(services.map((service) => [service.id, service]));
   const results = new Map();
   let needDirect = services;
+  let fleetAccumulator = null;
+  const startedAt = monotonicNow();
+  // A slow stream may spend half the time left. The rest is for the direct
+  // reads that replace it.
+  const streamDeadlineAt = startedAt + (deadlineAt - startedAt) / 2;
 
-  if (monotonicNow() >= deadlineAt) {
+  if (startedAt >= deadlineAt) {
     onRoute({ route: 'per-service', reason: DEPLOYMENT_READ_DEADLINE_ERROR });
   } else if (projectId && environmentId && accumulatorFactory) {
     try {
@@ -651,14 +707,16 @@ export async function readDeploymentsForFleet({
         environmentId,
         serviceIds: [...byId.keys()],
         notBefore,
-        accumulatorFactory,
-        deadlineAt,
+        accumulatorFactory: (args) => {
+          fleetAccumulator = accumulatorFactory(args);
+          return fleetAccumulator;
+        },
+        deadlineAt: streamDeadlineAt,
         monotonicNow,
       });
       if (fleet.unresolved.length === byId.size) {
-        // A capped, non-exhausted stream leaves every history partial. Release
-        // those records before the direct fallback fan-out; none is safe to
-        // classify or worth retaining while the proven path reads them again.
+        // A capped, non-exhausted stream leaves every history partial. None is
+        // safe to classify until the proven path has read that service.
         fleet.byService.clear();
       } else {
         for (const [serviceId, deployments] of fleet.byService) {
@@ -679,7 +737,15 @@ export async function readDeploymentsForFleet({
       onRoute({ route: 'fleet', pages: fleet.pages, records: fleet.records, fellBack: needDirect.length });
     } catch (error) {
       // The proven path is still there. Degrade to it rather than to a guess.
-      onRoute({ route: 'per-service', reason: error instanceof Error ? error.message : String(error) });
+      const message = error instanceof Error ? error.message : String(error);
+      const outOfTime = message === DEPLOYMENT_READ_DEADLINE_ERROR || error?.code === 'ETIMEDOUT';
+      const now = monotonicNow();
+      onRoute({
+        route: 'per-service',
+        reason: outOfTime && now >= streamDeadlineAt && now < deadlineAt
+          ? 'the fleet stream used half of the time left in the run'
+          : message,
+      });
       needDirect = services;
       results.clear();
     }
@@ -687,6 +753,9 @@ export async function readDeploymentsForFleet({
     onRoute({ route: 'per-service', reason: 'no project/environment id available' });
   }
 
+  const fleetHistories = activeDeploymentsByService.size > 0
+    ? fleetAccumulator?.result().byService
+    : null;
   await mapWithConcurrency(needDirect, concurrency, async (service) => {
     if (monotonicNow() >= deadlineAt) {
       results.set(service.id, {
@@ -696,8 +765,16 @@ export async function readDeploymentsForFleet({
       return;
     }
     try {
+      const deployments = await readDirect(service, environment, window, { projectId });
+      const active = activeDeploymentsByService.get(service.id);
       results.set(service.id, {
-        deployments: await readDirect(service, environment, window, { projectId }),
+        deployments: active
+          ? withActiveDeployments(deployments, active, {
+            serviceId: service.id,
+            window,
+            fleetDeployments: fleetHistories?.get(service.id),
+          })
+          : deployments,
         error: null,
       });
     } catch (error) {

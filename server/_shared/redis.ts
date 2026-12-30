@@ -102,7 +102,7 @@ async function readCachedJsonInternal(
   try {
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
     if (timing) timing.headersAt = performance.now();
@@ -169,7 +169,7 @@ export async function getRawJson(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis credentials not configured');
   const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
     signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -232,7 +232,7 @@ export async function getCachedRawString(key: string): Promise<string | null> {
   if (!url || !token) return null;
   try {
     const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
     if (!resp.ok) return null;
@@ -682,6 +682,45 @@ export async function getCachedJsonBatch(keys: string[], raw = false, onReadErro
   return result;
 }
 
+const MGET_CHUNK_SIZE = 500;
+
+/**
+ * getCachedJsonBatch billed as one command per 500 keys instead of one per key:
+ * MGET chunks in one pipeline request. A key holding a non-string reads as a
+ * miss. A chunk that fails loses all of its keys, and the warning counts them.
+ */
+export async function getCachedJsonBatchByMget(keys: string[]): Promise<Map<string, unknown>> {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !hasRemoteRedisConfig()) return getCachedJsonBatch(keys);
+
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
+    chunks.push(keys.slice(offset, offset + MGET_CHUNK_SIZE));
+  }
+  const reply: unknown = await runRedisPipeline(chunks.map((chunk) => ['MGET', ...chunk]));
+  const replies = Array.isArray(reply) ? (reply as RedisCommandResult[]) : [];
+
+  const result = new Map<string, unknown>();
+  let lost = 0;
+  chunks.forEach((chunk, i) => {
+    const values = replies[i]?.result;
+    if (replies[i]?.error || !Array.isArray(values) || values.length !== chunk.length) {
+      lost += chunk.length;
+      return;
+    }
+    values.forEach((value, j) => {
+      if (typeof value !== 'string') return;
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed !== NEG_SENTINEL) result.set(chunk[j]!, unwrapEnvelope(parsed).data);
+      } catch {
+        // A malformed value is a miss for that key only.
+      }
+    });
+  });
+  if (lost > 0) console.warn(`[redis] getCachedJsonBatchByMget lost ${lost} of ${keys.length} key(s)`);
+  return result;
+}
+
 /**
  * Is there a Redis to talk to at all?
  *
@@ -787,7 +826,12 @@ export async function runRedisPipeline(
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
       return [];
     }
-    return (await response.json()) as RedisCommandResult[];
+    const data = await response.json();
+    if (!Array.isArray(data)) {
+      console.warn('[redis] runRedisPipeline returned non-array payload');
+      return [];
+    }
+    return data as RedisCommandResult[];
   } catch (err) {
     // sentry-coverage-ok: callers treat an empty result as a failed pipeline and
     // report it where it matters. Hundreds of these a day would flood Sentry.
@@ -872,6 +916,7 @@ export async function compareAndDeleteRedisKey(key: string, expectedValue: strin
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', finalKey, expectedValue]),
       signal: AbortSignal.timeout(REDIS_PIPELINE_TIMEOUT_MS),
@@ -968,6 +1013,8 @@ function withFetcherTimeout<T>(
   // Start the fetcher before the timer. A synchronous throw must leave no
   // timer behind, matching the previous call-site order.
   const fetcherPromise = fetcher(controller.signal);
+  // Prevent unhandled rejection if the timeout wins and aborts the fetcher.
+  fetcherPromise.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -1075,6 +1122,8 @@ export interface UsageHook {
  *   'fresh'  — fetcher ran (leader) or joined an in-flight fetch (follower)
  *   'skipped' — caller-local gate prevented a fetch after cache/in-flight miss
  * and leader is true only for the caller that actually ran the fetcher.
+ * `localFallback` marks a 'cache' result held in this process after a Redis
+ * error, not one read from Redis.
  *
  * If `opts.usage` is supplied, an upstream event is emitted on the fresh
  * path (issue #3381). Pass-through for callers that don't care about
@@ -1109,7 +1158,7 @@ export async function cachedFetchJsonWithMeta<T extends object>(
   fetcher: CachedJsonFetcher<T>,
   negativeTtlSeconds = CACHED_FETCH_NEGATIVE_TTL_SECONDS,
   opts?: CachedFetchWithMetaOpts<T>,
-): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean }> {
+): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
   return cachedFetchJsonCore(key, ttlSeconds, fetcher, negativeTtlSeconds, opts, 'cachedFetchJsonWithMeta');
 }
 
@@ -1128,14 +1177,14 @@ async function cachedFetchJsonCore<T extends object>(
   negativeTtlSeconds: number,
   opts: CachedFetchWithMetaOpts<T> | undefined,
   callerName: 'cachedFetchJson' | 'cachedFetchJsonWithMeta',
-): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean }> {
+): Promise<{ data: T | null; source: 'cache' | 'fresh' | 'skipped'; leader: boolean; localFallback?: true }> {
   const cached = await readCachedJson(key);
   if (cached.status === 'hit') {
     if (cached.value === NEG_SENTINEL) return { data: null, source: 'cache', leader: false };
     return { data: cached.value as T, source: 'cache', leader: false };
   }
   const localPositive = readLocalPositiveFallback(key);
-  if (localPositive !== undefined) return { data: localPositive as T, source: 'cache', leader: false };
+  if (localPositive !== undefined) return { data: localPositive as T, source: 'cache', leader: false, localFallback: true };
   const hadCacheReadError = cached.status === 'error';
   if (cached.status === 'error') {
     logCacheReadError(key, cached.error);
@@ -1378,11 +1427,12 @@ export async function deleteRedisKey(key: string, raw = false): Promise<void> {
 
   try {
     const finalKey = raw ? key : prefixKey(key);
-    await fetch(`${url}/del/${encodeURIComponent(finalKey)}`, {
+    const resp = await fetch(`${url}/del/${encodeURIComponent(finalKey)}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-server/1.0 (redis)' },
       signal: AbortSignal.timeout(REDIS_OP_TIMEOUT_MS),
     });
+    await resp.body?.cancel().catch(() => {});
   } catch (err) {
     console.warn('[redis] deleteRedisKey failed:', errMsg(err));
   }

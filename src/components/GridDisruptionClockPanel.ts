@@ -14,12 +14,36 @@ function label(key: string, options?: Record<string, unknown>): string {
   return t('components.gridDisruptionClock.' + key, options);
 }
 
-function time(ms: number): HTMLElement {
-  const date = new Date(ms);
-  return h('time', { datetime: date.toISOString(), title: date.toISOString() },
-    new Intl.DateTimeFormat(getLocale(), {
+let cachedTimeLocale = '';
+let cachedTimeFmt: Intl.DateTimeFormat | null = null;
+let cachedNumLocale = '';
+let cachedNumFmt: Intl.NumberFormat | null = null;
+
+function getGridTimeFormat(): Intl.DateTimeFormat {
+  const locale = getLocale();
+  if (locale !== cachedTimeLocale || !cachedTimeFmt) {
+    cachedTimeLocale = locale;
+    cachedTimeFmt = new Intl.DateTimeFormat(locale, {
       month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
-    }).format(date));
+    });
+  }
+  return cachedTimeFmt;
+}
+
+function getGridNumberFormat(): Intl.NumberFormat {
+  const locale = getLocale();
+  if (locale !== cachedNumLocale || !cachedNumFmt) {
+    cachedNumLocale = locale;
+    cachedNumFmt = new Intl.NumberFormat(locale);
+  }
+  return cachedNumFmt;
+}
+
+function time(ms: number): HTMLElement {
+  if (!Number.isFinite(ms)) return h('span', '—');
+  const date = new Date(ms);
+  const iso = date.toISOString();
+  return h('time', { datetime: iso, title: iso }, getGridTimeFormat().format(date));
 }
 
 function elapsed(since: number | null, now: number): string {
@@ -72,7 +96,7 @@ function warnings(region: GridClockRegion, state: ClockState): HTMLElement {
 }
 
 function recovery(region: GridClockRegion, state: ClockState): HTMLElement {
-  const format = new Intl.NumberFormat(getLocale());
+  const format = getGridNumberFormat();
   const point = state.freshness === 'unavailable' ? null : region.current;
   let change = label('noComparison');
   if (state.changeCustomers !== null) {
@@ -146,7 +170,7 @@ export class GridDisruptionClockPanel extends Panel {
     const now = Date.now();
     const state = deriveGridClock(region, now);
     const point = state.freshness === 'unavailable' ? null : region.current;
-    const number = new Intl.NumberFormat(getLocale());
+    const number = getGridNumberFormat();
     const regions = this.snapshot!.regions;
     this.selector.setAttribute('aria-label', label('region'));
     if (this.selector.children.length !== regions.length

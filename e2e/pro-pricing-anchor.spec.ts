@@ -31,7 +31,7 @@ async function serveBuiltPro(page: Page) {
         body: '<!doctype html><a id="upgrade" href="/pro#pricing">Upgrade to Pro</a>',
       });
     }
-    const pathname = url.pathname === '/pro' ? '/pro/index.html' : url.pathname;
+    const pathname = url.pathname === '/' ? '/pro/welcome.html' : url.pathname === '/pro' ? '/pro/index.html' : url.pathname;
     const path = resolve(repoRoot, 'public', pathname.replace(/^\//, ''));
     if (!existsSync(path)) return route.abort();
     return route.fulfill({ path });
@@ -73,6 +73,147 @@ async function expectPricingInView(page: Page) {
   const top = await pricing.evaluate((el) => el.getBoundingClientRect().top);
   expect(top, '#pricing drifted after the page settled').toBeGreaterThanOrEqual(-80);
   expect(top, '#pricing drifted after the page settled').toBeLessThanOrEqual(80);
+}
+
+test('an unavailable chat bundle still lets a buyer reach pricing', async ({ page }) => {
+  await serveBuiltPro(page);
+  let requests = 0;
+  await page.route('**/PricingConversation-*.js', route => {
+    requests++;
+    return route.abort();
+  });
+  await page.goto(ORIGIN + '/pro');
+  const launcher = page.getByRole('button', { name: 'Ask about pricing' });
+  await expect(launcher).toBeVisible();
+  expect(requests).toBe(0);
+  await launcher.click();
+  const dialog = page.getByRole('dialog', { name: 'Pricing assistant' });
+  await dialog.getByRole('link', { name: 'Compare plans' }).click({ timeout: 5000 });
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#pricing')).toBeInViewport();
+});
+
+test('pricing chat keeps the selected plan across a general billing question', async ({ page }) => {
+  await serveBuiltPro(page);
+  await page.goto(ORIGIN + '/pro#pricing');
+  await page.getByRole('button', { name: 'Ask about pricing' }).click();
+  const chat = page.getByRole('dialog', { name: 'Pricing assistant' });
+  const input = chat.getByRole('textbox');
+  for (const question of ['Pro Business pricing?', 'Can I cancel?', 'And annually?']) {
+    await input.fill(question);
+    await input.press('Enter');
+  }
+  await expect(chat.getByRole('log')).toContainText('Cancel anytime');
+  await expect(chat.getByRole('link').last()).toHaveAttribute('href', '/pro?billing=annual#plan-proBusiness');
+});
+
+test('pricing chat leaves the rightmost checkout button clickable on a small laptop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await serveBuiltPro(page);
+  await page.goto(ORIGIN + '/pro#pricing');
+  await expectPricingInView(page);
+  const checkout = page.locator('#plan-apiBusiness button');
+  await expect(checkout).toBeInViewport();
+  expect(await checkout.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+});
+
+for (const [path, width] of [['/', 390], ['/pro#pricing', 1440]] as const) {
+  test(`public pricing chat on ${path} answers before sign-in`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await serveBuiltPro(page);
+    const requests: string[] = [];
+    page.on('request', request => {
+      // The welcome page sends its own session beacon during hydration.
+      const url = new URL(request.url());
+      if (url.href.includes('buyer-test') || request.postData()?.includes('buyer-test')
+        || (request.method() === 'POST' && url.pathname !== '/api/wm-session')) requests.push(url.href);
+    });
+    await page.goto(ORIGIN + path);
+    const launcher = page.getByRole('button', { name: 'Ask about pricing' });
+    await launcher.click({ timeout: 6000 });
+    const chat = page.getByRole('dialog', { name: 'Pricing assistant' });
+    const input = chat.getByRole('textbox');
+    await expect(input).toBeFocused();
+    await chat.getByRole('button', { name: 'What does Pro cost?' }).click();
+    await expect(chat.getByRole('log')).toContainText('$39.99');
+    await input.fill('And annually? buyer-test');
+    await input.press('Enter');
+    await expect(chat.getByRole('log')).toContainText('$359.99');
+    const annual = chat.getByRole('link', { name: 'Review Pro annually' }).last();
+    await expect(annual).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
+    await expect(annual).toBeInViewport();
+    expect(await chat.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(launcher).toBeFocused();
+    expect(requests).toEqual([]);
+    await launcher.click();
+    await annual.click();
+    await expect(page).toHaveURL(ORIGIN + '/pro?billing=annual#plan-pro');
+    await expect(chat).toBeHidden();
+    await expect(page.locator('#plan-pro')).toBeInViewport();
+  });
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`a shared plan opens for review before sign-in at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await serveBuiltPro(page);
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        Clerk: {
+          user: null, load: async () => {}, addListener: () => () => {},
+          openSignUp: ({ forceRedirectUrl }: { forceRedirectUrl: string }) => {
+            document.body.dataset.signupProduct = new URL(forceRedirectUrl).searchParams.get('wm_checkout_product') ?? '';
+          },
+        },
+        __internal_ClerkUICtor: class {},
+      });
+    });
+    const checkoutRequests: string[] = [];
+    page.on('request', req => {
+      if (req.method() === 'POST' && req.url().includes('checkout')) checkoutRequests.push(req.url());
+    });
+    await page.goto(`${ORIGIN}/pro?ref=example&discount=private#pricing`);
+    await page.locator('#pricing').getByRole('button', { name: /^Annual/ }).click();
+    const card = page.locator('#plan-pro');
+    const link = card.getByRole('link', { name: 'Copy plan link · Pro', exact: true });
+    await expect(link).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await link.click();
+    await expect(link).toHaveText('Link copied');
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(ORIGIN + '/pro?billing=annual#plan-pro');
+    await page.goto(copied);
+    await expect(card.getByRole('heading')).toBeInViewport();
+    await expect(card).toHaveAttribute('aria-current', 'true');
+    await expect(card.locator('[data-price-amount]')).toHaveText('$359.99');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Get Started' }).click();
+    const review = page.getByRole('dialog', { name: 'Continue to checkout' });
+    await expect(review).toContainText('Pro · $359.99/yr USD');
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await expect(review).toHaveCount(0);
+
+    // Only the fragment changes. A manual choice on Pro must not override
+    // the annual API Starter link opened in the same document.
+    await page.locator('#pricing').getByRole('button', { name: 'Monthly' }).click();
+    const api = page.locator('#plan-api');
+    await expect(api.locator('[data-price-amount]')).toHaveText('$99.99');
+    await page.goto(`${ORIGIN}/pro?billing=annual#plan-api`);
+    await expect(api.locator('[data-price-amount]')).toHaveText('$899.99');
+    await expect(api).toHaveAttribute('aria-current', 'true');
+    await expect(card).not.toHaveAttribute('aria-current', 'true');
+    await api.getByRole('button', { name: 'Get Started' }).click();
+    await expect(review).toContainText('API Starter · $899.99/yr USD');
+    await review.getByRole('button', { name: /Create account/ }).click();
+    const tiers = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
+    const apiTier = tiers.find((tier: { localeKey: string }) => tier.localeKey === 'api');
+    await expect(page.locator('body')).toHaveAttribute('data-signup-product', apiTier.annualProductId);
+    expect(checkoutRequests).toEqual([]);
+  });
 }
 
 test.describe('/pro#pricing lands on the pricing section', () => {

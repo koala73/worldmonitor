@@ -230,6 +230,12 @@ function analyzeMmsi(mmsi: string): { isPotentialMilitary: boolean; country?: st
   return { isPotentialMilitary: false, country };
 }
 
+const INDEXED_NAVAL_VESSELS = KNOWN_NAVAL_VESSELS.map(vessel => ({
+  vessel,
+  upperName: vessel.name.toUpperCase(),
+  alphaHull: vessel.hullNumber && /[A-Z]/.test(vessel.hullNumber) ? vessel.hullNumber : null,
+}));
+
 /**
  * Match vessel name against known military vessels
  */
@@ -237,23 +243,12 @@ function matchKnownVessel(name: string): typeof KNOWN_NAVAL_VESSELS[number] | un
   if (!name) return undefined;
 
   const normalized = name.toUpperCase().trim();
-  const tokens = normalized.split(/[^A-Z0-9-]+/);
+  const tokens = new Set(normalized.split(/[^A-Z0-9-]+/));
 
-  for (const vessel of KNOWN_NAVAL_VESSELS) {
+  for (const entry of INDEXED_NAVAL_VESSELS) {
     // A bare hull number such as 16 also occurs in civilian vessel names.
-    const hull = vessel.hullNumber;
-    if (normalized.includes(vessel.name.toUpperCase()) ||
-        (hull && /[A-Z]/.test(hull) && tokens.includes(hull))) {
-      return vessel;
-    }
-  }
-
-  // Check for common naval prefixes
-  const navalPrefixes = ['USS', 'HMS', 'HMCS', 'HMAS', 'INS', 'JS', 'ROKS', 'TCG'];
-  for (const prefix of navalPrefixes) {
-    if (normalized.startsWith(prefix + ' ')) {
-      // Known pattern but not in our database
-      return undefined;
+    if (normalized.includes(entry.upperName) || (entry.alphaHull !== null && tokens.has(entry.alphaHull))) {
+      return entry.vessel;
     }
   }
 

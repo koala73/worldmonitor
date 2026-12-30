@@ -1089,10 +1089,9 @@ export function extractNumericFacts(text, { dateParts = true } = {}) {
     facts.add(normalizeDigitFact(match));
     return ' '.repeat(match.length);
   });
-  remaining.replace(NUMBER_FACT_WORD_SEQUENCE_RE, (match) => {
-    facts.add(normalizeNumberWordFact(match));
-    return match;
-  });
+  for (const match of remaining.matchAll(NUMBER_FACT_WORD_SEQUENCE_RE)) {
+    facts.add(normalizeNumberWordFact(match[0]));
+  }
   return facts;
 }
 

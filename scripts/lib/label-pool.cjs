@@ -28,8 +28,9 @@ const LABEL_POOL_MAX_TITLES_PER_PASS = 600;
 const LABEL_POOL_CONCURRENCY = 4;
 // A model call can take this long; none starts closer than this to the deadline.
 const LABEL_POOL_CALL_RESERVE_MS = 35_000;
-// A labelled title leaves its pool on the edition's next build, within the
-// 17-minute digest warm cycle. Until then the relay remembers it.
+// A labelled title leaves its pool on the edition's next build, which the
+// digest warm loop requests about every 15 minutes. Until then the relay
+// remembers it.
 const LABEL_POOL_RECENT_MS = 60 * 60 * 1000;
 // A title the model skipped is asked again after this.
 const LABEL_POOL_SKIP_MS = 30 * 60 * 1000;

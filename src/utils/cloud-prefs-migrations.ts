@@ -198,7 +198,8 @@ export interface CloudPrefsMigrationOptions {
     legacyDisabledStates?: ReadonlyArray<ReadonlySet<string>>;
   };
   regionalRollout?: {
-    targets?: ReadonlyArray<RegionalFeedRolloutMigrationTarget>;
+    /** Read when step 5 runs, because the targets depend on the list being migrated. */
+    targets?: (data: Record<string, unknown>) => ReadonlyArray<RegionalFeedRolloutMigrationTarget>;
   };
   canadaArctic?: {
     optInSources?: ReadonlyArray<string>;
@@ -227,7 +228,7 @@ export interface CloudPrefsMigrationOptions {
   };
 }
 
-/** Build the numbered preference migrations; locale providers are read when a migration runs. */
+/** Build the numbered preference migrations; locale and rollout-target providers are read when a migration runs. */
 export function buildMigrations(
   feedsByCategory: FeedsByCategory,
   options: CloudPrefsMigrationOptions = {},
@@ -256,7 +257,7 @@ export function buildMigrations(
     ),
     5: (data) => migrateRegionalFeedRolloutDefaultsV5(
       data,
-      regionalRollout.targets ?? [],
+      regionalRollout.targets?.(data) ?? [],
     ),
     6: (data) => migrateCanadaArcticOptInsV6(data, canadaArctic.optInSources ?? []),
     7: (data) => migrateCanadaDepthOptInsV7(data, canadaDepth.optInSources ?? []),
@@ -658,8 +659,12 @@ export function migrateGermanRssSourcesV10(
   try { parsed = JSON.parse(raw); } catch { return data; }
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(name => typeof name !== 'string')) return data;
   const updated = [...parsed];
+  const seen = new Set(updated);
   for (const name of sources) {
-    if (!updated.includes(name)) updated.push(name);
+    if (!seen.has(name)) {
+      seen.add(name);
+      updated.push(name);
+    }
   }
   if (updated.length === parsed.length) return data;
   return { ...data, 'worldmonitor-disabled-feeds': JSON.stringify(updated) };
@@ -697,8 +702,12 @@ function appendOptInSources(
   try { parsed = JSON.parse(raw); } catch { return data; }
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.some(name => typeof name !== 'string')) return data;
   const updated = [...parsed];
+  const seen = new Set(updated);
   for (const name of sources) {
-    if (!updated.includes(name)) updated.push(name);
+    if (!seen.has(name)) {
+      seen.add(name);
+      updated.push(name);
+    }
   }
   if (updated.length === parsed.length) return data;
   return { ...data, 'worldmonitor-disabled-feeds': JSON.stringify(updated) };

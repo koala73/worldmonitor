@@ -250,6 +250,8 @@
     "headerSubtitle": "Van real-time monitoring tot volledige intelligence-infrastructuur. Kies de laag die bij uw missie past.",
     "billingMonthly": "Maandelijks",
     "billingAnnual": "Jaarlijks",
+    "copyPlanLink": "Abonnementslink kopiëren",
+    "linkCopied": "Link gekopieerd",
     "saveAnnual": "Bespaar 25%",
     "mostPopular": "Meest Populair",
     "promoCodeNote": "Hebt u een promotiecode? Voer deze in bij het afrekenen.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Voor makers & AI-agents",
       "title": "Hoe bouw ik voort op World Monitor vanuit mijn eigen stack?",
-      "sub": "Alles op de kaart is ook een API. Koppel het via MCP aan Claude met {{mcpTools}} live tools, roep de REST-eindpunten vanaf elke plek aan, of installeer een native client voor Python, Ruby, Go of JavaScript — je code doet onderzoek met live data in plaats van herinneringen uit trainingsdata. Een gratis account krijgt tot 5 gecachte MCP-aanroepen per dag. Pro verhoogt die limiet en ontgrendelt live-datatools, vanaf ${{proMonthlyPrice}}/mo.",
+      "sub": "Koppel Claude aan {{mcpTools}} MCP-tools. Kies Pro voor persoonlijk onderzoek of Pro Business voor werk voor klanten of je werkgever. Een gratis account krijgt tot 5 gecachte MCP-aanroepen per dag. Pro verhoogt die limiet en ontgrendelt live-datatools, vanaf ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP-tools — risicocijfers, knelpunten, conflicten, markten, briefings",
       "b2": "Gedocumenteerde REST API — één OpenAPI 3.1-spec, één sleutel",
       "b3": "Officiële SDK's op npm, PyPI, RubyGems en Go — nul afhankelijkheden, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "Wordt onze blootstelling aan de Rode Zee deze week erger?",
       "termAnswer": "Transittelling omlaag week-over-week; oorlogsrisico-niveau verhoogd; twee dichtheidsafwijkingen in de laatste 48 uur.",
       "termDocs": "Zie de volledige toolreferentie →",
-      "promise": "Één sleutel. MCP-tools. Een volledige REST API. Taalspecifieke clients.",
+      "promise": "API-sleutels voor REST- en SDK-aanroepen zijn beschikbaar vanaf API Starter.",
       "resources": {
         "title": "Kies je ingang",
         "briefing": "Agent-briefing",

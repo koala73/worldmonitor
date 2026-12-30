@@ -53,13 +53,19 @@ const ISO2_TO_DISPLAY_NAME = (() => {
   return out;
 })();
 
+let enRegionDisplayNames: Intl.DisplayNames | null | undefined;
+
 function intlRegionName(iso: string): string | null {
   try {
-    const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(iso);
+    if (enRegionDisplayNames === undefined) {
+      enRegionDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+    }
+    const name = enRegionDisplayNames?.of(iso);
     if (typeof name === 'string' && name.trim() && name.toUpperCase() !== iso) {
       return name;
     }
   } catch {
+    enRegionDisplayNames = null;
     // Intl.DisplayNames missing or unknown region — gazetteer fallback below.
   }
   return null;

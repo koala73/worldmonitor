@@ -53,6 +53,50 @@ test('FEWS prices for the running month wait until it ends, so the last complete
   assert.deepEqual(ended.observations.map(row => [row.date, row.price]), [['2026-12-31', 1200]]);
 });
 
+test('FEWS queries one completed month at a time so large countries stay under the response cap', async () => {
+  const [raw] = json('fews-ye');
+  const requested = [];
+  const octRow = { ...raw, period_date: '2026-10-31', common_unit_price: 950 };
+  const result = await FOOD_PRICE_ADAPTERS.fewsye.collect({
+    now: new Date('2026-12-29T08:00:00Z'),
+    get: async url => {
+      requested.push(url);
+      if (url.includes('start_date=2026-11-01&end_date=2026-11-30')) return '[]';
+      if (url.includes('start_date=2026-10-01&end_date=2026-10-31')) return JSON.stringify([octRow]);
+      throw new Error(`unexpected URL ${url}`);
+    },
+  });
+  assert.deepEqual(requested, [
+    'https://fdw.fews.net/api/marketpricefacts/?country_code=YE&format=json&start_date=2026-11-01&end_date=2026-11-30',
+    'https://fdw.fews.net/api/marketpricefacts/?country_code=YE&format=json&start_date=2026-10-01&end_date=2026-10-31',
+  ]);
+  assert.deepEqual(result.observations.map(row => [row.date, row.price]), [['2026-10-31', 950]]);
+  assert.equal(result.reportUrl, requested[1]);
+
+  // Empty across all 3 lookback months throws the standard missing-prices error after checking all 3 months.
+  const emptyUrls = [];
+  await assert.rejects(
+    () => FOOD_PRICE_ADAPTERS.fewsye.collect({
+      now: new Date('2026-12-29T08:00:00Z'),
+      get: async url => { emptyUrls.push(url); return '[]'; },
+    }),
+    /no public/,
+  );
+  assert.equal(emptyUrls.length, 3);
+  assert.match(emptyUrls[2], /start_date=2026-09-01&end_date=2026-09-30/);
+
+  // A malformed response aborts immediately instead of silently falling back to an older month.
+  let shapeCalls = 0;
+  await assert.rejects(
+    () => FOOD_PRICE_ADAPTERS.fewsye.collect({
+      now: new Date('2026-12-29T08:00:00Z'),
+      get: async () => { shapeCalls += 1; return '{}'; },
+    }),
+    /shape changed/,
+  );
+  assert.equal(shapeCalls, 1);
+});
+
 test('Taiwan uses the ROC date and weighted transaction average, with separate crop and market codes', () => {
   const payload = json('twmoa');
   const rows = parseTaiwan(payload);

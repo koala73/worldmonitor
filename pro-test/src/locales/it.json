@@ -250,6 +250,8 @@
     "headerSubtitle": "Dal monitoraggio in tempo reale all'infrastruttura di intelligence completa. Seleziona il livello più adatto alla tua missione.",
     "billingMonthly": "Mensile",
     "billingAnnual": "Annuale",
+    "copyPlanLink": "Copia link al piano",
+    "linkCopied": "Link copiato",
     "saveAnnual": "Risparmia il 25%",
     "mostPopular": "Più Popolare",
     "promoCodeNote": "Hai un codice promozionale? Inseriscilo durante il checkout.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Per creatori e agenti AI",
       "title": "Come creo su World Monitor dal mio stack?",
-      "sub": "Tutto sulla mappa è anche un'API. Collegala a Claude tramite MCP con {{mcpTools}} tool live, chiama gli endpoint REST da qualsiasi luogo, o installa un client nativo per Python, Ruby, Go, o JavaScript — il tuo codice ricerca con dati live invece dei ricordi dai dati di training. Un account gratuito ottiene fino a 5 chiamate MCP in cache al giorno. Pro alza il limite e sblocca gli strumenti con dati live, da {{proMonthlyPrice}}$/mese.",
+      "sub": "Collega Claude a {{mcpTools}} strumenti MCP. Scegli Pro per la ricerca personale o Pro Business per il lavoro per clienti o per il tuo datore di lavoro. Un account gratuito ottiene fino a 5 chiamate MCP in cache al giorno. Pro alza il limite e sblocca gli strumenti con dati live, da {{proMonthlyPrice}}$/mese.",
       "b1": "{{mcpTools}} strumenti MCP — score di rischio, chokepoint, conflitti, mercati, briefing",
       "b2": "REST API documentata — una spec OpenAPI 3.1, una chiave",
       "b3": "SDK ufficiali su npm, PyPI, RubyGems e Go — zero dipendenze, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "La nostra esposizione al Mar Rosso peggiora questa settimana?",
       "termAnswer": "I conteggi di transito diminuiscono da settimana a settimana; tier di rischio di guerra elevato; due anomalie di densità nelle ultime 48 ore.",
       "termDocs": "Vedi il riferimento strumento completo →",
-      "promise": "Una chiave. Strumenti MCP. Un'API REST completa. Client nativi per il linguaggio.",
+      "promise": "Le chiavi API per le chiamate REST e SDK sono disponibili a partire da API Starter.",
       "resources": {
         "title": "Scegli il tuo punto di ingresso",
         "briefing": "Briefing dell'agente",

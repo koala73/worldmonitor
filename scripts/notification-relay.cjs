@@ -374,6 +374,23 @@ async function checkDedup(userId, eventType, title, coalesceKey, claimToken = '1
   return upstashDedupSetNx(dedupKeyFor(userId, eventType, title, coalesceKey), claimToken);
 }
 
+// The keys among `keys` that already hold a claim. A failed read returns none:
+// it only saves work, and the SET NX in checkDedup still decides who may send.
+async function readHeldDedupKeys(keys) {
+  try {
+    const res = await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify(['MGET', ...keys]),
+      signal: AbortSignal.timeout(5000),
+    });
+    const values = res.ok ? (await res.json())?.result : null;
+    return new Set(Array.isArray(values) ? keys.filter((_, i) => values[i] != null) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 // Compare-and-delete: removes the key only while it still holds our token, so a
 // release can never delete a claim another relay worker wrote after ours
 // expired. Sent as a JSON body (like ais-relay's owner check) because the
@@ -881,41 +898,43 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     slack: { limit: SLACK_MAX_TEXT, measure: (t) => escapeSlackText(t).length },
     discord: { limit: DISCORD_MAX_CONTENT, measure: (t) => escapeDiscordText(t).length },
   };
-  const sendTextPart = (ch, part) => {
-    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part);
+  const sendTextPart = (ch, part, onUnconfirmed) => {
+    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part, 0, onUnconfirmed);
     if (ch.channelType === 'slack' && ch.webhookEnvelope) return sendSlack(userId, ch.webhookEnvelope, part, ch);
     if (ch.channelType === 'discord' && ch.webhookEnvelope) return sendDiscord(userId, ch.webhookEnvelope, part, 0, ch);
     return false;
   };
-  let anyDelivered = false;
-  let mostDelivered = 0;
-  // Per channel, how many of the batch's alerts it delivered, counted from the first.
-  const deliveredByChannel = [];
+  let handledThrough = 0;
+  const confirmedChannels = events.map(() => []);
   for (const ch of verifiedChannels) {
-    // Declared outside the try: a request that rejects after earlier parts went out must still count them.
     let ok = false;
-    let delivered = 0;
+    let handled = 0;
+    const recordPart = (count, confirmed) => {
+      const end = handled + count;
+      if (confirmed) {
+        for (let i = handled; i < end; i++) confirmedChannels[i].push(ch.channelType);
+      }
+      handled = end;
+    };
     try {
       if (textLimits[ch.channelType]) {
         const parts = buildHeldTextParts(heldLines, textLimits[ch.channelType]);
-        // `ok` is set only after the loop: a part whose request rejects must leave it false.
-        let allSent = true;
         for (const part of parts) {
-          if (!(await sendTextPart(ch, part.text))) { allSent = false; break; }
-          delivered += part.count;
+          let uncertain = false;
+          const sent = await sendTextPart(ch, part.text, () => { uncertain = true; });
+          if (!sent && !uncertain) break;
+          // A settings change can make this the last drain. Still try later parts.
+          recordPart(part.count, sent);
         }
-        ok = allSent;
       }
       else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
         const groups = chunkArray(heldLines, TEAMS_HELD_LINES_PER_CARD_GROUP);
-        let allSent = true;
         for (let i = 0; i < groups.length; i += 1) {
           const title = groups.length > 1 ? `${lines[0]} (part ${i + 1} of ${groups.length})` : lines[0];
           const payloads = buildTeamsNoticePayloads({ title, lines: groups[i], link: NOTIFY_DASHBOARD_URL, linkTitle: 'Open dashboard' });
-          if (!(await sendTeamsCards(userId, ch.webhookEnvelope, payloads, ch))) { allSent = false; break; }
-          delivered += groups[i].length;
+          if (!(await sendTeamsCards(userId, ch.webhookEnvelope, payloads, ch))) break;
+          recordPart(groups[i].length, true);
         }
-        ok = allSent;
       }
       else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
         ok = await sendNotion(userId, buildNotionNoticeDocument({
@@ -924,7 +943,6 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
           link: NOTIFY_DASHBOARD_URL,
           linkTitle: 'Open dashboard',
         }), ch);
-        if (ok) delivered = events.length;
       }
       else if (ch.channelType === 'email' && ch.email) {
         // Key the exact email Resend receives: a drain that filters out a
@@ -975,30 +993,28 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     } catch (err) {
       console.warn(`[relay] drainHeldForUser: delivery error for ${userId}/${ch.channelType}:`, err.message);
     }
-    if (ok) anyDelivered = true;
-    else mostDelivered = Math.max(mostDelivered, delivered);
-    deliveredByChannel.push([ch.channelType, ok ? events.length : delivered]);
+    if (ok) recordPart(events.length, true);
+    handledThrough = Math.max(handledThrough, handled);
   }
-  if (anyDelivered) {
-    const cleared = await removeHeldItems(key, removable);
+  if (!handledThrough) return;
+  // Remove by value, since a concurrent hold at the cap shifts every index.
+  // An ambiguous Telegram send must not be retried or recorded as a receipt.
+  const retired = handledThrough === events.length
+    ? removable
+    : events.slice(0, handledThrough).map(ev => items[itemIndex.get(ev)]);
+  const cleared = await removeHeldItems(key, retired);
+  let uncertain = 0;
+  for (let i = 0; i < handledThrough; i++) {
+    const channels = confirmedChannels[i];
+    if (channels.length) await noteSentAlertForEvent(userId, events[i], channels);
+    else uncertain++;
+  }
+  if (uncertain) {
+    console.warn(`[relay] held Telegram delivery uncertain for ${uncertain} alerts, ${cleared.failed} removals failed`);
+  } else if (handledThrough === events.length) {
     console.log(`[relay] drainHeldForUser: delivered ${events.length} held events to ${userId} (${variant})${cleared.failed > 0 ? `; ${cleared.failed} not removed` : ''}`);
-  } else if (mostDelivered > 0) {
-    // No channel took the whole batch, but some alerts already arrived: keep only the rest, so the
-    // next drain does not send them again.
-    const remaining = events.length - mostDelivered;
-    // Remove each delivered alert by its own value (LREM, count 1), not by a position taken before the
-    // sends: a hold that arrives at QUIET_HELD_MAX meanwhile drops the oldest entry from the head and
-    // shifts every index. Upstash /pipeline is not transactional, so nothing here relies on atomicity;
-    // an entry that is already gone is simply not removed.
-    const cleared = await removeHeldItems(key, events.slice(0, mostDelivered).map((ev) => items[itemIndex.get(ev)]));
-    console.log(`[relay] drainHeldForUser: delivered ${mostDelivered} of ${events.length} held events to ${userId} (${variant}); ${remaining} stay held${cleared.failed > 0 ? `, ${cleared.failed} delivered but not removed` : ''}`);
-  }
-  // Recorded after the held queue is updated: the alerts removed above are the ones that arrived.
-  // Each alert lists only the channels whose delivered parts reached it.
-  const arrived = anyDelivered ? events : events.slice(0, mostDelivered);
-  for (const [index, ev] of arrived.entries()) {
-    const channels = deliveredByChannel.filter(([, count]) => count > index).map(([channelType]) => channelType);
-    await noteSentAlertForEvent(userId, ev, channels);
+  } else {
+    console.log(`[relay] drainHeldForUser: delivered ${handledThrough} of ${events.length} held events to ${userId} (${variant}); ${events.length - handledThrough} stay held${cleared.failed > 0 ? `, ${cleared.failed} delivered but not removed` : ''}`);
   }
 }
 
@@ -1024,6 +1040,7 @@ async function drainBatchOnWakeDelivery() {
     r.quietHoursEnabled && r.quietHoursOverride === 'batch_on_wake' && !isInQuietHours(r),
   );
   for (const rule of batchRules) {
+    if (shuttingDown) return;
     await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
   }
 }
@@ -1065,7 +1082,7 @@ async function processFlushQuietHeld(event) {
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
 
-async function sendTelegram(userId, chatId, text, _retryCount = 0) {
+async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[relay] Telegram: TELEGRAM_BOT_TOKEN not set — skipping');
     return false;
@@ -1094,7 +1111,7 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
     const body = await res.json().catch(() => ({}));
     const wait = ((body.parameters?.retry_after ?? 5) + 1) * 1000;
     await new Promise(r => setTimeout(r, wait));
-    return sendTelegram(userId, chatId, text, _retryCount + 1); // single retry
+    return sendTelegram(userId, chatId, text, _retryCount + 1, onUnconfirmed); // single retry
   }
   if (res.status === 401) {
     console.error('[relay] Telegram 401 Unauthorized — TELEGRAM_BOT_TOKEN is invalid or belongs to a different bot; correct the Railway env var to restore Telegram delivery');
@@ -1104,7 +1121,16 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0) {
     console.warn(`[relay] Telegram send failed: ${res.status}`);
     return false;
   }
-  console.log(`[relay] Telegram delivered to ${userId} (chatId: ${chatId})`);
+  // A gateway can answer 200 without a Telegram acknowledgement. Never
+  // retry an ambiguous send here or put it in the user's sent history.
+  const ack = await res.json().catch(() => null);
+  const messageId = ack?.result?.message_id;
+  if (ack?.ok !== true || !Number.isSafeInteger(messageId) || messageId <= 0) {
+    console.error('[relay] Telegram sendMessage missing a valid delivery acknowledgement');
+    if (ack?.ok !== false) onUnconfirmed?.();
+    return false;
+  }
+  console.log('[relay] Telegram delivery acknowledged');
   return true;
 }
 
@@ -2519,6 +2545,17 @@ async function generateEventImpact(event, rule) {
   const aiRouting = await resolveAiRoutingPolicy(rule.userId);
   const cacheKey = `impact:ai:v1:${eventHash.slice(0, 16)}:${ctxHash}${aiRoutingCacheSuffix(aiRouting)}`;
 
+  // Users served at once can share a key before the first answer is cached.
+  if (!impactsInFlight.has(cacheKey)) {
+    impactsInFlight.set(cacheKey, readOrGenerateImpact(event, rule, { ctx, variant, aiRouting, cacheKey })
+      .finally(() => impactsInFlight.delete(cacheKey)));
+  }
+  return impactsInFlight.get(cacheKey);
+}
+
+const impactsInFlight = new Map();
+
+async function readOrGenerateImpact(event, rule, { ctx, variant, aiRouting, cacheKey }) {
   try {
     const cached = await upstashRest('GET', cacheKey);
     if (cached) return cached;
@@ -2593,11 +2630,14 @@ const REQUEUE_UPSTASH_TIMEOUT_MS = 10000;
 const CHANNELS_FETCH_RETRY_MAX = RULES_FETCH_RETRY_MAX;
 
 async function requeueAfterFetchFailure(event, err, { counterField, maxAttempts, failure, dropReason }) {
+  if (handedBack) return true;
   const attempts = (Number.isInteger(event[counterField]) ? event[counterField] : 0) + 1;
   if (attempts > maxAttempts) {
     console.error(`[relay] Dropping ${event.eventType} after ${maxAttempts} ${dropReason}:`, err.message);
     return false;
   }
+  // This copy replaces the popped one, so a shutdown must not put that back as well.
+  eventToHandBack = null;
   let requeued = null;
   try {
     requeued = await upstashRequest(
@@ -2627,9 +2667,8 @@ async function requeueAfterRulesFailure(event, err) {
   });
 }
 
-// A failed /relay/channels read happens after the per-user dedup claim but
-// before any send, so nothing reached the user. The caller has already
-// released the claims it held for those users; the re-queued event then
+// A failed /relay/channels read happens before the per-user dedup claim, so
+// nothing reached the user and nothing suppresses them. The re-queued event
 // delivers to them on the next pass, and every user who was already handled
 // on this pass hits their own claim and is skipped.
 async function requeueAfterChannelsFailure(event, err, userCount) {
@@ -3111,6 +3150,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
 
     const channels = Array.isArray(sub.channels) ? sub.channels : [];
     const deliveredChannels = [];
+    let telegramUnconfirmed = false;
     let webhookCapReached = false;
     let webhookCapUnavailable = false;
     let nonCappedChannelAttempted = false;
@@ -3131,7 +3171,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
             engagementTagsFor(ch, 'alert'),
           );
         } else if (ch.channelType === 'telegram' && ch.chatId) {
-          ok = await sendTelegramFn(userId, ch.chatId, content.text);
+          ok = await sendTelegramFn(userId, ch.chatId, content.text, 0, () => { telegramUnconfirmed = true; });
         } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
           ok = await sendSlackFn(userId, ch.webhookEnvelope, content.text, ch);
         } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
@@ -3198,6 +3238,9 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
 
     if (deliveredChannels.length > 0) {
       sent += 1;
+    } else if (telegramUnconfirmed) {
+      // Keep the claim even if another subscriber causes an event retry.
+      continue;
     } else if (webhookCapReached && !webhookCapUnavailable && !nonCappedChannelAttempted) {
       // Plan cap reached on the only channel: keep dedup claim and do not requeue.
     } else {
@@ -3252,6 +3295,64 @@ async function processEventDelivery(event) {
   } finally {
     finishShadowLog(outcome);
   }
+}
+
+// Users of one event whose rules are checked and channels read at once.
+const DELIVERY_USER_CONCURRENCY = 5;
+
+/**
+ * Run `deliverRule` for every rule: different users at the same time, one
+ * user's rules one by one in list order.
+ *
+ * A throw ends the event, as in a plain loop over `rules`: every rule listed
+ * before the failing one still runs, and once it has thrown no rule listed
+ * after it is started. Other users may have been served while the failing rule
+ * was still running. The error is rethrown when the rules already running have
+ * settled, so nothing is sent after the event has ended.
+ *
+ * `deliverRule` gets a `sendTurn` that one rule at a time can hold. It takes the
+ * turn before it writes a dedup claim it must follow with a send. A claim whose
+ * alert never went out suppresses that user for the whole dedup window, so a
+ * relay killed mid-event may leave one such user, not one per worker. It also
+ * keeps providers at one request at a time, as in a plain loop.
+ */
+async function deliverRulesByUser(rules, deliverRule) {
+  const byUser = new Map();
+  rules.forEach((rule, index) => {
+    if (!byUser.has(rule.userId)) byUser.set(rule.userId, []);
+    byUser.get(rule.userId).push({ rule, index });
+  });
+  let failure = null;
+  let lastTurn = Promise.resolve();
+  const createSendTurn = () => {
+    let end = () => {};
+    return {
+      take() {
+        const previous = lastTurn;
+        lastTurn = new Promise((done) => { end = done; });
+        return previous;
+      },
+      end: () => end(),
+    };
+  };
+  const waiting = byUser.values(); // One iterator, shared by every worker.
+  const worker = async () => {
+    for (const userRules of waiting) {
+      for (const { rule, index } of userRules) {
+        if (failure && index > failure.index) break;
+        const sendTurn = createSendTurn();
+        try {
+          await deliverRule(rule, sendTurn);
+        } catch (error) {
+          if (!failure || index < failure.index) failure = { index, error };
+        } finally {
+          sendTurn.end();
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DELIVERY_USER_CONCURRENCY, byUser.size) }, worker));
+  if (failure) throw failure.error;
 }
 
 /**
@@ -3351,11 +3452,18 @@ async function deliverToRules(event, outcome) {
   let channelsFailedUsers = 0;
   let channelsFetchError = null;
 
-  for (const rule of matching) {
+  // event.payload.coalesceKey (Slot B) — when set, dedup keys on the family
+  // identifier (e.g. NWS VTEC string) instead of the title; collapses adjacent
+  // NWS zone alerts to one notification per user.
+  const coalesceKey = typeof event.payload?.coalesceKey === 'string' ? event.payload.coalesceKey : undefined;
+  const claimKeyFor = (userId) => dedupKeyFor(userId, event.eventType, event.payload?.title ?? '', coalesceKey);
+  const heldClaims = await readHeldDedupKeys(uniqueUserIds.map(claimKeyFor));
+
+  const deliverRule = async (rule, sendTurn) => {
     const userTier = tierByUser.get(rule.userId) ?? 0;
     if (!freeTierAllowsEvent(userTier, eventSeverity)) {
       bump('freeSeverity');
-      continue;
+      return;
     }
     // Orbital watched-site alerts are Pro-only outright, whatever the ladder
     // admits (convex/alertRules.ts assertOrbitalAlertEntitlement). That gate
@@ -3363,7 +3471,7 @@ async function deliverToRules(event, outcome) {
     // downgraded account keeps the paid stream on its leftover rule.
     if (!freeTierAllowsEventType(userTier, event.eventType)) {
       bump('freeEventType');
-      continue;
+      return;
     }
     // Free rules must carry an explicit country scope; a legacy worldwide
     // free row delivers nothing, and an over-cap one delivers only within
@@ -3374,7 +3482,7 @@ async function deliverToRules(event, outcome) {
     const scopeOk = scope.ok || beatScope.ok;
     if (!scopeOk || (userTier < 1 && !eventMatchesDeliveryScope(event, { ...rule, countries: scope.countries, followedBeats: beatScope.beats }))) {
       bump('freeScope');
-      continue;
+      return;
     }
 
     if (rewrite.repeatAlerted?.has(rule.userId)) {
@@ -3390,11 +3498,11 @@ async function deliverToRules(event, outcome) {
       } else if (!rewrite.decision?.compound) {
         recordDedupedUser(splitPrimarySkipped, rule.userId, rewrite.primaryRepeatAlerted?.get(rule.userId) ?? Date.now());
       }
-      continue;
+      return;
     }
     if (rewrite.pacedAlerted?.has(rule.userId)) {
       bump('paced');
-      continue;
+      return;
     }
 
     const quietAction = resolveQuietAction(rule, eventSeverity);
@@ -3402,15 +3510,12 @@ async function deliverToRules(event, outcome) {
     if (quietAction === 'suppress') {
       console.log(`[relay] Quiet hours suppress for ${rule.userId} (severity=${eventSeverity}, override=${rule.quietHoursOverride ?? 'critical_only'})`);
       bump('quietHours');
-      continue;
+      return;
     }
 
-    // event.payload.coalesceKey (Slot B) — when set, dedup keys on the family
-    // identifier (e.g. NWS VTEC string) instead of the title; collapses adjacent
-    // NWS zone alerts to one notification per user.
-    const coalesceKey = typeof event.payload?.coalesceKey === 'string' ? event.payload.coalesceKey : undefined;
-
     if (quietAction === 'hold') {
+      await sendTurn.take();
+      if (!startDelivery()) return;
       const heldDedupKey = dedupKeyFor(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupResult = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey);
       const dedupDecision = recordDedupOutcome(dedupResult, {
@@ -3430,26 +3535,68 @@ async function deliverToRules(event, outcome) {
           }
         }
         bump('dedup');
-        continue;
+        return;
       }
       console.log(`[relay] Quiet hours hold for ${rule.userId} — queuing for batch_on_wake`);
       if (!(await holdEvent(rule.userId, rule.variant ?? 'full', JSON.stringify(event)))) {
         console.warn(`[relay] Quiet hours hold failed for ${rule.userId}: the held queue refused the event`);
         bump('holdFailed');
-        continue;
+        return;
       }
       if (rewrite.applies && dedupResult === 'new') await markDedupDelivered(heldDedupKey);
       reachedUsers.add(rule.userId);
       bump('held');
-      continue;
+      return;
     }
 
+    // The claim is written last, right before the first send. A user already
+    // claimed when the event started needs no channel read.
+    const claimKey = claimKeyFor(rule.userId);
+    const alreadyClaimed = heldClaims.has(claimKey);
+    let channels = [];
+    if (!alreadyClaimed) try {
+      const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${RELAY_SECRET}`,
+          'User-Agent': 'worldmonitor-relay/1.0',
+        },
+        body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!chRes.ok) throw new Error(`HTTP ${chRes.status}`);
+      channels = (await chRes.json()) ?? [];
+    } catch (err) {
+      // Nothing is claimed yet, so the re-queued event still reaches them (SM-115).
+      console.warn(`[relay] Failed to fetch channels for ${rule.userId}:`, err.message);
+      channelsFailedUsers += 1;
+      channelsFetchError = err;
+      return;
+    }
+
+    const verifiedChannels = channels.filter(c =>
+      c.verified &&
+      freeTierAllowsChannel(userTier, c.channelType) &&
+      (c.channelType !== 'email' || c.emailOwnership === 'verified_account') &&
+      (c.channelType !== 'telegram' || c.telegramOwnership === 'verified_callback') &&
+      rule.channels.includes(c.channelType));
+    let impactText = '';
+    // #4273: the AI-composed impact block is paid output — the free catalog
+    // grants no AI allowance, so tier-0 delivery must not trigger LLM
+    // inference now that free rules reach this loop (Strix review 6).
+    if (AI_IMPACT_ENABLED && userTier >= 1 && verifiedChannels.length > 0) {
+      impactText = sanitizeImpactText(await generateEventImpact(event, rule));
+    }
+    if (verifiedChannels.length > 0) await sendTurn.take();
+    if (!startDelivery()) return;
     const claim = {
-      key: dedupKeyFor(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey),
+      key: claimKey,
       token: randomUUID(),
       fallbackKey: `realtime:${rule.userId}:${event.eventType}:${event.payload?.title ?? ''}:${coalesceKey ?? ''}`,
     };
-    const dedupResult = await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey, claim.token);
+    const dedupResult = alreadyClaimed ? 'duplicate'
+      : await checkDedup(rule.userId, event.eventType, event.payload?.title ?? '', coalesceKey, claim.token);
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'notification-relay',
       eventType: event.eventType,
@@ -3467,56 +3614,15 @@ async function deliverToRules(event, outcome) {
         }
       }
       bump('dedup');
-      continue;
+      return;
     }
 
-    let channels = [];
-    try {
-      const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${RELAY_SECRET}`,
-          'User-Agent': 'worldmonitor-relay/1.0',
-        },
-        body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!chRes.ok) throw new Error(`HTTP ${chRes.status}`);
-      channels = (await chRes.json()) ?? [];
-    } catch (err) {
-      // Pre-send failure: no channel was attempted. Release the claim so a
-      // retry is not suppressed for the whole dedup window (SM-115). Send
-      // failures below keep their claim (at-most-once).
-      console.warn(`[relay] Failed to fetch channels for ${rule.userId}:`, err.message);
-      if (await releaseRealtimeClaim(dedupDecision, claim)) {
-        channelsFailedUsers += 1;
-        channelsFetchError = err;
-      } else {
-        console.warn(`[relay] Could not release the dedup claim for ${rule.userId}; this event stays suppressed for them until it expires`);
-        bump('channelsFailed');
-      }
-      continue;
-    }
-
-    const verifiedChannels = channels.filter(c =>
-      c.verified &&
-      freeTierAllowsChannel(userTier, c.channelType) &&
-      (c.channelType !== 'email' || c.emailOwnership === 'verified_account') &&
-      (c.channelType !== 'telegram' || c.telegramOwnership === 'verified_callback') &&
-      rule.channels.includes(c.channelType));
+    heldClaims.add(claimKey);
     if (verifiedChannels.length === 0) {
       bump(rule.channels.length === 0 ? 'noChannelListed' : 'noChannelVerified');
-      continue;
+      return;
     }
 
-    let impactText = '';
-    // #4273: the AI-composed impact block is paid output — the free catalog
-    // grants no AI allowance, so tier-0 delivery must not trigger LLM
-    // inference now that free rules reach this loop (Strix review 6).
-    if (AI_IMPACT_ENABLED && userTier >= 1) {
-      impactText = sanitizeImpactText(await generateEventImpact(event, rule));
-    }
     // One text per channel: the article link names the channel in its
     // referrer tag, and nothing else differs.
     const deliveryTextFor = (channel) => {
@@ -3582,6 +3688,7 @@ async function deliverToRules(event, outcome) {
         console.warn(`[relay] Delivery error for ${rule.userId}/${ch.channelType}:`, err instanceof Error ? err.message : String(err));
       }
     }
+    sendTurn.end();
     if (deliveredChannels.length > 0) {
       if (rewrite.applies && dedupResult === 'new') await markDedupDelivered(claim.key);
       reachedUsers.add(rule.userId);
@@ -3592,7 +3699,8 @@ async function deliverToRules(event, outcome) {
     } else {
       bump('sendFailed');
     }
-  }
+  };
+  await deliverRulesByUser(matching, deliverRule);
   if (reachedUsers.size > 0) {
     for (const [uid, ts] of splitPrimarySkipped) recordDedupedUser(dedupedUsers, uid, ts);
   }
@@ -3634,10 +3742,78 @@ async function popNextEvent(pollNumber) {
 // The relay polls RPOP every 1s when idle; processes immediately when messages exist.
 // Advantage over pub/sub: messages survive relay restarts and are not lost.
 
-// Set on SIGTERM so the loop pops nothing it could not log.
+// Set on SIGTERM: the loop pops nothing more and the quiet-hours drain starts
+// no other user.
 let shuttingDown = false;
+// What SIGTERM waits for. The event was popped, so nothing else would send it;
+// a held batch that was sent but not yet removed would be sent again.
+let eventInProgress = Promise.resolve();
+let quietDrainInProgress = Promise.resolve();
+// The popped event while nobody has been claimed for it, so that putting it back
+// on the queue cannot alert anyone twice.
+let eventToHandBack = null;
+let handedBack = false;
+
+// All waits together are 55 s of the 60 s Railway gives the service
+// (drainingSeconds). With less, SIGKILL lands during the wait and costs what it
+// would without it.
+const SHUTDOWN_FINISH_MS = 50_000;
+const SHUTDOWN_HAND_BACK_MS = 3000;
 // Bounded, so a stalled Upstash cannot hold a deploy's shutdown.
 const SHUTDOWN_LOG_WAIT_MS = 2000;
+
+async function settlesWithin(work, timeoutMs) {
+  let timer;
+  const timedOut = new Promise((done) => { timer = setTimeout(done, timeoutMs, false); });
+  try {
+    return await Promise.race([work.then(() => true), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Called before each claim. False once the event went back on the queue: the
+// next relay delivers it.
+function startDelivery() {
+  if (handedBack) return false;
+  eventToHandBack = null;
+  return true;
+}
+
+async function shutDown() {
+  if (shuttingDown) process.exit(0);
+  console.log('[relay] SIGTERM received — shutting down');
+  shuttingDown = true;
+  if (!(await settlesWithin(Promise.allSettled([eventInProgress, quietDrainInProgress]), SHUTDOWN_FINISH_MS))) {
+    if (eventToHandBack) {
+      handedBack = true;
+      const requeued = await upstashRequest(['LPUSH', EVENT_QUEUE_KEY, eventToHandBack], { signal: AbortSignal.timeout(SHUTDOWN_HAND_BACK_MS) }).catch(() => null);
+      console.warn(`[relay] Shutdown before the event reached anyone; ${requeued === null ? 're-queue failed' : 're-queued for the next relay'}`);
+    } else {
+      console.warn('[relay] Exiting with a delivery still in progress');
+    }
+  }
+  if (!(await drainShadowLog(SHUTDOWN_LOG_WAIT_MS))) console.warn('[relay] Exiting with score-log writes still in flight');
+  process.exit(0);
+}
+
+// Pops one event and delivers it. False when the queue is empty.
+async function deliverNextEvent(pollNumber) {
+  const result = await popNextEvent(pollNumber);
+  if (!result) return false;
+  console.log('[relay] RPOP dequeued message:', String(result).slice(0, 200));
+  try {
+    const event = JSON.parse(result);
+    // The other types do not claim users one by one, so a second run could repeat an alert.
+    eventToHandBack = ['channel_welcome', 'flush_quiet_held', 'investigation_tripwire_triggered'].includes(event.eventType) ? null : result;
+    await processEvent(event);
+  } catch (err) {
+    console.warn('[relay] Failed to parse event:', err.message, '| raw:', String(result).slice(0, 120));
+  } finally {
+    eventToHandBack = null;
+  }
+  return true;
+}
 
 async function subscribe() {
   console.log('[relay] Starting notification relay...');
@@ -3653,19 +3829,16 @@ async function subscribe() {
       const nowMs = Date.now();
       if (nowMs - lastDrainMs >= DRAIN_INTERVAL_MS) {
         lastDrainMs = nowMs;
-        drainBatchOnWake().catch(err => console.warn('[relay] drainBatchOnWake error:', err.message));
+        // A slow drain can still be running when the next one starts; SIGTERM waits for both.
+        quietDrainInProgress = Promise.all([
+          quietDrainInProgress,
+          drainBatchOnWake().catch(err => console.warn('[relay] drainBatchOnWake error:', err.message)),
+        ]).then(() => {});
       }
 
-      const result = await popNextEvent(pollNumber++);
-      if (result) {
+      eventInProgress = deliverNextEvent(pollNumber++);
+      if (await eventInProgress) {
         idleCount = 0;
-        console.log('[relay] RPOP dequeued message:', String(result).slice(0, 200));
-        try {
-          const event = JSON.parse(result);
-          await processEvent(event);
-        } catch (err) {
-          console.warn('[relay] Failed to parse event:', err.message, '| raw:', String(result).slice(0, 120));
-        }
       } else {
         idleCount++;
         // Log a heartbeat every 60s so we know the relay is alive and connected
@@ -3694,12 +3867,7 @@ if (require.main === module) {
   // Also once shortly after boot, so redeploys cannot keep pushing the run out.
   setTimeout(runMissAudit, 10 * 60_000).unref();
   setInterval(runMissAudit, MISS_AUDIT_INTERVAL_MS);
-  process.on('SIGTERM', async () => {
-    console.log('[relay] SIGTERM received — shutting down');
-    shuttingDown = true;
-    if (!(await drainShadowLog(SHUTDOWN_LOG_WAIT_MS))) console.warn('[relay] Exiting with score-log writes still in flight');
-    process.exit(0);
-  });
+  process.on('SIGTERM', shutDown);
 
   subscribe().catch(err => {
     console.error('[relay] Fatal error:', err);

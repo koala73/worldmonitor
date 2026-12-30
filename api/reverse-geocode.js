@@ -85,7 +85,13 @@ export default async function handler(req, ctx) {
   // the other's entries.
   const cacheKey = geocodeCacheKey(latN, lonN);
 
-  const cached = normalizeCacheEntry(await readJsonFromUpstash(cacheKey, 1500));
+  let cachedRaw = null;
+  try {
+    cachedRaw = await readJsonFromUpstash(cacheKey, 1500);
+  } catch {
+    cachedRaw = null;
+  }
+  const cached = normalizeCacheEntry(cachedRaw);
   if (cached) {
     return new Response(JSON.stringify(cached), {
       status: 200,
@@ -137,8 +143,12 @@ export default async function handler(req, ctx) {
     }
 
     const data = await resp.json();
-    const country = data.address?.country || '';
-    const code = (data.address?.country_code || '').toUpperCase();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return jsonResponse({ error: 'Nominatim request failed' }, 502, cors);
+    }
+    const addr = data.address && typeof data.address === 'object' ? data.address : undefined;
+    const country = addr?.country || '';
+    const code = (addr?.country_code || '').toUpperCase();
     const displayName = data.display_name || country || '';
 
     // Write unconditionally, matching the gateway RPC
@@ -153,7 +163,12 @@ export default async function handler(req, ctx) {
     const result = { country, code, displayName, error: '' };
     const body = JSON.stringify(result);
 
-    ctx.waitUntil(setCachedData(cacheKey, result, 604800));
+    const cacheWrite = setCachedData(cacheKey, result, 604800);
+    if (typeof ctx?.waitUntil === 'function') {
+      ctx.waitUntil(cacheWrite);
+    } else {
+      cacheWrite.catch(() => {});
+    }
 
     return new Response(body, {
       status: 200,

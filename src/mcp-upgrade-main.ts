@@ -502,7 +502,6 @@ function applyContextVerdict(
         'Your account billing status is being verified right now. Please try again in a few seconds.',
       );
       return;
-    case 'service_unavailable':
     default:
       showErrorView(
         'Temporarily unavailable',

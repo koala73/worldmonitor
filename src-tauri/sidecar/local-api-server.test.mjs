@@ -7,7 +7,7 @@ import dns from 'node:dns/promises';
 import { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import net from 'node:net';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants, gunzipSync, gzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -3410,6 +3410,54 @@ test('prefers Brotli compression for payloads larger than 1KB when supported by 
   }
 });
 
+test('compresses Brotli responses at the request-time quality, not the build-time default', async () => {
+  const items = Array.from({ length: 400 }, (_, i) => ({
+    id: i,
+    title: `Événement ${(i * 7919) % 1000} 日本語 🛰️`,
+    lat: ((i * 104729) % 18000) / 100 - 90,
+  }));
+  const payload = JSON.stringify({ items });
+  const localApi = await setupApiDir({
+    'compression-quality.js': `
+      export default async function handler() {
+        return new Response(${JSON.stringify(payload)}, {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      }
+    `,
+  });
+
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+
+  try {
+    const response = await authFetch(`http://127.0.0.1:${port}/api/compression-quality`, {
+      headers: { 'Accept-Encoding': 'br' },
+    });
+    assert.equal(response.headers.get('content-encoding'), 'br');
+    const compressed = Buffer.from(await response.arrayBuffer());
+    assert.equal(brotliDecompressSync(compressed).toString('utf8'), payload);
+
+    // Brotli output is deterministic per quality, so the bytes identify it.
+    const matching = [];
+    for (let quality = 0; quality <= 11; quality += 1) {
+      const reference = brotliCompressSync(payload, {
+        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality },
+      });
+      if (reference.equals(compressed)) matching.push(quality);
+    }
+    assert.deepEqual(matching, [5]);
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
 test('uses gzip compression when Brotli is unavailable but gzip is accepted', async () => {
   const remote = await setupRemoteServer();
   const localApi = await setupApiDir({
@@ -4874,6 +4922,360 @@ test('Docker mode exempts configured UPSTASH_REDIS_REST_URL from upstream semaph
       redisServer.close((error) => (error ? reject(error) : resolve()));
     });
   }
+});
+
+// A server that holds every response until release(), so a test can count how
+// many requests are in flight at once. It answers the anonymous session mint.
+async function setupHeldServer() {
+  const held = [];
+  const server = createServer((req, res) => {
+    if (answerSessionMint(req, res)) return;
+    held.push(res);
+  });
+  const origin = `http://127.0.0.1:${await listen(server)}`;
+  return {
+    origin,
+    held,
+    release() {
+      for (const res of held.splice(0)) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+      }
+    },
+    close: () => new Promise((resolve, reject) => {
+      server.closeAllConnections();
+      server.close((error) => (error ? reject(error) : resolve()));
+    }),
+  };
+}
+
+const fetchHandlerSource = (url) => `
+  export default async function handler() {
+    const upstream = await fetch(${JSON.stringify(url)});
+    return new Response(await upstream.text(), { status: upstream.status });
+  }
+`;
+
+test('cloud calls and external fetches do not wait for each other in the upstream semaphore', async () => {
+  // The dashboard opens with 24-29 cloud calls in flight. Queued behind six
+  // slots, the wait counts against each call's 3s deadline, and a call that
+  // misses it falls back to a local handler with no data (503/401/empty 200).
+  const cloud = await setupHeldServer();
+  const external = await setupHeldServer();
+  const localApi = await setupApiDir({ 'external.js': fetchHandlerSource(`${external.origin}/slow`) });
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: `${cloud.origin}/`,
+    cloudFallback: 'true',
+    allowPrivateRemoteBase: true,
+    allowPrivateFetchOrigins: [external.origin],
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+  const pending = [];
+  const get = (name) => pending.push(getJsonViaHttp(`http://127.0.0.1:${port}/api/${name}`));
+
+  try {
+    // 20 cloud calls in flight, and external fetches still get their own six slots.
+    for (let i = 0; i < 20; i += 1) get(`cloud-only-${i}`);
+    await waitForCondition(() => cloud.held.length === 20, 'all 20 cloud calls in flight at once');
+    for (let i = 0; i < 8; i += 1) get('external');
+    await waitForCondition(() => external.held.length === 6, 'six external fetches in flight during the cloud burst');
+
+    // Six stalled external fetches, two more queued: another cloud call still leaves at once.
+    get('cloud-only-late');
+    await waitForCondition(() => cloud.held.length === 21, 'a cloud call sent while external slots are full');
+
+    // Another origin on the same host keeps the six-slot limit.
+    assert.equal(external.held.length, 6);
+    cloud.release();
+    external.release();
+    await waitForCondition(() => external.held.length === 2, 'queued external fetches sent once slots free up');
+    external.release();
+    for (const response of await Promise.all(pending)) {
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.json, { ok: true });
+    }
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+    await Promise.all([cloud.close(), external.close()]);
+    await Promise.allSettled(pending);
+  }
+});
+
+test('the cloud origin holds upstream slots when cloud fallback is off or its server has closed', async () => {
+  const cloud = await setupHeldServer();
+  const localApi = await setupApiDir({ 'fetches-cloud.js': fetchHandlerSource(`${cloud.origin}/api/data`) });
+  const options = {
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: cloud.origin,
+    allowPrivateRemoteBase: true,
+    logger: { log() { }, warn() { }, error() { } },
+  };
+  // Opens and closes a server that registers the exemption.
+  const closed = await createLocalApiServer({ ...options, cloudFallback: 'true' });
+  await closed.start();
+  await closed.close();
+
+  try {
+    // Docker mode turns cloud fallback off even when it is requested.
+    for (const mode of [{ cloudFallback: 'false' }, { cloudFallback: 'true', mode: 'docker' }]) {
+      const app = await createLocalApiServer({ ...options, ...mode });
+      const { port } = await app.start();
+      const pending = Array.from({ length: 8 }, () => getJsonViaHttp(`http://127.0.0.1:${port}/api/fetches-cloud`));
+      try {
+        await waitForCondition(() => cloud.held.length === 6, 'six cloud fetches in flight');
+        await sleep(100);
+        assert.equal(cloud.held.length, 6, JSON.stringify(mode));
+        cloud.release();
+        await waitForCondition(() => cloud.held.length === 2, 'the two queued cloud fetches');
+        cloud.release();
+        for (const response of await Promise.all(pending)) assert.equal(response.status, 200);
+      } finally {
+        await app.close();
+        await Promise.race([Promise.allSettled(pending), sleep(1000)]);
+      }
+    }
+  } finally {
+    await localApi.cleanup();
+    await cloud.close();
+  }
+});
+
+test('slot-exempt cloud calls still resolve, check and pin the cloud host', async (t) => {
+  const dispatched = [];
+  t.mock.method(https, 'request', (options, onResponse) => {
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.write = () => {};
+    req.destroy = () => {};
+    req.end = () => {
+      options.lookup(options.hostname, { family: 4 }, (error, address) => {
+        dispatched.push({ hostname: options.hostname, address, respond() {
+          const res = new EventEmitter();
+          Object.assign(res, { statusCode: 200, statusMessage: 'OK', headers: { 'content-type': 'application/json' } });
+          onResponse(res);
+          res.emit('data', Buffer.from(options.path === '/api/wm-session'
+            ? JSON.stringify({ token: 'wms_test', exp: Date.now() + 3_600_000 })
+            : '{"source":"cloud"}'));
+          res.emit('end');
+        } });
+        if (options.path === '/api/wm-session') dispatched.pop().respond();
+      });
+    };
+    return req;
+  });
+  let resolved = '93.184.216.34';
+  t.mock.method(dns, 'resolve4', async () => [resolved]);
+  t.mock.method(dns, 'resolve6', async () => []);
+
+  const localApi = await setupApiDir({});
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: 'https://cloud.example',
+    cloudFallback: 'true',
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+  try {
+    const pending = Array.from({ length: 8 }, () => getJsonViaHttp(`http://127.0.0.1:${port}/api/cloud-only`));
+    await waitForCondition(() => dispatched.length === 8, 'eight cloud calls dispatched at once');
+    for (const call of dispatched.splice(0)) {
+      assert.equal(call.hostname, 'cloud.example');
+      assert.equal(call.address, '93.184.216.34');
+      call.respond();
+    }
+    for (const response of await Promise.all(pending)) assert.deepEqual(response.json, { source: 'cloud' });
+
+    resolved = '10.0.0.5';
+    const blocked = await getJsonViaHttp(`http://127.0.0.1:${port}/api/cloud-only`);
+    assert.equal(blocked.status, 502);
+    assert.equal(dispatched.length, 0, 'a cloud host that resolves to a private address is never contacted');
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+  }
+});
+
+// A cloud that records each request's Accept-Encoding and answers with whatever
+// respond() writes, next to local handlers that answer { source: 'local' }.
+async function withCompressingCloud(respond, run) {
+  const seen = [];
+  const cloud = createServer((req, res) => {
+    if (answerSessionMint(req, res)) return;
+    seen.push({ method: req.method, acceptEncoding: req.headers['accept-encoding'] });
+    respond(req, res);
+  });
+  const cloudPort = await listen(cloud);
+  const localApi = await setupApiDir({
+    'climate/v1/list-zones.js': `
+      export default async function handler() {
+        return new Response(JSON.stringify({ source: 'local' }), { headers: { 'content-type': 'application/json' } });
+      }
+    `,
+  });
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: `http://127.0.0.1:${cloudPort}`,
+    cloudFallback: 'true',
+    allowPrivateRemoteBase: true,
+    logger: { log() { }, warn() { }, error() { } },
+  });
+  const { port } = await app.start();
+  const request = (pathname, { method = 'GET', headers = {} } = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({
+      hostname: '127.0.0.1', port, path: pathname, method,
+      headers: { Authorization: `Bearer ${process.env.LOCAL_API_TOKEN}`, ...headers },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  try {
+    await run({ request, seen });
+  } finally {
+    await app.close();
+    await localApi.cleanup();
+    cloud.closeAllConnections();
+    await new Promise((resolve) => { cloud.close(resolve); });
+  }
+}
+
+const CLOUD_ROUTE = '/api/climate/v1/list-zones';
+const CLOUD_BODY = JSON.stringify({ source: 'cloud', zones: Array.from({ length: 500 }, (_, i) => `zone ${i} é`) });
+
+test('buffered cloud calls ask for gzip and return the decoded body', async () => {
+  // The renderer's hop through Rust carries no Accept-Encoding, so the cloud
+  // used to send every body uncompressed (bootstrap: 661 KB instead of 107 KB).
+  await withCompressingCloud((req, res) => {
+    const status = req.url.includes('denied') ? 403 : 200;
+    const headers = { 'content-type': 'application/json', etag: 'W/"v1"', 'cache-control': 'no-store' };
+    if (!/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+      res.writeHead(status, headers);
+      res.end(CLOUD_BODY);
+      return;
+    }
+    const body = gzipSync(CLOUD_BODY);
+    res.writeHead(status, { ...headers, 'content-encoding': 'gzip', 'content-length': body.length });
+    res.end(body);
+  }, async ({ request, seen }) => {
+    for (const [query, status] of [['', 200], ['?denied=1', 403]]) {
+      const response = await request(`${CLOUD_ROUTE}${query}`);
+      assert.equal(response.status, status);
+      assert.equal(response.body.toString('utf8'), CLOUD_BODY);
+      assert.equal(response.headers['content-encoding'], undefined);
+      assert.notEqual(response.headers['content-length'], String(gzipSync(CLOUD_BODY).length));
+      assert.equal(response.headers.etag, 'W/"v1"');
+      assert.equal(response.headers['cache-control'], 'no-store');
+    }
+    assert.deepEqual(seen, Array(2).fill({ method: 'GET', acceptEncoding: 'gzip' }));
+  });
+});
+
+test('cloud calls keep the caller\'s own encoding, HEAD, bodyless and streamed responses unchanged', async () => {
+  const encoded = gzipSync(CLOUD_BODY);
+  await withCompressingCloud((req, res) => {
+    if (req.url.includes('empty')) {
+      res.writeHead(204, { 'content-encoding': 'gzip' }).end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip' });
+    res.end(encoded);
+  }, async ({ request, seen }) => {
+    const passthrough = await request(CLOUD_ROUTE, { headers: { 'Accept-Encoding': 'gzip, br' } });
+    assert.equal(passthrough.headers['content-encoding'], 'gzip');
+    assert.deepEqual(passthrough.body, encoded);
+
+    const head = await request(CLOUD_ROUTE, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers['content-encoding'], 'gzip');
+
+    const empty = await request(`${CLOUD_ROUTE}?empty=1`);
+    assert.equal(empty.status, 204);
+    assert.equal(empty.body.length, 0);
+    assert.equal(empty.headers['content-encoding'], 'gzip');
+
+    const streamed = await request('/api/chat-analyst');
+    assert.deepEqual(streamed.body, encoded);
+    assert.deepEqual(seen.map((call) => call.acceptEncoding), ['gzip, br', undefined, 'gzip', undefined]);
+  });
+});
+
+test('a cloud body reaches the caller compressed at most once, with matching length and Vary', { timeout: 10_000 }, async () => {
+  const payload = JSON.stringify({ zones: Array.from({ length: 800 }, (_, i) => `zone ${(i * 7919) % 100003} é`) });
+  const brotli = (quality) => brotliCompressSync(payload, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: quality } });
+  // Quality 9, so bytes forwarded from the cloud differ from the sidecar's own.
+  const encodings = {
+    br: brotli(9),
+    gzip: gzipSync(payload),
+    plain: Buffer.from(payload),
+  };
+  // Large enough that the sidecar would compress it again if it ignored the encoding.
+  assert.ok(encodings.br.length > 1024);
+  await withCompressingCloud((req, res) => {
+    const cloudSends = new URL(req.url, 'http://cloud').searchParams.get('cloud');
+    const body = encodings[cloudSends];
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      vary: 'Accept-Encoding, X-Cloud',
+      'content-length': body.length,
+      ...(cloudSends === 'plain' ? {} : { 'content-encoding': cloudSends }),
+    });
+    res.end(body);
+  }, async ({ request }) => {
+    for (const [cloudSends, accepts, encoding, body] of [
+      ['br', 'gzip, br', 'br', encodings.br],
+      ['gzip', 'gzip, br', 'gzip', encodings.gzip],
+      ['plain', 'gzip, br', 'br', brotli(5)],
+      ['plain', 'gzip', 'gzip', encodings.gzip],
+      ['gzip', undefined, undefined, encodings.plain],
+      ['plain', undefined, undefined, encodings.plain],
+    ]) {
+      const label = `cloud ${cloudSends}, caller ${accepts}`;
+      const response = await request(`${CLOUD_ROUTE}?cloud=${cloudSends}`, {
+        headers: accepts ? { 'Accept-Encoding': accepts } : {},
+      });
+      assert.equal(response.status, 200, label);
+      assert.equal(response.headers['content-encoding'], encoding, label);
+      assert.ok(response.body.equals(body), `${label}: body bytes`);
+      const length = response.headers['content-length'];
+      assert.ok(length === undefined || Number(length) === body.length, `${label}: content-length ${length}`);
+      const vary = response.headers.vary.toLowerCase().split(', ').sort();
+      assert.deepEqual(vary, ['accept-encoding', 'origin', 'x-cloud'], label);
+    }
+  });
+});
+
+test('a corrupt, truncated or oversized compressed cloud body falls back to the local handler', async () => {
+  const full = gzipSync(CLOUD_BODY);
+  const corrupt = Buffer.from(full);
+  corrupt.fill(0xff, 40, 80);
+  const bodies = {
+    truncated: full.subarray(0, full.length >> 1),
+    corrupt,
+    'not-gzip': Buffer.from(CLOUD_BODY),
+    // About 17 KB on the wire, 17 MB decoded.
+    oversized: gzipSync(Buffer.alloc(17 * 1024 * 1024, 32)),
+  };
+  await withCompressingCloud((req, res) => {
+    const body = bodies[new URL(req.url, 'http://cloud').searchParams.get('case')];
+    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', 'content-length': body.length });
+    res.end(body);
+  }, async ({ request }) => {
+    for (const name of Object.keys(bodies)) {
+      const response = await request(`${CLOUD_ROUTE}?case=${name}`);
+      assert.equal(response.status, 200, name);
+      assert.equal(response.body.toString('utf8'), '{"source":"local"}', name);
+    }
+  });
 });
 
 test('releases the upstream fetch semaphore when a connection goes silent forever (#5441 follow-up)', async () => {

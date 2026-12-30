@@ -31,10 +31,17 @@ export async function fetchEarthquakes(): Promise<Earthquake[]> {
   }
 
   const response = await breaker.execute(async () => {
-    return client.listEarthquakes(
+    const result = await client.listEarthquakes(
       { minMagnitude: 0, start: 0, end: 0, pageSize: 0, cursor: '' },
       { signal: AbortSignal.timeout(EARTHQUAKE_REQUEST_TIMEOUT_MS) },
     );
-  }, emptyFallback, { shouldCache: (r) => r.earthquakes.length > 0, staleRefreshMode: 'await' });
+    if (!Array.isArray(result?.earthquakes)) throw new Error('Invalid seismology response');
+    // An empty poll supersedes the saved list. Clear during the fetch so the
+    // breaker returns this result without caching it over the next poll.
+    if (result.earthquakes.length === 0) breaker.clearCache();
+    return result;
+  }, emptyFallback, { staleRefreshMode: 'await' });
+  // Only the breaker's sentinel means no response. A live empty list is valid.
+  if (response === emptyFallback) throw new Error('Seismology unavailable');
   return response.earthquakes as Earthquake[];
 }

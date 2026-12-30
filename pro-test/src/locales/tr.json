@@ -250,6 +250,8 @@
     "headerSubtitle": "Gerçek zamanlı izlemeden tam istihbarat altyapısına kadar. Görevinize uygun katmanı seçin.",
     "billingMonthly": "Aylık",
     "billingAnnual": "Yıllık",
+    "copyPlanLink": "Plan bağlantısını kopyala",
+    "linkCopied": "Bağlantı kopyalandı",
     "saveAnnual": "%25 Tasarruf Edin",
     "mostPopular": "En Popüler",
     "promoCodeNote": "Promosyon kodunuz var mı? Ödeme sırasında girin.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "İnşaatçılar & AI ajanları için",
       "title": "World Monitor'ı kendi yığınımdan nasıl geliştirim?",
-      "sub": "Haritadaki her şey aynı zamanda bir API'dir. MCP üzerinden Claude'a {{mcpTools}} canlı araçla bağlayın, herhangi bir yerden REST uç noktalarını çağırın veya Python, Ruby, Go ya da JavaScript için yerel bir istemci yükleyin — kodunuz eğitim verisi anıları yerine canlı verilerle araştırma yapar. Ücretsiz bir hesap günde en fazla 5 önbellekli MCP çağrısı alır. Pro bu sınırı yükseltir ve canlı veri araçlarının kilidini açar, ${{proMonthlyPrice}}/ay'dan.",
+      "sub": "Claude’u {{mcpTools}} MCP aracına bağlayın. Kişisel araştırmalar için Pro’yu, müşterileriniz veya işvereniniz için yaptığınız çalışmalar için Pro Business’ı seçin. Ücretsiz bir hesap günde en fazla 5 önbellekli MCP çağrısı alır. Pro bu sınırı yükseltir ve canlı veri araçlarının kilidini açar, ${{proMonthlyPrice}}/ay'dan.",
       "b1": "{{mcpTools}} MCP aracı — risk puanları, dar geçitler, çatışmalar, pazar, kısa raporlar",
       "b2": "Belgelenmiş REST API — bir OpenAPI 3.1 spec'i, bir anahtarla",
       "b3": "npm, PyPI, RubyGems ve Go'da resmi SDK'lar — sıfır bağımlılık, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "Kızıl Deniz maruziyetimiz bu hafta kötüleşiyor mu?",
       "termAnswer": "Geçiş sayıları haftalık olarak azaldı; savaş riski katmanı yükseltildi; son 48 saatte iki yoğunluk anomalisi.",
       "termDocs": "Tam araç referansını görmek için →",
-      "promise": "Bir anahtarla. MCP araçları. Tam bir REST API'si. Dile özgü istemciler.",
+      "promise": "REST ve SDK çağrıları için API anahtarları API Starter planından itibaren sunulur.",
       "resources": {
         "title": "Giriş noktanızı seçin",
         "briefing": "Ajan raporu",

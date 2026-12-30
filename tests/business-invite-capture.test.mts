@@ -73,6 +73,8 @@ const {
   BUSINESS_INVITE_STORAGE_KEY,
 } = await import('../src/services/business-invite-capture.ts');
 
+const { canResumeBusinessInviteAfterReload } = await import('../src/services/business-invite-storage.ts');
+
 const GRANT = 'pn7c2d3kwfykbagx4nv62t3pnd8gtaps';
 const TOKEN = 'v1.1793953325257.01e51e85f422fd9f';
 const INVITE_URL = `https://www.worldmonitor.app/dashboard?accept-business-invite=${GRANT}&token=${TOKEN}`;
@@ -213,6 +215,21 @@ describe('clearPendingBusinessInvite', () => {
     assert.equal(_sessionStorage!.getItem(BUSINESS_INVITE_STORAGE_KEY), null);
   });
 
+  it('keeps a settled invite cleared until tab storage can be cleaned up', () => {
+    setUrl(INVITE_URL);
+    const invite = captureBusinessInviteFromUrl()!;
+    const store = _sessionStorage!;
+    const remove = store.removeItem.bind(store);
+    store.removeItem = () => { throw new Error('blocked'); };
+    clearPendingBusinessInvite(invite);
+    assert.equal(loadPendingBusinessInvite(), null);
+    assert.equal(canResumeBusinessInviteAfterReload(), false);
+    store.removeItem = remove;
+    assert.equal(canResumeBusinessInviteAfterReload(), true);
+    resetBusinessInviteMemoryForTests();
+    assert.equal(loadPendingBusinessInvite(), null);
+  });
+
   it('leaves a newer invite captured while the older accept was in flight', () => {
     setUrl(INVITE_URL);
     const older = captureBusinessInviteFromUrl()!;
@@ -220,6 +237,37 @@ describe('clearPendingBusinessInvite', () => {
     captureBusinessInviteFromUrl();
     clearPendingBusinessInvite(older);
     assert.deepEqual(loadPendingBusinessInvite(), { grantId: 'newgrant', token: 'newtoken' });
+  });
+
+  it('does not wedge hosted reload when sessionStorage is null or removeItem throws on an absent key', () => {
+    _sessionStorage = null;
+    setUrl(INVITE_URL);
+    const noStorageInvite = captureBusinessInviteFromUrl()!;
+    assert.equal(canResumeBusinessInviteAfterReload(), false);
+    clearPendingBusinessInvite(noStorageInvite);
+    assert.equal(canResumeBusinessInviteAfterReload(), true);
+
+    _sessionStorage = new MemoryStorage();
+    _sessionStorage.setItem = () => { throw new Error('blocked'); };
+    _sessionStorage.removeItem = () => { throw new Error('blocked'); };
+    setUrl(INVITE_URL);
+    const writeBlockedInvite = captureBusinessInviteFromUrl()!;
+    assert.equal(canResumeBusinessInviteAfterReload(), false);
+    clearPendingBusinessInvite(writeBlockedInvite);
+    assert.equal(canResumeBusinessInviteAfterReload(), true);
+  });
+
+  it('clears a stale stored invite when overwriting with a newer invite fails setItem', () => {
+    setUrl(INVITE_URL);
+    captureBusinessInviteFromUrl();
+    assert.notEqual(_sessionStorage!.getItem(BUSINESS_INVITE_STORAGE_KEY), null);
+    _sessionStorage!.setItem = () => { throw new Error('quota'); };
+    setUrl('https://www.worldmonitor.app/dashboard?accept-business-invite=newgrant&token=newtoken');
+    captureBusinessInviteFromUrl();
+    assert.deepEqual(loadPendingBusinessInvite(), { grantId: 'newgrant', token: 'newtoken' });
+    assert.equal(_sessionStorage!.getItem(BUSINESS_INVITE_STORAGE_KEY), null);
+    resetBusinessInviteMemoryForTests();
+    assert.equal(loadPendingBusinessInvite(), null);
   });
 });
 

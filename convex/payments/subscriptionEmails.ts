@@ -17,7 +17,11 @@ import { buildUnsubscribeUrl, listUnsubscribeHeaders } from "../lib/emailUnsubsc
 import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
 import { ResendSendError, sendResendEmail, type EmailPurpose } from "../lib/resendEmail";
 import { extractDomain, isCorporateDomain } from "../lib/emailDomain";
-import { normalizeAgentClientSource, type AgentClientSource } from "../../shared/agent-client-source";
+import {
+  normalizeAgentClientSource,
+  normalizeMcpClientName,
+  type AgentClientSource,
+} from "../../shared/agent-client-source";
 import { isReservedEmailDomain } from "../../shared/free-email-domains";
 import {
   accessEndAt,
@@ -548,7 +552,9 @@ export const conversionContextValidator = v.object({
   })),
   mcpAttribution: v.optional(v.string()),
   mcpClientSource: v.optional(v.string()),
+  mcpClientName: v.optional(v.string()),
   mcpConnectedClientSource: v.optional(v.string()),
+  mcpConnectedClientName: v.optional(v.string()),
   referralCode: v.optional(v.string()),
   referrerEmail: v.optional(v.string()),
   billingCountry: v.optional(v.string()),
@@ -609,8 +615,14 @@ const MCP_CLIENT_LABELS: Record<AgentClientSource, string> = {
   cursor: "Cursor",
   gemini: "Gemini",
   "grok-bot": "Grok",
+  perplexity: "Perplexity",
   other: "Other MCP client",
 };
+
+function formatMcpClientLabel(source: AgentClientSource, rawName?: string): string {
+  if (source !== "other") return MCP_CLIENT_LABELS[source];
+  return normalizeMcpClientName(rawName) ?? MCP_CLIENT_LABELS.other;
+}
 
 function conversionRowsHtml(conversion: ConversionContext): string {
   const { acquisition, purchasedAt } = conversion;
@@ -652,8 +664,8 @@ function conversionRowsHtml(conversion: ConversionContext): string {
     rows.push(adminRow("MCP Funnel", conversion.mcpAttribution));
     const source = normalizeAgentClientSource(conversion.mcpClientSource);
     const connectedSource = normalizeAgentClientSource(conversion.mcpConnectedClientSource);
-    const client = source ? MCP_CLIENT_LABELS[source]
-      : connectedSource ? `${MCP_CLIENT_LABELS[connectedSource]} (connected client)`
+    const client = source ? formatMcpClientLabel(source, conversion.mcpClientName)
+      : connectedSource ? `${formatMcpClientLabel(connectedSource, conversion.mcpConnectedClientName)} (connected client)`
       : "not captured";
     rows.push(adminRow("MCP Client", client));
   }
