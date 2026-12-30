@@ -45,7 +45,8 @@ function publicationHeader(seed: SeedMeta, count: number): string | null {
 
 type Generation = { header: string; index: SanctionsIndexRecord[] };
 let retained: Generation | null = null;
-let reads = Promise.resolve();
+let reading = false;
+const waiters = new Set<() => void>();
 
 async function verify(generation: Generation): Promise<SanctionsIndexRecord[] | null> {
   const replies = await runRedisPipeline([
@@ -56,14 +57,18 @@ async function verify(generation: Generation): Promise<SanctionsIndexRecord[] | 
     && reply.result === generation.header ? generation.index : null;
 }
 
-async function readIndex(): Promise<SanctionsIndexRecord[]> {
+async function readIndex(signal?: AbortSignal): Promise<SanctionsIndexRecord[]> {
   const sidecar = process.env.LOCAL_API_MODE === 'tauri-sidecar';
   if (!sidecar && retained) {
     const verified = await verify(retained);
     if (verified) return verified;
   }
   retained = null;
-  const { _seed, data } = unwrapEnvelope(await getCachedEnvelopeJson(ENTITY_INDEX_KEY, true));
+  if (signal?.aborted) return [];
+  const raw = await getCachedEnvelopeJson(ENTITY_INDEX_KEY, true);
+  // The getter already decoded JSON. Only arrays and envelopes are indexes.
+  if (raw === null || typeof raw !== 'object') return [];
+  const { _seed, data } = unwrapEnvelope(raw);
   const index = sanctionsIndexRecords(data);
   if (!sidecar && _seed && Array.isArray(data) && index.length === data.length) {
     const header = publicationHeader(_seed, index.length);
@@ -72,16 +77,43 @@ async function readIndex(): Promise<SanctionsIndexRecord[]> {
   return index;
 }
 
-// Serialize reads, never their results. Each caller gets its own Redis proof,
-// without overlapping multi-megabyte decodes or pinning an old generation.
-function currentIndex(): Promise<SanctionsIndexRecord[]> {
-  const result = reads.then(readIndex);
-  reads = result.then(() => {}, () => {});
-  return result;
+// Serialize full decodes without sharing proofs. Waiters can remove themselves
+// even when the active Redis operation has not settled.
+async function currentIndex(signal?: AbortSignal): Promise<SanctionsIndexRecord[]> {
+  if (signal?.aborted) return [];
+  let deadline: { wall: number; elapsed: number } | undefined;
+  if (reading) {
+    deadline = { wall: Date.now() + REDIS_OP_TIMEOUT_MS, elapsed: performance.now() + REDIS_OP_TIMEOUT_MS };
+    const admitted = await new Promise<boolean>(resolve => {
+      const wake = () => finish(true);
+      const cancel = () => finish(false);
+      const timer = setTimeout(cancel, REDIS_OP_TIMEOUT_MS);
+      function finish(acquired: boolean) {
+        waiters.delete(wake);
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        resolve(acquired);
+      }
+      waiters.add(wake);
+      signal?.addEventListener('abort', cancel, { once: true });
+    });
+    if (!admitted) return [];
+  } else {
+    reading = true;
+  }
+  try {
+    // A busy isolate can transfer the slot before running the expiry timer.
+    if (signal?.aborted || (deadline && (Date.now() >= deadline.wall || performance.now() >= deadline.elapsed))) return [];
+    return await readIndex(signal);
+  } finally {
+    const next = waiters.values().next().value;
+    if (next) next();
+    else reading = false;
+  }
 }
 
 export const lookupSanctionEntity: SanctionsServiceHandler['lookupSanctionEntity'] = async (
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: LookupSanctionEntityRequest,
 ): Promise<LookupSanctionEntityResponse> => {
   const q = (req.q ?? '').trim();
@@ -91,8 +123,9 @@ export const lookupSanctionEntity: SanctionsServiceHandler['lookupSanctionEntity
   if (rawAuthority && !authorityFilter) return { results: [], total: 0, source: 'seeded' };
   const maxResults = Number.isFinite(req.maxResults) && req.maxResults > 0
     ? Math.min(Math.max(Math.trunc(req.maxResults), 1), 50) : 10;
-  const index = await currentIndex();
-  if (!index.length) return { results: [], total: 0, source: 'unavailable' };
+  const signal = ctx.request?.signal;
+  const index = await currentIndex(signal);
+  if (!index.length || signal?.aborted) return { results: [], total: 0, source: 'unavailable' };
   const lists = [...new Set(index.flatMap(entry => entry.sl?.length ? entry.sl : [entry.id.split(':')[0] ?? 'OFAC']))].sort();
   const allMatches = screenSanctions(index, q);
   const matches = authorityFilter

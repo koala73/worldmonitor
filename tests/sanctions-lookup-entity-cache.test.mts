@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { REDIS_OP_TIMEOUT_MS } from '../server/_shared/redis.ts';
 import { lookupSanctionEntity } from '../server/worldmonitor/sanctions/v1/lookup-entity.ts';
 import { buildEnvelope } from '../server/_shared/seed-envelope.ts';
 import { sidecarCacheSet } from '../server/_shared/sidecar-cache.ts';
@@ -56,8 +59,8 @@ function installIndex(t: test.TestContext, raw: unknown = index, fail = false) {
   return redis;
 }
 
-async function lookup(q: string, maxResults = 10, authority = '') {
-  return lookupSanctionEntity({} as never, { q, maxResults, authority });
+async function lookup(q: string, maxResults = 10, authority = '', signal?: AbortSignal) {
+  return lookupSanctionEntity({ request: { signal } } as never, { q, maxResults, authority });
 }
 
 test('REST screens aliases and IMO against the index and never calls OpenSanctions', async t => {
@@ -112,6 +115,89 @@ test('REST Redis failure never makes a provider request', async t => {
 test('REST empty index reports unavailable source coverage', async t => {
   installIndex(t, []);
   assert.equal((await lookup('Test Person')).source, 'unavailable');
+});
+
+test('a cached string containing null reports unavailable and the next publication recovers', async t => {
+  const redis = installIndex(t, publication());
+  await lookup('Test Person');
+  redis.raw = 'null';
+  assert.deepEqual(await lookup('Test Person'), { source: 'unavailable', total: 0, results: [] });
+  redis.raw = publication();
+  assert.equal((await lookup('Test Person')).total, 1);
+  assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GET', 'GET']);
+});
+
+async function stallProbe(t: test.TestContext, signal?: AbortSignal, fail = false) {
+  const redis = installIndex(t, publication());
+  await lookup('Test Person');
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const probe = redis.probe;
+  redis.probe = async prefix => {
+    redis.probe = probe;
+    started.resolve();
+    await release.promise;
+    return fail ? Response.json([{ error: 'ERR' }]) : probe(prefix);
+  };
+  const active = lookup('Test Person', 10, '', signal);
+  await started.promise;
+  return { redis, active, resume: release.resolve };
+}
+
+test('cancelled and expired callers leave a stalled queue immediately without reading Redis', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const { redis, active, resume } = await stallProbe(t);
+  const cancelled = new AbortController();
+  const expired = new AbortController();
+  const live = new AbortController();
+  const outcomes: string[] = [];
+  const run = (signal: AbortSignal) => lookup('Test Person', 10, '', signal).then(r => outcomes.push(r.source));
+  const skipped = [run(AbortSignal.abort()), run(cancelled.signal), run(expired.signal)];
+  try {
+    cancelled.abort();
+    await setImmediate();
+    assert.deepEqual(outcomes, ['unavailable', 'unavailable']);
+    t.mock.timers.tick(REDIS_OP_TIMEOUT_MS);
+    await setImmediate();
+    assert.deepEqual(outcomes, ['unavailable', 'unavailable', 'unavailable']);
+    assert.deepEqual(redis.requests, ['GET', 'GETRANGE']);
+    const waiting = lookup('IMO 1234567', 10, '', live.signal);
+    resume();
+    assert.equal((await waiting).results[0]?.id, 'CONSOLIDATED:2');
+    for (const controller of [cancelled, expired, live]) {
+      assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+    }
+    assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GETRANGE']);
+  } finally {
+    resume();
+    await Promise.all([active, ...skipped]);
+  }
+});
+
+test('an overdue caller skips its turn even when the timer has not fired, and hands off to a fresh caller', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const { redis, active, resume } = await stallProbe(t);
+  const expired = lookup('Test Person');
+  t.mock.timers.setTime(1000 + REDIS_OP_TIMEOUT_MS);
+  redis.raw = publication([{ ...index[0], id: 'SDN:8' }]);
+  const live = lookup('Test Person');
+  resume();
+  assert.equal((await active).results[0]?.id, 'SDN:1');
+  assert.equal((await expired).source, 'unavailable');
+  assert.equal((await live).results[0]?.id, 'SDN:8');
+  assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GETRANGE', 'GET']);
+});
+
+test('aborting a failed probe leaves the full reload to the next active caller', async t => {
+  const controller = new AbortController();
+  const { redis, active, resume } = await stallProbe(t, controller.signal, true);
+  redis.raw = publication([{ ...index[0], id: 'SDN:9' }]);
+  const next = lookup('Test Person');
+  controller.abort();
+  resume();
+  assert.equal((await active).source, 'unavailable');
+  assert.equal((await next).results[0]?.id, 'SDN:9');
+  assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GET']);
 });
 
 test('REST returns authorities and filters by issuing authority', async t => {
@@ -173,23 +259,11 @@ test('same timestamp and count reload from the actual GET even if another public
 });
 
 test('a delayed proof belongs only to the request that read it', async t => {
-  const redis = installIndex(t, publication());
-  await lookup('Test Person');
-  const { promise, resolve } = Promise.withResolvers<void>();
-  const started = Promise.withResolvers<void>();
-  const probe = redis.probe;
-  redis.probe = async prefix => {
-    redis.probe = probe;
-    started.resolve();
-    await promise;
-    return probe(prefix);
-  };
-  const earlier = lookup('Test Person');
-  await started.promise;
+  const { redis, active, resume } = await stallProbe(t);
   redis.raw = publication([{ ...index[0], id: 'SDN:4' }, index[1]]);
   const later = lookup('Test Person');
-  resolve();
-  assert.equal((await earlier).results[0]?.id, 'SDN:1');
+  resume();
+  assert.equal((await active).results[0]?.id, 'SDN:1');
   assert.equal((await later).results[0]?.id, 'SDN:4');
   assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GETRANGE', 'GET']);
 });
