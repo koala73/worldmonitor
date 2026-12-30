@@ -38,6 +38,7 @@
       "scripts/docs-stats.mjs",
       "scripts/generate-inventory-facts.mjs",
       "scripts/lib/classify-digest-request.cjs",
+      "scripts/lib/critical-page-shadow.cjs",
       "scripts/lib/digest-stale-gate.cjs",
       "scripts/lib/headline-language.cjs",
       "scripts/lib/geo-coord.mjs",

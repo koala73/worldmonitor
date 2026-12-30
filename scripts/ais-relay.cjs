@@ -6100,6 +6100,10 @@ const observeJevShadow = jevShadow.createShadowObserver({
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 
+// Page shadow (scripts/lib/critical-page-shadow.cjs): two decision models say
+// whether each headline should page. Recorded beside today's decision, never used.
+const pageShadow = require('./lib/critical-page-shadow.cjs').createPageShadow({ evalCommand: upstashEval });
+
 let classifyInFlight = false;
 
 // One edition is classified at a time, whether the 15-minute cycle or the
@@ -6374,6 +6378,12 @@ async function seedClassifyForVariant(variant, seenTitles) {
   const alertGateDrops = { tier4: 0, recency: 0 };
   const shadow = { asked: 0, answered: 0, agreed: 0, alertFlips: 0 };
 
+  const notNewEvent = (title) => {
+    const known = allTitles.get(title);
+    return isRunningTally(title)
+      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
+      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
+  };
   // One publish path for a fresh label and a cached one (#10976).
   // observed: the publisher families the coverage history holds for the title
   // (#10977). crossWording: the families other wordings added, checked when a
@@ -6382,11 +6392,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // A running total ("16 killed so far this month") and a live blog's standing
     // header ("LIVE: Iran-US war") are not new events, so they never page
     // realtime subscribers. The label keeps the classifier's call.
-    const known = allTitles.get(title);
-    const notNewEvent = isRunningTally(title)
-      || isLiveBlogTopicHeader(title, known?.sourceLabel || known?.source)
-      || isNonEventAlertHeadline(title, known?.link, [known?.sourceLabel, known?.source]);
-    const level = label === 'critical' && notNewEvent ? 'high' : label;
+    const level = label === 'critical' && notNewEvent(title) ? 'high' : label;
     if (level !== label && !cached) console.log(`[Classify] not a new event, alerts as high: ${title.slice(0, 120)}`);
     const meta = allTitles.get(title) ?? {
       source: variant,
@@ -6638,6 +6644,9 @@ async function seedClassifyForVariant(variant, seenTitles) {
 
     if (!Array.isArray(llmResult)) continue;
     // Last, and read-only: the cache and alert attempts have already run.
+    // A feed in another language never alerts, so it has no page decision.
+    pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage)
+      .map(({ title, level }) => ({ title, source: allTitles.get(title)?.source, llm: level, guarded: notNewEvent(title) })));
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];

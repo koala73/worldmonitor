@@ -10971,6 +10971,9 @@
           "path": "scripts/lib/company-monitoring-classifier-client.mjs"
         },
         {
+          "path": "scripts/lib/critical-page-shadow.cjs"
+        },
+        {
           "path": "scripts/lib/france-jev-shadow.mjs"
         },
         {

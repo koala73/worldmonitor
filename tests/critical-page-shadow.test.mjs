@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { describe, it } from 'node:test';
+
+import { groupRows, parseLabels, sampleToLabel, scoreTrial } from '../scripts/report-critical-page-shadow.mjs';
+
+const { LOG_KEY, MODELS, QUESTIONS, QUESTION_SET, createPageShadow, pageDecision, pagesToday } = createRequire(import.meta.url)('../scripts/lib/critical-page-shadow.cjs');
+
+const PAGE = { grave: 0.9, happened: 0.9, followup: 0.1, total: 0.1 };
+const QUIET = { grave: 0.1, happened: 0.1, followup: 0.1, total: 0.1 };
+const NOW = Date.parse('2027-01-02T12:00:00Z');
+const ENV = { NEWS_PAGE_SHADOW_UNTIL: '2027-01-14T00:00:00Z', OPENROUTER_API_KEY: 'test-key' };
+const reply = (p) => Response.json({ answers: Object.fromEntries(Object.entries(p).map(([name, noul]) => [name, { noul }])) });
+
+function harness({ env = ENV, answer = () => reply(QUIET), total = (n) => n, random = () => 0.9 } = {}) {
+  const calls = [];
+  const writes = [];
+  const warnings = [];
+  const clock = { now: NOW };
+  let asked = 0;
+  const shadow = createPageShadow({
+    env, random, now: () => clock.now, log() {}, warn: (line) => warnings.push(line),
+    fetchFn: async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push({ url, init, body });
+      return answer(body);
+    },
+    evalCommand: async (_script, keys, args) => {
+      writes.push({ keys, asked: Number(args[3]), failed: Number(args[4]), rows: args.slice(5).map((row) => JSON.parse(row)) });
+      asked += Number(args[3]);
+      return total(asked);
+    },
+  });
+  return { shadow, calls, writes, warnings, clock };
+}
+const entry = (title, llm = 'high', guarded = false) => ({ title, source: 'AP News', llm, guarded });
+
+describe('the page decision', () => {
+  it('needs a grave event that happened, is new, and is more than a total, from both models', () => {
+    assert.equal(pageDecision({ jev: PAGE, gemini: PAGE }), true);
+    for (const change of [{ grave: 0.49 }, { happened: 0.49 }, { followup: 0.5 }, { total: 0.5 }]) {
+      assert.equal(pageDecision({ jev: PAGE, gemini: { ...PAGE, ...change } }), false, JSON.stringify(change));
+      assert.equal(pageDecision({ jev: { ...PAGE, ...change }, gemini: PAGE }), false, JSON.stringify(change));
+    }
+  });
+
+  it('is no decision when either model gave no answer', () => {
+    assert.equal(pageDecision({ jev: PAGE, gemini: { error: 'timeout' } }), null);
+    assert.equal(pageDecision({ jev: { error: 'http_500' }, gemini: QUIET }), null);
+  });
+
+  it("reads today's decision as the label after the hand-written rules", () => {
+    assert.equal(pagesToday({ llm: 'critical', guarded: false }), true);
+    assert.equal(pagesToday({ llm: 'critical', guarded: true }), false);
+    assert.equal(pagesToday({ llm: 'high', guarded: false }), false);
+  });
+
+  it('keeps the questions frozen for the trial', () => {
+    const hash = createHash('sha256').update(JSON.stringify([MODELS, QUESTIONS])).digest('hex').slice(0, 16);
+    assert.deepEqual([QUESTION_SET, hash], ['page-v1', '263e7818b02a8e6b'], 'a changed question needs a new QUESTION_SET, a new log key and a new practice run');
+  });
+});
+
+describe('the practice set behind the trial', () => {
+  const rows = JSON.parse(readFileSync(new URL('./fixtures/critical-page-practice.json', import.meta.url), 'utf8'));
+  const tally = (kind, decide) => {
+    const clear = rows.filter((row) => (row.set === 'past-fix') === (kind === 'past-fix') && row.labels[0] === row.labels[1] && !row.labels[0].includes('?'));
+    const pages = clear.filter((row) => row.labels[0] === 'P');
+    const others = clear.filter((row) => row.labels[0] === 'N');
+    return { missed: pages.filter((row) => !decide(row)).length, pages: pages.length, wrong: others.filter(decide).length, others: others.length };
+  };
+
+  it('misses fewer live events than today and sends fewer wrong pages', () => {
+    assert.deepEqual(tally('live', pagesToday), { missed: 16, pages: 101, wrong: 3, others: 151 });
+    assert.deepEqual(tally('live', pageDecision), { missed: 4, pages: 101, wrong: 1, others: 151 });
+  });
+
+  it('gets the past fixes right without their rules', () => {
+    assert.deepEqual(tally('past-fix', pagesToday), { missed: 17, pages: 139, wrong: 0, others: 148 });
+    assert.deepEqual(tally('past-fix', pageDecision), { missed: 10, pages: 139, wrong: 0, others: 148 });
+  });
+});
+
+describe('the shadow observer', () => {
+  it('asks both models the four questions and records both decisions', async () => {
+    const { shadow, calls, writes } = harness({ answer: () => reply(PAGE) });
+    assert.equal(shadow.observe('full', [entry('Missile hits  tanker in Hormuz')]), undefined);
+    await shadow.idle();
+    assert.deepEqual(calls.map((call) => call.body.model).sort(), Object.values(MODELS).sort());
+    assert.deepEqual(calls[0].body.state, { headline: 'Missile hits tanker in Hormuz' });
+    assert.deepEqual(calls[0].body.questions, QUESTIONS);
+    assert.equal(calls[0].init.redirect, 'error');
+    assert.equal(writes[0].keys[0], LOG_KEY);
+    assert.deepEqual(writes[0].rows, [{ at: NOW, variant: 'full', title: 'Missile hits tanker in Hormuz', source: 'AP News', llm: 'high', guarded: false, jev: PAGE, gemini: PAGE, q: 'page-v1' }]);
+  });
+
+  it('asks nothing without a future end time and a key, and says why', async () => {
+    for (const env of [{}, { ...ENV, OPENROUTER_API_KEY: '' }, { ...ENV, NEWS_PAGE_SHADOW_UNTIL: 'soon' }, { ...ENV, NEWS_PAGE_SHADOW_UNTIL: '2027-01-01T00:00:00Z' }]) {
+      const { shadow, calls, warnings } = harness({ env });
+      shadow.observe('full', [entry('Missile hits tanker')]);
+      await shadow.idle();
+      assert.equal(calls.length, 0);
+      assert.equal(warnings.length, env.NEWS_PAGE_SHADOW_UNTIL ? 1 : 0);
+    }
+  });
+
+  it('stops when the end time passes', async () => {
+    const { shadow, calls, clock } = harness();
+    clock.now = Date.parse(ENV.NEWS_PAGE_SHADOW_UNTIL);
+    shadow.observe('full', [entry('Missile hits tanker')]);
+    await shadow.idle();
+    assert.equal(calls.length, 0);
+  });
+
+  it('asks a headline once, and skips other scripts', async () => {
+    const { shadow, calls } = harness();
+    shadow.observe('full', [entry('Missile hits tanker'), entry('ضربة صاروخية')]);
+    shadow.observe('energy', [entry('Missile hits tanker')]);
+    await shadow.idle();
+    assert.equal(calls.length, 2);
+  });
+
+  it('counts every headline but keeps a quiet one only when sampled', async () => {
+    const quiet = harness();
+    quiet.shadow.observe('full', [entry('Shares rise'), entry('Label says critical', 'critical')]);
+    await quiet.shadow.idle();
+    assert.equal(quiet.writes[0].asked, 2);
+    assert.deepEqual(quiet.writes[0].rows.map((row) => row.title), ['Label says critical']);
+    const sampled = harness({ random: () => 0.01 });
+    sampled.shadow.observe('full', [entry('Shares rise')]);
+    await sampled.shadow.idle();
+    assert.equal(sampled.writes[0].rows.length, 1);
+  });
+
+  it('stops for the day at the budget Redis reports, so a restart does not renew it', async () => {
+    const { shadow, calls, clock } = harness({ total: () => 10_000 });
+    shadow.observe('full', [entry('One')]);
+    await shadow.idle();
+    shadow.observe('full', [entry('Two')]);
+    await shadow.idle();
+    assert.equal(calls.length, 2);
+    clock.now += 86_400_000;
+    shadow.observe('full', [entry('Three')]);
+    await shadow.idle();
+    assert.equal(calls.length, 4);
+  });
+
+  it('pauses after a batch with no answers, longer when the key is refused', async () => {
+    for (const [status, resumesAfterMin] of [[500, 10], [402, 360]]) {
+      const { shadow, calls, writes, warnings, clock } = harness({ answer: () => new Response('no', { status }) });
+      shadow.observe('full', [entry('One')]);
+      await shadow.idle();
+      assert.equal(writes[0].failed, 1);
+      assert.match(warnings.at(-1), new RegExp(`http_${status}.*pausing ${resumesAfterMin} min`));
+      clock.now += (resumesAfterMin - 1) * 60_000;
+      shadow.observe('full', [entry('Two')]);
+      await shadow.idle();
+      assert.equal(calls.length, 2);
+      clock.now += 60_000;
+      shadow.observe('full', [entry('Three')]);
+      await shadow.idle();
+      assert.equal(calls.length, 4);
+    }
+  });
+
+  it('survives a thrown request, a malformed answer and a failed write', async () => {
+    const { shadow, writes, warnings } = harness({
+      total: () => null,
+      answer: (body) => {
+        if (body.state.headline === 'One') throw new Error('socket');
+        return body.state.headline === 'Two' ? reply({ ...PAGE, grave: 7 }) : reply(PAGE);
+      },
+    });
+    shadow.observe('full', [entry('One', 'critical'), entry('Two', 'critical'), entry('Three')]);
+    await shadow.idle();
+    assert.deepEqual(writes[0].rows.map((row) => row.jev.error).sort(), ['invalid', 'network', undefined].sort());
+    assert.ok(warnings.some((line) => line.includes('not confirmed')));
+  });
+});
+
+describe('the trial report', () => {
+  const row = (title, llm, models, extra = {}) => ({ at: NOW, title, llm, guarded: false, q: QUESTION_SET, ...models, ...extra });
+  const both = { jev: PAGE, gemini: PAGE };
+  const none = { jev: QUIET, gemini: QUIET };
+
+  it('groups each title once and leaves out other question sets', () => {
+    const groups = groupRows([
+      row('a', 'critical', both), row('b', 'critical', none), row('c', 'high', both), row('d', 'high', { jev: PAGE, gemini: QUIET }),
+      row('e', 'low', none), row('f', 'critical', { jev: PAGE, gemini: { error: 'timeout' } }), row('g', 'critical', both, { q: 'page-v0' }),
+      row('a', 'high', none, { at: NOW + 1 }),
+    ]);
+    assert.deepEqual(Object.fromEntries(Object.entries(groups).map(([name, rows]) => [name, rows.map((r) => r.title).join()])),
+      { bothPage: 'a', todayOnly: 'b', modelsOnly: 'c', oneModel: 'd', nobody: 'e', failed: 'f' });
+  });
+
+  it('weights a capped sample back to its group', () => {
+    const groups = groupRows(Array.from({ length: 300 }, (_, i) => row(`t${i}`, 'critical', both)));
+    const sample = sampleToLabel(groups);
+    assert.equal(sample.length, 150);
+    assert.equal(sample.reduce((sum, r) => sum + r.weight, 0), 300);
+  });
+
+  it('refuses a label file with a gap, a repeat or an unknown label', () => {
+    assert.deepEqual(parseLabels('0|P\n1|N?\n', 2), ['P', 'N?']);
+    for (const text of ['0|P', '0|P\n0|N', '0|P\n1|yes', '0|P\n2|N']) assert.throws(() => parseLabels(text, 2));
+  });
+
+  const trial = (parts, extra = {}) => {
+    const sample = parts.flatMap(([group, n, label]) => Array.from({ length: n }, () => ({
+      title: '', group, weight: 1, today: group === 'bothPage' || group === 'todayOnly', models: group === 'bothPage' || group === 'modelsOnly', label,
+    })));
+    const labels = sample.map((r) => r.label);
+    return scoreTrial({ sample, days: 10, failedShare: 0.01, ...extra }, labels, labels);
+  };
+  const won = [['bothPage', 90, 'P'], ['modelsOnly', 30, 'P'], ['todayOnly', 20, 'N'], ['modelsOnly', 3, 'N']];
+
+  it('replaces only when the models are no worse on either error and better overall', () => {
+    const result = trial(won);
+    assert.equal(result.verdict, 'replace');
+    assert.deepEqual([result.today, result.models], [{ missed: 30, wrong: 20 }, { missed: 0, wrong: 3 }]);
+    assert.equal(trial([['bothPage', 90, 'P'], ['modelsOnly', 30, 'P'], ['modelsOnly', 5, 'N']]).verdict, 'keep-today');
+  });
+
+  it('only holds pages back when that is all the models get right', () => {
+    assert.equal(trial([['bothPage', 120, 'P'], ['todayOnly', 19, 'N'], ['todayOnly', 1, 'P'], ['modelsOnly', 30, 'N']]).verdict, 'hold-back-only');
+    assert.equal(trial([['bothPage', 120, 'P'], ['todayOnly', 5, 'N'], ['todayOnly', 5, 'P']]).verdict, 'keep-today');
+  });
+
+  it('gives no verdict on a short, thin or failing trial', () => {
+    assert.equal(trial(won, { days: 6 }).verdict, 'not-enough-evidence');
+    assert.equal(trial(won, { failedShare: 0.2 }).verdict, 'not-enough-evidence');
+    assert.equal(trial([['bothPage', 99, 'P']]).verdict, 'not-enough-evidence');
+  });
+});
