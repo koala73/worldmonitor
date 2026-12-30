@@ -28,8 +28,8 @@ The bar is 0.5 on each question. Both models must say page. There is no list of 
 | | Events missed, live | Wrong pages, live | Events missed, past fixes | Wrong pages, past fixes |
 |---|---|---|---|---|
 | Today: label and rules | 16 of 101 | 3 of 151 | 17 of 139 | 0 of 148 |
-| Both decision models | 4 of 101 | 1 of 151 | 10 of 139 | 0 of 148 |
-| Jev alone | 4 of 101 | 9 of 151 | 1 of 139 | 18 of 148 |
+| Both decision models | 4 of 101 | 1 of 151 | 9 of 139 | 0 of 148 |
+| Jev alone | 3 of 101 | 9 of 151 | 0 of 139 | 19 of 148 |
 | Gemini alone | 3 of 101 | 1 of 151 | 9 of 139 | 0 of 148 |
 
 This is a reason to run the trial, not a result. The total question was reworded after a first run on this set, and "pandemic declaration" was then added to the second question. The counts are from the final wording. The same author wrote the questions and the labelling brief, so they overlap. The labels are from models, not people. Strikes on Cuba and ships near Hormuz dominate the period. The live headlines are only ones already labelled critical or high, so events labelled medium or lower are absent.
@@ -46,7 +46,7 @@ Today's decision in each row is the LLM label after the hand-written rules, beca
 
 Fixed on 2026-12-30, before any live row existed. Two labellers use the brief below. Only headlines they mark the same way, without `?`, count. Groups that were sampled are weighted back to full size, with the clear headlines standing in for the unclear ones.
 
-- **Not enough evidence**: under 7 days, under 100 clear events to page, or over 5% of headlines failed or skipped.
+- **Not enough evidence**: under 7 days, under 100 clear events to page, over 5% of headlines failed, skipped or lost before they were saved, or a group with no clear label.
 - **Replace** the label and the rules for this decision: the models miss no more events and send no more wrong pages than today, and the 95% interval for the change in total errors is below zero.
 - **Hold back only**: otherwise, if at least 90% of the pages that only today's path sends are wrong, on 30 or more. The models could then stop a page and never add one.
 - **Keep today's path**: anything else.

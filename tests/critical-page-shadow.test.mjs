@@ -79,7 +79,7 @@ describe('the practice set behind the trial', () => {
 
   it('sends no wrong page on the past fixes without their rules, and misses fewer events', () => {
     assert.deepEqual(tally('past-fix', pagesToday), { missed: 17, pages: 139, wrong: 0, others: 148 });
-    assert.deepEqual(tally('past-fix', pageDecision), { missed: 10, pages: 139, wrong: 0, others: 148 });
+    assert.deepEqual(tally('past-fix', pageDecision), { missed: 9, pages: 139, wrong: 0, others: 148 });
   });
 });
 
@@ -181,6 +181,27 @@ describe('the shadow observer', () => {
     assert.deepEqual(lost.writes.map((write) => write.failed), [1, 0]);
   });
 
+  it('counts a batch whose write was not confirmed as lost, once Redis answers again', async () => {
+    let up = false;
+    const { shadow, writes } = harness({ total: () => (up ? 1 : null) });
+    shadow.observe('full', [entry('One'), entry('Two')]);
+    await shadow.idle();
+    up = true;
+    shadow.observe('full', [entry('Three')]);
+    await shadow.idle();
+    shadow.observe('full', [entry('Four')]);
+    await shadow.idle();
+    assert.deepEqual(writes.map((write) => write.skipped), [0, 2, 0]);
+  });
+
+  it('applies the bar to the exact answer, not a rounded one', async () => {
+    const { shadow, writes } = harness({ random: () => 0, answer: () => reply({ ...PAGE, grave: 0.499 }) });
+    shadow.observe('full', [entry('One')]);
+    await shadow.idle();
+    assert.equal(writes[0].rows[0].gemini.grave, 0.499);
+    assert.equal(pageDecision(writes[0].rows[0]), false);
+  });
+
   it('prefers the key kept for shadows', async () => {
     const { shadow, calls } = harness({ env: { ...ENV, JEV_SHADOW_OPENROUTER_API_KEY: 'shadow-key' } });
     shadow.observe('full', [entry('One')]);
@@ -261,5 +282,7 @@ describe('the trial report', () => {
     assert.equal(trial(won, { days: 6 }).verdict, 'not-enough-evidence');
     assert.equal(trial(won, { failedShare: 0.2 }).verdict, 'not-enough-evidence');
     assert.equal(trial([['bothPage', 99, 'P']]).verdict, 'not-enough-evidence');
+    // A group nobody could label would otherwise count as free of errors.
+    assert.deepEqual(trial([['bothPage', 120, 'P'], ['modelsOnly', 30, 'P'], ['todayOnly', 1, 'P?']]).short, ['no clear label in todayOnly']);
   });
 });

@@ -134,7 +134,9 @@ export function scoreTrial(key, labelsA, labelsB) {
   const heldRight = held.length ? held.filter((row) => !row.page).length / held.length : null;
   const pages = scored.filter((row) => row.page).length;
 
+  const populated = [...new Set(labelled.map((row) => row.group))].filter((group) => group !== 'nobody');
   const short = [
+    ...populated.filter((group) => !inGroup(clear, group)).map((group) => `no clear label in ${group}`),
     days < MIN_DAYS && `${days.toFixed(1)} of ${MIN_DAYS} days`,
     pages < MIN_PAGES && `${pages} of ${MIN_PAGES} clear events to page`,
     failedShare > MAX_FAILED && `${(100 * failedShare).toFixed(1)}% of headlines got no answer, over ${100 * MAX_FAILED}%`,

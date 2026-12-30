@@ -126,7 +126,7 @@ async function askOnce(model, headline, { apiKey, fetchFn }) {
     for (const name of NAMES) {
       const value = answers?.[name]?.noul;
       if (typeof value !== 'number' || !(value >= 0 && value <= 1)) return { error: 'invalid' };
-      p[name] = Math.round(value * 100) / 100;
+      p[name] = value;
     }
     return p;
   } catch {
@@ -151,8 +151,8 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
   let running = null;
   let pausedUntil = 0;
   let failedInARow = 0;
-  // Headlines dropped by a pause, the budget or a full queue. A trial that lost
-  // too many has no verdict, so they are counted in Redis like the rest.
+  // Headlines dropped by a pause, the budget, a full queue or a lost log write. A
+  // trial that lost too many has no verdict, so they are counted in Redis too.
   let skipped = 0;
   let spent = { day: '', asked: 0 };
 
@@ -174,7 +174,10 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
     const reply = await evalCommand(RECORD_SCRIPT, [LOG_KEY, COUNTS_KEY],
       [LOG_MAX, TTL_S, day, rows.length, failed.length, dropped, ...kept.map((row) => JSON.stringify(row))].map(String));
     const asked = Number.isInteger(reply) ? reply : null;
-    if (asked === null) warn(`[page-shadow] the log write was not confirmed, ${kept.length} rows may be lost`);
+    if (asked === null) {
+      skipped += dropped + rows.length;
+      warn(`[page-shadow] the log write was not confirmed, ${kept.length} rows may be lost`);
+    }
     // Redis holds the day's total, so a restart does not start a new budget.
     spent = { day, asked: asked ?? (spent.day === day ? spent.asked : 0) + rows.length };
   }
