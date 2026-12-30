@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
-import { limitDeploymentHistory } from './railway-deployments.mjs';
+import { limitDeploymentHistory, withActiveDeployments } from './railway-deployments.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -622,6 +622,11 @@ export async function readFleetDeployments({
  * Returns a Map of serviceId -> { deployments, error }. `error` non-null means
  * that service could not be read at all; callers must report it rather than
  * treat it as an empty history.
+ *
+ * `activeDeploymentsByService` (serviceId -> Viewer active deployments) is
+ * applied to direct reads only. The fleet route gets the same evidence through
+ * `accumulatorFactory`. Records the fleet stream saw before it was capped or
+ * failed are merged in, so a direct read cannot hide them.
  */
 export async function readDeploymentsForFleet({
   services,
@@ -632,6 +637,7 @@ export async function readDeploymentsForFleet({
   concurrency = DEFAULT_CONCURRENCY,
   notBefore = Number.NEGATIVE_INFINITY,
   accumulatorFactory,
+  activeDeploymentsByService = new Map(),
   onRoute = () => {},
   deadlineAt = Number.POSITIVE_INFINITY,
   monotonicNow = Date.now,
@@ -641,6 +647,7 @@ export async function readDeploymentsForFleet({
   const byId = new Map(services.map((service) => [service.id, service]));
   const results = new Map();
   let needDirect = services;
+  let fleetAccumulator = null;
 
   if (monotonicNow() >= deadlineAt) {
     onRoute({ route: 'per-service', reason: DEPLOYMENT_READ_DEADLINE_ERROR });
@@ -651,14 +658,16 @@ export async function readDeploymentsForFleet({
         environmentId,
         serviceIds: [...byId.keys()],
         notBefore,
-        accumulatorFactory,
+        accumulatorFactory: (args) => {
+          fleetAccumulator = accumulatorFactory(args);
+          return fleetAccumulator;
+        },
         deadlineAt,
         monotonicNow,
       });
       if (fleet.unresolved.length === byId.size) {
-        // A capped, non-exhausted stream leaves every history partial. Release
-        // those records before the direct fallback fan-out; none is safe to
-        // classify or worth retaining while the proven path reads them again.
+        // A capped, non-exhausted stream leaves every history partial. None is
+        // safe to classify until the proven path has read that service.
         fleet.byService.clear();
       } else {
         for (const [serviceId, deployments] of fleet.byService) {
@@ -687,6 +696,9 @@ export async function readDeploymentsForFleet({
     onRoute({ route: 'per-service', reason: 'no project/environment id available' });
   }
 
+  const fleetHistories = activeDeploymentsByService.size > 0
+    ? fleetAccumulator?.result().byService
+    : null;
   await mapWithConcurrency(needDirect, concurrency, async (service) => {
     if (monotonicNow() >= deadlineAt) {
       results.set(service.id, {
@@ -696,8 +708,16 @@ export async function readDeploymentsForFleet({
       return;
     }
     try {
+      const deployments = await readDirect(service, environment, window, { projectId });
+      const active = activeDeploymentsByService.get(service.id);
       results.set(service.id, {
-        deployments: await readDirect(service, environment, window, { projectId }),
+        deployments: active
+          ? withActiveDeployments(deployments, active, {
+            serviceId: service.id,
+            window,
+            fleetDeployments: fleetHistories?.get(service.id),
+          })
+          : deployments,
         error: null,
       });
     } catch (error) {

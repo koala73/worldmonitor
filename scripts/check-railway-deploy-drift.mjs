@@ -974,6 +974,7 @@ async function main() {
       ...args,
       initialDeploymentsByService,
     }),
+    activeDeploymentsByService: initialDeploymentsByService,
     onRoute: (route) => {
       // stderr, not stdout: --json must remain one parseable document, and a
       // human progress line in front of it breaks every machine consumer.

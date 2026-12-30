@@ -32,6 +32,7 @@ import {
   createFleetAccumulator,
   limitDeploymentHistory,
   newestRunning,
+  withActiveDeployments,
 } from '../scripts/railway-deployments.mjs';
 
 const HEAD_AT = Date.parse('2026-08-04T12:00:00.000Z');
@@ -860,6 +861,155 @@ describe('fleet read deadline', () => {
     assert.deepEqual(directReads.sort(), ['a', 'b']);
     assert.equal(result.get('a').error, null);
     assert.equal(result.get('b').error, null);
+  });
+
+  describe('when the fleet query fails', () => {
+    // CLI rows carry no serviceId, unlike GraphQL nodes.
+    const cliRow = (id, status, createdAt, commitHash) => ({ id, status, createdAt, meta: { commitHash } });
+    const skippedOnly = Array.from({ length: 50 }, (_, index) => (
+      cliRow(`skip-${index}`, 'SKIPPED', new Date(HEAD_AT - index * 60_000).toISOString(), `push-${index}`)
+    ));
+    const active = { ...node('a', 'SUCCESS', '2026-08-01T10:00:00Z', 'serving'), id: 'active-a' };
+    const fleetPage = (nodes, endCursor) => ({
+      deployments: {
+        edges: nodes.map((deployment) => ({ node: deployment })),
+        pageInfo: { hasNextPage: true, endCursor },
+      },
+    });
+    const readFallback = async (direct, activeDeployments) => (await readDeploymentsForFleet({
+      services: [{ id: 'a' }],
+      environment: 'production',
+      environmentId: 'environment-1',
+      projectId: 'project-1',
+      window: 50,
+      accumulatorFactory: createFleetAccumulator,
+      ...(activeDeployments ? { activeDeploymentsByService: new Map([['a', activeDeployments]]) } : {}),
+      readFleet: async () => { throw new Error('railway api timed out after 60000ms'); },
+      readDirect: async () => direct,
+    })).get('a');
+
+    it('keeps the Viewer active deployment under a window of skipped pushes', async () => {
+      const { deployments, error } = await readFallback(skippedOnly, [active]);
+      assert.equal(error, null);
+      assert.equal(newestRunning(deployments)?.meta.commitHash, 'serving');
+      assert.equal(deployments.length, 51, 'the refusal evidence stays alongside the baseline');
+    });
+
+    it('lets a newer running record outrank the earlier Viewer snapshot', async () => {
+      const replacement = cliRow('replacement', 'SUCCESS', '2026-08-04T12:30:00Z', 'fresh');
+      const { deployments } = await readFallback([replacement, ...skippedOnly], [active]);
+      assert.equal(newestRunning(deployments).meta.commitHash, 'fresh');
+    });
+
+    // The fleet stream can show records that the shorter direct window misses,
+    // whether the stream then completes, hits its page cap, or fails.
+    const laterPages = [
+      ['completes', null],
+      ['hits its page cap', () => fleetPage([node('a', 'SKIPPED', '2026-08-04T12:20:00Z')], 'page-3')],
+      ['fails on a later page', () => { throw new Error('railway api timed out after 60000ms'); }],
+    ];
+    const readAfterFleetSaw = async (observed, { direct = skippedOnly, laterPage = laterPages[2][1] } = {}) => {
+      const pages = laterPage
+        ? [() => fleetPage([observed], 'page-2'), laterPage]
+        : [() => fleetPage([observed, node('a', 'SKIPPED', '2026-08-04T11:00:00Z')], 'page-2')];
+      const evidence = new Map([['a', [active]]]);
+      const result = await readDeploymentsForFleet({
+        services: [{ id: 'a' }],
+        environment: 'production',
+        environmentId: 'environment-1',
+        projectId: 'project-1',
+        window: 50,
+        notBefore: HEAD_AT,
+        accumulatorFactory: (args) => createFleetAccumulator({ ...args, initialDeploymentsByService: evidence }),
+        activeDeploymentsByService: evidence,
+        readFleet: (args) => readFleetDeployments({ ...args, maxPages: 2, api: () => pages.shift()() }),
+        readDirect: async () => direct,
+      });
+      return result.get('a').deployments;
+    };
+
+    for (const [outcome, laterPage] of laterPages) {
+      it(`uses a replacement only the fleet stream saw, when the stream ${outcome}`, async () => {
+        const replacement = { ...node('a', 'SUCCESS', '2026-08-04T12:30:00Z', 'fresh'), id: 'replacement-a' };
+        const deployments = await readAfterFleetSaw(replacement, { laterPage });
+        assert.equal(newestRunning(deployments)?.meta.commitHash, 'fresh');
+      });
+    }
+
+    it('keeps a failed build only the fleet stream saw', async () => {
+      const failed = { ...node('a', 'FAILED', '2026-08-04T12:30:00Z', 'head'), id: 'failed-a' };
+      const deployments = await readAfterFleetSaw(failed);
+      assert.equal(deployments.find(({ id }) => id === 'failed-a')?.status, 'FAILED');
+      assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
+    });
+
+    for (const status of ['FAILED', 'REMOVED']) {
+      it(`does not restore a snapshot the fleet stream saw become ${status}`, async () => {
+        const deployments = await readAfterFleetSaw({ ...active, status });
+        assert.equal(newestRunning(deployments), undefined);
+      });
+    }
+
+    it('keeps a fleet-only replacement that is older than the whole direct window', async () => {
+      const replacement = { ...node('a', 'SUCCESS', '2026-08-02T10:00:00Z', 'fresh'), id: 'replacement-a' };
+      const deployments = await readAfterFleetSaw(replacement);
+      assert.equal(newestRunning(deployments)?.meta.commitHash, 'fresh');
+      assert.equal(deployments.length, 51, 'the refusal evidence stays alongside the baseline');
+    });
+
+    it('does not let an earlier fleet row replace a direct row that matches the snapshot', async () => {
+      const unchanged = cliRow(active.id, active.status, active.createdAt, 'serving');
+      const deployments = await readAfterFleetSaw({ ...active, status: 'CRASHED' }, { direct: [...skippedOnly, unchanged] });
+      assert.equal(newestRunning(deployments)?.status, 'SUCCESS');
+    });
+
+    it('prefers the direct read when both reads hold the same deployment', async () => {
+      const building = { ...node('a', 'BUILDING', '2026-08-04T12:30:00Z', 'head'), id: 'build-a' };
+      const finished = cliRow('build-a', 'FAILED', '2026-08-04T12:30:00Z', 'head');
+      const deployments = await readAfterFleetSaw(building, { direct: [finished, ...skippedOnly] });
+      assert.deepEqual(deployments.filter(({ id }) => id === 'build-a').map(({ status }) => status), ['FAILED']);
+    });
+
+    it('does not restore the snapshot when a replacement the fleet stream saw running is later removed', async () => {
+      const running = { ...node('a', 'SUCCESS', '2026-08-04T12:30:00Z'), id: 'replacement-a' };
+      const removed = { id: 'replacement-a', status: 'REMOVED', createdAt: '2026-08-04T12:30:00Z', meta: {} };
+      const deployments = await readAfterFleetSaw(running, { direct: [removed, ...skippedOnly] });
+      assert.equal(newestRunning(deployments).id, 'replacement-a');
+    });
+
+    it('keeps the snapshot when a newer deployment was only ever seen removed', async () => {
+      const removed = cliRow('removed-a', 'REMOVED', '2026-08-04T12:30:00Z', 'removed');
+      const { deployments } = await readFallback([removed, ...skippedOnly], [active]);
+      assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
+    });
+
+    it('keeps the other active deployment when one of two Viewer deployments crashes', () => {
+      const newer = { ...node('a', 'SUCCESS', '2026-08-02T10:00:00Z', 'newer'), id: 'newer-a' };
+      const crashed = cliRow(newer.id, 'CRASHED', newer.createdAt, 'newer');
+      const deployments = withActiveDeployments([...skippedOnly, crashed], [newer, active], {
+        serviceId: 'a',
+        window: 50,
+        fleetDeployments: [newer],
+      });
+      assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
+    });
+
+    it('drops the older active marker once a newer Viewer build starts running', async () => {
+      const building = { ...node('a', 'BUILDING', '2026-08-04T12:10:00Z'), id: 'upload-a' };
+      const running = { id: 'upload-a', status: 'SUCCESS', createdAt: '2026-08-04T12:10:00Z', meta: {} };
+      const { deployments } = await readFallback([running, ...skippedOnly], [building, active]);
+      assert.equal(newestRunning(deployments).id, 'upload-a');
+    });
+
+    it('does not invent a running deployment when Viewer reports none', async () => {
+      const { deployments } = await readFallback(skippedOnly, []);
+      assert.equal(newestRunning(deployments), undefined);
+    });
+
+    it('returns the direct read untouched for a caller that supplies no Viewer evidence', async () => {
+      const { deployments } = await readFallback(skippedOnly);
+      assert.equal(deployments, skippedOnly);
+    });
   });
 
   it('direct-reads only the service missing a Viewer active baseline', async () => {
