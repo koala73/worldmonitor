@@ -18,3 +18,18 @@ Each project declares the source package from `vendor/` and overrides transitive
 `tests/dependency-backports.test.mjs` covers nested strings, directly supplied ASTs, caller attempts to disable depth limits, ordinary brace patterns, restricted cached responses, serialized policies, stale fallback paths, and valid cache hits. `tests/security-audit-baseline.test.mjs` requires these advisories to remain unsuppressed.
 
 Run clean root, Pro, and blog installs. Run the focused tests, production dependency audits, and affected builds. These checks establish dependency behavior and build compatibility. They do not establish merge, deployment, or live production acceptance.
+
+## Update: December 30, 2026
+
+The `http-cache-semantics` row above no longer applies. The blog now installs upstream 4.3.0, which Astro 7.4.7 requests, and the backport is deleted.
+
+- GHSA-ch52-4w7c-c8xp is withdrawn.
+- [GHSA-f27v-pv5m-c5g6](https://github.com/advisories/GHSA-f27v-pv5m-c5g6) covers reuse of `Vary: *` responses in versions below 4.3.0. The backport already rejected that reuse. Dependabot matched its version number.
+
+Upstream 4.3.0 is less strict than the backport in three ways:
+
+- A request with `max-stale` can reuse stored private, `no-store`, `no-cache` and cookie responses.
+- `timeToLive()` includes the `stale-if-error` and `stale-while-revalidate` windows for those responses and for `Vary: *`.
+- Long runs of whitespace in a `Vary` header take quadratic time to match against a request.
+
+Astro is the only consumer. It calls `storable()` and `timeToLive()` when it fetches remote images during a build, so only the second difference can reach it. It could then keep a `no-cache`, cookie or `Vary: *` image in the build cache for the length of the stale window. The blog has no remote images. Review this again before adding any.

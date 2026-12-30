@@ -106,6 +106,8 @@ const patchedLocks = [
   ['fast-uri', '3.1.9', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
   ['undici', '7.30.1', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
   ['undici', '7.30.1', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
+  // GHSA-f27v-pv5m-c5g6 (CVE-2026-93750): `Vary: *` responses reused across requests.
+  ['http-cache-semantics', '4.3.0', npmLockVersions, '../blog-site/package-lock.json'],
 ];
 
 for (const [name, patched, versionsOf, path] of patchedLocks) {
@@ -131,6 +133,10 @@ const vulnerableRanges = [
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../pro-test/package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-p9q2-3w37-w9wr (CVE-2026-162207): minimatch slow pattern compilation in mergeRows.
+  ['minimatch', '>=11.0.0 <11.0.25', npmLockVersions, '../package-lock.json'],
+  ['minimatch', '>=11.0.0 <11.0.25', npmLockVersions, '../pro-test/package-lock.json'],
+  ['minimatch', '>=11.0.0 <11.0.25', npmLockVersions, '../integrations/zapier/package-lock.json'],
   // GHSA-p4f5-76q4-ffq7 (CVE-2026-140097): Vite network-exposed dev server RCE.
   ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../package-lock.json'],
   ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../pro-test/package-lock.json'],
