@@ -15,6 +15,33 @@ test('uses current catalog prices, follows the selected plan and only links to r
   assert.match(monthly.text, /\$49.99/);
 });
 
+test('billing questions switch to a named plan and otherwise keep the selection', () => {
+  const initial = answerPricingQuestion('API Business pricing?', tiers);
+  for (const question of ['Can I cancel Pro Business?', 'How do I buy Pro Business?', 'Pro Business monthly or yearly?']) {
+    const billing = answerPricingQuestion(question, tiers, initial.plan);
+    const annual = answerPricingQuestion('And annually?', tiers, billing.plan);
+    assert.equal(annual.href, '/pro?billing=annual#plan-proBusiness', question);
+    assert.match(annual.text, /Pro Business costs/);
+  }
+  assert.equal(answerPricingQuestion('How do I subscribe?', tiers, initial.plan).plan, 'apiBusiness');
+});
+
+test('capability follow-ups retain compatible plans and allow explicit switches', () => {
+  const api = answerPricingQuestion('API Business pricing?', tiers);
+  const sdk = answerPricingQuestion('Does it include Python SDK access?', tiers, api.plan);
+  assert.equal(sdk.href, '/pro?billing=monthly#plan-apiBusiness');
+  assert.match(sdk.text, /API Business costs.*SDK/);
+  assert.equal(answerPricingQuestion('API Starter pricing?', tiers, sdk.plan).plan, 'api');
+  assert.match(answerPricingQuestion('Does it include WM Analyst?', tiers, sdk.plan).text, /API Business costs.*WM Analyst/);
+
+  const work = answerPricingQuestion('Pro Business pricing?', tiers);
+  const analyst = answerPricingQuestion('Does it include WM Analyst?', tiers, work.plan);
+  assert.equal(analyst.href, '/pro?billing=monthly#plan-proBusiness');
+  assert.match(analyst.text, /Pro Business costs.*WM Analyst/);
+  assert.equal(answerPricingQuestion('Pro pricing?', tiers, analyst.plan).plan, 'pro');
+  assert.equal(answerPricingQuestion('Does it include Python SDK access?', tiers, work.plan).plan, 'api');
+});
+
 test('distinguishes notifications and OAuth MCP from keyed API access', () => {
   for (const question of ['Can I get Slack alerts?', 'Can I use Claude with MCP?', 'Does Pro support webhooks?']) {
     assert.match(answerPricingQuestion(question, tiers).text, /OAuth MCP/);
