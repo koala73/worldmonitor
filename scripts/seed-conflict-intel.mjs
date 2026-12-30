@@ -16,6 +16,7 @@
  * - searchGdeltDocuments: per-query GDELT search
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   loadEnvFile,
   CHROME_UA,
@@ -1568,7 +1569,8 @@ if (process.argv[1]?.endsWith('seed-conflict-intel.mjs')) {
     validateFn: validate,
     lockTtlMs: ACLED_INTEL_LOCK_TTL_MS,
     ttlSeconds: ACLED_TTL,
-    sourceVersion: 'acled-hapi-pizzint',
+    // One canonical publication per run. Retries of atomicPublish use the same serialized bytes.
+    sourceVersion: `acled-hapi-pizzint:${randomUUID()}`,
     declareRecords,
     schemaVersion: 1,
     maxStaleMin: 38,
