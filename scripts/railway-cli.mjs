@@ -506,7 +506,7 @@ export async function readAllDeployments(service, environmentId, {
   for (let page = 1; page <= maxPages; page += 1) {
     const remainingMs = deadline - now();
     if (!(remainingMs > 0)) {
-      throw new Error(`Railway provider proof deadline expired before page ${page} for ${service.name}`);
+      throw new Error(`Railway deployment history deadline expired before page ${page} for ${service.name}`);
     }
     const data = await api(FLEET_QUERY, {
       input: {
@@ -580,13 +580,16 @@ export async function readFleetDeployments({
   let records = 0;
   const seenCursors = new Set();
   while (pages < maxPages && records < maxRecords) {
-    if (monotonicNow() >= deadlineAt) {
+    const remainingMs = deadlineAt - monotonicNow();
+    if (!(remainingMs > 0)) {
       throw new Error(DEPLOYMENT_READ_DEADLINE_ERROR);
     }
     const data = api(FLEET_QUERY, {
       input: { projectId, environmentId },
       first: pageSize,
       ...(after ? { after } : {}),
+    }, {
+      timeoutMs: Math.min(RAILWAY_CALL_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs))),
     });
     const connection = data?.deployments;
     if (!Array.isArray(connection?.edges)) {
@@ -672,6 +675,9 @@ export async function readDeploymentsForFleet({
   let needDirect = services;
   let fleetAccumulator = null;
   const startedAt = monotonicNow();
+  // A slow stream may spend half the time left. The rest is for the direct
+  // reads that replace it.
+  const streamDeadlineAt = startedAt + (deadlineAt - startedAt) / 2;
 
   if (startedAt >= deadlineAt) {
     onRoute({ route: 'per-service', reason: DEPLOYMENT_READ_DEADLINE_ERROR });
@@ -686,9 +692,7 @@ export async function readDeploymentsForFleet({
           fleetAccumulator = accumulatorFactory(args);
           return fleetAccumulator;
         },
-        // A slow stream may spend half the time left. The rest is for the
-        // direct reads that replace it.
-        deadlineAt: startedAt + (deadlineAt - startedAt) / 2,
+        deadlineAt: streamDeadlineAt,
         monotonicNow,
       });
       if (fleet.unresolved.length === byId.size) {
@@ -715,9 +719,11 @@ export async function readDeploymentsForFleet({
     } catch (error) {
       // The proven path is still there. Degrade to it rather than to a guess.
       const message = error instanceof Error ? error.message : String(error);
+      const outOfTime = message === DEPLOYMENT_READ_DEADLINE_ERROR || error?.code === 'ETIMEDOUT';
+      const now = monotonicNow();
       onRoute({
         route: 'per-service',
-        reason: message === DEPLOYMENT_READ_DEADLINE_ERROR && monotonicNow() < deadlineAt
+        reason: outOfTime && now >= streamDeadlineAt && now < deadlineAt
           ? 'the fleet stream used half of the time left in the run'
           : message,
       });

@@ -1035,14 +1035,14 @@ describe('read-only Railway provider inactivity proof', () => {
     const services = Array.from({ length: 17 }, (_, index) => ({ name: `seed-${index + 1}` }));
     const calls = [];
     const unsettledReads = [];
-    let active = 0;
-    let maxActive = 0;
-    const observe = async (record) => {
-      active += 1;
-      maxActive = Math.max(maxActive, active);
+    const active = { unsettled: 0, sweep: 0 };
+    const maxActive = { unsettled: 0, sweep: 0 };
+    const observe = async (kind, record) => {
+      active[kind] += 1;
+      maxActive[kind] = Math.max(maxActive[kind], active[kind]);
       record();
       await new Promise((resolve) => setImmediate(resolve));
-      active -= 1;
+      active[kind] -= 1;
     };
     const proof = await verifyNoActiveRailwayDeployments({
       environment: 'production',
@@ -1052,11 +1052,11 @@ describe('read-only Railway provider inactivity proof', () => {
       },
       resolveEnvironmentIdImpl: () => 'environment-1',
       async readAllDeploymentsImpl(service, environmentId, { excludeStatuses }) {
-        await observe(() => unsettledReads.push({ service, environmentId, excludeStatuses }));
+        await observe('unsettled', () => unsettledReads.push({ service, environmentId, excludeStatuses }));
         return [];
       },
       async readDeploymentsImpl(service, environment, limit) {
-        await observe(() => calls.push({ service, environment, limit }));
+        await observe('sweep', () => calls.push({ service, environment, limit }));
         return [{ id: `deployment-${service.name}`, status: 'SUCCESS' }];
       },
     });
@@ -1071,7 +1071,7 @@ describe('read-only Railway provider inactivity proof', () => {
     );
     assert.equal(calls.length, 17, 'the complete scan is followed by a final fleet sweep');
     assert.ok(calls.every(({ environment, limit }) => environment === 'production' && limit === 1000));
-    assert.equal(maxActive, 8);
+    assert.deepEqual(maxActive, { unsettled: 8, sweep: 8 });
   });
 
   it('shares one monotonic deadline with bounded and complete-history reads', async () => {

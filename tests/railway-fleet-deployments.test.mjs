@@ -18,6 +18,7 @@ import {
   RAILWAY_INVENTORY_TIMEOUT_MS,
   createRailwayCliEnv,
   DEPLOYMENT_READ_DEADLINE_ERROR,
+  FLEET_MAX_PAGES,
   readAllDeployments,
   readDeployments,
   readDeploymentsForFleet,
@@ -1257,6 +1258,65 @@ describe('fleet read deadline', () => {
     assert.deepEqual(routes, [
       { route: 'per-service', reason: 'the fleet stream used half of the time left in the run' },
     ]);
+  });
+});
+
+describe('fleet stream page budget', () => {
+  const services = [{ id: 'a', name: 'svc-a' }];
+  const page = (number) => ({
+    deployments: { edges: [], pageInfo: { hasNextPage: true, endCursor: `cursor-${number}` } },
+  });
+
+  it('stops a stream of empty pages at the default page cap', async () => {
+    let pages = 0;
+    const result = await readFleetDeployments({
+      projectId: 'p',
+      environmentId: 'e',
+      serviceIds: ['a'],
+      notBefore: HEAD_AT,
+      accumulatorFactory: createFleetAccumulator,
+      api: () => {
+        pages += 1;
+        assert.ok(pages <= FLEET_MAX_PAGES);
+        return page(pages);
+      },
+    });
+    assert.equal(pages, FLEET_MAX_PAGES);
+    assert.equal(FLEET_MAX_PAGES, 50);
+    assert.deepEqual(result.unresolved, ['a']);
+  });
+
+  it('limits each page call to the time left in the stream share', async () => {
+    let clock = 0;
+    const timeouts = [];
+    const routes = [];
+    const result = await readDeploymentsForFleet({
+      services,
+      environment: 'production',
+      environmentId: 'e',
+      projectId: 'p',
+      window: 50,
+      onRoute: (route) => routes.push(route),
+      accumulatorFactory: createFleetAccumulator,
+      deadlineAt: 140_000,
+      monotonicNow: () => clock,
+      readFleet: (args) => readFleetDeployments({
+        ...args,
+        api: (_query, _variables, options) => {
+          timeouts.push(options?.timeoutMs);
+          clock += options?.timeoutMs ?? 60_000;
+          if (timeouts.length === 1) return page(1);
+          throw Object.assign(new Error('railway api timed out'), { code: 'ETIMEDOUT' });
+        },
+      }),
+      readDirect: async () => [node('a', 'SUCCESS', '2026-08-04T11:00:00Z', 'aaa')],
+    });
+    assert.deepEqual(timeouts, [60_000, 10_000]);
+    assert.equal(clock, 70_000, 'the direct reads keep their half');
+    assert.deepEqual(routes, [
+      { route: 'per-service', reason: 'the fleet stream used half of the time left in the run' },
+    ]);
+    assert.equal(result.get('a').error, null);
   });
 });
 

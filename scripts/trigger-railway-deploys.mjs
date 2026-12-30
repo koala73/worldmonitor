@@ -45,13 +45,14 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter as PATH_DELIMITER, join as joinPath } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   DEFAULT_CONCURRENCY,
   mapWithConcurrency,
+  readAllDeployments,
   readArgument,
-  readDeployments,
   readDeploymentsForFleet,
   readEnvironmentConfig,
   resolveEnvironmentId,
@@ -144,8 +145,14 @@ export const FAILING_ACQUIRE_DEFERRALS = new Set([
 // a build that is failing for a real reason and bury the alarm under a loop.
 // A service that records a tick per cron run — a 15-minute cron is 4/hour —
 // pushes a failure out of a 50-record window in half a day. 200 covers roughly
-// two days of the busiest cron in the fleet while staying one CLI call.
+// two days of the busiest cron in the fleet. Railway can return fewer rows per
+// request, so the direct reads page to this depth.
 export const DEFAULT_DEPLOYMENT_WINDOW = 200;
+
+// Time from script start in which deployment histories may be read. The workflow
+// job stops at 13 minutes, and a job stopped during planning keeps the lease and
+// writes no result. A service still unread at this point is reported, not deployed.
+export const PLANNING_READ_BUDGET_MS = 8 * 60 * 1000;
 
 // For ordinary planning, a build that is queued, running, finished or failed
 // for the head commit means Railway has taken it. A controller-authorized
@@ -1046,6 +1053,7 @@ async function buildDeployPlanningContext({
   window,
   concurrency,
   headSha,
+  readDeadlineAt,
   retryFailedHead = false,
 }) {
   const projectId = process.env.RAILWAY_PROJECT_ID;
@@ -1082,6 +1090,9 @@ async function buildDeployPlanningContext({
   } catch {
     // Unknown head time means page to the service-coverage rule alone.
   }
+  const readHistory = (service, options) => (
+    readAllDeployments(service, environmentId, { maxRecords: window, ...options })
+  );
   const histories = await readDeploymentsForFleet({
     services: repositoryServices,
     environment,
@@ -1090,6 +1101,9 @@ async function buildDeployPlanningContext({
     concurrency,
     notBefore: headCommittedAt,
     accumulatorFactory: createFleetAccumulator,
+    deadlineAt: readDeadlineAt,
+    monotonicNow: () => performance.now(),
+    readDirect: (service) => readHistory(service, { deadline: readDeadlineAt }),
     onRoute: (route) => {
       console.error(route.route === 'fleet'
         ? `Read ${repositoryServices.length} service histories in ${route.pages} fleet page(s) (${route.records} records), ${route.fellBack} direct fallback(s).`
@@ -1126,7 +1140,7 @@ async function buildDeployPlanningContext({
       if (!service || service.name !== plan.service) {
         throw new Error('planned Railway service no longer matches the live fleet');
       }
-      return planFor(service, await readDeployments(service, environment, window));
+      return planFor(service, await readHistory(service));
     },
   };
 }
@@ -1154,6 +1168,7 @@ async function main() {
   // HEAD default would deploy an unmerged branch, or uncommitted-adjacent work,
   // straight to production.
   const startedAt = Date.now();
+  const readDeadlineAt = performance.now() + PLANNING_READ_BUDGET_MS;
   const headSha = readArgument(process.argv, '--head', null) ?? runGit(['rev-parse', 'origin/main']);
   // And whatever was passed must actually be on main. A SHA that is not reachable
   // from origin/main has not been through the gates this workflow exists to honour.
@@ -1169,7 +1184,7 @@ async function main() {
   }
 
   if (dryRun) {
-    const context = await buildDeployPlanningContext({ environment, window, concurrency, headSha });
+    const context = await buildDeployPlanningContext({ environment, window, concurrency, headSha, readDeadlineAt });
     const summary = summarizeDeployPlan(context.plans);
     const elapsedMs = Date.now() - startedAt;
     if (asJson) console.log(JSON.stringify({
@@ -1220,6 +1235,7 @@ async function main() {
           window,
           concurrency,
           headSha,
+          readDeadlineAt,
           // This capability comes from the immutable admitted hold. Watchdog
           // recovery IDs do not authorize replacing a failed deployment.
           retryFailedHead,

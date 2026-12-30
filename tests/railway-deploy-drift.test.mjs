@@ -1322,6 +1322,26 @@ describe('deep-window fallback for unidentified-source windows', () => {
     assert.equal(result.results[1].verdict, 'NO_BUILD_IN_WINDOW');
   });
 
+  it('counts a deep read cut off by the run deadline as deferred, not failed', async () => {
+    let elapsed = 0;
+    const result = await deepenNoBuildWindows([shallowNoBuild('seed-a')], {
+      services: [svc('seed-a')],
+      readDeep: async () => {
+        elapsed = 100;
+        throw new Error('Railway deployment history deadline expired before page 2 for seed-a');
+      },
+      reclassify,
+      concurrency: 1,
+      deadlineAt: 100,
+      monotonicNow: () => elapsed,
+      now: 0,
+    });
+
+    assert.equal(result.failed, 0);
+    assert.equal(result.deadlineDeferred, 1);
+    assert.equal(result.results[0].verdict, 'NO_BUILD_IN_WINDOW');
+  });
+
   it('keeps malformed deep responses failed and preserves the shallow verdict', async () => {
     const shallow = shallowNoBuild('seed-a');
     const result = await deepenNoBuildWindows([shallow], {

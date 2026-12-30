@@ -49,8 +49,8 @@ function gitRevision(revision) {
   return result.stdout.trim();
 }
 
-function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog }) {
-  const { appendFileSync, existsSync, readFileSync: readFixture } = require('node:fs');
+function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog, clockFlag }) {
+  const { appendFileSync, existsSync, readFileSync: readFixture, writeFileSync: writeFixture } = require('node:fs');
 
   const repository = 'koala73/worldmonitor';
   const manifest = JSON.parse(readFixture(`${fixtureRoot}/scripts/railway-native-autodeploy-fleet.json`, 'utf8'));
@@ -188,8 +188,11 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
       }
       if (variables.input.serviceId) {
         // Railway answers with at most 100 rows whatever `first` asks for. The
-        // failed build that explains the drift sits on the second page.
-        const page = variables.after === 'deep-page-2' ? 2 : 1;
+        // failed build that explains the drift sits on the second page, and
+        // there is always another page.
+        const page = Number(variables.after ?? 1);
+        appendFileSync(queryLog, 'deep page\n');
+        if (clockFlag) writeFixture(clockFlag, '');
         const row = (id, status, createdAt, commitHash) => ({
           node: {
             id, serviceId: variables.input.serviceId, status, createdAt, meta: commitHash ? { commitHash } : {},
@@ -198,15 +201,18 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
         writeJson({
           data: {
             deployments: {
-              pageInfo: { hasNextPage: page === 1, endCursor: page === 1 ? 'deep-page-2' : null },
-              edges: page === 1
-                ? Array.from({ length: 100 }, (_, index) => (
-                  row(`skipped-${index}`, 'SKIPPED', '2029-12-31T00:00:00.000Z')
-                ))
-                : [
-                  row('failed-head', 'FAILED', '2029-12-30T00:00:00.000Z', headSha),
-                  row('running-previous', 'SUCCESS', '2029-12-29T00:00:00.000Z', previousSha),
-                ],
+              pageInfo: { hasNextPage: true, endCursor: String(page + 1) },
+              edges: Array.from({ length: 100 }, (_, index) => {
+                if (page === 2 && index === 0) {
+                  return row('failed-head', 'FAILED', '2029-12-30T00:00:00.000Z', headSha);
+                }
+                if (page === 2 && index === 1) {
+                  return row('running-previous', 'SUCCESS', '2029-12-29T00:00:00.000Z', previousSha);
+                }
+                return row(`skipped-${page}-${index}`, 'SKIPPED', page === 1
+                  ? '2029-12-31T00:00:00.000Z'
+                  : '2029-12-28T00:00:00.000Z');
+              }),
             },
           },
         });
@@ -254,7 +260,7 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
   }
 }
 
-function createProbeFixture() {
+function createProbeFixture({ slowDeepPage = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'railway-drift-probe-'));
   const headSha = gitRevision('HEAD');
   const previousSha = gitRevision('HEAD^');
@@ -264,9 +270,16 @@ function createProbeFixture() {
   const fakeGit = join(directory, 'git');
   const queryLog = join(directory, 'query-log');
   const gitLog = join(directory, 'git-log');
+  const clockFlag = slowDeepPage ? join(directory, 'clock-flag') : null;
+  const clock = join(directory, 'clock.mjs');
+  // Thirteen minutes pass once the fake CLI writes the flag.
+  writeFileSync(clock, `import { existsSync } from 'node:fs';
+const real = performance.now.bind(performance);
+performance.now = () => real() + (existsSync(${JSON.stringify(clockFlag ?? '')}) ? 13 * 60_000 : 0);
+`);
   writeFileSync(
     fakeRailway,
-    `#!/usr/bin/env node\nconst fixture = ${JSON.stringify({ repoRoot, headSha, previousSha, queryLog })};\n(${fakeRailwayCli.toString()})(fixture);\n`,
+    `#!/usr/bin/env node\nconst fixture = ${JSON.stringify({ repoRoot, headSha, previousSha, queryLog, clockFlag })};\n(${fakeRailwayCli.toString()})(fixture);\n`,
   );
   writeFileSync(fakeDate, `#!/bin/sh\nprintf '%s\\n' '${startedAtMs}'\n`);
   // The script fetches origin/main after reading the fleet. Unshimmed, this
@@ -282,7 +295,7 @@ function createProbeFixture() {
   chmodSync(fakeRailway, 0o755);
   chmodSync(fakeDate, 0o755);
   chmodSync(fakeGit, 0o755);
-  return { directory, headSha, queryLog, gitLog, startedAtMs };
+  return { directory, headSha, queryLog, gitLog, clock, startedAtMs };
 }
 
 function executeWorkflowShell(run, fixture, {
@@ -300,6 +313,7 @@ function executeWorkflowShell(run, fixture, {
     env: {
       ...process.env,
       PATH: `${fixture.directory}:${process.env.PATH}`,
+      NODE_OPTIONS: `--import ${fixture.clock}`,
       GITHUB_ENV: githubEnv,
       RAILWAY_API_TOKEN: mode,
       RAILWAY_PROJECT_ID: 'project-1',
@@ -504,6 +518,26 @@ describe('Railway Native Deploy Health workflow', () => {
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /\[BUILD_FAILED\]/, 'the failed build is on the second page');
       assert.match(result.stderr, /Deepened 1 service.*1 reclassified, 0 failed/);
+      const deepPages = readFileSync(fixture.queryLog, 'utf8').split('\n').filter((line) => line === 'deep page');
+      assert.equal(deepPages.length, 4, 'the read stops at 400 rows');
+    } finally {
+      rmSync(fixture.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('stops a deep re-read at the run deadline and keeps the shallow verdict', () => {
+    const check = stepNamed(
+      workflow.jobs.monitor,
+      'Check Railway deployment configuration and drift',
+    );
+    const fixture = createProbeFixture({ slowDeepPage: true });
+    try {
+      const result = executeWorkflowShell(check.run, fixture, { mode: 'deep-history' });
+      assert.notEqual(result.status, 0);
+      const deepPages = readFileSync(fixture.queryLog, 'utf8').split('\n').filter((line) => line === 'deep page');
+      assert.equal(deepPages.length, 1);
+      assert.match(result.stderr, /13-minute run deadline; 1 candidate\(s\) kept their shallow verdict/);
+      assert.match(result.stderr, /\[REJECTED_PUSH_UNKNOWN_SOURCE\]/);
     } finally {
       rmSync(fixture.directory, { recursive: true, force: true });
     }
