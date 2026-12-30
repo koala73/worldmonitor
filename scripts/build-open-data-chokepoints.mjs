@@ -248,8 +248,9 @@ function assertSnapshotDate(snapshotDate, generatedAt) {
 // (server/worldmonitor/supply-chain/v1/_scoring.mjs). The first v2 publish can
 // run before that rule is deployed, and a published day is permanent once the
 // next exists, so the publisher refuses any score this formula cannot produce.
-// A future change to the score fails here too, which is the point: it changes
-// what the column means and needs a new major version.
+// It is a numerical check, not proof of the rule: an old-rule ELEVATED AIS
+// reading added 10 points, the same as the transit bonus, and passes. Every
+// old-rule capture in tests/fixtures still fails it, on 5 or 15 AIS points.
 export const V2_THREAT_POINTS = Object.freeze({ war_zone: 70, critical: 40, high: 30, elevated: 15, normal: 0, unspecified: 0 });
 export const V2_POINTS_PER_WARNING = 5;
 export const V2_MAX_WARNING_POINTS = 15;
