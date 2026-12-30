@@ -64,3 +64,36 @@ test('retains known country names and finite score geometry for hostile inputs',
     assert.equal(response.headers['content-type'], 'image/svg+xml');
   }
 });
+
+function gaugeFillPath(score) {
+  const response = renderOgStory(`c=US&s=${score}&l=high`);
+  const match = response.body.match(
+    /<path d="M ([\d.]+),([\d.]+) A 90 90 0 (\d) (\d) ([\d.]+),([\d.]+)"\s+fill="none" stroke="#f97316"/,
+  );
+  assert.ok(match, `score ${score} should render a gauge fill path`);
+  const [startX, startY, largeArc, sweep, endX, endY] = match.slice(1).map(Number);
+  return { startX, startY, largeArc, sweep, endX, endY };
+}
+
+test('fills the score gauge from the left end up to the score', () => {
+  const left = 870;
+  const right = 1050;
+
+  for (const score of [1, 25, 50, 75, 99, 100]) {
+    const fill = gaugeFillPath(score);
+    assert.equal(fill.startX, left, `score ${score} fill starts at the left end`);
+    assert.equal(fill.startY, 340);
+    assert.equal(fill.largeArc, 0, `score ${score} never spans more than a semicircle`);
+    assert.equal(fill.sweep, 1, `score ${score} sweeps the same way as the background arc`);
+  }
+
+  const low = gaugeFillPath(1);
+  assert.ok(low.endX - left < 1, `score 1 should end near the left end, got x=${low.endX}`);
+
+  const high = gaugeFillPath(99);
+  assert.ok(right - high.endX < 1, `score 99 should end near the right end, got x=${high.endX}`);
+
+  const full = gaugeFillPath(100);
+  assert.equal(full.endX, right);
+  assert.notEqual(full.startX, full.endX, 'score 100 must not collapse to a zero-length arc');
+});

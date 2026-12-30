@@ -53,7 +53,6 @@ export default function handler(req, res) {
   const scoreAngle = scoreNum !== null ? (scoreNum / 100) * Math.PI : 0;
   const arcEndX = arcCx - arcRadius * Math.cos(scoreAngle);
   const arcEndY = arcCy - arcRadius * Math.sin(scoreAngle);
-  const largeArc = scoreNum > 50 ? 1 : 0;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
@@ -140,7 +139,7 @@ export default function handler(req, res) {
   <path d="M ${arcCx - arcRadius},${arcCy} A ${arcRadius} ${arcRadius} 0 1 1 ${arcCx + arcRadius},${arcCy}"
     fill="none" stroke="#1a1a2e" stroke-width="16" stroke-linecap="round"/>
   <!-- Arc fill -->
-  ${scoreNum > 0 ? `<path d="M ${arcCx + arcRadius},${arcCy} A ${arcRadius} ${arcRadius} 0 ${largeArc} 0 ${arcEndX.toFixed(1)},${arcEndY.toFixed(1)}"
+  ${scoreNum > 0 ? `<path d="M ${arcCx - arcRadius},${arcCy} A ${arcRadius} ${arcRadius} 0 0 1 ${arcEndX.toFixed(1)},${arcEndY.toFixed(1)}"
     fill="none" stroke="${levelColor}" stroke-width="16" stroke-linecap="round"/>` : ''}
   <!-- Score in center of arc -->
   <text x="${arcCx}" y="${arcCy - 20}" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="800" fill="${levelColor}" text-anchor="middle"
