@@ -161,6 +161,21 @@ for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {
   });
 }
 
+// An override can hold brace-expansion below the range minimatch declares, and npm reports no error.
+for (const path of ['../package-lock.json', '../pro-test/package-lock.json', '../integrations/zapier/package-lock.json']) {
+  it(`${path.slice(3)} gives minimatch 11 a brace-expansion it supports`, () => {
+    const { packages } = JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+    const copies = Object.entries(packages).filter(([key, entry]) => key.endsWith('node_modules/minimatch') && semver.major(entry.version) === 11);
+    assert.ok(copies.length > 0);
+    for (const [key, entry] of copies) {
+      let dir = key;
+      while (dir && !packages[`${dir}/node_modules/brace-expansion`]) dir = dir.slice(0, Math.max(0, dir.lastIndexOf('/node_modules/')));
+      const { version } = packages[`${dir ? `${dir}/` : ''}node_modules/brace-expansion`];
+      assert.ok(semver.satisfies(version, entry.dependencies['brace-expansion']), `${key} gets ${version}`);
+    }
+  });
+}
+
 // http-cache-semantics 4.3.0 can give restricted responses a longer lifetime than
 // the backport it replaced. Astro reads that lifetime only for allowed remote images.
 // Import the config, not its text, so settings from another module count too.
