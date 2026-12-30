@@ -1248,7 +1248,7 @@ const SEED_META = {
   openDataChokepoints: {
     key: 'seed-meta:open-data:chokepoints:v2', maxStaleMin: 2880,
     activationKey: 'seed-activated:open-data:chokepoints:v2',
-    cutover: { mode: 'activation-marker', fromKey: null, issue: 13158, activationKey: 'seed-activated:open-data:chokepoints:v2' },
+    cutover: { mode: 'activation-marker', fromKey: 'seed-meta:open-data:chokepoints', issue: 13158, activationKey: 'seed-activated:open-data:chokepoints:v2' },
   },
   marketQuotes:     { key: 'seed-meta:market:stocks',         maxStaleMin: 30 },
   // #6235: the country-index RPC is seeded for every serviceable country in the
