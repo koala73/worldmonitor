@@ -43,7 +43,7 @@ async function runScenario(t, mode) {
       }
     });
     let upstreamAttempts = 0;
-    let stagingAttempts = 0;
+    let canonicalAttempts = 0;
     const response = result => new Response(JSON.stringify({ result }));
     globalThis.fetch = async (url, init = {}) => {
       if (String(url).startsWith('https://secure.toronto.ca/')) {
@@ -76,9 +76,10 @@ async function runScenario(t, mode) {
         console.log('TEST_LOCK ' + JSON.stringify(command));
         return response('OK');
       }
-      if (op === 'SET' && key.includes(':staging:') && mode === 'slow-success') {
+      if (isFence && command[2] === 2 && key === 'infra:toronto-roads:v1' && mode === 'slow-success') {
+        console.log('TEST_CANONICAL_ATTEMPT ' + ++canonicalAttempts);
         await sleep(14_000);
-        if (++stagingAttempts < 3) throw new Error('synthetic Redis timeout');
+        if (canonicalAttempts < 3) throw new Error('synthetic Redis timeout');
       } else if (op === 'SET' && key === 'infra:toronto-roads:v1' && mode === 'publish-hang') {
         return hang();
       } else if (mode === 'slow-success' && !String(key).startsWith('bundle:')) {
@@ -128,6 +129,7 @@ describe('Toronto road seed deadlines', { concurrency: true }, () => {
     const { code, output } = await runScenario(t, 'slow-success');
     assert.equal(code, 0, output);
     assert.match(output, /section=Toronto-Roads status=OK/);
+    assert.equal(output.match(/TEST_CANONICAL_ATTEMPT /g)?.length, 3, output);
     assert.match(output, /TEST_SET infra:toronto-roads:v1/);
     assert.match(output, /"recordCount":3/);
     assert.match(output, /Verified: data present in Redis/);
