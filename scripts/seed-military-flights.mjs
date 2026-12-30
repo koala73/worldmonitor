@@ -1869,6 +1869,29 @@ function filterMilitaryFlights(allStates) {
 }
 
 // ── Redis Write ────────────────────────────────────────────
+function flightForSnapshot(flight) {
+  // Gap-fill rows need sourceHints to retain the military bit from dbFlags.
+  const source = flight.sourceMeta?.source;
+  if (source !== 'adsb.lol' && source !== 'wingbits') return flight;
+
+  // Keep the classifier's full rows for downstream work and the audit samples.
+  const {
+    sourceHints, hexMatch, callsignMatch, admissionReason, classificationReason,
+    operatorInferenceReason, aircraftTypeInferenceReason, ...row
+  } = flight;
+  return row;
+}
+
+export function buildFlightSnapshot(flights, byType, classificationAudit, fetchedAt, globalCoverage) {
+  return {
+    flights: flights.map(flightForSnapshot),
+    fetchedAt,
+    coverage: globalCoverage ? 'global' : 'regional',
+    stats: { total: flights.length, byType },
+    classificationAudit,
+  };
+}
+
 export async function redisSet(url, token, key, value, ttl) {
   const payload = JSON.stringify(value);
   const cmd = ttl ? ['SET', key, payload, 'EX', ttl] : ['SET', key, payload];
@@ -2065,13 +2088,7 @@ async function main() {
     // adsb.lol /v2/mil is global. Wingbits and point-query gap-fill remain
     // regional, so never overstate their coverage.
     const globalCoverage = fetchSources.adsbLolUsed;
-    const payload = {
-      flights,
-      fetchedAt: assessedAt,
-      coverage: globalCoverage ? 'global' : 'regional',
-      stats: { total: flights.length, byType },
-      classificationAudit,
-    };
+    const payload = buildFlightSnapshot(flights, byType, classificationAudit, assessedAt, globalCoverage);
 
     await redisSet(url, token, LIVE_KEY, payload, LIVE_TTL);
     const staleResult = await publishStaleFlightSnapshot(url, token, payload);
