@@ -2037,8 +2037,7 @@
       "scripts/shared/crawlable-crises.json",
       "scripts/shared/hapi-app-identifier.json",
       "scripts/shared/iso2-to-iso3.json",
-      "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/pizzint-location.cjs"
+      "scripts/shared/iso3-to-iso2.json"
     ],
     "cronSchedule": "*/15 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
