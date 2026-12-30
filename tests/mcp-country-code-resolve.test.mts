@@ -25,14 +25,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { normalizeCountryToken, resolveCountryCode } from '../shared/country-code-resolve.ts';
-import COUNTRY_NAMES from '../shared/country-names.json' with { type: 'json' };
-import ISO3_TO_ISO2 from '../shared/iso3-to-iso2.json' with { type: 'json' };
+import COUNTRY_NAMES from '../scripts/shared/country-names.json' with { type: 'json' };
+import ISO3_TO_ISO2 from '../scripts/shared/iso3-to-iso2.json' with { type: 'json' };
 import { mcpHandler } from '../api/mcp.ts';
 import { HMAC_SECRET, callBody, makePipelineMock } from './helpers/mcp-pro-deps.mjs';
 
 const require = createRequire(import.meta.url);
 const ENV_KEY = 'operator_test_key_country_code_resolve';
-const MCP_URL = 'https://api.worldmonitor.app/api/mcp';
+const MCP_URL = 'https://worldmonitor.app/mcp';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };

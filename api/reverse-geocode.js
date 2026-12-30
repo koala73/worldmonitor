@@ -1,6 +1,6 @@
 import { getCorsHeaders, getPublicCorsHeaders, isDisallowedOrigin } from './_cors.js';
 import { jsonResponse } from './_json-response.js';
-import { checkRateLimit } from './_rate-limit.js';
+import { checkRateLimit, getClientRateLimitKey } from './_rate-limit.js';
 // @ts-expect-error — JS module, no declaration file
 import { readJsonFromUpstash, setCachedData } from './_upstash-json.js';
 import { geocodeCacheKey } from './_geocode-cache-key.js';
@@ -23,6 +23,15 @@ const RATE_LIMIT_PER_MINUTE = 60;
 const PROVIDER_RATE_LIMIT_SCOPE = 'scope';
 const PROVIDER_RATE_LIMIT_IDENTIFIER = 'reverse-geocode:global';
 const PROVIDER_RATE_LIMIT_PER_SECOND = 1;
+// Per-client cap on cache misses, checked before the global bucket. The
+// 60/min request budget above equals the whole 1/s provider budget, so without
+// this one IP sending fresh coordinates could hold every provider slot and
+// starve all other users. Must match CLIENT_MISS_RATE_LIMIT_* in the gateway
+// RPC: both routes key anonymous callers as
+// `rl:scope:reverse-geocode-miss:ip:<client>`, so alternating routes does not
+// double a client's share.
+const CLIENT_MISS_RATE_LIMIT_PREFIX = 'reverse-geocode-miss';
+const CLIENT_MISS_RATE_LIMIT_PER_MINUTE = 10;
 
 function normalizeCacheEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
@@ -76,7 +85,13 @@ export default async function handler(req, ctx) {
   // the other's entries.
   const cacheKey = geocodeCacheKey(latN, lonN);
 
-  const cached = normalizeCacheEntry(await readJsonFromUpstash(cacheKey, 1500));
+  let cachedRaw = null;
+  try {
+    cachedRaw = await readJsonFromUpstash(cacheKey, 1500);
+  } catch {
+    cachedRaw = null;
+  }
+  const cached = normalizeCacheEntry(cachedRaw);
   if (cached) {
     return new Response(JSON.stringify(cached), {
       status: 200,
@@ -87,6 +102,18 @@ export default async function handler(req, ctx) {
       },
     });
   }
+
+  // The first checkRateLimit above already enforced the Cloudflare edge proof
+  // for this client IP, so the explicit identifier here is a proven key.
+  const clientMissLimited = await checkRateLimit(req, cors, {
+    ctx,
+    scope: PROVIDER_RATE_LIMIT_SCOPE,
+    identifier: `${CLIENT_MISS_RATE_LIMIT_PREFIX}:ip:${getClientRateLimitKey(req)}`,
+    limit: CLIENT_MISS_RATE_LIMIT_PER_MINUTE,
+    window: '60 s',
+    failClosed: true,
+  });
+  if (clientMissLimited) return clientMissLimited;
 
   // Nominatim permits at most one request per second for the application as a
   // whole. Apply this only after the shared cache misses so cached traffic is
@@ -112,12 +139,16 @@ export default async function handler(req, ctx) {
     );
 
     if (!resp.ok) {
-      return jsonResponse({ error: `Nominatim ${resp.status}` }, 502, cors);
+      return jsonResponse({ error: 'Nominatim request failed' }, 502, cors);
     }
 
     const data = await resp.json();
-    const country = data.address?.country || '';
-    const code = (data.address?.country_code || '').toUpperCase();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return jsonResponse({ error: 'Nominatim request failed' }, 502, cors);
+    }
+    const addr = data.address && typeof data.address === 'object' ? data.address : undefined;
+    const country = addr?.country || '';
+    const code = (addr?.country_code || '').toUpperCase();
     const displayName = data.display_name || country || '';
 
     // Write unconditionally, matching the gateway RPC
@@ -132,7 +163,12 @@ export default async function handler(req, ctx) {
     const result = { country, code, displayName, error: '' };
     const body = JSON.stringify(result);
 
-    ctx.waitUntil(setCachedData(cacheKey, result, 604800));
+    const cacheWrite = setCachedData(cacheKey, result, 604800);
+    if (typeof ctx?.waitUntil === 'function') {
+      ctx.waitUntil(cacheWrite);
+    } else {
+      cacheWrite.catch(() => {});
+    }
 
     return new Response(body, {
       status: 200,

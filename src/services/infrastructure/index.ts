@@ -7,25 +7,39 @@
  */
 
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import type { ListInternetDdosAttacksResponse, ListInternetOutagesResponse, ListInternetTrafficAnomaliesResponse, ListServiceStatusesResponse, InternetOutage as ProtoOutage, ServiceStatus as ProtoServiceStatus } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import { publicRpcFetch } from '@/services/public-rpc-fetch';
+import type { ListInternetConnectivityResponse, ListInternetDdosAttacksResponse, ListInternetOutagesResponse, ListInternetTrafficAnomaliesResponse, ListServiceStatusesResponse, InternetOutage as ProtoOutage, ServiceStatus as ProtoServiceStatus } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
 import type { InternetOutage } from '@/types';
-import { createCircuitBreaker } from '@/utils/circuit-breaker';
+import { createCircuitBreaker, type BreakerDataState } from '@/utils/circuit-breaker';
 import { isFeatureAvailable } from '../runtime-config';
-import { getHydratedData } from '@/services/bootstrap';
+import { getHydratedData, getOmittedBootstrapEntry } from '@/services/bootstrap';
+import { dataFreshness } from '@/services/data-freshness';
 import { InfrastructureServiceClient } from '@/services/generated-rpc-clients';
+import { combineAbortSignals, createTimeoutSignal } from '@/services/timeout-signal';
 
 // ---- Client + Circuit Breakers ----
 
 const client = new InfrastructureServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
+// Every caller gets the same reachability list, so read the shared public URL that the CDN can serve.
+const publicClient = new InfrastructureServiceClient(getRpcBaseUrl(), { fetch: publicRpcFetch });
 const outageBreaker = createCircuitBreaker<ListInternetOutagesResponse>({ name: 'Internet Outages', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const statusBreaker = createCircuitBreaker<ListServiceStatusesResponse>({ name: 'Service Statuses', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const ddosBreaker = createCircuitBreaker<ListInternetDdosAttacksResponse>({ name: 'DDoS Attacks', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 const trafficAnomaliesBreaker = createCircuitBreaker<ListInternetTrafficAnomaliesResponse>({ name: 'Traffic Anomalies', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
+const connectivityBreaker = createCircuitBreaker<ListInternetConnectivityResponse>({ name: 'Internet Connectivity', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
 
-const emptyOutageFallback: ListInternetOutagesResponse = { outages: [], pagination: undefined };
+const emptyOutageFallback: ListInternetOutagesResponse = { outages: [], pagination: undefined, fetchedAt: 0 };
 const emptyStatusFallback: ListServiceStatusesResponse = { statuses: [] };
-const emptyDdosFallback: ListInternetDdosAttacksResponse = { protocol: [], vector: [], dateRangeStart: '', dateRangeEnd: '', topTargetLocations: [] };
+const emptyDdosFallback: ListInternetDdosAttacksResponse = {
+  protocol: [],
+  vector: [],
+  dateRangeStart: '',
+  dateRangeEnd: '',
+  topTargetLocations: [],
+  topLayer7TargetLocations: [],
+};
 const emptyAnomaliesFallback: ListInternetTrafficAnomaliesResponse = { anomalies: [], totalCount: 0 };
+const emptyConnectivityFallback: ListInternetConnectivityResponse = { countries: [], fetchedAt: 0 };
 
 function isDdosResponse(value: unknown): value is ListInternetDdosAttacksResponse {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -34,7 +48,20 @@ function isDdosResponse(value: unknown): value is ListInternetDdosAttacksRespons
     && Array.isArray(response.vector)
     && typeof response.dateRangeStart === 'string'
     && typeof response.dateRangeEnd === 'string'
-    && Array.isArray(response.topTargetLocations);
+    && Array.isArray(response.topTargetLocations)
+    && (response.topLayer7TargetLocations === undefined || Array.isArray(response.topLayer7TargetLocations));
+}
+
+function normalizeDdosResponse(response: ListInternetDdosAttacksResponse): ListInternetDdosAttacksResponse {
+  return Array.isArray(response.topLayer7TargetLocations)
+    ? response
+    : { ...response, topLayer7TargetLocations: [] };
+}
+
+function isConnectivityResponse(value: unknown): value is ListInternetConnectivityResponse {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const response = value as Partial<ListInternetConnectivityResponse>;
+  return Array.isArray(response.countries) && typeof response.fetchedAt === 'number';
 }
 
 function isTrafficAnomaliesResponse(value: unknown): value is ListInternetTrafficAnomaliesResponse {
@@ -86,14 +113,22 @@ function toOutage(proto: ProtoOutage): InternetOutage {
 // ========================================================================
 
 let outagesConfigured: boolean | null = null;
+/** Sticky proof that outage providers have returned real observations. */
+let outagesSeen = false;
 
 export function isOutagesConfigured(): boolean | null {
   return outagesConfigured;
 }
 
-export async function fetchInternetOutages(): Promise<InternetOutage[]> {
+// A response can settle after the user turns the feature off; availability wins.
+function setOutagesConfigured(configured: boolean | null): void {
+  outagesConfigured = isFeatureAvailable('internetOutages') ? configured : false;
+  dataFreshness.setEnabled('outages', outagesConfigured !== false);
+}
+
+export async function fetchOutageReports(): Promise<ProtoOutage[]> {
   if (!isFeatureAvailable('internetOutages')) {
-    outagesConfigured = false;
+    setOutagesConfigured(false);
     return [];
   }
 
@@ -104,27 +139,38 @@ export async function fetchInternetOutages(): Promise<InternetOutage[]> {
     resp = hydrated;
   } else {
     resp = await outageBreaker.execute(async () => {
-      return client.listInternetOutages({
+      return await client.listInternetOutages({
         country: '',
         start: 0,
         end: 0,
         pageSize: 0,
         cursor: '',
       });
-    }, emptyOutageFallback, { shouldCache: (r) => r.outages.length > 0 });
+    }, emptyOutageFallback);
+    const saved = getOmittedBootstrapEntry('outages', resp === emptyOutageFallback);
+    const rows = (saved?.data as ListInternetOutagesResponse | undefined)?.outages;
+    if (Array.isArray(rows) && rows.length) return rows;
   }
 
-  if (resp.outages.length === 0) {
-    if (outagesConfigured === null) outagesConfigured = false;
-    return [];
+  if (resp.outages.length > 0) {
+    outagesSeen = true;
+    setOutagesConfigured(true);
+    return resp.outages;
   }
 
-  outagesConfigured = true;
-  return resp.outages.map(toOutage);
+  // Empty snapshots must not imply missing configuration. Keep unknown until
+  // real observations arrive; once seen, retain/recover configured=true even
+  // across feature disablement so healthy empty cache can re-enable the layer.
+  setOutagesConfigured(outagesSeen ? true : null);
+  return [];
 }
 
-export function getOutagesStatus(): string {
-  return outageBreaker.getStatus();
+export async function fetchInternetOutages(): Promise<InternetOutage[]> {
+  return (await fetchOutageReports()).map(toOutage);
+}
+
+export function getOutagesDataState(): BreakerDataState {
+  return outageBreaker.getDataState();
 }
 
 // ========================================================================
@@ -134,15 +180,22 @@ export function getOutagesStatus(): string {
 export async function fetchDdosAttacks(): Promise<ListInternetDdosAttacksResponse> {
   const hydrated = getHydratedData('ddosAttacks') as ListInternetDdosAttacksResponse | undefined;
   if (isDdosResponse(hydrated)) {
-    ddosBreaker.recordSuccess(hydrated);
-    return hydrated;
+    const normalized = normalizeDdosResponse(hydrated);
+    ddosBreaker.recordSuccess(normalized);
+    return normalized;
   }
 
-  return ddosBreaker.execute(async () => {
-    const response = await client.listInternetDdosAttacks({});
+  const response = await ddosBreaker.execute(async () => {
+    const response = await client.listInternetDdosAttacks({}, { signal: createTimeoutSignal(15_000) });
     if (!isDdosResponse(response)) throw new Error('Invalid DDoS attacks response');
-    return response;
+    return normalizeDdosResponse(response);
   }, emptyDdosFallback, { shouldCache: isDdosResponse });
+  const saved = getOmittedBootstrapEntry('ddosAttacks', response === emptyDdosFallback);
+  if (isDdosResponse(saved?.data)) {
+    console.warn('[DDoS Attacks] Showing saved targets from', saved.updatedAt);
+    return normalizeDdosResponse(saved.data);
+  }
+  return normalizeDdosResponse(response);
 }
 
 // ========================================================================
@@ -167,6 +220,23 @@ export async function fetchTrafficAnomalies(country?: string): Promise<ListInter
 }
 
 // ========================================================================
+// Internet Connectivity -- IODA country reachability
+// ========================================================================
+
+/**
+ * IODA reachability for the watchlist countries. `fetchedAt: 0` with no
+ * countries means IODA data has never been published, which the panel shows
+ * as absent rather than as every country reading normal.
+ */
+export async function fetchInternetConnectivity(): Promise<ListInternetConnectivityResponse> {
+  return connectivityBreaker.execute(async () => {
+    const response = await publicClient.listInternetConnectivity({ country: '' }, { signal: createTimeoutSignal(15_000) });
+    if (!isConnectivityResponse(response)) throw new Error('Invalid internet connectivity response');
+    return response;
+  }, emptyConnectivityFallback, { shouldCache: isConnectivityResponse });
+}
+
+// ========================================================================
 // Service Statuses -- replaces direct /api/service-status fetch
 // ========================================================================
 
@@ -187,6 +257,7 @@ export interface ServiceStatusSummary {
 
 export interface ServiceStatusResponse {
   success: boolean;
+  cached?: boolean;
   timestamp: string;
   summary: ServiceStatusSummary;
   services: ServiceStatusResult[];
@@ -222,28 +293,44 @@ function computeSummary(services: ServiceStatusResult[]): ServiceStatusSummary {
   };
 }
 
-export async function fetchServiceStatuses(): Promise<ServiceStatusResponse> {
+function serviceStatusResult(rows: ProtoServiceStatus[], success: boolean, savedAt?: number): ServiceStatusResponse {
+  const services = rows.map(toServiceResult);
+  return {
+    success,
+    cached: savedAt !== undefined,
+    timestamp: new Date(savedAt ?? Date.now()).toISOString(),
+    summary: computeSummary(services),
+    services,
+  };
+}
+
+export async function fetchServiceStatuses(signal?: AbortSignal): Promise<ServiceStatusResponse> {
+  if (signal?.aborted) {
+    throw signal.reason instanceof DOMException || signal.reason instanceof Error
+      ? signal.reason
+      : new DOMException('Aborted', 'AbortError');
+  }
   const hydrated = getHydratedData('serviceStatuses') as ListServiceStatusesResponse | undefined;
   if (hydrated?.statuses?.length) {
     // Warm the breaker under the same key a later recurring call reads (#7048);
     // a bare return drained the consume-once slot and forced a refetch.
     statusBreaker.recordSuccess(hydrated);
-    const services = hydrated.statuses.map(toServiceResult);
-    return { success: true, timestamp: new Date().toISOString(), summary: computeSummary(services), services };
+    return serviceStatusResult(hydrated.statuses, true);
   }
 
+  const timeoutSignal = createTimeoutSignal(15_000);
+  const requestSignal = signal ? combineAbortSignals([signal, timeoutSignal]) : timeoutSignal;
   const resp = await statusBreaker.execute(async () => {
     return client.listServiceStatuses({
       status: 'SERVICE_OPERATIONAL_STATUS_UNSPECIFIED',
-    });
-  }, emptyStatusFallback, { shouldCache: (r) => r.statuses.length > 0 });
+    }, { signal: requestSignal });
+  }, emptyStatusFallback, {
+    shouldCache: (r) => r.statuses.length > 0,
+    ignoreError: () => signal?.aborted === true,
+  });
 
-  const services = resp.statuses.map(toServiceResult);
-
-  return {
-    success: true,
-    timestamp: new Date().toISOString(),
-    summary: computeSummary(services),
-    services,
-  };
+  const saved = getOmittedBootstrapEntry('serviceStatuses', resp === emptyStatusFallback);
+  const rows = (saved?.data as ListServiceStatusesResponse | undefined)?.statuses;
+  if (saved && Array.isArray(rows) && rows.length) return serviceStatusResult(rows, true, saved.updatedAt);
+  return serviceStatusResult(resp.statuses, resp !== emptyStatusFallback);
 }

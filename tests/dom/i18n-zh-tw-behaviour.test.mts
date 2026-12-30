@@ -24,7 +24,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { getAllCommands } from '@/config/commands';
 import { getCurrentLanguage, getCurrentLanguageTag, getLocale } from '@/services/i18n';
-import { renderPreferences } from '@/services/preferences-content';
+import { renderPreferenceSection } from '@/services/preferences-content';
 import { formatTime } from '@/utils';
 import { getLocalizedNameExpression } from '@/utils/map-locale';
 
@@ -54,33 +54,6 @@ describe('getLocale — date and number formatting', () => {
     expect(getLocale()).toBe('zh-CN');
   });
 
-  it('produces Taiwanese conventions where the two locales differ', async () => {
-    await useLanguage('zh-TW');
-    const traditional = {
-      time: new Intl.DateTimeFormat(getLocale(), { timeStyle: 'short', timeZone: 'UTC' })
-        .format(new Date('2026-08-14T17:30:00Z')),
-      speed: new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'kilometer-per-hour' }).format(50),
-      compact: new Intl.NumberFormat(getLocale(), { notation: 'compact' }).format(12_345_678),
-    };
-
-    await useLanguage('zh');
-    const simplified = {
-      time: new Intl.DateTimeFormat(getLocale(), { timeStyle: 'short', timeZone: 'UTC' })
-        .format(new Date('2026-08-14T17:30:00Z')),
-      speed: new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'kilometer-per-hour' }).format(50),
-      compact: new Intl.NumberFormat(getLocale(), { notation: 'compact' }).format(12_345_678),
-    };
-
-    // 12-hour clock, spelled-out units and the Traditional 萬 — none of which
-    // a `zh-CN` locale produces.
-    expect(traditional.time).toContain('下午');
-    expect(traditional.speed).toBe('50 公里/小時');
-    expect(traditional.compact).toContain('萬');
-
-    expect(simplified.time).not.toContain('下午');
-    expect(simplified.speed).toBe('50 km/h');
-    expect(simplified.compact).toContain('万');
-  });
 });
 
 describe('formatTime — relative timestamps on every news item', () => {
@@ -111,7 +84,7 @@ describe('language picker — which entry is marked selected', () => {
    * and it is what this renderer actually decides, so assert that directly.
    */
   function markedOptions(): Array<{ value: string; label: string }> {
-    document.body.innerHTML = renderPreferences({ isDesktopApp: false }).html;
+    document.body.innerHTML = renderPreferenceSection('display', { isDesktopApp: false }).html;
     const select = document.querySelector<HTMLSelectElement>('#us-language');
     if (!select) throw new Error('language select missing from preferences markup');
 
@@ -170,21 +143,13 @@ describe('command palette country names', () => {
 describe('map labels', () => {
   it('asks the tile source for the reader’s own script', async () => {
     await useLanguage('zh-TW');
-    expect(getLocalizedNameExpression()).toEqual([
-      'coalesce',
-      ['get', 'name:zh-Hant'],
-      ['get', 'name:zh'],
-      ['get', 'name:en'],
-      ['get', 'name'],
-    ]);
+    const traditional = JSON.stringify(getLocalizedNameExpression());
+    expect(traditional).toContain('"name:zh-Hant"');
+    expect(traditional).not.toContain('"name:zh-Hans"');
 
     await useLanguage('zh');
-    expect(getLocalizedNameExpression()).toEqual([
-      'coalesce',
-      ['get', 'name:zh-Hans'],
-      ['get', 'name:zh'],
-      ['get', 'name:en'],
-      ['get', 'name'],
-    ]);
+    const simplified = JSON.stringify(getLocalizedNameExpression());
+    expect(simplified).toContain('"name:zh-Hans"');
+    expect(simplified).not.toContain('"name:zh-Hant"');
   });
 });

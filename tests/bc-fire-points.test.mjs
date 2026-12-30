@@ -553,12 +553,15 @@ describe('independent FIRMS + CWFIS + BC merge', () => {
     assert.equal(merged._cwfisState, 'ok');
     assert.equal(merged._bcState, 'failed');
 
+    // No BC recovery snapshot was retained here, so the failure carries no
+    // grace streak and alarms on the first run.
     const patch = canadianWildfireAfterPublish(merged).freshnessMetaPatch;
     assert.deepEqual(patch, {
       sourceState: 'degraded',
       errorCode: 'BC_WILDFIRE_SOURCE_FAILED',
       canadaSourceFailureCount: 1,
       failedSources: [], sourceHealth: {}, lastSourceAttemptAt: null,
+      consecutiveSourceFailures: null, lastSourceFailureCode: null,
     });
 
     const now = Date.parse('2026-08-14T12:00:00Z');
@@ -589,7 +592,9 @@ describe('independent FIRMS + CWFIS + BC merge', () => {
       errorCode: 'CWFIS_PRESCRIBED_FAILED',
       canadaSourceFailureCount: 1,
       failedSources: [], sourceHealth: {}, lastSourceAttemptAt: null,
-    });
+      consecutiveSourceFailures: 3,
+      lastSourceFailureCode: 'CWFIS_PRESCRIBED_FAILED',
+    }, 'an unreadable predecessor starts at the warning threshold');
     assert.deepEqual(canadianWildfireAfterPublish({
       _cwfisState: 'failed',
       _cwfisErrorCode: 'unexpected raw message',
@@ -601,6 +606,109 @@ describe('independent FIRMS + CWFIS + BC merge', () => {
       canadaSourceFailureCount: 2,
       failedSources: [], sourceHealth: {}, lastSourceAttemptAt: null,
     });
+  });
+
+  it('lets a retained BC or prescribed CWFIS failure alarm only on the third identical run', () => {
+    // Sentry WORLDMONITOR-1C1: on 2026-11-19 BC failed in runs at 17:31,
+    // 17:51, 19:32, 20:00 and 20:11 (longest streak 2) while the retained
+    // snapshot kept serving 2561 records, yet every run alarmed SEED_ERROR.
+    const now = Date.parse('2026-11-19T20:11:00Z');
+    const dataKey = healthTesting.BOOTSTRAP_KEYS.wildfires;
+    const metaKey = healthTesting.SEED_META.wildfires.key;
+    const classify = (patch) => healthTesting.classifyKey('wildfires', dataKey, { allowOnDemand: false }, {
+      keyStrens: new Map([[dataKey, 256]]),
+      keyErrors: new Map(),
+      keyMetaValues: new Map([[metaKey, JSON.stringify({
+        fetchedAt: now - 60_000, recordCount: 2561, ...patch,
+      })]]),
+      keyMetaErrors: new Map(),
+      now,
+    });
+    const retainedBc = {
+      _firmsState: 'ok', _firmsPartial: false, _cwfisState: 'ok',
+      _bcState: 'failed', _bcErrorCode: 'BC_WILDFIRE_SOURCE_FAILED',
+      _bcSnapshot: { version: 1, fetchedAt: now - 30 * 60_000, lastAttemptAt: now,
+        fireDetections: [], errorCode: 'BC_WILDFIRE_SOURCE_FAILED' },
+    };
+    const prescribed = {
+      _firmsState: 'ok', _firmsPartial: false, _bcState: 'ok',
+      _cwfisState: 'degraded', _cwfisErrorCode: 'CWFIS_PRESCRIBED_FAILED',
+    };
+    const ok = { _firmsState: 'ok', _firmsPartial: false, _cwfisState: 'ok', _bcState: 'ok' };
+
+    for (const [data, code] of [[retainedBc, 'BC_WILDFIRE_SOURCE_FAILED'], [prescribed, 'CWFIS_PRESCRIBED_FAILED']]) {
+      const first = canadianWildfireAfterPublish(data, { previousMeta: { sourceState: 'ok' } }).freshnessMetaPatch;
+      assert.equal(first.consecutiveSourceFailures, 1, code);
+      assert.equal(first.lastSourceFailureCode, code);
+      const firstEntry = classify(first);
+      assert.equal(firstEntry.status, 'OK', code);
+      assert.equal(firstEntry.sourceFailurePending, true);
+      assert.equal(firstEntry.errorCode, code);
+
+      const second = canadianWildfireAfterPublish(data, { previousMeta: { fetchedAt: now, ...first } }).freshnessMetaPatch;
+      assert.equal(second.consecutiveSourceFailures, 2);
+      assert.equal(classify(second).status, 'OK', `${code}: two runs are still transient`);
+
+      const third = canadianWildfireAfterPublish(data, { previousMeta: { fetchedAt: now, ...second } }).freshnessMetaPatch;
+      assert.equal(third.consecutiveSourceFailures, 3);
+      assert.equal(classify(third).status, 'SEED_ERROR', `${code}: a sustained failure alarms`);
+
+      // A successful run replaces seed-meta without the streak fields.
+      const recovered = canadianWildfireAfterPublish(ok, { previousMeta: third }).freshnessMetaPatch;
+      assert.deepEqual(recovered, { sourceState: 'ok' });
+      assert.equal(canadianWildfireAfterPublish(data, { previousMeta: recovered })
+        .freshnessMetaPatch.consecutiveSourceFailures, 1, `${code}: recovery restarts the streak`);
+
+      for (const previousMeta of [null, { sourceState: 'degraded', errorCode: code }]) {
+        const patch = canadianWildfireAfterPublish(data, { previousMeta }).freshnessMetaPatch;
+        assert.equal(patch.consecutiveSourceFailures, 3, `${code}: unknown history fails closed`);
+        assert.equal(classify(patch).status, 'SEED_ERROR');
+      }
+    }
+
+    const otherCode = canadianWildfireAfterPublish(retainedBc, { previousMeta: {
+      sourceState: 'degraded', errorCode: 'CWFIS_PRESCRIBED_FAILED',
+      consecutiveSourceFailures: 2, lastSourceFailureCode: 'CWFIS_PRESCRIBED_FAILED',
+    } }).freshnessMetaPatch;
+    assert.equal(otherCode.consecutiveSourceFailures, 1, 'a different failure cannot advance the BC streak');
+
+    // Without a retained BC snapshot the panel lost BC coverage, so alarm now.
+    const unretained = canadianWildfireAfterPublish({
+      ...retainedBc,
+      _bcSnapshot: { ...retainedBc._bcSnapshot, fetchedAt: null },
+    }, { previousMeta: { sourceState: 'ok' } }).freshnessMetaPatch;
+    assert.equal(unretained.consecutiveSourceFailures, null);
+    assert.equal(unretained.lastSourceFailureCode, null);
+    assert.equal(classify(unretained).status, 'SEED_ERROR');
+
+    // Partial FIRMS coverage on top of a Canadian failure is not one transient
+    // subsource failure: keep alarming on the first run, as before.
+    for (const data of [retainedBc, prescribed]) {
+      const patch = canadianWildfireAfterPublish({ ...data, _firmsPartial: true },
+        { previousMeta: { sourceState: 'ok' } }).freshnessMetaPatch;
+      assert.equal(patch.consecutiveSourceFailures, null, data._bcErrorCode ?? data._cwfisErrorCode);
+      assert.equal(patch.lastSourceFailureCode, null);
+      assert.equal(classify(patch).status, 'SEED_ERROR');
+    }
+  });
+
+  it('keeps the FIRMS partial and CWFIS active wildfire grace policies unchanged', () => {
+    const policies = healthTesting.SEED_META.wildfires.sourceFailure;
+    const policyFor = code => policies.find(candidate => candidate.failureCodePattern.test(code));
+    assert.equal(policyFor('FIRMS_PARTIAL_COVERAGE').warnAfterConsecutive, 2);
+    assert.equal(policyFor('FIRMS_PARTIAL_COVERAGE').maxPendingMin, undefined);
+    const cwfis = policyFor('CWFIS_SOURCE_FAILED');
+    assert.equal(cwfis.warnAfterConsecutive, 3);
+    assert.equal(cwfis.maxPendingMin, 180);
+    assert.deepEqual(cwfis.sources, ['cwfis', 'firms', 'bc']);
+    for (const code of ['BC_WILDFIRE_SOURCE_FAILED', 'CWFIS_PRESCRIBED_FAILED']) {
+      const policy = policyFor(code);
+      assert.equal(policy.warnAfterConsecutive, 3, code);
+      assert.equal(policy.sources, undefined);
+    }
+    for (const code of ['FIRMS_SOURCE_FAILED', 'CANADA_WILDFIRE_SOURCES_FAILED']) {
+      assert.equal(policyFor(code), undefined, `${code} alarms on the first run`);
+    }
   });
 
   it('throws when every upstream fails', async () => {
@@ -616,6 +724,93 @@ describe('independent FIRMS + CWFIS + BC merge', () => {
 });
 
 describe('host allowlist, cache key, transport', () => {
+  it('distinguishes WFS exception causes without logging provider prose or secrets', async t => {
+    const logs = [];
+    t.mock.method(console, 'warn', value => logs.push(value));
+    const cases = [
+      ['java.sql.SQLSyntaxErrorException: ORA-00904: invalid identifier', ['ORA-00904', 'sql_syntax']],
+      ['java.sql.SQLTransientConnectionException: Cannot get a connection', ['database_connection']],
+      ['java.net.SocketTimeoutException: Read timed out', ['timeout']],
+      ['java.sql.SQLInvalidAuthorizationSpecException: ORA-01017: invalid username/password', ['ORA-01017', 'authorization']],
+      ['Could not resolve property: PRIVATE_COLUMN', ['invalid_property']],
+      ['Sorting is not supported for this feature source', ['unsupported_sort']],
+    ];
+    for (const [explanation, signals] of cases) {
+      const secrets = 'token=SECRET_TOKEN https://user:SECRET_PASSWORD@private.example/query?key=SECRET_KEY '
+        + 'SELECT * FROM PRIVATE_TABLE WHERE name=SECRET_NAME; 10.2.3.4 person@example.com';
+      await assert.rejects(fetchApprovedBcUrl(buildBcWfsUrl(), {
+        fetchFn: async () => new Response(`<ows:ExceptionReport><ows:Exception exceptionCode="NoApplicableCode">`
+          + `<ows:ExceptionText><![CDATA[${explanation}. ${secrets}]]></ows:ExceptionText>`
+          + '</ows:Exception></ows:ExceptionReport>', { status: 400 }),
+      }), /HTTP_400/);
+      assert.deepEqual(JSON.parse(logs.at(-1)).wfsDiagnostic, {
+        exceptionTextPresent: true, scanTruncated: false, signals,
+      });
+    }
+    assert.doesNotMatch(logs.join(''), /SECRET|PRIVATE|private\.example|10\.2\.3\.4|person@|SELECT|https:/);
+  });
+
+  it('bounds WFS diagnostic scanning and output even for malicious exception text', async t => {
+    const logs = [];
+    t.mock.method(console, 'warn', value => logs.push(value));
+    const text = '<ExceptionText>ORA-00904 ORA-00942 ORA-01017 ORA-01031 ORA-01722 ORA-03113 '
+      + 'ORA-03114 ORA-12154 ORA-12514 ORA-12541 SQLSyntaxErrorException SocketTimeoutException '
+      + 'SECRET\r\n\u001b[31m'.repeat(2000) + 'Could not resolve property SECRET_COLUMN</ExceptionText>';
+    await assert.rejects(fetchApprovedBcUrl(buildBcWfsUrl(), {
+      fetchFn: async () => new Response(text, { status: 400 }),
+    }), /HTTP_400/);
+    const diagnostic = JSON.parse(logs[0]).wfsDiagnostic;
+    assert.equal(diagnostic.exceptionTextPresent, true);
+    assert.equal(diagnostic.scanTruncated, true);
+    assert.equal(diagnostic.signals.length, 8);
+    assert.ok(diagnostic.signals.every(signal => /^ORA-\d{5}$/.test(signal)));
+    assert.ok(!diagnostic.signals.includes('invalid_property'), 'do not inspect beyond the bounded prefix');
+    assert.ok(Buffer.byteLength(logs[0]) < 1024);
+    assert.doesNotMatch(logs[0], /SECRET|\\u001b|\r|\n/);
+    await assert.rejects(fetchApprovedBcUrl(buildBcWfsUrl(), {
+      fetchFn: async () => new Response('<ExceptionText>'.padEnd(8192, ' ')
+        + 'SQLSyntaxErrorException SECRET_AFTER_SCAN_LIMIT</ExceptionText>', { status: 400 }),
+    }), /HTTP_400/);
+    assert.deepEqual(JSON.parse(logs.at(-1)).wfsDiagnostic, {
+      exceptionTextPresent: true, scanTruncated: true, signals: [],
+    });
+    assert.doesNotMatch(logs.at(-1), /SECRET/);
+  });
+
+  it('handles encoded, malformed and unknown WFS responses without exposing raw text', async t => {
+    const logs = [];
+    t.mock.method(console, 'warn', value => logs.push(value));
+    for (const [body, present, signals] of [
+      ['<ows:ExceptionText>SQLSyntaxErrorException ORA&#45;00904</ows:ExceptionText>', true, ['ORA-00904', 'sql_syntax']],
+      ['<ExceptionText>SocketTimeoutException SECRET_WITH_NO_CLOSING_TAG', true, ['timeout']],
+      ['<ExceptionText>SECRET_UNKNOWN_FAILURE &#999999999;</ExceptionText>', true, []],
+      ['<ExceptionText>ORA-99999 SECRET_UNKNOWN_CODE</ExceptionText>', true, []],
+      ['<ExceptionText/><ows:ExceptionText>SQLTimeoutException</ows:ExceptionText><ExceptionText>SQLTimeoutException</ExceptionText>', true, ['timeout']],
+      ['<ExceptionText-private>SQLTimeoutException</ExceptionText-private>', false, []],
+      ['<html>SECRET_PROXY_RESPONSE</html>', false, []],
+      ['<ExceptionText/>', false, []],
+    ]) {
+      await assert.rejects(fetchApprovedBcUrl(buildBcWfsUrl(), {
+        fetchFn: async () => new Response(body, { status: 400 }),
+      }), /HTTP_400/);
+      assert.deepEqual(JSON.parse(logs.at(-1)).wfsDiagnostic, {
+        exceptionTextPresent: present, scanTruncated: false, signals,
+      });
+    }
+    assert.doesNotMatch(logs.join(''), /SECRET|999999999/);
+  });
+
+  it('does not add WFS diagnostics to KML failures', async t => {
+    const logs = [];
+    t.mock.method(console, 'warn', value => logs.push(value));
+    await assert.rejects(fetchApprovedBcUrl(BC_FIRE_KML_URL, {
+      fetchFn: async () => new Response('<ExceptionText>ORA-00904 SECRET</ExceptionText>', { status: 400 }),
+    }), /HTTP_400/);
+    assert.equal(JSON.parse(logs[0]).request, 'kml');
+    assert.equal('wfsDiagnostic' in JSON.parse(logs[0]), false);
+    assert.doesNotMatch(logs[0], /ORA|SECRET/);
+  });
+
   it('reports bounded WFS failure fields without response prose or request secrets', async t => {
     const logs = [];
     t.mock.method(console, 'warn', value => logs.push(value));
@@ -625,7 +820,8 @@ describe('host allowlist, cache key, transport', () => {
       }), /HTTP_400/);
     }
     assert.deepEqual(JSON.parse(logs[0]), { event: 'bc_fire_request_failure', request: 'wfs',
-      startIndex: 1000, status: 400, exceptionCode: 'InvalidParameterValue', locator: 'sortBy' });
+      startIndex: 1000, status: 400, exceptionCode: 'InvalidParameterValue', locator: 'sortBy',
+      wfsDiagnostic: { exceptionTextPresent: true, scanTruncated: false, signals: [] } });
     assert.equal(JSON.parse(logs[1]).exceptionCode, null);
     assert.doesNotMatch(logs.join(''), /SECRET/);
   });
@@ -667,6 +863,62 @@ describe('host allowlist, cache key, transport', () => {
     assert.equal(data.fireDetections.find(row => row.id === 'fresh-firms').detectedAt, now);
     assert.equal(wfsCalls, 1, 'permanent HTTP 400 must not retry');
     assert.equal(canadianWildfireAfterPublish(data).freshnessMetaPatch.errorCode, 'BC_WILDFIRE_SOURCE_FAILED');
+  });
+
+  // BC's GeoServer answers some WFS pages with HTTP 400 NoApplicableCode
+  // carrying a server-side SocketTimeoutException. In production on
+  // 2026-11-08 BC failed this way on every other run and the next run
+  // succeeded, so health flapped to SEED_ERROR (Sentry WORLDMONITOR-1C1).
+  const wfsTimeout = () => new Response('<ows:ExceptionReport><ows:Exception exceptionCode="NoApplicableCode">'
+    + '<ows:ExceptionText>java.net.SocketTimeoutException: Read timed out</ows:ExceptionText>'
+    + '</ows:Exception></ows:ExceptionReport>', { status: 400 });
+
+  it('retries a WFS page once when the server reports its own timeout', async t => {
+    t.mock.method(console, 'warn', () => {});
+    const now = Date.parse('2026-09-13T02:20:00Z');
+    let wfsCalls = 0;
+    const result = await fetchBcFirePoints({ nowMs: now, wfsRetryDelayMs: 0, fetchFn: async url => {
+      if (new URL(url).pathname.includes('/kml/')) return new Response('<kml/>');
+      wfsCalls++;
+      return wfsCalls === 1 ? wfsTimeout() : new Response(geojson);
+    } });
+    assert.equal(wfsCalls, 2);
+    assert.equal(result._bcState, 'ok');
+    assert.equal(result._bcVia, 'wfs');
+    assert.ok(result._bcCount > 0);
+  });
+
+  it('still retries a timeout that the capped diagnostic signal list leaves out', async t => {
+    t.mock.method(console, 'warn', () => {});
+    // Eight ORA codes fill the logged signal cap before 'timeout' is listed.
+    const ora = ['ORA-00904', 'ORA-00942', 'ORA-01017', 'ORA-01031', 'ORA-01722', 'ORA-03113', 'ORA-03114', 'ORA-12154'];
+    let wfsCalls = 0;
+    const result = await fetchBcFirePoints({ nowMs: Date.parse('2026-09-13T02:20:00Z'), wfsRetryDelayMs: 0, fetchFn: async url => {
+      if (new URL(url).pathname.includes('/kml/')) return new Response('<kml/>');
+      wfsCalls++;
+      if (wfsCalls > 1) return new Response(geojson);
+      return new Response('<ows:ExceptionReport><ows:Exception exceptionCode="NoApplicableCode"><ows:ExceptionText>'
+        + `${ora.join(' ')} java.net.SocketTimeoutException: Read timed out</ows:ExceptionText>`
+        + '</ows:Exception></ows:ExceptionReport>', { status: 400 });
+    } });
+    assert.equal(wfsCalls, 2);
+    assert.equal(result._bcState, 'ok');
+  });
+
+  it('gives up on a WFS page after one timeout retry and keeps the retained rows', async t => {
+    t.mock.method(console, 'warn', () => {});
+    const now = Date.parse('2026-09-13T02:20:00Z');
+    const rows = parseBcFireGeoJson(geojson).fireDetections;
+    const previousSnapshot = { version: 1, fetchedAt: now - 600_000, fireDetections: rows };
+    let wfsCalls = 0;
+    const result = await fetchBcFirePoints({ previousSnapshot, nowMs: now, wfsRetryDelayMs: 0, fetchFn: async url => {
+      if (new URL(url).pathname.includes('/kml/')) return new Response('<kml/>');
+      wfsCalls++;
+      return wfsTimeout();
+    } });
+    assert.equal(wfsCalls, 2);
+    assert.equal(result._bcState, 'failed');
+    assert.deepEqual(result.fireDetections, rows);
   });
 
   it('replaces retained BC rows only after complete valid coverage, including a valid empty response', async () => {

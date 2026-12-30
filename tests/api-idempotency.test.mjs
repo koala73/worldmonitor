@@ -313,7 +313,9 @@ describe('api standalone Idempotency-Key helper', () => {
 
     await out.store(503, new TextEncoder().encode('{"error":"down"}').buffer, 'application/json');
 
-    assert.deepEqual(commandsSeen[1][0], ['DEL', redisKey]);
+    const [verb, , numKeys, releasedKey, owner] = commandsSeen[1][0];
+    assert.deepEqual([verb, numKeys, releasedKey], ['EVAL', '1', redisKey]);
+    assert.equal(owner, commandsSeen[0][0][2], 'release names the claim\'s own marker');
   });
 
   it('releases the processing marker when completed SET returns a command error', async () => {
@@ -340,6 +342,105 @@ describe('api standalone Idempotency-Key helper', () => {
 
     await out.store(200, new TextEncoder().encode('{"ok":true}').buffer, 'application/json');
 
-    assert.deepEqual(commandsSeen[2][0], ['DEL', redisKey]);
+    const [verb, , numKeys, releasedKey, owner] = commandsSeen[2][0];
+    assert.deepEqual([verb, numKeys, releasedKey], ['EVAL', '1', redisKey]);
+    assert.equal(owner, commandsSeen[0][0][2], 'release names the claim\'s own marker');
+  });
+});
+
+// In-memory Upstash. faults: one entry per upcoming pipeline call. 'fail'
+// never runs the commands; 'lost' runs them and drops the reply.
+function installFakeUpstash() {
+  const redis = { data: new Map(), faults: [], down: false };
+  installRedisPipelineMock(() => null);
+  globalThis.fetch = mock.fn(async (_url, init) => {
+    if (redis.down) return new Response('down', { status: 503 });
+    const fault = redis.faults.shift() ?? 'ok';
+    if (fault === 'fail') return new Response('down', { status: 503 });
+    const commands = JSON.parse(String(init?.body ?? '[]'));
+    const out = commands.map(([name, key, value, ...flags]) => {
+      if (name === 'GET') return { result: redis.data.get(key) ?? null };
+      if (name === 'DEL') return { result: redis.data.delete(key) ? 1 : 0 };
+      if (name === 'EVAL') {
+        // EVAL script numkeys key owner: compare-and-delete only.
+        const [evalKey, owner] = flags;
+        assert.match(key, /redis\.call\('DEL'/);
+        return { result: redis.data.get(evalKey) === owner && redis.data.delete(evalKey) ? 1 : 0 };
+      }
+      if (name === 'SET') {
+        if (flags.includes('NX') && redis.data.has(key)) return { result: null };
+        redis.data.set(key, value);
+        return { result: 'OK' };
+      }
+      throw new Error(`fake upstash: unsupported ${name}`);
+    });
+    if (fault === 'lost') throw new TypeError('fetch failed: reply lost');
+    return Response.json(out);
+  });
+  return redis;
+}
+
+describe('api standalone Idempotency-Key helper: lost Redis replies (#12705)', () => {
+  const OK_BODY = () => new TextEncoder().encode('{"ok":true}').buffer;
+  async function begin() {
+    const { beginStandaloneIdempotency } = await importFreshIdempotencyModule();
+    return beginStandaloneIdempotency({
+      request: makeRequest(),
+      pathname: '/api/test-write',
+      scope: 'user:user_1',
+      idempotencyKey: 'k1',
+      corsHeaders: {},
+    });
+  }
+
+  it('a claim whose reply was lost still owns its lock: it proceeds and a retry replays', async () => {
+    const redis = installFakeUpstash();
+    redis.faults.push('lost');
+    const first = await begin();
+    assert.equal(first.kind, 'proceed');
+    await first.store(201, OK_BODY(), 'application/json');
+    assert.equal((await begin()).kind, 'replay');
+  });
+
+  it('a claim that never reached Redis fails open and leaves no lock', async () => {
+    const redis = installFakeUpstash();
+    redis.down = true;
+    assert.equal((await begin()).kind, 'disabled');
+    redis.down = false;
+    assert.equal(redis.data.size, 0);
+    assert.equal((await begin()).kind, 'proceed');
+  });
+
+  it('a lost claim reply on a key another request holds is a conflict', async () => {
+    const redis = installFakeUpstash();
+    assert.equal((await begin()).kind, 'proceed');
+    redis.faults.push('lost');
+    assert.equal((await begin()).kind, 'conflict');
+  });
+
+  it('a completion whose reply was lost is kept, so a retry replays', async () => {
+    const redis = installFakeUpstash();
+    const first = await begin();
+    redis.faults.push('lost', 'lost');
+    await first.store(201, OK_BODY(), 'application/json');
+    assert.equal((await begin()).kind, 'replay');
+  });
+
+  it('a completion that never reached Redis releases the lock, so a retry executes', async () => {
+    const redis = installFakeUpstash();
+    const first = await begin();
+    redis.faults.push('fail');
+    await first.store(201, OK_BODY(), 'application/json');
+    assert.equal(redis.data.size, 0);
+    assert.equal((await begin()).kind, 'proceed');
+  });
+
+  it('a release never deletes a lock a later request now holds', async () => {
+    const redis = installFakeUpstash();
+    const first = await begin();
+    redis.data.clear(); // first's marker expired
+    assert.equal((await begin()).kind, 'proceed');
+    await first.release();
+    assert.equal((await begin()).kind, 'conflict');
   });
 });

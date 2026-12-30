@@ -1,203 +1,399 @@
-// Static-analysis regression tests for the relay's tanker-classification
-// dependency on ShipStaticData (AIS Type 5).
+// Runtime proof that the relay classifies tankers from ShipStaticData (#8690,
+// replacing the source-text checks this file used to hold).
 //
-// Background: AISStream's PositionReport messages do NOT carry ShipType in
-// MetaData. PR #3402 shipped tanker capture predicated on `meta.ShipType`,
-// which evaluated to NaN on every PositionReport, so tankerReports stayed
-// permanently empty and the live-tanker layer rendered zero vessels on
-// energy.worldmonitor.app.
+// Background: AISStream PositionReport frames carry no ShipType, so a relay
+// that classified from `meta.ShipType` alone never captured a tanker (#3402).
+// The fix caches ShipType and ShipName per MMSI from ShipStaticData (AIS Type
+// 5) and resolves each PositionReport through that cache.
 //
-// These tests pin the fix shape so a regression can't flip the relay back
-// to PositionReport-only and silently re-empty the tanker layer:
-//   1. AISStream subscription includes ShipStaticData in FilterMessageTypes.
-//   2. Relay dispatches ShipStaticData → processShipStaticDataForMeta.
-//   3. Tanker capture predicate falls back to vesselMeta cache when the
-//      position-report meta lacks ShipType.
+// scripts/ais-relay.cjs starts servers on import, so the vessel-aggregate
+// region is evaluated in a vm context with its outer constants and the
+// chokepoint/transit collaborators stubbed; the functions under test and the
+// Maps they write are read back from that context. Frames go through the real
+// aisstream.io decoder first, so the path from wire format to layer is covered.
 
-import { strict as assert } from 'node:assert';
-import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { describe, it } from 'node:test';
+import { decodeAisstreamFrame } from '../shared/ais-feeds.js';
+import { buildAisRecord } from '../shared/ais-record.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const RELAY = readFileSync(
-  resolve(__dirname, '..', 'scripts', 'ais-relay.cjs'),
-  'utf-8',
-);
+const RELAY = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
 
-describe('ais-relay — tanker classification depends on ShipStaticData', () => {
-  test('AISStream subscription requests both PositionReport AND ShipStaticData', () => {
-    // Without ShipStaticData, ShipType is never populated and tanker capture
-    // fails on every position report.
-    assert.match(
-      RELAY,
-      /FilterMessageTypes:\s*\[\s*['"]PositionReport['"]\s*,\s*['"]ShipStaticData['"]\s*\]/,
-      'AISStream subscription must request both PositionReport and ShipStaticData',
-    );
+function vesselRegion() {
+  const start = RELAY.indexOf('const MAX_VESSEL_META = 50000;');
+  const cleanup = RELAY.indexOf('function cleanupAggregates()');
+  const end = RELAY.indexOf('\nfunction ', cleanup + 10);
+  assert.ok(start > -1 && cleanup > start && end > cleanup, 'vessel aggregate region markers must exist in scripts/ais-relay.cjs');
+  return RELAY.slice(start, end);
+}
+
+const AISSTREAM = { id: 'aisstream', lastObservedMono: 0 };
+
+function harness({ now = 1_700_000_000_000, feeds = [AISSTREAM] } = {}) {
+  const clock = { now };
+  const api = runInNewContext(`${vesselRegion()}\n({ processAisStatic, processAisPosition, cleanupAggregates, darkShipReturns, vesselMeta, tankerReports, candidateReports, vessels, VESSEL_META_TTL_MS, MAX_VESSEL_META })`, {
+    console: { log() {}, warn() {}, error() {} },
+    Date: { now: () => clock.now },
+    Math, Number, String, Map, Set, Array, JSON, Object,
+    setInterval: () => ({ unref() {} }),
+    clearInterval() {},
+    createDurableTransitTracker: () => ({ observe() {}, prune() {} }),
+    CHOKEPOINT_TRANSIT_GATES: [],
+    upstashEval: async () => null,
+    classifyVesselType: () => 'other',
+    GRID_SIZE: 1,
+    DENSITY_WINDOW: 30 * 60 * 1000,
+    GAP_THRESHOLD: 60 * 60 * 1000,
+    MAX_VESSELS: 10_000,
+    MAX_VESSEL_HISTORY: 10_000,
+    MAX_LAST_FIX: 10_000,
+    MAX_DENSITY_CELLS: 10_000,
+    MAX_CANDIDATE_REPORTS: 10_000,
+    CANDIDATE_RETENTION_MS: 30 * 60 * 1000,
+    MAX_TANKER_REPORTS_PER_RESPONSE: 10_000,
+    AIS_POSITION_FRESHNESS_MS: 2 * 60 * 1000,
+    aisFeeds: feeds,
+    monoNow: () => clock.now,
+  });
+  const deliver = (kind, handler) => (frame) => {
+    const event = decodeAisstreamFrame({ MessageType: kind, ...frame });
+    return event ? handler(event.record, AISSTREAM) : false;
+  };
+  return {
+    ...api,
+    clock,
+    staticData: deliver('ShipStaticData', api.processAisStatic),
+    position: deliver('PositionReport', api.processAisPosition),
+  };
+}
+
+const staticFrame = (mmsi, type, extra = {}) => ({
+  MetaData: { MMSI: mmsi, ShipName: 'META NAME' },
+  Message: { ShipStaticData: { Type: type, Name: 'STATIC NAME', ...extra } },
+});
+const positionFrame = (mmsi, meta = {}) => ({
+  MetaData: { MMSI: mmsi, ShipName: '', latitude: 25.2, longitude: 55.3, ...meta },
+  Message: { PositionReport: { Latitude: 25.2, Longitude: 55.3, TrueHeading: 90, Sog: 12, Cog: 91 } },
+});
+
+describe('ShipStaticData meta cache', () => {
+  it('caches ship type, name and voyage data per MMSI from the message body', () => {
+    const h = harness();
+    assert.equal(h.staticData(staticFrame('211123401', 85, {
+      ImoNumber: 9074729, MaximumStaticDraught: 12.3, Destination: 'ROTTERDAM   ', Eta: { Month: 12, Day: 31, Hour: 8, Minute: 30 },
+    })), true);
+    assert.deepEqual({ ...h.vesselMeta.get('aisstream:211123401') }, {
+      shipType: 85, shipName: 'STATIC NAME', imo: 9074729, draught: 12.3, destination: 'ROTTERDAM', eta: '12-31T08:30', lastSeen: h.clock.now,
+    });
   });
 
-  test('relay dispatches ShipStaticData → processShipStaticDataForMeta', () => {
-    assert.match(
-      RELAY,
-      /MessageType\s*===\s*['"]ShipStaticData['"]/,
-      'relay must branch on MessageType === ShipStaticData',
-    );
-    assert.match(
-      RELAY,
-      /processShipStaticDataForMeta\s*\(/,
-      'relay must invoke processShipStaticDataForMeta on Type 5 frames',
-    );
+  it('falls back to the body UserID when the wrapper carries no MMSI', () => {
+    const h = harness();
+    const frame = { MetaData: {}, Message: { ShipStaticData: { Type: 80, UserID: 211123402 } } };
+    assert.equal(h.staticData(frame), true);
+    assert.equal(h.vesselMeta.get('aisstream:211123402')?.shipType, 80);
+    assert.equal(h.staticData({ MetaData: {}, Message: { ShipStaticData: { Type: 80 } } }), false);
   });
 
-  test('vesselMeta cache is declared and populated by ShipStaticData handler', () => {
-    assert.match(RELAY, /const\s+vesselMeta\s*=\s*new Map\(\)/);
-    assert.match(
-      RELAY,
-      /vesselMeta\.set\([^)]+,\s*\{[^}]*shipType/,
-      'processShipStaticDataForMeta must write shipType into vesselMeta',
-    );
+  it('rejects "not available" and malformed types without downgrading a cached tanker', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123403', 85));
+    for (const type of [0, -1, null, undefined, 'tanker', Number.NaN]) {
+      assert.equal(h.staticData(staticFrame('211123403', type)), false, `type ${String(type)}`);
+    }
+    assert.equal(h.vesselMeta.get('aisstream:211123403')?.shipType, 85);
+    assert.equal(h.staticData({ MetaData: { MMSI: '1' }, Message: {} }), false);
+  });
+});
+
+describe('PositionReport classification through the cache', () => {
+  it('captures a tanker whose position report carries no ShipType once static data was seen', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123410', 85));
+    assert.equal(h.position(positionFrame('211123410')), true);
+    const tanker = h.tankerReports.get('211123410');
+    assert.ok(tanker, 'the tanker layer must receive the vessel');
+    assert.equal(tanker.shipType, 85);
+    assert.equal(tanker.name, 'STATIC NAME', 'the cached static name fills an empty position-report name');
+    assert.equal(h.vessels.get('211123410')?.shipType, 85, 'the vessels record carries the resolved type too');
   });
 
-  test('processShipStaticDataForMeta reads ShipType from sd.Type (NOT meta.ShipType)', () => {
-    // Pre-fix root cause was reading from meta.ShipType which AISStream
-    // never populates on PositionReport. ShipStaticData puts ShipType under
-    // the message body as `Type` (capital T), not the wrapper MetaData. A
-    // typo regression (e.g., `Number(sd.Typ)`, `Number(sd.shipType)`,
-    // `Number(meta.ShipType)`) would re-empty the tanker layer silently —
-    // the tests in this file depend on the FIELD NAME being correct, so
-    // pin it explicitly.
-    assert.match(
-      RELAY,
-      /Number\(sd\.Type\)/,
-      'shipType must be parsed from sd.Type (the message-body field)',
-    );
-    assert.match(
-      RELAY,
-      /sd\.Name/,
-      'shipName should fall back to sd.Name from the message body',
-    );
+  it('captures nothing for an uncached vessel and does not invent a type', () => {
+    const h = harness();
+    assert.equal(h.position(positionFrame('211123411')), true);
+    assert.equal(h.tankerReports.has('211123411'), false);
+    assert.equal(h.vessels.get('211123411')?.shipType, undefined);
   });
 
-  test('processShipStaticDataForMeta accepts MMSI from meta.MMSI OR sd.UserID', () => {
-    // AISStream's ShipStaticData payload mirrors MMSI as UserID on the
-    // message body. Defense in depth against a wrapper-schema variant
-    // that omits MetaData.MMSI on Type 5 frames — without the fallback,
-    // such a frame would early-return and silently re-empty vesselMeta.
-    assert.match(
-      RELAY,
-      /String\(\s*meta\.MMSI\s*\|\|\s*sd\.UserID\s*\|\|\s*['"]['"]?\s*\)/,
-      'MMSI extraction must fall back to sd.UserID',
-    );
+  it('updates a tracked tanker when another position report arrives', () => {
+    const h = harness();
+    const mmsi = '211123416';
+    h.staticData(staticFrame(mmsi, 85));
+    assert.equal(h.position(positionFrame(mmsi)), true);
+
+    h.clock.now += 60_000;
+    const next = positionFrame(mmsi);
+    next.Message.PositionReport.Longitude = 55.4;
+    assert.equal(h.position(next), true);
+    const tanker = h.tankerReports.get(mmsi);
+    assert.equal(tanker.shipType, 85);
+    assert.equal(tanker.name, 'STATIC NAME');
+    assert.equal(tanker.lon, 55.4);
+    assert.equal(tanker.timestamp, h.clock.now);
+    assert.equal(h.tankerReports.size, 1);
   });
 
-  test('tanker capture falls back to vesselMeta when position-report meta lacks ShipType', () => {
-    // Scope the order assertion to the body of processPositionReportForSnapshot
-    // so a future change adding an earlier vesselMeta.get(...) elsewhere in
-    // the file can't satisfy the order check while removing the in-tanker-path
-    // lookup. The body extends until the next top-level function declaration.
-    const fnStart = RELAY.indexOf('function processPositionReportForSnapshot');
-    assert.ok(fnStart > -1, 'processPositionReportForSnapshot must exist');
-    // Find next top-level `function ` after the start (matches column-0 `function`)
-    const nextFnRel = RELAY.slice(fnStart + 1).search(/\nfunction\s/);
-    const fnEnd = nextFnRel > -1 ? fnStart + 1 + nextFnRel : RELAY.length;
-    const fnBody = RELAY.slice(fnStart, fnEnd);
-    const cacheLookupIdx = fnBody.indexOf('vesselMeta.get(mmsi)');
-    const tankerSetIdx = fnBody.indexOf('tankerReports.set(mmsi');
-    assert.ok(cacheLookupIdx > -1, 'vesselMeta.get(mmsi) must appear inside processPositionReportForSnapshot');
-    assert.ok(tankerSetIdx > -1, 'tankerReports.set(mmsi) must appear inside processPositionReportForSnapshot');
-    assert.ok(
-      cacheLookupIdx < tankerSetIdx,
-      'vesselMeta lookup must precede tanker insertion so the fallback informs the predicate',
-    );
+  it('keeps non-tanker types out of the tanker layer and lets wrapper ShipType win over the cache', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123412', 70));
+    h.position(positionFrame('211123412'));
+    assert.equal(h.tankerReports.has('211123412'), false, 'cargo (70) is not a tanker');
+    assert.equal(h.vessels.get('211123412')?.shipType, 70);
+
+    h.staticData(staticFrame('211123413', 70));
+    h.position(positionFrame('211123413', { ShipType: 89 }));
+    assert.equal(h.tankerReports.get('211123413')?.shipType, 89, 'an explicit wrapper type is authoritative');
   });
 
-  test('vesselMeta has TTL eviction AND hard size cap so it cannot grow unbounded', () => {
-    assert.match(RELAY, /VESSEL_META_TTL_MS/);
-    assert.match(
-      RELAY,
-      /vesselMeta\.delete\(/,
-      'cleanup must delete stale vesselMeta entries',
-    );
-    // PR #3410 review (Greptile P1): every peer Map in cleanupAggregates
-    // (tankerReports, candidateReports, densityGrid, vesselHistory) follows
-    // its TTL loop with an evictMapByTimestamp hard cap. vesselMeta must
-    // match that pattern — TTL alone is insufficient against a hostile or
-    // buggy upstream flooding unique MMSIs faster than the TTL drains them.
-    assert.match(RELAY, /MAX_VESSEL_META/);
-    assert.match(
-      RELAY,
-      /evictMapByTimestamp\(\s*vesselMeta\s*,/,
-      'vesselMeta must have a hard size cap via evictMapByTimestamp',
-    );
+  it('feeds the resolved type into the military-candidate arm', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123414', 35));
+    h.position(positionFrame('211123414'));
+    assert.equal(h.candidateReports.get('211123414')?.shipType, 35, 'type 35 (military ops) must be a candidate from the cache alone');
+    h.position(positionFrame('211123415'));
+    assert.equal(h.candidateReports.has('211123415'), false);
   });
 
-  test('processShipStaticDataForMeta rejects shipType <= 0 (AIS code 0 = "Not available")', () => {
-    // Number(null) === 0, which is finite. Without the > 0 gate, a Type 5
-    // frame with Type=null after a valid Type=85 would overwrite the
-    // cached tanker as shipType=0, downgrading classification on the next
-    // PositionReport. Pin the gate so a refactor can't accidentally drop it.
-    assert.match(
-      RELAY,
-      /!Number\.isFinite\(shipType\)\s*\|\|\s*shipType\s*<=\s*0/,
-      'shipType must be guarded against <= 0 in processShipStaticDataForMeta',
-    );
+  it('treats ship type 0 on a position as unknown and keeps the cached tanker type', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123416', 84));
+    h.position(positionFrame('211123416', { ShipType: 0 }));
+    assert.equal(h.tankerReports.get('211123416')?.shipType, 84);
   });
 
-  test('vessels record uses effectiveShipType (NOT raw meta.ShipType)', () => {
-    // Without this, classifyVesselType(vessel?.shipType) at the chokepoint
-    // transit logging site always returns 'other' because meta.ShipType
-    // is permanently undefined on PositionReport. Same root cause as the
-    // tanker layer being empty — needs the same vesselMeta fallback.
-    const fnStart = RELAY.indexOf('function processPositionReportForSnapshot');
-    const nextFnRel = RELAY.slice(fnStart + 1).search(/\nfunction\s/);
-    const fnEnd = nextFnRel > -1 ? fnStart + 1 + nextFnRel : RELAY.length;
-    const fnBody = RELAY.slice(fnStart, fnEnd);
-    // The vessels.set call must reference effectiveShipType, not meta.ShipType
-    const vesselsSetMatch = fnBody.match(/vessels\.set\(\s*mmsi\s*,\s*\{[^}]*shipType:\s*([^,\n}]+)/);
-    assert.ok(vesselsSetMatch, 'vessels.set must include a shipType field');
-    assert.match(
-      vesselsSetMatch[1].trim(),
-      /^effectiveShipType\b/,
-      `vessels.set shipType must be effectiveShipType (was: ${vesselsSetMatch[1].trim()})`,
-    );
+  it('matches a naval name from static data when the position frame carries no name', () => {
+    const h = harness();
+    h.staticData({
+      MetaData: { MMSI: '211123417', ShipName: '' },
+      Message: { ShipStaticData: { Type: 70, Name: 'USNS MERCY' } },
+    });
+    h.position(positionFrame('211123417'));
+    assert.equal(h.candidateReports.get('211123417')?.name, 'USNS MERCY');
+  });
+});
+
+describe('vesselMeta retention', () => {
+  it('drops entries past the TTL and keeps fresh ones', () => {
+    const h = harness();
+    h.staticData(staticFrame('211123420', 85));
+    h.clock.now += h.VESSEL_META_TTL_MS + 1;
+    h.staticData(staticFrame('211123421', 85));
+    h.cleanupAggregates();
+    assert.equal(h.vesselMeta.has('aisstream:211123420'), false, 'expired static data is evicted');
+    assert.equal(h.vesselMeta.has('aisstream:211123421'), true);
   });
 
-  test('isLikelyMilitaryCandidate accepts a resolved-shipType override', () => {
-    // PositionReport callers must pass effectiveShipType so the type-based
-    // military arms (35/55/50-59) actually fire. Without the override, the
-    // classifier falls back to NAVAL_PREFIX_RE + MMSI suffix only.
-    assert.match(
-      RELAY,
-      /function\s+isLikelyMilitaryCandidate\s*\(\s*meta\s*,\s*resolvedShipType\s*\)/,
-      'isLikelyMilitaryCandidate must accept a resolvedShipType parameter',
-    );
-    // The PositionReport call site must pass it through
-    const fnStart = RELAY.indexOf('function processPositionReportForSnapshot');
-    const nextFnRel = RELAY.slice(fnStart + 1).search(/\nfunction\s/);
-    const fnEnd = nextFnRel > -1 ? fnStart + 1 + nextFnRel : RELAY.length;
-    const fnBody = RELAY.slice(fnStart, fnEnd);
-    assert.match(
-      fnBody,
-      /isLikelyMilitaryCandidate\(\s*meta\s*,\s*effectiveShipType\s*\)/,
-      'PositionReport must invoke isLikelyMilitaryCandidate with effectiveShipType',
-    );
+  it('caps the cache by evicting the oldest entries, so a flood of MMSIs cannot grow it unbounded', () => {
+    const h = harness();
+    for (let i = 0; i < h.MAX_VESSEL_META + 5; i += 1) {
+      h.clock.now += 1;
+      h.staticData(staticFrame(String(300123000 + i), 80));
+    }
+    h.cleanupAggregates();
+    assert.equal(h.vesselMeta.size, h.MAX_VESSEL_META);
+    assert.equal(h.vesselMeta.has('aisstream:300123000'), false, 'the oldest entry goes first');
+    assert.equal(h.vesselMeta.has(`aisstream:${300123000 + h.MAX_VESSEL_META + 4}`), true);
+  });
+  it('caps total vesselMeta at MAX_VESSEL_META split fairly across two enabled feeds', () => {
+    const primary = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+    const secondary = { id: 'pelyr', enabled: true, lastObservedMono: 0 };
+    const h = harness({ feeds: [primary, secondary] });
+    const half = Math.floor(h.MAX_VESSEL_META / 2);
+    for (let i = 0; i < half + 3; i += 1) {
+      h.clock.now += 1;
+      h.processAisStatic(buildAisRecord({ mmsi: 300100000 + i, shipType: 80, name: 'P' }), primary);
+      h.processAisStatic(buildAisRecord({ mmsi: 400100000 + i, shipType: 80, name: 'S' }), secondary);
+    }
+    h.cleanupAggregates();
+    assert.equal(h.vesselMeta.size, h.MAX_VESSEL_META);
+    assert.equal(h.vesselMeta.has('aisstream:300100000'), false);
+    assert.equal(h.vesselMeta.has('pelyr:400100000'), false);
+    assert.equal(h.vesselMeta.has(`aisstream:${300100000 + half + 2}`), true);
+    assert.equal(h.vesselMeta.has(`pelyr:${400100000 + half + 2}`), true);
+  });
+});
+
+describe('two feeds side by side', () => {
+  const PRIMARY = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+  const SECONDARY = { id: 'openwaters', enabled: true, lastObservedMono: 0 };
+  const MMSI = 211123430;
+  const fix = (h, feed, lon, ts) => h.processAisPosition(buildAisRecord({ mmsi: MMSI, lat: 25.2, lon, ts }), feed);
+  const type = (h, feed, shipType, name) => h.processAisStatic(buildAisRecord({ mmsi: MMSI, shipType, name }), feed);
+
+  it('keeps one row per vessel, from the newest fix, naming its source', () => {
+    const h = harness({ feeds: [PRIMARY, SECONDARY] });
+    const now = h.clock.now;
+    fix(h, PRIMARY, 55.1, now - 5_000);
+    assert.equal(h.vessels.get(String(MMSI)).source, 'aisstream');
+    fix(h, SECONDARY, 55.2, now - 1_000);
+    assert.equal(h.vessels.size, 1);
+    assert.deepEqual([h.vessels.get(String(MMSI)).lon, h.vessels.get(String(MMSI)).source], [55.2, 'openwaters']);
+    assert.equal(fix(h, PRIMARY, 55.3, now - 3_000), true, 'an older fix still counts as life from its feed');
+    assert.deepEqual([h.vessels.get(String(MMSI)).lon, h.vessels.get(String(MMSI)).source], [55.2, 'openwaters']);
   });
 
-  test('candidateReports record uses effectiveShipType', () => {
-    // Same fix as vessels.set — military candidate snapshots had shipType
-    // permanently undefined, so any downstream consumer that filtered
-    // candidates by ship type was broken too.
-    const fnStart = RELAY.indexOf('function processPositionReportForSnapshot');
-    const nextFnRel = RELAY.slice(fnStart + 1).search(/\nfunction\s/);
-    const fnEnd = nextFnRel > -1 ? fnStart + 1 + nextFnRel : RELAY.length;
-    const fnBody = RELAY.slice(fnStart, fnEnd);
-    const candSetMatch = fnBody.match(/candidateReports\.set\(\s*mmsi\s*,\s*\{[^}]*shipType:\s*([^,\n}]+)/);
-    assert.ok(candSetMatch, 'candidateReports.set must include a shipType field');
-    assert.match(
-      candSetMatch[1].trim(),
-      /^effectiveShipType\b/,
-      `candidateReports.set shipType must be effectiveShipType (was: ${candSetMatch[1].trim()})`,
-    );
+  it('never fills one provider position from another provider static data', () => {
+    const h = harness({ feeds: [PRIMARY, SECONDARY] });
+    type(h, SECONDARY, 85, 'VOLUNTEER NAME');
+    fix(h, PRIMARY, 55.1);
+    assert.equal(h.vessels.get(String(MMSI)).name, '');
+    assert.equal(h.tankerReports.has(String(MMSI)), false);
+    h.clock.now += 1_000;
+    fix(h, SECONDARY, 55.1);
+    assert.equal(h.tankerReports.get(String(MMSI)).source, 'openwaters');
+    assert.equal(h.tankerReports.get(String(MMSI)).name, 'VOLUNTEER NAME');
+  });
+
+  it('keeps an active tanker or military report when the peer feed has no static type yet, and replaces or drops it once typed or stale', () => {
+    const h = harness({ feeds: [PRIMARY, SECONDARY] });
+    for (const [shipType, reports] of [[85, h.tankerReports], [35, h.candidateReports]]) {
+      type(h, PRIMARY, shipType, 'KNOWN SHIP');
+      fix(h, PRIMARY, 55.1, h.clock.now);
+      assert.equal(reports.get(String(MMSI)).lon, 55.1);
+
+      // Untyped newer fix from SECONDARY must NOT erase PRIMARY's fresh report
+      h.clock.now += 1_000;
+      fix(h, SECONDARY, 55.9, h.clock.now);
+      assert.equal(reports.get(String(MMSI))?.source, 'aisstream', 'untyped peer must not erase an active report');
+      assert.equal(reports.get(String(MMSI))?.lon, 55.1, 'never mixes peer position with primary static data');
+
+      // Once PRIMARY's report ages past AIS_POSITION_FRESHNESS_MS, SECONDARY's fix drops it
+      h.clock.now += 2 * 60 * 1000 + 1_000;
+      fix(h, SECONDARY, 56.0, h.clock.now);
+      assert.equal(reports.has(String(MMSI)), false, 'stale cross-feed report is dropped once peer moves on');
+
+      // Authoritative reclassification from SECONDARY (cargo 70) drops PRIMARY's fresh report immediately
+      h.clock.now += 1_000;
+      fix(h, PRIMARY, 55.2, h.clock.now);
+      assert.equal(reports.get(String(MMSI))?.source, 'aisstream');
+      type(h, SECONDARY, 70, 'RECLASSIFIED CARGO');
+      h.clock.now += 1_000;
+      fix(h, SECONDARY, 55.3, h.clock.now);
+      assert.equal(reports.has(String(MMSI)), false, 'authoritative reclassification drops the old report');
+      h.vesselMeta.delete(`openwaters:${MMSI}`);
+      h.clock.now += 1_000;
+    }
+  });
+
+  it('keeps delivery order while the second feed has no key', () => {
+    const h = harness({ feeds: [PRIMARY, { ...SECONDARY, enabled: false }] });
+    const now = h.clock.now;
+    fix(h, PRIMARY, 55.1, now - 1_000);
+    fix(h, PRIMARY, 55.2, now - 2_000);
+    assert.equal(h.vessels.get(String(MMSI)).lon, 55.2);
+  });
+
+  it('ignores a delayed older fix from the feed that already owns the row', () => {
+    const h = harness({ feeds: [PRIMARY, SECONDARY] });
+    const now = h.clock.now;
+    fix(h, PRIMARY, 55.1, now - 3_000);
+    fix(h, SECONDARY, 55.2, now - 1_000);
+    assert.equal(fix(h, SECONDARY, 55.3, now - 2_000), true);
+    assert.equal(h.vessels.get(String(MMSI)).lon, 55.2);
+  });
+});
+
+describe('dark-ship returns across a feed outage', () => {
+  const HOURS = 60 * 60 * 1000;
+
+  it('counts a ship that was silent while the feed was watching', () => {
+    const h = harness();
+    h.position(positionFrame('211123440'));
+    h.clock.now += 2 * HOURS;
+    const feed = { id: 'aisstream', lastObservedMono: h.clock.now - 1_000 };
+    h.processAisPosition(buildAisRecord({ mmsi: 211123440, lat: 25, lon: 55 }), feed);
+    assert.equal(h.darkShipReturns.size, 1);
+  });
+
+  it('does not count ships the relay could not see because its own feed was down', () => {
+    const h = harness();
+    h.position(positionFrame('211123441'));
+    const feed = { id: 'aisstream', lastObservedMono: h.clock.now };
+    h.clock.now += 2 * HOURS;
+    h.processAisPosition(buildAisRecord({ mmsi: 211123441, lat: 25, lon: 55 }), feed);
+    assert.equal(h.darkShipReturns.size, 0);
+  });
+
+  it('keeps the silence the primary observed when the secondary comes back', () => {
+    const h = harness();
+    h.position(positionFrame('211123443'));
+    const secondary = { id: 'openwaters', lastObservedMono: h.clock.now };
+    h.clock.now += 1.5 * HOURS;
+    h.processAisPosition(buildAisRecord({ mmsi: 211123444, lat: 26, lon: 56 }), secondary);
+    h.position(positionFrame('211123443'));
+    assert.deepEqual([...h.darkShipReturns.keys()], ['211123443']);
+  });
+
+  it('leaves an outage out of the silence when the other feed reports the ship first', () => {
+    for (const [watchedHours, expected] of [[0, 0], [2, 1]]) {
+      const primary = { id: 'aisstream', lastObservedMono: 0 };
+      const secondary = { id: 'openwaters', lastObservedMono: 0 };
+      const h = harness({ feeds: [primary, secondary] });
+      const report = (feed) => h.processAisPosition(buildAisRecord({ mmsi: 211123445, lat: 25, lon: 55 }), feed);
+      report(primary);
+      h.clock.now += watchedHours * HOURS;
+      primary.lastObservedMono = secondary.lastObservedMono = h.clock.now;
+      h.clock.now += 1.5 * HOURS;
+      report(secondary);
+      assert.equal(h.darkShipReturns.size, expected, `${watchedHours} h of watched silence`);
+    }
+  });
+
+  it('still counts a ship that was silent for long enough before a short outage', () => {
+    const h = harness();
+    h.position(positionFrame('211123442'));
+    h.clock.now += 2 * HOURS;
+    const feed = { id: 'aisstream', lastObservedMono: h.clock.now };
+    h.clock.now += HOURS / 6;
+    h.processAisPosition(buildAisRecord({ mmsi: 211123442, lat: 25, lon: 55 }), feed);
+    assert.equal(h.darkShipReturns.size, 1);
+  });
+
+  it('still counts a dark-ship return during a single-feed outage when the peer feed stayed live', () => {
+    const primary = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+    const secondary = { id: 'openwaters', enabled: true, lastObservedMono: 0 };
+    const h = harness({ feeds: [primary, secondary] });
+    h.processAisPosition(buildAisRecord({ mmsi: 211123446, lat: 25, lon: 55 }), primary);
+    primary.lastObservedMono = h.clock.now;
+    h.clock.now += 1.5 * HOURS;
+    // Secondary stayed live the whole time; primary was down for 1.5h.
+    secondary.lastObservedMono = h.clock.now - 1_000;
+    h.processAisPosition(buildAisRecord({ mmsi: 211123446, lat: 25.1, lon: 55.1 }), secondary);
+    assert.equal(h.darkShipReturns.size, 1, 'live peer feed watched the silence, so dark-ship return must fire');
+  });
+
+  it('applies outage blindness compensation once per recovery batch so dark-ship silence is not erased', () => {
+    const pelyr = { id: 'pelyr', enabled: true, lastObservedMono: 0 };
+    const h = harness({ feeds: [pelyr] });
+    const ships = [211123450, 211123451, 211123452];
+    for (const mmsi of ships) {
+      h.processAisPosition(buildAisRecord({ mmsi, lat: 25, lon: 55 }), pelyr);
+    }
+    // 80 minutes of watched silence, followed by a 10-minute feed outage.
+    h.clock.now += 80 * 60 * 1000;
+    pelyr.lastObservedMono = h.clock.now;
+    h.clock.now += 10 * 60 * 1000;
+
+    // Simulate a worker recovery batch: advance lastObservedMono on first accepted position.
+    let accepted = false;
+    for (const mmsi of ships) {
+      if (h.processAisPosition(buildAisRecord({ mmsi, lat: 25.1, lon: 55.1 }), pelyr) && !accepted) {
+        pelyr.lastObservedMono = h.clock.now;
+        accepted = true;
+      }
+    }
+    assert.equal(h.darkShipReturns.size, 3, 'all three vessels must register dark-ship returns after a single outage shift');
   });
 });

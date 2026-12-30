@@ -1,8 +1,8 @@
-import { sanitizeBootstrapValue } from './_bootstrap-public-payload.js';
-import { waitUntil as vercelWaitUntil } from '@vercel/functions';
+import { restoreWildfireBootstrapMetadata, sanitizeBootstrapValue, withoutRevokedCyberSources } from './_bootstrap-public-payload.js';
+import { validateImfDataset } from './_imf-dataset.js';
+import { stripTrailingSlashes } from './_strip-trailing-slashes.js';
 
 import {
-  PUBLIC_BOOTSTRAP_TIERS,
   classifyPublicBootstrapRequest,
 } from './_bootstrap-public-tier.js';
 export {
@@ -17,14 +17,17 @@ import {
   validateApiKey,
 } from './_api-key.js';
 import { jsonResponse } from './_json-response.js';
+import { checkRateLimit } from './_rate-limit.js';
 import {
+  checkBootstrapDesktopKeyBudget,
+  checkBootstrapDesktopKeyClient,
   checkBootstrapUserApiKeyRateLimit,
   isCanonicalUserApiKey,
-  validateBootstrapUserApiAccess,
-  validateBootstrapUserApiKey,
+  resolveBootstrapUserKeyAccess,
+  validateBootstrapUserApiKeyPrincipal,
 } from './_user-api-key.js';
 // @ts-expect-error — JS module, no declaration file
-import { redisPipeline } from './_upstash-json.js';
+import { getRedisCredentials, redisPipeline } from './_upstash-json.js';
 import { unwrapEnvelope } from './_seed-envelope.js';
 import {
   PUBLIC_WEATHER_BOOTSTRAP_KEY,
@@ -37,11 +40,6 @@ import {
   canadaAlertsCutoverFallbackValue,
   extraCanadaAlertsCutoverReadKeys,
 } from './_canada-alerts-cutover.js';
-import {
-  BOOTSTRAP_R2_PROBE_CEILING_MS,
-  readBootstrapTierObject,
-} from './_bootstrap-r2.js';
-import { deliverBootstrapR2Shadow, deriveExecutionRegion } from './_usage-telemetry.js';
 
 export const config = { runtime: 'edge' };
 
@@ -94,6 +92,20 @@ const TIER_CDN_CACHE = {
 // budget guarantees the shield outlives a complete seed cycle.
 // tests/bootstrap-on-demand-cache-budget.test.mts enforces the ceiling.
 const ON_DEMAND_CACHE_PROFILES = {
+  gridDisruptionClock: {
+    browser: 'max-age=60, stale-while-revalidate=60, stale-if-error=60',
+    cdn: 'public, s-maxage=300, stale-while-revalidate=60, stale-if-error=120',
+  },
+  ukmtoIncidents: {
+    browser: 'max-age=60, stale-while-revalidate=60, stale-if-error=60',
+    cdn: 'public, s-maxage=60, stale-while-revalidate=60, stale-if-error=60',
+  },
+  // Published every 30 minutes against a 90-minute health budget. The
+  // conservative complete CDN window is 40m.
+  cyberIncidents: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=900',
+    cdn: 'public, s-maxage=1500, stale-while-revalidate=300, stale-if-error=600',
+  },
   // Correlation cards publish every 5 minutes and have a 30-minute health
   // budget. The conservative complete CDN window is 11m.
   correlationCards: {
@@ -149,11 +161,42 @@ const ON_DEMAND_CACHE_PROFILES = {
     browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=900',
     cdn: 'public, s-maxage=900, stale-while-revalidate=120, stale-if-error=900',
   },
+  // FAA NMS seeder on a 5min interval against a 20min health budget.
+  notamAirspace: {
+    browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=900',
+    cdn: 'public, s-maxage=300, stale-while-revalidate=120, stale-if-error=900',
+  },
   // seed-aviation aggregate, 90min health budget. Default 2h on-demand
   // shield would outlive the budget after #7046 moved this key off FAST.
   flightDelays: {
     browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=1800',
     cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=1800',
+  },
+  // Relay loop every 30min against a 90min health budget. It left the slow
+  // tier, whose 2h shield it had inherited, for the on-demand tier.
+  climateNews: {
+    browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=1800',
+    cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=1800',
+  },
+  // seed-bundle-market-backup member interval 5min, 30min health budget. Same
+  // move off the slow tier as climateNews.
+  hyperliquidFlow: {
+    browser: 'max-age=60, stale-while-revalidate=120, stale-if-error=900',
+    cdn: 'public, s-maxage=300, stale-while-revalidate=120, stale-if-error=900',
+  },
+  // seed-live-video-resolved publishes every 6h against an 18h health budget
+  // (#8545). A 30-minute shield keeps a fresh video id reaching players within
+  // the hour after a refresh; the default 2h shield would hold a rotated id.
+  liveVideoResolved: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=1800',
+    cdn: 'public, s-maxage=1800, stale-while-revalidate=300, stale-if-error=3600',
+  },
+  // UCDP projection publishes every 6h (360m) against a 420m health budget
+  // (#12508). Bounding the complete CDN serving window to 60m (30m fresh +
+  // 10m SWR + 20m SIE) keeps worst-case seed age + CDN cache within 420m.
+  ucdpEvents: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=900',
+    cdn: 'public, s-maxage=1800, stale-while-revalidate=600, stale-if-error=1200',
   },
 };
 
@@ -177,7 +220,7 @@ export function isAnonymousWeatherBootstrapRequest(req) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
 
   const url = new URL(req.url);
-  const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
+  const pathname = stripTrailingSlashes(url.pathname);
   if (pathname !== '/api/bootstrap') return false;
 
   const params = Array.from(url.searchParams.keys());
@@ -190,76 +233,7 @@ export function isAnonymousWeatherBootstrapRequest(req) {
   return requested.length === 1 && requested[0] === PUBLIC_WEATHER_BOOTSTRAP_KEY;
 }
 
-let nextBootstrapR2ShadowProbeIsCold = true;
-let scheduleBootstrapR2Shadow = vercelWaitUntil;
-let readBootstrapR2ShadowTier = readBootstrapTierObject;
-
-function shouldMeasureBootstrapR2Shadow(authKind, tier) {
-  return process.env.BOOTSTRAP_R2_SHADOW_MEASURE === '1'
-    && process.env.VERCEL_ENV === 'production'
-    && authKind === 'public-tier'
-    && PUBLIC_BOOTSTRAP_TIERS.has(tier);
-}
-
-function finishBootstrapR2ShadowResponse(req, ctx, tier, response, redisDurationMs) {
-  const serializedRedisDurationMs = redisDurationMs.toFixed(3);
-  response.headers.set('Server-Timing', `wm_bootstrap_redis;dur=${serializedRedisDurationMs}`);
-  // Vercel strips user-authored Server-Timing from Edge responses. Keep it for
-  // runtimes that preserve the standard header, but expose the same temporary
-  // U3a diagnostic through a platform-safe header so browser RUM can observe it.
-  response.headers.set('X-WorldMonitor-Bootstrap-Redis-Duration', serializedRedisDurationMs);
-  // A browser cache replay preserves the origin-MISS headers and would make a
-  // local response look like a fresh origin sample. Disable only browser
-  // storage during U3a; CDN-Cache-Control continues to shield the Vercel origin.
-  response.headers.set('Cache-Control', 'no-store');
-  const exposedHeaders = response.headers.get('Access-Control-Expose-Headers');
-  response.headers.set(
-    'Access-Control-Expose-Headers',
-    [
-      exposedHeaders,
-      'Server-Timing',
-      'X-WorldMonitor-Bootstrap-Redis-Duration',
-      'Age',
-      'X-Vercel-Cache',
-      'CF-Cache-Status',
-    ]
-      .filter(Boolean)
-      .join(', '),
-  );
-
-  const executionCold = nextBootstrapR2ShadowProbeIsCold;
-  nextBootstrapR2ShadowProbeIsCold = false;
-  const deliverProbeResult = (result) => deliverBootstrapR2Shadow({
-    r2Outcome: result.status === 'ok' ? 'r2' : 'fallback',
-    r2Reason: result.status === 'fallback' ? result.reason : null,
-    bootstrapTier: tier,
-    r2DurationMs: result.durationMs,
-    redisDurationMs,
-    executionRegion: deriveExecutionRegion(req) ?? process.env.VERCEL_REGION ?? 'unknown',
-    executionCold,
-    status: response.status,
-  });
-  const probe = readBootstrapR2ShadowTier(tier, {
-    timeoutMs: BOOTSTRAP_R2_PROBE_CEILING_MS,
-  }).then(deliverProbeResult).catch(() => {
-    // readBootstrapTierObject is fail-soft by contract. Preserve that contract
-    // if a future implementation accidentally throws before producing a result.
-    return deliverProbeResult({
-      status: 'fallback',
-      reason: 'unreadable',
-      durationMs: 0,
-    });
-  });
-  try {
-    if (typeof ctx?.waitUntil === 'function') ctx.waitUntil(probe);
-    else scheduleBootstrapR2Shadow(probe);
-  } catch {
-    // Background measurement must never alter the Redis response path.
-  }
-  return response;
-}
-
-const BOOTSTRAP_CREDENTIAL_COOKIES = new Set(['wm-session', 'wm-pro-key', 'wm-widget-key']);
+const BOOTSTRAP_CREDENTIAL_COOKIES = new Set(['wm-session', '__Host-wm-pro-key', '__Host-wm-widget-key']);
 
 function hasBootstrapCredentialCookie(req) {
   const raw = req.headers.get('Cookie') || req.headers.get('cookie') || '';
@@ -276,7 +250,7 @@ const NEG_SENTINEL = '__WM_NEG__';
 export const compactWildfireBootstrapPayload = compactWildfireDashboardPayload;
 export { compactNaturalEventsDashboardPayload };
 
-async function getCachedJsonBatch(keys, shadowMarkerTier = null) {
+async function getCachedJsonBatch(keys) {
   const result = new Map();
   if (keys.length === 0) return result;
 
@@ -286,12 +260,6 @@ async function getCachedJsonBatch(keys, shadowMarkerTier = null) {
   // explicitly since #7674 made the shared pipeline helpers prefix
   // app-owned keys by default.
   const pipeline = keys.map((k) => ['GET', k]);
-  if (shadowMarkerTier) {
-    // This intentionally-missing marker makes shadow origin requests uniquely
-    // countable in Redis MONITOR. The publisher reads the same tier registry,
-    // so canonical GET counts alone no longer distinguish it from serving.
-    pipeline.push(['GET', `bootstrap:r2-shadow-origin-marker:${shadowMarkerTier}`]);
-  }
   const data = await redisPipeline(pipeline, 3000, true);
   if (!Array.isArray(data) || data.length !== pipeline.length) {
     throw new Error('Bootstrap Redis pipeline unavailable');
@@ -315,7 +283,10 @@ async function getCachedJsonBatch(keys, shadowMarkerTier = null) {
         // Envelope-aware: bootstrap is a public-boundary consumer — strip _seed
         // from contract-mode canonical keys so clients never see envelope
         // metadata. Legacy bare-shape values pass through unchanged.
-        result.set(keys[i], unwrapEnvelope(parsed).data);
+        const { data: payload, _seed } = unwrapEnvelope(parsed);
+        result.set(keys[i], keys[i] === BOOTSTRAP_CACHE_KEYS.wildfires
+          ? restoreWildfireBootstrapMetadata(payload, _seed)
+          : payload);
       } catch { /* skip malformed */ }
     }
   }
@@ -376,7 +347,13 @@ async function validateBootstrapAuth(req, cors) {
     // leak-free strings) rather than hardcoding 401/403: a Convex outage surfaces
     // as a retryable 503 + Retry-After (status 503, unavailable:true) instead of
     // a misleading "Invalid API key" 401, mirroring the rate-limit path above.
-    const userKeyResult = await validateBootstrapUserApiKey(headerKey);
+    //
+    // Desktop-aware (plan 2026-10-25-001, KTD3): the principal carries its
+    // kind, and resolveBootstrapUserKeyAccess decides whether the owner's
+    // API plan (today's path) or the desktop entitlement admits it. Bootstrap
+    // serves one payload to every credentialed caller, so a desktop principal
+    // gets what a signed-in Pro session gets here — under the desktop meter.
+    const userKeyResult = await validateBootstrapUserApiKeyPrincipal(headerKey);
     if (!userKeyResult.ok) {
       return {
         ok: false,
@@ -389,7 +366,7 @@ async function validateBootstrapAuth(req, cors) {
       };
     }
 
-    const entitlementResult = await validateBootstrapUserApiAccess(userKeyResult.userId);
+    const entitlementResult = await resolveBootstrapUserKeyAccess(userKeyResult);
     if (!entitlementResult.ok) {
       return {
         ok: false,
@@ -408,6 +385,20 @@ async function validateBootstrapAuth(req, cors) {
           entitlementResult.headers,
         ),
       };
+    }
+
+    if (entitlementResult.scope === 'desktop') {
+      const client = checkBootstrapDesktopKeyClient(req);
+      if (!client.ok) {
+        return { ok: false, response: authFailure({ error: client.error }, client.status, cors) };
+      }
+      const budget = await checkBootstrapDesktopKeyBudget(userKeyResult.userId, entitlementResult.entitlement);
+      if (!budget.ok) {
+        return {
+          ok: false,
+          response: authFailure(budget.body ?? { error: budget.error }, budget.status, cors, budget.headers),
+        };
+      }
     }
 
     return { ok: true, kind: 'user' };
@@ -491,6 +482,9 @@ function successCacheHeaders(requestedTier, authKind, cors, onDemandKey = null) 
   };
 }
 
+const SESSION_BOOTSTRAP_RATE_SCOPE = 'bootstrap-session';
+const SESSION_BOOTSTRAP_RATE_LIMIT = 120;
+
 export default async function handler(req, ctx) {
   // no-store because this rejection is decided by the Origin header, which no
   // cache layer here keys on (CF ignores Vary — see TIER_CACHE above). Without
@@ -507,6 +501,18 @@ export default async function handler(req, ctx) {
 
   const auth = await validateBootstrapAuth(req, cors);
   if (!auth.ok) return auth.response;
+  // Anonymous wms_ sessions are free to mint and their reads are no-store, so
+  // every request is a full Redis read plus egress. Give them a per-address
+  // budget well above a dashboard boot; wm_ user keys have their own limiter.
+  if (auth.kind === 'session') {
+    const limited = await checkRateLimit(req, cors, {
+      ctx,
+      scope: SESSION_BOOTSTRAP_RATE_SCOPE,
+      limit: SESSION_BOOTSTRAP_RATE_LIMIT,
+      window: '60 s',
+    });
+    if (limited) return limited;
+  }
 
   const url = new URL(req.url);
   const tier = url.searchParams.get('tier');
@@ -515,30 +521,26 @@ export default async function handler(req, ctx) {
     const tierSet = tier === 'slow' ? SLOW_KEYS : FAST_KEYS;
     registry = Object.fromEntries(Object.entries(BOOTSTRAP_CACHE_KEYS).filter(([k]) => tierSet.has(k)));
   } else {
-    const requested = url.searchParams.get('keys')?.split(',').filter(Boolean).sort();
-    registry = requested
-      ? Object.fromEntries(Object.entries(BOOTSTRAP_CACHE_KEYS).filter(([k]) => requested.includes(k)))
+    const requested = url.searchParams.get('keys')?.split(',').filter(Boolean);
+    const requestedSet = requested ? new Set(requested) : null;
+    registry = requestedSet
+      ? Object.fromEntries(Object.entries(BOOTSTRAP_CACHE_KEYS).filter(([k]) => requestedSet.has(k)))
       : BOOTSTRAP_CACHE_KEYS;
   }
 
   const keys = Object.values(registry);
   const names = Object.keys(registry);
-  const measureR2Shadow = shouldMeasureBootstrapR2Shadow(auth.kind, tier);
-  const redisStartedAt = measureR2Shadow ? performance.now() : null;
 
   let cached;
   try {
-    cached = await getCachedJsonBatch(
-      bootstrapRedisReadKeys(keys),
-      measureR2Shadow ? tier : null,
-    );
+    cached = await getCachedJsonBatch(bootstrapRedisReadKeys(keys));
   } catch {
     const isPublic = isPublicBootstrapKind(auth.kind);
     if (isPublic) {
       // Infrastructure failure is not an empty registry. Make it retryable and
       // omit every CDN cache header so the outage response cannot replace a
       // healthy public snapshot at the shared cache key.
-      const response = jsonResponse(
+      return jsonResponse(
         { error: 'Bootstrap service temporarily unavailable' },
         503,
         {
@@ -547,15 +549,6 @@ export default async function handler(req, ctx) {
           'Retry-After': '5',
         },
       );
-      return measureR2Shadow
-        ? finishBootstrapR2ShadowResponse(
-            req,
-            ctx,
-            tier,
-            response,
-            Math.max(0, performance.now() - redisStartedAt),
-          )
-        : response;
     }
     return jsonResponse({ data: {}, missing: names }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
@@ -563,10 +556,11 @@ export default async function handler(req, ctx) {
   const data = {};
   const missing = [];
   for (let i = 0; i < names.length; i++) {
-    const val = keys[i] === BOOTSTRAP_CACHE_KEYS.canadaAlerts
+    const raw = keys[i] === BOOTSTRAP_CACHE_KEYS.canadaAlerts
       && !cached.has(BOOTSTRAP_CACHE_KEYS.canadaAlerts)
       ? canadaAlertsCutoverFallbackValue(cached)
       : cached.get(keys[i]);
+    const val = raw === undefined ? undefined : validateImfDataset(names[i], raw);
     if (val !== undefined) {
       data[names[i]] = sanitizeBootstrapValue(names[i], val);
     } else {
@@ -574,12 +568,17 @@ export default async function handler(req, ctx) {
     }
   }
 
-  // Stop before jsonResponse serializes the final body. That serialization also
-  // exists on the future R2 serving path, so counting it as Redis-replaceable
-  // work would make C_happy optimistic, especially for the larger slow tier.
-  const redisDurationMs = measureR2Shadow
-    ? Math.max(0, performance.now() - redisStartedAt)
-    : null;
+  if (data.cyberIncidents !== undefined) {
+    const revoked = await readRevokedDigestUrls();
+    if (revoked) {
+      data.cyberIncidents = withoutRevokedCyberSources(data.cyberIncidents, revoked);
+    } else {
+      // A suppression list that cannot be read must not be assumed empty.
+      delete data.cyberIncidents;
+      missing.push('cyberIncidents');
+    }
+  }
+
   // The browser runtime sends API requests with credentials so session and
   // entitlement cookies can ride along. Credentialed requests cannot consume
   // ACAO: * responses, even for public bootstrap data.
@@ -593,14 +592,21 @@ export default async function handler(req, ctx) {
   const cacheHeaders = onDemandKey && missing.includes(onDemandKey)
     ? { ...getPublicBootstrapHeaders(), 'Cache-Control': 'no-store' }
     : successCacheHeaders(tier, auth.kind, cors, onDemandKey);
-  const response = jsonResponse(
+  return jsonResponse(
     { data, missing },
     200,
     cacheHeaders,
   );
-  return measureR2Shadow
-    ? finishBootstrapR2ShadowResponse(req, ctx, tier, response, redisDurationMs)
-    : response;
+}
+
+const REVOKED_DIGEST_URLS_KEY = 'news:digest:revoked-urls:v1';
+
+/** The operator's revoked digest URLs; null when Redis holds the set but the read failed. */
+async function readRevokedDigestUrls() {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !getRedisCredentials()) return new Set();
+  const entries = await redisPipeline([['SMEMBERS', REVOKED_DIGEST_URLS_KEY]], 3000, true);
+  const result = entries?.[0]?.result;
+  return Array.isArray(result) ? new Set(result.filter(url => typeof url === 'string')) : null;
 }
 
 export const __testing__ = {
@@ -608,15 +614,4 @@ export const __testing__ = {
   // tests/bootstrap-on-demand-cache-budget.test.mts calls the same code the
   // handler does instead of restating the fallback chain.
   successCacheHeaders,
-  resetBootstrapR2ShadowForTests() {
-    nextBootstrapR2ShadowProbeIsCold = true;
-    scheduleBootstrapR2Shadow = vercelWaitUntil;
-    readBootstrapR2ShadowTier = readBootstrapTierObject;
-  },
-  setWaitUntilForTests(waitUntil) {
-    scheduleBootstrapR2Shadow = waitUntil;
-  },
-  setBootstrapR2ShadowReaderForTests(reader) {
-    readBootstrapR2ShadowTier = reader;
-  },
 };

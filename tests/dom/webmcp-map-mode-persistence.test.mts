@@ -137,6 +137,35 @@ describe('set_map_mode persists map mode', () => {
     expect(document.querySelector('[data-mode="globe"]')?.classList.contains('active')).toBe(false);
   });
 
+  it('reconciles the toggle when the globe fallback SVG map also fails to load', async () => {
+    let globeMode = false;
+    const ctx = {
+      mapLayers: { resilienceScore: false },
+      map: {
+        isGlobeMode: () => globeMode,
+        isDeckGLActive: () => false,
+        switchToGlobe: async () => {
+          globeMode = true;
+          await Promise.resolve();
+          globeMode = false;
+          throw new Error('SVG chunk unavailable');
+        },
+        switchToFlat: () => { globeMode = false; },
+        setLayers: () => {},
+      },
+    } as unknown as AppContext;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = await applyVisibleMapDimension(ctx, '3d');
+
+    expect(result.effective).toBe('2d');
+    expect(result.rendererFailed).toBe(true);
+    expect(result.fellBack).toBe(false);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.mapMode)!)).toBe('flat');
+    expect(document.querySelector('[data-mode="flat"]')?.classList.contains('active')).toBe(true);
+    expect(document.querySelector('[data-mode="globe"]')?.classList.contains('active')).toBe(false);
+  });
+
   it('marks the storage quota flag when map-mode persistence overflows', async () => {
     const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
@@ -147,6 +176,28 @@ describe('set_map_mode persists map mode', () => {
       expect(isStorageQuotaExceeded()).toBe(true);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it('survives a browser that blocks site storage (Sentry WORLDMONITOR-1D3)', async () => {
+    // With site data blocked, Chrome throws SecurityError from the
+    // `localStorage` getter itself, so even `typeof localStorage` throws.
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      },
+    });
+
+    try {
+      const result = await applyVisibleMapDimension(makeCtx({ deck: true }), '3d');
+      expect(result.effective).toBe('3d');
+      expect(result.persisted).toBe(false);
+      expect(document.querySelector('[data-mode="globe"]')?.classList.contains('active')).toBe(true);
+    } finally {
+      if (own) Object.defineProperty(globalThis, 'localStorage', own);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
     }
   });
 

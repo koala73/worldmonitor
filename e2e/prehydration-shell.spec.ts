@@ -227,6 +227,7 @@ test.describe('pre-hydration dashboard shell', () => {
       await expect(page.locator('.header')).toBeVisible({ timeout: 30000 });
       await expect(page.locator('.skeleton-shell')).toHaveCount(0);
       await expect(page.locator('body > h1.app-heading')).toContainText('World Monitor');
+      // #10461: site destinations left the compact footer; More + Settings host them.
       for (const href of [
         '/countries/',
         '/chokepoints/',
@@ -237,11 +238,10 @@ test.describe('pre-hydration dashboard shell', () => {
         'https://www.worldmonitor.app/docs/documentation',
         'https://github.com/koala73/worldmonitor',
       ]) {
-        await expect(page.locator(`.site-footer nav a[href="${href}"]`)).toHaveCount(1);
-      }
-      for (const href of ['/countries/', '/chokepoints/', '/crises/', '/tools/']) {
         await expect(page.locator(`.mobile-menu-footer-links a[href="${href}"]`)).toHaveCount(1);
       }
+      await expect(page.locator('.site-footer .site-footer-meta')).toHaveCount(1);
+      await expect(page.locator('.site-footer nav')).toHaveCount(0);
       await expect.poll(async () => page.evaluate(() => (
         document.documentElement.classList.contains('wm-layout-hydrated')
       ))).toBe(true);
@@ -378,7 +378,7 @@ test.describe('server-rendered welcome page', () => {
     await expect(page.locator('#seo-prerender')).toHaveCount(0);
     await expect(page.locator('#root[data-wm-prerendered="welcome"] h1')).toHaveCount(1);
     await expect(page.locator('#root h1')).toBeVisible();
-    await expect(page.locator('#root a[href="/dashboard?utm_source=welcome&utm_content=hero"]')).toBeVisible();
+    await expect(page.locator('#root a[href="/dashboard"][data-umami-event-target="welcome-hero"]')).toBeVisible();
     await expect(page.locator('#root footer a[href="/countries/"]')).toBeVisible();
     await expect(page.locator('#root footer a[href="https://github.com/koala73/worldmonitor"]')).toBeVisible();
   });
@@ -404,13 +404,13 @@ test.describe('server-rendered welcome page', () => {
   } of [
     {
       direction: 'ltr',
-      headline: "Au moment où c'est une nouvelle",
+      headline: 'Tableau de bord du renseignement',
       language: 'fr',
       ogLocale: 'fr_FR',
     },
     {
       direction: 'rtl',
-      headline: 'بحلول الوقت الذي تصبح فيه خبراً',
+      headline: 'لوحة استخبارات جيوسياسية',
       language: 'ar',
       ogLocale: 'ar_SA',
     },
@@ -477,8 +477,8 @@ test.describe('dashboard shell without JavaScript', () => {
     await expect(page.locator('#root[data-wm-prerendered="welcome"]')).toBeVisible();
     await expect(page.locator('#root h1')).toHaveCount(1);
     await expect(page.locator('#root h1')).toBeVisible();
-    await expect(page.locator('#root h1')).toContainText('you already knew');
-    await expect(page.locator('#root a[href="/dashboard?utm_source=welcome&utm_content=hero"]')).toBeVisible();
+    await expect(page.locator('#root h1')).toContainText('intelligence dashboard');
+    await expect(page.locator('#root a[href="/dashboard"][data-umami-event-target="welcome-hero"]')).toBeVisible();
     await expect(page.locator('#root footer a[href="/countries/"]')).toBeVisible();
     await expect(page.locator('#root footer a[href="https://github.com/koala73/worldmonitor"]')).toBeVisible();
   });

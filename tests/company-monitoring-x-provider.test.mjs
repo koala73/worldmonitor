@@ -1162,6 +1162,68 @@ describe('Company Monitoring X recent-search packing and compliance normalizatio
     assert.ok(result.xIngestion.gaps.some((gap) => gap.reason === 'provider_partial'));
   });
 
+  for (const slowStep of ['settlement', 'admission']) {
+    test(`leaves Convex finalization time after two timed-out ${slowStep} attempts`, async () => {
+      const tracer = fixture.liveTracers[0];
+      const leaseExpiresAt = CHECKED_AT + 5 * 60_000;
+      const lastCallAt = leaseExpiresAt - COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS;
+      const redisTimeoutMs = 10_000;
+      const slowScript = slowStep === 'settlement' ? SETTLE_LUA : RESERVE_LUA;
+      let clock = CHECKED_AT;
+      let slowCalls = 0;
+      const budget = createXPostBudget({
+        now: () => CHECKED_AT,
+        evalCommand: async (script) => {
+          if (script !== slowScript) return [1, 0, 0, 0, 0, 0];
+          slowCalls += 1;
+          clock += redisTimeoutMs;
+          return null;
+        },
+      });
+      const execute = createXRecentSearchExecutor({
+        bearerToken: 'x-test-token',
+        now: () => clock,
+        withReturnedPosts: budget.withReturnedPosts,
+        fetchOfficialPage: async (url) => ({ url, finalUrl: tracer.officialPageUrl, html: tracer.officialHtml }),
+        fetchImpl: async (input) => {
+          const isProfile = new URL(input).pathname.includes('/users/by/username/');
+          // The call before the slow step ends just inside the usable lease.
+          if (!isProfile || slowStep === 'admission') clock = lastCallAt - 1;
+          return Response.json(isProfile ? { data: xProfileFor(tracer) } : { meta: { result_count: 0 } });
+        },
+      });
+
+      const result = await execute(workFor([subjectFor(tracer)], { leaseExpiresAt }));
+      assert.equal(result.coverage, 'partial');
+      assert.equal(slowCalls, 2);
+      assert.ok(leaseExpiresAt - clock >= 20_000, `only ${leaseExpiresAt - clock} ms left to finalize`);
+    });
+  }
+
+  test('does not start budget admission inside the lease reserve', async () => {
+    const tracer = fixture.liveTracers[0];
+    const leaseExpiresAt = CHECKED_AT + 5 * 60_000;
+    let clock = CHECKED_AT;
+    let admissions = 0;
+    const execute = createXRecentSearchExecutor({
+      bearerToken: 'x-test-token',
+      now: () => clock,
+      withReturnedPosts: async () => {
+        admissions += 1;
+        return { allowed: false, reason: 'daily_limit' };
+      },
+      fetchOfficialPage: async (url) => ({ url, finalUrl: tracer.officialPageUrl, html: tracer.officialHtml }),
+      fetchImpl: async () => {
+        clock = leaseExpiresAt - COMPANY_MONITORING_LEASE_FINALIZATION_RESERVE_MS;
+        return Response.json({ data: xProfileFor(tracer) });
+      },
+    });
+    const result = await execute(workFor([subjectFor(tracer)], { leaseExpiresAt }));
+    assert.equal(admissions, 0);
+    assert.equal(result.coverage, 'partial');
+    assert.ok(result.xIngestion.gaps.some((gap) => gap.reason === 'provider_partial'));
+  });
+
   test('does not convert suspended, forbidden, or unknown tracked-post responses into deletions', async () => {
     const tracer = fixture.liveTracers[0];
     const postIds = ['5000000000000000003', '5000000000000000004', '5000000000000000005'];

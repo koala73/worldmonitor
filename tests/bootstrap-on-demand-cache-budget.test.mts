@@ -164,3 +164,22 @@ test('FAST-demoted key cache windows stay within their individual freshness budg
     );
   }
 });
+
+test('ucdpEvents public projection shield stays within its health freshness budget even at end of seed cycle (#12508)', () => {
+  const budgetMin = healthMaxStaleMin('ucdpEventsBootstrap');
+  assert.notEqual(budgetMin, null, 'ucdpEventsBootstrap must declare a health freshness budget');
+  const headers = __testing__.successCacheHeaders(null, 'public-on-demand', {}, 'ucdpEvents');
+  // Seeded every 6h (360m) against a 420m health budget: worst-case seed age
+  // right before the next publish plus the full CDN serving window must stay
+  // inside the health budget.
+  const seedIntervalSec = 6 * 60 * 60;
+  const headroomSec = budgetMin! * 60 - seedIntervalSec;
+  assert.ok(
+    completeCacheServingWindowSeconds(headers['CDN-Cache-Control'], true) <= headroomSec,
+    `ucdpEvents CDN serving window exceeds the ${headroomSec}s headroom past a 6h seed cycle`,
+  );
+  assert.ok(
+    completeCacheServingWindowSeconds(headers['Cache-Control'], false) <= headroomSec,
+    `ucdpEvents browser serving window exceeds the ${headroomSec}s headroom past a 6h seed cycle`,
+  );
+});

@@ -1,0 +1,55 @@
+---
+title: "Enterprise Managed Auth for Claude"
+description: "Let members of your Claude organization connect World Monitor in Claude without a separate sign-in. Setup guide for World Monitor Enterprise account admins."
+---
+
+With [Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth), Claude signs your members in to the World Monitor connector for you. A member opens Claude, and World Monitor is already connected under their own World Monitor account. They never see a World Monitor sign-in page.
+
+## Requirements
+
+- A World Monitor Enterprise account with an active contract, and you are its admin.
+- A Claude organization on a plan that offers Enterprise Managed Auth, and a Claude owner who can configure its connectors.
+- Each member has already created a World Monitor account, has an **Active** Enterprise seat (an invited member must first **accept** the invite; a Pending seat does not work), and has a **verified primary email** on World Monitor matching their Claude account email (case-insensitive; dots and `+` tags are kept). World Monitor does not create accounts or accept pending invites automatically on sign-in.
+
+World Monitor accepts only **Claude-issued** sign-ins. Sign-ins issued by your own identity provider (such as Okta) are not supported.
+
+## Set up from Claude (recommended)
+
+1. In Claude, open the World Monitor connector's admin settings and go to **Configuration → Auto-connect → Set up**.
+2. Choose **Claude-issued** as the identity source and click **Connect**.
+3. Sign in to World Monitor with your admin account and approve the setup.
+4. Back in Claude, click **Test connection** under **Connection status** to confirm sign-in works.
+
+Claude then registers its issuer with your World Monitor account and turns on **Sign in from Claude**. Any issuers your account trusted before are replaced. To connect more than one Claude organization (up to 10), run this flow for the first organization and add the rest [by hand](#set-up-by-hand).
+
+## Set up by hand
+
+1. In World Monitor, open **Settings → Account** and find **Sign in from Claude** in the Enterprise seats section.
+2. Click **Turn on** (status changes to **On**) and copy the **Tenant ID**.
+3. In Claude, open **Configuration → Auto-connect → Set up**, choose **Claude-issued**, enter your **Tenant ID**, and copy your organization's **Issuer URL** (`https://identity.anthropic.com/issuers/<issuer-id>`).
+4. Back in World Monitor, paste the issuer URL and click **Add**.
+5. In Claude, click **Test connection** under **Connection status** to verify the connection.
+
+An account can trust up to 10 issuers. Several World Monitor accounts can trust the same issuer; Claude's **Tenant ID** picks the account, so always enter it.
+
+## What members get
+
+- **Read-only access.** Members can use every World Monitor MCP tool that reads data. Tools that change settings or saved items (`mcp:write`) are not available through Claude sign-in.
+- **Their own account.** Usage counts against your Enterprise account like any other seat.
+- **No separate session.** Claude renews access about once an hour. There is no refresh token.
+
+## Turning it off
+
+Turn off **Sign in from Claude**, remove the issuer, or remove the member's seat. Claude can no longer sign that member in. Access that Claude already holds expires within an hour.
+
+## Troubleshooting
+
+| Message or symptom | What to do |
+|---|---|
+| `You must be an admin of an active World Monitor Enterprise account` | Sign in with the account admin, and check that the Enterprise contract is active. |
+| `World Monitor accepts only Claude-issued assertions` | In Claude, choose **Claude-issued** as the identity source. |
+| `The assertion could not be verified` | Confirm **Sign in from Claude** is **On** in **Settings → Account**, the exact issuer URL is listed, and **Tenant ID** in Claude matches your World Monitor **Tenant ID**. Always enter the Tenant ID. When another World Monitor account lists the same issuer, a blank Tenant ID routes to the account that previously signed a member in without it. The first such sign-in requires the verified member to have an active seat in exactly one eligible account, so a passing **Test connection** does not prove which account was chosen. |
+| `No member of this workspace has a verified World Monitor account with this email` or a member is not signed in | Confirm the member's Enterprise seat is **Active** (an invited member must have accepted the invite; **Pending** does not work), their World Monitor primary email is **verified**, and it matches their Claude email exactly (including dots and `+` tags). On accounts with more than 20 active seats, World Monitor matches only the email it has on record; if that is missing or stale (for example after a seat added without an invite, or an email change), have the member sign in to the World Monitor dashboard once to sync it, then retry. |
+| `The member's World Monitor account has no MCP access` | Confirm the Enterprise contract is active and the member's seat is active. |
+
+For the protocol details, see [OAuth 2.1 Server](/api-oauth#enterprise-managed-auth).

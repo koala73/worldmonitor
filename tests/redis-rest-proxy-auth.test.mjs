@@ -10,16 +10,25 @@ const source = readFileSync(new URL('../docker/redis-rest-proxy.mjs', import.met
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const run = new AsyncFunction('process', 'http', 'crypto', 'createClient', 'console', source);
 
-async function boot(token) {
+async function boot(token, extraEnv = {}) {
   const calls = [];
   let handler;
-  const env = token === undefined ? {} : { SRH_TOKEN: token };
+  const env = { ...(token === undefined ? {} : { SRH_TOKEN: token }), ...extraEnv };
   const client = {
     on() {},
     async connect() { calls.push('connect'); },
     async sendCommand(command) { calls.push(command); return 'PONG'; },
+    // node-redis v4's transaction chain queues with addCommand and has NO
+    // sendCommand — that is a client method. This stub used to answer both, so
+    // it certified a /multi-exec call site that threw on every real request
+    // (#8265). Mirror the real surface: a stub richer than the library hides
+    // exactly this class of defect.
     multi() {
-      return { sendCommand: client.sendCommand, async exec() { calls.push('exec'); return []; } };
+      const multi = {
+        addCommand(command) { calls.push(command); return multi; },
+        async exec() { calls.push('exec'); return []; },
+      };
+      return multi;
     },
   };
   const started = run({ env }, {
@@ -59,6 +68,20 @@ it('requires authentication for welcome and health requests and keeps container 
     assert.match((await app.request(path, `Bearer ${token}`)).body, /Command not allowed/);
   }
   assert.deepEqual(app.calls.filter(Array.isArray).slice(1), [['PING']]);
+});
+
+it('binds to SRH_BIND_HOST for native installs that must stay on loopback', async () => {
+  // Outside Docker nothing sits between 0.0.0.0 and the network, so a native
+  // install (the FreeBSD port) needs to keep the proxy on 127.0.0.1.
+  const app = await boot('a'.repeat(64), { SRH_BIND_HOST: '127.0.0.1' });
+  await app.started;
+  assert.deepEqual(app.calls, ['createClient', 'connect', ['listen', 80, '127.0.0.1']]);
+});
+
+it('falls back to all interfaces when SRH_BIND_HOST is blank', async () => {
+  const app = await boot('a'.repeat(64), { SRH_BIND_HOST: '  ' });
+  await app.started;
+  assert.deepEqual(app.calls.at(-1), ['listen', 80, '0.0.0.0']);
 });
 
 it('ships a required token and loopback-only host exposure', () => {

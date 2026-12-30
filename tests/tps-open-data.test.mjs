@@ -22,6 +22,7 @@ import {
   buildTpsMciSnapshot,
   fetchTpsCallsAttended,
   fetchTpsMci,
+  fetchTpsMciNewestReportDate,
   fetchTpsOpenData,
   interpretArcGisPage,
   isAllowedTpsCkanUrl,
@@ -149,6 +150,10 @@ function stableFetch(features, metadata = null, objectIdField = 'OBJECTID') {
         objectIds: features.map((row) => row.attributes[objectIdField]),
       });
     }
+    if (parsed.searchParams.has('outStatistics')) {
+      const dates = features.map((row) => row.attributes.REPORT_DATE).filter(Number.isFinite);
+      return jsonResponse({ features: [{ attributes: { newestReportDate: dates.length ? Math.max(...dates) : null } }] });
+    }
     const params = requestParams(url, init);
     if (!params.has('objectIds')) return jsonResponse(metadata);
     const ids = params.get('objectIds').split(',').map(Number);
@@ -157,6 +162,75 @@ function stableFetch(features, metadata = null, objectIdField = 'OBJECTID') {
 }
 
 describe('TPS Open Data pagination and semantics (#7012, #7036)', () => {
+  it('retries only the timed-out ArcGIS read with a fresh deadline and the same frozen IDs', async () => {
+    const rows = [feature(mciAttrs()), feature(mciAttrs({ OBJECTID: 2, EVENT_UNIQUE_ID: 'GO-2026-101' }))];
+    const respond = stableFetch(rows, metadataBody({
+      maxRecordCount: TPS_MCI_PAGE_CAP, fields: TPS_MCI_REQUIRED_FIELDS, serviceItemId: TPS_MCI_SERVICE_ITEM_ID,
+    }));
+    const reads = [];
+    const result = await fetchTpsMci({
+      pageSize: 1,
+      fetchImpl: async (url, init) => {
+        const params = requestParams(url, init);
+        const stage = params.get('objectIds') ?? (params.has('returnIdsOnly') ? 'ids' : params.has('outStatistics') ? 'newest' : 'metadata');
+        reads.push({ stage, init });
+        if (stage === '2' && reads.length === 5) throw new DOMException('timed out', 'TimeoutError');
+        return respond(url, init);
+      },
+    });
+    assert.deepEqual(reads.map(r => r.stage), ['metadata', 'newest', 'ids', '1', '2', '2']);
+    assert.notEqual(reads[4].init.signal, reads[5].init.signal);
+    assert.equal(reads[4].init.body, reads[5].init.body);
+    assert.equal(result.ok, true);
+    assert.equal(result.snapshot.records.length, 2);
+  });
+
+  it('retries a stalled ArcGIS body once but rejects malformed JSON immediately', async () => {
+    let reads = 0;
+    const fetchImpl = async () => {
+      reads++;
+      if (reads === 1) {
+        const stalled = new Response();
+        stalled.arrayBuffer = async () => { throw new DOMException('timed out', 'TimeoutError'); };
+        return stalled;
+      }
+      return jsonResponse({ features: [feature({ newestReportDate: REPORT })] });
+    };
+    assert.equal(await fetchTpsMciNewestReportDate({ fetchImpl }), REPORT);
+    assert.equal(reads, 2);
+    await assert.rejects(fetchTpsMciNewestReportDate({
+      fetchImpl: async () => { reads++; return new Response('{'); },
+    }), /malformed_json:mci:newest/);
+    assert.equal(reads, 3);
+  });
+
+  it('caps both ArcGIS attempts and stays inside smaller caller budgets', async (t) => {
+    const deadlines = [];
+    t.mock.method(AbortSignal, 'timeout', ms => {
+      deadlines.push(ms);
+      return AbortSignal.abort(new DOMException('timed out', 'TimeoutError'));
+    });
+    const fetchImpl = async (_url, { signal }) => signal.throwIfAborted();
+    for (const [timeoutMs, expected] of [[undefined, [10_000, 10_000]], [5001, [2501, 2500]], [1, [1]]]) {
+      await assert.rejects(fetchTpsMciNewestReportDate({ fetchImpl, timeoutMs }), /timeout:mci:newest/);
+      assert.deepEqual(deadlines.splice(0), expected);
+    }
+  });
+
+  it('bounds repeated metadata timeouts and never retries an HTTP rejection', async () => {
+    for (const [status, expectedCalls] of [[null, 2], [429, 1]]) {
+      let calls = 0;
+      const result = await fetchTpsMci({ fetchImpl: async () => {
+        calls++;
+        if (status) return jsonResponse({}, { status });
+        throw new DOMException('timed out', 'TimeoutError');
+      } });
+      assert.equal(calls, expectedCalls);
+      assert.equal(result.ok, false);
+      assert.equal(result.reason, status ? 'http_429:metadata' : 'timeout:metadata');
+    }
+  });
+
   it('pages past the 2000-record MCI cap', async () => {
     const first = Array.from({ length: 2000 }, (_, i) => feature(mciAttrs({ OBJECTID: i + 1, EVENT_UNIQUE_ID: `GO-2026-${i}` })));
     const second = Array.from({ length: 250 }, (_, i) => feature(mciAttrs({ OBJECTID: 2001 + i, EVENT_UNIQUE_ID: `GO-2026-${2000 + i}` })));
@@ -644,6 +718,68 @@ describe('TPS Open Data pagination and semantics (#7012, #7036)', () => {
       false,
       'a snapshot pinned to the retired ArcGIS service item must not pass as last-good',
     );
+  });
+
+  // Production on 2026-10-08: the layer's newest REPORT_DATE was 2026-06-30
+  // and its data was last edited 2026-07-16. A window counted back from the
+  // run date started 2026-07-10, matched no rows, and published an empty MCI
+  // key. TPS publishes quarterly, so the window ends where the data does.
+  function capturedWheres(newestReportDate) {
+    const wheres = [];
+    const fetchImpl = async (url, init = {}) => {
+      const params = requestParams(url, init);
+      if (params.get('returnIdsOnly') === 'true') wheres.push(params.get('where'));
+      return stableFetch([feature(mciAttrs({ REPORT_DATE: newestReportDate }))])(url, init);
+    };
+    return { wheres, fetchImpl };
+  }
+
+  // The data edit date sits months after the newest row here, as it does when
+  // TPS corrects an old record. Anchoring on it would skip every row.
+  it('counts the MCI lookback back from the newest REPORT_DATE, not the run or edit date', async () => {
+    const { wheres, fetchImpl } = capturedWheres(Date.UTC(2026, 5, 30));
+    const result = await fetchTpsMci({
+      metadata: {
+        maxRecordCount: 2000,
+        fields: TPS_MCI_REQUIRED_FIELDS,
+        editingInfo: { dataLastEditDate: Date.UTC(2026, 8, 20) },
+        serviceItemId: TPS_MCI_SERVICE_ITEM_ID,
+      },
+      now: Date.UTC(2026, 9, 8),
+      fetchImpl,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.snapshot.records.length, 1);
+    assert.deepEqual(wheres, ["REPORT_DATE >= timestamp '2026-05-31T00:00:00'"]);
+  });
+
+  it('never counts the MCI lookback from a REPORT_DATE after the run date', async () => {
+    const { wheres, fetchImpl } = capturedWheres(Date.UTC(2026, 11, 1));
+    await fetchTpsMci({
+      metadata: {
+        maxRecordCount: 2000,
+        fields: TPS_MCI_REQUIRED_FIELDS,
+        editingInfo: { dataLastEditDate: Date.UTC(2026, 11, 1) },
+        serviceItemId: TPS_MCI_SERVICE_ITEM_ID,
+      },
+      now: Date.UTC(2026, 9, 8),
+      fetchImpl,
+    });
+    assert.deepEqual(wheres, ["REPORT_DATE >= timestamp '2026-09-08T00:00:00'"]);
+  });
+
+  it('fails closed when the layer reports no newest REPORT_DATE', async () => {
+    const result = await fetchTpsMci({
+      metadata: {
+        maxRecordCount: 2000,
+        fields: TPS_MCI_REQUIRED_FIELDS,
+        editingInfo: { dataLastEditDate: 1 },
+        serviceItemId: TPS_MCI_SERVICE_ITEM_ID,
+      },
+      fetchImpl: stableFetch([]),
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.reason, /schema_drift:mci:newest_report_date/);
   });
 
   it('pins each fetched source to its current official identity', async () => {

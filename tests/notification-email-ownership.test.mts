@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import Module, { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import notify, { __setNotifyDepsForTests } from '../api/notify.ts';
+import { DIGEST_EMAIL_MAX_HTML_BYTES, renderDigestEmailHtml } from '../scripts/lib/digest-email-html.mjs';
+import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
+import { truncateForDisplay } from '../shared/brief-text.js';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 
 const require = createRequire(import.meta.url);
+const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('../scripts/lib/email-unsubscribe.cjs');
 const originalFetch = globalThis.fetch;
 const savedEnv = { ...process.env };
 afterEach(() => {
@@ -20,7 +28,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     Object.assign(process.env, {
       UPSTASH_REDIS_REST_URL: 'https://upstash.test', UPSTASH_REDIS_REST_TOKEN: 'fake',
       CONVEX_URL: 'https://convex.test', CONVEX_SITE_URL: 'https://convex.test',
-      RELAY_SHARED_SECRET: 'fake', RESEND_API_KEY: 'fake', AI_IMPACT_ENABLED: 'false',
+      CONVEX_NOTIFICATION_RELAY_SECRET: 'fake', RESEND_API_KEY: 'fake', AI_IMPACT_ENABLED: 'false',
     });
     const sends: Array<{ to: string; subject: string; text: string }> = [];
     const loader = Module as unknown as { _load: (...args: any[]) => any };
@@ -56,6 +64,11 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
       if (url.includes('/LLEN/')) return Response.json({ result: 1 });
       if (url.includes('/LRANGE/')) return Response.json({ result: [JSON.stringify(queued[0])] });
       if (url.includes('/DEL/')) { heldDeleted = true; return Response.json({ result: 1 }); }
+      if (url.endsWith('/pipeline')) {
+        const cmds = JSON.parse(String(init?.body ?? '[]')) as string[][];
+        if (cmds.some((cmd) => cmd[0] === 'LREM')) heldDeleted = true;
+        return Response.json(cmds.map(() => ({ result: 1 })));
+      }
       if (url.includes('/SET/')) return Response.json({ result: 'OK' });
       throw new Error(`Unexpected transport: ${url}`);
     };
@@ -75,8 +88,13 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     assert.equal(sends.length, proof === 'verified' ? 1 : 0);
     if (proof === 'verified') {
       assert.equal(sends[0].to, 'owner@example.com');
-      assert.match(sends[0].subject, /Synthetic market alert/);
-      assert.match(sends[0].text, /https:\/\/example.com\/alert/);
+      assert.equal(sends[0].subject, 'Community alert: Synthetic market alert');
+      // A caller's off-origin article link is delivered, but only with its
+      // destination host disclosed inline — that disclosure is the control,
+      // not collapsing the link (which destroyed real article links on the
+      // platform's own RSS alerts). The push click target is still
+      // first-party-only; see tests/notify-field-validation.test.mts.
+      assert.match(sends[0].text, /https:\/\/example\.com\/alert \(source: example\.com\)/);
     }
     await relay.processWelcome({ userId: 'owner', channelType: 'email', welcomeId: 'channel' });
     assert.equal(sends.length, proof === 'verified' ? 2 : 0);
@@ -87,43 +105,73 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
 }
 
 for (const proof of ['legacy', 'unverified', 'verified'] as const) {
-  test(`digest main enforces email ownership: ${proof}`, async () => {
+  test(`digest main sends only owned email within the final HTML cap: ${proof}`, async () => {
     // Execute the production orchestration function without starting the cron.
     // Mock story/provider dependencies, not the channel selection or send loop.
     const source = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main() {'), source.lastIndexOf('\nmain().catch'));
+    const sendStart = source.indexOf('async function sendEmail(');
+    const sendEmail = source.slice(sendStart, source.indexOf('\n}\n', sendStart) + 2);
     const metadata: any[] = [];
     let channelReads = 0;
     let sends = 0;
-    const run = runInNewContext(`${main}\nmain`, {
-      Date, Map, Set, AbortSignal, process: { env: {} }, console: { log() {}, warn() {} },
+    const unsubscribeUrl = `https://convex.test/email/unsubscribe?t=${'x'.repeat(4000)}`;
+    const stories = Array.from({ length: 120 }, (_, i) => ({
+      severity: 'critical', phase: 'developing', title: `Synthetic alert ${i}`, description: 'Synthetic details. '.repeat(15),
+      link: `https://example.com/${i}`, sources: ['Synthetic wire'],
+    }));
+    const fillFooter = (html: string) => injectUnsubscribeFooterHtml(html, unsubscribeUrl, 'Unsubscribe from the daily brief');
+    const unreserved = renderDigestEmailHtml({ stories, nowMs: Date.now() });
+    assert.ok(Buffer.byteLength(fillFooter(unreserved.html)) > DIGEST_EMAIL_MAX_HTML_BYTES, 'fixture exceeds the cap without footer reservation');
+    const run = runInNewContext(`${sendEmail}\n${main}\nmain`, {
+      Date, Map, Set, AbortSignal, Buffer, createHash, process: { env: {}, exit: (code: number) => assert.equal(code, 1) }, console: { log() {}, warn() {} },
+      flushPendingLlmEvents: async () => {},
+      DIGEST_EMAIL_MAX_HTML_BYTES, injectUnsubscribeFooterHtml, unsubscribeUrlFor, engagementTagsFor,
+      appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
+      withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
       scanAndEnqueueWatchlistStoryEvents: async () => {},
       fetch: async (url: string) => {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['email'] }]);
         assert.ok(url.endsWith('/relay/channels'));
         channelReads++;
-        return Response.json([{ channelType: 'email', email: 'owner@example.com', verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
+        return Response.json([{ channelType: 'email', email: 'owner@example.com', userId: 'owner', unsubscribeUrls: { brief: unsubscribeUrl }, verified: proof !== 'unverified', ...(proof === 'legacy' ? {} : { emailOwnership: 'verified_account' }) }]);
       },
-      parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      claimDigestDelivery, redisPipeline: async () => [{ result: 1 }],
+      fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
-      getLastSentAt: async () => 0, isDue: () => true, isUserPro: async () => true,
-      digestWindowStartMs: () => 0, buildDigest: async () => [{ title: 'Synthetic alert' }],
+      getLastSentAt: async () => 0, isDue: () => true, getDigestDeliveryAccess: async () => ({ eligible: true, isPro: true, trialDay: null }),
+      digestWindowStartMs: () => 0, buildDigest: async () => stories,
       shouldExitOnBriefFailures: () => false,
       AI_DIGEST_ENABLED: false,
-      buildDigestDeliveryPlan: ({ rawStories }: any) => ({ formatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map() }),
-      formatDigest: () => 'Synthetic digest', formatDigestHtml: () => '<p>Synthetic digest</p>',
-      buildChannelBodies: (text: string) => ({ text }),
-      injectEmailSummary: (html: string) => html, injectBriefCta: (html: string) => html,
+      selectDigestChannelContent,
+      buildDigestDeliveryPlan: ({ rawStories }: any) => ({ formatterStories: rawStories, canonicalFormatterStories: rawStories, cooldownIterableStories: [], sourceCountByClusterId: new Map() }),
+      formatDigest: () => 'Synthetic digest',
+      renderDigestEmailHtml,
+      briefIntlLocale, briefPlural, briefT, formatBriefDate, truncateForDisplay,
+      buildChannelBodies: (lists: { plain: string }) => ({ text: lists.plain }),
       subjectForBrief: () => 'Synthetic digest', issueSlotInTz: () => 'slot',
       emitCooldownShadowLog: () => {}, upstashRest: async () => 'OK',
-      sendEmail: async (email: string) => { assert.equal(email, 'owner@example.com'); sends++; return true; },
+      sendResendEmail: async (_client: unknown, message: { to: string; html: string; text: string }, options: { idempotencyKey?: string }) => {
+        assert.equal(message.to, 'owner@example.com');
+        // A late-accepted send replays on the next tick; the payload-bound key lets Resend drop it.
+        assert.match(options.idempotencyKey ?? '', /^digest-[0-9a-f]{64}$/);
+        assert.ok(message.text.startsWith('Synthetic digest'), 'plain-text part carries the plain story list');
+        const deliveredHtml = message.html;
+        assert.ok(Buffer.byteLength(deliveredHtml) <= DIGEST_EMAIL_MAX_HTML_BYTES);
+        assert.ok(deliveredHtml.includes(`href="${unsubscribeUrl}"`));
+        assert.ok(!deliveredHtml.includes('<!--wm-unsubscribe-slot-->'));
+        sends++;
+        return { ok: true };
+      },
       writeDigestLastRunMeta: async (meta: unknown) => { metadata.push(meta); },
     });
     await run();
     assert.equal(channelReads, 1);
     assert.equal(sends, proof === 'verified' ? 1 : 0);
     assert.equal(metadata[0].sentCount, proof === 'verified' ? 1 : 0);
+    assert.equal(metadata[0].status, proof === 'legacy' ? 'error' : undefined);
   });
 }

@@ -1,7 +1,9 @@
 name: MCP Live Smoke
 
-# Anonymous strict-client walk of the PRODUCTION MCP surface on both hosts
-# (apex + www) — the regression net for #4937/#4938, two outages that were
+# Anonymous strict-client walk of the PRODUCTION MCP surface on the
+# canonical product origin (`https://worldmonitor.app`), plus alias
+# 308/410 migration probes and direct www `/api/mcp-proxy` liveness.
+# This is the regression net for #4937/#4938, two outages that were
 # structurally invisible to unit tests:
 #   #4937 — an advertised-but-gated method (prompts/list) hung strict SDK
 #           clients (Claude Desktop via mcp-remote) and got the server marked
@@ -36,7 +38,9 @@ name: MCP Live Smoke
 #   - push to main touching the script/workflow: validates edits on merge.
 #     Kept alongside deployment_status because scripts/vercel-ignore.sh does
 #     NOT list these paths as web-relevant, so a smoke-only merge produces no
-#     Vercel build and therefore no deployment_status event at all.
+#     Vercel build and therefore no deployment_status event at all. A push
+#     whose commit Vercel does deploy leaves the probe to that deploy's
+#     deployment_status run (see the `deploy` step).
 #   - workflow_dispatch: manual re-runs from the Actions UI.
 # NOT pull_request: the target is live production, not PR code — a PR run
 # could neither exercise its own changes nor fail for reasons the PR caused.
@@ -53,6 +57,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/mcp-live-smoke.mjs'
+      - 'scripts/mcp-smoke-http.mjs'
       - 'scripts/mcp-proxy-live-smoke.mjs'
       - 'scripts/mcp-schema-wire-check.mjs'
       - '.github/workflows/mcp-live-smoke.yml'
@@ -62,6 +67,8 @@ on:
 
 permissions:
   contents: read
+  # The push run's deploy step lists this commit's deployments.
+  deployments: read
 
 jobs:
   smoke:
@@ -74,12 +81,14 @@ jobs:
     # ('production' vs 'Production') would silently disable the trigger and look
     # identical to the healthy case.
     if: >-
-      github.event_name != 'deployment_status' ||
       (
-        github.event.deployment_status.state == 'success' &&
-        github.event.deployment.environment == 'Production' &&
-        github.event.deployment.creator.login == 'vercel[bot]'
-      )
+        github.event_name != 'deployment_status' ||
+        (
+          github.event.deployment_status.state == 'success' &&
+          github.event.deployment.environment == 'Production' &&
+          github.event.deployment.creator.login == 'vercel[bot]'
+        )
+      ) && (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
     # Keep concurrency at job scope so deployment_status events rejected by the
     # gate above cannot evict a queued production smoke. GitHub cancels the
     # previously pending job in a group when a new one is queued, even with
@@ -88,9 +97,11 @@ jobs:
       group: mcp-live-smoke-${{ github.event_name == 'deployment_status' && github.event.deployment.environment || github.event_name }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    # ~40 requests × 15s worst-case timeout each ≈ 10min absolute ceiling;
-    # nominal runs finish in well under a minute.
-    timeout-minutes: 12
+    # The smoke run itself stops after 10 minutes, reserving two minutes for
+    # report persistence and artifact upload. Nominal runs finish in well under
+    # a minute. A push run may first wait up to 20 minutes for its production
+    # deploy (the `deploy` step).
+    timeout-minutes: 34
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -103,15 +114,83 @@ jobs:
       # shared scope that main-branch runs restore from. The probe needs
       # nothing from npm; the absence is pinned by
       # tests/ci-workflow-coverage.test.mts.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      # Probes the production ALIASES, never the checked-out SHA's own bits: the
+      # Probes the production CANONICAL origin, listed aliases, and www
+      # `/api/mcp-proxy`, never the checked-out SHA's own bits: the
       # `ref:` above pins which copy of this checker runs, not what it measures.
       # That is deliberate — CDN rules, host-split and deploy config only exist
       # at the alias — but it bounds what a green run proves. A run that queued
       # behind another, or one following a rollback, can measure a build later
       # or earlier than the commit that triggered it, so treat green as "the
       # production surface is healthy now", NOT as "this deployment is good".
+      # A push that also changes web paths starts a Vercel production build,
+      # and probing at once measures the build before it. Each PR that changed
+      # MCP behaviour and its smoke expectation together went red here and
+      # green on its own deployment_status run minutes later (#7572, #10293,
+      # #11012). vercel-ignore.sh against github.event.before only PREDICTS
+      # that build: Vercel diffs against its last SUCCESSFUL deploy, so after a
+      # failed deploy a revert can look web-relevant here while Vercel skips
+      # it. So defer only once a successful vercel[bot] Production deployment
+      # of this SHA exists; its deployment_status run probes it. A failed
+      # deploy, or none within the wait (6-16 minutes is typical), probes now.
+      - name: Defer a deploying push to its production deploy
+        id: deploy
+        if: github.event_name == 'push'
+        timeout-minutes: 22
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_WAIT_SECONDS: '1200'
+          DEPLOY_POLL_SECONDS: '30'
+          # Bounds each gh call so a stalled request cannot outrun the
+          # deadline and the step's timeout-minutes, which would skip the
+          # fallback probe.
+          GH_CALL_TIMEOUT_SECONDS: '30'
+        run: |
+          git fetch --no-tags --depth=1 origin "$BEFORE"
+          if VERCEL_GIT_COMMIT_REF=main VERCEL_GIT_PREVIOUS_SHA="$BEFORE" bash scripts/vercel-ignore.sh; then
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          deadline=$((SECONDS + DEPLOY_WAIT_SECONDS))
+          while :; do
+            state=""
+            url=$(timeout "$GH_CALL_TIMEOUT_SECONDS" gh api "repos/$REPO/deployments?sha=$SHA&environment=Production&per_page=20" \
+              --jq '[.[] | select(.creator.login == "vercel[bot]")][0].statuses_url // empty' || true)
+            if [ -n "$url" ]; then
+              state=$(timeout "$GH_CALL_TIMEOUT_SECONDS" gh api "$url" --jq '.[0].state // empty' || true)
+            fi
+            case "$state" in
+              success)
+                echo "pending=true" >> "$GITHUB_OUTPUT"
+                echo "::notice::Vercel deployed this commit to production; its deployment_status run probes it."
+                exit 0
+                ;;
+              failure|error)
+                echo "pending=false" >> "$GITHUB_OUTPUT"
+                echo "::warning::The Vercel production deploy of this commit ended in $state; probing the live build now."
+                exit 0
+                ;;
+            esac
+            [ "$SECONDS" -ge "$deadline" ] && break
+            sleep "$DEPLOY_POLL_SECONDS"
+          done
+          echo "pending=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::No successful Vercel production deploy of this commit within ${DEPLOY_WAIT_SECONDS}s; probing the live build now."
       - name: Live MCP production smoke
-        run: node scripts/mcp-live-smoke.mjs
+        if: steps.deploy.outputs.pending != 'true'
+        env:
+          MCP_SMOKE_RUN_BUDGET_MS: '600000'
+        run: node scripts/mcp-live-smoke.mjs --report "$RUNNER_TEMP/mcp-live-smoke-report.json"
+      - name: Upload MCP smoke report
+        if: ${{ always() && steps.deploy.outputs.pending != 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: mcp-live-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mcp-live-smoke-report.json
+          if-no-files-found: error
+          retention-days: 14

@@ -1,9 +1,12 @@
 // RUN WITH: `npm run test:data` OR `node --import=tsx --test tests/mcp-bounded-body.test.mjs`.
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
   readBoundedRequestBody,
   readBoundedResponseBody,
+  readBoundedResponsePrefix,
   RequestBodyTooLargeError,
   ResponseBodyTooLargeError,
 } from '../api/mcp/bounded-body.ts';
@@ -230,6 +233,69 @@ describe('readBoundedResponseBody', () => {
     assert.deepEqual(body, payload);
   });
 
+  it('sizes its buffer by the bytes received, not by the cap', async () => {
+    // The news digest reads up to 20 feeds at once under a 5 MiB cap on a
+    // 128 MB Edge isolate; a buffer reserved per cap would cost ~100 MiB.
+    // No allocator can reserve MAX_SAFE_INTEGER bytes (a lazily zeroed 1 TiB
+    // buffer still succeeds on macOS), so this only passes if the reader
+    // allocates for what actually arrived.
+    const payload = new TextEncoder().encode('<rss>small feed</rss>');
+    const body = await readBoundedResponseBody(new Response(payload), Number.MAX_SAFE_INTEGER);
+
+    assert.deepEqual(body, payload);
+    assert.equal(body.buffer.byteLength, payload.byteLength);
+  });
+
+  it('keeps each chunk as received when the stream reuses its buffer', async () => {
+    // A source may refill one Uint8Array between reads; retaining the view
+    // instead of its bytes would return the last fill repeated.
+    const shared = new Uint8Array(4);
+    let fill = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (fill === 3) return controller.close();
+        fill += 1;
+        shared.fill(fill);
+        controller.enqueue(shared);
+      },
+    });
+
+    const body = await readBoundedResponseBody(new Response(stream), 64);
+
+    assert.deepEqual(body, Uint8Array.from([1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]));
+  });
+
+  it('retains memory by bytes received, not by the number of reads', async () => {
+    // A hostile origin can trickle a body as many tiny chunked frames.
+    // Retaining one object per read cost ~100+ bytes of heap per read; the
+    // reader must hold the received bytes in one buffer instead.
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc');
+    const READS = 200_000;
+    let reads = 0;
+    let retained = 0;
+    gc();
+    const baseline = process.memoryUsage().heapUsed;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (reads === READS) {
+          // Every byte has been handed over and the read loop still holds them.
+          gc();
+          retained = process.memoryUsage().heapUsed - baseline;
+          return controller.close();
+        }
+        reads += 1;
+        controller.enqueue(Uint8Array.of(reads % 256));
+      },
+    });
+
+    const body = await readBoundedResponseBody(new Response(stream), 5 * 1024 * 1024);
+
+    assert.equal(body.byteLength, READS);
+    assert.equal(body[READS - 1], READS % 256);
+    assert.ok(retained < 8 * 1024 * 1024, `${(retained / 1024 / 1024).toFixed(1)} MiB of heap retained for ${READS} one-byte reads`);
+  });
+
   it('assembles a response split into one-byte fragments', async () => {
     const expected = new Uint8Array(4096);
     for (let index = 0; index < expected.length; index += 1) expected[index] = index % 251;
@@ -291,8 +357,68 @@ describe('readBoundedResponseBody', () => {
 
     await assert.rejects(
       () => readBoundedResponseBody(new Response(stream), 20),
-      ResponseBodyTooLargeError,
+      (err) => err instanceof ResponseBodyTooLargeError && err.message === 'Response body exceeds 20 bytes',
     );
     assert.equal(cancelled, true);
+  });
+
+  it('uses a caller-provided subject in ResponseBodyTooLargeError when supplied', async () => {
+    const response = {
+      body: new ReadableStream({ start(c) { c.close(); } }),
+      headers: new Headers({ 'Content-Length': '64' }),
+    };
+    await assert.rejects(
+      () => readBoundedResponseBody(response, 32, undefined, 'MCP server response'),
+      (err) => err instanceof ResponseBodyTooLargeError && err.message === 'MCP server response exceeds 32 bytes',
+    );
+  });
+});
+
+describe('readBoundedResponsePrefix', () => {
+  it('returns the full body with truncated=false when within or at the cap', async () => {
+    const payload = new TextEncoder().encode('hello world');
+    const result = await readBoundedResponsePrefix(new Response(payload), payload.byteLength);
+    assert.equal(result.truncated, false);
+    assert.deepEqual(result.bytes, payload);
+  });
+
+  it('reads up to maxBytes and cancels the stream even when Content-Length exceeds maxBytes', async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const chunks = ['aaaa1111', 'bbbb2222', 'cccc3333', 'dddd4444'].map((s) => new TextEncoder().encode(s));
+    const body = new ReadableStream({
+      pull(controller) {
+        if (pulls >= chunks.length) return controller.close();
+        controller.enqueue(chunks[pulls++]);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = {
+      body,
+      headers: new Headers({ 'Content-Length': '100000' }),
+    };
+
+    const result = await readBoundedResponsePrefix(response, 12);
+    assert.equal(result.truncated, true);
+    assert.equal(new TextDecoder().decode(result.bytes), 'aaaa1111bbbb');
+    assert.equal(cancelled, true);
+    assert.equal(pulls, 2);
+  });
+
+  it('truncates a single oversized chunk to maxBytes', async () => {
+    const result = await readBoundedResponsePrefix(new Response('abcdefghij'), 4);
+    assert.equal(result.truncated, true);
+    assert.equal(new TextDecoder().decode(result.bytes), 'abcd');
+  });
+
+  it('rejects when the abort signal fires', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('timed out'));
+    await assert.rejects(
+      () => readBoundedResponsePrefix(new Response('abcdef'), 100, controller.signal),
+      /timed out/,
+    );
   });
 });

@@ -158,7 +158,7 @@ export async function loadReexportShareFromRedis() {
 loadEnvFile(import.meta.url);
 
 const CANONICAL_KEY = 'resilience:recovery:sovereign-wealth:v1';
-const CACHE_TTL_SECONDS = 35 * 24 * 3600;
+const CACHE_TTL_SECONDS = 95 * 24 * 3600;
 const WB_BASE = 'https://api.worldbank.org/v2';
 const IMPORTS_INDICATOR = 'NE.IMP.GNFS.CD';
 

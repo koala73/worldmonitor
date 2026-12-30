@@ -1,5 +1,7 @@
+import { createTimeoutSignal } from '@/services/timeout-signal';
 import type { MilitaryFlight, MilitaryFlightCluster, MilitaryAircraftType, MilitaryOperator } from '@/types';
 import { createCircuitBreaker, toUniqueSortedLowercase } from '@/utils';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import {
   identifyByCallsign,
   identifyByAircraftType,
@@ -18,6 +20,7 @@ import {
 } from './wingbits';
 import { isFeatureAvailable } from './runtime-config';
 import { isDesktopRuntime, toApiUrl } from './runtime';
+import type { BreakerDataState } from '@/utils/circuit-breaker';
 import { MilitaryServiceClient } from '@/services/generated-rpc-clients';
 
 const militaryClient = new MilitaryServiceClient(getRpcBaseUrl(), {
@@ -338,17 +341,17 @@ async function fetchQueryRegion(region: QueryRegion): Promise<RegionResult> {
   const query = `lamin=${region.lamin}&lamax=${region.lamax}&lomin=${region.lomin}&lomax=${region.lomax}`;
   const urls = [`${OPENSKY_PROXY_URL}?${query}`];
   if (isLocalhostRuntime && DIRECT_OPENSKY_BASE_URL) urls.push(`${DIRECT_OPENSKY_BASE_URL}?${query}`);
-  try {
-    for (const url of urls) {
-      const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { signal: createTimeoutSignal(15_000), headers: { 'Accept': 'application/json' } });
       if (!response.ok) continue;
       const data: OpenSkyResponse = await response.json();
       return { name: region.name, flights: parseOpenSkyResponse(data), ok: true };
+    } catch {
+      // A failed proxy still permits the configured localhost relay fallback.
     }
-    return { name: region.name, flights: [], ok: false };
-  } catch {
-    return { name: region.name, flights: [], ok: false };
   }
+  return { name: region.name, flights: [], ok: false };
 }
 
 const STALE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -464,9 +467,11 @@ async function enrichFlightsWithWingbits(flights: MilitaryFlight[]): Promise<Mil
 }
 
 /**
- * Cluster nearby flights for map display
+ * Cluster nearby flights for map display.
+ * Anchors each cluster to the member aircraft closest to the group's centroid
+ * so the cluster disc always sits on a real flight rather than empty sky/sea.
  */
-function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
+export function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
   const clusters: MilitaryFlightCluster[] = [];
   const processed = new Set<string>();
 
@@ -482,9 +487,7 @@ function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
       // Mark as processed
       nearbyFlights.forEach((f) => processed.add(f.id));
 
-      // Calculate cluster center
-      const avgLat = nearbyFlights.reduce((sum, f) => sum + f.lat, 0) / nearbyFlights.length;
-      const avgLon = nearbyFlights.reduce((sum, f) => sum + f.lon, 0) / nearbyFlights.length;
+      const anchor = pickClusterAnchor(nearbyFlights);
 
       // Determine dominant operator
       const operatorCounts = new Map<MilitaryOperator, number>();
@@ -513,8 +516,8 @@ function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
       clusters.push({
         id: `cluster-${hotspot.name.toLowerCase().replace(/\s+/g, '-')}`,
         name: hotspot.name,
-        lat: avgLat,
-        lon: avgLon,
+        lat: anchor.lat,
+        lon: anchor.lon,
         flightCount: nearbyFlights.length,
         flights: nearbyFlights,
         dominantOperator,
@@ -560,15 +563,23 @@ startFlightHistoryCleanup();
 export async function fetchMilitaryFlights(): Promise<{
   flights: MilitaryFlight[];
   clusters: MilitaryFlightCluster[];
+  dataState: BreakerDataState;
 }> {
   const desktop = isDesktopRuntime();
-  if (desktop && !isFeatureAvailable('openskyRelay')) return { flights: [], clusters: [] };
-  if (!desktop && !isFeatureAvailable('militaryFlights')) return { flights: [], clusters: [] };
+  const fallback = { flights: [] as MilitaryFlight[], clusters: [] as MilitaryFlightCluster[] };
+  const unavailable: BreakerDataState = { mode: 'unavailable', timestamp: null, offline: false };
+  if ((desktop && !isFeatureAvailable('openskyRelay')) || (!desktop && !isFeatureAvailable('militaryFlights'))) {
+    return { ...fallback, dataState: unavailable };
+  }
+  let completed: typeof fallback | undefined;
+  let completedState: BreakerDataState | undefined;
 
-  return breaker.execute(async () => {
+  const result = await breaker.execute(async () => {
     if (flightCache && Date.now() - flightCache.timestamp < CACHE_TTL) {
       const clusters = clusterFlights(flightCache.data);
-      return { flights: flightCache.data, clusters };
+      completed = { flights: flightCache.data, clusters };
+      completedState = { mode: 'cached', timestamp: flightCache.timestamp, offline: false };
+      return completed;
     }
 
     let flights = desktop ? await fetchFromOpenSky() : await fetchViaProto();
@@ -586,15 +597,14 @@ export async function fetchMilitaryFlights(): Promise<{
     // Generate clusters
     const clusters = clusterFlights(flights);
 
-    return { flights, clusters };
-  }, { flights: [], clusters: [] });
-}
-
-/**
- * Get status of military flights tracking
- */
-export function getMilitaryFlightsStatus(): string {
-  return breaker.getStatus();
+    completed = { flights, clusters };
+    completedState = { mode: 'live', timestamp: flightCache.timestamp, offline: false };
+    return completed;
+  }, fallback);
+  const dataState: BreakerDataState = result === fallback ? unavailable
+    : result === completed && completedState ? completedState
+      : { mode: 'cached', timestamp: null, offline: breaker.getDataState().offline };
+  return { ...result, dataState };
 }
 
 /**
@@ -603,20 +613,4 @@ export function getMilitaryFlightsStatus(): string {
 export function getFlightByHex(hexCode: string): MilitaryFlight | undefined {
   if (!flightCache) return undefined;
   return flightCache.data.find((f) => f.hexCode === hexCode.toUpperCase());
-}
-
-/**
- * Get flights by operator
- */
-export function getFlightsByOperator(operator: MilitaryOperator): MilitaryFlight[] {
-  if (!flightCache) return [];
-  return flightCache.data.filter((f) => f.operator === operator);
-}
-
-/**
- * Get interesting flights (near hotspots, special types)
- */
-export function getInterestingFlights(): MilitaryFlight[] {
-  if (!flightCache) return [];
-  return flightCache.data.filter((f) => f.isInteresting);
 }

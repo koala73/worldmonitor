@@ -5,6 +5,13 @@ import * as portwatchSeed from '../scripts/seed-portwatch-port-activity.mjs';
 
 const { orderColdFetchQueue } = portwatchSeed;
 const DAY = 86_400_000;
+// These rotation fixtures use epoch-relative cacheWrittenAt values, which are
+// far past MAX_CACHE_AGE_MS and therefore outside the expiry-priority tier.
+// Pin the clock so that stays a stated property of the test rather than an
+// accident of `now` defaulting to the wall clock: a fixture later given a
+// realistic 4-7-day-old cacheWrittenAt would silently start reordering, and
+// the failure would read as a rotation bug instead of a fixture one.
+const ROTATION_NOW = 60 * DAY;
 
 describe('PortWatch activity page validation', () => {
   const row = { attributes: { portid: 'p1', date: '2026-09-09', portcalls_tanker: 1 } };
@@ -306,7 +313,7 @@ describe('PortWatch cold-fetch recovery rotation', () => {
     const attempted = new Set();
 
     for (let run = 1; run <= 6; run += 1) {
-      const selected = orderColdFetchQueue(countries).slice(0, 30);
+      const selected = orderColdFetchQueue(countries, undefined, { now: ROTATION_NOW }).slice(0, 30);
       const attemptedAt = run * 1_000;
       for (const item of selected) {
         attempted.add(item.iso2);
@@ -326,7 +333,7 @@ describe('PortWatch cold-fetch recovery rotation', () => {
     const countries = Array.from({ length: 40 }, (_, index) =>
       cachedCountry(`C${String(index).padStart(2, '0')}`),
     );
-    const first = orderColdFetchQueue(countries).slice(0, 10);
+    const first = orderColdFetchQueue(countries, undefined, { now: ROTATION_NOW }).slice(0, 10);
     const firstIds = new Set(first.map((item) => item.iso2));
 
     for (const [index, item] of first.entries()) {
@@ -334,7 +341,7 @@ describe('PortWatch cold-fetch recovery rotation', () => {
       if (index >= 3) item.prevPayload.cacheWrittenAt = 1_000;
     }
 
-    const second = orderColdFetchQueue(countries).slice(0, 10);
+    const second = orderColdFetchQueue(countries, undefined, { now: ROTATION_NOW }).slice(0, 10);
     assert.ok(
       second.every((item) => !firstIds.has(item.iso2)),
       'failed attempts must rotate behind countries that have not received a slot',
@@ -464,7 +471,9 @@ describe('PortWatch last-good and gap reporting', () => {
     assert.equal(result, 'recovered');
     assert.equal(attempts, 2);
     assert.equal(sleepCalls.length, 1);
-    assert.equal(sleepCalls[0], 2_000);
+    // #8501 raised the cooldown from 2s, which was one token retry against an
+    // ArcGIS rate-limit window measured in minutes.
+    assert.equal(sleepCalls[0], 8_000);
   });
 
   it('does not retry unrelated ArcGIS failures', async () => {
@@ -486,6 +495,135 @@ describe('PortWatch last-good and gap reporting', () => {
 
     assert.equal(attempts, 1);
     assert.equal(sleepCalls.length, 0);
+  });
+
+  // Activity pages retry invalid_query themselves. A country-level retry on top
+  // would refetch the sibling window and double a failing page's requests.
+  it('leaves invalid_query retries to the activity pages', async () => {
+    let attempts = 0;
+    const sleepCalls = [];
+    await assert.rejects(portwatchSeed.fetchCountryActivityWithRecovery('PRI', {
+      deadlineAt: Date.now() + 90_000,
+      anchorEpochMs: Date.parse('2026-11-01T00:00:00Z'),
+      dateField: 'date',
+      preflightObservation: { status: 'observed', maxDate: '2026-10-30' },
+      fetchAccumFn: async () => {
+        attempts += 1;
+        throw new Error('ArcGIS error: Invalid URL');
+      },
+      sleepFn: async (ms) => { sleepCalls.push(ms); },
+    }), /Invalid URL/);
+    assert.equal(attempts, 1);
+    assert.deepEqual(sleepCalls, []);
+  });
+
+  // 2026-11-03: ArcGIS began answering about half of uncached queries with
+  // `{"error":{"code":400,"message":"Invalid URL"}}` in ~2s, and the identical
+  // query succeeded on the next try. None were retried, so 52 countries failed
+  // per run and coverage decayed below the publish gate.
+  it('retries each activity page through intermittent Invalid URL answers', async () => {
+    const calls = { last30: 0, prev30: 0 };
+    const sleepCalls = [];
+    const result = await portwatchSeed.fetchCountryAccum('SEN', {
+      deadlineAt: Date.now() + 90_000,
+      anchorEpochMs: Date.parse('2026-11-01T23:59:59.999Z'),
+      dateField: 'date',
+      sleepFn: async (ms) => { sleepCalls.push(ms); },
+      fetchFn: async (url) => {
+        const window = new URL(url).searchParams.get('where').includes('<=') ? 'prev30' : 'last30';
+        calls[window] += 1;
+        if (calls[window] <= 3) return Response.json({ error: { code: 400, message: 'Invalid URL', details: ['Invalid URL'] } });
+        return Response.json({
+          features: [{ attributes: { portid: 'sn-dkr', portname: 'Dakar', ISO3: 'SEN', date: window === 'last30' ? '2026-10-30' : '2026-09-20', portcalls_tanker: 4, import_tanker: 1, export_tanker: 1 } }],
+          exceededTransferLimit: false,
+        });
+      },
+      proxyRetryFn: async () => assert.fail('an ArcGIS error body is not a proxy signal'),
+    });
+    assert.deepEqual(calls, { last30: 4, prev30: 4 });
+    assert.equal(result.currentWindowRowCount, 1);
+    assert.equal(result.portAccumMap.get('sn-dkr').last30_calls, 4);
+    assert.equal(result.portAccumMap.get('sn-dkr').prev30_calls, 4);
+    assert.deepEqual(sleepCalls, Array(6).fill(5_000));
+  });
+
+  it('gives up on an activity page after three Invalid URL retries', async () => {
+    let calls = 0;
+    await assert.rejects(portwatchSeed.fetchCountryAccum('SEN', {
+      deadlineAt: Date.now() + 90_000,
+      anchorEpochMs: Date.parse('2026-11-01T23:59:59.999Z'),
+      dateField: 'date',
+      sleepFn: async () => {},
+      fetchFn: async (url) => {
+        if (new URL(url).searchParams.get('where').includes('<=')) return Response.json({ features: [] });
+        calls += 1;
+        return Response.json({ error: { code: 400, message: 'Invalid URL' } });
+      },
+      proxyRetryFn: async () => assert.fail('an ArcGIS error body is not a proxy signal'),
+    }), /Invalid URL/);
+    assert.equal(calls, 4);
+  });
+
+  // A failed preflight forfeits the country's cache confirmation, so it spends
+  // one of the run's capped cold-fetch slots instead.
+  it('retries the max-date preflight through intermittent Invalid URL answers', async () => {
+    let calls = 0;
+    const sleepCalls = [];
+    const observation = await portwatchSeed.fetchMaxDate('SEN', {
+      dateField: 'date',
+      sleepFn: async (ms) => { sleepCalls.push(ms); },
+      fetchFn: async () => {
+        calls += 1;
+        return calls <= 2
+          ? Response.json({ error: { code: 400, message: 'Invalid URL', details: ['Invalid URL'] } })
+          : Response.json({ features: [{ attributes: { max_date: '2026-10-30' } }] });
+      },
+    });
+    assert.deepEqual(observation, { status: 'observed', maxDate: '2026-10-30' });
+    assert.equal(calls, 3);
+    assert.deepEqual(sleepCalls, [1_000, 1_000]);
+  });
+
+  it('reports the preflight failed after two Invalid URL retries', async () => {
+    let calls = 0;
+    const observation = await portwatchSeed.fetchMaxDate('SEN', {
+      dateField: 'date',
+      sleepFn: async () => {},
+      fetchFn: async () => {
+        calls += 1;
+        return Response.json({ error: { code: 400, message: 'Invalid URL' } });
+      },
+    });
+    assert.deepEqual(observation, { status: 'failed', maxDate: null });
+    assert.equal(calls, 3);
+  });
+
+  // The run deadline counts from the start of the run, so preflight retries
+  // stop once the phase budget is spent instead of eating activity time.
+  it('stops retrying the preflight once the preflight phase budget is spent', async () => {
+    let calls = 0;
+    const sleepCalls = [];
+    const observation = await portwatchSeed.fetchMaxDate('SEN', {
+      dateField: 'date',
+      deadlineAt: Date.now() + 2_000,
+      sleepFn: async (ms) => { sleepCalls.push(ms); },
+      fetchFn: async () => {
+        calls += 1;
+        return Response.json({ error: { code: 400, message: 'Invalid URL' } });
+      },
+    });
+    assert.deepEqual(observation, { status: 'failed', maxDate: null });
+    assert.equal(calls, 1);
+    assert.deepEqual(sleepCalls, []);
+  });
+
+  it('persists an Invalid URL refresh failure as invalid_query', () => {
+    const state = portwatchSeed.buildRefreshFailureState(
+      { iso2: 'SN', prevPayload: { iso2: 'SN' } },
+      new Error('ArcGIS error: Invalid URL'),
+      1,
+    );
+    assert.equal(state.refreshFailure.code, 'invalid_query');
   });
 
   it('bounds repeated rate-limit failures to one retry', async () => {
@@ -678,4 +816,51 @@ describe('PortWatch atomic publication', () => {
       credentials: { url: 'https://redis.example.test', token: 'token' },
     }), /Redis transaction failed: invalid response/);
   });
+});
+
+describe('PortWatch activity export', () => {
+  const HEADER = 'date,portid,portname,ISO3,portcalls_tanker,import_tanker,export_tanker';
+  const day = (back) => new Date(Date.parse('2026-12-04T00:00:00Z') - back * DAY).toISOString().slice(0, 10).replaceAll('-', '/');
+  const rows = (port, iso3) => Array.from({ length: 60 }, (_, i) => `${day(59 - i)},${port},${port},${iso3},1,0,0`);
+  const read = (lines) => portwatchSeed.parseActivityExport([new TextEncoder().encode([HEADER, ...lines].join('\n'))]);
+  const refs = (...ports) => new Map(ports.map((port) => [port, { lat: 1, lon: 2 }]));
+
+  it('does not cover a single-port country whose rows were cut off', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('mc1', 'MCO').slice(0, -5)]);
+    assert.equal(lookup('USA', refs('us1')).maxDate, '2026-12-04');
+    assert.equal(lookup('MCO', refs('mc1')), null);
+  });
+
+  it('does not cover a single-port country whose full window ends before the newest day', async () => {
+    const older = Array.from({ length: 60 }, (_, i) => `${day(64 - i)},mc1,mc1,MCO,1,0,0`);
+    const lookup = await read([...rows('us1', 'USA'), ...older]);
+    assert.equal(lookup('MCO', refs('mc1')), null);
+  });
+
+  // The real file interleaves ports, so a cut can remove any day of a window.
+  it('does not cover a country with a day missing inside the window', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('mc1', 'MCO').toSpliced(20, 1)]);
+    assert.equal(lookup('MCO', refs('mc1')), null);
+  });
+
+  for (const order of ['ascending', 'descending']) {
+    it(`keeps the final window when a long history arrives ${order}`, async () => {
+      const history = Array.from({ length: 400 }, (_, back) => `${day(back)},us1,us1,USA,${back < 60 ? 1 : 1000},0,0`);
+      if (order === 'ascending') history.reverse();
+      const acc = (await read(history))('USA', refs('us1')).portAccumMap.get('us1');
+      assert.deepEqual([acc.last30_calls, acc.last30_count, acc.prev30_calls], [30, 30, 30]);
+    });
+  }
+
+  it('does not cover a country with a port the reference list lacks', async () => {
+    const lookup = await read([...rows('us1', 'USA'), ...rows('us2', 'USA')]);
+    assert.equal(lookup('USA', refs('us1')), null);
+    assert.equal(lookup('USA', refs('us1', 'us2')).portAccumMap.size, 2);
+  });
+
+  for (const date of ['2026/02/30', '2026/13/01', '2026/12/04junk']) {
+    it(`rejects the export on the invalid date ${date}`, async () => {
+      await assert.rejects(read([`${date},us1,us1,USA,1,0,0`]), /invalid date/);
+    });
+  }
 });

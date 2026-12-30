@@ -4,7 +4,9 @@ import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 loadEnvFile(import.meta.url);
 
 const COT_KEY = 'market:cot:v1';
-const COT_TTL = 604800;
+// Keep the weekly report through cron startup delays and the 10-day stale warning.
+// Retention does not refresh fetchedAt or the CFTC report date.
+const COT_TTL = 1209600;
 
 const FINANCIAL_INSTRUMENTS = [
   { name: 'S&P 500 E-Mini',    code: 'ES', pattern: /E-MINI S&P 500 - CHICAGO/i },
@@ -23,28 +25,36 @@ const COMMODITY_INSTRUMENTS = [
 
 function parseDate(raw) {
   if (!raw) return '';
-  const s = String(raw).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  let s = String(raw).trim();
+  // Socrata's floating timestamp represents the report day at midnight.
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.000)?$/.test(s)) s = s.slice(0, 10);
   if (/^\d{6}$/.test(s)) {
     const yy = s.slice(0, 2);
     const mm = s.slice(2, 4);
     const dd = s.slice(4, 6);
     const year = parseInt(yy, 10) >= 50 ? `19${yy}` : `20${yy}`;
-    return `${year}-${mm}-${dd}`;
+    s = `${year}-${mm}-${dd}`;
   }
-  return s.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  const date = new Date(`${s}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === s ? s : '';
 }
 
-// CFTC releases COT every Friday ~3:30pm ET for Tuesday data. Given a reportDate
-// (Tuesday), the NEXT release is the Friday of the same week (reportDate + 3 days).
-// If today is already past that Friday, the next Tuesday's data releases the
-// following Friday — but we only call this with the *latest* stored row, so the
-// next release is always reportDate + 3 days.
-export function computeNextCotRelease(reportDate) {
+// CFTC releases COT on Fridays for the reportDate week. The next release is
+// the first Friday after reportDate that is not before `now`'s UTC date, so a
+// stored week never advertises a past release. Holiday shifts are not modelled.
+export function computeNextCotRelease(reportDate, now = new Date()) {
   if (!reportDate) return '';
   const d = new Date(`${reportDate}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return '';
-  d.setUTCDate(d.getUTCDate() + 3);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return firstFridayFrom(d, now);
+}
+
+function firstFridayFrom(d, now) {
+  const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  if (d < today) d.setTime(today.getTime());
+  while (d.getUTCDay() !== 5) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
 
@@ -60,7 +70,7 @@ async function fetchSocrata(datasetId, extraParams = '') {
   return resp.json();
 }
 
-export function buildInstrument(target, currentRow, priorRow, kind) {
+export function buildInstrument(target, currentRow, priorRow, kind, now = new Date()) {
   const toNum = v => {
     const n = parseInt(String(v ?? '').replace(/,/g, '').trim(), 10);
     return Number.isNaN(n) ? 0 : n;
@@ -72,6 +82,7 @@ export function buildInstrument(target, currentRow, priorRow, kind) {
   let mmLong, mmShort, psLong, psShort, priorMmNet, priorPsNet;
   let leveragedFundsLong = 0;
   let leveragedFundsShort = 0;
+  let leveragedFundsAvailable = false;
   const smallTraderLong = toNum(currentRow.nonrept_positions_long_all);
   const smallTraderShort = toNum(currentRow.nonrept_positions_short_all);
   const smallTraderAvailable = currentRow.nonrept_positions_long_all != null
@@ -85,6 +96,8 @@ export function buildInstrument(target, currentRow, priorRow, kind) {
     // TFF report also exposes leveraged-funds positions — consumed by CotPositioningPanel.
     leveragedFundsLong = toNum(currentRow.lev_money_positions_long);
     leveragedFundsShort = toNum(currentRow.lev_money_positions_short);
+    leveragedFundsAvailable = currentRow.lev_money_positions_long != null
+      && currentRow.lev_money_positions_short != null;
     if (priorRow) {
       priorMmNet = toNum(priorRow.asset_mgr_positions_long) - toNum(priorRow.asset_mgr_positions_short);
       priorPsNet = toNum(priorRow.dealer_positions_long_all) - toNum(priorRow.dealer_positions_short_all);
@@ -121,7 +134,8 @@ export function buildInstrument(target, currentRow, priorRow, kind) {
     name: target.name,
     code: target.code,
     reportDate,
-    nextReleaseDate: computeNextCotRelease(reportDate),
+    nextReleaseDate: computeNextCotRelease(reportDate, now),
+    reportType: kind === 'financial' ? 'tff' : 'disaggregated',
     openInterest,
     managedMoney,
     producerSwap,
@@ -130,6 +144,7 @@ export function buildInstrument(target, currentRow, priorRow, kind) {
     assetManagerShort: mmShort,
     leveragedFundsLong,
     leveragedFundsShort,
+    leveragedFundsAvailable,
     smallTraderLong,
     smallTraderShort,
     smallTraderAvailable,

@@ -7,6 +7,10 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const test = require('node:test');
+const { WebSocketServer } = require('ws');
+// Node 24 loads the shared TypeScript module directly (type stripping), so the
+// emergency codes have one source of truth across TS, ESM and CommonJS.
+const { EMERGENCY_CODES } = require('../shared/aircraft-emergencies.ts');
 
 function get(port, requestPath, headers) {
   return new Promise((resolve, reject) => {
@@ -191,21 +195,23 @@ test('timed-out Telegram RPCs reset the client and allow a clean reconnect', asy
     RELAY_TEST_TELEGRAM_SKIP_FULL_CHANNEL: 'true',
   });
   const { child, port } = await relay.ready;
+  const closed = once(child, 'close');
 
   try {
     const timedOut = await get(port, '/telegram/resolve?username=stuck_channel');
-    const reconnectStartedAt = Date.now();
     const recovered = await get(port, '/telegram/resolve?username=recovery_channel');
     // 504, not 502: a timeout is a gateway timeout, and the explicit status is
     // what lets the negative cache back a chronically slow channel off.
     assert.equal(timedOut.status, 504);
     assert.equal(recovered.status, 200);
-    assert.ok(Date.now() - reconnectStartedAt >= 50, 'reconnect must wait for the old client to disconnect');
-    assert.equal((relay.getOutput().match(/\[Relay\]\[TestTelegram\] connect/g) || []).length, 2);
-    assert.equal((relay.getOutput().match(/getEntity recovery_channel/g) || []).length, 1);
   } finally {
     await stop(child);
+    await closed;
   }
+  const [beforeShutdown] = relay.getOutput().split('[Relay] SIGTERM received');
+  const events = [...beforeShutdown.matchAll(/\[Relay\]\[TestTelegram\] (connect \d+|disconnect rejected|getEntity recovery_channel)/g)]
+    .map(match => match[1]);
+  assert.deepEqual(events, ['connect 1', 'disconnect rejected', 'connect 2', 'getEntity recovery_channel']);
 });
 
 test('a hung member-count lookup degrades to null instead of failing the channel', async () => {
@@ -700,7 +706,7 @@ test('malformed Telegram startup delay keeps the safe default', async () => {
 
 // Mock Upstash REST endpoint: records every command, acknowledges writes, and
 // can return a deterministic response sequence for a specific Redis key.
-async function createUpstashMock({ setResponses = {} } = {}) {
+async function createUpstashMock({ setResponses = {}, getValues = {} } = {}) {
   const commands = [];
   const responseQueues = new Map(Object.entries(setResponses).map(([key, responses]) => [
     key,
@@ -714,6 +720,11 @@ async function createUpstashMock({ setResponses = {} } = {}) {
       try { command = JSON.parse(Buffer.concat(chunks).toString()); } catch { /* non-JSON body */ }
       commands.push({ path: req.url, command });
       res.setHeader('Content-Type', 'application/json');
+      if (req.url.startsWith('/get/')) {
+        const value = getValues[decodeURIComponent(req.url.slice('/get/'.length))];
+        res.end(JSON.stringify({ result: value === undefined ? null : JSON.stringify(value) }));
+        return;
+      }
       if (req.url === '/pipeline') {
         res.end(JSON.stringify((Array.isArray(command) ? command : []).map(() => ({ result: null }))));
         return;
@@ -1057,6 +1068,33 @@ test('theater-posture Wingbits fallback publication is attributed to Wingbits, n
   }
 });
 
+for (const source of ['adsb.lol', 'wingbits', 'opensky']) {
+  // Emergency squawks stay in theater posture (Elie's decision); the
+  // emergency layer reads its own feed and shows them as well.
+  test(`theater-posture keeps synthetic 7500/7600/7700 military records from ${source}`, async () => {
+    const upstash = await createUpstashMock();
+    const { child, ready } = spawnRelay({
+      ...upstash.env,
+      RELAY_TEST_EMERGENCY_ROWS: '1',
+      RELAY_TEST_ADSB_MODE_SEQUENCE: source === 'adsb.lol' ? 'flight' : 'error',
+      WINGBITS_API_KEY: source === 'wingbits' ? 'test-wingbits-key' : '',
+      RELAY_TEST_OPENSKY_STATUS_SEQUENCE: source === 'opensky' ? '200' : '429',
+    });
+    try {
+      const { port } = await ready;
+      const response = await get(port, '/__test/seed-theater-posture');
+      assert.equal(response.status, 200);
+      assert.equal(JSON.parse(response.body).ok, true);
+      const metrics = JSON.parse((await get(port, '/metrics')).body);
+      assert.equal(metrics.theaterPosture.lastRun.flightCount, 1 + EMERGENCY_CODES.length);
+      assert.equal(upstash.setsFor('theater-posture:sebuf:v1').length, 1);
+    } finally {
+      await stop(child);
+      await upstash.close();
+    }
+  });
+}
+
 test('theater-posture rejects Wingbits rows without usable theater coordinates', async () => {
   const upstash = await createUpstashMock();
   const { child, ready } = spawnRelay({
@@ -1088,16 +1126,81 @@ test('theater-posture rejects Wingbits rows without usable theater coordinates',
   }
 });
 
+test('theater-posture keeps AIS ships through a reconnect, and says so once AIS is really down', async () => {
+  const upstash = await createUpstashMock();
+  const aisstream = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(aisstream, 'listening');
+  aisstream.on('connection', (socket) => socket.on('message', () => socket.send(JSON.stringify({
+    MessageType: 'PositionReport',
+    MetaData: { MMSI: 338123456, ShipName: 'USS TEST', latitude: 30, longitude: 45 },
+    Message: { PositionReport: { Latitude: 30, Longitude: 45, TrueHeading: 90, Sog: 12, Cog: 91 } },
+  }))));
+  const { child, ready } = spawnRelay({
+    RELAY_TEST_ADSB_MODE_SEQUENCE: 'flight,flight',
+    AIS_FEED_PROVIDER: 'aisstream',
+    AIS_SECONDARY_FEED_PROVIDER: '',
+    AISSTREAM_API_KEY: 'as_test',
+    AISSTREAM_URL: `ws://127.0.0.1:${aisstream.address().port}`,
+    AIS_POSITION_FRESHNESS_MS: '4000',
+    AIS_RECONNECT_BASE_MS: '60000',
+    AIS_RECONNECT_MAX_MS: '60000',
+    ...upstash.env,
+  });
+  try {
+    const { port } = await ready;
+    const until = async (check, what) => {
+      const deadline = Date.now() + 10_000;
+      while (!(await check())) {
+        assert.ok(Date.now() < deadline, what);
+        await sleep(25);
+      }
+    };
+    const aisReady = async () => JSON.parse((await get(port, '/ais/snapshot')).body).status?.currentPositionReady === true;
+    const publish = async () => {
+      assert.equal((await get(port, '/__test/seed-theater-posture')).status, 200);
+      const payload = JSON.parse(upstash.setsFor('theater-posture:sebuf:v1').at(-1).command[2]).data;
+      return { aisAvailable: payload.aisAvailable, vessels: payload.theaters.reduce((sum, t) => sum + t.trackedVessels, 0) };
+    };
+    await until(aisReady, 'the relay never saw the mock AIS position');
+    for (const socket of aisstream.clients) socket.terminate();
+    await until(async () => !(await aisReady()), 'the relay never noticed the dropped socket');
+    assert.deepEqual(await publish(), { aisAvailable: true, vessels: 1 }, 'a position seconds old still counts');
+    await sleep(4_100);
+    assert.deepEqual(await publish(), { aisAvailable: false, vessels: 0 }, 'past the freshness budget only the roster counts');
+  } finally {
+    await stop(child);
+    for (const socket of aisstream.clients) socket.terminate();
+    await new Promise((resolve) => aisstream.close(resolve));
+    await upstash.close();
+  }
+});
+
 test('theater-posture publishes valid vessel-only evidence', async () => {
   const upstash = await createUpstashMock();
+  // Vessel counts need a live feed: contacts kept from before an outage are not scored.
+  const aisstream = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(aisstream, 'listening');
+  aisstream.on('connection', (socket) => socket.on('message', () => socket.send(JSON.stringify({
+    MessageType: 'PositionReport',
+    MetaData: { MMSI: 338123456, ShipName: 'USS TEST', latitude: 30, longitude: 45 },
+    Message: { PositionReport: { Latitude: 30, Longitude: 45, TrueHeading: 90, Sog: 12, Cog: 91 } },
+  }))));
   const { child, ready } = spawnRelay({
     RELAY_TEST_ADSB_MODE_SEQUENCE: 'empty',
-    RELAY_TEST_THEATER_VESSEL: '1',
+    AIS_FEED_PROVIDER: 'aisstream',
+    AIS_SECONDARY_FEED_PROVIDER: '',
+    AISSTREAM_API_KEY: 'as_test',
+    AISSTREAM_URL: `ws://127.0.0.1:${aisstream.address().port}`,
     ...upstash.env,
   });
 
   try {
     const { port } = await ready;
+    const deadline = Date.now() + 10_000;
+    while (!JSON.parse((await get(port, '/ais/snapshot')).body).status?.currentPositionReady) {
+      assert.ok(Date.now() < deadline, 'the relay never saw the mock AIS position');
+      await sleep(25);
+    }
     const trigger = await get(port, '/__test/seed-theater-posture');
     assert.equal(trigger.status, 200, `trigger failed: ${trigger.body}`);
 
@@ -1109,6 +1212,9 @@ test('theater-posture publishes valid vessel-only evidence', async () => {
     assert.equal(upstash.setsFor('theater-posture:sebuf:v1').length, 1);
     assert.equal(upstash.setsFor('theater_posture:sebuf:stale:v1').length, 1);
     assert.equal(upstash.setsFor('theater-posture:sebuf:backup:v1').length, 1);
+    const live = JSON.parse(upstash.setsFor('theater-posture:sebuf:v1')[0].command[2]).data;
+    assert.equal(live.aisAvailable, true);
+    assert.deepEqual(live.aisSources, ['aisstream']);
 
     const metrics = JSON.parse((await get(port, '/metrics')).body);
     assert.equal(metrics.theaterPosture.lastRun.source, 'vessel-only');
@@ -1119,6 +1225,8 @@ test('theater-posture publishes valid vessel-only evidence', async () => {
     assert.deepEqual(metrics.theaterPosture.sourceCountsSinceBoot, { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 1 });
   } finally {
     await stop(child);
+    for (const socket of aisstream.clients) socket.terminate();
+    await new Promise((resolve) => aisstream.close(resolve));
     await upstash.close();
   }
 });
@@ -1316,6 +1424,212 @@ test('theater-posture uses adsb.lol, then Wingbits, without routine OpenSky debi
     assert.equal(metrics.opensky.requests, 0, 'Wingbits recovery must precede authenticated OpenSky');
     assert.equal(metrics.theaterPosture.emptyRejectionsSinceBoot, 1);
     assert.deepEqual(metrics.theaterPosture.sourceCountsSinceBoot, { opensky: 0, adsbLol: 1, wingbits: 1, vesselOnly: 0 });
+  } finally {
+    await stop(child);
+    await upstash.close();
+  }
+});
+
+// Google answers a rejected RPC with HTTP 200 and a `wrb.fr` row whose payload
+// slot is null and whose error slot holds the RPC status. Captured verbatim
+// from GetShoppingResults on 2026-10-16, when every search returned this.
+// Results-page bodies in the live framing: the shopping payload is the `ds:1`
+// block, and a rejected search carries `errorHasStatus: true` instead.
+const googlePage = (dataJson) => `<script>AF_initDataCallback({key: 'ds:1', hash: '9', data:${dataJson}, sideChannel: {}});</script>`;
+const GOOGLE_PAGE_REJECTION = `<script>AF_initDataCallback({key: 'ds:1',  data:[3,null,[["type.googleapis.com/travel.frontend.flights.ErrorResponse",[]]]],errorHasStatus: true,});</script>`;
+const googleShoppingPage = (items) => googlePage(JSON.stringify([null, null, items, null]));
+const googleFlightRow = () => {
+  const leg = [];
+  Object.assign(leg, { 3: 'JFK', 6: 'LHR', 8: [18, 30], 10: [6, 45], 11: 435, 20: [2026, 11, 15], 21: [2026, 11, 16], 22: ['BA', '178'] });
+  const flight = [];
+  Object.assign(flight, { 2: [leg], 9: 435 });
+  return [flight, [[null, 512]]];
+};
+
+test('Google Flights rejections fail the relay call instead of reading as zero flights', async () => {
+  const { child, ready } = spawnRelay({
+    RELAY_GOOGLE_FLIGHTS_RATE_LIMIT_MAX: '1000',
+    RELAY_TEST_GOOGLE_STATUS_SEQUENCE: Array(11).fill('200').join(','),
+    RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify([
+      GOOGLE_PAGE_REJECTION,
+      ...Array(8).fill(GOOGLE_PAGE_REJECTION),
+      googleShoppingPage(null),
+      googleShoppingPage([[googleFlightRow()]]),
+    ]),
+  });
+
+  try {
+    const { port } = await ready;
+
+    const rejected = await get(port, '/google-flights/search?origin=JFK&destination=LHR&departure_date=2026-11-15');
+    assert.equal(rejected.status, 502, 'an error page is an upstream failure, not an empty result');
+    assert.match(JSON.parse(rejected.body).error, /Google Flights rejected the search/);
+
+    const rejectedDates = await get(port, '/google-flights/search-dates?origin=JFK&destination=LHR&start_date=2026-11-15&end_date=2026-11-22');
+    assert.equal(rejectedDates.status, 502);
+    assert.match(JSON.parse(rejectedDates.body).error, /Google Flights rejected the search/);
+
+    const empty = await get(port, '/google-flights/search?origin=JFK&destination=LHR&departure_date=2026-11-16');
+    assert.equal(empty.status, 200, 'a well-formed payload without flight rows is a genuine empty result');
+    assert.deepEqual(JSON.parse(empty.body).flights, []);
+
+    const found = await get(port, '/google-flights/search?origin=JFK&destination=LHR&departure_date=2026-11-17');
+    assert.equal(found.status, 200);
+    const [flight] = JSON.parse(found.body).flights;
+    assert.equal(flight.price, 512);
+    assert.equal(flight.legs[0].flightNumber, '178');
+  } finally {
+    await stop(child);
+  }
+});
+
+test('Google Flights pages or rows in an unexpected shape fail instead of reading as results', async () => {
+  const { child, ready } = spawnRelay({
+    RELAY_GOOGLE_FLIGHTS_RATE_LIMIT_MAX: '1000',
+    RELAY_TEST_GOOGLE_STATUS_SEQUENCE: '200,200,200,200',
+    RELAY_TEST_GOOGLE_BODY_SEQUENCE: JSON.stringify([
+      '<html><body>Our systems have detected unusual traffic</body></html>',
+      googlePage('{}'),
+      googlePage('[1,'),
+      googleShoppingPage([[[[], []]]]),
+    ]),
+  });
+
+  try {
+    const { port } = await ready;
+    for (const [day, reason] of [
+      ['15', /Google Flights returned a page without flight results/],
+      ['16', /Google Flights returned an unrecognized payload/],
+      ['17', /Google Flights returned an unreadable results page/],
+      ['18', /Google Flights returned flight rows in an unrecognized shape/],
+    ]) {
+      const response = await get(port, `/google-flights/search?origin=JFK&destination=LHR&departure_date=2026-11-${day}`);
+      assert.equal(response.status, 502, `departure 2026-11-${day} must not read as a successful search`);
+      assert.match(JSON.parse(response.body).error, reason);
+    }
+  } finally {
+    await stop(child);
+  }
+});
+
+// A relay deploy starts with an empty in-memory feed and waits
+// TELEGRAM_STARTUP_DELAY_MS before its first poll. On 2026-10-27 that left
+// /telegram/feed answering `enabled: true, items: []` for 3 minutes, and every
+// open dashboard replaced 50 posts with "No messages available" on its next
+// refresh. The last good poll is snapshotted to Redis and served until the new
+// container polls.
+const TELEGRAM_ITEMS_SNAPSHOT_KEY = 'intelligence:telegram-feed:items:v1';
+
+test('a restarted relay serves the last Telegram snapshot before its first poll', async () => {
+  const savedAt = new Date(Date.now() - 90_000).toISOString();
+  const snapshotItems = [
+    { id: 'clashreport:41', source: 'telegram', channel: 'clashreport', channelTitle: 'Clash Report', text: 'Tanker on fire near Hormuz', ts: savedAt, topic: 'conflict', tags: [], earlySignal: true, mediaUrls: [] },
+    { id: 'witness:7', source: 'telegram', channel: 'witness', channelTitle: 'Witness', text: 'Second post', ts: savedAt, topic: 'breaking', tags: [], earlySignal: true, mediaUrls: [] },
+  ];
+  const upstash = await createUpstashMock({
+    getValues: { [TELEGRAM_ITEMS_SNAPSHOT_KEY]: { savedAt, items: snapshotItems } },
+  });
+  const relay = spawnRelay({
+    TELEGRAM_API_ID: '123',
+    TELEGRAM_API_HASH: 'test-hash',
+    TELEGRAM_SESSION: 'test-session',
+    TELEGRAM_STARTUP_DELAY_MS: '600000',
+    RELAY_TEST_TELEGRAM: 'true',
+    RELAY_TEST_TELEGRAM_POLL: 'true',
+    ...upstash.env,
+  });
+  const { child, port } = await relay.ready;
+
+  try {
+    let feed = null;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      feed = JSON.parse((await get(port, '/telegram/feed?limit=50')).body);
+      if (feed.items.length) break;
+      await sleep(100);
+    }
+    assert.deepEqual(feed.items.map(item => item.id), ['clashreport:41', 'witness:7']);
+    assert.equal(feed.enabled, true);
+    // updatedAt is when those posts were last polled, not the restart time.
+    assert.equal(feed.updatedAt, savedAt);
+    assert.doesNotMatch(relay.getOutput(), /Telegram poll loop started/, 'the snapshot must arrive before any poll');
+  } finally {
+    await stop(child);
+    await upstash.close();
+  }
+});
+
+test('a restored Telegram snapshot drops entries that are not feed items', async () => {
+  const savedAt = new Date(Date.now() - 90_000).toISOString();
+  const upstash = await createUpstashMock({
+    getValues: {
+      [TELEGRAM_ITEMS_SNAPSHOT_KEY]: {
+        savedAt,
+        items: [
+          null,
+          { text: 'no id' },
+          { id: 'clashreport:41', source: 'telegram', channel: 'clashreport', channelTitle: 'Clash Report', text: 'Tanker on fire near Hormuz', ts: savedAt, topic: 'conflict', tags: [], earlySignal: true, mediaUrls: [] },
+        ],
+      },
+    },
+  });
+  const relay = spawnRelay({
+    TELEGRAM_API_ID: '123',
+    TELEGRAM_API_HASH: 'test-hash',
+    TELEGRAM_SESSION: 'test-session',
+    TELEGRAM_STARTUP_DELAY_MS: '600000',
+    RELAY_TEST_TELEGRAM: 'true',
+    RELAY_TEST_TELEGRAM_POLL: 'true',
+    ...upstash.env,
+  });
+  const { child, port } = await relay.ready;
+
+  try {
+    let feed = null;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      feed = JSON.parse((await get(port, '/telegram/feed?limit=50')).body);
+      if (feed.items.length) break;
+      await sleep(100);
+    }
+    assert.deepEqual(feed.items.map(item => item.id), ['clashreport:41']);
+    // A null entry used to reach the topic filter and fail the request.
+    const filtered = await get(port, '/telegram/feed?limit=50&topic=conflict');
+    assert.equal(filtered.status, 200);
+    assert.deepEqual(JSON.parse(filtered.body).items.map(item => item.id), ['clashreport:41']);
+  } finally {
+    await stop(child);
+    await upstash.close();
+  }
+});
+
+test('a successful Telegram poll snapshots its items to Redis', async () => {
+  const upstash = await createUpstashMock();
+  const relay = spawnRelay({
+    TELEGRAM_API_ID: '123',
+    TELEGRAM_API_HASH: 'test-hash',
+    TELEGRAM_SESSION: 'test-session',
+    TELEGRAM_STARTUP_DELAY_MS: '0',
+    RELAY_TEST_TELEGRAM: 'true',
+    RELAY_TEST_TELEGRAM_POLL: 'true',
+    RELAY_TEST_TELEGRAM_MESSAGES: JSON.stringify([{ id: 9, message: 'Strait of Hormuz update', date: Math.floor(Date.now() / 1000) }]),
+    ...upstash.env,
+  });
+  const { child } = await relay.ready;
+
+  try {
+    let sets = [];
+    for (let attempt = 0; attempt < 200; attempt++) {
+      sets = upstash.setsFor(TELEGRAM_ITEMS_SNAPSHOT_KEY);
+      if (sets.length) break;
+      await sleep(100);
+    }
+    assert.ok(sets.length, 'the poll must write the items snapshot');
+    const [, , value, ex, ttl] = sets[0].command;
+    const snapshot = JSON.parse(value);
+    assert.ok(snapshot.items.length > 0);
+    assert.ok(snapshot.items.every(item => item.text === 'Strait of Hormuz update'));
+    assert.ok(Number.isFinite(Date.parse(snapshot.savedAt)));
+    assert.equal(ex, 'EX');
+    assert.ok(Number(ttl) > 0);
   } finally {
     await stop(child);
     await upstash.close();

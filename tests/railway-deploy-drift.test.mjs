@@ -27,6 +27,7 @@ import {
   readRepeatedArguments,
   resolveComparisonHead,
   resolveOriginMainRelation,
+  retryInventoryRead,
   summarizeDeployDrift,
   summarizeStrictDeployDrift,
 } from '../scripts/check-railway-deploy-drift.mjs';
@@ -1051,6 +1052,75 @@ describe('deep-window fallback for unidentified-source windows', () => {
     assert.equal(results[1].verdict, 'CURRENT', 'other services pass through untouched');
   });
 
+  // 2026-11-09, seed-gdelt-intel: the build for #10343 FAILED at 07:30Z on a
+  // GitHub 504, and twelve later merges SKIPPED the service on watch paths. The
+  // fleet stream stops at head's commit time (11:48Z), so the shallow history
+  // held the SKIPPED records and the active 07:00Z image but not the failure,
+  // and the report said "no build and no rejection recorded".
+  it('re-reads a BEHIND service so a failed build older than head is named', async () => {
+    const reclassifyWithChange = (service, { deployments, error }) => classifyServiceDeploy({
+      service: service.name,
+      deployments,
+      error,
+      headSha: HEAD,
+      changedPathsSince: () => ['scripts/seed-example.mjs'],
+    });
+    const skipped = deployment('SKIPPED', { at: '2026-08-12T11:48:00.000Z' });
+    const running = deployment('SUCCESS', { at: '2026-08-12T07:00:00.000Z', sha: PREVIOUS });
+    const failed = deployment('FAILED', { at: '2026-08-12T07:30:00.000Z', sha: NEWER });
+    const shallow = reclassifyWithChange(svc('seed-a'), { deployments: [skipped, running], error: null });
+    assert.equal(shallow.verdict, 'BEHIND');
+
+    const { results, deepened, reclassified } = await deepenNoBuildWindows([shallow], {
+      services: [svc('seed-a')],
+      readDeep: async () => [skipped, failed, running],
+      reclassify: reclassifyWithChange,
+      now: NOW,
+    });
+    assert.equal(deepened, 1);
+    assert.equal(reclassified, 1);
+    assert.equal(results[0].verdict, 'BUILD_FAILED');
+    assert.match(results[0].detail, /the build for 4e89f7ea4 failed/);
+    assert.match(results[0].detail, /railway redeploy --service seed-a --from-source/);
+
+    const nothingNewer = await deepenNoBuildWindows([shallow], {
+      services: [svc('seed-a')],
+      readDeep: async () => [skipped, running],
+      reclassify: reclassifyWithChange,
+      now: NOW,
+    });
+    assert.equal(nothingNewer.results[0], shallow, 'a deep read that finds nothing new keeps BEHIND');
+    assert.equal(nothingNewer.reclassified, 0);
+    assert.equal(nothingNewer.unchanged, 1);
+  });
+
+  // #10358 review: the deep read has no Viewer-active marker, so a newer
+  // REMOVED deployment at head would read as the serving source and turn a
+  // correct BEHIND into CURRENT. The shallow read already named the source.
+  it('keeps BEHIND when a deep read names a different serving source', async () => {
+    const reclassifyWithChange = (service, { deployments, error }) => classifyServiceDeploy({
+      service: service.name,
+      deployments,
+      error,
+      headSha: HEAD,
+      changedPathsSince: () => ['scripts/seed-example.mjs'],
+    });
+    const running = deployment('SUCCESS', { at: '2026-08-12T07:00:00.000Z', sha: PREVIOUS });
+    const shallow = reclassifyWithChange(svc('seed-a'), { deployments: [running], error: null });
+    assert.equal(shallow.verdict, 'BEHIND');
+
+    const removedAtHead = deployment('REMOVED', { at: '2026-08-12T09:00:00.000Z', sha: HEAD });
+    const { results, reclassified, unchanged } = await deepenNoBuildWindows([shallow], {
+      services: [svc('seed-a')],
+      readDeep: async () => [removedAtHead, running],
+      reclassify: reclassifyWithChange,
+      now: NOW,
+    });
+    assert.equal(results[0], shallow, 'an older active image must stay reported');
+    assert.equal(reclassified, 0);
+    assert.equal(unchanged, 1);
+  });
+
   // #6483 review (adversarial, verified by execution): a cron seeder records a
   // running-status record per tick, so "no running record anywhere deep" is
   // itself evidence the container stopped ticking. A deep read surfacing a
@@ -1252,6 +1322,36 @@ describe('deep-window fallback for unidentified-source windows', () => {
     assert.equal(result.results[1].verdict, 'NO_BUILD_IN_WINDOW');
   });
 
+  it('defers only a timed-out deep read at the run deadline, never another failure', async () => {
+    const timedOut = Object.assign(new Error('railway api timed out'), { code: 'ETIMEDOUT' });
+    const cases = [
+      { error: timedOut, finishedAt: 100, failed: 0, deadlineDeferred: 1 },
+      { error: timedOut, finishedAt: 60, failed: 1, deadlineDeferred: 0 },
+      { error: new Error('Unauthorized'), finishedAt: 100, failed: 1, deadlineDeferred: 0 },
+    ];
+    for (const { error, finishedAt, failed, deadlineDeferred } of cases) {
+      let elapsed = 0;
+      const result = await deepenNoBuildWindows([shallowNoBuild('seed-a')], {
+        services: [svc('seed-a')],
+        readDeep: async () => {
+          elapsed = finishedAt;
+          throw error;
+        },
+        reclassify,
+        concurrency: 1,
+        deadlineAt: 100,
+        monotonicNow: () => elapsed,
+        now: 0,
+      });
+      assert.deepEqual(
+        { failed: result.failed, deadlineDeferred: result.deadlineDeferred },
+        { failed, deadlineDeferred },
+        `${error.message} at ${finishedAt}`,
+      );
+      assert.equal(result.results[0].verdict, 'NO_BUILD_IN_WINDOW');
+    }
+  });
+
   it('keeps malformed deep responses failed and preserves the shallow verdict', async () => {
     const shallow = shallowNoBuild('seed-a');
     const result = await deepenNoBuildWindows([shallow], {
@@ -1372,5 +1472,71 @@ describe('unknown-source rejections', () => {
     });
     assert.equal(result.verdict, 'REJECTED_PUSH');
     assert.equal(result.runningSha, PREVIOUS);
+  });
+});
+
+describe('Railway inventory read retry', () => {
+  const railwayFailure = (stderr) => Object.assign(new Error(`railway status failed (1): ${stderr}`), { stderr });
+  const timeout = () => Object.assign(new Error('railway status timed out after 60000ms'), { code: 'ETIMEDOUT' });
+  const run = (read, { deadlineAt = 780_000 } = {}) => {
+    const clock = { now: 0 };
+    const pauses = [];
+    const promise = retryInventoryRead((options) => read(options, clock), {
+      operation: 'reading the inventory',
+      timeoutMs: 60_000,
+      deadlineAt,
+      monotonicNow: () => clock.now,
+      sleep: async (ms) => { pauses.push(ms); clock.now += ms; },
+    });
+    return { promise, pauses };
+  };
+
+  it('retries a timeout once, bounded by the time left in the run', async () => {
+    const timeouts = [];
+    const { promise, pauses } = run(({ timeoutMs }, clock) => {
+      timeouts.push(timeoutMs);
+      if (timeouts.length > 1) return 'environment-1';
+      clock.now += timeoutMs;
+      throw timeout();
+    }, { deadlineAt: 80_000 });
+    assert.equal(await promise, 'environment-1');
+    assert.deepEqual(timeouts, [60_000, 80_000 - 60_000 - pauses[0]]);
+  });
+
+  it('fails with the second error when both attempts fail', async () => {
+    let calls = 0;
+    const { promise } = run(() => {
+      calls += 1;
+      throw railwayFailure(`error decoding response body (${calls})`);
+    });
+    await assert.rejects(promise, /error decoding response body \(2\)/);
+    assert.equal(calls, 2);
+  });
+
+  it('does not start a second attempt after the run deadline', async () => {
+    let calls = 0;
+    const { promise } = run(({ timeoutMs }, clock) => {
+      calls += 1;
+      clock.now += timeoutMs;
+      throw timeout();
+    }, { deadlineAt: 62_000 });
+    await assert.rejects(promise, /timed out after 60000ms/);
+    assert.equal(calls, 1);
+  });
+
+  it('does not retry an answer that a second read cannot change', async () => {
+    for (const error of [
+      railwayFailure('Unauthorized. Please login with `railway login`'),
+      railwayFailure('You do not have access to this resource.'),
+      new Error('no environment named production in this Railway project (saw none)'),
+    ]) {
+      let calls = 0;
+      const { promise } = run(() => {
+        calls += 1;
+        throw error;
+      });
+      await assert.rejects(promise, error);
+      assert.equal(calls, 1, error.message);
+    }
   });
 });

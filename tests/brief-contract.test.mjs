@@ -103,7 +103,7 @@ describe('parseBriefSynthesis (#4921)', () => {
     assert.match(out.lead, /Hormuz/);
   });
 
-  it('strips markdown fences (groq/Gemini wrap)', () => {
+  it('strips markdown fences (models often wrap)', () => {
     const out = parseBriefSynthesis('```json\n' + VALID + '\n```', 3);
     assert.ok(out, 'fenced JSON must parse');
   });
@@ -263,9 +263,8 @@ describe('brief-contract wiring (source-textual)', () => {
     assert.match(src, /components\.insights\.briefFreshness/);
   });
 
-  it('core and mirrors are byte-identical (grounding spine included)', () => {
-    assert.equal(readSrc('shared/brief-llm-core.js'), readSrc('scripts/shared/brief-llm-core.js'));
-    assert.equal(readSrc('shared/brief-llm-core.d.ts'), readSrc('scripts/shared/brief-llm-core.d.ts'));
+  it('shared/brief-llm-core.js delegates to the canonical scripts/shared/brief-llm-core.js', () => {
+    assert.equal(readSrc('shared/brief-llm-core.js').trim(), "export * from '../scripts/shared/brief-llm-core.js';");
   });
 });
 

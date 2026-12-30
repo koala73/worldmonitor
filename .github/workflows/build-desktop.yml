@@ -42,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
 
       - name: Require matching release target
@@ -92,29 +93,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-14'
+          - platform: 'macos-15'
             args: '--target aarch64-apple-darwin'
             node_target: 'aarch64-apple-darwin'
+            node_arch: 'arm64'
             label: 'macOS-ARM64'
             timeout: 180
           - platform: 'macos-latest'
             args: '--target x86_64-apple-darwin'
             node_target: 'x86_64-apple-darwin'
+            node_arch: 'x64'
             label: 'macOS-x64'
             timeout: 180
           - platform: 'windows-latest'
             args: ''
             node_target: 'x86_64-pc-windows-msvc'
+            node_arch: 'x64'
             label: 'Windows-x64'
             timeout: 120
           - platform: 'ubuntu-24.04'
             args: ''
             node_target: 'x86_64-unknown-linux-gnu'
+            node_arch: 'x64'
             label: 'Linux-x64'
             timeout: 120
           - platform: 'ubuntu-24.04-arm'
             args: '--target aarch64-unknown-linux-gnu'
             node_target: 'aarch64-unknown-linux-gnu'
+            node_arch: 'arm64'
             label: 'Linux-ARM64'
             timeout: 120
 
@@ -125,6 +131,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
 
       - name: Start job timer
@@ -132,19 +139,19 @@ jobs:
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
 
-      - name: Install Rust stable
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7
         with:
-          toolchain: stable
+          toolchain: 1.99.1
           targets: ${{ contains(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || (matrix.label == 'Linux-ARM64' && 'aarch64-unknown-linux-gnu' || '') }}
 
       - name: Rust cache
-        uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: './src-tauri -> target'
           cache-on-failure: true
@@ -216,12 +223,22 @@ jobs:
         # that gets audited, not just the PR that touched src-tauri.
         run: node scripts/check-rust-security-floors.mjs
 
+      - name: Setup bundled Node.js runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version-file: scripts/bundled-node-version
+          architecture: ${{ matrix.node_arch }}
+
       - name: Bundle Node.js runtime
         shell: bash
         env:
-          NODE_VERSION: '22.14.0'
           NODE_TARGET: ${{ matrix.node_target }}
-        run: bash scripts/download-node.sh --target "$NODE_TARGET"
+        run: node scripts/bundle-node-runtime.mjs --target "$NODE_TARGET"
+
+      - name: Restore build Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version-file: .nvmrc
 
       - name: Verify bundled Node.js payload
         shell: bash
@@ -293,6 +310,27 @@ jobs:
             echo "SKIP_SIGNING=true" >> $GITHUB_ENV
           fi
 
+      # The bundler downloads its AppImage tools from GitHub with no retry, so
+      # one 504 fails the leg (Desktop Canary run 42567226797). Restore them
+      # from cache and fetch any missing one with retries before building; the
+      # bundler skips tools that already exist. The key rotates monthly so the
+      # tools served from moving `master`/`continuous` URLs are refreshed.
+      - name: AppImage tool cache month
+        id: appimage-tools-month
+        if: contains(matrix.platform, 'ubuntu')
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Tauri AppImage tools
+        if: contains(matrix.platform, 'ubuntu')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/tauri
+          key: tauri-appimage-tools-${{ matrix.label == 'Linux-ARM64' && 'aarch64' || 'x86_64' }}-${{ steps.appimage-tools-month.outputs.month }}-${{ hashFiles('scripts/prefetch-appimage-tools.sh') }}
+
+      - name: Prefetch Tauri AppImage tools
+        if: contains(matrix.platform, 'ubuntu')
+        run: bash scripts/prefetch-appimage-tools.sh ${{ matrix.label == 'Linux-ARM64' && 'aarch64' || 'x86_64' }}
+
       # ── Build with tauri-action ──
       # Signed builds: only when Apple signing secrets are valid and imported
       # Unsigned builds: fallback when no signing (Windows always uses this path)
@@ -300,9 +338,12 @@ jobs:
       # ── Build (signed) ──
       - name: Build Tauri app (signed)
         if: steps.apple-signing.outputs.available == 'true' && env.SKIP_SIGNING != 'true'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # `vite build` in `build:desktop` outgrew Node's default ~1.7 GB heap
+          # on the macOS-ARM64 runner (run 47837818509, v2.11.11).
+          NODE_OPTIONS: --max-old-space-size=4096
           VITE_VARIANT: full
           VITE_DESKTOP_RUNTIME: '1'
           VITE_WS_API_URL: https://worldmonitor.app
@@ -339,9 +380,12 @@ jobs:
       # ── Build (unsigned — no Apple certs) ──
       - name: Build Tauri app (unsigned)
         if: steps.apple-signing.outputs.available != 'true' || env.SKIP_SIGNING == 'true'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # `vite build` in `build:desktop` outgrew Node's default ~1.7 GB heap
+          # on the macOS-ARM64 runner (run 47837818509, v2.11.11).
+          NODE_OPTIONS: --max-old-space-size=4096
           VITE_VARIANT: full
           VITE_DESKTOP_RUNTIME: '1'
           VITE_WS_API_URL: https://worldmonitor.app
@@ -405,8 +449,15 @@ jobs:
           APPIMAGE="${IMAGES[0]}"
           TOOL_ARCH=${{ matrix.label == 'Linux-ARM64' && 'aarch64' || 'x86_64' }}
           bash scripts/repack-linux-appimage.sh "$APPIMAGE" "$TOOL_ARCH"
+          # The repack writes the delta-update file (#5757) next to the AppImage,
+          # under the name GitHub gives the uploaded AppImage (spaces → dots).
+          ZSYNC="$(dirname "$APPIMAGE")/$(basename "$APPIMAGE" | tr ' ' '.').zsync"
+          if [ ! -s "$ZSYNC" ]; then
+            echo "::error::Repack did not produce $ZSYNC"
+            exit 1
+          fi
 
-          # --- Re-upload stripped AppImage to GitHub Release ---
+          # --- Re-upload stripped AppImage and its .zsync to GitHub Release ---
           # Single release line (#5908): this must stay the same tag the build
           # legs publish (`v__VERSION__`) and the same one update-release-notes
           # edits. The two halves of this workflow previously disagreed.
@@ -415,42 +466,41 @@ jobs:
           echo "Computed release tag: $TAG_NAME"
           if gh release view "$TAG_NAME" &>/dev/null; then
             echo "Re-uploading stripped AppImage to release $TAG_NAME"
-            gh release upload "$TAG_NAME" "$APPIMAGE" --clobber
-            echo "Replaced release asset: $(basename "$APPIMAGE")"
+            gh release upload "$TAG_NAME" "$APPIMAGE" "$ZSYNC" --clobber
+            echo "Replaced release asset: $(basename "$APPIMAGE"), uploaded $(basename "$ZSYNC")"
           else
-            echo "::warning::Release $TAG_NAME not found — skipping re-upload"
+            # tauri-action has just created or reused this release, so its
+            # absence is a lookup failure, not a normal state. Skipping would
+            # leave tauri-action's unstripped AppImage, and any .zsync from an
+            # earlier run of this tag, on the release; the gate checks names only,
+            # so it would publish a .zsync that no longer matches the AppImage.
+            echo "::error::Release $TAG_NAME not found — cannot replace the AppImage and its .zsync"
+            exit 1
           fi
 
       - name: Smoke-test AppImage (Linux)
         if: contains(matrix.platform, 'ubuntu')
         shell: bash
         run: |
-          sudo apt-get install -y xvfb imagemagick
+          sudo apt-get install -y xvfb imagemagick bubblewrap xdg-dbus-proxy
           APPIMAGE=$(find src-tauri/target -path '*/bundle/appimage/*.AppImage' | head -1)
           if [ -z "$APPIMAGE" ]; then
             echo "::error::No AppImage found after build"
             exit 1
           fi
-          chmod +x "$APPIMAGE"
-          # Start Xvfb with known display number
           Xvfb :99 -screen 0 1440x900x24 &
           export DISPLAY=:99
           sleep 2
-          # Launch AppImage under virtual framebuffer
-          "$APPIMAGE" --no-sandbox &
-          APP_PID=$!
-          # Wait for app to render
-          sleep 15
-          # Screenshot the virtual display
-          import -window root screenshot.png || true
-          # Verify app is still running (didn't crash)
-          if kill -0 $APP_PID 2>/dev/null; then
-            echo "✅ AppImage launched successfully"
-            kill $APP_PID || true
-          else
-            echo "❌ AppImage crashed during startup"
-            exit 1
-          fi
+          # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor;
+          # lift that so the sandboxed path is the one under test (#12229).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" sandboxed screenshot.png
+          USERNS_MAX=$(sysctl -n user.max_user_namespaces)
+          sudo sysctl -w user.max_user_namespaces=0
+          RESULT=0
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" unsandboxed || RESULT=$?
+          sudo sysctl -w user.max_user_namespaces="$USERNS_MAX"
+          exit "$RESULT"
 
       - name: Upload smoke test screenshot
         if: contains(matrix.platform, 'ubuntu')
@@ -492,11 +542,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           fetch-depth: 0
+          filter: blob:none
 
       - name: Generate and update release notes
         env:
@@ -526,6 +579,7 @@ jobs:
           echo "Updated release notes for $TAG"
 
       - name: Publish the release
+        id: publish
         # The one place a desktop release goes live. Every advertised platform
         # asset must exist first: `/api/download` maps each platform to exactly
         # one suffix, so a missing asset is a 302 to the releases page for every
@@ -578,6 +632,17 @@ jobs:
             exit 1
           fi
 
+          # Each AppImage embeds update information that names its .zsync on the
+          # latest release (#5757). Publishing without it would leave every
+          # AppImageUpdate client looking for a file that is not there.
+          for suffix in '_amd64\.AppImage\.zsync$' '_aarch64\.AppImage\.zsync$'; do
+            printf '%s\n' "$SERVABLE" | grep -qE "$suffix" || MISSING="$MISSING $suffix"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Refusing to publish $TAG — no delta-update file matches:$MISSING. The release stays a draft."
+            exit 1
+          fi
+
           if [ "$KEEP_DRAFT" = "true" ]; then
             echo "::notice::$TAG left as a draft by request. It is NOT served by /api/version or /api/download until published."
             exit 0
@@ -590,3 +655,34 @@ jobs:
 
           gh release edit "$TAG" --draft=false
           echo "Published $TAG"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the Docker image
+        # A release published with GITHUB_TOKEN raises no `release` event for
+        # other workflows, so docker-publish.yml's release trigger never fires
+        # from here. workflow_dispatch is exempt, so dispatch it on the tag.
+        if: steps.publish.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run docker-publish.yml --ref "$TAG"
+          echo "Dispatched docker-publish.yml on $TAG"
+
+      - name: Publish the self-hosted Docker images
+        # Same GITHUB_TOKEN rule as above, for the images docker-compose.yml
+        # pulls (worldmonitor-selfhosted, -ais-relay, -redis-rest).
+        # !cancelled() so a failed docker-publish.yml dispatch above does not
+        # skip this one through the implicit success() check.
+        if: ${{ !cancelled() && steps.publish.outputs.published == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.publish.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh workflow run docker-publish-self-hosted.yml --ref "$TAG"
+          echo "Dispatched docker-publish-self-hosted.yml on $TAG"

@@ -3,25 +3,42 @@
 
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { flushPendingLlmEvents } from './lib/llm-telemetry.cjs';
+import { flushPendingLlmEvents, startRedisByteReporting } from './lib/llm-telemetry.cjs';
 
 import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { MAX_DECODED_PAYLOAD_BYTES, encodeGzipPayload, parseStoredSeedJson } from './_seed-payload-codec.mjs';
 import { resolveRecordCount } from './_seed-contract.mjs';
+// scripts/shared mirror, not ../shared: seeders deploy with rootDirectory=scripts.
+import { COMPARE_AND_DELETE_SCRIPT } from './shared/compare-and-delete-script.cjs';
+// Re-exported: 149 seeders import loadEnvFile from here, and the digest cron
+// imports the leaf module directly so its image does not need the seed kernel.
+import { isTestRuntime, loadEnvFile } from './_env-file.mjs';
+
+export { isTestRuntime, loadEnvFile };
+
+// Upstash bandwidth attribution for every seeder that imports this module.
+// Tests stub fetch themselves and must not print report lines.
+const redisByteReporting = isTestRuntime()
+  ? { flush() {} }
+  : startRedisByteReporting(basename(process.argv[1] || 'seeder'));
 
 // process.exit does not drain in-flight promises — drain any fire-and-forget
 // llm_call telemetry first (bounded by its 1.5s fetch timeout; a no-op when
 // nothing is pending). Used by every runSeed exit reachable after fetchFn,
 // where seeder LLM calls may have emitted events (#4954 review).
 async function exitAfterTelemetryFlush(code) {
+  activeLockHeartbeat?.stop();
+  redisByteReporting.flush();
   try { await flushPendingLlmEvents(); } catch { /* never block exit */ }
   process.exit(code);
 }
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 const MAX_PAYLOAD_BYTES = 5 * 1024 * 1024; // 5MB per key
+const MAX_REDIS_REQUEST_BYTES = 10_000_000;
 export const SEED_REDIS_COMMAND_TIMEOUT_MS = 15_000;
 export const SEED_REDIS_RETRY_ATTEMPTS = 3;
 export const SEED_REDIS_RETRY_BASE_MS = 1_000;
@@ -33,6 +50,10 @@ export const SEED_VERIFY_RETRY_DELAY_MS = 500;
 const __seed_dirname = dirname(fileURLToPath(import.meta.url));
 
 export { CHROME_UA, MAX_PAYLOAD_BYTES };
+// api.eia.gov's Akamai edge answers 403 "Access Denied" to browser-style and
+// bare User-Agents (CHROME_UA, "node", "WorldMonitor/1.0") since 2026-12-19,
+// and 200 to an honest UA with a contact URL. Every EIA request sends this.
+export const EIA_USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
 
 /**
  * Resolve the CoinGecko base URL + auth header for the configured key tier.
@@ -66,6 +87,53 @@ export function coingeckoEndpoint(extraHeaders = {}) {
     return { baseUrl: 'https://api.coingecko.com/api/v3', headers, tier: 'demo' };
   }
   return { baseUrl: 'https://api.coingecko.com/api/v3', headers, tier: 'keyless' };
+}
+
+/**
+ * Fetch a CoinGecko URL, retrying 429s only while the whole phase still fits
+ * `budgetMs`.
+ *
+ * The budget is a ceiling on the phase, in-flight request included: before
+ * each backoff sleep the next attempt's full request timeout is charged
+ * alongside the sleep, and the loop gives up when they would not fit. A seeder
+ * run as a bundle section can therefore size `budgetMs` so its CoinPaprika
+ * fallback still fits the section's timeoutMs (tests/seed-fetch-budget.test.mjs
+ * gates that arithmetic). Retrying by attempt count instead let identical
+ * copies of this loop sleep 150s into a 120s section (2026-04-14, 2026-09-20).
+ *
+ * @param {string} url
+ * @param {{ headers?: Record<string, string>, requestTimeoutMs: number, budgetMs: number, fetchFn?: typeof fetch, sleepFn?: (ms: number) => Promise<void>, now?: () => number }} options
+ * @returns {Promise<Response>} the first OK response; any non-429 error status throws
+ */
+export async function fetchCoinGeckoWithRetryBudget(url, {
+  headers = { Accept: 'application/json', 'User-Agent': CHROME_UA },
+  requestTimeoutMs,
+  budgetMs,
+  fetchFn = fetch,
+  sleepFn = sleep,
+  now = Date.now,
+}) {
+  // An undefined budget would compare NaN and retry forever, which is the
+  // failure this helper exists to rule out.
+  for (const [name, value] of Object.entries({ requestTimeoutMs, budgetMs })) {
+    if (!Number.isFinite(value) || value <= 0) throw new TypeError(`fetchCoinGeckoWithRetryBudget: ${name} must be a positive number, got ${value}`);
+  }
+  const startedAt = now();
+  for (let attempt = 1; ; attempt++) {
+    const resp = await fetchFn(url, { headers, signal: AbortSignal.timeout(requestTimeoutMs) });
+    if (resp.status === 429) {
+      const elapsed = now() - startedAt;
+      const wait = Math.min(5_000 * 2 ** (attempt - 1), 60_000);
+      if (elapsed + wait + requestTimeoutMs > budgetMs) {
+        throw new Error(`CoinGecko rate limit exceeded after ${attempt} attempt(s) in ${Math.round(elapsed / 1000)}s (${budgetMs / 1000}s retry budget)`);
+      }
+      console.warn(`  CoinGecko 429 — waiting ${wait / 1000}s (attempt ${attempt}, ${Math.round(elapsed / 1000)}s of ${budgetMs / 1000}s budget)`);
+      await sleepFn(wait);
+      continue;
+    }
+    if (!resp.ok) throw new Error(`CoinGecko HTTP ${resp.status}`);
+    return resp;
+  }
 }
 
 /**
@@ -204,6 +272,8 @@ export const SHARED_FX_FALLBACKS = {
   HUF: 0.0028, RON: 0.2200, PHP: 0.0173, VND: 0.000040, MYR: 0.2250,
   PKR: 0.0036, ILS: 0.2750, ARS: 0.00084, COP: 0.000240, CLP: 0.00108,
   UAH: 0.0240, NGN: 0.00062, KES: 0.0077,
+  // Fuel-price countries (#10051, #11559); XOF is pegged at 655.957 per EUR.
+  ZMW: 0.0495, GHS: 0.0860, XOF: 0.00165, UYU: 0.0249, PEN: 0.2670,
   AED: 0.2723, SAR: 0.2666, QAR: 0.2747, KWD: 3.2520,
   BHD: 2.6525, OMR: 2.5974, JOD: 1.4104, EGP: 0.0192, LBP: 0.0000112,
 };
@@ -214,40 +284,6 @@ export function loadSharedConfig(filename) {
     if (existsSync(p)) return JSON.parse(readFileSync(p, 'utf8'));
   }
   throw new Error(`Cannot find shared/${filename} — checked ../shared/ and ./shared/`);
-}
-
-// Env vars set by the runners that import seeder modules without running them.
-// 149 seeders call loadEnvFile() at module scope, so under one of these the
-// import alone would hand production credentials to the test process (#5767).
-// Known gap: `node --test --experimental-test-isolation=none` runs tests in the
-// main process and sets NO marker at all. The repo uses that flag nowhere, but
-// adding it would disable this guard for the whole suite in one edit.
-const TEST_RUNTIME_MARKERS = [
-  'NODE_TEST_CONTEXT', // node --test and tsx --test
-  'VITEST',
-  'VITEST_WORKER_ID',
-  'JEST_WORKER_ID',
-  'PLAYWRIGHT_TEST_BASE_URL', // playwright sets neither NODE_ENV nor a generic marker
-  'PW_TEST_SOURCE_LOCATION',
-];
-
-export function isTestRuntime(env = process.env) {
-  if (env.NODE_ENV === 'test') return true;
-  return TEST_RUNTIME_MARKERS.some((key) => typeof env[key] === 'string' && env[key] !== '');
-}
-
-// Walk up to the checkout this file lives in. `.git` is a directory in a normal
-// clone and a file in a worktree, so `existsSync` covers both. Bounded so a
-// detached path cannot spin.
-function findCheckoutRoot(startDir) {
-  let dir = startDir;
-  for (let depth = 0; depth < 24; depth += 1) {
-    if (existsSync(join(dir, '.git'))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-  return null;
 }
 
 /**
@@ -277,69 +313,9 @@ export function resolveConvexSiteUrl(env) {
   return raw ? raw.replace(/\/+$/, '') : '';
 }
 
-export function loadEnvFile(metaUrl, { only } = {}) {
-  // Loading credentials is part of *running* a seeder, never part of importing
-  // one. CI already runs the whole suite with no .env.local present, so staying
-  // inert here just makes local runs match CI instead of hitting production.
-  if (isTestRuntime() && process.env.WM_ALLOW_ENV_LOAD_IN_TESTS !== '1') {
-    // Under a real test runner this is the expected path and would be pure
-    // noise across 150+ seeder imports. NODE_ENV=test with no runner marker is
-    // a person running a seeder in a shell that exports it, where silently
-    // ignoring a .env.local that IS present reads as "my credentials vanished".
-    if (process.env.NODE_ENV === 'test' && !TEST_RUNTIME_MARKERS.some((k) => process.env[k])) {
-      console.error(
-        '[seed] loadEnvFile skipped: NODE_ENV=test looks like a test runtime. ' +
-          'Set WM_ALLOW_ENV_LOAD_IN_TESTS=1 to load credentials anyway.',
-      );
-    }
-    return;
-  }
-
-  const __dirname = metaUrl ? dirname(fileURLToPath(metaUrl)) : process.cwd();
-  const candidates = [];
-  // Explicit opt-in for checkouts that deliberately borrow another env file.
-  // Replaces the old hardcoded $HOME/Documents/GitHub/worldmonitor candidate,
-  // which reached out of whichever worktree the seeder lived in and so made
-  // worktree isolation ineffective by design.
-  if (process.env.WM_SEED_ENV_FILE) {
-    // Falling through to the checkout file on a typo would silently seed with
-    // the wrong credentials — the failure mode this whole change is about.
-    if (!existsSync(process.env.WM_SEED_ENV_FILE)) {
-      console.error(
-        `[seed] WM_SEED_ENV_FILE does not exist: ${process.env.WM_SEED_ENV_FILE} — ` +
-          'falling back to the checkout .env.local.',
-      );
-    }
-    candidates.push(process.env.WM_SEED_ENV_FILE);
-  }
-  // Anchored to the checkout root rather than guessed with `..` and `../..`.
-  // The old pair had to guess because a nested `scripts/<dir>/x.mjs` needs two
-  // levels while a top-level seeder needs one — but `../..` from a top-level
-  // seeder lands OUTSIDE the checkout, and it really did load a `.env.local`
-  // sitting next to the repo. Resolving the root makes both depths correct and
-  // neither of them able to escape.
-  const checkoutRoot = findCheckoutRoot(__dirname);
-  // No VCS metadata means a container image, where env comes from the platform
-  // and the only sane guess is the directory above the script.
-  candidates.push(join(checkoutRoot ?? join(__dirname, '..'), '.env.local'));
-  for (const envPath of candidates) {
-    if (!existsSync(envPath)) continue;
-    const lines = readFileSync(envPath, 'utf8').split('\n');
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eqIdx = trimmed.indexOf('=');
-      if (eqIdx === -1) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      if (only && !only.includes(key)) continue;
-      let val = trimmed.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (!process.env[key]) process.env[key] = val;
-    }
-    return;
-  }
+// The commit a seeder was deployed from: Railway, then Vercel, then Actions.
+export function getDeployRevision(env = process.env) {
+  return env.RAILWAY_GIT_COMMIT_SHA || env.VERCEL_GIT_COMMIT_SHA || env.GITHUB_SHA || '';
 }
 
 export function maskToken(token) {
@@ -372,8 +348,12 @@ export async function parseRedisCommandResponse(resp, label = 'Redis command') {
     if (PERMANENT_4XX_STATUSES.has(resp.status)) {
       err.nonRetryable = true;
     } else if (resp.status === 429) {
-      const retryAfterMs = parseRetryAfterMs(getResponseHeader(resp.headers, 'Retry-After'));
-      if (retryAfterMs != null) err.retryAfterMs = retryAfterMs;
+      const retryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp.headers, 'Retry-After'));
+      if (retryAfterMs != null) {
+        err.retryAfterMs = retryAfterMs;
+        // A bounded Redis operation cannot wait out a longer cooldown.
+        if (retryAfterMs > MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+      }
     }
     err.httpStatus = resp.status;
     throw err;
@@ -433,8 +413,12 @@ async function redisGet(url, token, key, options = {}) {
         if (PERMANENT_4XX_STATUSES.has(resp.status)) {
           err.nonRetryable = true;
         } else if (resp.status === 429) {
-          const retryAfterMs = parseRetryAfterMs(getResponseHeader(resp.headers, 'Retry-After'));
-          if (retryAfterMs != null) err.retryAfterMs = retryAfterMs;
+          const retryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp.headers, 'Retry-After'));
+          if (retryAfterMs != null) {
+            err.retryAfterMs = retryAfterMs;
+            // A bounded Redis operation cannot wait out a longer cooldown.
+            if (retryAfterMs > MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+          }
         }
         err.httpStatus = resp.status;
         throw err;
@@ -451,7 +435,7 @@ async function redisGet(url, token, key, options = {}) {
   // mode, passes through legacy (bare-shape) values unchanged. Fixes WoW/cross-
   // seed reads that were silently getting `{_seed, data}` after PR 2a enveloped
   // the writer side of 91 canonical keys.
-  return unwrapEnvelope(JSON.parse(data.result)).data;
+  return unwrapEnvelope(parseStoredSeedJson(data.result)).data;
 }
 
 async function redisSet(url, token, key, value, ttlSeconds) {
@@ -505,12 +489,166 @@ export async function acquireLockSafely(domain, runId, ttlMs, opts = {}) {
 export async function releaseLock(domain, runId) {
   const { url, token } = getRedisCredentials();
   const lockKey = `seed-lock:${domain}`;
-  const script = `if redis.call("get",KEYS[1]) == ARGV[1] then return redis.call("del",KEYS[1]) else return 0 end`;
   try {
-    await redisCommand(url, token, ['EVAL', script, 1, lockKey, runId]);
-  } catch {
-    // Best-effort release; lock will expire via TTL
+    await redisCommand(url, token, ['EVAL', COMPARE_AND_DELETE_SCRIPT, 1, lockKey, runId]);
+  } catch (err) {
+    // Best-effort release; the lock still expires via TTL. Log the failure:
+    // an empty catch hid a pinned-script mismatch until the TTL (#8490).
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`  releaseLock failed for ${lockKey}: ${message}`);
   }
+}
+
+// ─── Seed lock fencing (SM-122) ───
+// runSeed's fetch may run past lockTtlMs, so ownership is re-checked inside
+// Redis at every publish point. Both scripts return {1, ''} when KEYS[1] still
+// holds ARGV[1] (and renew it for ARGV[2] ms), or {0, <current holder or ''>}
+// when the lock is gone, so the caller can tell a takeover from an expiry.
+// The redis-rest proxy pins both texts byte for byte
+// (docker/redis-rest-proxy.mjs, tests/redis-rest-proxy-command-parity.test.mjs).
+export const SEED_LOCK_RENEW_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if current ~= ARGV[1] then',
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "return {1, ''}",
+].join('\n');
+
+// Fenced SET: writes KEYS[2] = ARGV[3] (with EX ARGV[4] unless it is '') only
+// while KEYS[1] still holds ARGV[1].
+export const SEED_LOCK_FENCED_SET_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if current ~= ARGV[1] then',
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "if ARGV[4] == '' then",
+  "  redis.call('SET', KEYS[2], ARGV[3])",
+  'else',
+  "  redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4])",
+  'end',
+  "return {1, ''}",
+].join('\n');
+
+export const SEED_LOCK_FENCED_PAIR_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  "if current ~= ARGV[1] then return {0, current or ''} end",
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "redis.call('MSET', KEYS[2], ARGV[3], KEYS[3], ARGV[4])",
+  "redis.call('EXPIRE', KEYS[2], ARGV[5])",
+  "redis.call('EXPIRE', KEYS[3], ARGV[5])",
+  "return {1, ''}",
+].join('\n');
+
+export async function publishFencedPair({ lockFence, canonicalKey, payload, ttlSeconds }, extraKey, extraPayload) {
+  if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds <= 0) throw new Error('Invalid paired publication TTL');
+  const { lockKey, runId, ttlMs } = lockFence;
+  const { url, token } = getRedisCredentials();
+  const reply = await redisCommand(url, token, [
+    'EVAL', SEED_LOCK_FENCED_PAIR_SCRIPT, 3, lockKey, canonicalKey, extraKey,
+    runId, ttlMs, payload, extraPayload, ttlSeconds,
+  ], { timeoutMs: 10_000 });
+  assertFenceReply(reply, lockKey);
+}
+
+export class SeedLockLostError extends Error {
+  constructor(lockKey, holder) {
+    super(holder
+      ? `seed lock ${lockKey} is now held by run ${holder}`
+      : `seed lock ${lockKey} expired and is held by no run`);
+    this.name = 'SeedLockLostError';
+    this.lockKey = lockKey;
+    this.holder = holder || null;
+    // A lost lock never comes back by retrying the same write.
+    this.nonRetryable = true;
+  }
+}
+
+export function isSeedLockLostError(err) {
+  return err instanceof SeedLockLostError;
+}
+
+/**
+ * Throw SeedLockLostError unless an EVAL reply from one of the fence scripts
+ * says the lock is still ours. Any other reply shape is a protocol error.
+ */
+function assertFenceReply(reply, lockKey) {
+  const result = reply?.result;
+  if (!Array.isArray(result) || (result[0] !== 1 && result[0] !== 0)) {
+    throw new Error(`Seed lock fence for ${lockKey} returned an unexpected reply: ${JSON.stringify(result)}`);
+  }
+  if (result[0] === 0) throw new SeedLockLostError(lockKey, typeof result[1] === 'string' ? result[1] : '');
+}
+
+/**
+ * Renew `seed-lock:<domain>` for ttlMs if runId still holds it. Throws
+ * SeedLockLostError when it does not; Redis failures propagate after retries.
+ */
+export async function renewLockIfHeld(domain, runId, ttlMs) {
+  const { url, token } = getRedisCredentials();
+  const lockKey = `seed-lock:${domain}`;
+  const reply = await withRetry(
+    () => redisCommand(url, token, ['EVAL', SEED_LOCK_RENEW_SCRIPT, 1, lockKey, runId, ttlMs], {
+      label: `Seed lock renew ${lockKey}`,
+    }),
+    SEED_REDIS_RETRY_ATTEMPTS - 1,
+    SEED_REDIS_RETRY_BASE_MS,
+  );
+  assertFenceReply(reply, lockKey);
+}
+
+function fencedSetCommand(lockFence, key, payload, ttlSeconds) {
+  return [
+    'EVAL', SEED_LOCK_FENCED_SET_SCRIPT, 2, lockFence.lockKey, key,
+    lockFence.runId, lockFence.ttlMs, payload, ttlSeconds ? ttlSeconds : '',
+  ];
+}
+
+// The heartbeat of the lock runSeed currently holds. exitAfterTelemetryFlush
+// stops it so a test harness that traps process.exit leaves no live timer.
+let activeLockHeartbeat = null;
+
+/**
+ * Keep renewing a held seed lock every ttlMs/3 so a legitimately long fetch
+ * does not lose it. Stops for good once Redis reports the lock gone; a
+ * transient Redis error is logged and the next tick tries again.
+ */
+function startLockHeartbeat(domain, runId, ttlMs) {
+  const state = { lost: null, timer: null, inFlight: false };
+  const intervalMs = Math.max(250, Math.floor(ttlMs / 3));
+  const stop = () => {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    if (activeLockHeartbeat === heartbeat) activeLockHeartbeat = null;
+  };
+  const tick = async () => {
+    if (state.inFlight || state.lost) return;
+    state.inFlight = true;
+    try {
+      const { url, token } = getRedisCredentials();
+      const lockKey = `seed-lock:${domain}`;
+      const reply = await redisCommand(url, token, ['EVAL', SEED_LOCK_RENEW_SCRIPT, 1, lockKey, runId, ttlMs], {
+        label: `Seed lock renew ${lockKey}`,
+      });
+      assertFenceReply(reply, lockKey);
+    } catch (err) {
+      if (isSeedLockLostError(err)) {
+        state.lost = err;
+        stop();
+        console.warn(`  [${domain}] ${err.message} — this run will not publish`);
+      } else {
+        console.warn(`  [${domain}] seed lock renewal failed (will retry): ${err?.message || err}`);
+      }
+    } finally {
+      state.inFlight = false;
+    }
+  };
+  state.timer = setInterval(tick, intervalMs);
+  state.timer.unref?.();
+  const heartbeat = { state, stop };
+  activeLockHeartbeat = heartbeat;
+  return heartbeat;
 }
 
 export async function atomicPublish(canonicalKey, data, validateFn, ttlSeconds, options = {}) {
@@ -539,10 +677,19 @@ export async function atomicPublish(canonicalKey, data, validateFn, ttlSeconds, 
   const payloadValue = options.envelopeMeta && shouldEnvelopeKey(canonicalKey)
     ? buildEnvelope({ ...options.envelopeMeta, data })
     : data;
-  const payload = JSON.stringify(payloadValue);
+  const json = JSON.stringify(payloadValue);
+  // Readers stop inflating at MAX_DECODED_PAYLOAD_BYTES; never publish what they cannot read.
+  if (options.compressPayload && Buffer.byteLength(json, 'utf8') > MAX_DECODED_PAYLOAD_BYTES) {
+    throw new Error(`Payload too large: ${(Buffer.byteLength(json, 'utf8') / 1024 / 1024).toFixed(1)}MB decoded > ${MAX_DECODED_PAYLOAD_BYTES / 1024 / 1024}MB decode limit`);
+  }
+  const payload = options.compressPayload ? encodeGzipPayload(json) : json;
   const payloadBytes = Buffer.byteLength(payload, 'utf8');
-  if (payloadBytes > MAX_PAYLOAD_BYTES) {
-    throw new Error(`Payload too large: ${(payloadBytes / 1024 / 1024).toFixed(1)}MB > 5MB limit`);
+  const maxPayloadBytes = options.maxPayloadBytes ?? MAX_PAYLOAD_BYTES;
+  if (!Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes < 1 || maxPayloadBytes > MAX_SEEDED_VALUE_BYTES) {
+    throw new Error(`Invalid maxPayloadBytes: expected an integer from 1 to ${MAX_SEEDED_VALUE_BYTES}`);
+  }
+  if (payloadBytes > maxPayloadBytes) {
+    throw new Error(`Payload too large: ${(payloadBytes / 1024 / 1024).toFixed(1)}MB > ${maxPayloadBytes / 1024 / 1024}MB limit`);
   }
 
   // Retry the entire 3-call publish unit on transient Upstash failures.
@@ -561,7 +708,10 @@ export async function atomicPublish(canonicalKey, data, validateFn, ttlSeconds, 
   return await withRetry(
     async () => {
       if (options.publishAtomically) {
+        // Renew before staging. Custom publishers can fence their final write in Redis.
+        if (options.lockFence) await options.lockFence.renew();
         await options.publishAtomically({
+          lockFence: options.lockFence,
           canonicalKey,
           payload,
           payloadValue,
@@ -572,15 +722,37 @@ export async function atomicPublish(canonicalKey, data, validateFn, ttlSeconds, 
 
       const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const stagingKey = `${canonicalKey}:staging:${runId}`;
+      // With a lock fence, the canonical SET runs inside Redis only while this
+      // run still holds the seed lock (SM-122).
+      const canonicalCommand = options.lockFence
+        ? fencedSetCommand(options.lockFence, canonicalKey, payload, ttlSeconds)
+        : ttlSeconds
+          ? ['SET', canonicalKey, payload, 'EX', ttlSeconds]
+          : ['SET', canonicalKey, payload];
+      if (maxPayloadBytes > MAX_PAYLOAD_BYTES) {
+        const requestBytes = Math.max(
+          Buffer.byteLength(JSON.stringify(canonicalCommand), 'utf8'),
+          Buffer.byteLength(JSON.stringify(['SET', stagingKey, payload, 'EX', 300]), 'utf8'),
+        );
+        if (requestBytes > MAX_REDIS_REQUEST_BYTES) {
+          const error = new Error(`Redis publish request too large: ${requestBytes} bytes > ${MAX_REDIS_REQUEST_BYTES}-byte limit`);
+          error.nonRetryable = true;
+          throw error;
+        }
+      }
 
       // Write to staging key
-      await redisSet(url, token, stagingKey, payloadValue, 300); // 5 min staging TTL
+      await redisCommand(url, token, ['SET', stagingKey, payload, 'EX', 300]); // 5 min staging TTL
 
       // Overwrite canonical key
-      if (ttlSeconds) {
-        await redisCommand(url, token, ['SET', canonicalKey, payload, 'EX', ttlSeconds]);
-      } else {
-        await redisCommand(url, token, ['SET', canonicalKey, payload]);
+      const canonicalReply = await redisCommand(url, token, canonicalCommand);
+      if (options.lockFence) {
+        try {
+          assertFenceReply(canonicalReply, options.lockFence.lockKey);
+        } catch (err) {
+          await redisDel(url, token, stagingKey).catch(() => {});
+          throw err;
+        }
       }
 
       // Cleanup staging
@@ -627,16 +799,29 @@ export function freshnessMetaDiagnosticsPatch(existingMeta) {
 }
 
 /**
+ * Strict read of the current seed-meta value for a domain/resource.
+ * Returns the bare meta object, or null ONLY when the key is confirmed absent.
+ * Throws on Redis/network errors or malformed payloads so callers can avoid
+ * granting first-failure grace when history could not be read.
+ */
+export async function readExistingSeedMetaStrict(domain, resource) {
+  const { url, token } = getRedisCredentials();
+  const metaKey = `seed-meta:${domain}:${resource}`;
+  const value = await redisGet(url, token, metaKey, { strict: true });
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${metaKey} is not an object`);
+  }
+  return value;
+}
+
+/**
  * Best-effort read of the current seed-meta value for a domain/resource.
  * Returns the bare meta object, or null when missing / unreadable. Never throws.
  */
 export async function readExistingSeedMeta(domain, resource) {
   try {
-    const { url, token } = getRedisCredentials();
-    const metaKey = `seed-meta:${domain}:${resource}`;
-    const value = await redisGet(url, token, metaKey);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    return value;
+    return await readExistingSeedMetaStrict(domain, resource);
   } catch {
     return null;
   }
@@ -651,6 +836,7 @@ export async function writeFreshnessMetadata(
   fetchedAtOverride,
   contentAge,
   metaPatch,
+  options = {},
 ) {
   const { url, token } = getRedisCredentials();
   const metaKey = `seed-meta:${domain}:${resource}`;
@@ -688,8 +874,23 @@ export async function writeFreshnessMetadata(
   // seeder's top-level catch as `FATAL: The operation was aborted due to
   // timeout` → exit 1 (seed-gdelt-intel, issue #5437). redisCommand tags
   // permanent 4xx nonRetryable and 429 with Retry-After; withRetry honors both.
+  //
+  // options.lockFence (runSeed only) makes the SET conditional on the run
+  // still holding its seed lock, so a run that lost the lock cannot stamp
+  // fetchedAt=now over the newer owner's seed-meta (SM-122).
+  const lockFence = options?.lockFence;
   await withRetry(
-    () => redisSet(url, token, metaKey, meta, metaTtl),
+    async () => {
+      if (!lockFence) return redisSet(url, token, metaKey, meta, metaTtl);
+      const reply = await redisCommand(
+        url,
+        token,
+        fencedSetCommand(lockFence, metaKey, JSON.stringify(meta), metaTtl),
+        { label: `seed-meta ${metaKey}` },
+      );
+      assertFenceReply(reply, lockFence.lockKey);
+      return reply;
+    },
     SEED_REDIS_RETRY_ATTEMPTS - 1,
     SEED_REDIS_RETRY_BASE_MS,
   );
@@ -715,6 +916,8 @@ export async function writeFreshnessMetadataSafely(domain, resource, ...rest) {
   try {
     return await writeFreshnessMetadata(domain, resource, ...rest);
   } catch (err) {
+    // Losing the seed lock is an ownership decision, not a bookkeeping blip.
+    if (isSeedLockLostError(err)) throw err;
     console.warn(
       `  WARNING: seed-meta write for ${domain}:${resource} failed after retries (${err?.message || err}) — `
       + `continuing; seed-meta will age and /api/health STALE_SEED is the alarm if this persists`,
@@ -754,8 +957,12 @@ export async function readCanonicalEnvelopeMeta(canonicalKey) {
         if (PERMANENT_4XX_STATUSES.has(resp.status)) {
           err.nonRetryable = true;
         } else if (resp.status === 429) {
-          const retryAfterMs = parseRetryAfterMs(getResponseHeader(resp.headers, 'Retry-After'));
-          if (retryAfterMs != null) err.retryAfterMs = retryAfterMs;
+          const retryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(resp.headers, 'Retry-After'));
+          if (retryAfterMs != null) {
+            err.retryAfterMs = retryAfterMs;
+            // A bounded Redis operation cannot wait out a longer cooldown.
+            if (retryAfterMs > MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+          }
         }
         throw err;
       }
@@ -763,7 +970,7 @@ export async function readCanonicalEnvelopeMeta(canonicalKey) {
     }, 2, 1000);
     if (!data || !data.result) return null;
     let parsed;
-    try { parsed = JSON.parse(data.result); } catch { return null; }
+    try { parsed = parseStoredSeedJson(data.result); } catch { return null; }
     if (!parsed || typeof parsed !== 'object') return null;
     const seed = parsed._seed;
     if (!seed || typeof seed !== 'object') return null;
@@ -809,6 +1016,34 @@ export const PERMANENT_4XX_STATUSES = new Set([400, 401, 403, 404, 410, 413, 422
 // generic crash.
 export const GRACEFUL_FETCH_FAILURE_EXIT_CODE = 75;
 
+/**
+ * Tag a fetch error as an upstream outage the seeder may ride out on last-good
+ * data. Only tagged errors are eligible for runSeed's
+ * allowPreservedFetchFailure exit-0 path; configuration errors and code bugs
+ * stay untagged and keep exiting 75 so Railway still surfaces them.
+ *
+ * @param {Error} err
+ * @returns {Error}
+ */
+export function markPreservableFetchFailure(err) {
+  err.preservableFetchFailure = true;
+  return err;
+}
+
+// Age in minutes of the retained seed-meta, or null when it cannot be read or
+// trusted. Callers treat null as "not fresh" so an unreadable meta fails closed.
+async function readSeedMetaAgeMin(metaKey) {
+  try {
+    const meta = await readCanonicalValue(metaKey);
+    const fetchedAt = meta?.fetchedAt;
+    if (typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt)) return null;
+    const ageMin = (Date.now() - fetchedAt) / 60_000;
+    return ageMin >= 0 ? ageMin : null;
+  } catch {
+    return null;
+  }
+}
+
 // #6396: the seeder fetched its data but its coverage gate refused to publish
 // (and preserved the last-good TTL instead). Distinct from EX_TEMPFAIL so the
 // bundle runner can report PUBLISH_BLOCKED rather than OK for a section whose
@@ -816,14 +1051,12 @@ export const GRACEFUL_FETCH_FAILURE_EXIT_CODE = 75;
 export const PUBLISH_BLOCKED_EXIT_CODE = 76;
 
 // Cap upstream Retry-After hints so a stuck/abusive header can't park the
-// bundle past its section timeoutMs. Mirrors _yahoo-fetch.mjs convention.
-const MAX_RETRY_AFTER_MS = 60_000;
+// bundle past its section timeoutMs.
+export const MAX_RETRY_AFTER_MS = 60_000;
 
 /**
  * Parse `Retry-After` header value (seconds OR HTTP-date). Returns null
  * when missing/unparseable so callers can fall back to default backoff.
- * Duplicates exist in _yahoo-fetch / _gdelt-fetch / _open-meteo-archive —
- * those predate this helper; consolidating them is a separate refactor.
  */
 export function parseRetryAfterMs(value) {
   const parsed = parseRetryAfterUncappedMs(value);
@@ -836,13 +1069,13 @@ export function parseRetryAfterMs(value) {
  * The cap exists so a stuck header cannot park a bundle past its timeout — it
  * bounds how long we SLEEP. But it also erases how far out the server actually
  * pushed us, and that magnitude is exactly what tells us a retry is pointless:
- * groq's daily-quota 429 asks for 1213s, which the cap flattens to 60s. Judging
+ * a provider's daily-quota 429 asked for 1213s, which the cap flattens to 60s. Judging
  * futility on the capped value silently reinstates the bug for any caller whose
  * remaining budget is >= 60s.
  *
  * So: sleep on the capped value, judge on the uncapped one.
  */
-function parseRetryAfterUncappedMs(value) {
+export function parseRetryAfterUncappedMs(value) {
   if (!value) return null;
   const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds > 0) return seconds * 1000;
@@ -851,7 +1084,17 @@ function parseRetryAfterUncappedMs(value) {
   return null;
 }
 
+/** True when a `Retry-After` hint asks for longer than `MAX_RETRY_AFTER_MS`. */
+export function retryAfterExceedsCap(value) {
+  const retryAfterMs = parseRetryAfterUncappedMs(value);
+  return retryAfterMs != null && retryAfterMs > MAX_RETRY_AFTER_MS;
+}
+
 export async function withRetry(fn, maxRetries = 3, delayMs = 1000) {
+  if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 10
+      || !Number.isFinite(delayMs) || delayMs < 0) {
+    throw new RangeError('withRetry requires 0-10 retries and a finite non-negative delay');
+  }
   let lastErr;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -867,8 +1110,15 @@ export async function withRetry(fn, maxRetries = 3, delayMs = 1000) {
         // (typically 429 / 503). Take whichever is longer — the upstream
         // hint OR the exponential backoff — so a generous server hint
         // isn't undercut, and a missing/short hint still gets back-off.
-        const baseWait = delayMs * 2 ** attempt;
-        const wait = err?.retryAfterMs ? Math.max(baseWait, err.retryAfterMs) : baseWait;
+        const capMs = 60_000;
+        const ceiling = Math.min(capMs, delayMs * 2 ** attempt * 1.25);
+        // Keep the existing minimum delay below the cap, then spread workers
+        // across the upper 20% of the capped exponential window.
+        const baseWait = Math.round(ceiling * (0.8 + Math.random() * 0.2));
+        const retryAfterMs = Number(err?.retryAfterMs);
+        // Provider cooldowns can exceed the backoff cap; callers with phase
+        // budgets reject hints that cannot fit before starting another attempt.
+        const wait = Number.isFinite(retryAfterMs) ? Math.max(baseWait, retryAfterMs) : baseWait;
         const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
         console.warn(`  Retry ${attempt + 1}/${maxRetries} in ${wait}ms: ${err.message || err}${cause}`);
         // Test-only cap on the idle wait between attempts (WM_SEED_RETRY_DELAY_MS):
@@ -928,7 +1178,7 @@ export function isRetryableHttpStatus(status) {
  *     aborts the whole provider waterfall rather than failing over.
  *
  * Why the verdict matters — production, seed-insights 2026-08-03 12:10Z/12:20Z:
- * groq answered 429 with "tokens per day (TPD): Limit 100000, Used 100000 …
+ * a provider answered 429 with "tokens per day (TPD): Limit 100000, Used 100000 …
  * try again in 20m13.92s". That 1213s hint was clamped to the 10s ceiling and
  * retried twice, spending 20s of a 60s LLM budget (and of a 120s seed lock) on
  * a daily quota that could not reset for another 20 minutes. Those cycles ran
@@ -948,7 +1198,7 @@ export function httpRetryError(resp, { maxRetryAfterMs, capMs, remainingBudgetMs
     // answers "how long may we sleep", never "is sleeping worth anything". Only
     // the uncapped hint carries the magnitude that settles that, and comparing
     // the capped value instead would reinstate this very bug for any caller
-    // whose budget is >= MAX_RETRY_AFTER_MS (groq's 1213s reads as 60s there).
+    // whose budget is >= MAX_RETRY_AFTER_MS (a 1213s hint reads as 60s there).
     // `>=`: equality is futile for waterfall callers. Sleeping a hint that
     // equals the remaining budget spends the whole remainder; the next
     // withRetry attempt hits usableBudgetMs() <= 0 → createLlmBudgetError and
@@ -1024,6 +1274,23 @@ export async function verifySeedKey(key) {
 }
 
 /**
+ * True when Redis holds exactly `expectedBytes` at `key`. Same timeout and
+ * retry ladder as verifySeedKey, without downloading the value.
+ */
+async function storedLengthMatches(key, expectedBytes) {
+  const { url, token } = getRedisCredentials();
+  const reply = await withRetry(
+    () => redisCommand(url, token, ['STRLEN', key], {
+      label: `Redis STRLEN ${key}`,
+      timeoutMs: SEED_VERIFY_COMMAND_TIMEOUT_MS,
+    }),
+    SEED_REDIS_RETRY_ATTEMPTS - 1,
+    SEED_REDIS_RETRY_BASE_MS,
+  );
+  return reply.result === expectedBytes;
+}
+
+/**
  * Invariant: `seed-meta:*` keys MUST be bare-shape `{fetchedAt, recordCount, ...}`.
  * Health + bundle runner + every legacy reader parses them as top-level.
  * Enveloping them turns every downstream read into `{_seed, data}` which breaks
@@ -1035,31 +1302,44 @@ export function shouldEnvelopeKey(key) {
   return typeof key === 'string' && !key.startsWith('seed-meta:');
 }
 
-export async function writeExtraKey(key, data, ttl, envelopeMeta) {
+export async function writeExtraKey(key, data, ttl, envelopeMeta, options = {}) {
   const { url, token } = getRedisCredentials();
-  const payload = serializeExtraKeyValue(key, data, envelopeMeta);
+  const payload = serializeExtraKeyValue(key, data, envelopeMeta, options);
+  // options.lockFence (runSeed only): write only while the run still holds
+  // its seed lock (SM-122).
+  const lockFence = options?.lockFence;
   // Retry transient Redis timeouts / 5xx / network tears so a single Upstash
   // blip in afterPublish doesn't crash the whole seeder run. Permanent 4xx
   // (auth, payload-too-large) fail fast; 429 honors Retry-After. Mirrors the
   // redisCommand / atomicPublish contract (seed-gdelt-intel PUBLISH_TIMEOUT fix).
   await withRetry(async () => {
-    await redisCommand(url, token, ['SET', key, payload, 'EX', ttl], {
-      label: `Extra key ${key}`,
-      timeoutMs: SEED_EXTRA_KEY_COMMAND_TIMEOUT_MS,
-    });
+    const reply = await redisCommand(
+      url,
+      token,
+      lockFence ? fencedSetCommand(lockFence, key, payload, ttl) : ['SET', key, payload, 'EX', ttl],
+      { label: `Extra key ${key}`, timeoutMs: SEED_EXTRA_KEY_COMMAND_TIMEOUT_MS },
+    );
+    if (lockFence) assertFenceReply(reply, lockFence.lockKey);
   }, SEED_REDIS_RETRY_ATTEMPTS - 1, SEED_REDIS_RETRY_BASE_MS);
   console.log(`  Extra key ${key}: written`);
 }
 
 /** Serialize an extra key exactly as it is persisted to Redis. */
-export function serializeExtraKeyValue(key, data, envelopeMeta) {
+export function serializeExtraKeyValue(key, data, envelopeMeta, options = {}) {
   const value = envelopeMeta && shouldEnvelopeKey(key) ? buildEnvelope({ ...envelopeMeta, data }) : data;
-  return JSON.stringify(value);
+  const json = JSON.stringify(value);
+  if (options?.compressPayload) {
+    if (Buffer.byteLength(json, 'utf8') > MAX_DECODED_PAYLOAD_BYTES) {
+      throw new Error(`Extra key ${key} payload too large: ${(Buffer.byteLength(json, 'utf8') / 1024 / 1024).toFixed(1)}MB decoded > ${MAX_DECODED_PAYLOAD_BYTES / 1024 / 1024}MB decode limit`);
+    }
+    return encodeGzipPayload(json);
+  }
+  return json;
 }
 
 /** Return the UTF-8 size of an extra-key value as Redis receives it. */
-export function extraKeyPayloadBytes(key, data, envelopeMeta) {
-  return Buffer.byteLength(serializeExtraKeyValue(key, data, envelopeMeta), 'utf8');
+export function extraKeyPayloadBytes(key, data, envelopeMeta, options = {}) {
+  return Buffer.byteLength(serializeExtraKeyValue(key, data, envelopeMeta, options), 'utf8');
 }
 
 /**
@@ -1090,6 +1370,32 @@ export function resolveSeedMetaTtl(metaTtlSeconds, dataTtlSeconds) {
   return metaTtlSeconds ?? Math.max(SEED_META_MIN_TTL_SECONDS, dataTtlSeconds || 0);
 }
 
+export const SEED_META_KEY_PREFIX = 'seed-meta:';
+
+/**
+ * Resolve the seed-meta key for a data key. With no override the meta key is
+ * derived (`seed-meta:<dataKey minus :vN>`); an override must be a DISTINCT key
+ * inside the `seed-meta:` namespace.
+ *
+ * #8424: seed-bls-series passed its own data key as the override, so every run
+ * overwrote the series it had just written with the 44-byte heartbeat, on the
+ * 7-day meta TTL, while health — watching the canonical key — read OK for six
+ * months. A wrong override now fails the run before any byte is written
+ * instead of silently erasing the payload it describes.
+ */
+export function resolveSeedMetaKey(dataKey, metaKeyOverride) {
+  if (metaKeyOverride === undefined || metaKeyOverride === null || metaKeyOverride === '') {
+    return `${SEED_META_KEY_PREFIX}${dataKey.replace(/:v\d+$/, '')}`;
+  }
+  if (typeof metaKeyOverride !== 'string' || !metaKeyOverride.startsWith(SEED_META_KEY_PREFIX) || metaKeyOverride === dataKey) {
+    throw new Error(
+      `seed-meta key for ${dataKey} must be a distinct ${SEED_META_KEY_PREFIX}* key, got ${String(metaKeyOverride)} `
+      + '(a colliding override overwrites the data it describes, #8424)',
+    );
+  }
+  return metaKeyOverride;
+}
+
 function buildSeedMeta(recordCount, coverage, extra, fetchedAt = Date.now()) {
   const meta = { fetchedAt, recordCount: recordCount ?? 0 };
   if (coverage) meta.coverage = coverage;
@@ -1106,9 +1412,9 @@ function buildSeedMeta(recordCount, coverage, extra, fetchedAt = Date.now()) {
   return meta;
 }
 
-export async function writeSeedMeta(dataKey, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra) {
+export async function writeSeedMeta(dataKey, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra, options = {}) {
   const { url, token } = getRedisCredentials();
-  const metaKey = metaKeyOverride || `seed-meta:${dataKey.replace(/:v\d+$/, '')}`;
+  const metaKey = resolveSeedMetaKey(dataKey, metaKeyOverride);
   const meta = buildSeedMeta(recordCount, coverage, extra);
   // No data TTL is in scope here — callers that know one resolve it through
   // `resolveSeedMetaTtl` before calling. Bare floor otherwise.
@@ -1116,7 +1422,11 @@ export async function writeSeedMeta(dataKey, recordCount, metaKeyOverride, metaT
   const resp = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': CHROME_UA },
-    body: JSON.stringify(['SET', metaKey, JSON.stringify(meta), 'EX', metaTtl]),
+    // options.lockFence (runSeed only): write only while the run still holds
+    // its seed lock (SM-122).
+    body: JSON.stringify(options?.lockFence
+      ? fencedSetCommand(options.lockFence, metaKey, JSON.stringify(meta), metaTtl)
+      : ['SET', metaKey, JSON.stringify(meta), 'EX', metaTtl]),
     signal: AbortSignal.timeout(5_000),
   });
   if (!resp.ok) {
@@ -1126,19 +1436,23 @@ export async function writeSeedMeta(dataKey, recordCount, metaKeyOverride, metaT
   // Upstash can return HTTP 200 with a command-level error. Treat that as a
   // failed metadata write instead of reporting success while health still
   // points at the previous heartbeat.
-  await parseRedisCommandResponse(resp, `seed-meta ${metaKey}`);
+  const reply = await parseRedisCommandResponse(resp, `seed-meta ${metaKey}`);
+  if (options?.lockFence) assertFenceReply(reply, options.lockFence.lockKey);
   return true;
 }
 
-export async function writeExtraKeyWithMeta(key, data, ttl, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra) {
-  await writeExtraKey(key, data, ttl);
+export async function writeExtraKeyWithMeta(key, data, ttl, recordCount, metaKeyOverride, metaTtlSeconds, coverage, extra, options = {}) {
+  // Resolve (and reject) the meta key BEFORE the data write: a colliding pair
+  // must fail the run with the previous value intact, not after erasing it.
+  const metaKey = resolveSeedMetaKey(key, metaKeyOverride);
+  await writeExtraKey(key, data, ttl, undefined, options);
   // The data TTL is right here, so the meta never has to be the shorter of the
   // two. seed-economy's four EIA weekly keys (21d data, 14d health budget) rode
   // the bare 7d default and went silent-OK for the 14 days in between.
   // `extra` carries the same optional producer diagnostics writeSeedMeta accepts
   // directly (see its contract note) — provenance a caller needs on the meta
   // record, not just inside the data payload.
-  return writeSeedMeta(key, recordCount, metaKeyOverride, resolveSeedMetaTtl(metaTtlSeconds, ttl), coverage, extra);
+  return writeSeedMeta(key, recordCount, metaKey, resolveSeedMetaTtl(metaTtlSeconds, ttl), coverage, extra);
 }
 
 // Some aggregate keys are both the data pointer and the provenance source for
@@ -1165,7 +1479,7 @@ export async function writeExtraKeyWithMetaAtomically({
     throw new Error('Atomic seed-meta publish requires a positive integer TTL');
   }
 
-  const metaKey = metaKeyOverride || `seed-meta:${key.replace(/:v\d+$/, '')}`;
+  const metaKey = resolveSeedMetaKey(key, metaKeyOverride);
   const commands = [
     ['SET', key, JSON.stringify(data), 'EX', dataTtl],
     ['SET', metaKey, JSON.stringify(buildSeedMeta(recordCount, coverage, extra, fetchedAt)), 'EX', metaTtl],
@@ -1273,8 +1587,12 @@ export async function extendExistingTtlDetailed(keys, ttlSeconds = 600, options 
         if (PERMANENT_4XX_STATUSES.has(r.status)) {
           err.nonRetryable = true;
         } else if (r.status === 429) {
-          const retryAfterMs = parseRetryAfterMs(getResponseHeader(r.headers, 'Retry-After'));
-          if (retryAfterMs != null) err.retryAfterMs = retryAfterMs;
+          const retryAfterMs = parseRetryAfterUncappedMs(getResponseHeader(r.headers, 'Retry-After'));
+          if (retryAfterMs != null) {
+            err.retryAfterMs = retryAfterMs;
+            // A bounded Redis operation cannot wait out a longer cooldown.
+            if (retryAfterMs > MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+          }
         }
         throw err;
       }
@@ -1369,12 +1687,15 @@ export function curlFetch(
   url,
   proxyAuth,
   headers = {},
-  { exec = execFileSync, timeoutMs = 15_000 } = {},
+  { exec = execFileSync, timeoutMs = 15_000, maxBuffer } = {},
 ) {
   const curlTimeoutSeconds = Math.max(1, Math.ceil(timeoutMs / 1000));
   const args = ['-sS', '--compressed', '--max-time', String(curlTimeoutSeconds), '-L'];
   if (proxyAuth) {
-    const proxyUrl = /^https?:\/\//i.test(proxyAuth) ? proxyAuth : `http://${proxyAuth}`;
+    const proxyUrl = /^https?:\/\//i.test(proxyAuth) ? proxyAuth : `https://${proxyAuth}`;
+    if (/^http:\/\//i.test(proxyUrl) && process.env.PROXY_ALLOW_INSECURE_HTTP !== '1') {
+      throw new Error('Plain HTTP curl proxies require PROXY_ALLOW_INSECURE_HTTP=1');
+    }
     args.push('-x', proxyUrl);
   }
   for (const [k, v] of Object.entries(headers)) args.push('-H', `${k}: ${v}`);
@@ -1386,6 +1707,10 @@ export function curlFetch(
       encoding: 'utf8',
       timeout: timeoutMs + 5_000,
       stdio: ['pipe', 'pipe', 'pipe'],
+      // Node's execFileSync default is 1 MiB. Callers that download larger
+      // bodies (US HTS chapter notes are ~5 MB) must raise this or curl
+      // succeeds at HTTP 200 and then fails with ENOBUFS.
+      ...(Number.isFinite(maxBuffer) && maxBuffer > 0 ? { maxBuffer } : {}),
     });
   } catch (err) {
     // SECURITY: when curl itself exits non-zero (SSL_ERROR_SYSCALL, "CONNECT tunnel
@@ -1423,12 +1748,19 @@ async function httpsProxyFetchJson(url, proxyAuth, proxyAttempt = 0) {
   return JSON.parse(buffer.toString('utf8'));
 }
 
-export async function httpsProxyFetchRaw(url, proxyAuth, { accept = '*/*', timeoutMs = 20_000, signal, proxyAttempt = 0 } = {}) {
+// `headers` are forwarded to the origin (e.g. an API subscription key); the
+// shared User-Agent is applied unless a caller sets its own.
+export async function httpsProxyFetchRaw(url, proxyAuth, {
+  accept = '*/*', timeoutMs = 20_000, signal, proxyAttempt = 0, headers = {}, onErrorResponse, maxResponseBytes,
+} = {}) {
   const { proxyFetch, parseProxyConfigForAttempt } = createRequire(import.meta.url)('./_proxy-utils.cjs');
   const proxyConfig = parseProxyConfigForAttempt(proxyAuth, proxyAttempt);
   if (!proxyConfig) throw new Error('Invalid proxy auth string');
-  const result = await proxyFetch(url, proxyConfig, { accept, timeoutMs, signal, headers: { 'User-Agent': CHROME_UA } });
-  if (!result.ok) throw Object.assign(new Error(`HTTP ${result.status}`), { status: result.status });
+  const result = await proxyFetch(url, proxyConfig, { accept, timeoutMs, signal, maxResponseBytes, headers: { 'User-Agent': CHROME_UA, ...headers } });
+  if (!result.ok) {
+    onErrorResponse?.(result);
+    throw Object.assign(new Error(`HTTP ${result.status}`), { status: result.status });
+  }
   return { buffer: result.buffer, contentType: result.contentType };
 }
 
@@ -1443,7 +1775,7 @@ export async function httpsProxyFetchRaw(url, proxyAuth, { accept = '*/*', timeo
 // datacenter IP gets rate-limited/blocked on → the whole batch fails. Exported
 // for unit testing (the proxy fetch itself is network-bound and not injectable).
 export function isTransientProxyError(message) {
-  return /HTTP 5\d{2}|522|timeout|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|EPIPE|socket (disconnected|hang up)|TLS connection|tls_get_more_records|packet length too long|SSL routines|secure TLS connection/i.test(message || '');
+  return /HTTP(?:\/1\.[01])? 5\d{2}|522|timeout|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|EPIPE|socket (disconnected|hang up)|TLS connection|tls_get_more_records|packet length too long|SSL routines|secure TLS connection/i.test(message || '');
 }
 
 // Whether the ORIGIN refused this particular egress IP — a failure that a
@@ -1489,6 +1821,18 @@ export function isExitRefusalError(error) {
 
 const FRED_JSON_HEADERS = { Accept: 'application/json', 'User-Agent': CHROME_UA };
 
+function throwIfFredMaintenance(body, contentType) {
+  if (/\btext\/html\b/i.test(contentType || '')
+    && /<h1[^>]*>\s*We(?:['\u2019]ll| will) be back soon!?\s*<\/h1>/i.test(body)) {
+    throw markPreservableFetchFailure(new Error('FRED API is under maintenance'));
+  }
+}
+
+function parseFredJson(body, contentType) {
+  throwIfFredMaintenance(body, contentType);
+  return JSON.parse(body);
+}
+
 // FRED's own edge returns sporadic 5xx on individual series. Observed
 // 2026-08-26: four consecutive 24/24 runs, then `FRED T10Y2Y: fetch failed —
 // direct: HTTP 502` and the same for UNRATE, publishing 22/24 — enough to trip
@@ -1515,14 +1859,22 @@ async function fredDirectFetchJson(url) {
   for (let attempt = 1; attempt <= FRED_DIRECT_ATTEMPTS; attempt += 1) {
     try {
       const r = await fetch(url, { headers: FRED_JSON_HEADERS, signal: AbortSignal.timeout(20_000) });
-      if (r.ok) return await r.json();
+      if (r.ok) {
+        if (/\btext\/html\b/i.test(r.headers?.get?.('content-type') || '')) {
+          return parseFredJson(await r.text(), r.headers.get('content-type'));
+        }
+        return await r.json();
+      }
       throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
     } catch (error) {
       lastError = error;
       if (attempt < FRED_DIRECT_ATTEMPTS && isRetriableFredStatus(error?.status)) {
-        await new Promise((resolve) => setTimeout(resolve, 350 * attempt + Math.random() * 250));
+        if (!(process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0')) {
+          await new Promise((resolve) => setTimeout(resolve, 350 * attempt + Math.random() * 250));
+        }
         continue;
       }
+      if (isRetriableFredStatus(error?.status) || error?.status === 429) markPreservableFetchFailure(error);
       throw error;
     }
   }
@@ -1551,7 +1903,13 @@ export async function fredFetchJson(url, proxyAuth) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       triedExits.push(parseProxyConfigForAttempt(proxyAuth, attempt - 1)?.port ?? '?');
       try {
-        return await httpsProxyFetchJson(url, proxyAuth, attempt - 1);
+        const { buffer, contentType } = await httpsProxyFetchRaw(url, proxyAuth, {
+          accept: 'application/json', proxyAttempt: attempt - 1,
+          onErrorResponse: ({ buffer: errorBody, contentType: errorContentType }) => {
+            throwIfFredMaintenance(errorBody.toString('utf8'), errorContentType);
+          },
+        });
+        return parseFredJson(buffer.toString('utf8'), contentType);
       } catch (proxyErr) {
         lastProxyErr = proxyErr;
         // Two different reasons to try the next exit: the hop broke (transient),
@@ -1560,7 +1918,9 @@ export async function fredFetchJson(url, proxyAuth) {
         // one attempt because the transient predicate matches no 4xx.
         const rotatable = isTransientProxyError(proxyErr.message) || isExitRefusalError(proxyErr);
         if (attempt < 3 && rotatable) {
-          await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 300));
+          if (!(process.env.NODE_TEST_CONTEXT && process.env.WM_SEED_RETRY_DELAY_MS === '0')) {
+            await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 300));
+          }
           continue;
         }
         break;
@@ -1570,7 +1930,15 @@ export async function fredFetchJson(url, proxyAuth) {
     try {
       return await fredDirectFetchJson(url);
     } catch (directErr) {
-      throw Object.assign(new Error(`direct: ${directErr.message}`), { cause: directErr });
+      const proxyMaintenance = lastProxyErr?.preservableFetchFailure === true;
+      const connectTimeout = directErr.cause?.code === 'UND_ERR_CONNECT_TIMEOUT';
+      const directMessage = `${directErr.message}${connectTimeout ? ' (UND_ERR_CONNECT_TIMEOUT)' : ''}`;
+      const message = `${proxyMaintenance ? `proxy: ${lastProxyErr.message}; ` : ''}direct: ${directMessage}`;
+      throw Object.assign(new Error(message), {
+        cause: directErr,
+        preservableFetchFailure: directErr.preservableFetchFailure === true
+          || (proxyMaintenance && (directErr.status === 403 || directErr.name === 'TimeoutError' || connectTimeout)),
+      });
     }
   }
   return fredDirectFetchJson(url);
@@ -1658,11 +2026,19 @@ export function normalizeSdmxPeriod(period) {
  * `normalizeSdmxPeriod()` on every period before storing it as a key.
  * See `scripts/seed-gold-cb-reserves.mjs::fetchIrfclMonthlySeries` for the
  * canonical monthly pattern.
+ *
+ * `release` holds the dataset-level PUBLICATION_DATE and UPDATE_DATE of this
+ * one response, as IMF supplied them, or null when absent, malformed or
+ * ambiguous. They are reference metadata, so the request uses
+ * `attributes=all`: `dsd` omits them and `msd` drops the series attributes.
+ * Neither date names a WEO edition.
+ *
+ * @returns {Promise<{ values: Record<string, Record<string, number>>, release: { publishedAt: string|null, updatedAt: string|null } }>}
  */
-export async function imfSdmxFetchIndicator(indicator, { database = 'WEO', years } = {}) {
+export async function imfSdmxFetchIndicatorWithRelease(indicator, { database = 'WEO', years } = {}) {
   const agencyMap = { WEO: 'IMF.RES', FM: 'IMF.FAD' };
   const agency = agencyMap[database] || 'IMF.RES';
-  const url = `${IMF_SDMX_BASE}/data/dataflow/${agency}/${database}/+/*.${indicator}.A?dimensionAtObservation=TIME_PERIOD&attributes=dsd&measures=all`;
+  const url = `${IMF_SDMX_BASE}/data/dataflow/${agency}/${database}/+/*.${indicator}.A?dimensionAtObservation=TIME_PERIOD&attributes=all&measures=all`;
 
   const json = await withRetry(async () => {
     const r = await fetch(url, {
@@ -1675,21 +2051,26 @@ export async function imfSdmxFetchIndicator(indicator, { database = 'WEO', years
       // 429 (rate limit) and 503 (overloaded) typically carry Retry-After;
       // attach so withRetry can honor the upstream hint.
       if (r.status === 429 || r.status === 503) {
-        err.retryAfterMs = parseRetryAfterMs(r.headers.get('retry-after'));
+        err.retryAfterMs = parseRetryAfterUncappedMs(r.headers.get('retry-after'));
+        if (err.retryAfterMs > MAX_RETRY_AFTER_MS) err.nonRetryable = true;
       }
       throw err;
     }
     return r.json();
   }, 2, 2000);
 
-  const struct = json?.data?.structures?.[0];
   const ds = json?.data?.dataSets?.[0];
-  if (!struct || !ds?.series) return {};
+  const struct = json?.data?.structures?.[Number.isInteger(ds?.structure) ? ds.structure : 0];
+  const release = {
+    publishedAt: imfDatasetDate(struct, ds, 'PUBLICATION_DATE'),
+    updatedAt: imfDatasetDate(struct, ds, 'UPDATE_DATE'),
+  };
+  if (!struct || !ds?.series) return { values: {}, release };
 
   const countryDim = struct.dimensions.series.find(d => d.id === 'COUNTRY');
   const countryDimPos = struct.dimensions.series.findIndex(d => d.id === 'COUNTRY');
   const timeDim = struct.dimensions.observation.find(d => d.id === 'TIME_PERIOD');
-  if (!countryDim || countryDimPos === -1 || !timeDim) return {};
+  if (!countryDim || countryDimPos === -1 || !timeDim) return { values: {}, release };
 
   const countryValues = countryDim.values.map(v => v.id);
   const timeValues = timeDim.values.map(v => v.value || v.id);
@@ -1711,7 +2092,35 @@ export async function imfSdmxFetchIndicator(indicator, { database = 'WEO', years
     }
     if (Object.keys(byYear).length > 0) result[iso3] = byYear;
   }
-  return result;
+  return { values: result, release };
+}
+
+export async function imfSdmxFetchIndicator(indicator, options) {
+  return (await imfSdmxFetchIndicatorWithRelease(indicator, options)).values;
+}
+
+const IMF_RELEASE_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?$/;
+
+function imfDatasetDate(struct, ds, id) {
+  const descriptors = struct?.attributes?.dataSet;
+  if (!Array.isArray(descriptors)) return null;
+  const positions = descriptors.flatMap((d, i) => (d?.id === id ? [i] : []));
+  if (positions.length !== 1) return null;
+  let value = ds?.attributes?.[positions[0]];
+  if (Array.isArray(value)) {
+    if (value.length !== 1) return null;
+    [value] = value;
+  }
+  if (Number.isInteger(value)) {
+    const coded = descriptors[positions[0]].values?.[value];
+    value = coded?.value ?? coded?.id;
+  }
+  if (typeof value !== 'string') return null;
+  const match = IMF_RELEASE_DATE_RE.exec(value);
+  if (!match) return null;
+  const [y, m, d] = match.slice(1, 4).map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  return day.getUTCFullYear() === y && day.getUTCMonth() === m - 1 && day.getUTCDate() === d ? value : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1960,14 +2369,17 @@ export async function fetchYahooFxRatesWithProvenance(fxSymbols, fallbacks = {})
     if (currency === 'USD') { rates['USD'] = 1.0; continue; }
     let price = null;
     try {
-      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`;
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`;
       const resp = await fetch(url, {
         headers: { 'User-Agent': CHROME_UA },
         signal: AbortSignal.timeout(8_000),
       });
       if (resp.ok) {
         const data = await resp.json();
-        price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
+        // meta.regularMarketPrice is rounded to priceHint decimals (IDR 0.0001,
+        // VND 0), so convert with the latest close, which keeps full precision.
+        const closes = data?.chart?.result?.[0]?.indicators?.quote?.[0]?.close;
+        price = Array.isArray(closes) ? closes.findLast(isFinitePositiveRate) : null;
       }
     } catch {}
     if (isFinitePositiveRate(price)) {
@@ -1994,15 +2406,19 @@ export async function fetchYahooFxRatesWithProvenance(fxSymbols, fallbacks = {})
  * accumulated state; missing keys still return null, while read failures throw.
  * Pass includeEnvelopeMeta:true when a cross-seed calculation must bind the
  * payload and its fetchedAt clock to the same atomic Redis GET.
+ * timeoutMs bounds the whole read, body included: raise it for multi-MB keys.
  */
-export async function readSeedSnapshot(canonicalKey, { strict = false, includeEnvelopeMeta = false } = {}) {
+export async function readSeedSnapshot(
+  canonicalKey,
+  { strict = false, includeEnvelopeMeta = false, timeoutMs = 5_000 } = {},
+) {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return null;
   try {
     const resp = await fetch(`${url}/get/${encodeURIComponent(canonicalKey)}`, {
       headers: { Authorization: `Bearer ${token}`, 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!resp.ok) {
       if (strict) throw new Error(`Redis snapshot read failed: HTTP ${resp.status}`);
@@ -2025,7 +2441,7 @@ export async function readSeedSnapshot(canonicalKey, { strict = false, includeEn
     if (!strict && !result) return null;
     let parsed;
     try {
-      parsed = JSON.parse(result);
+      parsed = parseStoredSeedJson(result);
     } catch (cause) {
       if (strict) {
         throw Object.assign(new Error('Redis snapshot read returned malformed stored JSON'), { cause });
@@ -2113,7 +2529,8 @@ export function computeRecordCount({ opts = {}, data, payloadBytes = 0, topicArt
  * Precision is the ONLY safe lever here. Downsampling was measured and REJECTED: miniSparkline
  * autoscales each series to its own min/max, so dropping any extreme rescales the whole curve
  * — 96-point resampling moved the median series 3-4px and cost USDTRY=X 40% of its vertical
- * range. See tests/sparkline-precision.test.mjs.
+ * range. See tests/sparkline-precision.test.mjs. Commodity sparklines use 5-minute bars to
+ * fix their time window (scripts/shared/quote-sparkline.cjs), not to save bytes.
  */
 export const SPARKLINE_SIGNIFICANT_DIGITS = 7;
 
@@ -2166,7 +2583,12 @@ export function finiteObservation(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-export function parseYahooChart(data, symbol) {
+/**
+ * `previousClose` replaces the chart's own. fetchYahooQuoteChart passes the
+ * last completed session's when Yahoo has rolled the chart to a session that
+ * has not traded, where the chart's own equals the price.
+ */
+export function parseYahooChart(data, symbol, { previousClose = null } = {}) {
   const result = data?.chart?.result?.[0];
   const meta = result?.meta;
   if (!meta) return null;
@@ -2177,7 +2599,7 @@ export function parseYahooChart(data, symbol) {
   if (price == null) return null;
   // A zero previous close makes the percentage change infinite, so it is
   // treated as unusable here exactly as the previous `||` chain did.
-  const prevClose = [meta.chartPreviousClose, meta.previousClose]
+  const prevClose = [previousClose, meta.chartPreviousClose, meta.previousClose]
     .map(finiteObservation)
     .find(value => value != null && value !== 0) ?? price;
   const change = prevClose ? ((price - prevClose) / prevClose) * 100 : 0;
@@ -2272,12 +2694,23 @@ export function findLeakedPrePublishFields(rawData, publishData, ekData, ek = {}
 // converts that hang into a normal rejection, which the existing graceful path
 // turns into exit 75 (TTL extended, last-good served, no data lost).
 //
-// The deadline is tied to lockTtlMs — never a fixed value — because seeders
-// legitimately run from ~1min to 40min. A healthy seeder is designed never to
-// outlive its own lock, so lockTtlMs + margin exceeds any legitimate run; the
-// only thing that trips it is a genuine hang. A false trip is itself graceful
-// (exit 75), so the margin errs generous.
+// The standalone deadline is tied to lockTtlMs — never a fixed value — because
+// seeders legitimately run from ~1min to 40min. A healthy seeder is designed
+// never to outlive its own lock, so lockTtlMs + margin exceeds any legitimate
+// run; the only thing that trips it is a genuine hang. A false trip is itself
+// graceful (exit 75), so the margin errs generous.
+//
+// When spawned as a bundle section, that lock-derived ceiling can outlast the
+// runner's section timeoutMs (#8479). resolveFetchDeadlineMs then clamps the
+// fetch deadline to leave FETCH_PHASE_PUBLISH_RESERVE_MS for publish or
+// graceful cleanup before the runner SIGTERMs.
 export const FETCH_PHASE_DEADLINE_MARGIN_MS = 120_000;
+
+// Time left between the fetch-phase deadline and the bundle section timeout so
+// publish (success) or releaseLock + TTL extend (graceful fetch failure) can
+// finish before `_bundle-runner` sends SIGTERM. Matches the 40s headroom used
+// by education-attainment and cross-strait activity seeders.
+export const FETCH_PHASE_PUBLISH_RESERVE_MS = 40_000;
 
 export function raceFetchDeadline(promise, ms, label) {
   let timer;
@@ -2290,26 +2723,89 @@ export function raceFetchDeadline(promise, ms, label) {
   return Promise.race([promise, guard]).finally(() => clearTimeout(timer));
 }
 
+/**
+ * Resolve the fetch-phase wall-clock budget for runSeed.
+ *
+ * Standalone: explicit `fetchPhaseTimeoutMs`, else `lockTtlMs + margin`.
+ * Bundle section: also clamp to `sectionTimeoutMs - publish reserve` so the
+ * graceful path is reachable before the runner's SIGTERM (#8479).
+ *
+ * @param {{
+ *   fetchPhaseTimeoutMs?: number | null,
+ *   lockTtlMs: number,
+ *   sectionTimeoutMs?: number | null,
+ * }} opts
+ * @returns {number}
+ */
+export function resolveFetchDeadlineMs({
+  fetchPhaseTimeoutMs,
+  lockTtlMs,
+  sectionTimeoutMs = null,
+}) {
+  const configured = Number.isFinite(fetchPhaseTimeoutMs) && fetchPhaseTimeoutMs > 0
+    ? fetchPhaseTimeoutMs
+    : lockTtlMs + FETCH_PHASE_DEADLINE_MARGIN_MS;
+  if (!Number.isFinite(sectionTimeoutMs) || sectionTimeoutMs <= 0) {
+    return configured;
+  }
+  // A section shorter than the reserve still needs a positive race target so
+  // hang detection fires rather than waiting forever for SIGTERM.
+  const sectionCap = Math.max(1, sectionTimeoutMs - FETCH_PHASE_PUBLISH_RESERVE_MS);
+  return Math.min(configured, sectionCap);
+}
+
 // Set by _bundle-runner for canonical-clock members that need proof that every
 // publish side effect completed. Standalone seed runs leave it unset.
 export const BUNDLE_COMPLETION_META_KEY_ENV = 'WM_BUNDLE_COMPLETION_META_KEY';
+
+// Set by _bundle-runner to the section's timeoutMs so runSeed can clamp its
+// fetch deadline inside the wall clock that will SIGTERM the child (#8479).
+export const BUNDLE_SECTION_TIMEOUT_MS_ENV = 'BUNDLE_SECTION_TIMEOUT_MS';
+
+/**
+ * Section timeoutMs injected by `_bundle-runner` for the current child.
+ * Standalone seed runs leave it unset.
+ *
+ * @returns {number | null}
+ */
+export function getBundleSectionTimeoutMs() {
+  const raw = Number(process.env[BUNDLE_SECTION_TIMEOUT_MS_ENV]);
+  return Number.isFinite(raw) && raw > 0 ? raw : null;
+}
 
 export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}) {
   const {
     validateFn,
     ttlSeconds,
+    maxPayloadBytes,
     lockTtlMs = 120_000,
     lockAcquireRetries = 2,
     extraKeys,
     // Keys written outside runSeed's normal extra-key phase that still need
     // last-good TTL protection when the primary fetch fails or is skipped.
     preserveKeys = [],
+    // Some sources must keep their original absolute expiry after a failed
+    // refresh. Opt out of renewal without changing the stored value or clock.
+    extendTtlOnFailure = true,
     // Opt-in companion keys whose write TTL differs from the canonical key.
     // Each declaration is preserved at its own TTL; preserveKeys keeps its
     // existing canonical-TTL behavior for backward compatibility.
     preserveKeyTtls = [],
+    // Standalone-cron exit policy. Railway shows exit 75 as a crash, so a
+    // seeder that can serve last-good through a short upstream outage may opt
+    // in to exit 0 on a fetch failure. All of these must hold, else it exits 75:
+    //   - the error is tagged with markPreservableFetchFailure() (an upstream
+    //     outage, never a missing credential or a code bug);
+    //   - Redis confirms the canonical key and seed-meta TTLs were extended;
+    //   - seed-meta fetchedAt is within maxStaleMin, so a chronic outage goes
+    //     back to exit 75 once health would call the data stale;
+    //   - the run is standalone. Under _bundle-runner exit 0 means "keys were
+    //     written" (#6396), so bundle members always keep exit 75.
+    // Requires maxStaleMin. seed-meta is never refreshed on this path.
+    allowPreservedFetchFailure = false,
     beforePublish,
     publishAtomically,
+    compressPayload = false, // store gzip+base64 (see _seed-payload-codec.mjs) when JSON outgrows MAX_PAYLOAD_BYTES
     afterPublish,
     afterValidationSkip,
     afterPreservedValidationSkip,
@@ -2330,6 +2826,18 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     console.error(`  CONTRACT VIOLATION: ${domain}:${resource} extraKeys must be an array`);
     process.exit(1);
   }
+  // A colliding or un-namespaced extraKey meta key would be caught by
+  // writeSeedMeta, but only after the provider fetches and the data write.
+  // Refuse it at config time instead, before any upstream call is spent.
+  for (const ek of Array.isArray(extraKeys) ? extraKeys : []) {
+    if (ek?.metaKey === undefined || ek?.metaKey === null) continue;
+    try {
+      resolveSeedMetaKey(ek.key, ek.metaKey);
+    } catch (err) {
+      console.error(`  CONTRACT VIOLATION: ${domain}:${resource} ${err.message}`);
+      process.exit(1);
+    }
+  }
   if (afterPublish && typeof afterPublish !== 'function') {
     console.error(`  CONTRACT VIOLATION: ${domain}:${resource} afterPublish must be a function`);
     process.exit(1);
@@ -2340,6 +2848,12 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
   }
   if (afterFreshness && typeof afterFreshness !== 'function') {
     console.error(`  CONTRACT VIOLATION: ${domain}:${resource} afterFreshness must be a function`);
+    process.exit(1);
+  }
+  if (allowPreservedFetchFailure && !(Number.isFinite(opts.maxStaleMin) && opts.maxStaleMin > 0)) {
+    console.error(
+      `  CONTRACT VIOLATION: ${domain}:${resource} allowPreservedFetchFailure requires a positive maxStaleMin`,
+    );
     process.exit(1);
   }
   const bundleCompletionMetaKey = String(process.env[BUNDLE_COMPLETION_META_KEY_ENV] ?? '').trim();
@@ -2439,6 +2953,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
   // keeps one Redis pipeline per TTL while allowing explicit declarations to
   // override a key that also appears in the default canonical-TTL cohort.
   const preserveExistingKeys = async (targets) => {
+    if (extendTtlOnFailure === false) return false;
     const ttlByKey = new Map();
     if (targets) {
       for (const target of targets) ttlByKey.set(target.key, target.ttlSeconds);
@@ -2478,6 +2993,27 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     process.exit(0);
   }
 
+  // SM-122: the fetch deadline is lockTtlMs + 120s, so a run can outlive its
+  // lock, and another run can then take it and publish newer data. Renew the
+  // lock while this run works, and fence every publish point on ownership:
+  // the canonical SET and seed-meta SET run inside Redis only while this run
+  // still holds the lock (SEED_LOCK_FENCED_SET_SCRIPT), and the publish phase
+  // re-checks ownership before its first write. A run that lost the lock
+  // exits without publishing and without touching seed-meta.
+  const lockDomain = `${domain}:${resource}`;
+  const lockHeartbeat = startLockHeartbeat(lockDomain, runId, lockTtlMs);
+  const lockFence = {
+    lockKey: `seed-lock:${lockDomain}`,
+    runId,
+    ttlMs: lockTtlMs,
+    renew: () => renewLockIfHeld(lockDomain, runId, lockTtlMs),
+  };
+  // Cheap local check between Redis-fenced writes: the heartbeat already
+  // learned the lock is gone, so stop before the next write group.
+  const assertLockStillHeld = () => {
+    if (lockHeartbeat.state.lost) throw lockHeartbeat.state.lost;
+  };
+
   // SIGTERM handler — installed BEFORE fetch and KEPT installed through
   // publish. _bundle-runner.mjs sends SIGTERM when a section's timeout
   // fires, then SIGKILL after KILL_GRACE_MS (5s). Without a publish-phase
@@ -2502,6 +3038,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
   let currentPhase = 'fetch';
   const sigTermHandler = async () => {
     console.error(`  [${domain}:${resource}] SIGTERM received during ${currentPhase} phase — releasing lock runId=${runId}`);
+    lockHeartbeat.stop();
     try {
       if (currentPhase === 'fetch') {
         await Promise.allSettled([
@@ -2517,6 +3054,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       // process.exit does not drain in-flight promises — flush any
       // fire-and-forget llm_call telemetry (bounded by its 1.5s fetch
       // timeout; the runner's 5s SIGKILL grace leaves room).
+      redisByteReporting.flush();
       try { await flushPendingLlmEvents(); } catch { /* never block exit */ }
       process.exit(143);
     }
@@ -2527,13 +3065,32 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
   // Raced against a wall-clock deadline so a non-settling await inside fetchFn
   // (see raceFetchDeadline above, issue #4786) surfaces as a catchable
   // rejection instead of hanging the process into an exit-13 red badge.
-  const fetchDeadlineMs = Number.isFinite(fetchPhaseTimeoutMs) && fetchPhaseTimeoutMs > 0
-    ? fetchPhaseTimeoutMs
-    : lockTtlMs + FETCH_PHASE_DEADLINE_MARGIN_MS;
+  // When spawned by the bundle runner, also clamp to the section timeout so
+  // this graceful path fires before the runner's SIGTERM (#8479).
+  const sectionTimeoutMs = getBundleSectionTimeoutMs();
+  const unconstrainedDeadlineMs = resolveFetchDeadlineMs({
+    fetchPhaseTimeoutMs,
+    lockTtlMs,
+    sectionTimeoutMs: null,
+  });
+  const fetchDeadlineMs = resolveFetchDeadlineMs({
+    fetchPhaseTimeoutMs,
+    lockTtlMs,
+    sectionTimeoutMs,
+  });
+  if (sectionTimeoutMs != null && fetchDeadlineMs < unconstrainedDeadlineMs) {
+    console.warn(
+      `  [${domain}:${resource}] fetch deadline clamped ${unconstrainedDeadlineMs}ms → ${fetchDeadlineMs}ms `
+      + `to fit bundle section timeout ${sectionTimeoutMs}ms (issue #8479)`,
+    );
+  }
   let data;
+  // Absolute wall-clock deadline of the fetch race, for fetchers with optional
+  // work that must stop in time to publish what they already have.
+  const fetchDeadlineAtMs = Date.now() + fetchDeadlineMs;
   try {
     data = await raceFetchDeadline(
-      withRetry(() => fetchFn({ runStartedAtMs: startMs })),
+      withRetry(() => fetchFn({ runId, runStartedAtMs: startMs, fetchDeadlineAtMs })),
       fetchDeadlineMs,
       `${domain}:${resource}`,
     );
@@ -2555,7 +3112,41 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
     console.error(`  FETCH FAILED: ${err.message || err}${cause}`);
 
-    await preserveExistingKeys();
+    if (opts.recordInitialFetchFailure === true) {
+      try {
+        const { url, token } = getRedisCredentials();
+        await redisCommand(url, token, ['SET', `seed-meta:${domain}:${resource}`, JSON.stringify({
+          status: 'error', firstFailureAt: startMs, recordCount: 0, runId,
+        }), 'NX']);
+      } catch {
+        console.warn(`  [${domain}:${resource}] initial failure receipt could not be stored`);
+      }
+    }
+
+    const preserved = await preserveExistingKeys();
+
+    if (
+      allowPreservedFetchFailure === true
+      && err?.preservableFetchFailure === true
+      && preserved
+      && sectionTimeoutMs == null
+    ) {
+      const ageMin = await readSeedMetaAgeMin(`seed-meta:${domain}:${resource}`);
+      if (ageMin != null && ageMin <= opts.maxStaleMin) {
+        // Distinct marker: this tick failed, but it is not the exit-75
+        // "Failed gracefully" outcome that log triage counts as a crash.
+        console.log(`\n=== Refresh failed; last-good retained (${Math.round(durationMs)}ms) ===`);
+        console.warn(
+          `  [${domain}:${resource}] last-good is ${Math.round(ageMin)}min old (maxStaleMin ${opts.maxStaleMin}); `
+          + 'exiting 0 without refreshing seed-meta',
+        );
+        await exitAfterTelemetryFlush(0);
+      }
+      console.warn(
+        `  [${domain}:${resource}] last-good age ${ageMin == null ? 'unknown' : `${Math.round(ageMin)}min`} `
+        + `is not within maxStaleMin ${opts.maxStaleMin}; exiting ${GRACEFUL_FETCH_FAILURE_EXIT_CODE}`,
+      );
+    }
 
     console.log(`\n=== Failed gracefully (${Math.round(durationMs)}ms) ===`);
     await exitAfterTelemetryFlush(GRACEFUL_FETCH_FAILURE_EXIT_CODE);
@@ -2566,6 +3157,10 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
 
   // Phase 2: Publish to Redis (rethrow on failure — data was fetched but not stored)
   try {
+    // Ownership gate before any publish-phase write (canonical, extra keys,
+    // hooks, seed-meta, TTL preservation). Renews the lease on success.
+    await lockFence.renew();
+
     // Content-age contract: invoke contentMeta on RAW fetcher output BEFORE
     // publishTransform runs. This lets seeders carry pre-publish helper fields
     // (e.g. _publishedAtIsSynthetic) on items that contentMeta reads, then
@@ -2677,6 +3272,19 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
         await exitAfterTelemetryFlush(0);
       }
 
+      // A seeder that reached its upstream but was refused, or received nothing it may
+      // publish, declares `publishBlocked` (the reason) on that run. Last-good stays,
+      // seed-meta keeps its clock, and the bundle runner reports PUBLISH_BLOCKED, not ok.
+      if (data?.publishBlocked) {
+        console.warn(
+          `  PUBLISH BLOCKED: ${data.publishBlocked} — published nothing, `
+          + (preserved ? 'last-good TTL extended.' : 'and there is no complete last-good to preserve.'),
+        );
+        console.log(`\n=== Done (${Math.round(durationMs)}ms, PUBLISH BLOCKED) ===`);
+        await releaseLock(`${domain}:${resource}`, runId);
+        await exitAfterTelemetryFlush(PUBLISH_BLOCKED_EXIT_CODE);
+      }
+
       if (!preserved) {
         console.error(`  FAILURE: declareRecords returned 0 and last-good preservation failed — one or more keys are missing or could not be extended`);
         console.log(`\n=== Done (${Math.round(durationMs)}ms, RETRY FAILED) ===`);
@@ -2693,12 +3301,15 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     try {
       publishResult = await atomicPublish(canonicalKey, publishData, validateFn, ttlSeconds, {
         envelopeMeta,
+        maxPayloadBytes,
         beforePublish: beforePublish
-          ? () => beforePublish(data, { canonicalKey, ttlSeconds, runId })
+          ? () => beforePublish(data, { canonicalKey, ttlSeconds, runId, lockFence })
           : undefined,
         publishAtomically: publishAtomically
           ? (publishContext) => publishAtomically(data, { ...publishContext, runId })
           : undefined,
+        compressPayload,
+        lockFence,
       });
     } catch (error) {
       // An atomic publisher either switches its complete key cohort or leaves
@@ -2708,6 +3319,9 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       // A thrown `beforePublish` is the same shape: it runs ahead of every
       // canonical/extra write, so the prior cohort is likewise untouched and the
       // deep coverage rejections that live there must not cost last-good TTLs.
+      // A lost seed lock goes straight to the lock-lost exit below: the keys
+      // now belong to the run that holds the lock.
+      if (isSeedLockLostError(error)) throw error;
       if (publishAtomically || beforePublish) {
         const preserved = await preserveExistingKeys().catch(() => false);
         if (!preserved) {
@@ -2725,6 +3339,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
         ttlSeconds,
         recordCount: contractRecordCount,
         runId,
+        lockFence,
         preservationSucceeded: preserved,
       };
       // Some rejected snapshots carry failure evidence that must survive even
@@ -2736,12 +3351,20 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       let validationSkipResult = null;
       let validationSkipMetaRead = false;
       let validationSkipExistingMeta = null;
+      let validationSkipExistingMetaReadFailed = false;
       if (!strictFailure && afterValidationSkip) {
-        validationSkipExistingMeta = await readExistingSeedMeta(domain, resource);
+        try {
+          validationSkipExistingMeta = await readExistingSeedMetaStrict(domain, resource);
+        } catch {
+          validationSkipExistingMeta = null;
+          validationSkipExistingMetaReadFailed = true;
+        }
         validationSkipMetaRead = true;
+        assertLockStillHeld();
         validationSkipResult = await afterValidationSkip(data, {
           ...validationSkipContext,
           existingSeedMeta: validationSkipExistingMeta,
+          existingSeedMetaReadFailed: validationSkipExistingMetaReadFailed,
         });
       }
       if (strictFailure) {
@@ -2801,6 +3424,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
             canonicalMeta.fetchedAt,
             canonicalMeta.contentAge,
             Object.keys(preservedDiagnostics).length > 0 ? preservedDiagnostics : null,
+            { lockFence },
           );
           console.log(
             `  SKIPPED: validation failed (empty/partial fetch) — seed-meta mirrors canonical ` +
@@ -2817,6 +3441,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
             domain, resource, 0, opts.sourceVersion, ttlSeconds,
             undefined, undefined,
             Object.keys(currentSkipDiagnostics).length > 0 ? currentSkipDiagnostics : null,
+            { lockFence },
           );
           console.log(`  SKIPPED: validation failed (empty data) — seed-meta refreshed (recordCount=0), existing cache TTL extended`);
         }
@@ -2848,6 +3473,9 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     // the canonical one.
     if (extraKeys) {
       for (const ek of extraKeys) {
+        // Stop at the first key once the heartbeat has seen the lock go; each
+        // write below is also fenced inside Redis.
+        assertLockStillHeld();
         // skipWhenEmpty needs a resolved recordCount, which only exists in
         // contract mode (declareRecords). Warn loudly on misconfig instead of
         // silently writing the empty payload the flag was meant to guard against.
@@ -2896,6 +3524,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
           // allowMissingOnSkip key that has not been written yet), or a real
           // preservation failure / unconfirmed pipeline result.
           if (shouldSkipEmptyExtraKey(ek, ekCount)) {
+            assertLockStillHeld();
             const preservation = await extendExistingTtlDetailed(
               [ek.key],
               ek.ttl || ttlSeconds || 600,
@@ -2934,28 +3563,36 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
           );
           await exitAfterTelemetryFlush(1);
         }
-        await writeExtraKey(ek.key, ekData, ek.ttl || ttlSeconds, ekEnvelope);
+        await writeExtraKey(ek.key, ekData, ek.ttl || ttlSeconds, ekEnvelope, { lockFence });
         if (contractMode && ek.metaKey) {
           const metaExtra = typeof ek.metaExtra === 'function'
             ? ek.metaExtra(ekData, data)
             : ek.metaExtra;
-          const wroteMeta = await writeSeedMeta(
-            ek.key,
-            ekEnvelope?.recordCount ?? 0,
-            ek.metaKey,
-            // Same data TTL the writeExtraKey above just used, so a long-lived
-            // extra key can't outlive the meta that reports on it.
-            resolveSeedMetaTtl(ek.metaTtlSeconds, ek.ttl || ttlSeconds),
-            ek.coverage,
-            metaExtra,
-          );
+          let wroteMeta = false;
+          try {
+            wroteMeta = await writeSeedMeta(
+              ek.key,
+              ekEnvelope?.recordCount ?? 0,
+              ek.metaKey,
+              // Same data TTL the writeExtraKey above just used, so a long-lived
+              // extra key can't outlive the meta that reports on it.
+              resolveSeedMetaTtl(ek.metaTtlSeconds, ek.ttl || ttlSeconds),
+              ek.coverage,
+              metaExtra,
+              { lockFence },
+            );
+          } catch (err) {
+            if (ek.metaCritical || isSeedLockLostError(err)) throw err;
+            console.warn(`  Extra key ${ek.key}: seed-meta ${ek.metaKey} write failed; freshness will age: ${err.message}`);
+          }
           if (!wroteMeta && ek.metaCritical) throw new Error(`Extra key ${ek.key}: seed-meta ${ek.metaKey} write failed`);
         }
       }
     }
 
+    assertLockStillHeld();
     const afterPublishResult = afterPublish
-      ? await afterPublish(data, { canonicalKey, ttlSeconds, recordCount, runId })
+      ? await afterPublish(data, { canonicalKey, ttlSeconds, recordCount, runId, lockFence })
       : null;
 
     // Mirror content-age fields into seed-meta when the seeder opted in.
@@ -2982,6 +3619,7 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
       undefined,            // fetchedAtOverride — success path uses now
       successContentAge,
       afterPublishResult?.freshnessMetaPatch,
+      { lockFence },
     );
     if (afterFreshness) {
       if (meta == null) {
@@ -3015,6 +3653,8 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
           runId,
         },
         Math.max(7 * 24 * 60 * 60, ttlSeconds || 0),
+        undefined,
+        { lockFence },
       );
     }
 
@@ -3025,16 +3665,29 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
         ? afterPublishResult.completionState
         : (contractState || 'LEGACY');
     logSeedResult(domain, recordCount, durationMs, {
+      runId,
+      canonicalKey,
+      fetchedAt: envelopeMeta?.fetchedAt ?? meta?.fetchedAt ?? null,
+      ...(contentAgeOptedIn ? { newestItemAt: contentNewestAt, oldestItemAt: contentOldestAt, maxContentAgeMin } : {}),
       payloadBytes,
       contractMode,
       state: completionState,
     });
 
     // Verify (best-effort: write already succeeded, don't fail the job on transient read issues)
+    // The first attempt compares the stored length with the bytes just published.
+    // Anything but an exact match (missing key, changed value, STRLEN refused)
+    // leaves the verdict to the full read. It proves length, not content. Only a
+    // plain object or array qualifies: null, Infinity or a toJSON result can store
+    // a matching length that readers unwrap to nothing.
+    const lengthProvesPublish = publishData !== null && typeof publishData === 'object'
+      && typeof publishData.toJSON !== 'function';
     let verified = false;
     for (let attempt = 0; attempt < SEED_VERIFY_ATTEMPTS; attempt++) {
       try {
-        verified = !!(await verifySeedKey(canonicalKey));
+        verified = attempt === 0 && lengthProvesPublish
+          ? await storedLengthMatches(canonicalKey, payloadBytes)
+          : !!(await verifySeedKey(canonicalKey));
         if (verified) break;
         if (attempt < SEED_VERIFY_ATTEMPTS - 1) {
           await new Promise(r => setTimeout(r, SEED_VERIFY_RETRY_DELAY_MS));
@@ -3055,6 +3708,29 @@ export async function runSeed(domain, resource, canonicalKey, fetchFn, opts = {}
     await releaseLock(`${domain}:${resource}`, runId);
     await exitAfterTelemetryFlush(0);
   } catch (err) {
+    lockHeartbeat.stop();
+    if (isSeedLockLostError(err)) {
+      const durationMs = Date.now() - startMs;
+      if (err.holder) {
+        // Same outcome as the acquire-time lock-contention skip: the run that
+        // now holds the lock publishes this tick and owns its seed-meta.
+        console.warn(
+          `  SKIPPED: seed lock ${err.lockKey} was taken over by run ${err.holder} before this run (${runId}) `
+          + 'finished publishing — remaining writes and seed-meta left to that run',
+        );
+        console.log(`\n=== Done (${Math.round(durationMs)}ms, LOCK LOST) ===`);
+        await exitAfterTelemetryFlush(0);
+      }
+      // No run owns the tick: keep last-good alive and report a graceful
+      // failure so the next tick retries. seed-meta is not touched.
+      console.warn(
+        `  SKIPPED: seed lock ${err.lockKey} expired before this run (${runId}) finished publishing `
+        + '— remaining writes and seed-meta skipped',
+      );
+      await preserveExistingKeys().catch(() => false);
+      console.log(`\n=== Failed gracefully (${Math.round(durationMs)}ms, lock expired) ===`);
+      await exitAfterTelemetryFlush(GRACEFUL_FETCH_FAILURE_EXIT_CODE);
+    }
     await releaseLock(`${domain}:${resource}`, runId);
     throw err;
   }

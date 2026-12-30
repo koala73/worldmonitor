@@ -1,0 +1,196 @@
+name: Sentry Autofix (shadow)
+
+# Every hour an agent triages new, regressed or escalating Sentry issues (scripts/sentry-autofix/select.mjs has
+# the rule), and for a product bug writes a test and a fix in a sandbox. A verify step re-runs its tests on the
+# base commit (they must fail) and with the fix (they must pass). Shadow mode: the result is one issue per
+# attempt in the private report repo (AUTOFIX_REPORT_REPO). Nothing is pushed, no pull request is opened and
+# Sentry is not changed.
+#
+# This repository is public, so its run logs are too. Sentry events can be written by anyone who can make the
+# site throw, and a test the agent writes is code. So: the agent edits only a scratch tree and runs tests only as
+# a separate account with an empty environment and no network; the event, the agent's report and the patch go
+# only to the private repo; the log and step summary carry short IDs, verdicts and costs. No step saves a cache,
+# since a cache written here would be restored by other workflows on main. scripts/sentry-autofix/sandbox.sh
+# lists what the agent can reach.
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+    inputs:
+      short_id:
+        description: 'Triage this issue only (WORLDMONITOR-XXX), ignoring the selection rule and caps'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: sentry-autofix
+  cancel-in-progress: false
+
+env:
+  AUTOFIX_REPORT_REPO: koala73/worldmonitor-autofix
+  AUTOFIX_TEST_USER: autofix-test
+  WORK: /tmp/autofix
+
+jobs:
+  select:
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      candidates: ${{ steps.select.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/sentry-autofix
+            scripts/lib/main-module.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      # A missing secret fails loudly here, before any agent spend, rather than running attempts nothing records.
+      - name: Check secrets
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AUTOFIX_REPORT_TOKEN: ${{ secrets.AUTOFIX_REPORT_TOKEN }}
+        run: |
+          missing=()
+          [ -n "$SENTRY_AUTH_TOKEN" ] || missing+=(SENTRY_AUTH_TOKEN)
+          [ -n "$ANTHROPIC_API_KEY" ] || missing+=(ANTHROPIC_API_KEY)
+          [ -n "$AUTOFIX_REPORT_TOKEN" ] || missing+=(AUTOFIX_REPORT_TOKEN)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing secrets: ${missing[*]}. AUTOFIX_REPORT_TOKEN is a fine-grained token with Issues read/write on $AUTOFIX_REPORT_REPO."
+            exit 1
+          fi
+
+      - name: Select issues
+        id: select
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          AUTOFIX_REPORT_TOKEN: ${{ secrets.AUTOFIX_REPORT_TOKEN }}
+          SHORT_ID: ${{ inputs.short_id }}
+        run: |
+          if [ -n "$SHORT_ID" ]; then
+            node scripts/sentry-autofix/select.mjs resolve "$SHORT_ID" --out candidates.json
+          else
+            node scripts/sentry-autofix/select.mjs select --out candidates.json
+          fi
+          echo "candidates=$(cat candidates.json)" >> "$GITHUB_OUTPUT"
+
+  triage:
+    needs: select
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && needs.select.outputs.candidates != '[]'
+    runs-on: ubuntu-latest
+    # About 5 minutes of installs, at most 40 for the agent and 15 for the verify runs, then the report.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        candidate: ${{ fromJSON(needs.select.outputs.candidates) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # No `cache:` here: setup-node would save a cache this job's agent-written code could have shaped.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install Claude Code
+        run: |
+          timeout 300 npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.327
+          claude --version
+
+      # The accounts tests run as: one for the agent's own runs and one per verify run (-red, -green, -related),
+      # each owning only its own tree, so one run cannot change what a later one executes. None may read this
+      # job's process environment (which holds the API key during the agent step) or reach the network (a test
+      # could otherwise send out anything it can read).
+      - name: Create the sandbox accounts
+        run: |
+          set -euo pipefail
+          for account in "$AUTOFIX_TEST_USER" "$AUTOFIX_TEST_USER-red" "$AUTOFIX_TEST_USER-green" "$AUTOFIX_TEST_USER-related"; do
+            sudo useradd --create-home "$account"
+            if sudo -n -u "$account" cat "/proc/$$/environ" > /dev/null 2>&1; then
+              echo "::error::$account can read /proc/$$/environ."
+              exit 1
+            fi
+            uid="$(id -u "$account")"
+            sudo iptables -I OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT
+            sudo ip6tables -I OUTPUT -m owner --uid-owner "$uid" ! -o lo -j REJECT
+            if sudo -n -u "$account" curl -sS --max-time 10 -o /dev/null https://api.github.com 2>/dev/null; then
+              echo "::error::$account can reach the network."
+              exit 1
+            fi
+          done
+          echo "The sandbox accounts cannot read this job's environment or reach the network."
+
+      - name: Prepare the sandbox
+        env:
+          BASE_SHA: ${{ github.sha }}
+        run: bash scripts/sentry-autofix/sandbox.sh prepare
+
+      - name: Fetch the Sentry event
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          ISSUE_ID: ${{ matrix.candidate.id }}
+        run: node scripts/sentry-autofix/select.mjs event "$ISSUE_ID" --out "$WORK/out/event.json"
+
+      # The ledger entry exists before any agent spend, so a run that times out or loses its runner still counts
+      # against the caps and the retry window. The last step rewrites this issue with the result.
+      - name: Reserve the attempt
+        env:
+          AUTOFIX_REPORT_TOKEN: ${{ secrets.AUTOFIX_REPORT_TOKEN }}
+          SHORT_ID: ${{ matrix.candidate.shortId }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/sentry-autofix/report.mjs --reserve --short-id "$SHORT_ID" --work "$WORK" --run-url "$RUN_URL"
+
+      - name: Run the agent
+        timeout-minutes: 40
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: bash scripts/sentry-autofix/sandbox.sh agent
+
+      - name: Collect the patch
+        if: always()
+        run: bash scripts/sentry-autofix/sandbox.sh patch
+
+      # No secrets in this step. It builds fresh trees from the base commit, so nothing the agent touched counts.
+      - name: Verify the patch
+        if: always()
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          if [ -f "$WORK/patch.diff" ] && grep -q '^diff --git ' "$WORK/patch.diff"; then
+            node scripts/sentry-autofix/verify.mjs --patch "$WORK/patch.diff" --repo "$GITHUB_WORKSPACE" \
+              --dir "$WORK/verify-trees" --base "$BASE_SHA" --out "$WORK/verify"
+          else
+            echo "No patch to verify."
+          fi
+          for account in "$AUTOFIX_TEST_USER" "$AUTOFIX_TEST_USER-red" "$AUTOFIX_TEST_USER-green" "$AUTOFIX_TEST_USER-related"; do
+            sudo -n pkill -KILL -u "$account" || true
+          done
+
+      # Rewrites the reserved ledger issue with the result (or opens one if the run failed before reserving).
+      - name: File the report
+        if: always()
+        env:
+          AUTOFIX_REPORT_TOKEN: ${{ secrets.AUTOFIX_REPORT_TOKEN }}
+          SHORT_ID: ${{ matrix.candidate.shortId }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/sentry-autofix/report.mjs --short-id "$SHORT_ID" --work "$WORK" --run-url "$RUN_URL"

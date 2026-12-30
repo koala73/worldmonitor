@@ -1,6 +1,6 @@
 /**
  * Publish job: builds compact WorldMonitor snapshot payloads and writes to Redis.
- * Runs as an independent Railway cron service (02:30 UTC daily) after aggregate.
+ * Runs as an independent Railway cron service (02:30-05:30 UTC, hourly) after aggregate.
  * This is the handoff point between consumer-prices-core and WorldMonitor.
  */
 import {
@@ -10,8 +10,11 @@ import {
   buildMoversSnapshot,
   buildOverviewSnapshot,
   buildRetailerSpreadSnapshot,
+  type BasketRowLoader,
 } from '../snapshots/worldmonitor.js';
+import { type BasketRow, getBasketRows } from '../basket-observations.js';
 import { buildCoverageSnapshot } from '../snapshots/coverage.js';
+import { type MarketCoverageSnapshot } from '../ops/coverage.js';
 import { loadAllBasketConfigs, loadAllRetailerConfigs } from '../config/loader.js';
 import { closePool } from '../db/client.js';
 
@@ -40,13 +43,17 @@ function recordCount(data: unknown): number {
   return Array.isArray(arr) ? arr.length : 1;
 }
 
-async function upstashCommand(url: string, token: string, command: unknown[]): Promise<void> {
+async function upstashCommand(url: string, token: string, command: unknown[]): Promise<unknown> {
   const resp = await fetch(url, {
+    signal: AbortSignal.timeout(10_000),
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(command),
   });
   if (!resp.ok) throw new Error(`Upstash ${command[0]} failed: HTTP ${resp.status}`);
+  const body = await resp.json() as { result?: unknown; error?: string };
+  if (body.error || !Object.hasOwn(body, 'result')) throw new Error(`Upstash ${command[0]} failed`);
+  return body.result;
 }
 
 // Seed envelope shape — mirrored from scripts/_seed-envelope-source.mjs.
@@ -72,6 +79,38 @@ function buildEnvelope(data: unknown, count: number): { _seed: Record<string, un
   };
 }
 
+const SNAPSHOT_WRITE_COVERAGE = { completedPages: 1, failedPages: 0, completionRatio: 1, rejectedCount: 0 };
+
+function buildCoverageMeta(coverage: MarketCoverageSnapshot) {
+  return {
+    status: coverage.status,
+    completedPages: coverage.completedPages,
+    failedPages: coverage.failedPages,
+    completionRatio: coverage.completionRatio ?? 0,
+    rejectedCount: coverage.rejectedCount,
+    failureReasons: coverage.failureReasons,
+    retailers: coverage.retailers,
+  };
+}
+
+// Keep data and its count together. A retained-clock write compares the raw
+// metadata read below so it cannot overwrite a concurrent publisher's result.
+// JSON is encoded in JS, not Lua cjson, which changes nested empty arrays to {}.
+const PUBLISH_SNAPSHOT = `
+if ARGV[5] == 'retained' and (redis.call('GET', KEYS[2]) or '') ~= ARGV[4] then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+if ARGV[3] ~= '' then
+  if ARGV[5] == 'fresh' then
+    redis.call('SET', KEYS[2], ARGV[3], 'EX', tonumber(ARGV[2]) * 2)
+  else
+    redis.call('SET', KEYS[2], ARGV[3], 'XX', 'KEEPTTL')
+  end
+end
+return 1
+`;
+
 async function writeSnapshot(
   url: string,
   token: string,
@@ -79,46 +118,43 @@ async function writeSnapshot(
   data: unknown,
   ttlSeconds: number,
   advanceSeedMeta = true,
-  coverage?: {
-    status?: string;
-    pagesOk: number;
-    pagesFailed: number;
-    rejectedCount: number;
-    completionRatio?: number | null;
-    failureReasons?: Record<string, number>;
-    retailers?: unknown[];
-  },
+  coverage?: MarketCoverageSnapshot,
 ): Promise<void> {
   const count = recordCount(data);
   // Envelope the canonical payload. Legacy seed-meta:<key> is still written
   // below so unmigrated readers keep working during dual-write.
   const envelope = buildEnvelope(data, count);
   const json = JSON.stringify(envelope);
-  await upstashCommand(url, token, ['SET', key, json, 'EX', ttlSeconds]);
+  const metaKey = makeKey(['seed-meta', key]);
+  const coverageMeta = coverage ? buildCoverageMeta(coverage) : undefined;
+  let metaJson = '';
+  let retainedJson = '';
   if (advanceSeedMeta) {
-    const meta: Record<string, unknown> = { fetchedAt: Date.now(), recordCount: count };
-    if (coverage) {
-      const completionRatio = coverage.completionRatio ?? (coverage.pagesOk + coverage.pagesFailed > 0
-        ? Number((coverage.pagesOk / (coverage.pagesOk + coverage.pagesFailed)).toFixed(4))
-        : 0);
-      meta.coverage = {
-        ...(coverage.status ? { status: coverage.status } : {}),
-        completedPages: coverage.pagesOk,
-        failedPages: coverage.pagesFailed,
-        completionRatio,
-        rejectedCount: coverage.rejectedCount,
-        ...(coverage.failureReasons ? { failureReasons: coverage.failureReasons } : {}),
-        ...(coverage.retailers ? { retailers: coverage.retailers } : {}),
-      };
-    }
-    await upstashCommand(url, token, [
-      'SET',
-      makeKey(['seed-meta', key]),
-      JSON.stringify(meta),
-      'EX',
-      ttlSeconds * 2,
-    ]);
+    metaJson = JSON.stringify({
+      fetchedAt: Date.now(),
+      recordCount: count,
+      coverage: coverageMeta ?? SNAPSHOT_WRITE_COVERAGE,
+    });
+  } else {
+    const retained = await upstashCommand(url, token, ['GET', metaKey]);
+    retainedJson = typeof retained === 'string' ? retained : '';
+    try {
+      const meta = JSON.parse(retainedJson);
+      if (
+        meta && !Array.isArray(meta)
+        && typeof meta.fetchedAt === 'number' && Number.isFinite(meta.fetchedAt) && meta.fetchedAt > 0
+      ) {
+        // Count and market coverage describe the replacement payload. The
+        // timestamp and TTL still come from the last fresh publication.
+        metaJson = JSON.stringify({ ...meta, recordCount: count, ...(coverageMeta && { coverage: coverageMeta }) });
+      }
+    } catch { /* Preserve missing/unreadable metadata without inventing freshness. */ }
   }
+  const published = await upstashCommand(url, token, [
+    'EVAL', PUBLISH_SNAPSHOT, 2, key, metaKey, json, ttlSeconds,
+    metaJson, retainedJson, advanceSeedMeta ? 'fresh' : 'retained',
+  ]);
+  if (published !== 1) throw new Error(`Snapshot publication not confirmed for ${key}`);
   logger.info(`  wrote ${key} (${json.length} bytes, records=${count}, ttl=${ttlSeconds}s, meta=${advanceSeedMeta})`);
 }
 
@@ -161,6 +197,19 @@ export async function publishAll() {
     let pagesOk = 0;
     let pagesFailed = 0;
     let pagesSkipped = 0;
+    const basketRows = new Map<string, Promise<BasketRow[]>>();
+    const loadBasketRows: BasketRowLoader = (slug, market) => {
+      let rows = basketRows.get(slug);
+      if (!rows) {
+        const pending = getBasketRows(slug, market);
+        pending.catch(() => {
+          if (basketRows.get(slug) === pending) basketRows.delete(slug);
+        });
+        basketRows.set(slug, pending);
+        rows = pending;
+      }
+      return rows;
+    };
 
     try {
       const coverage = await buildCoverageSnapshot(marketCode);
@@ -171,15 +220,7 @@ export async function publishAll() {
         coverage,
         TTL,
         advanceSeedMeta,
-        {
-          pagesOk: coverage.completedPages,
-          pagesFailed: coverage.failedPages,
-          rejectedCount: coverage.rejectedCount,
-          completionRatio: coverage.completionRatio,
-          status: coverage.status,
-          failureReasons: coverage.failureReasons,
-          retailers: coverage.retailers,
-        },
+        coverage,
       );
       pagesOk++;
     } catch (err) {
@@ -188,15 +229,15 @@ export async function publishAll() {
     }
 
     try {
-      const overview = await buildOverviewSnapshot(marketCode);
-      await writeSnapshot(url, token, makeKey(['consumer-prices', 'overview', marketCode]), overview, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+      const overview = await buildOverviewSnapshot(marketCode, loadBasketRows);
+      await writeSnapshot(url, token, makeKey(['consumer-prices', 'overview', marketCode]), overview, TTL, advanceSeedMeta);
       pagesOk++;
     } catch (err) {
       pagesFailed++;
       logger.error(`overview:${marketCode} failed: ${err}`);
     }
 
-    for (const days of [7, 30]) {
+    for (const days of [7, 30, 90]) {
       try {
         const movers = await buildMoversSnapshot(marketCode, days);
         // Null is a data-quality skip, not an infrastructure failure: every
@@ -207,7 +248,7 @@ export async function publishAll() {
           pagesSkipped++;
           logger.warn(`movers:${marketCode}:${days}d skipped: all candidates gated as implausible`);
         } else {
-          await writeSnapshot(url, token, makeKey(['consumer-prices', 'movers', marketCode, `${days}d`]), movers, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+          await writeSnapshot(url, token, makeKey(['consumer-prices', 'movers', marketCode, `${days}d`]), movers, TTL, advanceSeedMeta);
           pagesOk++;
         }
       } catch (err) {
@@ -219,7 +260,7 @@ export async function publishAll() {
     try {
       // Reuse already-built freshness snapshot — no second DB query
       if (freshnessSnapshot != null) {
-        await writeSnapshot(url, token, makeKey(['consumer-prices', 'freshness', marketCode]), freshnessSnapshot, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+        await writeSnapshot(url, token, makeKey(['consumer-prices', 'freshness', marketCode]), freshnessSnapshot, TTL, advanceSeedMeta);
         pagesOk++;
       }
     } catch (err) {
@@ -230,7 +271,7 @@ export async function publishAll() {
     for (const range of ['7d', '30d', '90d']) {
       try {
         const categories = await buildCategoriesSnapshot(marketCode, range);
-        await writeSnapshot(url, token, makeKey(['consumer-prices', 'categories', marketCode, range]), categories, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+        await writeSnapshot(url, token, makeKey(['consumer-prices', 'categories', marketCode, range]), categories, TTL, advanceSeedMeta);
         pagesOk++;
       } catch (err) {
         pagesFailed++;
@@ -240,14 +281,13 @@ export async function publishAll() {
 
     for (const basket of baskets.filter((b) => b.marketCode === marketCode)) {
       try {
-        const spread = await buildRetailerSpreadSnapshot(marketCode, basket.slug);
+        const spread = await buildRetailerSpreadSnapshot(marketCode, basket.slug, loadBasketRows);
         await writeSnapshot(
           url, token,
           makeKey(['consumer-prices', 'retailer-spread', marketCode, basket.slug]),
           spread,
           TTL,
           advanceSeedMeta,
-          { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 },
         );
         pagesOk++;
       } catch (err) {
@@ -264,7 +304,6 @@ export async function publishAll() {
             series,
             TTL,
             advanceSeedMeta,
-            { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 },
           );
           pagesOk++;
         } catch (err) {

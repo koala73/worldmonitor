@@ -15,9 +15,9 @@
 // Patterns cloned: api/mcp/quota.ts (INCR-first meter + DECR rollback),
 // api/_rate-limit.js (lazy Upstash singleton, NODE_TEST_CONTEXT retry skip,
 // X-RateLimit-* header shape), server/_shared/pro-mcp-token.ts UTC helpers.
-import { Ratelimit } from '@upstash/ratelimit';
-import { Redis } from '@upstash/redis';
 import { getKeyPrefix } from './_upstash-json.js';
+import { loadUpstashRatelimit } from './_upstash-ratelimit.js';
+import { upstashRedisOptions } from './_upstash-redis-options.js';
 
 /** Hardcoded per-minute burst for enterprise env keys — they carry no Convex
  *  entitlement (gateway.ts:1006-1007 skips checkEntitlement), so this cannot
@@ -27,39 +27,34 @@ export const ENTERPRISE_API_RATE_LIMIT = 1000;
 // Ratelimit per distinct numeric limit (60, 300, 1000) cached in the Map so two
 // Starter accounts share a limiter *config* but get separate buckets via the
 // per-account identifier passed to `.limit()`.
-/** @type {Redis | null} */
+/** @type {import('@upstash/redis').Redis | null} */
 let redisSingleton = null;
-/** @type {Map<number, Ratelimit>} */
+/** @type {Map<number, import('@upstash/ratelimit').Ratelimit>} */
 const burstLimiters = new Map();
-function getRedis() {
+async function getRedis() {
   if (redisSingleton)
     return redisSingleton;
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token)
     return null;
-  // Skip the @upstash/redis retry backoff under the node test runner so
-  // fail-open tests pointed at a fake host degrade immediately; production
-  // (env unset) keeps the resilient default. Mirrors api/_rate-limit.js.
-  // `retry: false` must stay a literal (not a spread) or it widens to
-  // `boolean` and fails tsconfig.api.json's RetryConfig type.
-  redisSingleton = process.env.NODE_TEST_CONTEXT
-    ? new Redis({ url, token, retry: false })
-    : new Redis({ url, token });
+  const { Redis } = await loadUpstashRatelimit();
+  redisSingleton = new Redis(upstashRedisOptions(url, token));
   return redisSingleton;
 }
 /**
  * The per-minute burst limiter for `perMinute` requests / 60s, cached by limit.
- * Returns null when Upstash is not configured (caller fail-opens).
+ * Returns null when Upstash is not configured.
  */
 /** @param {number} perMinute */
-export function getBurstLimiter(perMinute) {
+export async function getBurstLimiter(perMinute) {
   const existing = burstLimiters.get(perMinute);
   if (existing)
     return existing;
-  const redis = getRedis();
+  const redis = await getRedis();
   if (!redis)
     return null;
+  const { Ratelimit } = await loadUpstashRatelimit();
   const limiter = new Ratelimit({
     redis,
     limiter: Ratelimit.slidingWindow(perMinute, '60 s'),
@@ -72,28 +67,38 @@ export function getBurstLimiter(perMinute) {
   burstLimiters.set(perMinute, limiter);
   return limiter;
 }
+/** @type {number | undefined} */
+let lastBurstWarningAt;
+/** @param {'not_configured' | 'timeout' | 'error'} reason */
+function unavailableBurst(reason) {
+  const now = Date.now();
+  if (lastBurstWarningAt === undefined || now - lastBurstWarningAt >= 60_000) {
+    lastBurstWarningAt = now;
+    console.warn('[api-key-rate-limit] burst unavailable', { reason });
+  }
+  return { ok: /** @type {null} */ (null), reason };
+}
 /**
- * Evaluate the per-minute burst window for `identity`. Fail-OPEN: a missing
- * Upstash config or any Redis error resolves to `{ ok: true }` so a paying
- * customer is never 429'd for our outage (mirrors api/_rate-limit.js).
- */
-/**
+ * Evaluate account burst admission. Unavailable is not a denial: callers retain
+ * daily metering and their existing fallback policy without claiming admission.
  * @param {number} perMinute
  * @param {string} identity
- * @returns {Promise<{ok: true} | {ok: false, limit: number, reset: number}>}
+ * @returns {Promise<{ok: true} | {ok: false, limit: number, reset: number} | {ok: null, reason: 'not_configured' | 'timeout' | 'error'}>}
  */
 export async function checkBurst(perMinute, identity) {
-  const limiter = getBurstLimiter(perMinute);
-  if (!limiter)
-    return { ok: true };
   try {
-    const { success, limit, reset } = await limiter.limit(identity);
+    const limiter = await getBurstLimiter(perMinute);
+    if (!limiter)
+      return unavailableBurst('not_configured');
+    const { success, limit, reset, reason } = await limiter.limit(identity);
+    if (reason === 'timeout')
+      return unavailableBurst('timeout');
     if (!success)
       return { ok: false, limit, reset };
     return { ok: true };
   }
   catch {
-    return { ok: true };
+    return unavailableBurst('error');
   }
 }
 /** Plain (un-prefixed) daily-meter key — `runRedisPipeline` applies the
@@ -111,6 +116,22 @@ export function apiKeyDailyKey(userId, date) {
   const dd = String(d.getUTCDate()).padStart(2, '0');
   return `rl:apikey:day:${userId}:${yyyy}-${mm}-${dd}`;
 }
+/** Per-member day counter that sits beside a pooled account meter: one key
+ *  per member per UTC day, e.g.
+ *  `rl:apikey:day:acct:<accountId>:member:<userId>:YYYY-MM-DD`. It is written in
+ *  the same pipeline as the pooled INCR and released with it, so the members'
+ *  keys always sum to the pool's served count. Logical key — the caller's
+ *  pipeline applies the deployment prefix, exactly as for `apiKeyDailyKey`.
+ *  @param {string} identity pooled meter identity (`acct:<accountId>`)
+ *  @param {string} memberUserId
+ *  @param {Date} [date]
+ */
+export function apiKeyMemberDailyKey(identity, memberUserId, date) {
+  if (!identity || !memberUserId)
+    return '';
+  const day = apiKeyDailyKey(identity, date).slice(`rl:apikey:day:${identity}:`.length);
+  return `rl:apikey:day:${identity}:member:${memberUserId}:${day}`;
+}
 /** 48h TTL: covers UTC-midnight rollover + an inspection window. Mirrors
  *  PRO_DAILY_QUOTA_TTL_SECONDS. */
 export const API_DAILY_TTL_SECONDS = 172_800;
@@ -123,9 +144,14 @@ export const API_DAILY_TTL_SECONDS = 172_800;
  * - Redis unavailable / pipeline failure → `metered:false`, `overLimit:false`
  *   (fail-open: the gateway serves uncounted).
  */
-/** @param {{userId: string, allowance: number, pipeline: (commands: Array<Array<string | number>>) => Promise<Array<{result?: unknown}> | null>, date?: Date}} opts */
+/**
+ * `memberUserId` (pooled account meters only): also count this request on the
+ * member's own day key (`apiKeyMemberDailyKey(userId, memberUserId)`), in the
+ * same pipeline, and release it with the pooled count on rollback.
+ * @param {{userId: string, allowance: number, pipeline: (commands: Array<Array<string | number>>) => Promise<Array<{result?: unknown}> | null>, date?: Date, memberUserId?: string}} opts
+ */
 export async function reserveDailyMeter(opts) {
-  const { userId, allowance, pipeline, date } = opts;
+  const { userId, allowance, pipeline, date, memberUserId } = opts;
   const noop = async () => { };
   const retryAfterSec = secondsUntilUtcMidnight(date);
   // No daily limit: `-1` is unlimited (enterprise); `0` is a misconfiguration
@@ -140,12 +166,18 @@ export async function reserveDailyMeter(opts) {
   if (!key) {
     return { count: 0, overLimit: false, metered: false, retryAfterSec, rollback: noop };
   }
+  const memberKey = memberUserId ? apiKeyMemberDailyKey(userId, memberUserId, date) : '';
+  /** @type {Array<Array<string | number>>} */
+  const commands = [
+    ['INCR', key],
+    ['EXPIRE', key, API_DAILY_TTL_SECONDS],
+  ];
+  if (memberKey) {
+    commands.push(['INCR', memberKey], ['EXPIRE', memberKey, API_DAILY_TTL_SECONDS]);
+  }
   let pipeResult;
   try {
-    pipeResult = await pipeline([
-      ['INCR', key],
-      ['EXPIRE', key, API_DAILY_TTL_SECONDS],
-    ]);
+    pipeResult = await pipeline(commands);
   }
   catch {
     pipeResult = null;
@@ -157,7 +189,22 @@ export async function reserveDailyMeter(opts) {
   }
   const incrRaw = pipeResult[0]?.result;
   const count = typeof incrRaw === 'number' ? incrRaw : Number(incrRaw);
+  // The member INCR is the third command. Track it on its own so a partial
+  // pipeline failure never leaves the member breakdown out of step with the
+  // pool: only a counter that was incremented is ever decremented.
+  const memberRaw = memberKey ? pipeResult[2]?.result : undefined;
+  const memberCount = typeof memberRaw === 'number' ? memberRaw : Number(memberRaw);
+  const memberCharged = Boolean(memberKey) && Number.isFinite(memberCount) && memberCount >= 1;
   if (!Number.isFinite(count) || count < 1) {
+    // Pool not charged: release a member charge that did land, then fail open.
+    if (memberCharged) {
+      try {
+        await pipeline([['DECR', memberKey]]);
+      }
+      catch {
+        // Best-effort.
+      }
+    }
     return { count: 0, overLimit: false, metered: false, retryAfterSec, rollback: noop };
   }
   let rolledBack = false;
@@ -166,7 +213,7 @@ export async function reserveDailyMeter(opts) {
       return;
     rolledBack = true;
     try {
-      await pipeline([['DECR', key]]);
+      await pipeline(memberCharged ? [['DECR', key], ['DECR', memberKey]] : [['DECR', key]]);
     }
     catch {
       // Best-effort: a failed DECR overshoots the meter by 1, the

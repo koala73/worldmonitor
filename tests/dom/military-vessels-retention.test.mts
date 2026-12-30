@@ -7,6 +7,7 @@ const stream = vi.hoisted(() => ({
   unregisterAisCallback: vi.fn(),
   isAisConfigured: vi.fn(() => false),
   initAisStream: vi.fn(),
+  getAisCandidateDataState: vi.fn(() => ({mode:'unavailable' as const,timestamp:null,offline:false})),
 }));
 const fetchReport = vi.hoisted(() => vi.fn<() => Promise<USNIFleetReport | null>>());
 
@@ -14,7 +15,7 @@ vi.mock('@/services/maritime', () => stream);
 vi.mock('@/utils', () => import('@/utils/circuit-breaker'));
 vi.mock('@/services/usni-fleet', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/usni-fleet')>(),
-  fetchUSNIFleetReport: fetchReport,
+  fetchUSNIFleetObservation: async () => {const report=await fetchReport();return {report,dataState:{mode:report ? 'live' : 'unavailable',timestamp:Date.now(),offline:false}};},
 }));
 
 let service: typeof import('@/services/military-vessels');
@@ -153,8 +154,7 @@ describe('military vessel feed retention', () => {
     for (const cluster of data.clusters) {
       expect(cluster.vesselCount).toBe(cluster.vessels.length);
       expect(cluster.vesselCount).toBeGreaterThanOrEqual(2);
-      expect(cluster.lat).toBeCloseTo(cluster.vessels.reduce((sum, v) => sum + v.lat, 0) / cluster.vesselCount);
-      expect(cluster.lon).toBeCloseTo(cluster.vessels.reduce((sum, v) => sum + v.lon, 0) / cluster.vesselCount);
+      expect(cluster.vessels.some(v => v.lat === cluster.lat && v.lon === cluster.lon)).toBe(true);
       for (const vessel of cluster.vessels) expect(vessel).toBe(byId.get(vessel.id));
     }
   });

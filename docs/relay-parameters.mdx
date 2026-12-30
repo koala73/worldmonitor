@@ -22,7 +22,7 @@ Set these before enabling strict relay auth.
 
 | Variable | Required | Example | Notes |
 | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | Yes | `ais_...` | Required for AIS upstream WebSocket feed. |
+| `AISSTREAM_API_KEY` | With the default `AIS_FEED_PROVIDER` | `ais_...` | Key for the default AIS upstream WebSocket feed. Another provider needs its own key instead. |
 | `RELAY_SHARED_SECRET` | Yes | `wm_relay_prod_...` | Must exactly match Vercel value. |
 | `RELAY_AUTH_HEADER` | Recommended | `x-relay-key` | Must match Vercel if changed from default. |
 
@@ -40,16 +40,40 @@ Set these before enabling strict relay auth.
 
 | Variable | Set On | Default | Required | Purpose |
 | --- | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | Railway | none | Yes | Auth for AIS upstream stream source. |
+| `AISSTREAM_API_KEY` | Railway | none | When a feed slot is `aisstream` | Auth for the aisstream.io stream. |
+| `AIS_FEED_PROVIDER` | Railway | `aisstream` | No | Provider of ship positions: `aisstream`, `openwaters` or `pelyr`. An unknown name turns AIS off. It never falls back to another provider. |
+| `AIS_SECONDARY_FEED_PROVIDER` | Railway | none (off) | No | Second provider that runs beside the first. It takes the same names and must differ from `AIS_FEED_PROVIDER`. See [Two AIS feeds](#two-ais-feeds). |
+| `OPENWATERS_API_KEY` | Railway | none | When a feed slot is `openwaters` | Auth for the Open Waters stream. Needs a plan with worldwide coverage. |
+| `PELYR_API_KEY` | Railway | none | When a feed slot is `pelyr` | Auth for the Pelyr stream. Needs a plan with no area limit. |
 | `VITE_AISSTREAM_API_KEY` | Local dev only | none | No | Local fallback if `AISSTREAM_API_KEY` is missing. Not recommended for production. |
 | `PORT` | Railway/local | `3004` | No | HTTP server listen port for relay process. |
+| `RELAY_BIND_HOST` | Local | all interfaces | No | Address the relay listens on. Native installs outside Docker set `127.0.0.1`; leave unset on Railway. |
 | `WS_RELAY_URL` | Vercel + server handlers | none | Yes (for relay-backed features) | Base URL used by Vercel/server to reach Railway relay. |
 | `VITE_WS_RELAY_URL` | Browser (local dev) | none | No | Localhost fallback path for direct browser calls in development only. |
 | `RELAY_SHARED_SECRET` | Railway + Vercel + self-hosted | empty | **Yes (always)** | Shared secret for non-public relay routes. The relay refuses to start without it unless `I_UNDERSTAND_THIS_DISABLES_AUTH=true`. |
 | `RELAY_AUTH_HEADER` | Railway + Vercel | `x-relay-key` | No (but recommended explicit) | Header name carrying relay secret. |
-| `I_UNDERSTAND_THIS_DISABLES_AUTH` | Railway / self-hosted | `false` | No | Dev-only escape hatch. If `true`, the relay boots WITHOUT a shared secret, logs a loud `[SECURITY]` line at boot and every 5 minutes, and accepts every request on non-public routes. Never set in production. |
+| `I_UNDERSTAND_THIS_DISABLES_AUTH` | Railway / self-hosted | `false` | No | Dev-only escape hatch. If `true`, the relay boots WITHOUT a shared secret and logs a loud `[SECURITY]` line at boot and every 5 minutes. `/status` and `/wits` still require a configured secret. Never set in production. |
 | `ALLOW_UNAUTHENTICATED_RELAY` | Railway / self-hosted | `false` | No | **Deprecated** alias of `I_UNDERSTAND_THIS_DISABLES_AUTH`. Still accepted for back-compat; the relay logs a `[DEPRECATED]` warning when this name is used. |
 | `ALLOW_VERCEL_PREVIEW_ORIGINS` | Railway | `false` | No | If `true`, allows `*.vercel.app` origins in relay CORS checks. |
+
+## WITS tariff transport
+
+The bilateral tariff handler uses `WS_RELAY_URL`, `RELAY_SHARED_SECRET`, and
+`RELAY_AUTH_HEADER` to fetch WITS through the authenticated `GET /wits` route.
+Without `WS_RELAY_URL`, it calls WITS directly. A configured relay failure remains
+an upstream failure; the handler does not retry through the direct path.
+
+The route accepts one `path` query parameter for TRN reported rows, MFN AVE rows,
+reporter/year availability, or country/group metadata. It constructs a fixed
+`https://wits.worldbank.org` destination, rejects redirects, and never forwards the
+relay secret upstream. Requests have a nine-second deadline through body completion
+and a 4 MiB response limit. Upstream status codes and XML pass through unchanged.
+The relay sends `no-store`; the tariff handler retains its existing Redis cache,
+historical year, source attribution, and tariff basis.
+
+Deploy the relay route before the API caller when activating this transport.
+The caller does not fall back to direct WITS if the relay returns 404 because its
+route has not been deployed.
 
 ## Relay-Adjacent Feature Flags
 
@@ -89,10 +113,58 @@ Set these before enabling strict relay auth.
 | `AIS_THROTTLE_RECONNECT_MAX_MS` | Railway | `1800000` (min `100`, and never below `AIS_RECONNECT_MAX_MS`) | No | Escalated ceiling applied once the provider throttles persistently. Clamped up to `AIS_RECONNECT_MAX_MS` when configured lower, so escalation can never shorten the wait and reconnect harder while being throttled. |
 | `AIS_THROTTLE_ESCALATE_AFTER` | Railway | `5` (min `1`) | No | Consecutive HTTP 429 upgrade rejections before the escalated ceiling applies. |
 
+### Two AIS feeds
+
+With `AIS_SECONDARY_FEED_PROVIDER` set, the relay holds one connection per provider. Each has its own retries, and losing one does not affect the other.
+
+- One vessel gives one row. The newest position wins, and the row's `source` names the provider it came from.
+- A row never combines providers. A position from one feed is not filled in with a ship type or name from another.
+- `sources` in `/ais/snapshot` lists the providers behind the published data. `/health` lists each feed under `ingestion.aisSnapshot.upstream.feeds`.
+- Raw provider messages reach WebSocket clients from `aisstream` only. Pelyr's licence forbids passing them on, and Open Waters includes AISHub data, which has the same rule.
+
+Open Waters data is under the Open Database License (ODbL). Counts such as vessel density use both feeds. Review the ODbL terms before you run Open Waters beside a paid feed.
+
 ## Rate Limit / Logging / Metrics
+
+The relay assigns a separate allowance per route group. On public RSS and
+widget-agent routes, a valid relay credential selects the authenticated proxy
+allowance first. A valid Cloudflare relay proof selects the visitor allowance
+by IPv4 address or IPv6 /64. IPv4-mapped IPv6 uses the IPv4 allowance. All
+other public requests share their socket peer's allowance. Unknown widget-agent
+paths return 404 before consuming quota.
+
+### Enable direct-client quotas on the hosted relay
+
+1. Generate a dedicated random 32-byte secret in a password manager. Set
+   `RELAY_EDGE_PROOF_SECRET` on the Railway relay service and deploy the relay
+   version that reads this variable. Keep this credential separate from
+   `RELAY_SHARED_SECRET` and the Vercel edge proof.
+2. Confirm the DNS record for `proxy.worldmonitor.app` is proxied by Cloudflare,
+   the origin connection uses HTTPS, and the origin receives `CF-Connecting-IP`.
+   Keep Pseudo IPv4 in Off or Add Header mode to preserve the IPv6 /64 limit.
+3. In the worldmonitor.app zone, create a **Request Header Transform Rule**.
+   Use this custom filter expression:
+
+   ```text
+   (http.host eq "proxy.worldmonitor.app" and (starts_with(http.request.uri.path, "/rss") or http.request.uri.path in {"/widget-agent" "/widget-agent/health"}))
+   ```
+
+   Select **Set static** for `x-wm-relay-edge-proof` and enter the Railway
+   secret as its value. Set overwrites incoming values. Keep the value out
+   of client builds, logs, and responses. [Cloudflare request header rules](https://developers.cloudflare.com/rules/transform/request-header-modification/)
+4. Verify first on a staging hostname routed through an equivalent rule to one
+   relay replica. Set its RSS limit to two per minute. From one visitor IPv4
+   address, three uncached reads of the same allowlisted test feed should return
+   200, 200, 429. Within that window a second visitor IPv4 address should receive
+   200. Confirm the requests reach the origin by bypassing CDN caching on the
+   staging route. Use the normal limits on production.
+5. To roll back, disable the transform rule and unset `RELAY_EDGE_PROOF_SECRET`
+   on Railway. After redeployment, direct clients use the socket-peer allowance.
+   Vercel proxies continue to use their relay credential throughout rollout.
 
 | Variable | Set On | Default | Required | Purpose |
 | --- | --- | --- | --- | --- |
+| `RELAY_EDGE_PROOF_SECRET` | Railway relay and Cloudflare rule | unset | No | Authenticate the visitor IP for direct-client quotas. |
 | `RELAY_RATE_LIMIT_WINDOW_MS` | Railway | `60000` | No | Global rate-limit window. |
 | `RELAY_RATE_LIMIT_MAX` | Railway | `1200` | No | Default max requests per IP per window. |
 | `RELAY_OPENSKY_RATE_LIMIT_MAX` | Railway | `600` | No | OpenSky route max requests per IP per window. |

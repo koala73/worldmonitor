@@ -139,6 +139,7 @@ describe('isSignalInRegion', () => {
     // This is the core regression. Before the fix, these all returned false.
     assert.equal(isSignalInRegion('Middle East', 'mena'), true);
     assert.equal(isSignalInRegion('Sub-Saharan Africa', 'sub-saharan-africa'), true);
+    assert.equal(isSignalInRegion('Central Asia', 'europe'), true);
     assert.equal(isSignalInRegion('Global', 'global'), true);
   });
 
@@ -553,12 +554,12 @@ describe('snapshot meta', () => {
     const final = buildFinalMeta(pre, {
       snapshot_id: 'abc-123',
       trigger_reason: 'regime_shift',
-      narrative_provider: 'groq',
+      narrative_provider: 'openrouter',
       narrative_model: 'mixtral',
     });
     assert.equal(final.snapshot_id, 'abc-123');
     assert.equal(final.trigger_reason, 'regime_shift');
-    assert.equal(final.narrative_provider, 'groq');
+    assert.equal(final.narrative_provider, 'openrouter');
     assert.equal(final.model_version, MODEL_VERSION);
   });
 

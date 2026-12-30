@@ -1,8 +1,23 @@
+import { isDegradedRateLimit } from './digest-retry';
+import { createTimeoutSignal } from '@/services/timeout-signal';
 import { SITE_VARIANT } from '@/config/variant';
 import { safeStorageGet } from '@/utils/safe-storage';
-import { getClerkToken } from '@/services/clerk';
-import { withBillingVerificationRetry } from '@/services/billing-retry';
+import { sleepBeforeRetry, withBillingVerificationRetry } from '@/services/billing-retry';
 import { hasExplicitDesktopSignals, isDesktopRuntime } from './desktop-runtime';
+
+export type BrowserTesterKeyProvider = () => string;
+export type ClerkTokenProvider = () => Promise<string | null>;
+
+let registeredBrowserTesterKeyProvider: BrowserTesterKeyProvider | null = null;
+let registeredClerkTokenProvider: ClerkTokenProvider | null = null;
+
+export function registerBrowserTesterKeyProvider(provider: BrowserTesterKeyProvider | null): void {
+  registeredBrowserTesterKeyProvider = provider;
+}
+
+export function registerClerkTokenProvider(provider: ClerkTokenProvider | null): void {
+  registeredClerkTokenProvider = provider;
+}
 
 // The detector lives in a dependency-free leaf (#5911) so consumers that need
 // only the boolean do not pull this module's variant/Clerk graph. Re-exported
@@ -301,7 +316,7 @@ export async function waitForSidecarReady(timeoutMs = 3000): Promise<boolean> {
       // generic /api/service-status page — /api/sidecar-health is served only
       // by the local Node sidecar, so a 200 confirms *this* process is up on
       // the resolved port rather than something else answering on it (#6779).
-      const res = await fetch(`${baseUrl}/api/sidecar-health`, { method: 'GET' });
+      const res = await fetch(`${baseUrl}/api/sidecar-health`, { signal: createTimeoutSignal(Math.max(1, deadline - Date.now())), method: 'GET' });
       if (res.ok) return true;
     } catch {
       // sidecar not ready yet
@@ -324,6 +339,27 @@ function isKeyFreeApiTarget(target: string): boolean {
     || target.startsWith('/api/version');
 }
 
+// Checkout needs the caller's bearer even before the user has Pro.
+// API and embed key issuance also need the session ID (`sid`) to check
+// the live Clerk session. The desktop cloud template token lacks it.
+function isSessionBoundApiTarget(target: string): boolean {
+  const path = target.split('?')[0];
+  return path === '/api/user-api-keys' || path === '/api/user-embed-keys' || path === '/api/create-checkout';
+}
+
+function callerBearer(input: RequestInfo | URL, init?: RequestInit): string | undefined {
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  const value = headers.get('Authorization');
+  return value?.startsWith('Bearer ') ? value : undefined;
+}
+
+function canRetryRequest(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const request = input instanceof Request ? input : undefined;
+  const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
+  const signal = init?.signal === undefined ? request?.signal : init.signal;
+  return (method === 'GET' || method === 'HEAD') && !signal?.aborted;
+}
+
 async function fetchLocalWithStartupRetry(
   target: string,
   input: RequestInfo | URL,
@@ -331,17 +367,23 @@ async function fetchLocalWithStartupRetry(
 ): Promise<Response> {
   const maxAttempts = 4;
   let lastError: unknown = null;
-  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  const signal = init?.signal === undefined ? (input instanceof Request ? input.signal : undefined) : init.signal;
+  // Routes that can carry local secrets never leave the machine, so they
+  // never need the user's cloud credential.
+  const userAuthorization = isLocalOnlyApiTarget(target)
+    ? undefined
+    : isSessionBoundApiTarget(target)
+      ? callerBearer(input, init)
+      : (await (await import('@/services/desktop-cloud-auth')).getDesktopCloudAuthorization()) ?? undefined;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const { proxyLocalApiRequest } = await import('@/services/tauri-bridge');
-      return await proxyLocalApiRequest(target, input, init);
+      return await proxyLocalApiRequest(target, input, init, userAuthorization);
     } catch (error) {
       lastError = error;
 
-      // Preserve caller intent for aborted requests.
-      if (signal?.aborted) {
+      if (!canRetryRequest(input, init)) {
         throw error;
       }
 
@@ -349,7 +391,7 @@ async function fetchLocalWithStartupRetry(
         break;
       }
 
-      await sleep(125 * attempt);
+      await sleepBeforeRetry(125 * attempt, signal ?? null);
     }
   }
 
@@ -383,7 +425,7 @@ export function installRuntimeFetchPatch(): void {
     }
 
     if (debug) console.log(`[fetch] intercept → ${target}`);
-    let allowCloudFallback = !isLocalOnlyApiTarget(target);
+    let allowCloudFallback = !isLocalOnlyApiTarget(target) && canRetryRequest(input, init);
 
     if (allowCloudFallback && !isKeyFreeApiTarget(target)) {
       try {
@@ -399,12 +441,12 @@ export function installRuntimeFetchPatch(): void {
     }
 
     const cloudFallback = async () => {
-      if (!allowCloudFallback) {
+      if (!allowCloudFallback || !canRetryRequest(input, init)) {
         throw new Error(`Cloud fallback blocked for ${target}`);
       }
       const cloudUrl = `${getRemoteApiBaseUrl()}${target}`;
       if (debug) console.log(`[fetch] cloud fallback → ${cloudUrl}`);
-      return nativeFetch(cloudUrl, init);
+      return nativeFetch(input instanceof Request ? new Request(cloudUrl, input) : cloudUrl, init);
     };
 
     try {
@@ -413,6 +455,7 @@ export function installRuntimeFetchPatch(): void {
       if (debug) console.log(`[fetch] ${target} → ${response.status} (${Math.round(performance.now() - t0)}ms)`);
 
       if (!response.ok) {
+        if (isDegradedRateLimit(response) && target.split('?')[0] === '/api/news/v1/list-feed-digest') return response;
         if (!allowCloudFallback) {
           if (debug) console.log(`[fetch] local-only endpoint ${target} returned ${response.status}; skipping cloud fallback`);
           return response;
@@ -423,7 +466,7 @@ export function installRuntimeFetchPatch(): void {
       return response;
     } catch (error) {
       if (debug) console.warn(`[runtime] Local API unavailable for ${target}`, error);
-      if (!allowCloudFallback) {
+      if (!allowCloudFallback || !canRetryRequest(input, init)) {
         throw error;
       }
       return cloudFallback();
@@ -471,9 +514,10 @@ export function installWebApiRedirect(): void {
    * For premium API paths, inject auth when the user has premium access but no
    * existing auth header is present. Priority order:
    *   1. Existing auth headers — left unchanged (API key users keep their flow)
-   *   2. WORLDMONITOR_API_KEY from runtime config → X-WorldMonitor-Key
-   *   3. Tester session (wm-pro-key / wm-widget-key HttpOnly cookie)
-   *   4. Clerk Pro session → Authorization: Bearer <token>
+   *   2. Tester session (wm-pro-key / wm-widget-key HttpOnly cookie)
+   *   3. Clerk Pro session → Authorization: Bearer <token>
+   * A desktop license key never reaches the renderer: the native sidecar
+   * attaches it, and web builds stopped bundling env secrets in #4784.
    * Runs on every web deployment (with or without API base redirect).
    * Returns the original init unchanged for non-premium paths (zero overhead).
    */
@@ -483,28 +527,32 @@ export function installWebApiRedirect(): void {
     const headers = new Headers(init?.headers);
     // Don't overwrite existing auth headers
     if (headers.has('Authorization') || headers.has('X-WorldMonitor-Key')) return init;
-    // WORLDMONITOR_API_KEY from env or runtime config
+    // Legacy test seam. In production, tester keys live in HttpOnly cookies
+    // and are sent through credentials: 'include'. Prefer the already-loaded
+    // provider registered by widget-store.ts so a stale-chunk dynamic import
+    // failure cannot permanently strip auth for this tab.
     try {
-      const { getRuntimeConfigSnapshot } = await import('@/services/runtime-config');
-      const wmKey = getRuntimeConfigSnapshot().secrets['WORLDMONITOR_API_KEY']?.value;
-      if (wmKey) {
-        headers.set('X-WorldMonitor-Key', wmKey);
+      const getBrowserTesterKey = registeredBrowserTesterKeyProvider
+        ?? (await import('@/services/widget-store')).getBrowserTesterKey;
+      const testerKey = getBrowserTesterKey();
+      if (testerKey) {
+        headers.set('X-WorldMonitor-Key', testerKey);
         return { ...withCredentials(init), headers };
       }
-    } catch { /* runtime-config unavailable — fall through */ }
-    // Legacy test seam. In production, tester keys live in HttpOnly cookies
-    // and are sent through credentials: 'include'.
-    const { getBrowserTesterKey } = await import('@/services/widget-store');
-    const testerKey = getBrowserTesterKey();
-    if (testerKey) {
-      headers.set('X-WorldMonitor-Key', testerKey);
-      return { ...withCredentials(init), headers };
+    } catch (err) {
+      console.warn('[runtime] Failed to resolve browser tester key for premium request:', err);
     }
     // Clerk Pro: inject Bearer token (fallback for users without a tester key)
-    const token = await getClerkToken();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-      return { ...withCredentials(init), headers };
+    try {
+      const getClerkToken = registeredClerkTokenProvider
+        ?? (await import('@/services/clerk')).getClerkToken;
+      const token = await getClerkToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+        return { ...withCredentials(init), headers };
+      }
+    } catch (err) {
+      console.warn('[runtime] Failed to resolve Clerk token for premium request:', err);
     }
     return init;
   };
@@ -521,9 +569,15 @@ export function installWebApiRedirect(): void {
     ): Promise<Response> => {
       try {
         const redirectedResponse = await nativeFetch(redirectedInput, originalInit);
-        if (!shouldFallbackToOrigin(redirectedResponse.status)) return redirectedResponse;
+        // An immediate origin fallback would bypass the digest's Retry-After.
+        if (isDegradedRateLimit(redirectedResponse)) {
+          const url = originalInput instanceof Request ? originalInput.url : originalInput;
+          if (new URL(url, window.location.href).pathname === '/api/news/v1/list-feed-digest') return redirectedResponse;
+        }
+        if (!canRetryRequest(originalInput, originalInit) || !shouldFallbackToOrigin(redirectedResponse.status)) return redirectedResponse;
         return nativeFetch(originalInput, originalInit);
       } catch (error) {
+        if (!canRetryRequest(originalInput, originalInit)) throw error;
         try {
           return await nativeFetch(originalInput, originalInit);
         } catch {
@@ -543,17 +597,11 @@ export function installWebApiRedirect(): void {
         // rely on the relative-path branch above for origin recovery. Keep the
         // same fallback here: browser extensions and network policy can block
         // api.worldmonitor.app while the page's own /api/ route remains usable.
-        // Only idempotent methods may retry automatically: replaying a mutation
-        // whose response was lost could enqueue or apply it twice server-side.
         if (input.startsWith(`${API_BASE}/api/`)) {
           const pathAndSearch = input.slice(API_BASE.length);
-          const method = (init?.method ?? 'GET').toUpperCase();
           const enriched = await enrichInitForPremium(pathAndSearch, init);
           const initWithCredentials = enriched ? withCredentials(enriched) : withCredentials(init);
-          if (method === 'GET' || method === 'HEAD') {
-            return fetchWithRedirectFallback(input, pathAndSearch, initWithCredentials);
-          }
-          return nativeFetch(input, initWithCredentials);
+          return fetchWithRedirectFallback(input, pathAndSearch, initWithCredentials);
         }
       }
       if (input instanceof URL) {

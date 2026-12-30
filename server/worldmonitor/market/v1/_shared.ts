@@ -1,11 +1,12 @@
 /**
  * Shared helpers, types, and constants for the market service handler RPCs.
  */
+import { normalizeStockSymbol } from '../../../../shared/stock-symbol';
 import { CHROME_UA } from '../../../_shared/constants';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 export { getRelayBaseUrl, getRelayHeaders };
-import cryptoConfig from '../../../../shared/crypto.json';
-import stablecoinConfig from '../../../../shared/stablecoins.json';
+import cryptoConfig from '../../../../scripts/shared/crypto.json';
+import stablecoinConfig from '../../../../scripts/shared/stablecoins.json';
 export { parseStringArray } from '../../../_shared/parse-string-array';
 
 // ========================================================================
@@ -15,7 +16,7 @@ export { parseStringArray } from '../../../_shared/parse-string-array';
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
 export function sanitizeSymbol(raw: string): string {
-  return raw.trim().replace(/\s+/g, '').slice(0, 32).toUpperCase();
+  return normalizeStockSymbol(raw);
 }
 
 // The Yahoo-only symbol list that used to live here was dead after #1684 (the
@@ -37,7 +38,9 @@ export interface YahooChartResponse {
         regularMarketPrice: number;
         chartPreviousClose?: number;
         previousClose?: number;
+        currency?: string;
       };
+      timestamp?: number[];
       indicators?: {
         quote?: Array<{ close?: (number | null)[] }>;
       };
@@ -215,15 +218,18 @@ async function allSettledWithConcurrency<T, R>(
 export async function fetchCoinPaprikaMarkets(
   geckoIds: string[],
 ): Promise<CoinGeckoMarketItem[]> {
-  const paprikaIds = geckoIds.map(id => COINPAPRIKA_ID_MAP[id]).filter((id): id is string => Boolean(id));
+  const paprikaIds = geckoIds
+    .map(id => (Object.prototype.hasOwnProperty.call(COINPAPRIKA_ID_MAP, id) ? COINPAPRIKA_ID_MAP[id] : undefined))
+    .filter((id): id is string => Boolean(id));
   if (paprikaIds.length === 0) throw new Error('No CoinPaprika ID mapping for requested coins');
 
   const matched = await fetchCoinPaprikaTickersById(paprikaIds);
   const reverseMap = new Map(Object.entries(COINPAPRIKA_ID_MAP).map(([g, p]) => [p, g]));
 
-  return matched.map(t => {
-    const q = t.quotes.USD;
-    return {
+  const items = matched.flatMap(t => {
+    const q = t?.quotes?.USD;
+    if (!q || typeof q.price !== 'number' || !Number.isFinite(q.price) || q.price <= 0 || typeof t.symbol !== 'string') return [];
+    return [{
       id: reverseMap.get(t.id) || t.id,
       current_price: q.price,
       price_change_percentage_24h: q.percent_change_24h,
@@ -234,8 +240,12 @@ export async function fetchCoinPaprikaMarkets(
       name: t.name,
       image: '',
       sparkline_in_7d: undefined,
-    };
+    }];
   });
+  if (matched.length > 0 && items.length === 0) {
+    throw new Error('CoinPaprika returned no usable market tickers');
+  }
+  return items;
 }
 
 // ========================================================================

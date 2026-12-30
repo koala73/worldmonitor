@@ -3,7 +3,7 @@ export const config = { runtime: 'edge' };
 // @ts-expect-error -- JS module, no declaration file
 import { getCorsHeaders, isDisallowedOrigin } from '../_cors.js';
 import { readJsonFromUpstash, setCachedData } from '../_upstash-json.js';
-import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, getClientIp, scopedTooManyRequestsResponse } from '../../server/_shared/rate-limit';
+import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, checkIpScopedEdgeProof, getClientRateLimitKey, scopedTooManyRequestsResponse } from '../../server/_shared/rate-limit';
 
 const ALLOWED_AGENTSKILLS_HOSTS = new Set(['agentskills.io', 'www.agentskills.io', 'api.agentskills.io']);
 
@@ -63,7 +63,7 @@ export default async function handler(
   }
 
   if (req.method !== 'POST') {
-    return Response.json({ error: 'Method not allowed' }, { status: 405, headers: corsHeaders });
+    return Response.json({ error: 'Method not allowed' }, { status: 405, headers: { ...corsHeaders, Allow: 'POST, OPTIONS' } });
   }
 
   // Metered before the body is read so a malformed payload is not a free
@@ -72,7 +72,9 @@ export default async function handler(
   // upstream is a single public host behind a fixed three-entry allowlist and
   // the only caller is the settings skill importer, so degradation (logged by
   // checkScopedRateLimit) must not break skill import.
-  const scoped = await checkScopedRateLimit(RATE_LIMIT_SCOPE, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, getClientIp(req));
+  const proofDenied = checkIpScopedEdgeProof(req, corsHeaders);
+  if (proofDenied) return proofDenied;
+  const scoped = await checkScopedRateLimit(RATE_LIMIT_SCOPE, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, getClientRateLimitKey(req));
   if (!scoped.allowed) {
     // Shared builder, not a hand-rolled subset: it emits the IETF RateLimit-*
     // fields alongside the legacy X-RateLimit-* trio, so this route's 429
@@ -102,7 +104,10 @@ export default async function handler(
     return Response.json({ error: 'Invalid URL' }, { status: 400, headers: corsHeaders });
   }
 
-  if (!ALLOWED_AGENTSKILLS_HOSTS.has(skillUrl.hostname)) {
+  // https on the default port only. The cache key below is host + path, so an
+  // http:// or :port variant of an allowlisted host would otherwise share the
+  // https entry and could seed it with a response fetched over plaintext.
+  if (!ALLOWED_AGENTSKILLS_HOSTS.has(skillUrl.hostname) || skillUrl.protocol !== 'https:' || skillUrl.port !== '') {
     return Response.json({ error: 'Only agentskills.io URLs are supported.' }, { status: 400, headers: corsHeaders });
   }
 
@@ -122,10 +127,25 @@ export default async function handler(
   // App-owned self-cache (#7674): this route is its only writer, so read and
   // write ride the deployment-prefixed helper default.
   const cacheKey = `agentskills:v1:${skillUrl.hostname}${skillUrl.pathname}`;
+  const MAX_LEN = 2000;
+  const MAX_NAME_LEN = 200;
+  const MAX_DESCRIPTION_LEN = 1000;
+
+  const boundPayload = (raw: AgentSkillPayload): AgentSkillPayload => {
+    const rawInstructions = typeof raw.instructions === 'string' ? raw.instructions : '';
+    const isTruncated = raw.truncated || rawInstructions.length > MAX_LEN;
+    return {
+      name: typeof raw.name === 'string' ? raw.name.slice(0, MAX_NAME_LEN) : 'Imported Skill',
+      description: typeof raw.description === 'string' ? raw.description.slice(0, MAX_DESCRIPTION_LEN) : '',
+      instructions: rawInstructions.length > MAX_LEN ? rawInstructions.slice(0, MAX_LEN) : rawInstructions,
+      truncated: isTruncated,
+    };
+  };
+
   if (cacheable) {
     try {
       const cached = await readJsonFromUpstash<AgentSkillPayload>(cacheKey, 1_500);
-      if (cached) return Response.json(cached, { headers: corsHeaders });
+      if (cached) return Response.json(boundPayload(cached), { headers: corsHeaders });
     } catch { /* cache unavailable — fall through to the upstream fetch */ }
   }
 
@@ -152,17 +172,13 @@ export default async function handler(
     return Response.json({ error: "This skill has no instructions — it may use tools only (not supported)." }, { status: 422, headers: corsHeaders });
   }
 
-  const MAX_LEN = 2000;
   const truncated = instructions.length > MAX_LEN;
-  const name = typeof skillData.name === 'string' ? skillData.name : 'Imported Skill';
-  const description = typeof skillData.description === 'string' ? skillData.description : '';
-
-  const payload: AgentSkillPayload = {
-    name,
-    description,
-    instructions: truncated ? instructions.slice(0, MAX_LEN) : instructions,
+  const payload = boundPayload({
+    name: typeof skillData.name === 'string' ? skillData.name : 'Imported Skill',
+    description: typeof skillData.description === 'string' ? skillData.description : '',
+    instructions,
     truncated,
-  };
+  });
 
   // Fire-and-forget write — never block the response on the cache fill. Use
   // ctx.waitUntil when Vercel provides it (keeps the function alive until the

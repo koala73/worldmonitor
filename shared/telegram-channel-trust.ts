@@ -11,6 +11,14 @@
 //
 // Types are duplicated (not imported) so this module stays a leaf and
 // shared/source-provenance.ts can spread the records without a cycle.
+//
+// Editorial tiers also live in telegram-source-tiers.json, the table the relay
+// (scripts/ais-relay.cjs) loads beside source-tiers.json: CommonJS cannot read
+// this file, and the relay must score a name on the tier the digest declares.
+// tests/telegram-trust-registry.test.mjs holds each entry's tier to it.
+
+import telegramSourceTiers from './telegram-source-tiers.json';
+
 type SourceType = 'wire' | 'gov' | 'intel' | 'mainstream' | 'market' | 'tech' | 'other' | 'unknown';
 type PropagandaRisk = 'low' | 'medium' | 'high' | 'unknown';
 
@@ -40,6 +48,69 @@ export interface TelegramChannelTrustEntry {
 
 export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
   {
+    handle: 'InaTEWS_BMKG',
+    name: 'BMKG InaTEWS',
+    tier: 1,
+    type: 'gov',
+    risk: 'low',
+    stateAffiliated: 'Indonesia',
+    note: 'Official earthquake and tsunami authority; Tier 1 applies to its hazard bulletins. Ownership: https://inatews.bmkg.go.id/eng/detail?day=614&name=20251010093608',
+  },
+  {
+    handle: 'dsns_telegram',
+    name: 'Ukraine State Emergency Service',
+    tier: 1,
+    type: 'gov',
+    risk: 'medium',
+    stateAffiliated: 'Ukraine',
+    note: 'Primary emergency-service reports; attribute incident and conflict claims to the authority. Ownership: https://cpd.gov.ua/announcement/spysok-bezpechnyh-kanaliv-otrymannya-informacziyi/',
+  },
+  {
+    handle: 'PikudHaOref_all',
+    name: 'Israel Home Front Command',
+    tier: 1,
+    type: 'gov',
+    risk: 'medium',
+    stateAffiliated: 'Israel',
+    note: 'Official civil-defense warnings and protective instructions; not independent confirmation of military claims. Ownership: IDF social-account disclosure linked in docs/operations/telegram-source-additions-2026-09-15.md',
+  },
+  {
+    handle: 'cnalatest',
+    name: 'CNA',
+    tier: 2,
+    type: 'mainstream',
+    risk: 'low',
+    stateAffiliated: 'Singapore',
+    note: 'Established Mediacorp newsroom; retain the same CNA publisher identity as RSS. Ownership: https://www.mediacorp.sg/online-links-policy',
+  },
+  {
+    handle: 'govsg',
+    name: 'Singapore Government',
+    tier: 1,
+    type: 'gov',
+    risk: 'low',
+    stateAffiliated: 'Singapore',
+    note: 'Primary source for Singapore government announcements; routine campaigns are not emergency alerts. Ownership: https://www.mddi.gov.sg/what-we-do/public-comms-and-engagement/public-communications/',
+  },
+  {
+    handle: 'wamnews_en',
+    name: 'Emirates News Agency (WAM)',
+    tier: 1,
+    type: 'wire',
+    risk: 'medium',
+    stateAffiliated: 'UAE',
+    note: 'UAE state newswire; attribute government and conflict claims. Official English Telegram link published by https://www.wam.ae/en',
+  },
+  {
+    handle: 'SaudiDCD',
+    name: 'Saudi Civil Defense',
+    tier: 1,
+    type: 'gov',
+    risk: 'low',
+    stateAffiliated: 'Saudi Arabia',
+    note: 'Official Saudi Civil Defense channel (https://t.me/SaudiDCD); primary source for civil-defense warnings and emergency notices. Attribute incident reports to the authority, not independent confirmation',
+  },
+  {
     handle: 'VahidOnline',
     name: 'Vahid Online',
     tier: 2,
@@ -54,22 +125,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     type: 'intel',
     risk: 'medium',
     note: 'Hebrew-language military OSINT channel; treat posts as leads, not confirmation',
-  },
-  {
-    handle: 'AuroraIntel',
-    name: 'Aurora Intel',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'OSINT aggregator; not a major established newsroom',
-  },
-  {
-    handle: 'BNONews',
-    name: 'BNO News',
-    tier: 3,
-    type: 'mainstream',
-    risk: 'medium',
-    note: 'Breaking-news aggregator; useful speed, thinner editorial process than a wire',
   },
   {
     handle: 'ClashReport',
@@ -105,16 +160,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'English edition of Abu Ali Express military OSINT',
   },
   {
-    handle: 'IranIntl_En',
-    name: 'Iran International EN',
-    tier: 2,
-    type: 'mainstream',
-    risk: 'medium',
-    stateAffiliated: 'Saudi Arabia',
-    knownBiases: ['Iranian opposition'],
-    note: 'Saudi-funded Iranian exile broadcaster; established newsroom, not independent of a state sponsor',
-  },
-  {
     handle: 'kpszsu',
     name: 'Air Force of the Armed Forces of Ukraine',
     tier: 1,
@@ -140,37 +185,12 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'Military OSINT aggregator; treat as a lead',
   },
   {
-    handle: 'OsintUpdates',
-    name: 'Osint Updates',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Breaking OSINT aggregator',
-  },
-  {
-    handle: 'bellingcat',
-    name: 'Bellingcat',
-    tier: 3,
-    type: 'intel',
-    risk: 'low',
-    note: 'Open-source investigations, methodology transparent',
-    reuseExisting: true,
-  },
-  {
     handle: 'CyberDetective',
     name: 'CyberDetective',
     tier: 3,
     type: 'intel',
     risk: 'medium',
     note: 'Cyber OSINT specialist',
-  },
-  {
-    handle: 'GeopoliticalCenter',
-    name: 'GeopoliticalCenter',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Geopolitical commentary aggregator',
   },
   {
     handle: 'Middle_East_Spectator',
@@ -220,22 +240,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     type: 'intel',
     risk: 'medium',
     note: 'Anonymous OSINT aggregator',
-  },
-  {
-    handle: 'OsintTv',
-    name: 'OsintTV',
-    tier: 4,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Anonymous OSINT video aggregator',
-  },
-  {
-    handle: 'spectatorindex',
-    name: 'The Spectator Index',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Headline aggregator; speed over original reporting',
   },
   {
     handle: 'wfwitness',
@@ -323,14 +327,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'Lebanon breaking-news aggregator',
   },
   {
-    handle: 'middleeastobserver',
-    name: 'Middle East Observer',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Regional observer/OSINT desk',
-  },
-  {
     handle: 'MiddleEastEye_TG',
     name: 'Middle East Eye',
     tier: 2,
@@ -338,14 +334,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     risk: 'medium',
     stateAffiliated: 'Qatar',
     note: 'Qatar-linked Middle East newsroom; established outlet, not a wire',
-  },
-  {
-    handle: 'dragonwatch',
-    name: 'Dragon Watch',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Indo-Pacific OSINT aggregator',
   },
   {
     handle: 'IDFofficial',
@@ -402,15 +390,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'Iranian state media Telegram desk; distinct key from RSS "Press TV"',
   },
   {
-    handle: 'FarsNews_EN',
-    name: 'Fars News EN',
-    tier: 3,
-    type: 'mainstream',
-    risk: 'high',
-    stateAffiliated: 'Iran',
-    note: 'Iranian state-affiliated outlet; distinct key from RSS "Fars News"',
-  },
-  {
     handle: 'SaberinFa',
     name: 'Saberin (IRGC Intel)',
     tier: 1,
@@ -444,15 +423,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'Southern Lebanon local desk in a polarized media environment',
   },
   {
-    handle: 'HAMASW',
-    name: 'Hamas-Israel War',
-    tier: 4,
-    type: 'intel',
-    risk: 'medium',
-    knownBiases: ['Faction-aligned'],
-    note: 'Faction-aligned war aggregator; not an editorial newsroom',
-  },
-  {
     handle: 'QudsNen',
     name: 'Quds News',
     tier: 4,
@@ -478,14 +448,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     note: 'Anonymous geopolitical aggregator',
   },
   {
-    handle: 'dropsitenews',
-    name: 'Drop Site News',
-    tier: 3,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Investigative digital outlet; specialty desk, not a wire',
-  },
-  {
     handle: 'france24_en',
     name: 'France 24 EN',
     tier: 2,
@@ -493,23 +455,6 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     risk: 'medium',
     stateAffiliated: 'France',
     note: 'French state-funded broadcaster Telegram desk; editorially independent charter, distinct key from RSS "France 24"',
-  },
-  {
-    handle: 'kianmeli1',
-    name: 'Kian Meli (Iran)',
-    tier: 4,
-    type: 'intel',
-    risk: 'medium',
-    note: 'Unverified personal Iran desk; not a reviewed newsroom',
-  },
-  {
-    handle: 'TimesofIsrael',
-    name: 'Times of Israel',
-    tier: 2,
-    type: 'mainstream',
-    risk: 'low',
-    knownBiases: ['Israeli mainstream'],
-    note: 'English-language Israeli newspaper Telegram desk',
   },
   {
     handle: 'thehackernews',
@@ -575,6 +520,34 @@ export const TELEGRAM_CHANNEL_TRUST: readonly TelegramChannelTrustEntry[] = [
     risk: 'medium',
     note: 'Commercial threat-intel feed',
   },
+  {
+    handle: 'GeneralStaffZSU',
+    name: 'Ukraine General Staff',
+    tier: 1,
+    type: 'gov',
+    risk: 'high',
+    stateAffiliated: 'Ukraine',
+    note: 'Official Ukrainian General Staff publisher (Telegram-verified channel); treat loss figures and operational statements as government claims',
+  },
+  {
+    handle: 'mod_russia',
+    name: 'Russian Ministry of Defence',
+    tier: 1,
+    type: 'gov',
+    risk: 'high',
+    stateAffiliated: 'Russia',
+    note: 'Official Russian Ministry of Defence publisher (Telegram-verified channel); treat statements as government claims',
+  },
+  {
+    handle: 'rybar',
+    name: 'Rybar',
+    tier: 4,
+    type: 'intel',
+    risk: 'high',
+    stateAffiliated: 'Russia',
+    knownBiases: ['pro-Kremlin'],
+    note: 'Pro-Kremlin military blog; US Rewards for Justice says Rybar LLC was funded by Prigozhin and takes contracted work from Rostec: https://rewardsforjustice.net/rewards/rybar-employees/',
+  },
 ];
 
 function telegramRiskProfile(entry: TelegramChannelTrustEntry): SourceRiskProfile {
@@ -598,11 +571,7 @@ export const TELEGRAM_SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> 
     .map((entry) => [entry.name, telegramRiskProfile(entry)]),
 );
 
-export const TELEGRAM_SOURCE_TIERS: Record<string, number> = Object.fromEntries(
-  TELEGRAM_CHANNEL_TRUST
-    .filter((entry) => !entry.reuseExisting)
-    .map((entry) => [entry.name, entry.tier]),
-);
+export const TELEGRAM_SOURCE_TIERS = telegramSourceTiers as Record<string, number>;
 
 export const TELEGRAM_HANDLE_TO_PUBLIC_NAME: Record<string, string> = Object.fromEntries(
   TELEGRAM_CHANNEL_TRUST.map((entry) => [entry.handle, entry.name]),

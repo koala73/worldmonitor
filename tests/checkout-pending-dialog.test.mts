@@ -15,8 +15,20 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { deriveActivationAccountKey } from '../shared/activation-account-key';
+import { afterEach, describe, it } from 'node:test';
+// A successful web redirect holds the checkout guard until the page leaves
+// or a 15 s timer fires. Return the buyer from the back-forward cache after
+// each test so that timer never outlives it.
+type PageShowListener = (event: { persisted: boolean }) => void;
+const pageShowListeners = new Set<PageShowListener>();
+afterEach(() => {
+  for (const fn of [...pageShowListeners]) fn({ persisted: true });
+  pageShowListeners.clear();
+});
+
 import { build, type Plugin } from 'esbuild';
+import { DODO_PRODUCTS } from '../src/config/products.generated';
 
 interface PendingDialogOptions {
   planDisplayName: string;
@@ -27,8 +39,19 @@ interface PendingDialogOptions {
 interface HarnessState {
   fetchBodies: Array<Record<string, unknown>>;
   assignedUrls: string[];
+  handoffs: string[];
   dialogCalls: PendingDialogOptions[];
   clearAttemptReasons: string[];
+  entitlementTimeoutCount: number;
+  existingPro?: boolean;
+  userId?: string;
+  notifyAuth?: () => void;
+  activationPending?: boolean;
+  openSignInCalls: number;
+  sentryMessages: Array<{ message: string; options: Record<string, unknown> }>;
+  signedIn: boolean;
+  clerkReady: boolean;
+  clerkHydrationError: { name: string; message: string } | null;
 }
 
 declare global {
@@ -72,8 +95,12 @@ function installBrowserGlobals(): void {
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (type: string, fn: PageShowListener) => {
+        if (type === 'pageshow') pageShowListeners.add(fn);
+      },
+      removeEventListener: (type: string, fn: PageShowListener) => {
+        if (type === 'pageshow') pageShowListeners.delete(fn);
+      },
       setInterval: () => 1,
       clearInterval: () => {},
       location: {
@@ -124,8 +151,15 @@ function resetHarness(): void {
   globalThis.__pendingDialogHarness = {
     fetchBodies: [],
     assignedUrls: [],
+    handoffs: [],
     dialogCalls: [],
     clearAttemptReasons: [],
+    entitlementTimeoutCount: 0,
+    openSignInCalls: 0,
+    sentryMessages: [],
+    signedIn: true,
+    clerkReady: true,
+    clerkHydrationError: null,
   };
   installBrowserGlobals();
 }
@@ -133,27 +167,54 @@ function resetHarness(): void {
 const stubSources: Record<string, string> = {
   '@/bootstrap/sentry-defer': `
     export function enqueueSentryCall(fn) {
-      fn({ addBreadcrumb: () => {}, captureMessage: () => {}, captureException: () => {} });
+      fn({
+        addBreadcrumb: () => {},
+        captureMessage: (message, options) => {
+          globalThis.__pendingDialogHarness.sentryMessages.push({ message, options });
+        },
+        captureException: () => {},
+      });
     }
-  `,
-  'dodopayments-checkout': `
-    export const DodoPayments = { Initialize() {}, Checkout: { isOpen: () => false, close: () => {}, open() {} } };
   `,
   './billing': `
     export const openBillingPortal = async () => {};
     export const prereserveBillingPortalTab = () => null;
+    export const requestProBusinessUpgrade = async () => { throw new Error('stub'); };
+    export const requestProAnnualSwitch = async () => { throw new Error('stub'); };
+    export const requestApiStarterSwitch = async () => { throw new Error('stub'); };
   `,
   './clerk': `
-    export const getCurrentClerkUser = () => ({ id: 'user_1', email: 'pro@example.com' });
+    export const getCurrentClerkUser = () => (
+      globalThis.__pendingDialogHarness.signedIn
+        ? { id: globalThis.__pendingDialogHarness.userId ?? 'user_1', email: 'pro@example.com' }
+        : null
+    );
     export const getClerkToken = async () => 'tok_test';
-    export const openSignIn = () => {};
+    export const openSignIn = () => {
+      globalThis.__pendingDialogHarness.openSignInCalls += 1;
+    };
+    export const initClerk = async () => {
+      if (!globalThis.__pendingDialogHarness.clerkReady) {
+        throw new Error(globalThis.__pendingDialogHarness.clerkHydrationError?.message ?? 'clerk failed');
+      }
+    };
+    export const isClerkAuthEnabled = () => true;
+    export const isClerkReady = () => globalThis.__pendingDialogHarness.clerkReady;
+    export const getClerkHydrationError = () => globalThis.__pendingDialogHarness.clerkHydrationError;
   `,
   // Funnel analytics (#4931): checkout.ts fires trackCheckoutStart on entry.
   // Stubbed so the real analytics module (which imports billing/clerk exports
   // these stubs don't provide) stays out of the bundle; the facade's own
   // behavior is covered by tests/secondary-startup.test.mts.
   './analytics': `
+    export const trackCheckoutHandoff = (id) => globalThis.__pendingDialogHarness.handoffs.push(id);
+    export const isAnalyticsHeldForAccountRestore = () => false;
     export const trackCheckoutStart = () => {};
+    export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutEntitlementTimeout = () => {
+      globalThis.__pendingDialogHarness.entitlementTimeoutCount =
+        (globalThis.__pendingDialogHarness.entitlementTimeoutCount ?? 0) + 1;
+    };
   `,
   // #5911 pulled the desktop detector into checkout.ts (desktop routes
   // checkout to the OS browser). Stubbed so these web-path suites STATE their
@@ -162,7 +223,17 @@ const stubSources: Record<string, string> = {
     export const isDesktopRuntime = () => false;
   `,
   './auth-state': `
-    export const subscribeAuthState = () => () => {};
+    export const getAuthState = () => ({
+      user: globalThis.__pendingDialogHarness.signedIn
+        ? { id: globalThis.__pendingDialogHarness.userId ?? 'user_1', email: 'pro@example.com', name: 'Pro', role: 'free' }
+        : null,
+      isPending: false,
+    });
+    export const subscribeAuthState = (listener) => {
+      const harness = globalThis.__pendingDialogHarness;
+      harness.notifyAuth = () => listener(getAuthState());
+      return () => { harness.notifyAuth = undefined; };
+    };
   `,
   './checkout-attempt': `
     export const saveCheckoutAttempt = () => {};
@@ -193,24 +264,32 @@ const stubSources: Record<string, string> = {
       code: input.code,
       kind: CHECKOUT_REPORT_KIND,
     });
+    export const buildCheckoutReportFingerprint = (input) => ['checkout-error', input.surface, input.action, input.code];
   `,
   './entitlements': `
-    export const isEntitled = () => false;
+    export const isEntitled = () => Boolean(globalThis.__pendingDialogHarness.existingPro);
     export const onEntitlementChange = () => () => {};
+    export const getEntitlementState = () => globalThis.__pendingDialogHarness.existingPro
+      ? { planKey: 'pro_monthly', features: { desktopKeyAccess: true, apiAccess: false } }
+      : null;
+    export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
     export const CLASSIC_AUTO_DISMISS_MS = 5000;
     export const EXTENDED_UNLOCK_TIMEOUT_MS = 30000;
     export const ENTITLEMENT_POLL_MS = 1000;
     export const LATE_ACTIVATION_GRACE_MS = 300000;
+    export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
+    export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
+    export const setCheckoutActivationPending = (pending) => { globalThis.__pendingDialogHarness.activationPending = pending; };
   `,
   './referral-capture': `
     export const loadActiveReferral = () => null;
     // Re-exported real, never faked: startCheckout gates its outgoing
     // referral on this, so a stub that always returns true would make any
     // referral assertion in this harness vacuous (#6493).
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
+    export { isAffiliateCode, clearReferralOnAttribution } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};
@@ -222,11 +301,6 @@ const stubSources: Record<string, string> = {
   `,
   './checkout-plan-names': `
     export const resolvePlanDisplayName = () => 'Pro Monthly';
-  `,
-  './entitlement-watchdog': `
-    export function createEntitlementWatchdog() {
-      return { start: () => {}, stop: () => {}, isActive: () => true };
-    }
   `,
 };
 
@@ -254,11 +328,12 @@ async function loadCheckoutModule(): Promise<{
     options?: { discountCode?: string; referralCode?: string; bypassPendingGuard?: boolean },
     behavior?: { fallbackToPricingPage?: boolean },
   ) => Promise<boolean>;
+  showCheckoutSuccess: typeof import('../src/services/checkout').showCheckoutSuccess;
 }> {
   const result = await build({
     absWorkingDir: process.cwd(),
     stdin: {
-      contents: `export { startCheckout } from './src/services/checkout.ts';`,
+      contents: `export { startCheckout, showCheckoutSuccess } from './src/services/checkout.ts';`,
       resolveDir: process.cwd(),
       loader: 'ts',
     },
@@ -286,6 +361,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
     const opened = await checkout.startCheckout('prod_monthly');
     const harness = globalThis.__pendingDialogHarness;
 
+    assert.deepEqual(harness.handoffs, []);
     assert.equal(opened, false, 'a blocked checkout does not open');
     assert.equal(harness.assignedUrls.length, 0, 'must not navigate while a payment is pending');
     assert.equal(harness.dialogCalls.length, 1, 'the pending dialog is shown exactly once');
@@ -307,6 +383,7 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
 
     assert.equal(harness.fetchBodies.length, 2, 'confirm issues a second checkout request');
     assert.equal(harness.fetchBodies[1].bypassPendingGuard, true, 'the retry carries the override flag');
+    assert.deepEqual(harness.handoffs, ['prod_monthly']);
     assert.deepEqual(harness.assignedUrls, [BYPASS_URL], 'the override navigates to the hosted checkout');
   });
 
@@ -322,5 +399,203 @@ describe('checkout pending-payment dialog wiring (#4438)', () => {
 
     assert.equal(harness.fetchBodies.length, 1, 'cancel does not issue another request');
     assert.equal(harness.assignedUrls.length, 0, 'cancel does not navigate');
+  });
+
+  for (const scenario of ['free', 'Pro', 'account switch', 'sign-out', 'delayed activation']) it(`handles activation while awaiting access (${scenario})`, async () => {
+    resetHarness();
+    const harness = globalThis.__pendingDialogHarness;
+    harness.existingPro = scenario === 'Pro';
+    const changingAccount = scenario === 'account switch' || scenario === 'sign-out';
+    const checkout = await loadCheckoutModule();
+
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const prevRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    const prevSetTimeout = win.setTimeout;
+    const prevClearTimeout = win.clearTimeout;
+    win.setTimeout = (fn: () => void, ms: number) => {
+      timers.push({ fn, ms });
+      return timers.length;
+    };
+    win.clearTimeout = () => {};
+    let removed = false;
+    const makeEl = () => ({
+      id: '',
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      type: '',
+      style: {} as Record<string, string>,
+      setAttribute: () => {},
+      addEventListener: () => {},
+      appendChild: () => {},
+      remove: () => { removed = true; },
+    });
+    const mounted: ReturnType<typeof makeEl>[] = [];
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        getElementById: () => null,
+        createElement: () => makeEl(),
+        body: { appendChild: (el: ReturnType<typeof makeEl>) => mounted.push(el) },
+      },
+    });
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: (cb: () => void) => { cb(); return 1; },
+    });
+
+    try {
+      checkout.showCheckoutSuccess({
+        waitForEntitlement: true,
+        buyerKey: deriveActivationAccountKey('user_1')!,
+        productId: changingAccount || scenario === 'delayed activation' ? DODO_PRODUCTS.PRO_MONTHLY : DODO_PRODUCTS.API_STARTER_MONTHLY,
+        email: 'pro@example.com',
+      });
+      const timeoutTimer = timers.find((t) => t.ms === 30_000);
+      assert.ok(timeoutTimer, '30s entitlement timeout timer must be registered');
+      if (scenario === 'delayed activation') {
+        harness.existingPro = true;
+        const before = timers.length;
+        timeoutTimer.fn(); // The final access check succeeds, but the tab stays open.
+        const banner = mounted[0]!;
+        assert.equal(banner.textContent, 'Premium activated.');
+        assert.equal(harness.activationPending, false);
+        assert.equal(harness.entitlementTimeoutCount, 0);
+        const dismiss = timers.slice(before).find(t => t.ms === 5000);
+        assert.ok(dismiss, 'confirmed access should dismiss the banner even without a reload');
+        dismiss.fn();
+        assert.equal(banner.style.opacity, '0');
+        return;
+      }
+      if (changingAccount) {
+        harness.signedIn = scenario === 'account switch';
+        harness.userId = 'user_2';
+        harness.existingPro = true;
+        harness.notifyAuth!();
+        assert.equal(removed, true);
+        assert.equal(harness.activationPending, false);
+        assert.equal(harness.notifyAuth, undefined);
+        timeoutTimer.fn();
+        assert.equal(harness.entitlementTimeoutCount, 0);
+        return;
+      }
+      timeoutTimer.fn();
+      assert.equal(globalThis.__pendingDialogHarness.entitlementTimeoutCount, 1);
+      const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);
+      assert.equal(report?.message, 'Checkout entitlement-activation timeout');
+      assert.equal((report?.options.tags as Record<string, string>)?.timeout_reason, 'entitlement_pending');
+    } finally {
+      win.setTimeout = prevSetTimeout;
+      win.clearTimeout = prevClearTimeout;
+      if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+      else Reflect.deleteProperty(globalThis, 'document');
+      if (prevRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', prevRaf);
+      else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    }
+  });
+
+  it('1HT: renders sign-in-required CTA and diagnostic Sentry payload when Clerk confirms signed out', async () => {
+    resetHarness();
+    globalThis.__pendingDialogHarness.signedIn = false;
+    globalThis.__pendingDialogHarness.clerkReady = true;
+    const checkout = await loadCheckoutModule();
+
+    const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const prevRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    const timers: Array<{ id: number; fn: () => void; ms: number; cleared: boolean }> = [];
+    const win = globalThis.window as unknown as Record<string, unknown>;
+    const prevSetTimeout = win.setTimeout;
+    const prevClearTimeout = win.clearTimeout;
+    win.setTimeout = (fn: () => void, ms: number) => {
+      const id = timers.length + 1;
+      timers.push({ id, fn, ms, cleared: false });
+      return id;
+    };
+    win.clearTimeout = (id: number) => {
+      const t = timers.find((item) => item.id === id);
+      if (t) t.cleared = true;
+    };
+    type MockEl = {
+      tag: string;
+      id: string;
+      textContent: string;
+      innerHTML: string;
+      type: string;
+      style: Record<string, string>;
+      attrs: Record<string, string>;
+      children: MockEl[];
+      listeners: Record<string, () => void>;
+      setAttribute: (k: string, v: string) => void;
+      addEventListener: (ev: string, fn: () => void) => void;
+      appendChild: (child: MockEl) => void;
+      remove: () => void;
+    };
+    let banner: MockEl | null = null;
+    const makeEl = (tag: string): MockEl => {
+      const el: MockEl = {
+        tag,
+        id: '',
+        textContent: '',
+        innerHTML: '',
+        type: '',
+        style: {},
+        attrs: {},
+        children: [],
+        listeners: {},
+        setAttribute: (k, v) => { el.attrs[k] = v; },
+        addEventListener: (ev, fn) => { el.listeners[ev] = fn; },
+        appendChild: (child) => { el.children.push(child); },
+        remove: () => {},
+      };
+      return el;
+    };
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      writable: true,
+      value: {
+        getElementById: () => null,
+        createElement: (tag: string) => makeEl(tag),
+        body: { appendChild: (el: MockEl) => { banner = el; } },
+      },
+    });
+    Object.defineProperty(globalThis, 'requestAnimationFrame', {
+      configurable: true,
+      writable: true,
+      value: (cb: () => void) => { cb(); return 1; },
+    });
+
+    try {
+      checkout.showCheckoutSuccess({
+        waitForEntitlement: true,
+        returnTrigger: 'provider-status',
+        hadCheckoutAttempt: false,
+      });
+      const settleTimer = timers.find((t) => t.ms === 2_000 && !t.cleared);
+      assert.ok(settleTimer, '2s sign-in-required settle timer must be scheduled');
+      settleTimer.fn();
+
+      assert.equal(banner?.attrs['data-entitlement-state'], 'sign-in-required');
+      const signInBtn = banner?.children.find((c) => c.tag === 'button' && c.textContent === 'Sign in');
+      assert.ok(signInBtn, 'Sign in CTA button must be rendered');
+      signInBtn.listeners.click?.();
+      assert.equal(globalThis.__pendingDialogHarness.openSignInCalls, 1);
+
+      const report = globalThis.__pendingDialogHarness.sentryMessages.at(-1);
+      assert.equal((report?.options.tags as Record<string, string>)?.timeout_reason, 'signed_out_after_checkout');
+      assert.equal((report?.options.tags as Record<string, string>)?.return_trigger, 'provider-status');
+      assert.equal((report?.options.tags as Record<string, string>)?.had_checkout_attempt, 'false');
+      assert.deepEqual(report?.options.fingerprint, ['dodo-checkout', 'entitlement-timeout', 'signed_out_after_checkout']);
+    } finally {
+      win.setTimeout = prevSetTimeout;
+      win.clearTimeout = prevClearTimeout;
+      if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+      else Reflect.deleteProperty(globalThis, 'document');
+      if (prevRaf) Object.defineProperty(globalThis, 'requestAnimationFrame', prevRaf);
+      else Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    }
   });
 });

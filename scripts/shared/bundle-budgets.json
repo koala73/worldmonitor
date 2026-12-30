@@ -1,5 +1,5 @@
 {
-  "comment": "Initial /dashboard bundle-size budgets (#7111). Gated on raw bytes: per chunk ±max(2048 B, 2%), total ±max(16384 B, 0.25%). Tolerance fields here are informational — the gate enforces its own constants and rejects a snapshot that disagrees. Regenerate after \"npm run build:pro && VITE_VARIANT=full ./node_modules/.bin/vite build\" with: npm run bundle:budgets",
+  "comment": "Initial /dashboard bundle-size budgets (#7111). Gated on raw bytes: per chunk ±max(2048 B, 2%), total ±max(16384 B, 0.25%). The \"deferred\" section gates the application graph the entry imports on every visit with the same tolerances. Tolerance fields here are informational — the gate enforces its own constants and rejects a snapshot that disagrees. Regenerate after \"npm run build:pro && VITE_VARIANT=full ./node_modules/.bin/vite build\" with: npm run bundle:budgets",
   "surface": "dashboard",
   "variant": "full",
   "tolerancePct": 2,
@@ -7,96 +7,251 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 1755552
+    "raw": 171180
   },
   "chunks": {
-    "analytics": {
-      "raw": 133239,
+    "agent-ref": {
+      "raw": 1729,
       "files": 1
     },
-    "cached-risk-scores": {
-      "raw": 24604,
+    "bootstrap-prefetch": {
+      "raw": 13114,
       "files": 1
     },
-    "clerk": {
-      "raw": 18223,
+    "dashboard-tab-sync": {
+      "raw": 260,
       "files": 1
     },
-    "continuous": {
-      "raw": 4933,
-      "files": 1
-    },
-    "cross-domain-storage": {
-      "raw": 415,
-      "files": 1
-    },
-    "data-freshness": {
-      "raw": 85940,
+    "dom-fallbacks": {
+      "raw": 2987,
       "files": 1
     },
     "dom-utils": {
-      "raw": 3856,
-      "files": 1
-    },
-    "embed-url": {
-      "raw": 63771,
+      "raw": 3046,
       "files": 1
     },
     "font-settings": {
-      "raw": 1440,
+      "raw": 574,
       "files": 1
     },
-    "gdelt-intel": {
-      "raw": 133788,
+    "globe-marker-probe": {
+      "raw": 541,
       "files": 1
     },
-    "i18n": {
-      "raw": 52460,
-      "files": 1
-    },
-    "layout-batch": {
-      "raw": 17352,
+    "landing-utm": {
+      "raw": 6021,
       "files": 1
     },
     "main": {
-      "raw": 985080,
+      "raw": 105760,
       "files": 1
     },
-    "panel-gating": {
-      "raw": 3144,
+    "safe-storage": {
+      "raw": 1280,
       "files": 1
     },
-    "panels": {
-      "raw": 147801,
+    "sensitive-url-params": {
+      "raw": 3421,
       "files": 1
     },
-    "persistent-cache": {
-      "raw": 3697,
+    "sentry-defer": {
+      "raw": 11466,
       "files": 1
     },
-    "storage-facility-registry-store": {
-      "raw": 14203,
+    "sentry-plan-tags": {
+      "raw": 452,
       "files": 1
     },
-    "string": {
-      "raw": 20823,
+    "theme-colors": {
+      "raw": 18913,
       "files": 1
     },
     "theme-manager": {
-      "raw": 1474,
+      "raw": 1616,
       "files": 1
+    }
+  },
+  "deferred": {
+    "total": {
+      "raw": 1337529
     },
-    "timeout-signal": {
-      "raw": 776,
-      "files": 1
-    },
-    "user-location": {
-      "raw": 12676,
-      "files": 1
-    },
-    "widget-store": {
-      "raw": 25857,
-      "files": 1
+    "chunks": {
+      "App": {
+        "raw": 820325,
+        "files": 1
+      },
+      "ai-flow-settings": {
+        "raw": 2138,
+        "files": 1
+      },
+      "analysis-framework-store": {
+        "raw": 10163,
+        "files": 1
+      },
+      "analytics": {
+        "raw": 63524,
+        "files": 1
+      },
+      "audience-profile": {
+        "raw": 603,
+        "files": 1
+      },
+      "auth-state": {
+        "raw": 828,
+        "files": 1
+      },
+      "base": {
+        "raw": 2484,
+        "files": 1
+      },
+      "bootstrap": {
+        "raw": 34960,
+        "files": 1
+      },
+      "breakpoints": {
+        "raw": 135,
+        "files": 1
+      },
+      "clerk": {
+        "raw": 32120,
+        "files": 1
+      },
+      "cloud-prefs-sync": {
+        "raw": 15618,
+        "files": 1
+      },
+      "convex-client": {
+        "raw": 5920,
+        "files": 1
+      },
+      "desktop-cloud-access-hint": {
+        "raw": 256,
+        "files": 1
+      },
+      "desktop-cloud-auth": {
+        "raw": 1736,
+        "files": 1
+      },
+      "entitlements": {
+        "raw": 2735,
+        "files": 1
+      },
+      "exclusive-choropleths": {
+        "raw": 425,
+        "files": 1
+      },
+      "feeds-meta": {
+        "raw": 59814,
+        "files": 1
+      },
+      "geo-convergence-lazy": {
+        "raw": 11230,
+        "files": 1
+      },
+      "hydration-handoff": {
+        "raw": 33014,
+        "files": 1
+      },
+      "i18n": {
+        "raw": 63433,
+        "files": 1
+      },
+      "i18n-url": {
+        "raw": 488,
+        "files": 1
+      },
+      "index": {
+        "raw": 8760,
+        "files": 2
+      },
+      "layout-batch": {
+        "raw": 988,
+        "files": 1
+      },
+      "lookup-host": {
+        "raw": 987,
+        "files": 1
+      },
+      "map-layer-definitions": {
+        "raw": 16147,
+        "files": 1
+      },
+      "markets": {
+        "raw": 10035,
+        "files": 1
+      },
+      "news-item-fields": {
+        "raw": 601,
+        "files": 1
+      },
+      "panel-display-name": {
+        "raw": 345,
+        "files": 1
+      },
+      "panel-gating": {
+        "raw": 6794,
+        "files": 1
+      },
+      "panel-storage": {
+        "raw": 1857,
+        "files": 1
+      },
+      "panels": {
+        "raw": 40035,
+        "files": 1
+      },
+      "persistent-cache": {
+        "raw": 6184,
+        "files": 1
+      },
+      "pinned-webcams": {
+        "raw": 2183,
+        "files": 1
+      },
+      "referral-capture": {
+        "raw": 1730,
+        "files": 1
+      },
+      "runtime-config": {
+        "raw": 10323,
+        "files": 1
+      },
+      "sanitize": {
+        "raw": 1280,
+        "files": 1
+      },
+      "settings-persistence": {
+        "raw": 9838,
+        "files": 1
+      },
+      "tab-store": {
+        "raw": 15930,
+        "files": 1
+      },
+      "tauri-bridge": {
+        "raw": 1644,
+        "files": 1
+      },
+      "toast": {
+        "raw": 1323,
+        "files": 1
+      },
+      "user-location": {
+        "raw": 8051,
+        "files": 1
+      },
+      "web-origin": {
+        "raw": 157,
+        "files": 1
+      },
+      "widget-store": {
+        "raw": 29741,
+        "files": 1
+      },
+      "with-timeout": {
+        "raw": 647,
+        "files": 1
+      }
     }
   }
 }

@@ -87,19 +87,36 @@ interface RuntimeProducer {
 
 const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   {
+    types: ['velocity_spike', 'convergence', 'triangulation'],
+    emitterFile: 'scripts/shared/correlation-findings-core.js',
+    emitterSymbol: /export function detectVelocitySpikes\(/,
+    runtimePath: [
+      { file: 'src/services/analysis-core.ts', evidence: /detectVelocitySpikes\(/ },
+      { file: 'src/services/correlation.ts', evidence: /analyzeCorrelationsCore\(/ },
+    ],
+  },
+  {
     types: [
       'prediction_leads_news',
       'silent_divergence',
-      'velocity_spike',
-      'convergence',
-      'triangulation',
-      'flow_drop',
       'flow_price_divergence',
       'explained_market_move',
     ],
-    emitterFile: 'src/services/analysis-core.ts',
-    emitterSymbol: /export function analyzeCorrelationsCore\(/,
-    runtimePath: [{ file: 'src/services/correlation.ts', evidence: /analyzeCorrelationsCore\(/ }],
+    emitterFile: 'scripts/shared/market-alert-core.js',
+    emitterSymbol: /export function detectMarketAlerts\(/,
+    runtimePath: [
+      { file: 'src/services/analysis-core.ts', evidence: /detectMarketAlerts\(/ },
+      { file: 'src/services/correlation.ts', evidence: /analyzeCorrelationsCore\(/ },
+    ],
+  },
+  {
+    types: ['flow_drop'],
+    emitterFile: 'scripts/shared/market-alert-core.js',
+    emitterSymbol: /export function detectPipelineFlowDrops\(/,
+    runtimePath: [
+      { file: 'src/services/analysis-core.ts', evidence: /detectPipelineFlowDrops\(/ },
+      { file: 'src/services/correlation.ts', evidence: /analyzeCorrelationsCore\(/ },
+    ],
   },
   {
     types: ['keyword_spike'],
@@ -121,7 +138,7 @@ const RUNTIME_PRODUCERS: readonly RuntimeProducer[] = [
   },
   {
     types: ['military_surge'],
-    emitterFile: 'shared/analysis-military-surge.ts',
+    emitterFile: 'scripts/shared/military-surge-core.js',
     emitterSymbol: /export function surgeAlertToSignal\(/,
     runtimePath: [
       { file: 'src/services/military-surge.ts', evidence: /return surgeAlertToSignalCore\(surge\)/ },

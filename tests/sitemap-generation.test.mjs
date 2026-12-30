@@ -8,16 +8,20 @@ import { describe, it } from 'node:test';
 import { XMLValidator } from 'fast-xml-parser';
 
 import {
+  MACHINE_READABLE_URLS,
   SITE_ORIGIN,
   STATIC_ROUTE_MANIFEST,
   buildSitemapEntries,
   createMaterialLastmodResolver,
   generateSitemapIndexXml,
   generateSitemapXml,
+  readDeclaredLastmod,
   validateSitemapEntries,
   validateSitemapIndex,
 } from '../scripts/build-sitemap.mjs';
+import { INDEXABLE_LANDING_LOCALES, landingHreflangCluster } from '../shared/indexable-landing-locales.ts';
 import { gitFileLastmod } from '../scripts/build-crawlable-corpus.mjs';
+import { discoverContentCorpusPages } from '../scripts/discover-content-corpus-pages.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const gitLocalEnvVars = execFileSync('git', ['rev-parse', '--local-env-vars'], {
@@ -43,16 +47,24 @@ function writeCorpusPage(publicDir, relativePath, { canonical, lastmod, robots =
 
 describe('root sitemap generator', () => {
   it('declares owned material-content sources without copying blog or docs inventories', () => {
-    assert.ok(STATIC_ROUTE_MANIFEST.length > 10);
+    assert.ok(STATIC_ROUTE_MANIFEST.length >= 9);
 
     const locations = STATIC_ROUTE_MANIFEST.map((route) => route.loc);
     assert.ok(locations.includes(`${SITE_ORIGIN}/`));
+    for (const locale of INDEXABLE_LANDING_LOCALES) {
+      assert.ok(locations.includes(`${SITE_ORIGIN}${locale.canonicalPath}`), locale.canonicalPath);
+    }
     assert.ok(locations.includes(`${SITE_ORIGIN}/dashboard`));
     assert.ok(locations.includes(`${SITE_ORIGIN}/pro`));
-    assert.ok(locations.includes('https://worldmonitor.app/mcp'));
-    assert.ok(locations.includes(`${SITE_ORIGIN}/pricing.md`));
-    assert.ok(locations.includes(`${SITE_ORIGIN}/world-monitor.md`));
-    assert.ok(locations.includes(`${SITE_ORIGIN}/api-versioning.md`));
+    assert.ok(!locations.includes('https://worldmonitor.app/mcp'), '/mcp is the bare-apex transport endpoint, not a www sitemap page');
+    assert.ok(locations.includes(`${SITE_ORIGIN}/trust/`), 'the indexable /trust/ page must be in the root sitemap');
+    assert.ok(!locations.includes(`${SITE_ORIGIN}/trust`), '/trust 308s to /trust/, so only the slash form is canonical');
+    // Markdown twins and llms manifests are files, not pages: a sitemap entry
+    // asks Google to index them, and it indexed none of the twelve (#8608).
+    assert.equal(MACHINE_READABLE_URLS.length, 12);
+    for (const url of MACHINE_READABLE_URLS) {
+      assert.ok(!locations.includes(url), `${url} must stay out of the sitemap`);
+    }
     assert.ok(locations.includes('https://tech.worldmonitor.app/dashboard'));
     assert.ok(locations.every((loc) => !new URL(loc).pathname.startsWith('/blog')));
     assert.ok(locations.every((loc) => !new URL(loc).pathname.startsWith('/docs')));
@@ -84,6 +96,7 @@ describe('root sitemap generator', () => {
       });
 
       const resolveMaterialLastmod = () => '2026-07-21';
+      const resolveDeclaredLastmod = () => '2026-07-21';
       const existingSitemapSource = `<?xml version="1.0"?><urlset><url>`
         + `<loc>${SITE_ORIGIN}/countries/norway/</loc>`
         + '<lastmod>2026-07-20</lastmod></url></urlset>';
@@ -92,6 +105,7 @@ describe('root sitemap generator', () => {
         publicDir,
         existingSitemapSource,
         resolveMaterialLastmod,
+        resolveDeclaredLastmod,
         requireCompleteCorpus: false,
         today: '2026-07-27',
       });
@@ -100,6 +114,7 @@ describe('root sitemap generator', () => {
         publicDir,
         existingSitemapSource,
         resolveMaterialLastmod,
+        resolveDeclaredLastmod,
         requireCompleteCorpus: false,
         today: '2026-07-27',
       });
@@ -117,6 +132,19 @@ describe('root sitemap generator', () => {
       assert.match(first, /<lastmod>2026-05-28<\/lastmod>/);
       assert.match(first, /<lastmod>2026-07-20<\/lastmod>/);
       assert.doesNotMatch(first, /<changefreq>|<priority>/);
+      assert.match(first, /xmlns:xhtml="http:\/\/www.w3.org\/1999\/xhtml"/);
+      for (const alternate of landingHreflangCluster()) {
+        assert.match(
+          first,
+          new RegExp(
+            `<xhtml:link rel="alternate" hreflang="${alternate.hreflang}" href="${alternate.href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"/>`,
+          ),
+        );
+      }
+      assert.doesNotMatch(
+        first.slice(first.indexOf(`${SITE_ORIGIN}/dashboard`)),
+        /<xhtml:link[\s\S]*https:\/\/www\.worldmonitor\.app\/dashboard/,
+      );
       assert.doesNotMatch(first, /worldmonitor\.app\/blog/);
       assert.doesNotMatch(first, /worldmonitor\.app\/docs/);
 
@@ -125,6 +153,40 @@ describe('root sitemap generator', () => {
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
+  });
+
+  // A generated-stat commit between pulse freezes moved the Git date of the
+  // landing sources, so the sitemap said 2026-10-24 while the page's own
+  // lastmod meta and #software dateModified said 2026-10-19.
+  it('dates landing routes from the page-declared lastmod, other routes from Git', () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'wm-sitemap-declared-'));
+    try {
+      const entries = buildSitemapEntries({
+        repoRoot,
+        publicDir: join(tempRoot, 'public'),
+        existingSitemapSource: '',
+        resolveMaterialLastmod: () => '2026-07-21',
+        resolveDeclaredLastmod: (entry) => {
+          assert.equal(entry.declaredLastmodSource, 'pro-test/welcome.html');
+          return '2026-07-19';
+        },
+        requireCompleteCorpus: false,
+        today: '2026-07-27',
+      });
+      const lastmodFor = (loc) => entries.find((entry) => entry.loc === loc)?.lastmod;
+      for (const locale of INDEXABLE_LANDING_LOCALES) {
+        assert.equal(lastmodFor(`${SITE_ORIGIN}${locale.canonicalPath}`), '2026-07-19', locale.canonicalPath);
+      }
+      assert.equal(lastmodFor(`${SITE_ORIGIN}/dashboard`), '2026-07-21');
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('reads the committed welcome page date and agrees with its #software dateModified', () => {
+    const declared = readDeclaredLastmod(repoRoot, 'pro-test/welcome.html');
+    const welcome = readFileSync(join(repoRoot, 'pro-test/welcome.html'), 'utf8');
+    assert.match(welcome, new RegExp(`"dateModified": "${declared}"`));
   });
 
   it('requires the exact Country Instability Index route in a complete corpus', () => {
@@ -186,6 +248,13 @@ describe('root sitemap generator', () => {
       () => validateSitemapEntries([{ ...valid, loc: `${SITE_ORIGIN}/dashboard/` }], { today: '2026-07-27' }),
       /trailing slash|canonical/i,
     );
+    for (const file of ['/pricing.md', '/llms.txt', '/openapi.json', '/docs/api/x.openapi.yaml']) {
+      assert.throws(
+        () => validateSitemapEntries([{ ...valid, loc: `${SITE_ORIGIN}${file}` }], { today: '2026-07-27' }),
+        /not an HTML page/,
+        `${file} must be rejected as a non-HTML sitemap URL`,
+      );
+    }
     assert.throws(
       () => validateSitemapEntries([{ ...valid, lastmod: null }], { today: '2026-07-27' }),
       /lastmod/i,
@@ -198,6 +267,14 @@ describe('root sitemap generator', () => {
       () => validateSitemapEntries([{ ...valid, lastmod: '2026-07-28' }], { today: '2026-07-27' }),
       /future/i,
     );
+  });
+
+  it('commits a sitemap that names only HTML pages (#8608)', () => {
+    const sitemap = readFileSync(new URL('../public/sitemap-main.xml', import.meta.url), 'utf8');
+    const files = [...sitemap.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g)]
+      .map((match) => match[1])
+      .filter((loc) => /\/[^/]+\.[a-z0-9]+$/i.test(new URL(loc).pathname));
+    assert.deepEqual(files, []);
   });
 
   it('preserves committed freshness when Git history is shallow', () => {
@@ -342,7 +419,8 @@ describe('root sitemap generator', () => {
     assert.match(sitemap, /Generated by npm run build:sitemap\. Do not edit by hand\./);
     assert.doesNotMatch(sitemap, /<changefreq>|<priority>/);
     assert.doesNotMatch(sitemap, /worldmonitor\.app\/blog/);
-    assert.match(sitemap, /<loc>https:\/\/worldmonitor\.app\/mcp<\/loc>/);
+    assert.doesNotMatch(sitemap, /<loc>https:\/\/worldmonitor\.app\/mcp<\/loc>/);
+    assert.doesNotMatch(sitemap, /\/sources\/[^<]+\/page\/\d+\/<\/loc>/, 'sources pagination is noindex and must stay out of the sitemap');
 
     for (const url of [
       `${SITE_ORIGIN}/sitemap.xml`,
@@ -351,6 +429,54 @@ describe('root sitemap generator', () => {
     ]) {
       const occurrences = robots.split(`Sitemap: ${url}`).length - 1;
       assert.equal(occurrences, 1, `${url} must be advertised exactly once`);
+    }
+  });
+
+  it('omits noindex sources pagination while still validating canonicals and guarding page 1', () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'wm-sources-discovery-'));
+    const publicDir = join(tempRoot, 'public');
+    try {
+      writeCorpusPage(publicDir, 'sources/news/index.html', {
+        canonical: `${SITE_ORIGIN}/sources/news/`,
+        lastmod: '2026-12-17',
+      });
+      writeCorpusPage(publicDir, 'sources/news/page/2/index.html', {
+        canonical: `${SITE_ORIGIN}/sources/news/page/2/`,
+        lastmod: '2026-12-17',
+        robots: 'noindex, follow',
+      });
+
+      const discovered = discoverContentCorpusPages({ publicDir }).map((page) => page.loc);
+      assert.deepEqual(discovered, [`${SITE_ORIGIN}/sources/news/`]);
+
+      // A mispointed canonical on a noindex pagination page must still fail discovery.
+      writeCorpusPage(publicDir, 'sources/news/page/2/index.html', {
+        canonical: `${SITE_ORIGIN}/sources/news/page/3/`,
+        lastmod: '2026-12-17',
+        robots: 'noindex, follow',
+      });
+      assert.throws(
+        () => discoverContentCorpusPages({ publicDir }),
+        /canonical \/sources\/news\/page\/3\/ does not match raw static path \/sources\/news\/page\/2\//,
+      );
+
+      // Restore valid page 2, then verify page 1 cannot silently become noindex.
+      writeCorpusPage(publicDir, 'sources/news/page/2/index.html', {
+        canonical: `${SITE_ORIGIN}/sources/news/page/2/`,
+        lastmod: '2026-12-17',
+        robots: 'noindex, follow',
+      });
+      writeCorpusPage(publicDir, 'sources/news/index.html', {
+        canonical: `${SITE_ORIGIN}/sources/news/`,
+        lastmod: '2026-12-17',
+        robots: 'noindex, follow',
+      });
+      assert.throws(
+        () => discoverContentCorpusPages({ publicDir }),
+        /sources\/news\/index\.html is noindex but would be added to sitemap/,
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 });

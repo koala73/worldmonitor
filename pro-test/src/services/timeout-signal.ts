@@ -27,6 +27,15 @@ export function createTimeoutSignal(ms: number): AbortSignal {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
     return AbortSignal.timeout(ms);
   }
+  return fallbackTimeoutSignal(ms);
+}
+
+/**
+ * The `AbortSignal.timeout` fallback alone, with no native check. The
+ * dashboard installs it as `AbortSignal.timeout` on engines that lack one
+ * (bootstrap/abort-signal-fallbacks.ts), so it must not call back into it.
+ */
+export function fallbackTimeoutSignal(ms: number): AbortSignal {
   const controller = new AbortController();
   setTimeout(() => {
     try {
@@ -37,11 +46,30 @@ export function createTimeoutSignal(ms: number): AbortSignal {
       // to tell a request that timed out from one the caller cancelled — so the
       // fallback reproduces the native reason rather than silently reclassifying
       // every old-engine timeout as a cancellation.
-      controller.abort(
-        typeof DOMException === 'function'
-          ? new DOMException('signal timed out', 'TimeoutError')
-          : undefined,
-      );
+      let reason: DOMException | undefined;
+      if (typeof DOMException === 'function') {
+        reason = new DOMException('signal timed out', 'TimeoutError');
+        // Match the native reason's stack too, which is the header only.
+        // Chromium leaves a JS-built DOMException stackless, and Sentry's
+        // fetch instrumentation backfills a stackless rejection with the fetch
+        // call site; engines that do record a stack give it this timer's
+        // frames. Either way a browser extension's fetch hook that leaked this
+        // reason would report as a first-party rejection and escape the
+        // dashboard's zero-frame `signal timed out` suppression, as the
+        // insights loader's own reason did (WORLDMONITOR-125/12Z/11N). The
+        // cost is the native one: a caller that must surface a timeout has to
+        // catch it or report it with a `kind` tag.
+        try {
+          Object.defineProperty(reason, 'stack', {
+            value: 'TimeoutError: signal timed out',
+            configurable: true,
+            writable: true,
+          });
+        } catch {
+          /* engine pins `stack`; an unstamped reason must still abort below */
+        }
+      }
+      controller.abort(reason);
     } catch {
       /* already aborted or exotic AbortController */
     }
@@ -56,6 +84,29 @@ export function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
     return AbortSignal.any(signals);
   }
+  return fallbackAnySignal(signals);
+}
+
+/**
+ * Whether the engine itself implements `AbortSignal.timeout` / `AbortSignal.any`.
+ * A `typeof` check stops meaning that once the dashboard installs the
+ * fallbacks, so code that reports which mechanism ran must ask these.
+ */
+export function hasNativeAbortSignalTimeout(): boolean {
+  return typeof AbortSignal !== 'undefined'
+    && typeof AbortSignal.timeout === 'function'
+    && AbortSignal.timeout !== fallbackTimeoutSignal;
+}
+
+/** Same as `hasNativeAbortSignalTimeout`, for `AbortSignal.any`. */
+export function hasNativeAbortSignalAny(): boolean {
+  return typeof AbortSignal !== 'undefined'
+    && typeof AbortSignal.any === 'function'
+    && (AbortSignal.any as unknown) !== fallbackAnySignal;
+}
+
+/** The `AbortSignal.any` fallback alone, with no native check; see `fallbackTimeoutSignal`. */
+export function fallbackAnySignal(signals: Iterable<AbortSignal>): AbortSignal {
   const controller = new AbortController();
   const listeners = new Map<AbortSignal, () => void>();
   const cleanup = (): void => {
@@ -80,6 +131,13 @@ export function combineAbortSignals(signals: AbortSignal[]): AbortSignal {
     signal.addEventListener('abort', listener, { once: true });
   }
   return controller.signal;
+}
+
+/** Bound a fetch body while preserving cancellation carried by a Request. */
+export function createRequestTimeoutSignal(input: RequestInfo | URL, init: RequestInit | undefined, ms: number): AbortSignal {
+  const deadline = createTimeoutSignal(ms);
+  const caller = init?.signal === undefined ? (input instanceof Request ? input.signal : undefined) : init.signal;
+  return caller ? combineAbortSignals([caller, deadline]) : deadline;
 }
 
 /**

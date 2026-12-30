@@ -1,8 +1,15 @@
 // Pure Earthquakes Canada (NRCan) Atom parser + USGS merge/dedup helpers.
 // Tests import this module, not the seeder entrypoint.
 
-import { CHROME_UA, httpRetryError, roundGeoCoordinate, withRetry } from '../_seed-utils.mjs';
+import { withSourceRequestDiagnostics } from '../lib/source-request-diagnostics.mjs';
+import { createRequire } from 'node:module';
+import { randomInt } from 'node:crypto';
+import {
+  CHROME_UA, httpRetryError, redactProxyCredentials, roundGeoCoordinate, withRetry,
+} from '../_seed-utils.mjs';
 import { decodeHtmlEntities } from '../_html-entities.mjs';
+
+const { parseProxyConfigForAttempt, proxyFetch } = createRequire(import.meta.url)('../_proxy-utils.cjs');
 
 export const NRCAN_ATOM_HOST = 'www.earthquakescanada.nrcan.gc.ca';
 export const NRCAN_ATOM_URL = 'https://www.earthquakescanada.nrcan.gc.ca/cache/earthquakes/canada-en.atom';
@@ -12,6 +19,16 @@ export const MAX_NRCAN_ATOM_BYTES = 1024 * 1024;
 export const EARTHQUAKES_MAX_CONTENT_AGE_MIN = 2 * 24 * 60; // 48h — min() of successful upstream newest
 export const EARTHQUAKE_PROVIDERS_KEY = 'seismology:earthquakes:providers:v1';
 const PROVIDER_MAX_AGE_MS = 30 * 60_000;
+// Each NRCan fetch is a ~330 KB body through the paid residential proxy, and
+// the feed regenerates only every 10 minutes. Refreshing at 15 minutes keeps
+// the attempt at snapshot age 15-20 on a 5-minute cron. A miss there still gets
+// health's pending window through the next run before the 30-minute expiry.
+const PROVIDER_POLICY = {
+  usgs: { retries: 1, refreshAfterMs: 0 },
+  emsc: { retries: 1, refreshAfterMs: 0 },
+  // fetchAtomViaProxy already rotates three exits; an outer retry buys three more paid ones.
+  nrcan: { retries: 0, refreshAfterMs: 15 * 60_000 },
+};
 // Align NRCan's 30-day national bulletin with the USGS M4.5+ week layer.
 export const USGS_MIN_MAGNITUDE = 4.5;
 export const EARTHQUAKES_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -19,6 +36,12 @@ export const NRCAN_ID_PREFIX = 'nrcan:';
 export const EARTHQUAKE_DEDUP_TIME_MS = 60_000;
 export const EARTHQUAKE_DEDUP_MAGNITUDE = 0.1;
 export const EARTHQUAKE_DEDUP_DISTANCE_KM = 10;
+// EMSC locates independently, so its epicentre for one quake is often 10-60 km
+// from the USGS one while the origin times agree within seconds. Measured on
+// eight weeks of M4.5+ events from both catalogues, 2026-08 and 2026-11/12.
+const EMSC_DEDUP_TIME_MS = 10_000;
+const EMSC_DEDUP_DISTANCE_KM = 100;
+const EMSC_DEDUP_MAGNITUDE = 0.5;
 
 const TITLE_RE = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) UTC:\s*M(\d+(?:\.\d+)?)\s+(.*)$/i;
 const EVENT_ID_RE = /[?&]eventid=([^&]+)/i;
@@ -31,10 +54,6 @@ export class NrcanAtomParseError extends Error {
     this.code = 'SEED_ERROR';
     this.nonRetryable = true;
   }
-}
-
-export function nrcanAtomCacheKey(url = NRCAN_ATOM_URL) {
-  return `nrcan-atom:${url}`;
 }
 
 function tagValue(block, tag) {
@@ -172,7 +191,7 @@ export function parseNrcanAtom(xml) {
   return { earthquakes, feedUpdatedAt, newestAt, oldestAt };
 }
 
-async function readBoundedText(response, maxBytes) {
+export async function readBoundedText(response, maxBytes) {
   const advertisedLength = Number(response.headers?.get?.('content-length'));
   if (Number.isFinite(advertisedLength) && advertisedLength > maxBytes) {
     throw Object.assign(new Error('RESPONSE_TOO_LARGE'), { nonRetryable: true });
@@ -202,47 +221,127 @@ async function readBoundedText(response, maxBytes) {
   return new TextDecoder().decode(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))));
 }
 
+const NRCAN_ACCEPT = 'application/atom+xml, application/xml, text/xml, */*';
+const NRCAN_PROXY_EXITS = 3;
+const NRCAN_PROXY_TIMEOUT_MS = 12_000;
+
+function defaultNrcanProxyFetch(url, { exit, proxyAuth, maxBytes }) {
+  const proxyConfig = parseProxyConfigForAttempt(proxyAuth, exit);
+  if (!proxyConfig) throw Object.assign(new Error('Invalid proxy auth string'), { nonRetryable: true });
+  // proxyFetch never follows redirects, so a 3xx surfaces as !ok below.
+  return proxyFetch(url, proxyConfig, {
+    accept: NRCAN_ACCEPT,
+    headers: { 'User-Agent': CHROME_UA },
+    maxResponseBytes: maxBytes,
+    timeoutMs: NRCAN_PROXY_TIMEOUT_MS,
+  });
+}
+
+// NRCan moved behind Cloudflare on 2026-10-22, which answers Railway's datacenter
+// egress with 403 and residential exits with 200. Only a 403 earns the proxy leg:
+// every exit would answer a 5xx or 404 the same way. A refused, dropped, or
+// temporarily down exit rotates to the next sticky port. A gateway 4xx (rejected
+// credentials, quota, policy) and any other proxied status are final.
+// A sticky port keeps its exit IP for minutes, so each run starts at a random
+// port: fixed ports retried the same challenged IPs on every 5-minute run.
+async function fetchAtomViaProxy(url, directStatus, { proxyAuth, proxyFetchFn, firstProxyExitFn, maxBytes }) {
+  let last;
+  let everyExitRefused = true;
+  const firstExit = firstProxyExitFn();
+  for (let attempt = 0; attempt < NRCAN_PROXY_EXITS; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, Math.min(1_000, 100 * 2 ** (attempt - 1)) * (0.5 + Math.random() * 0.5)));
+    let result;
+    try {
+      result = await withSourceRequestDiagnostics({ source: 'nrcan', route: 'proxy', attempt }, async observe => {
+        const response = await proxyFetchFn(url, { attempt, exit: firstExit + attempt, proxyAuth, maxBytes });
+        observe(response);
+        return response;
+      });
+    } catch (error) {
+      if (error?.code === 'RESPONSE_TOO_LARGE') {
+        throw Object.assign(new Error('RESPONSE_TOO_LARGE'), { nonRetryable: true });
+      }
+      if (error?.nonRetryable) throw error;
+      if (error?.proxyConnect && error.status >= 400 && error.status < 500) {
+        error.nonRetryable = true;
+        throw error;
+      }
+      last = redactProxyCredentials(error?.message || error);
+      everyExitRefused = false;
+      continue;
+    }
+    if (result.ok) {
+      if (result.buffer.length > maxBytes) {
+        throw Object.assign(new Error('RESPONSE_TOO_LARGE'), { nonRetryable: true });
+      }
+      return result.buffer.toString('utf8');
+    }
+    last = `HTTP ${result.status}`;
+    if (result.status !== 403) {
+      // httpRetryError carries nonRetryable and Retry-After for the seeder's withRetry.
+      const error = httpRetryError(result, { remainingBudgetMs: 2_000 });
+      error.message = `direct HTTP ${directStatus}; proxy ${last}`;
+      throw error;
+    }
+  }
+  // Every exit refusing is permanent only for a fixed proxy endpoint, where a retry
+  // meets the same exit. A sticky-port route retries on fresh exits, and a dropped
+  // tunnel may recover, so both stay retryable.
+  const exitsRotate = parseProxyConfigForAttempt(proxyAuth, 0)?.port !== parseProxyConfigForAttempt(proxyAuth, 1)?.port;
+  throw Object.assign(new Error(`direct HTTP ${directStatus}; proxy ${last}`), {
+    status: directStatus,
+    nonRetryable: everyExitRefused && !exitsRotate,
+  });
+}
+
 export async function fetchApprovedAtom(url, {
   allowedHosts = [NRCAN_ATOM_HOST],
   maxBytes = MAX_NRCAN_ATOM_BYTES,
   fetchFn = globalThis.fetch,
-  cache,
+  proxyAuth = '',
+  proxyFetchFn = defaultNrcanProxyFetch,
+  firstProxyExitFn = () => randomInt(1_000_000),
 } = {}) {
   const parsed = new URL(url);
   const allowed = new Set((allowedHosts || []).map((host) => String(host).toLowerCase()));
   if (parsed.protocol !== 'https:' || !allowed.has(parsed.hostname.toLowerCase())) {
     throw Object.assign(new Error('UNTRUSTED_SOURCE_HOST'), { nonRetryable: true });
   }
-  const cacheKey = nrcanAtomCacheKey(parsed.toString());
-  if (cache?.has(cacheKey)) return cache.get(cacheKey);
-
-  const response = await fetchFn(parsed.toString(), {
-    headers: {
-      Accept: 'application/atom+xml, application/xml, text/xml, */*',
-      'User-Agent': CHROME_UA,
-    },
-    redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
+  const { response, xml } = await withSourceRequestDiagnostics({ source: 'nrcan', route: 'direct' }, async observe => {
+    const result = await fetchFn(parsed.toString(), {
+      headers: {
+        Accept: NRCAN_ACCEPT,
+        'User-Agent': CHROME_UA,
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    observe(result);
+    return { response: result, xml: result.ok ? await readBoundedText(result, maxBytes) : null };
   });
+  if (response.status === 403 && proxyAuth) {
+    await response.body?.cancel?.();
+    return fetchAtomViaProxy(parsed.toString(), response.status, { proxyAuth, proxyFetchFn, firstProxyExitFn, maxBytes });
+  }
   if (!response.ok) {
     await response.body?.cancel?.();
     throw httpRetryError(response, { remainingBudgetMs: 2_000 });
   }
-  const xml = await readBoundedText(response, maxBytes);
-  cache?.set(cacheKey, xml);
   return xml;
 }
 
 export async function fetchNrcanAtom({
   fetchFn = globalThis.fetch,
-  cache,
+  proxyAuth,
+  proxyFetchFn,
   url = NRCAN_ATOM_URL,
 } = {}) {
   const xml = await fetchApprovedAtom(url, {
     allowedHosts: [NRCAN_ATOM_HOST],
     maxBytes: MAX_NRCAN_ATOM_BYTES,
     fetchFn,
-    cache,
+    proxyAuth,
+    proxyFetchFn,
   });
   const parsed = parseNrcanAtom(xml);
   return {
@@ -357,41 +456,96 @@ function haversineDistanceKm(a, b) {
   return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function isCrossAgencyMatch(usgs, nrcan) {
-  const timeDelta = Math.abs(usgs.occurredAt - nrcan.occurredAt);
-  const magnitudeDelta = Math.abs(usgs.magnitude - nrcan.magnitude);
+function isCrossAgencyMatch(a, b) {
+  const timeDelta = Math.abs(a.occurredAt - b.occurredAt);
+  const magnitudeDelta = Math.abs(a.magnitude - b.magnitude);
   return timeDelta <= EARTHQUAKE_DEDUP_TIME_MS
     && magnitudeDelta <= EARTHQUAKE_DEDUP_MAGNITUDE + 1e-9
-    && haversineDistanceKm(usgs, nrcan) <= EARTHQUAKE_DEDUP_DISTANCE_KM;
+    && haversineDistanceKm(a, b) <= EARTHQUAKE_DEDUP_DISTANCE_KM;
 }
 
-export function mergeEarthquakeFeeds(usgsEvents = [], nrcanEvents = [], nowMs = Date.now()) {
-  const claimedIds = new Set();
-  const usgs = uniquePublishableById(usgsEvents, nowMs, claimedIds);
-  const nrcan = uniquePublishableById(nrcanEvents, nowMs, claimedIds);
-  const usgsCandidates = usgs.map(() => []);
-  const nrcanCandidates = nrcan.map(() => []);
+// Only USGS has been measured against EMSC, so NRCan keeps the limits above.
+function isCloseEmscMatch(a, b) {
+  return a.source === 'usgs'
+    && Math.abs(a.occurredAt - b.occurredAt) <= EMSC_DEDUP_TIME_MS
+    && Math.abs(a.magnitude - b.magnitude) <= EMSC_DEDUP_MAGNITUDE + 1e-9
+    && haversineDistanceKm(a, b) <= EMSC_DEDUP_DISTANCE_KM;
+}
 
-  for (let usgsIndex = 0; usgsIndex < usgs.length; usgsIndex += 1) {
-    for (let nrcanIndex = 0; nrcanIndex < nrcan.length; nrcanIndex += 1) {
-      if (!isCrossAgencyMatch(usgs[usgsIndex], nrcan[nrcanIndex])) continue;
-      usgsCandidates[usgsIndex].push(nrcanIndex);
-      nrcanCandidates[nrcanIndex].push(usgsIndex);
+// Only collapse mutually unique pairs, so an ambiguous aftershock sequence
+// survives. Returns primary index -> incoming index.
+function uniquePairs(primary, incoming) {
+  const candidates = primary.map(() => []);
+  const counts = incoming.map(() => 0);
+  for (let i = 0; i < primary.length; i++) {
+    for (let j = 0; j < incoming.length; j++) {
+      if (!isCrossAgencyMatch(primary[i], incoming[j])) continue;
+      candidates[i].push(j);
+      counts[j]++;
     }
   }
 
-  const duplicateNrcan = new Set();
-  for (let usgsIndex = 0; usgsIndex < usgsCandidates.length; usgsIndex += 1) {
-    const candidates = usgsCandidates[usgsIndex];
-    if (candidates.length !== 1) continue;
-    const nrcanIndex = candidates[0];
-    if (nrcanCandidates[nrcanIndex].length === 1) duplicateNrcan.add(nrcanIndex);
+  const pairs = new Map();
+  candidates.forEach(([j], i) => {
+    if (candidates[i].length === 1 && counts[j] === 1) pairs.set(i, j);
+  });
+  return pairs;
+}
+
+// The wider EMSC limits can offer several candidates in an aftershock sequence.
+// Pair one-to-one, closest first: each report is used once, so a second quake
+// always survives as its own event. Reports left over can still match under the
+// shared 60 s rule, but only unambiguously.
+function emscPairs(primary, incoming) {
+  const candidates = [];
+  primary.forEach((a, i) => incoming.forEach((b, j) => {
+    if (!isCloseEmscMatch(a, b)) return;
+    const score = Math.abs(a.occurredAt - b.occurredAt) / EMSC_DEDUP_TIME_MS
+      + haversineDistanceKm(a, b) / EMSC_DEDUP_DISTANCE_KM;
+    candidates.push({ i, j, score });
+  }));
+  candidates.sort((a, b) => a.score - b.score);
+
+  const pairs = new Map();
+  const matched = new Set();
+  for (const { i, j } of candidates) {
+    if (pairs.has(i) || matched.has(j)) continue;
+    pairs.set(i, j);
+    matched.add(j);
   }
 
-  return [
-    ...usgs,
-    ...nrcan.filter((_eq, index) => !duplicateNrcan.has(index)),
-  ];
+  const restPrimary = primary.map((_eq, i) => i).filter(i => !pairs.has(i));
+  const restIncoming = incoming.map((_eq, j) => j).filter(j => !matched.has(j));
+  const rest = uniquePairs(restPrimary.map(i => primary[i]), restIncoming.map(j => incoming[j]));
+  for (const [i, j] of rest) pairs.set(restPrimary[i], restIncoming[j]);
+  return pairs;
+}
+
+function mergeAgency(primary, incoming, pairs, keepAgencyIds) {
+  const matched = new Set(pairs.values());
+  const winners = primary.map((event, i) => {
+    const j = pairs.get(i);
+    if (j === undefined || !keepAgencyIds) return event;
+    const other = incoming[j];
+    return {
+      ...event,
+      agencyIds: { ...event.agencyIds, [event.source]: event.id, [other.source]: other.id },
+    };
+  });
+  return [...winners, ...incoming.filter((_eq, j) => !matched.has(j))];
+}
+
+// Prefer USGS, then NRCan, then EMSC for all reported fields. Compare the
+// next agency to the winner, never through a chain of near neighbours.
+// Preserve the original two-feed output shape until EMSC is configured.
+export function mergeEarthquakeFeeds(usgsEvents = [], nrcanEvents = [], nowMs = Date.now(), emscEvents) {
+  const claimedIds = new Set();
+  const usgs = uniquePublishableById(usgsEvents, nowMs, claimedIds);
+  const nrcan = uniquePublishableById(nrcanEvents, nowMs, claimedIds);
+  const primary = mergeAgency(usgs, nrcan, uniquePairs(usgs, nrcan), emscEvents !== undefined);
+  if (emscEvents === undefined) return primary;
+  const emsc = uniquePublishableById(emscEvents, nowMs, claimedIds);
+  return mergeAgency(primary, emsc, emscPairs(primary, emsc), true);
 }
 
 function usableProvider(snapshot, source, nowMs) {
@@ -407,32 +561,67 @@ function usableProvider(snapshot, source, nowMs) {
       && Number.isFinite(eq.location?.latitude) && Number.isFinite(eq.location?.longitude));
 }
 
-export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSources, nowMs = Date.now() }) {
-  const sources = ['usgs', 'nrcan'];
-  const results = await Promise.allSettled([fetchUsgs, fetchNrcan].map(fetchSource => withRetry(async () => {
-    try { return await fetchSource(); }
+function isFreshProvider(snapshot, source, nowMs) {
+  return usableProvider(snapshot, source, nowMs) && snapshot.consecutiveFailures === 0
+    && nowMs - snapshot.fetchedAt < PROVIDER_POLICY[source].refreshAfterMs;
+}
+
+// A provider can name events it sent in an unreadable form. Keep the last good
+// version of each for as long as a failed provider's whole snapshot would last.
+function holdUnreadable({ unreadableIds, ...value }, previous, source, nowMs) {
+  if (!unreadableIds?.length || !usableProvider(previous, source, nowMs)) return value;
+  const held = previous.earthquakes.filter(eq => unreadableIds.includes(eq.id));
+  if (!held.length) return value;
+  const heldSince = Object.fromEntries(held.map(eq => [eq.id, previous.heldSince?.[eq.id] ?? nowMs]));
+  console.warn(`[earthquakes] ${source}: kept ${held.length} event(s) whose latest revision is unreadable`);
+  return { ...value, earthquakes: [...value.earthquakes, ...held], heldSince };
+}
+
+// Applied to every stored snapshot before use, so neither a later unreadable
+// revision nor an outage extends a hold.
+function dropExpiredHolds(snapshot, nowMs) {
+  if (!snapshot?.heldSince || !Array.isArray(snapshot.earthquakes)) return snapshot;
+  const expired = id => nowMs - snapshot.heldSince[id] >= PROVIDER_MAX_AGE_MS;
+  return { ...snapshot, earthquakes: snapshot.earthquakes.filter(eq => !expired(eq?.id)) };
+}
+
+export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, fetchEmsc, previousSources: storedSources, nowMs = Date.now() }) {
+  const fetchers = { usgs: fetchUsgs, nrcan: fetchNrcan };
+  if (fetchEmsc) fetchers.emsc = fetchEmsc;
+  const sources = Object.keys(fetchers);
+  const previousSources = Object.fromEntries(sources.map(source => [source, dropExpiredHolds(storedSources?.[source], nowMs)]));
+  const fresh = Object.fromEntries(sources.map(source => [source, isFreshProvider(previousSources[source], source, nowMs)]));
+  const results = await Promise.allSettled(sources.map(source => (fresh[source] ? null : withRetry(async () => {
+    try { return await fetchers[source](); }
     catch (error) {
       if (error instanceof SyntaxError) error.nonRetryable = true;
       throw error;
     }
-  }, 1, 500)));
+  }, PROVIDER_POLICY[source].retries, 500))));
   const snapshots = {};
   const available = {};
   const failedSources = [];
   const failureDetails = [];
   for (const [index, source] of sources.entries()) {
+    const previous = previousSources[source];
+    if (fresh[source]) {
+      // Reused as stored: its fetchedAt keeps lastSourceSuccessAt and content age honest.
+      snapshots[source] = previous;
+      available[source] = previous;
+      continue;
+    }
     const result = results[index];
     if (result.status === 'fulfilled') {
-      snapshots[source] = { ...result.value, fetchedAt: nowMs, consecutiveFailures: 0, firstFailureAt: null };
+      snapshots[source] = { ...holdUnreadable(result.value, previous, source, nowMs), fetchedAt: nowMs, consecutiveFailures: 0, firstFailureAt: null };
       available[source] = snapshots[source];
       continue;
     }
-    const previous = previousSources?.[source];
     const usable = usableProvider(previous, source, nowMs);
     const priorCount = previous?.consecutiveFailures;
     const knownStreak = Number.isInteger(priorCount) && priorCount >= 0 && priorCount <= 100;
     const firstFailureAt = knownStreak && priorCount > 0
-      && Number.isSafeInteger(previous.firstFailureAt) && previous.firstFailureAt >= previous.fetchedAt
+      && Number.isSafeInteger(previous.firstFailureAt) && previous.firstFailureAt > 0
+      && (previous.fetchedAt === undefined || previous.firstFailureAt >= previous.fetchedAt)
       && previous.firstFailureAt <= nowMs ? previous.firstFailureAt : nowMs;
     // Unknown predecessors, unusable coverage, and permanent failures earn no grace.
     const nextCount = knownStreak ? Math.min(priorCount + 1, 100) : 2;
@@ -445,12 +634,15 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSo
   }
   const failureDetail = failureDetails.join('; ');
   if (failureDetail) console.warn(`[earthquakes] upstream failure: ${failureDetail}`);
-  if (!available.usgs && !available.nrcan) {
+  if (!sources.some(source => available[source])) {
     // Per-provider retries are already exhausted; runSeed must not multiply them.
     throw Object.assign(new Error(`All earthquake upstreams failed (${failureDetail})`), { nonRetryable: true });
   }
   return {
-    earthquakes: mergeEarthquakeFeeds(available.usgs?.earthquakes, available.nrcan?.earthquakes, nowMs),
+    earthquakes: mergeEarthquakeFeeds(
+      available.usgs?.earthquakes, available.nrcan?.earthquakes, nowMs,
+      fetchEmsc ? (available.emsc?.earthquakes ?? []) : undefined,
+    ),
     _providerSnapshots: snapshots,
     _failedSources: failedSources,
     _failureDetail: failureDetail,
@@ -461,6 +653,10 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSo
     _usgsOldestAt: available.usgs?.oldestAt ?? null,
     _nrcanNewestAt: available.nrcan?.newestAt ?? null,
     _nrcanOldestAt: available.nrcan?.oldestAt ?? null,
+    ...(fetchEmsc && {
+      _emscNewestAt: available.emsc?.newestAt ?? null,
+      _emscOldestAt: available.emsc?.oldestAt ?? null,
+    }),
   };
 }
 
@@ -472,12 +668,12 @@ export async function fetchMergedEarthquakes({ fetchUsgs, fetchNrcan, previousSo
 export function earthquakesContentMeta(data, nowMs = Date.now()) {
   const newestParts = [];
   const oldestParts = [];
-  for (const newest of [data?._usgsNewestAt, data?._nrcanNewestAt]) {
+  for (const newest of [data?._usgsNewestAt, data?._nrcanNewestAt, data?._emscNewestAt]) {
     if (Number.isFinite(newest) && newest > 0 && newest <= nowMs + CLOCK_SKEW_MS) {
       newestParts.push(newest);
     }
   }
-  for (const oldest of [data?._usgsOldestAt, data?._nrcanOldestAt]) {
+  for (const oldest of [data?._usgsOldestAt, data?._nrcanOldestAt, data?._emscOldestAt]) {
     if (Number.isFinite(oldest) && oldest > 0) oldestParts.push(oldest);
   }
   if (newestParts.length === 0) return null;
@@ -533,6 +729,7 @@ export function earthquakesAfterPublish(data) {
       sourceState: 'degraded',
       errorCode: 'EARTHQUAKE_UPSTREAM_INCOMPLETE',
       skipReason: `upstream-failed:${failed.join('+')}`,
+      failedSources: failed,
       lastSourceSuccessAt: data._lastSourceSuccessAt ?? null,
       lastSourceAttemptAt: data._sourceAttemptAt,
       firstSourceFailureAt: Math.min(...failed.map(source => data._providerSnapshots?.[source]?.firstFailureAt ?? Infinity)),

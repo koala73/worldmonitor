@@ -1,4 +1,4 @@
-// Re-export shim. The 210-row table itself lives in `shared/military-bases-data.ts`
+// Re-export shim. The 210-row table itself lives in `shared/military-bases-data.js`
 // so Edge/esbuild server handlers can read it without the `@/` alias; the
 // annotation below is what proves MilitaryBaseRecord still satisfies MilitaryBase.
 //

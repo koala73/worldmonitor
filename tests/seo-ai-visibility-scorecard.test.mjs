@@ -15,7 +15,9 @@ import {
   PAGE_FAMILIES,
   buildScorecard,
   compareScorecards,
+  computeQuerySetDigest,
   formatScorecardMarkdown,
+  pageFamiliesForSchemaVersion,
   runCli,
   validateBaseline,
   validateQuerySet,
@@ -25,7 +27,18 @@ const readJson = (relativePath) => JSON.parse(
   readFileSync(new URL(`../${relativePath}`, import.meta.url), 'utf8'),
 );
 
-const querySet = readJson('docs/research/seo-ai-visibility/query-set.json');
+// The 2026-07-27 baseline was measured with seo-ai-visibility-v1.
+const querySet = readJson('docs/research/seo-ai-visibility/query-sets/seo-ai-visibility-v1.json');
+const currentQuerySet = readJson('docs/research/seo-ai-visibility/query-set.json');
+const archivedQuerySets = new Map(
+  readdirSync(new URL('../docs/research/seo-ai-visibility/query-sets/', import.meta.url))
+    .map((name) => [name, readJson(`docs/research/seo-ai-visibility/query-sets/${name}`)]),
+);
+const querySetFor = (querySetId) => (
+  querySetId === currentQuerySet.querySetId
+    ? currentQuerySet
+    : archivedQuerySets.get(`${querySetId}.json`)
+);
 const baseline = readJson(
   'docs/research/seo-ai-visibility/baselines/2026-07-27.json',
 );
@@ -82,9 +95,16 @@ describe('SEO and AI visibility query registry', () => {
         'use_case',
       ],
     );
+    // The reviewed query set covers the families of its own schema version.
+    // PAGE_FAMILIES is the union across versions, so a query set that has not
+    // been re-reviewed must not be asked for families added afterwards.
     assert.deepEqual(
       [...new Set(querySet.queries.map((query) => query.targetPage.family))].sort(),
-      [...PAGE_FAMILIES].sort(),
+      [...pageFamiliesForSchemaVersion(querySet.schemaVersion)].sort(),
+    );
+    assert.ok(
+      querySet.queries.every((query) => PAGE_FAMILIES.includes(query.targetPage.family)),
+      'every reviewed target family must exist in the union taxonomy',
     );
     for (const query of querySet.queries) {
       assert.ok(query.targetAudience.length > 0, query.id);
@@ -94,6 +114,36 @@ describe('SEO and AI visibility query registry', () => {
         query.referenceEntities.every((entity) => entity.name && entity.url),
         `${query.id}: named competitors/sources need URLs`,
       );
+    }
+  });
+
+  it('tracks active Search Console and AI Overview queries in seo-ai-visibility-v3 across all required intents and families', () => {
+    assert.doesNotThrow(() => validateQuerySet(currentQuerySet));
+    assert.equal(currentQuerySet.querySetId, 'seo-ai-visibility-v3');
+    assert.equal(currentQuerySet.queries.length, 25);
+    assert.deepEqual(
+      [...new Set(currentQuerySet.queries.map((query) => query.intent))].sort(),
+      ['branded_entity', 'category_definition', 'developer_agent', 'evaluation', 'use_case'],
+    );
+    for (const family of pageFamiliesForSchemaVersion(currentQuerySet.schemaVersion)) {
+      assert.ok(
+        currentQuerySet.queries.some((query) => query.targetPage.family === family),
+        `the current set still covers ${family}`,
+      );
+    }
+  });
+
+  it('archives every earlier query set under its own id and never reuses an id for a new digest', () => {
+    assert.ok(archivedQuerySets.size >= 1, 'expected at least one archived query set');
+    for (const [name, archived] of archivedQuerySets) {
+      assert.equal(name, `${archived.querySetId}.json`);
+      assert.doesNotThrow(() => validateQuerySet(archived), name);
+      assert.notEqual(
+        archived.querySetId,
+        currentQuerySet.querySetId,
+        `${name}: query-set.json must take a new querySetId when its contract changes`,
+      );
+      assert.notEqual(computeQuerySetDigest(archived), computeQuerySetDigest(currentQuerySet), name);
     }
   });
 
@@ -591,7 +641,54 @@ describe('SEO and AI visibility baseline', () => {
       const committed = JSON.parse(
         readFileSync(new URL(name, baselinesDir), 'utf8'),
       );
-      assert.doesNotThrow(() => validateBaseline(committed, querySet), name);
+      const measuredWith = querySetFor(committed.querySetId);
+      assert.ok(measuredWith, `${name}: no query set named ${committed.querySetId} in query-set.json or query-sets/`);
+      assert.doesNotThrow(() => validateBaseline(committed, measuredWith), name);
+    }
+  });
+
+  it('keeps the newest baseline opportunity queue aligned with the current query set', () => {
+    const baselinesDir = new URL(
+      '../docs/research/seo-ai-visibility/baselines/',
+      import.meta.url,
+    );
+    const newestName = readdirSync(baselinesDir)
+      .filter((name) => /^\d{4}-\d{2}-\d{2}\.json$/.test(name))
+      .sort()
+      .at(-1);
+    assert.ok(newestName, 'expected at least one dated baseline');
+    const newest = JSON.parse(readFileSync(new URL(newestName, baselinesDir), 'utf8'));
+    const currentSet = JSON.parse(
+      readFileSync(new URL('../docs/research/seo-ai-visibility/query-set.json', import.meta.url), 'utf8'),
+    );
+    assert.equal(newest.querySetId, currentSet.querySetId);
+    const byId = new Map(currentSet.queries.map((entry) => [entry.id, entry.query]));
+    for (const opportunity of newest.opportunities) {
+      const texts = [opportunity.evidence, opportunity.experiment, opportunity.successCriteria];
+      for (const text of texts) {
+        for (const match of text.matchAll(/\b(q\d{2})\b/g)) {
+          const id = match[1];
+          assert.ok(
+            byId.has(id),
+            `${newestName} opportunity "${opportunity.title}" references unknown query ID ${id}`,
+          );
+        }
+        for (const match of text.matchAll(/\b(q\d{2})\s+"([^"]+)"/g)) {
+          const [, id, quoted] = match;
+          assert.equal(
+            quoted,
+            byId.get(id),
+            `${newestName} opportunity "${opportunity.title}" pairs ${id} with "${quoted}", expected "${byId.get(id)}"`,
+          );
+        }
+      }
+      for (const match of opportunity.successCriteria.matchAll(/\b(q\d{2})\b/g)) {
+        const id = match[1];
+        assert.ok(
+          opportunity.queryIds.includes(id),
+          `${newestName} opportunity "${opportunity.title}" mentions ${id} in successCriteria but omits it from queryIds`,
+        );
+      }
     }
   });
 });
@@ -618,7 +715,7 @@ describe('scorecard computation', () => {
     assert.equal(Object.keys(scorecard.byIntent).length, 5);
     assert.equal(
       Object.keys(scorecard.byPageFamily).length,
-      PAGE_FAMILIES.length,
+      pageFamiliesForSchemaVersion(baseline.schemaVersion).length,
     );
     assert.equal(
       scorecard.byIntent.category_definition.search.googleSearchConsole
@@ -633,6 +730,82 @@ describe('scorecard computation', () => {
     assert.equal(
       scorecard.referrals.byReferrerFamily.chatgpt.windows[0].metrics.sessions,
       null,
+    );
+  });
+
+  it('shows how many reviewed queries were reported instead of a partial sum', () => {
+    const notReported = 'Not reported by Search Console: below its privacy threshold or no impressions in this window.';
+    const measured = structuredClone(baseline);
+    measured.search.googleSearchConsole = {
+      status: 'partial',
+      property: null,
+      reason: 'Query rows come from one lookup per reviewed query.',
+      windows: [
+        {
+          label: '28d',
+          startDate: '2026-06-30',
+          endDate: '2026-07-27',
+          metrics: {
+            indexedPages: null, impressions: 900, clicks: 90, ctr: 0.1, averagePosition: 5,
+          },
+        },
+      ],
+      queryRows: [
+        {
+          windowLabel: '28d',
+          queryId: 'q01',
+          metrics: {
+            impressions: 100, clicks: 10, ctr: 0.1, averagePosition: 8,
+          },
+        },
+        {
+          windowLabel: '28d',
+          queryId: 'q02',
+          metrics: {
+            impressions: null, clicks: null, ctr: null, averagePosition: null,
+          },
+          reason: notReported,
+        },
+      ],
+      pageFamilyRows: [],
+    };
+
+    const scorecard = buildScorecard(querySet, measured);
+    const [intentWindow] = scorecard.byIntent.category_definition.search
+      .googleSearchConsole.windows;
+    // One unreported query makes the intent sum unknown, not smaller.
+    assert.deepEqual(intentWindow.metrics, {
+      indexedPages: null, impressions: null, clicks: null, ctr: null, averagePosition: null,
+    });
+    assert.deepEqual(intentWindow.queryCoverage, { queries: 5, rows: 2, reported: 1 });
+
+    const markdown = formatScorecardMarkdown(scorecard);
+    assert.match(markdown, /\| Category \/ definition \| 5 \| 28d: 1 of 5 queries reported \|/);
+    assert.match(markdown, /## Reviewed query performance/);
+    assert.match(markdown, /\| q01 \| best real-time global intelligence dashboard for geopolitical risk monitoring \| Category \/ definition \| 100 imp \/ 10 clicks \/ 10% \/ pos 8 \|/);
+    assert.match(markdown, new RegExp(`\\| q02 \\| [^|]+ \\| Category / definition \\| ${RegExp.escape(notReported)} \\|`));
+    assert.match(markdown, /\| q03 \| [^|]+ \| Category \/ definition \| No row \|/);
+
+    // A provider can report traffic without a position; the query was still reported.
+    const noPosition = structuredClone(measured);
+    noPosition.search.googleSearchConsole.queryRows.push({
+      windowLabel: '28d',
+      queryId: 'q03',
+      metrics: {
+        impressions: 20, clicks: 1, ctr: 0.05, averagePosition: null,
+      },
+    });
+    assert.deepEqual(
+      buildScorecard(querySet, noPosition).byIntent.category_definition.search
+        .googleSearchConsole.windows[0].queryCoverage,
+      { queries: 5, rows: 3, reported: 2 },
+    );
+
+    const unexplained = structuredClone(measured);
+    delete unexplained.search.googleSearchConsole.queryRows[1].reason;
+    assert.throws(
+      () => buildScorecard(querySet, unexplained),
+      /queryRows\[1\] has no metrics and must carry a reason/,
     );
   });
 
@@ -965,6 +1138,72 @@ describe('scorecard computation', () => {
     assert.match(
       markdown,
       /periods 2026-06-30\.\.2026-07-27 → 2026-07-31\.\.2026-08-27/,
+    );
+  });
+
+  it('separates declared corpus shrinkage from indexing regressions while still flagging surviving-URL losses', () => {
+    const makeBaseline = ({ id, observedAt, startDate, endDate, indexedPages, declaredPages }) => {
+      const copy = structuredClone(baseline);
+      copy.baselineId = id;
+      copy.observedAt = observedAt;
+      copy.search.googleSearchConsole = {
+        status: 'partial',
+        property: null,
+        reason: 'Window totals and complete inspection count.',
+        windows: [{
+          label: '28d',
+          startDate,
+          endDate,
+          declaredPages,
+          metrics: { indexedPages, impressions: 1000, clicks: 100, ctr: 0.1, averagePosition: 5 },
+        }],
+        queryRows: [],
+        pageFamilyRows: [],
+      };
+      return copy;
+    };
+
+    const prev = buildScorecard(querySet, makeBaseline({
+      id: '2026-12-08',
+      observedAt: '2026-12-08T12:00:00Z',
+      startDate: '2026-11-10',
+      endDate: '2026-12-07',
+      indexedPages: 954,
+      declaredPages: 1087,
+    }));
+    const shrunkHealthy = buildScorecard(querySet, makeBaseline({
+      id: '2026-12-15',
+      observedAt: '2026-12-15T12:00:00Z',
+      startDate: '2026-11-17',
+      endDate: '2026-12-14',
+      indexedPages: 785,
+      declaredPages: 810,
+    }));
+    shrunkHealthy.comparison = compareScorecards(prev, shrunkHealthy);
+    const healthyMd = formatScorecardMarkdown(shrunkHealthy);
+    assert.match(
+      healthyMd,
+      /Meaningful search changes: googleSearchConsole\.indexedPages \(28d\): 954 → 785 \(-169; declared 1087 → 810, indexed share 87\.8% → 96\.9%\)/,
+    );
+    assert.match(
+      healthyMd,
+      /- Declared inventory changes: googleSearchConsole \(28d\): declared 1087 → 810 \(-277\), indexed 954 → 785 \(-169\), indexed share 87\.8% → 96\.9%/,
+    );
+    assert.match(healthyMd, /- Indexing regressions: none or unavailable/);
+
+    const shrunkWithLoss = buildScorecard(querySet, makeBaseline({
+      id: '2026-12-15',
+      observedAt: '2026-12-15T12:00:00Z',
+      startDate: '2026-11-17',
+      endDate: '2026-12-14',
+      indexedPages: 750,
+      declaredPages: 1077,
+    }));
+    shrunkWithLoss.comparison = compareScorecards(prev, shrunkWithLoss);
+    const lossMd = formatScorecardMarkdown(shrunkWithLoss);
+    assert.match(
+      lossMd,
+      /- Indexing regressions: googleSearchConsole \(28d\): 954\/1087 \(87\.8%\) → 750\/1077 \(69\.6%\), at least 194 surviving URLs lost indexing/,
     );
   });
 
@@ -1402,7 +1641,7 @@ describe('scorecard computation', () => {
     try {
       await runCli([
         '--queries',
-        'docs/research/seo-ai-visibility/query-set.json',
+        'docs/research/seo-ai-visibility/query-sets/seo-ai-visibility-v1.json',
         '--baseline',
         'docs/research/seo-ai-visibility/baselines/2026-07-27.json',
         '--output',
@@ -1419,7 +1658,7 @@ describe('scorecard computation', () => {
       assert.equal(generated, committed);
       await runCli([
         '--queries',
-        'docs/research/seo-ai-visibility/query-set.json',
+        'docs/research/seo-ai-visibility/query-sets/seo-ai-visibility-v1.json',
         '--baseline',
         'docs/research/seo-ai-visibility/baselines/2026-07-27.json',
         '--output',
@@ -1430,7 +1669,7 @@ describe('scorecard computation', () => {
       await assert.rejects(
         runCli([
           '--queries',
-          'docs/research/seo-ai-visibility/query-set.json',
+          'docs/research/seo-ai-visibility/query-sets/seo-ai-visibility-v1.json',
           '--baseline',
           'docs/research/seo-ai-visibility/baselines/2026-07-27.json',
           '--output',

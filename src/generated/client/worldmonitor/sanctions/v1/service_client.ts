@@ -19,6 +19,9 @@ export interface ListSanctionsPressureResponse {
   aircraftCount: number;
   semaCount: number;
   semaError?: string;
+  unattributed?: UnattributedSanctionsPressure;
+  flagRegistries: FlagRegistrySanctionsPressure[];
+  regulationTargets: CountrySanctionsPressure[];
 }
 
 export interface SanctionsEntry {
@@ -32,6 +35,9 @@ export interface SanctionsEntry {
   effectiveAt: string;
   isNew: boolean;
   note: string;
+  parentCountryCodes: string[];
+  parentCountryNames: string[];
+  authorities: string[];
 }
 
 export interface CountrySanctionsPressure {
@@ -49,9 +55,25 @@ export interface ProgramSanctionsPressure {
   newEntryCount: number;
 }
 
+export interface UnattributedSanctionsPressure {
+  entryCount: number;
+  vesselCount: number;
+  aircraftCount: number;
+}
+
+export interface FlagRegistrySanctionsPressure {
+  countryCode: string;
+  countryName: string;
+  vesselCount: number;
+  newVesselCount: number;
+  aircraftCount: number;
+  newAircraftCount: number;
+}
+
 export interface LookupSanctionEntityRequest {
   q: string;
   maxResults: number;
+  authority: string;
 }
 
 export interface LookupSanctionEntityResponse {
@@ -66,6 +88,8 @@ export interface SanctionEntityMatch {
   entityType: string;
   countryCodes: string[];
   programs: string[];
+  sourceLists: string[];
+  authorities: string[];
 }
 
 export type SanctionsEntityType = "SANCTIONS_ENTITY_TYPE_UNSPECIFIED" | "SANCTIONS_ENTITY_TYPE_ENTITY" | "SANCTIONS_ENTITY_TYPE_INDIVIDUAL" | "SANCTIONS_ENTITY_TYPE_VESSEL" | "SANCTIONS_ENTITY_TYPE_AIRCRAFT";
@@ -148,6 +172,7 @@ export class SanctionsServiceClient {
     const params = new URLSearchParams();
     if (req.q != null && req.q !== "") params.set("q", String(req.q));
     if (req.maxResults != null && req.maxResults !== 0) params.set("max_results", String(req.maxResults));
+    if (req.authority != null && req.authority !== "") params.set("authority", String(req.authority));
     const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
 
     const headers: Record<string, string> = {

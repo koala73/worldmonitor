@@ -6,17 +6,15 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/maritime/v1/service_server';
 
 import { CHROME_UA } from '../../../_shared/constants';
-import { parseNgaBroadcastWarnings } from '../../../_shared/nga-broadcast-warnings';
+import { fetchNgaBroadcastWarnings, ngaWarningSetTtlSeconds } from '../../../_shared/nga-broadcast-warnings';
 import { cachedFetchJson } from '../../../_shared/redis';
 
-const REDIS_CACHE_KEY = 'maritime:navwarnings:v2';
+const REDIS_CACHE_KEY = 'maritime:navwarnings:v3';
 const REDIS_CACHE_TTL = 3600; // 1 hr — NGA broadcasts update daily
 
 // ========================================================================
 // Helpers
 // ========================================================================
-
-const NGA_WARNINGS_URL = 'https://msi.nga.mil/api/publications/broadcast-warn?output=json&status=A';
 
 function parseNgaDate(dateStr: unknown): number {
   if (!dateStr || typeof dateStr !== 'string') return 0;
@@ -30,25 +28,18 @@ function parseNgaDate(dateStr: unknown): number {
   const day = parseInt(match[1]!, 10);
   const hours = parseInt(match[2]!.slice(0, 2), 10);
   const minutes = parseInt(match[2]!.slice(2, 4), 10);
-  const month = months[match[3]!.toUpperCase()] ?? 0;
+  const month = months[match[3]!.toUpperCase()];
+  if (month === undefined) return 0;
   const year = parseInt(match[4]!, 10);
   return Date.UTC(year, month, day, hours, minutes);
 }
 
-async function fetchNgaWarnings(area?: string): Promise<NavigationalWarning[] | null> {
+async function fetchNgaWarnings(): Promise<{ warnings: NavigationalWarning[]; ttlSeconds: number } | null> {
   try {
-    const response = await fetch(NGA_WARNINGS_URL, {
-      headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(15000),
-    });
+    const set = await fetchNgaBroadcastWarnings({ userAgent: CHROME_UA, timeoutMs: 15000 });
+    if (set === null) return null;
 
-    if (!response.ok) return null;
-
-    const data = await response.json();
-    const rawWarnings = parseNgaBroadcastWarnings(data);
-    if (rawWarnings === null) return null;
-
-    let warnings: NavigationalWarning[] = rawWarnings.map((w): NavigationalWarning => ({
+    const warnings = set.warnings.map((w): NavigationalWarning => ({
       id: `${w.navArea || ''}-${w.msgYear || ''}-${w.msgNumber || ''}`,
       title: `NAVAREA ${w.navArea || ''} ${w.msgNumber || ''}/${w.msgYear || ''}`,
       text: w.text || '',
@@ -58,17 +49,7 @@ async function fetchNgaWarnings(area?: string): Promise<NavigationalWarning[] | 
       expiresAt: 0,
       authority: w.authority || '',
     }));
-
-    if (area) {
-      const areaLower = area.toLowerCase();
-      warnings = warnings.filter(
-        (w) =>
-          w.area.toLowerCase().includes(areaLower) ||
-          w.text.toLowerCase().includes(areaLower),
-      );
-    }
-
-    return warnings;
+    return { warnings, ttlSeconds: ngaWarningSetTtlSeconds(set, REDIS_CACHE_TTL) };
   } catch {
     return null;
   }
@@ -83,16 +64,19 @@ export async function listNavigationalWarnings(
   req: ListNavigationalWarningsRequest,
 ): Promise<ListNavigationalWarningsResponse> {
   try {
-    const cacheKey = `${REDIS_CACHE_KEY}:${req.area || 'all'}`;
-    const result = await cachedFetchJson<ListNavigationalWarningsResponse>(cacheKey, REDIS_CACHE_TTL, async () => {
-      const warnings = await fetchNgaWarnings(req.area);
-      return warnings === null
-        ? null
-        : { warnings, pagination: undefined, dataAvailable: true };
+    let ttlSeconds = REDIS_CACHE_TTL;
+    const result = await cachedFetchJson<ListNavigationalWarningsResponse>(REDIS_CACHE_KEY, () => ttlSeconds, async () => {
+      const fetched = await fetchNgaWarnings();
+      if (fetched === null) return null;
+      ttlSeconds = fetched.ttlSeconds;
+      return { warnings: fetched.warnings, pagination: undefined, dataAvailable: true };
     });
-    return result
-      ? { ...result, dataAvailable: result.dataAvailable === true }
-      : { warnings: [], pagination: undefined, dataAvailable: false };
+    if (!result) return { warnings: [], pagination: undefined, dataAvailable: false };
+    const area = (req.area || '').toLowerCase();
+    const warnings = area
+      ? result.warnings.filter(w => w.area.toLowerCase().includes(area) || w.text.toLowerCase().includes(area))
+      : result.warnings;
+    return { ...result, warnings, dataAvailable: result.dataAvailable === true };
   } catch {
     return { warnings: [], pagination: undefined, dataAvailable: false };
   }

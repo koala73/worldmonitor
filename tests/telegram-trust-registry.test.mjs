@@ -38,6 +38,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(__dirname, '..');
 const require = createRequire(import.meta.url);
 const sourceTierPolicyPath = join(repoRoot, 'shared/source-tier-policy.cjs');
+const { SAUDI_CIVIL_DEFENSE } = require('../scripts/lib/saudi-civil-defense-alerts.cjs');
 const {
   createExplicitTierFourSourceSet,
   isExplicitTierFourSource,
@@ -48,7 +49,7 @@ const telegramChannels = JSON.parse(
   readFileSync(join(repoRoot, 'data/telegram-channels.json'), 'utf8'),
 );
 const sourceTiers = JSON.parse(
-  readFileSync(join(repoRoot, 'shared/source-tiers.json'), 'utf8'),
+  readFileSync(join(repoRoot, 'scripts/shared/source-tiers.json'), 'utf8'),
 );
 const aisRelaySrc = readFileSync(join(repoRoot, 'scripts/ais-relay.cjs'), 'utf8');
 
@@ -67,9 +68,43 @@ function clientWouldDropKeywordAlert(sourceName, tiers) {
 const getSources = SOURCE_TOOLS.find((tool) => tool.name === 'get_sources');
 
 describe('Telegram trust registry (#6600)', () => {
+  it('ingests the validated additions with their public ratings and state affiliations', () => {
+    const expected = [
+      ['InaTEWS_BMKG', 'BMKG InaTEWS', 1, 'gov', 'Indonesia'],
+      ['dsns_telegram', 'Ukraine State Emergency Service', 1, 'gov', 'Ukraine'],
+      ['PikudHaOref_all', 'Israel Home Front Command', 1, 'gov', 'Israel'],
+      ['cnalatest', 'CNA', 2, 'mainstream', 'Singapore'],
+      ['govsg', 'Singapore Government', 1, 'gov', 'Singapore'],
+      ['wamnews_en', 'Emirates News Agency (WAM)', 1, 'wire', 'UAE'],
+    ];
+    for (const [handle, name, tier, type, state] of expected) {
+      const channel = telegramChannels.channels.full.find((entry) => entry.handle === handle);
+      assert.equal(channel?.enabled, true, handle);
+      assert.equal(channel.label, name);
+      assert.match(handle, /^[a-zA-Z][a-zA-Z0-9_]{4,31}$/);
+      assert.equal(resolveTelegramSourceName('Mutable channel title', handle), name);
+      assert.equal(getSourceTier(name), tier);
+      assert.equal(getSourceType(name), type);
+      assert.equal(getSourcePropagandaRisk(name).stateAffiliated, state);
+    }
+  });
+
+  it('keeps Saudi emergency alert identity aligned with the public government rating', () => {
+    const entry = TELEGRAM_CHANNEL_TRUST.find((source) => source.handle === SAUDI_CIVIL_DEFENSE.handle);
+    assert.equal(entry.name, SAUDI_CIVIL_DEFENSE.name);
+    assert.equal(getSourceTier(entry.name), SAUDI_CIVIL_DEFENSE.tier);
+    assert.equal(getSourceType(entry.name), 'gov');
+    assert.equal(getSourcePropagandaRisk(entry.name).stateAffiliated, 'Saudi Arabia');
+  });
+
+  it('rates BNO as the same Tier 1 wire publisher across platform overlays', () => {
+    assert.equal(getSourceTier('BNO News'), 1);
+    assert.equal(getSourceType('BNO News'), 'wire');
+    assert.equal(getSourcePropagandaRisk('BNO News').risk, 'low');
+  });
   it('matches every enabled channel handle and display label exactly', () => {
     const enabled = enabledTelegramChannels();
-    assert.ok(enabled.length >= 64, `expected 64 enabled channels, got ${enabled.length}`);
+    assert.ok(enabled.length >= 59, `expected 59 enabled channels, got ${enabled.length}`);
     const configuredPairs = enabled
       .map((channel) => `${channel.handle}\0${channel.label}`)
       .sort();
@@ -120,12 +155,48 @@ describe('Telegram trust registry (#6600)', () => {
     }
   });
 
-  it('does not overwrite the existing Bellingcat RSS masthead', () => {
-    const bellingcat = TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === 'bellingcat');
-    assert.equal(bellingcat?.reuseExisting, true);
+  it('ingests the UA/RU primary and milblogger additions with expected ratings and tier-4 gating', () => {
+    const expected = [
+      ['GeneralStaffZSU', 'Ukraine General Staff', 1, 'gov', 'high', 'Ukraine'],
+      ['mod_russia', 'Russian Ministry of Defence', 1, 'gov', 'high', 'Russia'],
+      ['rybar', 'Rybar', 4, 'intel', 'high', 'Russia'],
+    ];
+    const tierFourSources = createExplicitTierFourSourceSet(SOURCE_TIERS);
+    for (const [handle, name, tier, type, risk, state] of expected) {
+      const channel = telegramChannels.channels.full.find((entry) => entry.handle === handle);
+      assert.equal(channel?.enabled, true, handle);
+      assert.equal(channel.label, name);
+      assert.match(handle, /^[a-zA-Z][a-zA-Z0-9_]{4,31}$/);
+      assert.equal(resolveTelegramSourceName('Mutable channel title', handle), name);
+      assert.equal(getSourceTier(name), tier);
+      assert.equal(getSourceType(name), type);
+      const profile = getSourcePropagandaRisk(name);
+      assert.equal(profile.risk, risk);
+      assert.equal(profile.stateAffiliated, state);
+      assert.equal(isExplicitTierFourSource(name, tierFourSources), tier === 4);
+      assert.equal(clientWouldDropKeywordAlert(name, SOURCE_TIERS), tier >= 3);
+    }
+  });
+
+  it('keeps the Bellingcat RSS masthead and shared X-overlay ratings after dead Telegram channels leave', () => {
+    assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === 'bellingcat'), undefined);
+    assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.name === 'Bellingcat'), undefined);
     assert.equal(sourceTiers.Bellingcat, 3);
     assert.equal(getSourceType('Bellingcat'), 'intel');
     assert.equal(getSourcePropagandaRisk('Bellingcat').risk, 'low');
+
+    const sharedXOverlays = [
+      ['AuroraIntel', 'Aurora Intel', 3, 'intel', 'medium'],
+      ['BNONews', 'BNO News', 1, 'wire', 'low'],
+      ['TimesofIsrael', 'Times of Israel', 2, 'mainstream', 'low'],
+    ];
+    for (const [handle, name, tier, type, risk] of sharedXOverlays) {
+      assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === handle), undefined, handle);
+      assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.name === name), undefined, name);
+      assert.equal(getSourceTier(name), tier, `${name} tier`);
+      assert.equal(getSourceType(name), type, `${name} type`);
+      assert.equal(getSourcePropagandaRisk(name).risk, risk, `${name} risk`);
+    }
   });
 
   it('keeps wire/gov publishers and anonymous aggregators in different classes', () => {
@@ -150,10 +221,6 @@ describe('Telegram alert-tier policy (#6600)', () => {
     assert.match(
       aisRelaySrc,
       /shouldDropRelaySourceForTier\(RELAY_GATES_READY, meta\.source, RELAY_TIER4_SOURCES\)/,
-    );
-    assert.equal(
-      readFileSync(join(repoRoot, 'scripts/shared/source-tier-policy.cjs'), 'utf8'),
-      readFileSync(sourceTierPolicyPath, 'utf8'),
     );
   });
 
@@ -208,7 +275,7 @@ describe('Telegram trust badges (#6600)', () => {
       getSourceType('IDF Official'),
     );
     assert.ok(idf);
-    assert.equal(idf.label, 'Official Government Source');
+    assert.equal(idf.label, 'Official Government Source: Israel');
     assert.equal(getSourceTier('IDF Official'), 1);
     assert.equal(getSourceTierBadgeTitle('gov'), 'Official Government Source');
 

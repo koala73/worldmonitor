@@ -3,15 +3,85 @@ import {
   DOCS_PUBLIC_ORIGIN,
   DOCS_UPSTREAM_ORIGIN,
   DOCS_UPSTREAM_TIMEOUT_MS,
+  filterDocsSitemapXml,
   isDocsFullDocumentRequest,
+  isDocsGeneratedApiEndpointPath,
   isDocsHtmlDocumentPath,
   rewriteDocsLocaleHtml,
   shouldTransformDocsUpstreamHtml,
 } from './src/config/docs-locale-seo';
 import { getRootlessDocsDestination } from './src/config/docs-root-redirects';
 import agentRequestPolicy from './shared/agent-request-policy.json';
+import { isMcpProductionAliasPath, normalizeMcpHost } from './shared/mcp-host-policy';
+import { chokepointStatusViewModel } from './scripts/crawlable-live-tools.mjs';
+import {
+  CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE,
+  chokepointAnswerHead,
+  chokepointPulseRecord,
+  renderChokepointLiveSection,
+  replaceChokepointAnswerHead,
+  replaceChokepointLiveSection,
+} from './scripts/crawlable-chokepoint-live.mjs';
+import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
+import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection, replaceLiveTopicHead } from './scripts/live-pages/common.mjs';
+import {
+  PIZZA_INDEX_PAGE_PATH,
+  PIZZA_INDEX_SLUG,
+  PIZZA_INDEX_STATUS_PATH,
+  pizzaIndexLiveMeta,
+  pizzaIndexReading,
+  renderPizzaIndexSection,
+  withoutExpiredPizzaIndex,
+} from './scripts/live-pages/pentagon-pizza-index.mjs';
+import {
+  SITUATION_PAGE_PATH,
+  situationMarker,
+  situationReading,
+  situationSections,
+} from './scripts/situation-page/sections.mjs';
+import { CHOKEPOINT_REGISTRY } from './src/config/chokepoint-registry';
+import {
+  CHOKEPOINT_HUB_LIVE_SLUG,
+  CHOKEPOINT_HUB_SOURCE_SLUG,
+  chokepointHubFaqs,
+  chokepointHubHead,
+  chokepointHubLiveRows,
+  chokepointHubStatics,
+  renderChokepointHubLiveSection,
+  renderChokepointHubSourceLine,
+  replaceChokepointHubHead,
+  replaceChokepointHubLd,
+} from './scripts/chokepoint-hub-live.mjs';
+import { FIRST_TOUCH_REISSUE_PATH, firstTouchSetCookie, reissueFirstTouchSetCookie } from './shared/acquisition-source';
+import { DASHBOARD_SEARCH_HEADER } from './shared/shell-brief';
+import { next, rewrite } from '@vercel/functions/middleware';
 
-const AGENT_UA = new RegExp(`(?:^|[^a-z0-9-])(?:${agentRequestPolicy.userAgents.join('|')})(?:$|[^a-z0-9-])`, 'i');
+type LiveTopicPage = NonNullable<ReturnType<typeof liveTopicPageForPath>>;
+
+const SITUATION_SECTIONS = situationSections(CHOKEPOINT_REGISTRY);
+
+function userAgentTokenPattern(tokens: readonly string[]): RegExp {
+  return new RegExp(`(?:^|[^a-z0-9-])(?:${tokens.join('|')})(?:$|[^a-z0-9-])`, 'i');
+}
+
+const AGENT_UA = userAgentTokenPattern(agentRequestPolicy.userAgents);
+
+// Assistants that fetch a page for a person (orank `agent-ua-markdown`). They
+// get the Markdown homepage when they accept any format, and HTML when their
+// Accept header names text/html ahead of Markdown.
+const USER_FETCHER_UA = userAgentTokenPattern(agentRequestPolicy.userFetchers);
+
+// AI crawlers and assistant fetchers allowed to read `/api/**/*.md` twins past
+// the bot gate. The shared agent list plus the tokens it does not carry; that
+// list also drives the Cloudflare firewall expressions, so it is not widened
+// here. Every other client meets the same gate as the twin's direct route.
+const MARKDOWN_TWIN_CRAWLER_UA = userAgentTokenPattern([
+  ...agentRequestPolicy.userAgents,
+  'anthropic-ai',
+  'Claude-User',
+  'CCBot',
+  'OAI-SearchBot',
+]);
 
 const BOT_UA =
   /bot|crawl|spider|slurp|archiver|wget|curl\/|python-requests|scrapy|httpclient|go-http|java\/|libwww|perl|ruby|php\/|ahrefsbot|semrushbot|mj12bot|dotbot|baiduspider|yandexbot|sogou|bytespider|petalbot|gptbot|claudebot|ccbot/i;
@@ -20,7 +90,7 @@ const SOCIAL_PREVIEW_UA =
   /twitterbot|facebookexternalhit|linkedinbot|slackbot|telegrambot|whatsapp|discordbot|redditbot/i;
 
 const SOCIAL_PREVIEW_PATHS = new Set(['/api/story', '/api/og-story']);
-const LEGACY_DASHBOARD_ROOT_QUERY_KEYS = ['lat', 'lon', 'zoom', 'view', 'timeRange', 'layers'] as const;
+const LEGACY_DASHBOARD_ROOT_QUERY_KEYS = ['lat', 'lon', 'zoom', 'view', 'timeRange', 'layers', 'c', 'country', 'chokepoint'] as const;
 const UNBOUNDED_DASHBOARD_ROOT_QUERY_KEYS = ['lat', 'lon', 'zoom'] as const;
 
 // Paths that bypass bot/script UA filtering below. Each must carry its own
@@ -48,24 +118,35 @@ const UNBOUNDED_DASHBOARD_ROOT_QUERY_KEYS = ['lat', 'lon', 'zoom'] as const;
 //   got 403 here and concluded the endpoint didn't exist.
 // - /api/download.md: curated static markdown twin of GET /api/download.
 //   Kept on the exact allowlist so a future glob refactor cannot drop the
-//   sampled URL. All other GET/HEAD /api/**/*.md twins bypass via
-//   isPublicApiMarkdownTwin() below — the protocol is site-wide .md twins,
-//   not one sampled path.
+//   sampled URL. Other GET/HEAD /api/**/*.md twins pass only for AI crawlers
+//   or when their sibling is on this list (isMarkdownTwinBypass() below); a
+//   twin renders its sibling, so a generic script gets the sibling's 403.
 const PUBLIC_API_PATHS = new Set([
   '/api/version',
   '/api/health',
   '/api/seed-contract-probe',
   '/api/internal/brief-why-matters',
+  '/api/internal/mcp',
   '/api/llms.txt',
   '/api/product-catalog',
   '/api/download.md',
+  // Public, unauthenticated (security: []) GET RPCs declared in OpenAPI and
+  // PUBLIC_NO_AUTH_RPC_PATHS (server/gateway.ts). Letting agents and scanners
+  // reach them past the bot-UA gate exposes live 200 responses with the
+  // origin's IETF RateLimit-Policy / RateLimit-Limit headers.
+  '/api/scorecard/v1/list-five-factor-scorecards',
+  '/api/scorecard/v1/get-five-factor-scorecard',
+  '/api/scorecard/v1/get-bloc-scorecard',
+  '/api/intelligence/v1/get-china-decision-signals',
+  '/api/resilience/v1/get-runtime-manifest',
 ]);
 
-function isPublicApiMarkdownTwin(pathname: string, method: string): boolean {
+function isMarkdownTwinBypass(pathname: string, method: string, ua: string): boolean {
   if (method !== 'GET' && method !== 'HEAD') return false;
   if (!pathname.startsWith('/api/') || !pathname.endsWith('.md')) return false;
   if (pathname.includes('..') || pathname.includes('//')) return false;
-  return pathname.length > '/api/.md'.length;
+  if (pathname.length <= '/api/.md'.length) return false;
+  return PUBLIC_API_PATHS.has(pathname.slice(0, -3)) || MARKDOWN_TWIN_CRAWLER_UA.test(ua);
 }
 
 const SOCIAL_IMAGE_UA =
@@ -81,36 +162,12 @@ const SOCIAL_IMAGE_UA =
 const BRIEF_CAROUSEL_PATH_RE =
   /^\/api\/brief\/carousel\/[^/]+\/\d{4}-\d{2}-\d{2}-\d{4}\/[0-2]\/?$/;
 
-const VARIANT_HOST_MAP: Record<string, string> = {
-  'tech.worldmonitor.app': 'tech',
-  'finance.worldmonitor.app': 'finance',
-  'commodity.worldmonitor.app': 'commodity',
-  'happy.worldmonitor.app': 'happy',
-  'energy.worldmonitor.app': 'energy',
-};
-
-function normalizeHost(raw: string): string {
-  return raw.toLowerCase().replace(/:\d+$/, '');
-}
-
 function hasLegacyDashboardRootState(searchParams: URLSearchParams): boolean {
   return LEGACY_DASHBOARD_ROOT_QUERY_KEYS.some((key) => searchParams.has(key));
 }
 
 function hasUnboundedDashboardRootState(searchParams: URLSearchParams): boolean {
   return UNBOUNDED_DASHBOARD_ROOT_QUERY_KEYS.some((key) => searchParams.has(key));
-}
-
-function clientAcceptsSse(request: Request): boolean {
-  const accept = request.headers.get('accept') ?? '';
-  return accept.split(',').some((entry) => {
-    const [type, ...params] = entry.split(';').map((part) => part.trim().toLowerCase());
-    if (type !== 'text/event-stream') return false;
-    const qParam = params.find((part) => part.startsWith('q='));
-    if (!qParam) return true;
-    const q = Number(qParam.slice(2));
-    return Number.isFinite(q) && q > 0;
-  });
 }
 
 /** Query keys that create duplicate index entries without changing document identity. */
@@ -143,6 +200,8 @@ const INDEX_NOISE_QUERY_KEYS = new Set([
  *    `redirects` before middleware, and the variant hosts have their own
  *    `/` -> `/dashboard` host redirect, so on those hosts robots.variant.txt
  *    is what keeps a crawler off the space (probed against production).
+ * Bounded root entity links also move to `/dashboard`, retaining their state
+ * in the same hop as attribution cleanup.
  *
  * Humans are deliberately excluded from the second collapse — the params are
  * what makes a shared or bookmarked legacy link open the view it encodes, and
@@ -167,9 +226,12 @@ function crawlerCanonicalUrl(url: URL): URL | null {
   }
   if (next.pathname === '/' && hasUnboundedDashboardRootState(next.searchParams)) {
     next.pathname = '/dashboard';
-    for (const key of LEGACY_DASHBOARD_ROOT_QUERY_KEYS) {
+    for (const key of [...LEGACY_DASHBOARD_ROOT_QUERY_KEYS, 'expanded', 't', 'ts']) {
       next.searchParams.delete(key);
     }
+    changed = true;
+  } else if (next.pathname === '/' && hasLegacyDashboardRootState(next.searchParams)) {
+    next.pathname = '/dashboard';
     changed = true;
   }
   return changed ? next : null;
@@ -195,11 +257,93 @@ function uaConditionedRedirectHeaders(location: URL): Record<string, string> {
   };
 }
 
+/**
+ * A person opening a page, as opposed to a crawler, an API or asset fetch, or
+ * a speculative prefetch the person may never view.
+ */
+function isHumanPageNavigation(request: Request, url: URL): boolean {
+  if (request.method !== 'GET') return false;
+  if (BOT_UA.test(request.headers.get('user-agent') ?? '')) return false;
+  const path = url.pathname;
+  if (path === '/api' || path.startsWith('/api/') || path === '/mcp' || path.startsWith('/mcp/')) return false;
+  // The live-page branch's own fetch of the built page carries no visitor
+  // cookies; a cookie set on it would be copied onto the visitor's response.
+  if (url.searchParams.has(BUILT_PAGE_PARAM)) return false;
+  const purpose = `${request.headers.get('sec-purpose') ?? ''} ${request.headers.get('purpose') ?? ''}`;
+  if (/prefetch/i.test(purpose)) return false;
+  const dest = request.headers.get('sec-fetch-dest');
+  if (dest) return dest === 'document';
+  return /text\/html/i.test(request.headers.get('accept') ?? '');
+}
+
+function withSetCookie(response: Response, setCookie: string): Response {
+  // Copied rather than mutated: Response.redirect() and fetch() responses
+  // have immutable headers.
+  const headers = new Headers(response.headers);
+  headers.append('set-cookie', setCookie);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+// A synchronous routing result stays synchronous.
 export default function middleware(request: Request) {
+  if (request.method === 'POST' && new URL(request.url).pathname === FIRST_TOUCH_REISSUE_PATH) {
+    return reissueFirstTouch(request);
+  }
+  const response = route(request);
+  return response instanceof Promise
+    ? response.then((resolved) => withFirstTouch(request, resolved))
+    : withFirstTouch(request, response);
+}
+
+function reissueFirstTouch(request: Request): Response {
+  const headers = new Headers({ 'cache-control': 'no-store' });
+  const setCookie = BOT_UA.test(request.headers.get('user-agent') ?? '') ? null : reissueFirstTouchSetCookie({
+    url: request.url,
+    cookieHeader: request.headers.get('cookie'),
+    now: Date.now(),
+  });
+  if (setCookie) headers.set('set-cookie', setCookie);
+  return new Response(null, { status: 204, headers });
+}
+
+/**
+ * Record the first touch on a response Cloudflare never stores: a URL with a
+ * query string, such as a campaign link. Cloudflare does not store a response
+ * that sets a cookie, and its rule (scripts/cloudflare-cache-rule.mjs) claims
+ * only URLs with no query, so every other page must leave here without one
+ * (#12752). Those pages record the visit in their own script, which also covers
+ * a page served from the cache, where this code never runs.
+ */
+function withFirstTouch(request: Request, response: Response | undefined): Response | undefined {
+  const url = new URL(request.url);
+  if (!url.search) return response;
+  if (!isHumanPageNavigation(request, url)) return response;
+  const setCookie = firstTouchSetCookie({
+    url: request.url,
+    cookieHeader: request.headers.get('cookie'),
+    referrer: request.headers.get('referer'),
+    now: Date.now(),
+  });
+  if (!setCookie) return response;
+  return response ? withSetCookie(response, setCookie) : next({ headers: { 'set-cookie': setCookie } });
+}
+
+function route(request: Request) {
   const url = new URL(request.url);
   const ua = request.headers.get('user-agent') ?? '';
   const path = url.pathname;
-  const host = normalizeHost(request.headers.get('host') ?? url.hostname);
+  const host = normalizeMcpHost(request.headers.get('host') ?? url.hostname);
+  const aliasMcpRequest = isMcpProductionAliasPath(url.hostname, path)
+    || isMcpProductionAliasPath(request.headers.get('host') ?? '', path);
+
+  // Product MCP aliases (retired, or served like api.) are owned by the MCP
+  // handler. Let every policy request reach it so it either serves the
+  // transport or returns the protocol-shaped migration response and emits one
+  // bounded migration event. This bypass must precede generic crawler/API bot
+  // gates, which otherwise turn direct alias transport calls into a 403.
+  // The handler repeats the policy because dotted well-known paths bypass this
+  // middleware matcher.
+  if (aliasMcpRequest) return;
 
   // Bots indexing ?ref= / utm_* dashboard URLs as distinct pages (#7380), and
   // map-state deep links as an unbounded redirect space (#7660). Humans still
@@ -222,10 +366,9 @@ export default function middleware(request: Request) {
     }
   }
 
-  // Human path for the same legacy root deep links. Crawlers never reach here
-  // — crawlerCanonicalUrl() above already sent them to the param-free
-  // /dashboard — so this branch keeps the query string, which is the whole
-  // point of a shared or bookmarked map link.
+  // Preserve the complete state and attribution in a person's legacy link.
+  // Crawlers have already reached /dashboard through crawlerCanonicalUrl(),
+  // retaining bounded entity state but collapsing coordinate combinations.
   //
   // Built by hand rather than via Response.redirect() so it can carry Vary. The
   // same request URL now yields two different Locations depending on the
@@ -236,7 +379,7 @@ export default function middleware(request: Request) {
   // aware-canonical-redirects.md states: cacheable(response) implies Vary
   // covers every header the branch read.
   if (path === '/' && hasLegacyDashboardRootState(url.searchParams)) {
-    const dashboardUrl = new URL(request.url);
+    const dashboardUrl = url;
     dashboardUrl.pathname = '/dashboard';
     return new Response(null, { status: 308, headers: uaConditionedRedirectHeaders(dashboardUrl) });
   }
@@ -245,13 +388,18 @@ export default function middleware(request: Request) {
   const markdownQuality = acceptQuality(accept, 'text/markdown') ?? 0;
   const wantsHomepageMarkdown = /(?:^|,)\s*text\/markdown\s*(?:;|,|$)/i.test(accept ?? '') &&
     markdownQuality > 0 && markdownQuality >= (acceptQuality(accept, 'text/html', true) ?? 0);
+  // Wildcards count for both types (RFC 9110 §12.5.1): `*/*` alone ties and
+  // picks Markdown, while `text/markdown;q=0` refuses it whatever else follows.
+  const fetcherMarkdownQuality = accept ? (acceptQuality(accept, 'text/markdown', true) ?? 0) : 1;
+  const userFetcherWantsMarkdown = USER_FETCHER_UA.test(ua) && fetcherMarkdownQuality > 0 &&
+    fetcherMarkdownQuality >= (acceptQuality(accept, 'text/html', true) ?? 0);
 
   if (
     path === '/' &&
     (host === 'www.worldmonitor.app' || host === 'worldmonitor.app') &&
     (request.method === 'GET' || request.method === 'HEAD') &&
     url.searchParams.get('mode') !== 'agent' &&
-    (AGENT_UA.test(ua) || wantsHomepageMarkdown)
+    (AGENT_UA.test(ua) || userFetcherWantsMarkdown || wantsHomepageMarkdown)
   ) {
     return new Response(null, {
       headers: {
@@ -272,14 +420,14 @@ export default function middleware(request: Request) {
       canonicalUrl.search = url.search;
       return Response.redirect(canonicalUrl.toString(), 308);
     }
+  }
 
-    // Mintlify rewrite cannot set zh-Hans <html lang> or reciprocal hreflang
-    // for /docs/zh/* (issue #7378). Proxy full-document HTML only — leave RSC
-    // flights and static assets on the direct Mintlify rewrite.
-    if (isDocsHtmlDocumentPath(path) && isDocsFullDocumentRequest(request)) {
-      return proxyDocsLocaleHtml(request, url, host);
-    }
+  // Every upstream docs response goes through the cookie filter. The two
+  // first-party MCP routes keep their explicit rewrites in vercel.json.
+  if (path === '/docs/' || path === '/docs/mcp' || path === '/docs/mcp/server-card') return;
+  if (path.startsWith('/docs/')) return proxyDocs(request, url, host);
 
+  if (request.method === 'GET' || request.method === 'HEAD') {
     // Real HTTP 404 for unknown pages. Agents get markdown (orank
     // `agent-friendly-404`); browsers that send Accept: text/html get HTML.
     // A rewrite to a static file would 200. Files with extensions skip this
@@ -287,38 +435,25 @@ export default function middleware(request: Request) {
     if (!isKnownPublicPagePath(path)) {
       return originNotFoundResponse(path, request);
     }
-  }
 
-  // Variant subdomain MCP discovery canonicalization. The MCP endpoint's
-  // canonical URL is apex (`https://worldmonitor.app/mcp`), and the Cloudflare
-  // apex→www redirect explicitly exempts `/mcp` so POST JSON-RPC calls aren't
-  // converted to GET. Variant subdomains would otherwise serve the same `/mcp`
-  // content as the apex, fragmenting discovery signals; redirect plain GET/HEAD
-  // requests to the apex canonical. GETs that carry MCP transport headers
-  // (`Last-Event-ID` or `Accept: text/event-stream`) are NOT redirected — they
-  // are protocol operations (SSE stream open or replay) and must reach the same
-  // host/instance that handled the POST handshake. POST/OPTIONS/etc. are also
-  // NOT redirected; they continue to the `/api/mcp` rewrite unchanged.
-  if (
-    path === '/mcp' &&
-    (request.method === 'GET' || request.method === 'HEAD') &&
-    VARIANT_HOST_MAP[host] &&
-    !request.headers.get('last-event-id') &&
-    !clientAcceptsSse(request)
-  ) {
-    // Built by hand rather than via Response.redirect() so the response can
-    // carry Vary. This redirect is decided by Accept and Last-Event-ID, and a
-    // 308 is cacheable by default (RFC 9110 §15.4.9) — without Vary a shared
-    // cache could store it and replay it to the SSE stream-open GET that must
-    // reach this host's transport instead.
-    return new Response(null, {
-      status: 308,
-      headers: {
-        Location: 'https://worldmonitor.app/mcp',
-        Vary: 'Accept, Last-Event-ID',
-        'Cache-Control': 'public, max-age=3600',
-      },
-    });
+    // The query stays out of the rewritten URL, which is the CDN cache key:
+    // every map state shares one cached page, and the app reads the query from
+    // the address bar. A header carries it for the one answer that needs it, the
+    // redirect to the static page.
+    if (path === '/dashboard' && (host === 'www.worldmonitor.app' || process.env.VERCEL_ENV === 'preview')) {
+      const headers = new Headers(request.headers);
+      headers.set(DASHBOARD_SEARCH_HEADER, url.search);
+      return rewrite(new URL('/api/dashboard-shell', url), { request: { headers } });
+    }
+
+    if (isLiveHtmlRequest(request, url)) {
+      if (CHOKEPOINT_PAGE_PATH.test(url.pathname)) return liveChokepointPage(url);
+      if (url.pathname === CHOKEPOINT_HUB_PATH) return liveChokepointHubPage(url);
+      if (url.pathname === SITUATION_PAGE_PATH) return liveSituationPage(url);
+      if (url.pathname === PIZZA_INDEX_PAGE_PATH) return livePizzaIndexPage(url);
+      const topic = liveTopicPageForPath(url.pathname);
+      if (topic) return liveTopicPage(url, topic);
+    }
   }
 
   // Only apply bot filtering to /api/* paths.
@@ -365,7 +500,7 @@ export default function middleware(request: Request) {
   }
 
   // Public endpoints bypass all bot filtering
-  if (PUBLIC_API_PATHS.has(path) || isPublicApiMarkdownTwin(path, request.method)) {
+  if (PUBLIC_API_PATHS.has(path) || isMarkdownTwinBypass(path, request.method, ua)) {
     return;
   }
 
@@ -391,87 +526,341 @@ export default function middleware(request: Request) {
       headers: {
         'Cache-Control': 'no-store',
         'CDN-Cache-Control': 'no-store',
+        'RateLimit-Policy': '"default";q=600;w=60',
+        'RateLimit-Limit': '600',
         'X-Content-Type-Options': 'nosniff',
       },
     });
   }
 }
 
-function docsResponseHeaders(upstream: Response, host: string): Headers {
+function docsResponseHeaders(upstream: Response, host: string, pathname = ''): Headers {
   const headers = new Headers(upstream.headers);
+  // Keep vendor cookies and routing directives out of the app response.
+  for (const name of upstream.headers.keys()) {
+    if (name === 'set-cookie' || name.startsWith('x-middleware-') || name.startsWith('x-vercel-')) {
+      headers.delete(name);
+    }
+  }
+  const existingRobots = headers.get('x-robots-tag');
   if (host !== new URL(DOCS_PUBLIC_ORIGIN).hostname) {
-    const robots = headers.get('x-robots-tag');
-    headers.set('x-robots-tag', robots ? `noindex, ${robots}` : 'noindex');
+    headers.set('x-robots-tag', existingRobots ? `noindex, ${existingRobots}` : 'noindex');
+  } else if (isDocsGeneratedApiEndpointPath(pathname)) {
+    const directive = 'noindex, follow';
+    headers.set('x-robots-tag', existingRobots ? `${directive}, ${existingRobots}` : directive);
   }
   const varyParts = new Set(
     (headers.get('vary') ?? '').split(',').map((part) => part.trim().toLowerCase()).filter(Boolean),
   );
-  for (const name of ['host', 'accept', 'rsc', 'next-router-state-tree', 'next-router-prefetch']) {
+  for (const name of ['host', 'accept', 'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch', 'next-url']) {
     varyParts.add(name);
   }
   headers.set('vary', [...varyParts].join(', '));
   return headers;
 }
 
-async function proxyDocsLocaleHtml(request: Request, url: URL, host: string): Promise<Response> {
+// Chokepoint pages are built from a weekly pulse snapshot. Crawlers run no
+// hydrate script, so an answer engine asking "is Hormuz open right now?" read
+// that week-old capture. Full-document GETs get the built page with its live
+// section re-rendered from the current public reading; any failure serves the
+// built page unchanged.
+const CHOKEPOINT_PAGE_PATH = /^\/chokepoints\/[a-z0-9-]+\/$/;
+// The hub table, its FAQ answers and their JSON-LD state the same weekly pulse.
+const CHOKEPOINT_HUB_PATH = '/chokepoints/';
+// The inner fetch of the built page uses this query marker so it skips this
+// branch. A URL rather than a header keeps the built and live variants under
+// different cache keys; a shared cache never answers a page request with the
+// built copy. A client that sends it only receives the built page.
+const BUILT_PAGE_PARAM = 'wm-built';
+const LIVE_PAGE_FETCH_TIMEOUT_MS = 4_000;
+// The reading refreshes every few minutes; the built page's hour-long browser
+// cache would hold it for an hour.
+const LIVE_PAGE_CACHE_CONTROL = 'public, max-age=300, must-revalidate';
+const LIVE_PAGE_CDN_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=60';
+// Must pass the /api/* bot gate below: no BOT_UA token, at least 10 chars.
+const LIVE_PAGE_USER_AGENT = 'Mozilla/5.0 (compatible; WorldMonitorLivePages/1.0)';
+const CHOKEPOINT_STATUS_PUBLIC_PATH = '/api/supply-chain/v1/get-chokepoint-status?public=1';
+
+function decodeAttribute(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function sectionAttribute(html: string, name: string): string | null {
+  const match = html.match(new RegExp(`<section[^>]*\\sdata-live-chokepoint\\b[^>]*\\s${name}="([^"]*)"`));
+  return match ? decodeAttribute(match[1] ?? '') : null;
+}
+
+const passThroughToOrigin = () => new Response(null, { headers: { 'x-middleware-next': '1' } });
+
+function isLiveHtmlRequest(request: Request, url: URL): boolean {
+  if (request.method !== 'GET' || url.searchParams.has(BUILT_PAGE_PARAM)) return false;
+  const accept = request.headers.get('accept');
+  return !accept || (acceptQuality(accept, 'text/html', true) ?? 0) > 0;
+}
+
+async function fetchPublicReading(url: URL, statusPath: string): Promise<unknown> {
+  const status = await fetch(new URL(statusPath, url), {
+    headers: { accept: 'application/json', 'user-agent': LIVE_PAGE_USER_AGENT },
+    signal: AbortSignal.timeout(LIVE_PAGE_FETCH_TIMEOUT_MS),
+  });
+  if (!status.ok) throw new Error(`public reading ${status.status}`);
+  return status.json();
+}
+
+/**
+ * Serves the built page with its live section re-rendered by `render`, which
+ * returns the new HTML or null to keep the built reading. Any failure serves
+ * the built page; a missing built page falls through to the origin.
+ */
+async function liveHtmlPage(url: URL, kind: string, render: (html: string) => Promise<string | null>): Promise<Response> {
+  let page: Response;
+  let html: string;
+  const builtUrl = new URL(url.pathname, url);
+  builtUrl.searchParams.set(BUILT_PAGE_PARAM, '1');
+  try {
+    page = await fetch(builtUrl, {
+      headers: { accept: 'text/html', 'user-agent': LIVE_PAGE_USER_AGENT },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(LIVE_PAGE_FETCH_TIMEOUT_MS),
+    });
+    if (page.status !== 200) return passThroughToOrigin();
+    html = await page.text();
+  } catch {
+    return passThroughToOrigin();
+  }
+
+  const headers = new Headers(page.headers);
+  // fetch() already decoded the body; framing headers do not describe the new string.
+  for (const name of ['content-encoding', 'content-length', 'transfer-encoding', 'connection']) {
+    headers.delete(name);
+  }
+  // Also on the fallback, so a browser re-asks once the reading recovers.
+  headers.set('cache-control', LIVE_PAGE_CACHE_CONTROL);
+  headers.set('cdn-cache-control', LIVE_PAGE_CDN_CACHE_CONTROL);
+  headers.set('vercel-cdn-cache-control', LIVE_PAGE_CDN_CACHE_CONTROL);
+  const builtPage = () => new Response(html, { status: 200, headers });
+
+  try {
+    const live = await render(html);
+    if (live === null) return builtPage();
+    headers.set('x-wm-live-page', kind);
+    // The built file's validators describe a different body.
+    headers.delete('etag');
+    headers.delete('last-modified');
+    return new Response(live, { status: 200, headers });
+  } catch {
+    return builtPage();
+  }
+}
+
+function liveChokepointPage(url: URL): Promise<Response> {
+  return liveHtmlPage(url, 'chokepoint', async (html) => {
+    const id = sectionAttribute(html, 'data-chokepoint-id');
+    const displayName = sectionAttribute(html, 'data-chokepoint-name');
+    if (!id || !displayName) return null;
+    // Missing row, stale snapshot, or out-of-range score: the view model throws
+    // rather than return a reading it cannot vouch for.
+    const view = chokepointStatusViewModel(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), id);
+    const pulse = chokepointPulseRecord(view);
+    const answerHead = sectionAttribute(html, CHOKEPOINT_ANSWER_HEAD_ATTRIBUTE) === 'true';
+    // The built head states the built reading. When the live reading cannot
+    // fill the head, the built page is served whole so head and answer agree.
+    const head = answerHead ? chokepointAnswerHead({ displayName, pulse }) : null;
+    if (answerHead && head === null) return null;
+    const section = renderChokepointLiveSection({
+      chokepoint: { id, displayName },
+      pulse,
+      live: true,
+      answerHead,
+    });
+    const live = replaceChokepointLiveSection(html, section);
+    if (live === null || head === null) return live;
+    return replaceChokepointAnswerHead(live, { ...head, dateModified: pulse.asOf.slice(0, 10) });
+  });
+}
+
+/**
+ * /chokepoints/ with every place that states the reading re-rendered from the
+ * current public reading: FAQ answers, status table, source line, FAQPage and
+ * ItemList JSON-LD. All or nothing: a missing or unpublishable row, or a page
+ * whose markers or JSON-LD nodes are not where the build puts them, serves
+ * the built page whole.
+ */
+function liveChokepointHubPage(url: URL): Promise<Response> {
+  return liveHtmlPage(url, CHOKEPOINT_HUB_LIVE_SLUG, async (html) => {
+    const idForName = new Map(CHOKEPOINT_REGISTRY.map((entry) => [entry.displayName, entry.id]));
+    const statics = chokepointHubStatics(html, (displayName) => idForName.get(displayName));
+    // Every registry waterway exactly once, or the built page stays.
+    if (statics.length !== idForName.size || new Set(statics.map((entry) => entry.id).filter(Boolean)).size !== idForName.size) return null;
+    const rows = chokepointHubLiveRows(await fetchPublicReading(url, CHOKEPOINT_STATUS_PUBLIC_PATH), statics);
+    const asOf = rows.map((row) => row.asOf).sort().reverse()[0]!;
+    let next = replaceLiveSection(html, CHOKEPOINT_HUB_LIVE_SLUG, renderChokepointHubLiveSection(rows, { live: true }));
+    if (next === null) return null;
+    const sourceMatch = next.match(/<p class="source" data-snapshot-source="([^"]*) ([^" ]*)">Sources: World Monitor weekly pulse snapshot/);
+    if (!sourceMatch) return null;
+    next = replaceLiveSection(next, CHOKEPOINT_HUB_SOURCE_SLUG, renderChokepointHubSourceLine({
+      live: true,
+      asOf,
+      snapshotPath: decodeAttribute(sourceMatch[1] ?? ''),
+      registryPath: decodeAttribute(sourceMatch[2] ?? ''),
+    }));
+    if (next === null) return null;
+    const head = chokepointHubHead({ count: rows.length, live: true });
+    next = replaceChokepointHubHead(next, head);
+    if (next === null) return null;
+    return replaceChokepointHubLd(next, rows, chokepointHubFaqs(rows, { live: true }), { description: head.description });
+  });
+}
+
+function liveTopicPage(url: URL, topic: LiveTopicPage): Promise<Response> {
+  return liveHtmlPage(url, topic.slug, async (html) => {
+    const record = liveTopicReading(topic, await fetchPublicReading(url, topic.statusPath));
+    // An unpublishable reading (stale, empty) keeps the built page's dated one.
+    if (record === null) return null;
+    const next = replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
+    if (next === null) return null;
+    const withHeader = replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
+    const meta = topic.liveMeta?.(record) ?? null;
+    return meta ? replaceLiveTopicHead(withHeader, meta) : withHeader;
+  });
+}
+
+/**
+ * The glossary page's level section. The blog build ships the last published
+ * reading, dated; this swaps in the current level. No current level (expired
+ * seed, closed-only poll, failed read) keeps the built section, unless its
+ * published reading has aged out since the build.
+ */
+function livePizzaIndexPage(url: URL): Promise<Response> {
+  return liveHtmlPage(url, PIZZA_INDEX_SLUG, async (html) => {
+    let view: ReturnType<typeof pizzaIndexReading> = null;
+    try {
+      view = pizzaIndexReading(await fetchPublicReading(url, PIZZA_INDEX_STATUS_PATH));
+    } catch {
+      view = null;
+    }
+    if (view === null) return withoutExpiredPizzaIndex(html);
+    const next = replaceLiveSection(html, PIZZA_INDEX_SLUG, renderPizzaIndexSection(view));
+    if (next === null) return null;
+    // Stamp the live level into the title/meta too; fail-open inside
+    // replaceLiveTopicHead if the built head tags do not match.
+    const meta = pizzaIndexLiveMeta(view);
+    return meta ? replaceLiveTopicHead(next, meta) : next;
+  });
+}
+
+/**
+ * /monitor-the-situation/ carries several live sections, each from its own
+ * public reading. They are fetched together and swapped one by one, so a
+ * source that fails or reports a stale reading leaves its built section in
+ * place while the others go live. Nothing is swapped when no section can be.
+ */
+function liveSituationPage(url: URL): Promise<Response> {
+  return liveHtmlPage(url, 'situation', async (html) => {
+    const sections = await Promise.allSettled(SITUATION_SECTIONS.map(async (section) => {
+      const reading = situationReading(section, await fetchPublicReading(url, section.statusPath));
+      return reading === null ? null : {
+        marker: situationMarker(section),
+        html: section.renderSection(reading, { live: true }),
+      };
+    }));
+    let next = html;
+    let swapped = false;
+    sections.forEach((result) => {
+      if (result.status !== 'fulfilled' || result.value === null) return;
+      const replaced = replaceLiveSection(next, result.value.marker, result.value.html);
+      if (replaced === null) return;
+      next = replaced;
+      swapped = true;
+    });
+    return swapped ? next : null;
+  });
+}
+
+async function proxyDocs(request: Request, url: URL, host: string): Promise<Response> {
   const upstreamUrl = `${DOCS_UPSTREAM_ORIGIN}${url.pathname}${url.search}`;
-  const forwardHeaders = new Headers();
-  for (const name of ['accept', 'accept-language', 'user-agent', 'if-none-match', 'if-modified-since']) {
+  const forwardHeaders = new Headers({ 'accept-encoding': 'identity' });
+  const isDocsSitemap = url.pathname === '/docs/sitemap.xml';
+  for (const name of [
+    'accept', 'accept-language', 'user-agent', 'content-type',
+    ...(isDocsSitemap ? [] : ['if-none-match', 'if-modified-since', 'range', 'if-range']),
+    'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch',
+    'next-url', 'next-action', 'origin',
+  ]) {
     const value = request.headers.get(name);
     if (value) forwardHeaders.set(name, value);
   }
   if (!forwardHeaders.has('user-agent')) {
-    forwardHeaders.set('user-agent', 'WorldMonitorDocsLocaleProxy/1.0');
+    forwardHeaders.set('user-agent', 'WorldMonitorDocsProxy/1.0');
   }
 
-  let upstream: Response;
-  let html: string;
+  // The deadline covers the headers and any body this middleware reads itself.
+  // A streamed body is passed through after that and ends with the platform's
+  // own middleware deadline, so a slow asset is not cut off midway.
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new DOMException('Docs upstream timed out', 'TimeoutError')),
+    DOCS_UPSTREAM_TIMEOUT_MS,
+  );
   try {
-    upstream = await fetch(upstreamUrl, {
+    const options: RequestInit & { duplex?: 'half' } = {
       method: request.method,
       headers: forwardHeaders,
       redirect: 'manual',
-      signal: AbortSignal.timeout(DOCS_UPSTREAM_TIMEOUT_MS),
+      signal: deadline.signal,
+    };
+    if (request.body) {
+      options.body = request.body;
+      options.duplex = 'half';
+    }
+    const upstream = await fetch(upstreamUrl, options);
+    const headers = docsResponseHeaders(upstream, host, url.pathname);
+    headers.delete('connection');
+    headers.delete('transfer-encoding');
+
+    const rewriteHtml = upstream.status === 200 && request.method === 'GET'
+      && isDocsHtmlDocumentPath(url.pathname) && isDocsFullDocumentRequest(request)
+      && shouldTransformDocsUpstreamHtml(url.pathname, headers.get('content-type'));
+    const rewriteSitemap = upstream.status === 200 && request.method === 'GET'
+      && url.pathname === '/docs/sitemap.xml'
+      && (headers.get('content-type') ?? '').toLowerCase().includes('xml');
+
+    if (rewriteHtml || rewriteSitemap || (upstream.body && headers.has('content-encoding'))) {
+      // Fetch already decoded the body. Do not advertise the upstream framing
+      // after decoding or rewriting the document.
+      headers.delete('content-encoding');
+      headers.delete('content-length');
+    }
+    const body = rewriteHtml
+      ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname)
+      : rewriteSitemap
+        ? filterDocsSitemapXml(await upstream.text())
+        : upstream.body;
+    if (rewriteHtml) headers.set('x-wm-docs-locale-seo', '1');
+
+    return new Response(body, {
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers,
     });
-
-    const contentType = upstream.headers.get('content-type');
-    if (upstream.status !== 304 && (
-      upstream.status !== 200 || !shouldTransformDocsUpstreamHtml(url.pathname, contentType)
-    )) {
-      return upstream;
-    }
-    if (upstream.status === 304 || request.method === 'HEAD') {
-      return new Response(null, {
-        status: upstream.status,
-        statusText: upstream.statusText,
-        headers: docsResponseHeaders(upstream, host),
-      });
-    }
-
-    html = await upstream.text();
   } catch {
     return new Response('Docs upstream unavailable', { status: 502 });
+  } finally {
+    clearTimeout(timer);
   }
-
-  const rewritten = rewriteDocsLocaleHtml(html, url.pathname);
-  const headers = docsResponseHeaders(upstream, host);
-  // Fetch already decoded the body; hop-by-hop / recomputed framing must not
-  // be forwarded onto the rewritten string response (Mintlify serves br).
-  for (const name of ['content-encoding', 'content-length', 'transfer-encoding', 'connection']) {
-    headers.delete(name);
-  }
-  headers.set('x-wm-docs-locale-seo', '1');
-  return new Response(rewritten, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers,
-  });
 }
 
 export const config = {
   matcher: [
     '/mcp',
+    '/mcp/claude',
     '/api/:path*',
+    '/docs/:path*',
     '/((?!api(?:/|$)|mcp(?:/|$)|.*\\.[^/]+$).*)',
   ],
 };

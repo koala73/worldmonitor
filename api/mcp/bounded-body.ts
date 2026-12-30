@@ -22,61 +22,116 @@ export class RequestBodyTooLargeError extends Error {
 export class ResponseBodyTooLargeError extends Error {
   readonly maxBytes: number;
 
-  constructor(maxBytes: number) {
-    super(`MCP server response exceeds ${maxBytes} bytes`);
+  constructor(maxBytes: number, subject = 'Response body') {
+    super(`${subject} exceeds ${maxBytes} bytes`);
     this.name = 'ResponseBodyTooLargeError';
     this.maxBytes = maxBytes;
   }
+}
+
+async function readStreamBounded(
+  source: BoundedBodySource,
+  maxBytes: number,
+  onOverflow: 'throw' | 'truncate',
+  createTooLargeError: (maxBytes: number) => Error,
+  signal?: AbortSignal,
+): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+    throw new TypeError('maxBytes must be a non-negative finite number');
+  }
+
+  if (onOverflow === 'throw') {
+    const contentLengthRaw = source.headers?.get('content-length');
+    if (contentLengthRaw !== null && contentLengthRaw !== undefined && contentLengthRaw !== '') {
+      const contentLength = Number(contentLengthRaw);
+      if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        if (source.body) {
+          const cleanup = source.body.cancel().catch(() => {});
+          if (!signal) await cleanup;
+        }
+        throw createTooLargeError(maxBytes);
+      }
+    }
+  }
+
+  if (!source.body) return { bytes: new Uint8Array(), truncated: false };
+
+  const reader = source.body.getReader();
+  // Hold what arrived in one buffer that grows geometrically, capped at
+  // maxBytes. Reserving the full cap up front cost it on every read (the news
+  // digest runs 20 concurrent 5 MiB reads on a 128 MB Edge isolate), and
+  // keeping one array per read cost heap per read, so a body trickled as
+  // many tiny chunks grew with the number of reads instead of the bytes.
+  const cap = Math.floor(maxBytes);
+  let body = new Uint8Array(0);
+  let total = 0;
+  let truncated = false;
+  let cancelled = false;
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    const cleanup = reader.cancel(signal?.reason).catch(() => {});
+    // A timed read must not wait on the upstream cancellation hook.
+    if (!signal) return cleanup;
+  };
+
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    signal?.throwIfAborted();
+    while (true) {
+      const { done, value } = await reader.read();
+      // Cancelling a reader resolves its pending read as done. Discard any
+      // prefix already received instead of accepting it as a complete body.
+      signal?.throwIfAborted();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (total + value.byteLength > maxBytes) {
+        if (onOverflow === 'truncate') {
+          const remaining = cap - total;
+          if (remaining > 0) {
+            if (cap > body.byteLength) {
+              const grown = new Uint8Array(cap);
+              grown.set(body.subarray(0, total));
+              body = grown;
+            }
+            body.set(value.subarray(0, remaining), total);
+            total = cap;
+          }
+          truncated = true;
+          await cancel();
+          break;
+        }
+        await cancel();
+        throw createTooLargeError(maxBytes);
+      }
+      const needed = total + value.byteLength;
+      if (needed > body.byteLength) {
+        const grown = new Uint8Array(Math.min(cap, Math.max(needed, body.byteLength * 2, 64 * 1024)));
+        grown.set(body.subarray(0, total));
+        body = grown;
+      }
+      // Copied, never retained: a source may reuse one buffer across reads.
+      body.set(value, total);
+      total = needed;
+    }
+  } catch (error) {
+    await cancel();
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
+
+  return { bytes: body.slice(0, total), truncated };
 }
 
 async function readBoundedBody(
   source: BoundedBodySource,
   maxBytes: number,
   createTooLargeError: (maxBytes: number) => Error,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
-    throw new TypeError('maxBytes must be a non-negative finite number');
-  }
-
-  const contentLengthRaw = source.headers?.get('content-length');
-  if (contentLengthRaw !== null && contentLengthRaw !== undefined && contentLengthRaw !== '') {
-    const contentLength = Number(contentLengthRaw);
-    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      if (source.body) await source.body.cancel().catch(() => {});
-      throw createTooLargeError(maxBytes);
-    }
-  }
-
-  if (!source.body) return new Uint8Array();
-
-  const reader = source.body.getReader();
-  const body = new Uint8Array(Math.floor(maxBytes));
-  let total = 0;
-  let cancelled = false;
-  const cancel = async () => {
-    if (cancelled) return;
-    cancelled = true;
-    await reader.cancel().catch(() => {});
-  };
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      if (total + value.byteLength > maxBytes) {
-        await cancel();
-        throw createTooLargeError(maxBytes);
-      }
-      body.set(value, total);
-      total += value.byteLength;
-    }
-  } catch (error) {
-    await cancel();
-    throw error;
-  }
-
-  return body.slice(0, total);
+  const { bytes } = await readStreamBounded(source, maxBytes, 'throw', createTooLargeError, signal);
+  return bytes;
 }
 
 /**
@@ -87,8 +142,23 @@ async function readBoundedBody(
 export async function readBoundedResponseBody(
   response: BoundedBodySource,
   maxBytes: number,
+  signal?: AbortSignal,
+  subject?: string,
 ): Promise<Uint8Array> {
-  return readBoundedBody(response, maxBytes, (limit) => new ResponseBodyTooLargeError(limit));
+  return readBoundedBody(response, maxBytes, (limit) => new ResponseBodyTooLargeError(limit, subject), signal);
+}
+
+/**
+ * Read up to `maxBytes` of an upstream response body, cancelling the stream
+ * if the response exceeds the cap instead of throwing. Used for feeds whose
+ * full archive exceeds the cap while their newest items sit in the prefix.
+ */
+export async function readBoundedResponsePrefix(
+  response: BoundedBodySource,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+  return readStreamBounded(response, maxBytes, 'truncate', (limit) => new ResponseBodyTooLargeError(limit), signal);
 }
 
 /**

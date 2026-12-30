@@ -1,15 +1,24 @@
-import i18next from 'i18next';
-import LanguageDetector from 'i18next-browser-languagedetector';
+import {
+  createI18nEngine,
+  detectNavigatorLanguage,
+  pickSupportedLanguage,
+  type I18nTranslateOptions,
+  type TranslationDictionary,
+} from '../../shared/i18n-engine';
+import { landingByPath } from '../../shared/indexable-landing-locales';
 import en from './locales/en.json';
 import { throwOnMissingStaticTranslation } from './static-i18n-guard';
 import { isTraditionalChineseTag, resolveEffectiveWelcomeContentLanguage } from './welcome-language';
 
-type TranslationDictionary = Record<string, unknown>;
-
-const SUPPORTED_LANGUAGES = ['en', 'bg', 'cs', 'fr', 'de', 'el', 'es', 'hr', 'hu', 'it', 'pl', 'pt', 'nl', 'sv', 'ru', 'uk', 'ar', 'fa', 'zh', 'zh-TW', 'ja', 'ko', 'ro', 'tr', 'th', 'vi', 'hi', 'sw'] as const;
+// The dashboard's languages in src/services/i18n.ts order, then the languages
+// only this root ships. `id` exists for the prerendered /id/ homepage; the
+// dashboard has no Indonesian dictionary (tests/pro-locale-registry.test.mjs).
+const SUPPORTED_LANGUAGES = ['en', 'bg', 'cs', 'fr', 'de', 'el', 'es', 'hr', 'hu', 'it', 'pl', 'pt', 'nl', 'sv', 'ru', 'uk', 'ar', 'fa', 'zh', 'zh-TW', 'ja', 'ko', 'ro', 'tr', 'th', 'vi', 'hi', 'sw', 'id'] as const;
 type SupportedLanguage = typeof SUPPORTED_LANGUAGES[number];
 const SUPPORTED_SET = new Set<SupportedLanguage>(SUPPORTED_LANGUAGES);
 const loadedLanguages = new Set<SupportedLanguage>(['en']);
+
+export const i18nEngine = createI18nEngine();
 
 const RTL_LANGUAGES = new Set(['ar', 'fa']);
 
@@ -32,7 +41,7 @@ async function ensureLoaded(lng: string): Promise<SupportedLanguage> {
   if (loadedLanguages.has(n)) return n;
   const loader = localeModules[`./locales/${n}.json`];
   const translation = loader ? await loader() : en as TranslationDictionary;
-  i18next.addResourceBundle(n, 'translation', translation, true, true);
+  i18nEngine.addResourceBundle(n, translation, true, true);
   loadedLanguages.add(n);
   return n;
 }
@@ -43,21 +52,22 @@ async function ensureLoaded(lng: string): Promise<SupportedLanguage> {
 //
 // Mirror of ogLocaleMap in src/App.ts. The two packages have separate Vite
 // roots and bundlers and can't share an import — keep the tables aligned by
-// hand when adding a locale here OR there.
+// hand when adding a locale here OR there. `id` is the one entry with no
+// counterpart there: it is a language only this root ships.
 const OG_LOCALE: Record<string, string> = {
   en: 'en_US', bg: 'bg_BG', cs: 'cs_CZ', fr: 'fr_FR', de: 'de_DE', el: 'el_GR',
   es: 'es_ES', hr: 'hr_HR', hu: 'hu_HU', it: 'it_IT', pl: 'pl_PL', pt: 'pt_BR',
   nl: 'nl_NL', sv: 'sv_SE', ru: 'ru_RU', uk: 'uk_UA', ar: 'ar_SA', fa: 'fa_IR', zh: 'zh_CN',
   'zh-TW': 'zh_TW',
   ja: 'ja_JP', ko: 'ko_KR', ro: 'ro_RO', tr: 'tr_TR', th: 'th_TH', vi: 'vi_VN',
-  hi: 'hi_IN', sw: 'sw_TZ',
+  hi: 'hi_IN', sw: 'sw_TZ', id: 'id_ID',
 };
 
 function applyMetaTags(prefix = 'meta', contentLanguage = currentLanguageBase()): void {
-  const title = i18next.t(`${prefix}.title`);
-  const desc = i18next.t(`${prefix}.description`);
-  const ogTitle = i18next.t(`${prefix}.ogTitle`);
-  const ogDesc = i18next.t(`${prefix}.ogDescription`);
+  const title = i18nEngine.t(`${prefix}.title`);
+  const desc = i18nEngine.t(`${prefix}.description`);
+  const ogTitle = i18nEngine.t(`${prefix}.ogTitle`);
+  const ogDesc = i18nEngine.t(`${prefix}.ogDescription`);
 
   document.title = title;
   const set = (sel: string, val: string) => {
@@ -75,45 +85,68 @@ function applyMetaTags(prefix = 'meta', contentLanguage = currentLanguageBase())
   set('meta[name="twitter:description"]', ogDesc);
 }
 
+/**
+ * Path-prefixed landings (`/es/`) pin the document language so prerendered
+ * Spanish HTML hydrates as Spanish even when the browser is English. Query
+ * string and navigator stay the detection path on `/` and `/pro`.
+ */
+export function pinnedWelcomeContentLanguage(): SupportedLanguage | null {
+  if (typeof window === 'undefined' || typeof window.location === 'undefined') return null;
+  const landing = landingByPath(window.location.pathname);
+  if (!landing || landing.isDefault) return null;
+  return SUPPORTED_SET.has(landing.id as SupportedLanguage)
+    ? landing.id as SupportedLanguage
+    : null;
+}
+
+function detectBrowserLanguage(): SupportedLanguage {
+  if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
+    const queryLang = new URLSearchParams(window.location.search).get('lang')?.trim();
+    // An unsupported ?lang= falls through to the browser language.
+    const picked = pickSupportedLanguage([queryLang], SUPPORTED_SET, normalize);
+    if (picked) return picked as SupportedLanguage;
+  }
+  return detectNavigatorLanguage(SUPPORTED_SET, normalize) as SupportedLanguage;
+}
+
 // Marketing site has no language switcher — querystring (`?lang=fr`) is the
-// only manual override. So detection order is querystring → navigator. We
-// intentionally drop the default `localStorage` step + auto-cache: a stale
+// only manual override on `/` and `/pro`. Detection order on those URLs is
+// querystring → navigator. Indexable landings (`/es/` and siblings) pin from
+// the path first so crawlers and direct visits keep the prerendered locale.
+// We intentionally drop the legacy `localStorage` step + auto-cache: a stale
 // `i18nextLng=en` stamp from any earlier visit would otherwise pin a French
 // browser to English forever and silently bury the localized copy we ship.
 //
 // CONSEQUENCE: the `?lang=` querystring is EPHEMERAL application state — it
 // does not persist across in-page navigations that strip the search string.
-// Shareable/bookmarkable locale URLs therefore need to retain `?lang=XX`, but
-// they remain base-canonical and are not advertised as indexable hreflang
-// documents. If anyone adds in-page links that drop ?lang=, they need to
-// propagate the param or surface a language switcher; otherwise the recipient
-// lands on browser-default.
+// Shareable/bookmarkable locale URLs on `/` therefore need to retain `?lang=XX`,
+// but they remain base-canonical and are not advertised as indexable hreflang
+// documents. Path-prefixed landings are the indexable equivalents.
 export async function initI18n(options?: { metaPrefix?: string }): Promise<void> {
   const metaPrefix = options?.metaPrefix ?? 'meta';
-  if (i18next.isInitialized) return;
+  if (i18nEngine.isInitialized) return;
   // One-time migration: drop the legacy `i18nextLng` auto-cache so users
   // whose browser is e.g. French but who got pinned to `en` on any past
   // visit get auto-recovered to navigator-driven detection.
   try { localStorage.removeItem('i18nextLng'); } catch { /* private mode */ }
-  await i18next.use(LanguageDetector).init({
-    resources: { en: { translation: en as TranslationDictionary } },
-    supportedLngs: [...SUPPORTED_LANGUAGES],
-    nonExplicitSupportedLngs: true,
+  const pinned = metaPrefix === 'welcome.meta' ? pinnedWelcomeContentLanguage() : null;
+  const initialLang = pinned ?? detectBrowserLanguage();
+  i18nEngine.init({
+    resources: { en: en as TranslationDictionary },
+    lng: initialLang,
     fallbackLng: 'en',
-    interpolation: { escapeValue: false },
-    detection: { order: ['querystring', 'navigator'], lookupQuerystring: 'lang', caches: [] },
   });
-  const detected = await ensureLoaded(i18next.language || 'en');
-  if (detected !== 'en') await i18next.changeLanguage(detected);
-  const base = normalize(i18next.language || detected);
+  const detected = await ensureLoaded(i18nEngine.language || 'en');
+  if (detected !== 'en') i18nEngine.changeLanguage(detected);
+  const base = normalize(i18nEngine.language || detected);
   const contentLanguage = metaPrefix === 'welcome.meta'
     ? effectiveWelcomeContentLanguage()
     : base;
   if (metaPrefix === 'welcome.meta' && contentLanguage !== base) {
     // Keep the translation engine aligned with the content we are about to
-    // hydrate. Leaving i18next on an untranslated locale would render through
+    // hydrate. Leaving the engine on an untranslated locale would render through
     // per-key fallbacks and can diverge from the English SSR tree.
-    await i18next.changeLanguage(contentLanguage);
+    i18nEngine.changeLanguage(contentLanguage);
   }
   document.documentElement.setAttribute(
     'lang',
@@ -127,27 +160,26 @@ export async function initI18n(options?: { metaPrefix?: string }): Promise<void>
   applyMetaTags(metaPrefix, contentLanguage);
 }
 
-export async function initStaticI18n(): Promise<void> {
-  if (i18next.isInitialized) {
-    if (currentLanguageBase() !== 'en') {
-      await i18next.changeLanguage('en');
-    }
-    return;
+export async function initStaticI18n(localeId = 'en'): Promise<void> {
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({
+      resources: { en: en as TranslationDictionary },
+      lng: 'en',
+      fallbackLng: 'en',
+      parseMissingKeyHandler: throwOnMissingStaticTranslation,
+    });
   }
-  await i18next.init({
-    resources: { en: { translation: en as TranslationDictionary } },
-    lng: 'en',
-    fallbackLng: 'en',
-    interpolation: { escapeValue: false },
-    parseMissingKeyHandler: throwOnMissingStaticTranslation,
-  });
+  const loaded = await ensureLoaded(localeId);
+  if (currentLanguageBase() !== loaded) {
+    i18nEngine.changeLanguage(loaded);
+  }
 }
 
 export function currentLanguageBase(): string {
   // normalize(), not a raw split: resource bundles are registered under the
   // normalized code, so stripping the region would look up a `zh` bundle that
   // a Traditional-Chinese reader never loaded.
-  return normalize(i18next.language || 'en');
+  return normalize(i18nEngine.language || 'en');
 }
 
 /**
@@ -156,11 +188,10 @@ export function currentLanguageBase(): string {
  * therefore keep English document metadata and hydrate the truthful SSR.
  */
 export function effectiveWelcomeContentLanguage(): string {
+  const pinned = pinnedWelcomeContentLanguage();
+  if (pinned) return pinned;
   const currentLanguage = currentLanguageBase();
-  const resources = i18next.getResourceBundle(
-    currentLanguage,
-    'translation',
-  ) as TranslationDictionary | undefined;
+  const resources = i18nEngine.getResourceBundle(currentLanguage);
   return resolveEffectiveWelcomeContentLanguage(
     currentLanguage,
     (en as TranslationDictionary).welcome,
@@ -168,8 +199,8 @@ export function effectiveWelcomeContentLanguage(): string {
   );
 }
 
-export function t(key: string, options?: Record<string, unknown>): string {
-  return i18next.t(key, options);
+export function t(key: string, options?: I18nTranslateOptions): string {
+  return i18nEngine.t(key, options);
 }
 
 /**
@@ -180,6 +211,6 @@ export function t(key: string, options?: Record<string, unknown>): string {
  * the raw key as a string.
  */
 export function tArray(key: string): string[] | null {
-  const value: unknown = i18next.t(key, { returnObjects: true, defaultValue: null });
+  const value: unknown = i18nEngine.tRaw(key, { returnObjects: true, defaultValue: null });
   return Array.isArray(value) && value.every((v): v is string => typeof v === 'string') ? value : null;
 }

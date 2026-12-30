@@ -20,6 +20,7 @@ import {
   refreshPublishedNarratives,
   selectPublishedForecastPool,
   deriveStateDrivenForecasts,
+  getStateDerivedAllowedBuckets,
   extractNewsClusterItems,
   selectUrgentCriticalNewsCandidates,
   validateCriticalSignalFrames,
@@ -99,15 +100,14 @@ import {
   runTheaterSimulation,
   __setForecastLlmCallOverrideForTests,
 } from '../scripts/seed-forecasts.mjs';
+import { buildResolutionSpec } from '../scripts/_forecast-resolution.mjs';
 
 import {
   resolveR2StorageConfig,
 } from '../scripts/_r2-storage.mjs';
 import {
-  evaluateForecastRunArtifacts,
-} from '../scripts/evaluate-forecast-run.mjs';
-import {
   diffForecastRuns,
+  CANDIDATE_BRIER_DELTA,
 } from '../scripts/diff-forecast-runs.mjs';
 
 describe('forecast trace storage config', () => {
@@ -1240,6 +1240,78 @@ describe('state-driven domain derivation', () => {
     assert.equal(redSeaCluster.forecastIds.includes(indiaFx.id), false);
     assert.deepEqual(indiaCluster.sourceStateIds, ['state-india-fx']);
     assert.deepEqual(redSeaCluster.sourceStateIds, ['state-red-sea-maritime']);
+  });
+
+  it('publishes a state-derived bucket only when its forecast carries a checkable spec (#5234)', () => {
+    const inputs = {
+      commodityQuotes: { quotes: [{ symbol: 'CL=F', name: 'WTI Crude', price: 80 }] },
+      chokepoints: { chokepoints: [{ name: 'Kerch Strait', region: 'Kerch Strait', riskScore: 70 }] },
+    };
+    for (const domain of ['market', 'supply_chain']) {
+      const allowed = getStateDerivedAllowedBuckets(domain);
+      assert.ok(allowed.length > 0, `${domain} keeps at least one state-derived bucket`);
+      for (const bucketId of allowed) {
+        const pred = makePrediction(domain, 'Black Sea', `${bucketId} from Black Sea maritime disruption state`, 0.5, 0.5, domain === 'market' ? '30d' : '7d', [
+          { type: 'market_transmission', value: 'x', weight: 0.24 },
+        ]);
+        pred.generationOrigin = 'state_derived';
+        pred.stateDerivation = { bucketId };
+        assert.equal(buildResolutionSpec(pred, inputs, Date.parse('2026-10-01T00:00:00Z')).kind, 'hard', `${domain}/${bucketId} resolves on a feed`);
+      }
+      for (const bucketId of ['sovereign_risk', 'rates_inflation', 'fx_stress']) {
+        assert.equal(allowed.includes(bucketId), false, `${domain}/${bucketId} has no checkable question and stays unpublished`);
+      }
+    }
+  });
+
+  it('emits no market forecast from a state whose only transmission reaches unverifiable buckets (#5234)', () => {
+    const stateUnit = {
+      id: 'state-andes-governance',
+      label: 'Andes governance pressure state',
+      stateKind: 'governance_pressure',
+      dominantRegion: 'Americas',
+      dominantDomain: 'political',
+      regions: ['Americas'],
+      domains: ['political', 'conflict'],
+      actors: ['Regional governments'],
+      branchKinds: ['base_case'],
+      signalTypes: ['sovereign_stress', 'fx_stress', 'risk_off_rotation'],
+      sourceSituationIds: ['sit-andes'],
+      situationIds: ['sit-andes'],
+      situationCount: 2,
+      forecastIds: ['fc-andes'],
+      forecastCount: 2,
+      avgProbability: 0.7,
+      avgConfidence: 0.65,
+      topSignals: [{ type: 'sovereign_stress', count: 3 }, { type: 'fx_stress', count: 2 }],
+      sampleTitles: ['Governance pressure: Andes'],
+    };
+    const signal = (id, type) => ({ id, type, sourceType: 'critical_news', region: 'Americas', macroRegion: 'Americas', strength: 0.8, confidence: 0.7, label: type });
+    const edge = (targetBucketId, targetLabel, channel) => ({
+      sourceSituationId: stateUnit.id, sourceLabel: stateUnit.label, targetBucketId, targetLabel, channel,
+      strength: 0.8, confidence: 0.7, supportingSignalIds: ['sig-sov', 'sig-fx', 'sig-risk'],
+    });
+    const derived = deriveStateDrivenForecasts({
+      existingPredictions: [],
+      stateUnits: [stateUnit],
+      worldSignals: { signals: [signal('sig-sov', 'sovereign_stress'), signal('sig-fx', 'fx_stress'), signal('sig-risk', 'risk_off_rotation')] },
+      marketTransmission: {
+        edges: [
+          edge('sovereign_risk', 'Sovereign Risk', 'sovereign_stress'),
+          edge('fx_stress', 'FX Stress', 'fx_stress'),
+          edge('rates_inflation', 'Rates & Inflation', 'policy_rate_pressure'),
+        ],
+      },
+      marketState: {
+        buckets: [
+          { id: 'sovereign_risk', label: 'Sovereign Risk', pressureScore: 0.8, confidence: 0.7, macroConfirmation: 0.3 },
+          { id: 'fx_stress', label: 'FX Stress', pressureScore: 0.8, confidence: 0.7, macroConfirmation: 0.3 },
+          { id: 'rates_inflation', label: 'Rates & Inflation', pressureScore: 0.8, confidence: 0.7, macroConfirmation: 0.3 },
+        ],
+      },
+      marketInputCoverage: { commodities: 16, gulfQuotes: 12, shippingRates: 4, fredSeries: 12, bisExchange: 12, bisPolicy: 12, correlationCards: 3 },
+    });
+    assert.deepEqual(derived, [], 'no forecast and no backfill fallback for buckets without a checkable question');
   });
 });
 
@@ -4928,73 +5000,6 @@ describe('forecast replay lifecycle helpers', () => {
     ]);
   });
 
-  it('evaluates a run artifact set against deep lifecycle checks', () => {
-    const evaluation = evaluateForecastRunArtifacts({
-      generatedAt: Date.parse('2026-03-23T18:25:20.121Z'),
-      summary: {
-        runId: '1774288939672-9bvvqa',
-        forecastDepth: 'deep',
-        deepForecast: {
-          status: 'completed_no_material_change',
-          eligibleStateCount: 2,
-          selectedStateIds: ['state-1'],
-        },
-        quality: {
-          candidateRun: {
-            domainCounts: {
-              supply_chain: 3,
-            },
-          },
-          traced: {
-            domainCounts: {
-              supply_chain: 0,
-            },
-          },
-        },
-        worldStateSummary: {
-          impactExpansionMappedSignalCount: 0,
-          simulationInteractionCount: 80,
-          reportableInteractionCount: 80,
-        },
-      },
-      worldState: {
-        impactExpansion: {
-          mappedSignalCount: 0,
-        },
-        simulationState: {
-          interactionLedger: Array.from({ length: 80 }, (_, i) => ({ id: i + 1 })),
-          reportableInteractionLedger: Array.from({ length: 80 }, (_, i) => ({ id: i + 1 })),
-        },
-      },
-      runStatus: {
-        forecastRunId: '1774288939672-9bvvqa',
-        selectedDeepStateIds: ['state-1'],
-      },
-      snapshot: {
-        fullRunStateUnits: [
-          { id: 'state-1', label: 'Strait of Hormuz maritime disruption state' },
-        ],
-        impactExpansionCandidates: [
-          {
-            candidateStateId: 'state-1',
-            stateKind: 'maritime_disruption',
-            routeFacilityKey: 'strait_of_hormuz',
-            commodityKey: 'crude_oil',
-            marketContext: {
-              topBucketId: 'energy',
-            },
-          },
-        ],
-      },
-    });
-
-    assert.equal(evaluation.pass, false);
-    assert.equal(evaluation.status, 'fail');
-    assert.equal(evaluation.metrics.mappedSignalCount, 0);
-    assert.ok(evaluation.checks.some((check) => check.name === 'reportable_interactions_are_subset' && check.pass === false));
-    assert.ok(evaluation.checks.some((check) => check.name === 'eligible_high_value_deep_run_materializes_mapped_signals' && check.pass === false));
-  });
-
   it('diffs two forecast runs by lifecycle and publication metrics', () => {
     const diff = diffForecastRuns(
       {
@@ -5052,6 +5057,21 @@ describe('forecast replay lifecycle helpers', () => {
     assert.equal(diff.publishedDomainDelta.supply_chain, 3);
     assert.ok(diff.addedTopForecastTitles.includes('Supply chain stress from Strait of Hormuz disruption state'));
     assert.ok(diff.removedTopForecastTitles.includes('FX stress from Germany cyber pressure state'));
+  });
+
+  // #7072: until a run archives the inputs it forecast from (#7073), no pair of
+  // runs shares a frozen emission snapshot, so even two identical runs get no
+  // candidate Brier.
+  it('refuses a candidate Brier delta without a shared frozen emission snapshot', () => {
+    const run = { summary: { runId: 'same', tracedForecastCount: 3, brier: 0.12 }, snapshot: { fullRunStateUnits: [] } };
+    const diff = diffForecastRuns(run, structuredClone(run));
+    assert.deepEqual(diff.candidateBrierDelta, {
+      status: 'unavailable',
+      reason: 'emission_snapshot_required',
+      detail: CANDIDATE_BRIER_DELTA.detail,
+    });
+    assert.equal(`${diff.candidateBrierDelta.status}: ${diff.candidateBrierDelta.reason}`, 'unavailable: emission_snapshot_required');
+    assert.doesNotMatch(JSON.stringify(diff), /brier"\s*:\s*-?\d/i, 'no Brier number appears anywhere in the diff');
   });
 });
 
@@ -5931,6 +5951,48 @@ describe('simulation package export', () => {
     const label = pkg.selectedTheaters[0].label;
     assert.ok(!label.includes('(supply_chain)'), `label must not contain stateKind suffix, got: "${label}"`);
     assert.equal(label, 'Black Sea maritime disruption state', `label should be stripped, got: "${label}"`);
+  });
+
+  it('theaters from distinct state units that share a base label get distinguishable labels', () => {
+    const freight = makeCandidate({
+      candidateStateId: 'state-redsea-freight',
+      candidateStateLabel: 'Red Sea energy disruption state',
+      routeFacilityKey: 'Red Sea',
+      dominantRegion: 'Red Sea',
+      commodityKey: 'shipping_freight',
+      rankingScore: 0.85,
+      marketContext: { ...makeCandidate().marketContext, topBucketId: 'freight', topBucketLabel: 'Freight' },
+    });
+    const energy = makeCandidate({
+      candidateStateId: 'state-redsea-energy',
+      candidateStateLabel: 'Red Sea energy disruption state (supply_chain)',
+      routeFacilityKey: 'Red Sea',
+      dominantRegion: 'Red Sea',
+      rankingScore: 0.8,
+    });
+    const blackSea = makeCandidate({
+      candidateStateId: 'state-blacksea',
+      candidateStateLabel: 'Black Sea maritime disruption state',
+      routeFacilityKey: 'Black Sea',
+      dominantRegion: 'Black Sea',
+      rankingScore: 0.75,
+    });
+    const pkg = buildSimulationPackageFromDeepSnapshot(makeSnapshot([freight, energy, blackSea]));
+    assert.deepStrictEqual(pkg.selectedTheaters.map((t) => t.label), [
+      'Red Sea energy disruption state · Freight',
+      'Red Sea energy disruption state · Energy',
+      'Black Sea maritime disruption state',
+    ]);
+  });
+
+  it('colliding theaters with no distinguishing context fall back to ordinals', () => {
+    const a = makeCandidate({ candidateStateId: 'state-a', candidateStateLabel: 'Red Sea maritime disruption state', rankingScore: 0.85 });
+    const b = makeCandidate({ candidateStateId: 'state-b', candidateStateLabel: 'Red Sea maritime disruption state (supply_chain)', rankingScore: 0.8 });
+    const pkg = buildSimulationPackageFromDeepSnapshot(makeSnapshot([a, b]));
+    assert.deepStrictEqual(pkg.selectedTheaters.map((t) => t.label), [
+      'Red Sea maritime disruption state · #1',
+      'Red Sea maritime disruption state · #2',
+    ]);
   });
 
   // P1 #010: inferEntityClassFromName — word-boundary fix

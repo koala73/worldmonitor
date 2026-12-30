@@ -1,0 +1,135 @@
+{
+  "recordedAt": "2026-09-24T00:00:00Z",
+  "recordedFrom": "Search Console API responses, hand-trimmed to the named fields plus one payload field the collector must not copy",
+  "propertyKind": "domain",
+  "rowLimit": 3,
+  "sitemaps": [
+    {
+      "url": "https://www.worldmonitor.app/sitemap-main.xml",
+      "file": "sitemap-main.xml"
+    }
+  ],
+  "reportedTotals": {
+    "Crawled - currently not indexed": 1486,
+    "Not found (404)": 1
+  },
+  "searchAnalytics": {
+    "28d": {
+      "page": [
+        "sa-28d-page-0.json",
+        "sa-28d-page-1.json"
+      ],
+      "query": [
+        "sa-28d-query-0.json"
+      ],
+      "pageNonBrand": [
+        "sa-28d-page-nonbrand-0.json",
+        "sa-28d-page-nonbrand-1.json"
+      ],
+      "site": [
+        "sa-28d-site.json"
+      ],
+      "siteBrand": [
+        "sa-28d-site-brand.json"
+      ],
+      "siteNonBrand": [
+        "sa-28d-site-nonbrand.json"
+      ],
+      "queryNonBrandDevice": [
+        "sa-28d-query-nonbrand-device-0.json",
+        "sa-28d-query-nonbrand-device-1.json"
+      ],
+      "queryNonBrandPage": [
+        "sa-28d-query-nonbrand-page-0.json",
+        "sa-28d-query-nonbrand-page-1.json"
+      ],
+      "aiWebSite": [
+        "sa-28d-ai-web-site.json"
+      ],
+      "aiWebPage": [
+        "sa-28d-ai-web-page-0.json"
+      ],
+      "aiDiscoverPage": [
+        "sa-ai-empty.json"
+      ]
+    },
+    "90d": {
+      "page": [
+        "sa-90d-page-0.json"
+      ],
+      "query": [
+        "sa-90d-query-0.json",
+        "sa-90d-query-1.json"
+      ],
+      "pageNonBrand": [
+        "sa-90d-page-nonbrand-0.json"
+      ],
+      "site": [
+        "sa-90d-site.json"
+      ],
+      "siteBrand": [
+        "sa-90d-site-brand.json"
+      ],
+      "siteNonBrand": [
+        "sa-90d-site-nonbrand.json"
+      ],
+      "daily": [
+        "sa-90d-daily.json"
+      ],
+      "dailyNonBrand": [
+        "sa-90d-daily-nonbrand.json"
+      ],
+      "queryNonBrandPage": [
+        "sa-90d-query-nonbrand-page-0.json",
+        "sa-90d-query-nonbrand-page-1.json",
+        "sa-90d-query-nonbrand-page-2.json"
+      ],
+      "aiWebSite": [
+        "sa-90d-ai-web-site.json"
+      ],
+      "aiWebPage": [
+        "sa-ai-error-400.json"
+      ],
+      "aiWebDaily": [
+        "sa-90d-ai-web-daily.json"
+      ]
+    },
+    "history": {
+      "daily": [
+        "sa-history-daily.json"
+      ],
+      "dailyNonBrand": [
+        "sa-history-daily-nonbrand.json"
+      ],
+      "aiWebDaily": [
+        "sa-history-ai-web-daily.json"
+      ],
+      "aiDiscoverDaily": [
+        "sa-ai-empty.json"
+      ]
+    },
+    "history:2026-08": {
+      "aiWebPage": [
+        "sa-history-2026-08-ai-web-page.json"
+      ]
+    },
+    "history:2026-07": {
+      "aiWebPage": [
+        "sa-ai-error-400.json"
+      ]
+    }
+  },
+  "reviewedQueries": {
+    "28d": {
+      "world monitor pricing": "sa-28d-reviewed-pricing.json",
+      "world monitor vs gdelt": "sa-reviewed-no-rows.json",
+      "mcp server for live geopolitical intelligence": "sa-reviewed-error.json"
+    },
+    "90d": {
+      "world monitor pricing": "sa-90d-reviewed-pricing.json",
+      "world monitor vs gdelt": "sa-reviewed-no-rows.json"
+    }
+  },
+  "urlInspection": "url-inspection.json",
+  "liveProbes": "live-probes.json"
+}

@@ -7,6 +7,21 @@
 
 import { compareRules, MAX_STORIES_PER_USER } from './brief-compose.mjs';
 import { generateDigestProse } from './brief-llm.mjs';
+import { createKeyedTurns } from './keyed-turns.mjs';
+import { briefT } from '../../shared/brief-strings.js';
+
+/**
+ * Whether an entitlement tier may receive the Pro digest. Unknown (`null`,
+ * relay unreachable on a cache miss) fails closed like notification-relay's
+ * isUserPro: a skipped rule keeps its last-sent stamp, so it is retried on
+ * the next run rather than delivered to a free user (GHSA-8j6q-8cjh-c9r8).
+ *
+ * @param {number | null} tier
+ * @returns {boolean}
+ */
+export function isDigestDeliveryTier(tier) {
+  return tier !== null && tier >= 1;
+}
 
 /**
  * Derive the three Telegram carousel image URLs from a signed magazine URL.
@@ -49,11 +64,11 @@ export function carouselUrlsFrom(magazineUrl) {
  * @param {{ briefLead: string | null | undefined; synthesisLevel: number; shortDate: string }} input
  * @returns {string}
  */
-export function subjectForBrief({ briefLead, synthesisLevel, shortDate }) {
+export function subjectForBrief({ briefLead, synthesisLevel, shortDate, lang = 'en' }) {
   if (briefLead && synthesisLevel >= 1 && synthesisLevel <= 2) {
-    return `WorldMonitor Intelligence Brief — ${shortDate}`;
+    return briefT(lang, 'subject.intel', { date: shortDate });
   }
-  return `WorldMonitor Digest — ${shortDate}`;
+  return briefT(lang, 'subject.digest', { date: shortDate });
 }
 
 /**
@@ -118,6 +133,100 @@ export function digestWindowStartMs(lastSentAt, nowMs, defaultLookbackMs) {
  * @param {((cand: { rule: object; lastSentAt: number | null; due: boolean }, stories: unknown[]) => Promise<unknown> | unknown)} [tryCompose]
  * @returns {Promise<{ winner: { rule: object; lastSentAt: number | null; due: boolean }; stories: unknown[]; composeResult?: unknown } | null>}
  */
+/**
+ * Memo key for one cron run's buildDigest results: (variant, lang,
+ * sensitivity, windowStart). Many users share a variant/lang, so memoizing
+ * saves ZRANGE + HGETALL round-trips across the per-user loop.
+ *
+ * Sensitivity is part of the key because buildDigest filters by
+ * rule.sensitivity BEFORE dedup: without it a stricter user inherits a
+ * looser populator's pool (the earlier populator decides which severity
+ * tiers enter the pool). The missing-sensitivity default MUST equal
+ * buildDigest's own default ('high'), so an omitted sensitivity shares a
+ * pool with an explicit 'high' and never with 'critical'.
+ *
+ * windowStart is derived per candidate from lastSentAt with the send loop's
+ * formula (digestWindowStartMs), so the canonical brief lead and the
+ * email/Slack body read the same cadence window.
+ */
+export function digestMemoKey(rule, windowStart) {
+  return `${rule?.variant ?? 'full'}:${rule?.lang ?? 'en'}:${rule?.sensitivity ?? 'high'}:${windowStart}`;
+}
+
+const UNCACHEABLE_DIGEST_RESULT = Symbol('uncacheableDigestResult');
+
+/**
+ * Wrap a non-cacheable buildDigest outcome (transient accumulator read failure,
+ * partial HMGET row error, or failed/incomplete SMEMBERS source hydration) so
+ * `createDigestMemo` returns the stories to the current caller without caching
+ * the degraded or failed result for subsequent users in the same run.
+ *
+ * @template T
+ * @param {T | null} [stories=null]
+ */
+export function uncacheableDigestResult(stories = null) {
+  return { [UNCACHEABLE_DIGEST_RESULT]: true, stories: stories ?? null };
+}
+
+/**
+ * Build the run-scoped memo over `buildDigest` shared by Pass 1 compose, the
+ * send loop (`digestFor.get`), and Pass 2 brief-only compose. Redis stays
+ * authoritative across runs.
+ *
+ * Confirmed empty pools (`null` / `[]`) are cached so repeated users with the
+ * same `(variant, lang, sensitivity, windowStart)` do not rebuild them. Results
+ * wrapped via `uncacheableDigestResult(...)` retry up to `maxUncacheableRetries`
+ * times per key so transient Redis blips recover on the next caller, then cache
+ * the degraded/null outcome for the rest of the tick so a sustained outage or
+ * persistently broken row cannot trigger an N-user rebuild storm.
+ *
+ * @param {(rule: object, windowStart: number) => Promise<unknown[] | { [UNCACHEABLE_DIGEST_RESULT]: true, stories: unknown[] | null } | null | undefined>} buildDigest
+ * @param {{ nowMs: number, lookbackMs: number, maxUncacheableRetries?: number }} window
+ */
+export function createDigestMemo(buildDigest, { nowMs, lookbackMs, maxUncacheableRetries = 2 }) {
+  const cache = new Map();
+  const uncacheableAttempts = new Map();
+  // Users compose concurrently, and builds share the run's accumulator cache,
+  // so one build runs at a time: a waiter then finds the pool cached or
+  // retries an uncacheable one, as it would have in a sequential run.
+  const inTurn = createKeyedTurns();
+  const retryLimit = Number.isInteger(maxUncacheableRetries) && maxUncacheableRetries >= 0
+    ? maxUncacheableRetries
+    : 2;
+
+  async function get(rule, windowStart) {
+    const key = digestMemoKey(rule, windowStart);
+    if (cache.has(key)) return cache.get(key);
+    return inTurn('build', () => build(key, rule, windowStart));
+  }
+
+  async function build(key, rule, windowStart) {
+    if (cache.has(key)) return cache.get(key);
+    const raw = await buildDigest(rule, windowStart);
+    if (raw && typeof raw === 'object' && UNCACHEABLE_DIGEST_RESULT in raw) {
+      const stories = raw.stories ?? null;
+      const attempts = (uncacheableAttempts.get(key) ?? 0) + 1;
+      uncacheableAttempts.set(key, attempts);
+      if (attempts > retryLimit) {
+        cache.set(key, stories);
+      }
+      return stories;
+    }
+    uncacheableAttempts.delete(key);
+    const stories = raw ?? null;
+    cache.set(key, stories);
+    return stories;
+  }
+
+  async function digestFor(cand) {
+    const windowStart = digestWindowStartMs(cand.lastSentAt, nowMs, lookbackMs);
+    return (await get(cand.rule, windowStart)) ?? [];
+  }
+
+  digestFor.get = get;
+  return digestFor;
+}
+
 export async function pickWinningCandidateWithPool(annotated, digestFor, log, userId, tryCompose) {
   if (!Array.isArray(annotated) || annotated.length === 0) return null;
   const sortedDue = annotated.filter((a) => a.due).sort((a, b) => compareRules(a.rule, b.rule));
@@ -271,6 +380,44 @@ export function shouldDropTrackByAge(track, ageCutoffMs) {
 export function readTimeAgeCutoffMs(windowStartMs) {
   const STALE_BUFFER_MS = 24 * 60 * 60 * 1000;
   return windowStartMs - STALE_BUFFER_MS;
+}
+
+/**
+ * Absolute importance-score floor applied to the digest AFTER dedup.
+ * Mirrors the realtime notification-relay gate (IMPORTANCE_SCORE_MIN)
+ * but lives on the brief/digest side so operators can tune them
+ * independently — e.g. let realtime page at score>=63 while the brief
+ * digest drops anything <50. Default 0 = no filtering. Setting the var
+ * to any positive integer drops every cluster whose representative
+ * currentScore is below it.
+ *
+ * Read on every call, not at module load, so a Railway env flip takes
+ * effect on the next cron tick without a redeploy. A NaN or negative
+ * value degrades to 0 ("no floor") rather than failing the cron.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {number}
+ */
+export function getDigestScoreMin(env = process.env) {
+  const raw = Number.parseInt(env.DIGEST_SCORE_MIN ?? '0', 10);
+  return Number.isInteger(raw) && raw >= 0 ? raw : 0;
+}
+
+/**
+ * Drop deduped cluster representatives whose currentScore is below
+ * `scoreFloor`. The rep is the highest-scoring member of its cluster,
+ * so only clusters whose best member is below the floor are dropped.
+ * A floor of 0 returns the input array unchanged.
+ *
+ * @template {{ currentScore?: unknown }} T
+ * @param {T[]} reps
+ * @param {number} scoreFloor
+ * @returns {T[]}
+ */
+export function applyDigestScoreFloor(reps, scoreFloor) {
+  return scoreFloor > 0
+    ? reps.filter((s) => Number(s.currentScore ?? 0) >= scoreFloor)
+    : reps;
 }
 
 /**

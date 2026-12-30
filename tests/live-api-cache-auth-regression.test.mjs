@@ -17,6 +17,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import agentPolicy from '../shared/agent-request-policy.json' with { type: 'json' };
+import { CORPUS_EDGE_CACHE_CONTROL, DASHBOARD_EDGE_CACHE_CONTROL } from './helpers/edge-cache-control.mjs';
 
 const LIVE = process.env.LIVE_API_CACHE_TESTS === '1';
 const API_BASE = stripTrailingSlash(process.env.WM_LIVE_API_BASE_URL || 'https://api.worldmonitor.app');
@@ -24,8 +25,6 @@ const WEB_BASE = stripTrailingSlash(process.env.WM_LIVE_WEB_BASE_URL || 'https:/
 // The corpus cache rule is scoped to the www document host; apex only 301s here.
 const WWW_BASE = stripTrailingSlash(process.env.WM_LIVE_WWW_BASE_URL || 'https://www.worldmonitor.app');
 const FAKE_WM_KEY = 'wm_0000000000000000000000000000000000000000';
-/** The shared edge TTL vercel.json advertises on every corpus family. */
-const CORPUS_EDGE_CACHE_CONTROL = 'public, s-maxage=600, stale-while-revalidate=60';
 // One always-present corpus document. Any family member would do; a country page
 // is the shape AI crawlers and Googlebot fetch most.
 const CORPUS_DOCUMENT_URL = `${WWW_BASE}/countries/iran/`;
@@ -475,6 +474,22 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     markProbeCompleted('premium-rpc');
   });
 
+  // Cloudflare's generic credential bypass keys on Authorization and the two key
+  // headers, not Cookie (browsers send a session cookie on nearly every call, so
+  // adding it would disable edge caching). The origin is therefore the only
+  // thing keeping a cookie-credentialed response out of the shared cache.
+  it('premium RPC cookie credential fails closed and is never a shared-cache entry', async () => {
+    const url = `${API_BASE}/api/market/v1/analyze-stock?symbol=AAPL`;
+    const init = { headers: { Cookie: `__Host-wm-pro-key=${FAKE_WM_KEY}` } };
+    const fake = await fetchText(bust(url), init);
+    assert.equal(fake.resp.status, 401);
+    assertNoStore(fake.resp, 'premium RPC cookie credential');
+    assertNotCached200(fake.resp, 'premium RPC cookie credential');
+    assertNoSentinelLeak(fake.bodyText, 'premium RPC cookie credential');
+    await assertRepeatedNeverCloudflareHit(url, { expectedStatus: 401, label: 'premium RPC cookie credential, warm URL', init });
+    markProbeCompleted('premium-rpc-cookie');
+  });
+
   it('MCP OPTIONS, public discovery, and gated data method are protocol-valid no-store responses', async () => {
     const options = await fetchText(`${WEB_BASE}/mcp`, {
       method: 'OPTIONS',
@@ -500,9 +515,9 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     assert.equal(bareGet.resp.status, 405, 'unauthenticated standalone SSE-stream open must be 405, never 401');
     assert.match(bareGet.resp.headers.get('allow') || '', /\bPOST\b/, '405 must advertise Allow (RFC 9110 §15.5.6)');
 
-    // Discovery is public: unauthenticated `initialize` succeeds (200) and must
-    // still be no-store (the #4497 cached-200 hazard applies to any 200).
-    const discover = await fetchText(`${WEB_BASE}/mcp`, {
+    // The transport challenges the handshake so connectors offer sign-in.
+    // Machine discovery remains anonymous on the well-known alias.
+    const initializeRequest = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -518,10 +533,24 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
           clientInfo: { name: 'worldmonitor-live-sweep', version: '1.0' },
         },
       }),
-    });
+    };
+    const challenge = await fetchText(`${WEB_BASE}/mcp`, initializeRequest);
+    assert.equal(challenge.resp.status, 401, 'anonymous transport initialize must challenge for sign-in');
+    assert.match(challenge.resp.headers.get('www-authenticate') || '', /^Bearer .*resource_metadata=/);
+    assertNoStore(challenge.resp, 'MCP anonymous transport initialize');
+    assert.equal(isSharedCacheHit(challenge.resp), false, 'the auth challenge must not be a shared-cache HIT');
+    const challengeBody = JSON.parse(challenge.bodyText);
+    assert.equal(challengeBody.id, 1);
+    assert.equal(challengeBody.error?.code, -32001);
+
+    const discover = await fetchText(`${WEB_BASE}/.well-known/mcp`, initializeRequest);
     assert.equal(discover.resp.status, 200, 'unauthenticated initialize is public discovery');
     assertNoStore(discover.resp, 'MCP anonymous initialize');
-    assert.notEqual(cfCacheStatus(discover.resp).toUpperCase(), 'HIT', 'anonymous discovery 200 must not be a shared-cache HIT');
+    assert.equal(isSharedCacheHit(discover.resp), false, 'anonymous discovery must not be a shared-cache HIT');
+    const discoveryBody = JSON.parse(discover.bodyText);
+    assert.equal(discoveryBody.id, 1);
+    assert.equal(discoveryBody.result?.protocolVersion, '2025-03-26');
+    assert.ok(discover.resp.headers.get('mcp-session-id'), 'discovery must issue an MCP session id');
 
     // resources/list is catalog-enumeration discovery (like tools/list): the
     // `initialize` handshake advertises the `resources` capability, so an
@@ -544,9 +573,8 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     );
 
     // orank mcp-resource-quality: EVERY resources/list entry must resources/read
-    // cleanly for an anonymous caller. The catalog is now all concrete,
-    // metadata-only resources, so an anonymous resources/read of each must
-    // return a non-empty application/json content payload — not a 401.
+    // cleanly for an anonymous caller: a non-empty payload of its declared
+    // type, not a 401.
     for (const resource of resourceBody.result.resources) {
       const read = await fetchText(`${WEB_BASE}/mcp`, {
         method: 'POST',
@@ -560,13 +588,17 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
       assert.equal(readBody.error, undefined,
         `anonymous resources/read ${resource.uri} must not error: ${JSON.stringify(readBody.error)}`);
       const content = readBody.result?.contents?.[0];
-      // `ui://` entries are MCP-Apps app shells, not metadata: production
-      // declares them `text/html;profile=mcp-app` (api/mcp/ui/shell.ts
-      // UI_RESOURCE_MIME_TYPE). Same rule as the in-process sibling check in
-      // tests/mcp-resources.test.mjs. Still an exact-match assertion per URI
-      // scheme — a resource declaring the WRONG one of the two still fails.
+      // Same per-URI rule as the in-process sibling check in
+      // tests/mcp-resources.test.mjs: `ui://` app shells are
+      // `text/html;profile=mcp-app` (api/mcp/ui/shell.ts), the static agent
+      // guide is `text/markdown` (api/mcp/resources/index.ts), and every
+      // other resource is JSON data. Exact match, so a resource declaring
+      // another resource's type still fails.
       const isUiShell = resource.uri.startsWith('ui://');
-      const expectedMime = isUiShell ? 'text/html;profile=mcp-app' : 'application/json';
+      const isAgentGuide = resource.uri === 'worldmonitor://guide/agents';
+      const expectedMime = isUiShell
+        ? 'text/html;profile=mcp-app'
+        : isAgentGuide ? 'text/markdown' : 'application/json';
       assert.equal(content?.mimeType, expectedMime,
         `resources/read ${resource.uri} must declare a valid mimeType`);
       assert.ok(typeof content?.text === 'string' && content.text.length > 0,
@@ -575,6 +607,9 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
       if (isUiShell) {
         assert.match(content.text, /^\s*<!doctype html/i,
           `resources/read ${resource.uri} declares HTML but did not return an HTML document`);
+      } else if (isAgentGuide) {
+        assert.doesNotMatch(content.text, /^\s*(<|\{)/,
+          `resources/read ${resource.uri} declares Markdown but returned HTML or JSON`);
       } else {
         JSON.parse(content.text); // valid JSON for the declared mimeType
       }
@@ -676,7 +711,7 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
   // public/ text file — because each reaches Cloudflare through a different path
   // and can regress alone (a vercel.json header rule, a rewrite reorder, a
   // Mintlify header change). The negative controls are the boundary the rule was
-  // widened around: these URLs answer with an RSC flight or markdown when asked,
+  // widened around: these URLs answer with markdown (and once an RSC flight) when asked,
   // Cloudflare keys only on the URL, so a negotiating request must stay
   // ineligible — never a HIT, and still the negotiated body — or a browser could
   // be handed a crawler's markdown for ten minutes.
@@ -713,19 +748,24 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     );
     assert.match(plainText.resp.headers.get('content-type') || '', /text\/plain/);
 
+    // The representation an RSC request receives is Mintlify's choice, not ours:
+    // its Next.js renderer answered with a flight, and the renderer it moved to
+    // in November 2026 answers with HTML. Either way the request must stay
+    // ineligible, so the cache-rule guard is ready if a flight comes back. The
+    // cache status is the assertion; a cached HTML document would read HIT.
     const flight = await fetchText(`${WWW_BASE}/docs/documentation`, { headers: { RSC: '1' } });
     assert.equal(flight.resp.status, 200, 'docs RSC request must still be served');
     assert.match(
       flight.resp.headers.get('content-type') || '',
-      /text\/x-component/,
-      'an RSC request must receive the flight, not a cached HTML document',
+      /text\/x-component|text\/html/,
+      'an RSC request must receive the flight or the HTML document',
     );
     // "Not HIT" is the wrong assertion for a negative control: MISS means the
     // edge just stored the negotiated body under the HTML URL, which is the
     // poisoning itself. A declined request reads DYNAMIC (or BYPASS).
     assert.ok(
       ['DYNAMIC', 'BYPASS'].includes(cfCacheStatus(flight.resp).toUpperCase()),
-      `RSC flights must stay out of the Cloudflare cache — MISS means one was just stored under the HTML URL (got ${cfCacheStatus(flight.resp) || 'absent'})`,
+      `RSC requests must stay out of the Cloudflare cache — MISS means a negotiated body was just stored under the HTML URL (got ${cfCacheStatus(flight.resp) || 'absent'})`,
     );
 
     for (const url of [`${WWW_BASE}/blog/`, `${WWW_BASE}/docs/documentation`]) {
@@ -777,16 +817,16 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     const guardHint = 'the guarded "WWW corpus HTML" rule does not own this URL yet: run'
       + ' `node scripts/cloudflare-cache-rule.mjs --apply` (it retires the unguarded "WWW entry HTML" rule)'
       + ' before this probe may continue';
-    for (const [url, name] of [
-      [`${WWW_BASE}/`, 'homepage'],
-      [`${WWW_BASE}/dashboard`, 'dashboard entry'],
+    for (const [url, name, edgeCacheControl] of [
+      [`${WWW_BASE}/`, 'homepage', CORPUS_EDGE_CACHE_CONTROL],
+      [`${WWW_BASE}/dashboard`, 'dashboard entry', DASHBOARD_EDGE_CACHE_CONTROL],
     ]) {
       const { resp } = await waitForCloudflareHit(url, name);
       assert.match(resp.headers.get('content-type') || '', /text\/html/, `${name}: the stored representation must be the HTML shell`);
       assert.equal(
         resp.headers.get('cdn-cache-control'),
-        CORPUS_EDGE_CACHE_CONTROL,
-        `${name} must advertise the 600s shared TTL the cache rule honours`,
+        edgeCacheControl,
+        `${name} must advertise the shared TTL the cache rule honours`,
       );
 
       const canary = await fetchText(url, { headers: { RSC: '1' } });

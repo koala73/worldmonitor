@@ -1,6 +1,6 @@
 /**
  * Country-name → ISO2 normalizer backed by the repo's shared gazetteer
- * (`shared/country-names.json`, lowercase-name → uppercase-ISO2).
+ * (`scripts/shared/country-names.json`, lowercase-name → uppercase-ISO2).
  *
  * The cron payload has `country` as a free-form string that may be:
  *   - already an ISO2 code ("US", "IR")
@@ -15,7 +15,7 @@
  * NOT an error condition for sentinel values like "Global".
  */
 
-import COUNTRY_NAMES_RAW from '../../shared/country-names.json';
+import COUNTRY_NAMES_RAW from '../../scripts/shared/country-names.json';
 
 const COUNTRY_NAMES = COUNTRY_NAMES_RAW as Record<string, string>;
 
@@ -53,13 +53,19 @@ const ISO2_TO_DISPLAY_NAME = (() => {
   return out;
 })();
 
+let enRegionDisplayNames: Intl.DisplayNames | null | undefined;
+
 function intlRegionName(iso: string): string | null {
   try {
-    const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(iso);
+    if (enRegionDisplayNames === undefined) {
+      enRegionDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+    }
+    const name = enRegionDisplayNames?.of(iso);
     if (typeof name === 'string' && name.trim() && name.toUpperCase() !== iso) {
       return name;
     }
   } catch {
+    enRegionDisplayNames = null;
     // Intl.DisplayNames missing or unknown region — gazetteer fallback below.
   }
   return null;
@@ -81,13 +87,9 @@ export function normalizeCountryToIso2(raw: unknown): string | null {
   // (shared/brief-filter.js:135). Map to null without treating as error.
   if (trimmed.toLowerCase() === 'global') return null;
 
-  // ISO2 pass-through, but only if the gazetteer knows about it.
-  // "USA" is intentionally rejected here — it's not in country-names.json
-  // (the map uses "united states" → "US"), and accepting it would
-  // bypass the gazetteer's source-of-truth discipline.
   if (/^[A-Za-z]{2}$/.test(trimmed)) {
     const upper = trimmed.toUpperCase();
-    return ISO2_SET.has(upper) ? upper : null;
+    if (ISO2_SET.has(upper)) return upper;
   }
 
   // Full-name lookup, case-insensitive.

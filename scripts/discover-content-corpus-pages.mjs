@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SITE_ORIGIN = 'https://www.worldmonitor.app';
-export const CONTENT_CORPUS_PREFIXES = ['country-instability-index', 'countries', 'chokepoints', 'compare', 'crises', 'tools', 'research', 'reference', 'changelog', 'sources', 'use-cases', 'accuracy'];
+export const CONTENT_CORPUS_PREFIXES = ['country-instability-index', 'countries', 'chokepoints', 'compare', 'crises', 'tools', 'research', 'reference', 'changelog', 'sources', 'use-cases', 'accuracy', 'monitor-the-situation'];
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -58,6 +58,9 @@ const hasNoIndex = (html) => {
 
 const isChangelogPaginationPath = (pathname) =>
   /^\/(?:reference\/)?changelog\/page\/\d+\/$/.test(pathname);
+
+const isSourcesPaginationPath = (pathname) =>
+  /^\/sources\/[^/]+\/page\/\d+\/$/.test(pathname);
 
 const toPublicPath = (relativePath) => {
   const normalized = relativePath.split(sep).join('/');
@@ -170,6 +173,7 @@ export function discoverContentCorpusPages({ publicDir = join(REPO_ROOT, 'public
       const html = readFileSync(file, 'utf8');
       const noindex = hasNoIndex(html);
       const isChangelogPagination = isChangelogPaginationPath(publicPath);
+      const isSourcesPagination = isSourcesPaginationPath(publicPath);
 
       // Changelog page/2+ are intentionally noindex and omitted from the
       // sitemap (#7380). Still validate their prev/next graph when present.
@@ -197,6 +201,19 @@ export function discoverContentCorpusPages({ publicDir = join(REPO_ROOT, 'public
         continue;
       }
 
+      // Sources pagination page/2+ are intentionally noindex and omitted from
+      // the sitemap, like changelog pagination. Still validate their canonical.
+      if (noindex && isSourcesPagination) {
+        const normalizedRelative = relativePath.split(sep).join('/');
+        const canonicalHref = getLinkHref(html, 'canonical');
+        if (!canonicalHref) {
+          throw new Error(normalizedRelative + ' is missing a canonical link');
+        }
+        const canonical = normalizeHref(canonicalHref);
+        assertCanonicalMatchesFile({ canonical, relativePath: normalizedRelative, prefix });
+        continue;
+      }
+
       if (noindex) {
         throw new Error(relativePath.split(sep).join('/') + ' is noindex but would be added to sitemap');
       }
@@ -204,11 +221,15 @@ export function discoverContentCorpusPages({ publicDir = join(REPO_ROOT, 'public
       // Also omit indexable changelog pagination if a future generator forgets noindex.
       if (isChangelogPagination) continue;
 
+      // Sources pagination beyond page 1 is intentionally noindex and
+      // omitted from the sitemap, like changelog pagination.
+      if (isSourcesPagination) continue;
+
       pages.push(buildPageRecord({ file, publicDir }));
     }
   }
 
-  pages.sort((a, b) => a.loc.localeCompare(b.loc));
+  pages.sort((a, b) => a.loc.localeCompare(b.loc, 'en-US'));
   validateChangelogPagination([
     ...pages.filter((page) => changelogPageNumber(page) != null),
     ...changelogPagesForValidation,

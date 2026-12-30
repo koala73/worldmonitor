@@ -21,9 +21,11 @@ env:
     scripts/_html-entities.mjs
     scripts/apply-openapi-filter-param-schemas.mjs
     scripts/generate-request-validation.mjs
+    scripts/harden-generated-server-errors.mjs
     scripts/generate-scorecard-edge-mirrors.mjs
     scripts/lib/main-module.mjs
     scripts/lib/openapi-codegen.mjs
+    scripts/lib/redis-byte-meter.cjs
     scripts/openapi-inject-async-jobs.mjs
     scripts/openapi-inject-billing-verification.mjs
     scripts/openapi-inject-china-corridors.mjs
@@ -49,13 +51,23 @@ env:
     scripts/shared/geography.js
     scripts/shared/giving-published-estimate-claims.json
     scripts/shared/iso2-to-region.json
+    server/_shared/account-rate-limit.ts
     server/_shared/api-key-rate-limit.ts
+    server/_shared/api-only-paths.ts
     server/_shared/auth-session.ts
+    server/_shared/bounded-jmespath.ts
+    server/_shared/bounded-json.ts
     server/_shared/cache-contract.ts
     server/_shared/client-ip.ts
+    server/_shared/country-history-access.ts
+    server/_shared/incident-access.ts
     server/_shared/deprecation-policy.ts
+    server/_shared/desktop-key-meter.ts
+    server/_shared/desktop-key-principal.ts
     server/_shared/direct-llm-quota.ts
     server/_shared/entitlement-check.ts
+    server/_shared/entitlement-coverage.ts
+    server/_shared/high-usage-alarm.ts
     server/_shared/idempotency.ts
     server/_shared/internal-auth.ts
     server/_shared/mcp-internal-hmac.ts
@@ -66,8 +78,12 @@ env:
     server/_shared/response-headers.ts
     server/_shared/response-projection.ts
     server/_shared/seed-envelope.ts
+    server/_shared/server-sub-request-dispatch.ts
+    server/_shared/sub-request-admission.ts
     server/_shared/usage-identity.ts
     server/_shared/usage.ts
+    server/_shared/user-api-key.ts
+    server/_shared/vessel-position-access.ts
     server/auth-session.ts
     server/cors.ts
     server/error-mapper.ts
@@ -75,8 +91,11 @@ env:
     server/request-validator.ts
     server/router.ts
     server/worldmonitor/consumer-prices/v1/get-consumer-price-basket-series.ts
+    server/worldmonitor/consumer-prices/v1/_selection.ts
     server/worldmonitor/supply-chain/v1/scenario-templates.ts
+    shared/aircraft-emergencies.ts
     shared/attribution-rider.ts
+    shared/compare-and-delete-script.cjs
     shared/china-corridor-control-towers.ts
     shared/china-decision-signal-manifest.ts
     shared/china-decision-signals.ts
@@ -84,13 +103,16 @@ env:
     shared/decision-signal-provenance-contract.ts
     shared/decision-signal-provenance-families.ts
     shared/decision-signal-provenance.ts
+    shared/desktop-key-access.js
     shared/embed-access.ts
     shared/embed-panels.ts
-    shared/iso2-to-iso3.json
+    scripts/shared/event-triggers.json
+    scripts/shared/iso2-to-iso3.json
     shared/openapi-filter-param-contracts.json
     shared/source-provenance-declarations.ts
     shared/source-provenance.ts
     shared/telegram-channel-trust.ts
+    shared/telegram-source-tiers.json
     shared/x-account-source-tiers.json
     shared/x-account-trust.ts
     src/shared/premium-paths.ts
@@ -111,8 +133,11 @@ permissions: {}
 
 # A generated commit updates the PR head and starts a clean follow-up run. Do
 # not let an older run race a newer head and push stale artifacts afterward.
+# On push to main, github.event.pull_request.number is empty; fall back to
+# github.sha so two close mainline pushes do not share one group and evict
+# each other (#8445). stacked-merge-guard.yml uses the same shape.
 concurrency:
-  group: proto-freshness-${{ github.event.pull_request.number }}
+  group: proto-freshness-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -125,7 +150,7 @@ jobs:
     outputs:
       codegen: ${{ steps.paths.outputs.codegen || steps.non-pr.outputs.codegen }}
       breaking: ${{ steps.paths.outputs.breaking || steps.non-pr.outputs.breaking }}
-      trusted_fork: ${{ steps.paths.outputs.trusted_fork || steps.non-pr.outputs.trusted_fork }}
+      owner_trusted_head: ${{ steps.paths.outputs.owner_trusted_head || steps.non-pr.outputs.owner_trusted_head }}
     steps:
       - name: Classify proto codegen paths
         id: paths
@@ -142,8 +167,28 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          PR_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")
-          FILES_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
+          gh_api_retry() {
+            local attempt=1 max_attempts="${GH_API_RETRY_MAX_ATTEMPTS:-5}" out status delay="${GH_API_RETRY_DELAY_SECONDS:-2}"
+            while true; do
+              if out=$(gh api "$@"); then
+                printf '%s' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                return "$status"
+              fi
+              echo "gh api failed on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( delay * (1 << (attempt - 1)) ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+
+          PR_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER")
+          FILES_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
 
           EXPECTED_FILE_COUNT=$(jq -er '.changed_files | numbers' <<< "$PR_JSON")
           RETURNED_FILE_COUNT=$(jq -er '[.[][]?] | length' <<< "$FILES_JSON")
@@ -189,7 +234,7 @@ jobs:
             } as $classification
             |
             $classification + {
-              trusted_fork: (
+              owner_trusted_head: (
                 $classification.codegen
                 and $action == "synchronize"
                 and ($actor | length) > 0
@@ -197,8 +242,10 @@ jobs:
                 and ($head_repository | length) > 0
                 and ($pr_author | length) > 0
                 and $actor == $repository_owner
-                and $head_repository != $repository
-                and $pr_author != "dependabot[bot]"
+                and (
+                  ($head_repository != $repository and $pr_author != "dependabot[bot]")
+                  or ($head_repository == $repository and $pr_author == "dependabot[bot]")
+                )
               )
             }
             | to_entries[]
@@ -211,7 +258,7 @@ jobs:
         run: |
           echo "codegen=false" >> "$GITHUB_OUTPUT"
           echo "breaking=false" >> "$GITHUB_OUTPUT"
-          echo "trusted_fork=false" >> "$GITHUB_OUTPUT"
+          echo "owner_trusted_head=false" >> "$GITHUB_OUTPUT"
 
   proto-breaking:
     needs: changes
@@ -232,21 +279,30 @@ jobs:
       - name: Restore the trusted main Makefile
         run: git show origin/main:Makefile > Makefile
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
           cache: false
 
-      - name: Cache buf
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore-only: go-tools-cache.yml writes this key on main.
+      - name: Restore Go binaries (buf, protoc plugins)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/go/bin
-          key: buf-${{ runner.os }}-${{ hashFiles('Makefile') }}
+          key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
 
       - name: Install buf
         run: |
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          echo "BUF_CACHE_DIR=$HOME/.cache/buf" >> "$GITHUB_ENV"
           export PATH="$(go env GOPATH)/bin:$PATH"
           make install-buf
         env:
@@ -259,7 +315,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.codegen == 'true' &&
-      needs.changes.outputs.trusted_fork != 'true' &&
+      needs.changes.outputs.owner_trusted_head != 'true' &&
       (github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'dependabot[bot]')
     runs-on: ubuntu-latest
@@ -270,7 +326,7 @@ jobs:
         run: |
           echo "ERROR: Codegen inputs or generated outputs changed on a read-only PR."
           echo "CI does not execute or certify generated artifacts from this trust boundary."
-          echo "Ask a maintainer to move the commit to a trusted internal branch."
+          echo "Ask the repository owner to review and push this head, or use a trusted internal branch."
           exit 1
 
   internal-generate:
@@ -279,7 +335,7 @@ jobs:
       needs.changes.outputs.codegen == 'true' &&
       ((github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]') ||
-      needs.changes.outputs.trusted_fork == 'true')
+      needs.changes.outputs.owner_trusted_head == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -293,7 +349,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -301,17 +357,25 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
           cache: false
 
-      - name: Cache Go binaries (buf, protoc plugins)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore-only: go-tools-cache.yml writes this key on main.
+      - name: Restore Go binaries (buf, protoc plugins)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
 
       # Fork-controlled make can write GITHUB_PATH or GITHUB_ENV. GitHub
       # applies those files to later steps, so a fake git could hide drift.
@@ -322,7 +386,7 @@ jobs:
         env:
           GOPROXY: 'https://proxy.golang.org,direct'
           GOPRIVATE: github.com/SebastienMelki
-          TRUSTED_FORK: ${{ needs.changes.outputs.trusted_fork }}
+          OWNER_TRUSTED_HEAD: ${{ needs.changes.outputs.owner_trusted_head }}
         run: |
           MAKE_BIN=$(command -v make || true)
           GIT_BIN=$(command -v git || true)
@@ -348,8 +412,29 @@ jobs:
           GO_BIN="$(go env GOPATH)/bin"
           echo "$GO_BIN" >> "$GITHUB_PATH"
           export PATH="$GO_BIN:$PATH"
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
           "$MAKE_BIN" install-buf install-plugins
-          "$MAKE_BIN" generate
+          run_make_generate_with_retry() {
+            local attempt=1 status=0 delay="${BUF_RETRY_DELAY_SECONDS:-5}" out
+            while true; do
+              if out=$("$MAKE_BIN" generate 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              printf '%s\n' "$out" >&2
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
+                return "$status"
+              fi
+              echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+          run_make_generate_with_retry
 
           read -r -a GENERATED_PATH_ARRAY <<< "$GENERATED_PATHS"
           EXCLUSIONS=()
@@ -382,8 +467,8 @@ jobs:
             exit 0
           fi
 
-          if [ "$TRUSTED_FORK" = "true" ]; then
-            echo "ERROR: Generated artifacts are stale on the owner-trusted fork head."
+          if [ "$OWNER_TRUSTED_HEAD" = "true" ]; then
+            echo "ERROR: Generated artifacts are stale on the owner-trusted head."
             echo "Regenerate the artifacts and push the reviewed result from the repository owner account."
             "$GIT_BIN" diff --cached --stat -- "${GENERATED_PATH_ARRAY[@]}"
             exit 1
@@ -394,7 +479,7 @@ jobs:
 
       - name: Upload generated artifact patch
         if: >-
-          needs.changes.outputs.trusted_fork != 'true' &&
+          needs.changes.outputs.owner_trusted_head != 'true' &&
           steps.patch.outputs.changed == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v4.6.2
         with:
@@ -427,7 +512,7 @@ jobs:
 
       - name: Download generated artifact patch
         if: needs.internal-generate.outputs.changed == 'true'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: generated-proto-patch
           path: ${{ runner.temp }}
@@ -503,19 +588,18 @@ jobs:
           echo "pushed=true" >> "$GITHUB_OUTPUT"
           echo "generated-sha=$GENERATED_SHA" >> "$GITHUB_OUTPUT"
 
+  # Runs beside internal-generate, not after it: it reads nothing that job
+  # produces, and waiting put both ~2 min generations on the critical path.
+  # The trust gate is internal-generate's, verbatim. When the writer pushes a
+  # generated commit, this verdict is for a superseded head and the aggregate
+  # ignores it; the pushed commit gets its own run.
   internal-merge-freshness:
-    needs: [changes, internal-generate, internal-auto-generate]
+    needs: changes
     if: >-
-      always() &&
-      needs.changes.result == 'success' &&
-      needs.internal-generate.result == 'success' &&
       needs.changes.outputs.codegen == 'true' &&
       ((github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      needs.internal-auto-generate.result == 'success' &&
-      needs.internal-auto-generate.outputs.pushed != 'true') ||
-      (needs.changes.outputs.trusted_fork == 'true' &&
-      needs.internal-auto-generate.result == 'skipped'))
+      github.event.pull_request.user.login != 'dependabot[bot]') ||
+      needs.changes.outputs.owner_trusted_head == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -526,7 +610,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -534,17 +618,25 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
           cache: false
 
-      - name: Cache Go binaries (buf, protoc plugins)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore-only: go-tools-cache.yml writes this key on main.
+      - name: Restore Go binaries (buf, protoc plugins)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
+
+      # Restore-only: go-tools-cache.yml writes this key on main (#12525, #12526).
+      - name: Restore buf BSR module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/buf
+          key: buf-cache-${{ runner.os }}-${{ hashFiles('proto/buf.lock') }}
 
       - name: Install plugins, generate, and verify merge-result freshness
         env:
@@ -575,8 +667,29 @@ jobs:
           GO_BIN="$(go env GOPATH)/bin"
           echo "$GO_BIN" >> "$GITHUB_PATH"
           export PATH="$GO_BIN:$PATH"
+          export BUF_CACHE_DIR="$HOME/.cache/buf"
           "$MAKE_BIN" install-buf install-plugins
-          "$MAKE_BIN" generate
+          run_make_generate_with_retry() {
+            local attempt=1 status=0 delay="${BUF_RETRY_DELAY_SECONDS:-5}" out
+            while true; do
+              if out=$("$MAKE_BIN" generate 2>&1); then
+                printf '%s\n' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              printf '%s\n' "$out" >&2
+              if [ "$attempt" -ge 3 ] || ! grep -qE 'could not get module data for remote module|buf\.build|internal: internal error|connection reset|TLS handshake timeout' <<< "$out"; then
+                return "$status"
+              fi
+              echo "make generate hit transient buf.build error on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+          run_make_generate_with_retry
 
           read -r -a GENERATED_PATH_ARRAY <<< "$GENERATED_PATHS"
           EXCLUSIONS=()
@@ -640,7 +753,7 @@ jobs:
           CHANGE_RESULT: ${{ needs.changes.result }}
           CODEGEN_CHANGED: ${{ needs.changes.outputs.codegen }}
           BREAKING_CHANGED: ${{ needs.changes.outputs.breaking }}
-          TRUSTED_FORK: ${{ needs.changes.outputs.trusted_fork }}
+          OWNER_TRUSTED_HEAD: ${{ needs.changes.outputs.owner_trusted_head }}
           WRITABLE_INTERNAL_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
           BREAKING_RESULT: ${{ needs.proto-breaking.result }}
           FORK_RESULT: ${{ needs.fork-artifact-check.result }}
@@ -664,16 +777,16 @@ jobs:
             exit 1
           fi
 
-          if [ "$TRUSTED_FORK" = "true" ]; then
+          if [ "$OWNER_TRUSTED_HEAD" = "true" ]; then
             if [ "$WRITABLE_INTERNAL_PR" = "true" ] || \
                [ "$FORK_RESULT" != "skipped" ] || \
                [ "$GENERATE_RESULT" != "success" ] || \
                [ "$PUBLISH_RESULT" != "skipped" ] || \
                [ "$MERGE_RESULT" != "success" ]; then
-              echo "ERROR: Owner-trusted fork generation did not complete through the read-only path."
+              echo "ERROR: Owner-trusted generation did not complete through the read-only path."
               exit 1
             fi
-            echo "Owner-trusted fork artifacts are fresh at the exact head and merge result."
+            echo "Owner-trusted artifacts are fresh at the exact head and merge result."
             exit 0
           fi
 
@@ -690,10 +803,8 @@ jobs:
           fi
 
           if [ "$GENERATED_PUSHED" = "true" ]; then
-            if [ "$MERGE_RESULT" != "skipped" ]; then
-              echo "ERROR: Merge freshness ran against a superseded internal head."
-              exit 1
-            fi
+            # Merge freshness ran in parallel against the head the writer just
+            # replaced. A stale verdict is expected there and decides nothing.
             echo "Generated artifacts were committed. A follow-up run will validate the new head."
             exit 0
           fi

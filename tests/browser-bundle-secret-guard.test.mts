@@ -37,8 +37,8 @@ import * as ts from 'typescript';
 
 // Server-side secrets that MUST NOT cross into the browser bundle. Each
 // of these grants access to worldmonitor.app infrastructure. They are
-// distinct from per-user provider credentials (GROQ_API_KEY,
-// OPENROUTER_API_KEY, etc.) which users legitimately enter via the
+// distinct from per-user provider credentials (OPENROUTER_API_KEY,
+// OLLAMA_API_URL, etc.) which users legitimately enter via the
 // desktop settings UI.
 const PLATFORM_ONLY_SECRETS = [
   // Enterprise tier key — possession grants enterprise API access (see
@@ -62,6 +62,10 @@ const SERVER_OR_PROVIDER_SECRET_ENV_NAMES = [
   ...PLATFORM_ONLY_SECRETS,
   'AISSTREAM_API_KEY',
   'VITE_AISSTREAM_API_KEY',
+  'OPENWATERS_API_KEY',
+  'VITE_OPENWATERS_API_KEY',
+  'PELYR_API_KEY',
+  'VITE_PELYR_API_KEY',
   'CLOUDFLARE_API_TOKEN',
   'VITE_CLOUDFLARE_API_TOKEN',
   'CLOUDFLARE_R2_TOKEN',
@@ -79,6 +83,9 @@ const SERVER_OR_PROVIDER_SECRET_ENV_NAMES = [
   'R2_BOOTSTRAP_READ_SECRET',
   'VITE_R2_BOOTSTRAP_READ_SECRET',
   'RELAY_SHARED_SECRET',
+  'CONVEX_TENANT_RELAY_SECRET',
+  'CONVEX_NOTIFICATION_RELAY_SECRET',
+  'CONVEX_EMAIL_SUPPRESSION_SECRET',
   'VITE_RELAY_SHARED_SECRET',
   'UPSTASH_REDIS_REST_TOKEN',
   'VITE_UPSTASH_REDIS_REST_TOKEN',
@@ -90,9 +97,11 @@ const SERVER_OR_PROVIDER_SECRET_ENV_NAMES = [
 // intentionally explicit so a future VITE_* provider token must be reviewed
 // instead of quietly joining the bundle.
 const CLIENT_ENV_ALLOWLIST = new Set([
+  'VITE_ANALYTICS_ENABLED',
   'VITE_CLERK_PUBLISHABLE_KEY',
   'VITE_CLOUD_PREFS_ENABLED',
   'VITE_CONVEX_URL',
+  'VITE_COUNTRY_OVERRIDES_URL',
   'VITE_DESKTOP_RUNTIME',
   'VITE_DIGEST_CRON_ENABLED',
   'VITE_DODO_ENVIRONMENT',
@@ -102,6 +111,7 @@ const CLIENT_ENV_ALLOWLIST = new Set([
   'VITE_ENABLE_IRAN_ATTACKS',
   'VITE_FOLLOW_COUNTRIES_ENABLED',
   'VITE_HORMUZ_CRISIS_START_DATE',
+  'VITE_LIVE_MEDIA_PANELS_ENABLED',
   'VITE_MAP_INTERACTION_MODE',
   'VITE_OPENSKY_RELAY_URL',
   'VITE_PMTILES_URL',

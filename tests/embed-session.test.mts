@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EmbedKeyUnavailableError } from '../server/_shared/embed-key';
+import { EmbedKeyUnavailableError, embedCredentialFromHeaders, embedParentOriginFromHeaders } from '../server/_shared/embed-key';
 import { evaluateEmbedSession, type EmbedSessionDeps } from '../server/_shared/embed-session';
 import type { CachedEntitlements } from '../server/_shared/entitlement-check';
 
@@ -308,6 +308,47 @@ describe('embed grant exchange', () => {
     });
   });
 
+  describe('declared embedding origins', () => {
+    const restricted = (overrides: Partial<EmbedSessionDeps> = {}) => deps({
+      validateEmbedKey: async () => ({ userId: 'user_partner', allowedOrigins: ['https://acme.example'] }),
+      ...overrides,
+    });
+
+    it('mints for a declared origin', async () => {
+      const result = await evaluateEmbedSession('map', EMBED_KEY, restricted(), 'https://acme.example');
+      assert.equal(result.status, 200);
+      assert.equal(result.body.grant, 'wmg_test.map.user_partner');
+    });
+
+    it('refuses a copied key on another site, or with no origin, as terminal 403', async () => {
+      for (const origin of ['https://evil.example', null, '']) {
+        let entitlementLookups = 0;
+        let mints = 0;
+        const result = await evaluateEmbedSession('map', EMBED_KEY, restricted({
+          getEntitlements: async () => { entitlementLookups += 1; return entitled(); },
+          mintGrant: async () => { mints += 1; return { token: 'wmg_leak', expiresAt: NOW }; },
+        }), origin);
+        assert.equal(result.status, 403, String(origin));
+        assert.deepEqual(result.body, { granted: false, panel: 'map', error: 'origin_not_allowed' });
+        assert.equal(mints, 0);
+        assert.equal(entitlementLookups, 0, 'the origin check runs before the billing lookup');
+      }
+    });
+
+    it('keeps a key without declared origins working with no origin header', async () => {
+      const result = await evaluateEmbedSession('map', EMBED_KEY, deps());
+      assert.equal(result.status, 200);
+    });
+  });
+
+  it('passes the frame-reported origin from the edge handler to the decision', () => {
+    const source = readFileSync(resolve(__dirname, '../api/embed/session.ts'), 'utf-8');
+    assert.match(source, /embedParentOriginFromHeaders\(stripped\.headers\)/);
+    const headers = new Headers({ 'X-WorldMonitor-Embed-Origin': ' https://acme.example ' });
+    assert.equal(embedParentOriginFromHeaders(headers), 'https://acme.example');
+    assert.equal(embedParentOriginFromHeaders(new Headers()), null);
+  });
+
   it('keeps the edge handler POST-only, cookie-free and uncacheable', () => {
     const source = readFileSync(resolve(__dirname, '../api/embed/session.ts'), 'utf-8');
     assert.match(source, /headers\.delete\('cookie'\)/);
@@ -320,6 +361,43 @@ describe('embed grant exchange', () => {
     assert.match(source, /validateEmbedKey/);
     assert.equal(source.includes('validateUserApiKey'), false);
     assert.equal(source.includes('getCookie'), false);
+  });
+
+  describe('credential header resolution', () => {
+    it('falls back to X-Api-Key when X-WorldMonitor-Key is empty', () => {
+      const headers = new Headers({ 'X-WorldMonitor-Key': '', 'X-Api-Key': 'wme_real' });
+      assert.equal(embedCredentialFromHeaders(headers), 'wme_real');
+    });
+
+    it('falls back to X-Api-Key when X-WorldMonitor-Key is whitespace', () => {
+      const headers = new Headers({ 'X-WorldMonitor-Key': '   ', 'X-Api-Key': ' wme_real ' });
+      assert.equal(embedCredentialFromHeaders(headers), 'wme_real');
+    });
+
+    it('prefers a nonblank X-WorldMonitor-Key over X-Api-Key', () => {
+      const headers = new Headers({ 'X-WorldMonitor-Key': 'wme_primary', 'X-Api-Key': 'wme_other' });
+      assert.equal(embedCredentialFromHeaders(headers), 'wme_primary');
+    });
+
+    it('reads X-Api-Key alone', () => {
+      assert.equal(embedCredentialFromHeaders(new Headers({ 'X-Api-Key': 'wme_real' })), 'wme_real');
+    });
+
+    it('returns null when neither header carries a key', () => {
+      assert.equal(embedCredentialFromHeaders(new Headers()), null);
+      assert.equal(
+        embedCredentialFromHeaders(new Headers({ 'X-WorldMonitor-Key': ' ', 'X-Api-Key': '' })),
+        null,
+      );
+    });
+
+    it('is the resolver both embed handlers use', () => {
+      for (const path of ['../api/embed/session.ts', '../api/embed/entitlement.ts']) {
+        const source = readFileSync(resolve(__dirname, path), 'utf-8');
+        assert.match(source, /embedCredentialFromHeaders\(stripped\.headers\)/, path);
+        assert.equal(source.includes("headers.get('X-Api-Key')"), false, path);
+      }
+    });
   });
 
   it('declares a fail-closed per-IP rate policy for the mint path', async () => {

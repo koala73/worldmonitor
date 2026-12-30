@@ -1,10 +1,10 @@
 import { v } from "convex/values";
-import { internalAction, internalQuery } from "./_generated/server";
+import { internalAction, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { PRODUCT_CATALOG } from "./config/productCatalog";
 import { MAX_EMAIL_ATTEMPTS } from "./apiPlanLimitNotices";
+import { ResendSendError, sendResendEmail } from "./lib/resendEmail";
 
-const RESEND_URL = "https://api.resend.com/emails";
 const FROM = "World Monitor <noreply@worldmonitor.app>";
 const SUPPORT_EMAIL = "support@worldmonitor.app";
 const MAX_FAILURE_MESSAGES = 3;
@@ -23,6 +23,7 @@ type NoticeEmailRow = {
   ctaKind: "checkout" | "billing_portal" | "contact_support" | "none";
   blockedReason?: string;
   emailAttempts?: number;
+  lastEmailedAt?: number;
 };
 
 type Recipient = {
@@ -123,24 +124,39 @@ function noticeHtml(notice: NoticeEmailRow): string {
 </div>`;
 }
 
-async function sendEmail(apiKey: string, to: string, subject: string, html: string): Promise<void> {
-  const res = await fetch(RESEND_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
+async function deliveryPayloadHash(to: string, subject: string, html: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${to}\0${subject}\0${html}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Shared helper re-checks suppression at send time (getNoticeRecipient
+// already filters, so this only closes the read-to-send race).
+async function sendEmail(
+  ctx: Pick<ActionCtx, "runQuery">,
+  apiKey: string,
+  to: string,
+  subject: string,
+  html: string,
+  idempotencyKey: string,
+): Promise<boolean> {
+  try {
+    const result = await sendResendEmail(ctx, {
+      apiKey,
       from: FROM,
-      to: [to],
+      to,
       subject,
       html,
-      reply_to: SUPPORT_EMAIL,
-    }),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`[apiPlanLimitEmails] Resend ${res.status}: ${body}`);
+      replyTo: SUPPORT_EMAIL,
+      purpose: "transactional",
+      idempotencyKey,
+    });
+    return result.sent;
+  } catch (err) {
+    if (err instanceof ResendSendError) {
+      throw new Error(`[apiPlanLimitEmails] Resend ${err.status}: ${err.body}`);
+    }
+    throw err;
   }
 }
 
@@ -231,12 +247,23 @@ export const sendDuePlanLimitEmails = internalAction({
         continue;
       }
       try {
-        await sendEmail(apiKey, recipient.email, noticeSubject(notice), noticeHtml(notice));
+        const subject = noticeSubject(notice);
+        const html = noticeHtml(notice);
+        const payloadHash = await deliveryPayloadHash(recipient.email, subject, html);
+        const sent = await sendEmail(
+          ctx,
+          apiKey,
+          recipient.email,
+          subject,
+          html,
+          `api-plan-limit/${String(notice._id)}/${notice.lastEmailedAt ?? 0}/${payloadHash}`,
+        );
         await ctx.runMutation(
           (internal as any).apiPlanLimitNotices.markEmailStatus,
-          { noticeId: notice._id, emailStatus: "sent", emailedAt: now },
+          { noticeId: notice._id, emailStatus: sent ? "sent" : "suppressed", emailedAt: now },
         );
-        summary.sent += 1;
+        if (sent) summary.sent += 1;
+        else summary.skipped += 1;
       } catch (err) {
         // Count the attempt so a permanently undeliverable recipient stops
         // being retried after MAX_EMAIL_ATTEMPTS (listEmailDue drops it),

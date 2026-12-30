@@ -28,6 +28,7 @@
  * after a transient upstream failure can still succeed.
  */
 
+import { COMPARE_AND_DELETE_SCRIPT } from '../../shared/compare-and-delete-script.cjs';
 import { getClientIp } from './client-ip';
 import { runRedisPipeline } from './redis';
 
@@ -52,6 +53,12 @@ export const IDEMPOTENT_REPLAYED_HEADER = 'Idempotent-Replayed';
  */
 export const IDEMPOTENCY_EXEMPT_RPC_PATHS = new Set<string>([
   '/api/company-monitoring/v1/import-monitored-company-batch',
+  // #9093 operator review: the response carries the private message and email
+  // of a reader, and the gateway would replay a stored response before the
+  // handler checks the review secret. The handler is idempotent on its own (a
+  // reviewed report answers 409), so it needs no generic replay. (No apostrophes
+  // in this block: readIdempotencyExemptPaths parses its quoted strings.)
+  '/api/news/v1/review-error-report',
 ]);
 
 // Printable-ASCII, 1..255 chars — matches the `maxLength: 255` we publish in
@@ -73,7 +80,16 @@ const COMPLETED_TTL_SECONDS = 24 * 60 * 60;
 // in Redis.
 const MAX_STORED_BODY_BYTES = 256 * 1024;
 
-const PROCESSING_MARKER = JSON.stringify({ state: 'processing' });
+function processingMarker(): string {
+  return JSON.stringify({ state: 'processing', owner: crypto.randomUUID() });
+}
+
+async function readKey(redisKey: string): Promise<unknown> {
+  const pipeline = await runRedisPipeline([['GET', redisKey]]);
+  const entry = pipeline[0] as { result?: unknown; error?: unknown } | undefined;
+  if (!entry || entry.error != null) return undefined;
+  return entry.result;
+}
 
 // The replay contract is intentionally: same status + body + Content-Type.
 // Other handler-set response headers (e.g. an ad-hoc X-Request-Id) are NOT
@@ -199,11 +215,15 @@ async function getRequestHashAndRedisKey(
 ): Promise<{ reqHash: string; redisKey: string } | null> {
   try {
     const bodyBuf = await request.clone().arrayBuffer();
-    const reqHash = await sha256Hex(bodyBuf);
     const effectiveScope = scope || anonScope(request);
     // Hash the composite so client-controlled key material never lands in the
-    // Redis keyspace verbatim and delimiter collisions are impossible.
-    const redisKey = `idem:v1:${await sha256Hex(`${effectiveScope}\n${pathname}\n${idempotencyKey}`)}`;
+    // Redis keyspace verbatim and delimiter collisions are impossible. The two
+    // digests are independent, so they run together.
+    const [reqHash, keyHash] = await Promise.all([
+      sha256Hex(bodyBuf),
+      sha256Hex(`${effectiveScope}\n${pathname}\n${idempotencyKey}`),
+    ]);
+    const redisKey = `idem:v1:${keyHash}`;
     return { reqHash, redisKey };
   } catch {
     // Body unreadable / hashing failed → can't key the request. Fail-open.
@@ -283,8 +303,11 @@ function isPipelineSuccess(entry: { result?: unknown; error?: unknown } | undefi
   return entry?.error == null && entry?.result === expected;
 }
 
-async function releaseProcessingLock(redisKey: string): Promise<void> {
-  await runRedisPipeline([['DEL', redisKey]]);
+// Deletes the key only while it still holds this request's marker, so a
+// release can't erase a completion that landed or a later request's lock.
+// The self-hosted Redis proxy allowlists this script by its exact bytes.
+async function releaseProcessingLock(redisKey: string, marker: string): Promise<void> {
+  await runRedisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', redisKey, marker]]);
 }
 
 /**
@@ -349,13 +372,24 @@ export async function beginIdempotency(args: BeginIdempotencyArgs): Promise<Idem
   // Atomic claim (SET NX EX) + read-back in one round-trip. The GET reflects
   // post-SET state: after a successful claim it returns our own marker (ignored);
   // when the key already existed it returns the prior record.
+  const marker = processingMarker();
   const pipeline = await runRedisPipeline([
-    ['SET', resolved.redisKey, PROCESSING_MARKER, 'NX', 'EX', String(PROCESSING_TTL_SECONDS)],
+    ['SET', resolved.redisKey, marker, 'NX', 'EX', String(PROCESSING_TTL_SECONDS)],
     ['GET', resolved.redisKey],
   ]);
+  const proceed: IdempotencyOutcome = {
+    kind: 'proceed',
+    key: idempotencyKey,
+    store: (status, body, contentType) =>
+      storeResult(resolved.redisKey, marker, status, body, contentType, resolved.reqHash),
+  };
 
-  // Empty result ⇒ Redis unavailable / not configured ⇒ fail-open.
-  if (pipeline.length < 2) return { kind: 'disabled' };
+  if (pipeline.length < 2) {
+    const raw = await readKey(resolved.redisKey);
+    if (raw === marker) return proceed;
+    const outcome = outcomeFromStoredRecord(raw, resolved.reqHash, idempotencyKey, corsHeaders);
+    return outcome.kind === 'miss' ? { kind: 'disabled' } : outcome;
+  }
 
   // A per-command error (mirrors claimInternalMcpReplayNonce) ⇒ fail-open
   // rather than risk a false "claimed" / "exists" verdict.
@@ -363,14 +397,7 @@ export async function beginIdempotency(args: BeginIdempotencyArgs): Promise<Idem
   if (claim?.error) return { kind: 'disabled' };
 
   const claimed = claim?.result === 'OK';
-  if (claimed) {
-    return {
-      kind: 'proceed',
-      key: idempotencyKey,
-      store: (status, body, contentType) =>
-        storeResult(resolved.redisKey, status, body, contentType, resolved.reqHash),
-    };
-  }
+  if (claimed) return proceed;
 
   // Key already existed — inspect the stored record.
   const raw = pipeline[1]?.result;
@@ -380,6 +407,7 @@ export async function beginIdempotency(args: BeginIdempotencyArgs): Promise<Idem
 
 async function storeResult(
   redisKey: string,
+  marker: string,
   status: number,
   body: ArrayBuffer,
   contentType: string | null,
@@ -394,7 +422,7 @@ async function storeResult(
       body.byteLength > MAX_STORED_BODY_BYTES ||
       !isReplayableTextBody(contentType)
     ) {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
       return;
     }
     const record: CompletedRecord = {
@@ -408,12 +436,12 @@ async function storeResult(
       ['SET', redisKey, JSON.stringify(record), 'EX', String(COMPLETED_TTL_SECONDS)],
     ]);
     if (!isPipelineSuccess(pipeline[0] as { result?: unknown; error?: unknown } | undefined, 'OK')) {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
     }
   } catch {
     // Best-effort persistence; a failure just means a retry re-executes.
     try {
-      await releaseProcessingLock(redisKey);
+      await releaseProcessingLock(redisKey, marker);
     } catch {
       // Ignore release failures; the processing marker still has a short TTL.
     }

@@ -2,6 +2,7 @@
 
 import { loadEnvFile, CHROME_UA, httpRetryError, runSeed, withRetry } from './_seed-utils.mjs';
 import { isMainModule } from './lib/main-module.mjs';
+import { decodeHtmlEntities } from './_html-entities.mjs';
 // Reuse the battle-tested schema-anchored parser from seed-vpd-tracker.mjs.
 // The 2026-04 webpack rebuild changed the TGH bundle from the legacy
 // `var a=[{Alert_ID:"..."}]` shape (unquoted keys) to `eval("var res = [...]")`
@@ -19,6 +20,10 @@ import {
   rssNormalizeItem,
   tghNormalizeItem,
   mapItem,
+  isRoundupHeadline,
+  isReportableHeadline,
+  detectDisease,
+  UNEXPLAINED_PNEUMONIA_RE,
   diseaseContentMeta,
   diseasePublishTransform,
   cleanRssDescription,
@@ -30,11 +35,26 @@ const CANONICAL_KEY = 'health:disease-outbreaks:v1';
 const CACHE_TTL = 259200; // 72h (3 days) — 3× daily cron interval per gold standard; survives 2 consecutive missed runs
 
 // WHO Disease Outbreak News JSON API (RSS at /feeds/entity/csr/don/en/rss.xml is dead since 2024)
-const WHO_DON_API = 'https://www.who.int/api/emergencies/diseaseoutbreaknews?sf_provider=dynamicProvider372&sf_culture=en&$orderby=PublicationDateAndTime%20desc&$select=Title,ItemDefaultUrl,PublicationDateAndTime&$top=30';
+const WHO_DON_API = 'https://www.who.int/api/emergencies/diseaseoutbreaknews?sf_provider=dynamicProvider372&sf_culture=en&$orderby=PublicationDateAndTime%20desc&$select=Title,ItemDefaultUrl,PublicationDateAndTime,Summary&$top=30';
 // CDC Health Alert Network RSS (US-centric; supplements WHO for North American events)
 const CDC_FEED = 'https://tools.cdc.gov/api/v2/resources/media/132608.rss';
-// Outbreak News Today — aggregates WHO, CDC, and regional health ministry alerts
-const OUTBREAK_NEWS_FEED = 'https://outbreaknewstoday.com/feed/';
+// ECDC epidemiological updates: outbreak-only items (Ebola, MERS, hantavirus,
+// chikungunya, ...), including events outside the EU/EEA.
+const ECDC_EPI_UPDATES_FEED = 'https://www.ecdc.europa.eu/en/taxonomy/term/1310/feed';
+// ECDC news and press releases: its statements on events it is monitoring
+// (the 2026-10-06 Irkutsk pneumonia statement appeared only here).
+const ECDC_NEWS_FEED = 'https://www.ecdc.europa.eu/en/taxonomy/term/1307/feed';
+// UN Geneva newsroom (Atom): WHO's Geneva press-briefing statements, titled
+// "<story> - WHO" among other UN agencies' items. WHO's 2026-10-06 risk
+// assessment of the Irkutsk case came only from a briefing, not a DON post.
+// Fetched over https so no on-path host can forge WHO entries; /feed and the
+// http URL both answer 301 to this one (2026-10-19).
+const UNOG_NEWSROOM_FEED = 'https://www.unognewsroom.org/rss';
+// CIDRAP publishes per-disease feeds only (a combined `/news/64+49/rss` returns
+// just the first topic), so each outbreak-prone disease is its own request:
+// Ebola, viral hemorrhagic fever, avian influenza, mpox, cholera, measles,
+// dengue, polio, foodborne disease, plague.
+const CIDRAP_TOPIC_IDS = [64, 102, 49, 230556, 58, 78, 61, 90, 66, 88];
 // ThinkGlobalHealth disease tracker — 1,600+ ProMED-sourced real-time alerts
 // with lat/lng. Default branch is `master` (NOT `main`) — using `main` returns
 // HTTP 404 and silently zeroes out this source, which is the only one that
@@ -43,6 +63,7 @@ const OUTBREAK_NEWS_FEED = 'https://outbreaknewstoday.com/feed/';
 const THINKGLOBALHEALTH_BUNDLE = 'https://raw.githubusercontent.com/thinkglobalhealth/disease_tracker/master/index_bundle.js';
 // Keep alerts within this many days; avoids flooding the map with old events
 const TGH_LOOKBACK_DAYS = 90;
+const TGH_REPEAT_WINDOW_MS = 7 * 86400_000;
 
 const RSS_MAX_BYTES = 500_000; // guard against oversized responses before regex
 
@@ -84,25 +105,42 @@ export async function fetchWhoDonApi({
   }
 }
 
-async function fetchRssItems(url, sourceName) {
+export const DISEASE_RSS_FEEDS = [
+  { url: CDC_FEED, sourceName: 'CDC' },
+  { url: ECDC_EPI_UPDATES_FEED, sourceName: 'ECDC' },
+  { url: ECDC_NEWS_FEED, sourceName: 'ECDC' },
+  { url: UNOG_NEWSROOM_FEED, sourceName: 'WHO briefing', titleSuffix: ' - WHO' },
+  ...CIDRAP_TOPIC_IDS.map((id) => ({ url: `https://www.cidrap.umn.edu/news/${id}/rss`, sourceName: 'CIDRAP' })),
+];
+
+// Parses RSS <item> and Atom <entry> blocks. With `titleSuffix`, keeps only
+// items whose title ends with it and drops the suffix from the title.
+export async function fetchRssItems(url, sourceName, { fetchImpl = globalThis.fetch, titleSuffix = '' } = {}) {
   try {
-    const resp = await fetch(url, {
-      headers: { Accept: 'application/rss+xml, application/xml, text/xml', 'User-Agent': CHROME_UA },
+    const resp = await fetchImpl(url, {
+      headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml', 'User-Agent': CHROME_UA },
       signal: AbortSignal.timeout(15000),
     });
     if (!resp.ok) { console.warn(`[Disease] ${sourceName} HTTP ${resp.status}`); return []; }
+    // fetch follows a redirect from https to http; a cleartext body could be forged.
+    if (resp.url && !resp.url.startsWith('https:')) { console.warn(`[Disease] ${sourceName} redirected to non-https ${resp.url}`); return []; }
     const xml = await resp.text();
     const bounded = xml.length > RSS_MAX_BYTES ? xml.slice(0, RSS_MAX_BYTES) : xml;
     const items = [];
-    const itemRe = /<item>([\s\S]*?)<\/item>/g;
+    const itemRe = /<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/g;
     let match;
     while ((match = itemRe.exec(bounded)) !== null) {
-      const block = match[1];
-      const title = (block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1]?.trim() || '';
-      const link = (block.match(/<link>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/link>/) || [])[1]?.trim() || '';
-      const rawDesc = (block.match(/<description>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/description>/) || [])[1] || '';
+      const block = match[2];
+      let title = decodeHtmlEntities((block.match(/<title[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1] || '').trim();
+      if (titleSuffix) {
+        if (!title.endsWith(titleSuffix)) continue;
+        title = title.slice(0, -titleSuffix.length).trim();
+      }
+      const link = (block.match(/<link>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/link>/) || [])[1]?.trim()
+        || (block.match(/<link\b[^>]*\bhref=(["'])(.*?)\1/) || [])[2]?.trim() || '';
+      const rawDesc = (block.match(/<(description|summary|content)\b[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/\1>/) || [])[2] || '';
       const desc = cleanRssDescription(rawDesc);
-      const pubDate = (block.match(/<pubDate>(.*?)<\/pubDate>/) || [])[1]?.trim() || '';
+      const pubDate = (block.match(/<(pubDate|published|updated)>(.*?)<\/\1>/) || [])[2]?.trim() || '';
       // Per-item synthetic-tag normalization lives in _disease-outbreaks-helpers.mjs
       // (rssNormalizeItem) so tests verify the exact contract without duplicating logic.
       const normalized = rssNormalizeItem({ title, link, desc, pubDate, sourceName });
@@ -165,18 +203,38 @@ async function fetchThinkGlobalHealth() {
   }
 }
 
-async function fetchDiseaseOutbreaks() {
-  const [whoItems, cdcItems, outbreakNewsItems, tghItems] = await Promise.all([
+export async function fetchDiseaseOutbreaks() {
+  const [whoItems, rssBatches, tghItems] = await Promise.all([
     fetchWhoDonApi(),
-    fetchRssItems(CDC_FEED, 'CDC'),
-    fetchRssItems(OUTBREAK_NEWS_FEED, 'Outbreak News Today'),
+    Promise.all(DISEASE_RSS_FEEDS.map(({ url, sourceName, titleSuffix }) => fetchRssItems(url, sourceName, { titleSuffix }))),
     fetchThinkGlobalHealth(),
   ]);
-  console.log(`[Disease] Sources: WHO=${whoItems.length} CDC=${cdcItems.length} ONT=${outbreakNewsItems.length} TGH=${tghItems.length}`);
+  const rssItems = rssBatches.flat();
+  const rssCounts = {};
+  for (const { sourceName } of DISEASE_RSS_FEEDS) rssCounts[sourceName] = 0;
+  for (const item of rssItems) rssCounts[item.sourceName] += 1;
+  const rssSummary = Object.entries(rssCounts).map(([name, count]) => `${name}=${count}`).join(' ');
+  console.log(`[Disease] Sources: WHO=${whoItems.length} ${rssSummary} TGH=${tghItems.length}`);
 
   // TGH items are already disease-curated with exact lat/lng — skip keyword filter,
   // preserve all geo-located alerts, and don't collapse by disease+country.
-  const tghOutbreaks = tghItems.map(mapItem);
+  // Outlets repeat one report: rows with the same disease, point and case count
+  // (more than one case) within a week of the next newer such row are one
+  // event and publish once, newest first. Rows the bundle repeats verbatim
+  // share an id.
+  const seenTghIds = new Set();
+  const newestTghEvent = new Map();
+  const tghOutbreaks = tghItems.map(mapItem)
+    .sort((a, b) => b.publishedAt - a.publishedAt)
+    .filter((o) => {
+      if (seenTghIds.has(o.id)) return false;
+      seenTghIds.add(o.id);
+      if (!(o.cases > 1)) return true;
+      const key = `${o.disease}|${o.lat}|${o.lng}|${o.cases}`;
+      const newer = newestTghEvent.get(key);
+      newestTghEvent.set(key, o.publishedAt);
+      return newer == null || newer - o.publishedAt > TGH_REPEAT_WINDOW_MS;
+    });
 
   const diseaseKeywords = ['outbreak', 'disease', 'virus', 'fever', 'flu', 'ebola', 'mpox',
     'cholera', 'dengue', 'measles', 'polio', 'plague', 'avian', 'h5n1', 'epidemic',
@@ -184,31 +242,36 @@ async function fetchDiseaseOutbreaks() {
     'diphtheria', 'chikungunya', 'rift valley', 'influenza', 'botulism',
     'salmonella', 'listeria', 'e. coli', 'norovirus', 'legionella', 'campylobacter'];
 
-  const otherOutbreaks = [...whoItems, ...cdcItems, ...outbreakNewsItems]
+  const otherOutbreaks = [...whoItems, ...rssItems]
     .filter(item => {
+      if (isRoundupHeadline(item.title)) return false;
       const text = `${item.title} ${item.desc}`.toLowerCase();
-      return diseaseKeywords.some(k => text.includes(k));
+      // A title naming a detected disease ("Two MERS cases ...") needs no generic keyword.
+      return diseaseKeywords.some(k => text.includes(k)) || UNEXPLAINED_PNEUMONIA_RE.test(text)
+        || detectDisease(item.title) !== 'Unknown Disease';
     })
-    .map(mapItem);
+    .map(mapItem)
+    .filter((outbreak) => isReportableHeadline(outbreak));
 
   // Sort before dedup so the first occurrence is always the most recent.
   otherOutbreaks.sort((a, b) => b.publishedAt - a.publishedAt);
 
-  // Deduplicate non-TGH items by disease+country (keep most recent per pair).
+  // Deduplicate non-TGH items by source+disease+country (keep most recent per
+  // triple). Two sources on one event are two reports: the 2026-10-06 WHO
+  // briefing otherwise hid CIDRAP's Irkutsk story. ECDC's epi-update and news
+  // feeds share a source name, so their overlap still collapses.
   // TGH items each represent a distinct geo-located event — never collapse them.
   const seen = new Set();
   const dedupedOthers = otherOutbreaks.filter(o => {
-    const key = o.disease === 'Unknown Disease' ? o.id : `${o.disease}:${o.countryCode || o.location}`;
+    const key = o.disease === 'Unknown Disease' ? o.id : `${o.sourceName}:${o.disease}:${o.countryCode || o.location}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
 
-  // TGH first (precise geo), then WHO/CDC/ONT (already sorted above before dedup).
-  const tghSorted = tghOutbreaks.sort((a, b) => b.publishedAt - a.publishedAt);
-
+  // TGH first (precise geo), then WHO/CDC/ONT; both are sorted newest first.
   // Up to 150 TGH geo-pinned alerts + up to 50 from other authoritative sources.
-  const outbreaks = [...tghSorted.slice(0, 150), ...dedupedOthers.slice(0, 50)];
+  const outbreaks = [...tghOutbreaks.slice(0, 150), ...dedupedOthers.slice(0, 50)];
 
   // Stamp the editorial-classifier version onto the wire payload so the field
   // bumps observably when ALERT_LEVEL_METHODOLOGY_VERSION moves per the change

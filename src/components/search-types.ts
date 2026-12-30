@@ -3,6 +3,8 @@ import type { Command } from '@/config/commands';
 export type SearchResultType =
   | 'country'
   | 'news'
+  // A headline the dashboard served earlier and no longer holds (server history).
+  | 'headline'
   | 'hotspot'
   | 'market'
   | 'prediction'
@@ -25,7 +27,9 @@ export type SearchResultType =
   | 'financialcenter'
   | 'centralbank'
   | 'commodityhub'
-  | 'flight';
+  | 'flight'
+  // A realtime alert delivered to the signed-in user (ListSentAlerts).
+  | 'alert';
 
 export interface SearchResult {
   type: SearchResultType;
@@ -37,7 +41,15 @@ export interface SearchResult {
 
 export interface SearchableSource {
   type: SearchResultType;
-  items: { id: string; title: string; subtitle?: string; searchText?: string; data: unknown }[];
+  items: {
+    id: string;
+    title: string;
+    subtitle?: string;
+    /** What a query matches in place of `subtitle`, when that shows text nobody searches for, such as an age. */
+    matchSubtitle?: string;
+    searchText?: string;
+    data: unknown;
+  }[];
 }
 
 export interface SearchCommandMatch {

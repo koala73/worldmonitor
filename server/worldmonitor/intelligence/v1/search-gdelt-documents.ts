@@ -5,7 +5,8 @@ import type {
   SearchGdeltDocumentsResponse,
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
-import { getCachedJson, getLargeRawJson } from '../../../_shared/redis';
+import { getLargeRawJson, logCacheReadError, readCachedJson } from '../../../_shared/redis';
+import { normalizeGdeltTopicSnapshot } from '../../../../shared/intelligence-snapshots.js';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
 
@@ -36,21 +37,6 @@ const COUNTRY_ARTICLES_KEY = 'gdelt:bulk:country-articles:v1';
 //                      transient reads `index-read-failed` and
 //                      `revocations-unavailable` (that one request's failure).
 
-type SeededGdeltData = {
-  topics?: Array<{
-    id: string;
-    articles: Array<{
-      title: string;
-      url: string;
-      source: string;
-      date: string;
-      image: string;
-      language: string;
-      tone: number;
-    }>;
-  }>;
-};
-
 interface CountryIndexRow {
   title?: unknown;
   url?: unknown;
@@ -64,8 +50,99 @@ export interface SeededCountryIndex {
 }
 
 const COUNTRY_QUERY_RE = /^country:([a-z]{2})$/i;
+const TRAILING_PUBLISHER_SUFFIX_RE = /\s+[-|—–]\s+((?:(?!\s[-|—–]\s)[^|—–]){1,60})$/;
+const PUBLISHER_NAME_LABELS = ['news', 'online', 'world', 'today', 'tv', 'digital'];
+// Second levels under a country TLD that are part of the public suffix (bbc.co.uk,
+// abc.net.au); any other label there is the outlet itself (news.cnn.gr -> cnn).
+// Same list as BARE_HOST_RE in shared/story-identity.js.
+const COUNTRY_SECOND_LEVEL_LABELS = new Set(['co', 'com', 'net', 'org', 'gov', 'ac', 'edu']);
 const DEFAULT_MAX_RECORDS = 10;
 const MAX_RECORDS_CAP = 20;
+
+function foldLatinMarks(value: string): string {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/(\p{Script=Latin})[\u0300-\u036f]+/gu, '$1');
+}
+
+function compactPublisherToken(value: string): string {
+  return foldLatinMarks(value)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+function sourceDomainStem(source: string, url: string): string {
+  let host = String(source || '').trim().toLowerCase();
+  if (!host && url) {
+    try {
+      host = new URL(url).hostname.toLowerCase();
+    } catch {
+      host = '';
+    }
+  }
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length >= 3 && parts[parts.length - 1]!.length === 2 && COUNTRY_SECOND_LEVEL_LABELS.has(parts[parts.length - 2]!)) {
+    parts.splice(-2);
+  } else if (parts.length >= 2) {
+    parts.pop();
+  }
+  return compactPublisherToken(parts[parts.length - 1] ?? '');
+}
+
+function suffixMatchesPublisher(suffix: string, source: string, url: string): boolean {
+  const hostStem = sourceDomainStem(source, url);
+  const suffixToken = compactPublisherToken(suffix);
+  if (hostStem.length < 3 || suffixToken.length < 3) return false;
+  const suffixWithoutThe = suffixToken.startsWith('the') && suffixToken.length > 5
+    ? suffixToken.slice(3)
+    : suffixToken;
+  return hostStem === suffixToken
+    || hostStem === suffixWithoutThe
+    || PUBLISHER_NAME_LABELS.some((label) => suffixToken === `${hostStem}${label}`)
+    || (hostStem.length >= 4 && suffixToken.includes(hostStem));
+}
+
+/** Exported for the parity test against `gdeltHeadlineDedupeKey`. */
+export function topicHeadlineKey(title: string, source = '', url = ''): string {
+  let text = String(title || '').trim();
+  const suffixMatch = text.match(TRAILING_PUBLISHER_SUFFIX_RE);
+  if (suffixMatch && suffixMatch.index !== undefined) {
+    const prefix = text.slice(0, suffixMatch.index).trim();
+    const prefixWords = prefix.split(/\s+/).filter(Boolean).length;
+    if (prefix.length >= 20 && prefixWords >= 4 && suffixMatchesPublisher(suffixMatch[1]!, source, url)) {
+      text = prefix;
+    }
+  }
+  return foldLatinMarks(text)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+/**
+ * Collapse verbatim syndicated copies (including source-matched trailing
+ * publisher tags) before applying the per-topic display cap. Mirrors
+ * `gdeltHeadlineDedupeKey` in `scripts/_gdelt-bulk-materializer.mjs` so cached
+ * snapshots written before the next seeder tick still serve distinct stories.
+ */
+export function dedupeTopicArticles(articles: GdeltArticle[], maxRecords: number): GdeltArticle[] {
+  const limit = boundedMaxRecords(maxRecords);
+  const seenUrls = new Set<string>();
+  const seenHeadlines = new Set<string>();
+  const out: GdeltArticle[] = [];
+  for (const article of articles) {
+    if (seenUrls.has(article.url)) continue;
+    seenUrls.add(article.url);
+    const headlineKey = topicHeadlineKey(article.title, article.source, article.url);
+    if (headlineKey) {
+      if (seenHeadlines.has(headlineKey)) continue;
+      seenHeadlines.add(headlineKey);
+    }
+    out.push(article);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
 
 /** ISO-2 code from a `country:XX` query, or null for every other query. */
 export function parseCountryQuery(query: unknown): string | null {
@@ -181,10 +258,16 @@ export async function searchGdeltDocuments(
       return await searchCountryArticles(req.query, countryCode, req.maxRecords);
     }
 
-    const seeded = await getCachedJson(SEEDED_KEY, true) as SeededGdeltData | null;
-    if (!seeded?.topics?.length) {
-      // Distinct signal: seed is missing/expired, not "no articles matched".
-      // Clients should show a graceful empty state rather than retrying.
+    const read = await readCachedJson(SEEDED_KEY, true);
+    if (read.status === 'error') {
+      logCacheReadError(SEEDED_KEY, read.error);
+      return { articles: [], query: req.query, error: 'seed-read-failed' };
+    }
+    // Invalid articles are dropped per topic (the seeder can write an empty
+    // title); only a missing, malformed or all-invalid snapshot is unavailable.
+    const seeded = read.status === 'hit' ? normalizeGdeltTopicSnapshot(read.value) : null;
+    if (!seeded) {
+      // Distinct signal: seed is missing/expired/malformed, not "no articles matched".
       return { articles: [], query: req.query, error: 'seed-unavailable' };
     }
 
@@ -197,13 +280,12 @@ export async function searchGdeltDocuments(
       return { articles: [], query: req.query, error: '' };
     }
 
-    const maxRecords = boundedMaxRecords(req.maxRecords);
     return {
-      articles: match.articles.slice(0, maxRecords),
+      articles: dedupeTopicArticles(match.articles, req.maxRecords),
       query: req.query,
       error: '',
     };
   } catch {
-    return { articles: [], query: req.query, error: '' };
+    return { articles: [], query: req.query, error: 'seed-read-failed' };
   }
 }

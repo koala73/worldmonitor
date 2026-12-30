@@ -8,6 +8,9 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Read before .env is sourced, which would overwrite it (used below).
+_caller_api_base_url="${API_BASE_URL:-}"
+
 # Load REDIS_TOKEN (and any seeder API keys present) from .env so the
 # host-side seeders can talk to the REST proxy with the same bearer the
 # compose stack is using. Defaults removed in #3804 — the seeders fail-loud
@@ -37,21 +40,43 @@ if [ -z "${UPSTASH_REDIS_REST_TOKEN:-}" ]; then
 fi
 export UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN
 
-# Source API keys from docker-compose.override.yml if present.
-# These keys are configured for the container but seeders run on the host.
+# The Compose stack ships no notification-relay worker, so seeders do not queue
+# notification events unless .env says a worker is attached (#12779).
+RELAY_NOTIFICATIONS_ENABLED="${RELAY_NOTIFICATIONS_ENABLED:-false}"
+export RELAY_NOTIFICATIONS_ENABLED
+
+# Source API keys from docker-compose.override.yml if present (values in .env
+# are already loaded above). These keys are configured for the container but
+# seeders run on the host.
 OVERRIDE="$PROJECT_DIR/docker-compose.override.yml"
 if [ -f "$OVERRIDE" ]; then
   _env_tmp=$(mktemp)
-  grep -E '^\s+[A-Z_]+:' "$OVERRIDE" \
-    | grep -v '#' \
-    | sed 's/^\s*//' \
-    | sed 's/: */=/' \
-    | sed "s/[\"']//g" \
-    | grep -E '^(NASA_FIRMS|GROQ|AISSTREAM|FRED|FINNHUB|EIA|ACLED_ACCESS_TOKEN|ACLED_EMAIL|ACLED_PASSWORD|CLOUDFLARE|AVIATIONSTACK|OPENAQ_API_KEY|WAQI_API_KEY|OPENROUTER_API_KEY|LLM_API_URL|LLM_API_KEY|LLM_MODEL|OLLAMA_API_URL|OLLAMA_MODEL)' \
-    | sed 's/^/export /' > "$_env_tmp"
+  # POSIX character classes: BSD sed (macOS) has no \s. A quoted value is
+  # taken verbatim from between its quotes, so a "#" or " #" inside it is kept;
+  # an unquoted value loses a trailing "  # comment" (the SELF_HOSTING.md
+  # template once wrote one on every key). Empty values are skipped so a blank
+  # override line never clobbers a key already set in .env. Every value is
+  # single-quoted on export, so "$", "#" and spaces reach the seeder unchanged.
+  # The indentation strip runs in its own sed: "t" branches on any earlier
+  # successful substitution in the same script, including that one.
+  grep -E '^[[:space:]]+[A-Z_][A-Z0-9_]*:' "$OVERRIDE" \
+    | sed -e 's/^[[:space:]]*//' \
+    | sed -e 's/^\([A-Z_][A-Z0-9_]*\):[[:space:]]*"\([^"]*\)".*$/\1=\2/' -e t \
+          -e "s/^\([A-Z_][A-Z0-9_]*\):[[:space:]]*'\([^']*\)'.*\$/\1=\2/" -e t \
+          -e 's/[[:space:]]#.*$//' \
+          -e 's/[[:space:]]*$//' \
+          -e 's/:[[:space:]]*/=/' \
+    | grep -E '^[A-Z_][A-Z0-9_]*=.' \
+    | grep -E '^(NASA_FIRMS|AISSTREAM|FRED|FINNHUB|EIA|ALPHA_VANTAGE_API_KEY|ACLED_ACCESS_TOKEN|ACLED_EMAIL|ACLED_PASSWORD|CLOUDFLARE|AVIATIONSTACK|OPENSKY_CLIENT_ID|OPENSKY_CLIENT_SECRET|UCDP_ACCESS_TOKEN|OPENAQ_API_KEY|WAQI_API_KEY|OPENROUTER_API_KEY|LLM_API_URL|LLM_API_KEY|LLM_MODEL|OLLAMA_API_URL|OLLAMA_MODEL)' \
+    | sed -e "s/'/'\\\\''/g" -e "s/=/='/" -e "s/\$/'/" -e 's/^/export /' > "$_env_tmp"
   . "$_env_tmp"
   rm -f "$_env_tmp"
 fi
+# Seeders call the local stack by default, not production. A value the caller
+# exports wins over .env, which Compose also hands to the containers and which
+# holds a blank API_BASE_URL when copied from .env.example.
+API_BASE_URL="${_caller_api_base_url:-${API_BASE_URL:-http://localhost:${WM_PORT:-3000}}}"
+export API_BASE_URL
 # Per-seeder wall-clock cap for STANDALONE seeders. They run sequentially, so a
 # single upstream that hangs (e.g. a slow NOAA/NSIDC fetch that doesn't honour its
 # own AbortSignal and keeps the node process alive for an hour) would burn the rest
@@ -110,6 +135,11 @@ ok=0 fail=0 skip=0 timedout=0
 
 for f in "$SCRIPT_DIR"/seed-*.mjs; do
   name="$(basename "$f")"
+  # Dedicated weekly methodology validation bundle (Dockerfile.seed-bundle-resilience-validation):
+  # requires tsx's ESM loader in NODE_OPTIONS, server/ + data/, and a writable docs/ validation dir.
+  case "$name" in
+    seed-bundle-resilience-validation.mjs) continue ;;
+  esac
   printf "→ %s ... " "$name"
   output=$(run_seed "$f")
   rc=$?

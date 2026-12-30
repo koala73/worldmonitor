@@ -36,6 +36,22 @@ vi.mock('@/services/panel-gating', async (importOriginal) => ({
   hasPremiumAccess: () => gateMocks.isPro,
 }));
 
+// The panel's English copy, interpolated, so the label test reads what a viewer reads.
+// `catalogLoaded` false mimics first paint: only the eager en.shell.json subset resolves.
+const i18nMocks = vi.hoisted(() => ({ catalogLoaded: true }));
+vi.mock('@/services/i18n', async (importOriginal) => {
+  const { readFileSync } = await import('node:fs');
+  const en = JSON.parse(readFileSync('src/locales/en.json', 'utf8'));
+  const shell = JSON.parse(readFileSync('src/locales/en.shell.json', 'utf8'));
+  const lookupIn = (catalog: unknown, key: string): unknown => key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown>)?.[part], catalog);
+  return {
+    ...await importOriginal<typeof import('@/services/i18n')>(),
+    t: (key: string, params: Record<string, unknown> = {}) =>
+      String(lookupIn(i18nMocks.catalogLoaded ? en : shell, key) ?? key)
+        .replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(params[name] ?? '')),
+  };
+});
+
 vi.mock('@/services/hormuz-tracker', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/hormuz-tracker')>(),
   fetchHormuzTracker: serviceMocks.fetchTracker,
@@ -85,6 +101,7 @@ const dependencyResponse = {
 };
 
 beforeEach(() => {
+  i18nMocks.catalogLoaded = true;
   document.body.replaceChildren();
   localStorage.clear();
   gateMocks.isPro = true;
@@ -307,5 +324,329 @@ describe('HormuzPanel progressive vulnerability loading', () => {
     resolveDependencies(dependencyResponse);
     await Promise.resolve();
     await Promise.resolve();
+  });
+});
+
+describe('HormuzPanel dates from a tracker payload stored before the ISO seeder fix', () => {
+  const storedPayload = {
+    ...tracker,
+    updatedDate: '21.09.2026',
+    charts: [
+      {
+        label: 'crude_oil_outbound',
+        title: 'Crude Oil Outbound Shipments',
+        series: [
+          { date: 'November-01-2026', value: 4 },
+          { date: 'October-30-2026', value: 12 },
+          { date: 'October-31-2026', value: 7 },
+        ],
+      },
+      {
+        label: 'agriculture_inbound',
+        title: 'Agriculture Inbound Shipments',
+        series: [
+          { date: '2026-November-01', value: 0 },
+          { date: '2026-November-02', value: 5 },
+          { date: '2026-October-30', value: 164 },
+          { date: '2026-October-31', value: 82 },
+        ],
+      },
+    ],
+  };
+
+  async function serveFromRedis(stored: unknown): Promise<unknown> {
+    vi.stubEnv('UPSTASH_REDIS_REST_URL', 'https://redis.test');
+    vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', 'test-token');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: JSON.stringify(stored) }), { status: 200 })));
+    try {
+      // @ts-expect-error api/ edge handlers are plain JS without declaration files.
+      const { default: handler } = await import('../../api/supply-chain/hormuz-tracker.js');
+      const response: Response = await handler(new Request('https://www.worldmonitor.app/api/supply-chain/hormuz-tracker'));
+      expect(response.status).toBe(200);
+      return await response.json();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it('labels each chart with the latest day as MM-DD and draws bars oldest first', async () => {
+    gateMocks.isPro = false;
+    serviceMocks.fetchTracker.mockResolvedValue(await serveFromRedis(storedPayload));
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => {
+      expect(panel.getElement().querySelectorAll('.hz-chart')).toHaveLength(2);
+    });
+    const charts = [...panel.getElement().querySelectorAll('.hz-chart')];
+    const latestLabels = charts.map((chart) => chart.querySelector(':scope > div > span:last-child')?.textContent?.split('·').pop()?.trim());
+    expect(latestLabels).toEqual(['11-01', '11-02']);
+    const barDates = charts.map((chart) => [...chart.querySelectorAll('rect.hbar')].map((bar) => bar.getAttribute('data-date')));
+    expect(barDates).toEqual([
+      ['2026-10-30', '2026-10-31', '2026-11-01'],
+      ['2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02'],
+    ]);
+  });
+});
+
+describe('HormuzPanel shipment index labels', () => {
+  it('dates the header by the daily series, not by the WTO commentary', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      updatedDate: '2026-09-21',
+      status: 'disrupted' as const,
+      charts: [
+        { label: 'crude_oil_outbound', title: 'Crude Oil Outbound Shipments', series: [{ date: '2026-11-13', value: 0 }, { date: '2026-11-14', value: 0 }] },
+        { label: 'agriculture_inbound', title: 'Agriculture Inbound Shipments', series: [{ date: '2026-11-14', value: 93 }, { date: '2026-11-15', value: 0 }] },
+      ],
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Crude Oil Outbound Shipments'));
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('Daily data to 2026-11-15');
+    expect(text).toContain('WTO commentary 2026-09-21');
+    panel.destroy();
+  });
+
+  it('says a series with no shipments has none, instead of drawing an empty chart', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: 'disrupted' as const,
+      charts: [
+        { label: 'crude_oil_outbound', title: 'Crude Oil Outbound Shipments', series: [{ date: '2026-10-17', value: 0 }, { date: '2026-11-14', value: 0 }] },
+        { label: 'agriculture_inbound', title: 'Agriculture Inbound Shipments', series: [{ date: '2026-10-17', value: 81 }, { date: '2026-11-15', value: 0 }] },
+      ],
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Crude Oil Outbound Shipments'));
+    const charts = [...panel.getElement().querySelectorAll<HTMLElement>('.hz-chart')];
+    expect(charts).toHaveLength(2);
+    expect(charts[0]!.textContent).toContain('No shipments recorded 10-17 to 11-14');
+    expect(charts[0]!.querySelector('svg'), 'an all-zero series draws no bars').toBeNull();
+    expect(charts[1]!.textContent).not.toContain('No shipments recorded');
+    expect(charts[1]!.querySelector('svg')).not.toBeNull();
+    panel.destroy();
+  });
+
+  it('relabels the tracker when the full English catalog lands after it rendered', async () => {
+    const { I18N_RESOURCES_LOADED_EVENT } = await import('@/services/i18n');
+    i18nMocks.catalogLoaded = false;
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      updatedDate: '2026-09-21',
+      charts: [{ label: 'lng_outbound', title: 'LNG Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] }],
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('components.hormuzTracker.analysisDate'));
+
+    i18nMocks.catalogLoaded = true;
+    window.dispatchEvent(new CustomEvent(I18N_RESOURCES_LOADED_EVENT, { detail: { language: 'en' } }));
+
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('WTO commentary 2026-09-21'));
+    expect(panel.getElement().textContent).not.toContain('components.hormuzTracker.');
+    panel.destroy();
+  });
+
+  it('keeps the error and its retry when the catalog lands after a failed refresh', async () => {
+    const { I18N_RESOURCES_LOADED_EVENT } = await import('@/services/i18n');
+    serviceMocks.fetchTracker.mockResolvedValueOnce({
+      ...tracker,
+      charts: [{ label: 'lng_outbound', title: 'LNG Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] }],
+    }).mockResolvedValueOnce(null);
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('LNG Outbound Shipments'));
+    expect(await panel.fetchData()).toBe(false);
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Hormuz data unavailable'));
+
+    window.dispatchEvent(new CustomEvent(I18N_RESOURCES_LOADED_EVENT, { detail: { language: 'en' } }));
+    // Panel content writes commit after a 150ms debounce; let any redraw land.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const text = panel.getElement().textContent ?? '';
+    expect(text, 'the failed refresh stays visible').toContain('Hormuz data unavailable');
+    expect(text, 'the old snapshot is not shown as current').not.toContain('LNG Outbound Shipments');
+    panel.destroy();
+  });
+
+  it('leaves an in-flight refresh loading when the catalog lands', async () => {
+    const { I18N_RESOURCES_LOADED_EVENT } = await import('@/services/i18n');
+    const fresh = {
+      ...tracker,
+      charts: [{ label: 'lng_outbound', title: 'LNG Fresh Shipments', series: [{ date: '2026-11-02', value: 3 }] }],
+    };
+    let resolveRefresh: (value: typeof fresh) => void = () => undefined;
+    serviceMocks.fetchTracker.mockResolvedValueOnce({
+      ...tracker,
+      charts: [{ label: 'lng_outbound', title: 'LNG Outbound Shipments', series: [{ date: '2026-11-01', value: 0 }] }],
+    }).mockImplementationOnce(() => new Promise((resolve) => { resolveRefresh = resolve; }));
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('LNG Outbound Shipments'));
+    const refresh = panel.fetchData();
+
+    window.dispatchEvent(new CustomEvent(I18N_RESOURCES_LOADED_EVENT, { detail: { language: 'en' } }));
+    // Panel content writes commit after a 150ms debounce; let any redraw land.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(panel.getElement().textContent, 'the old snapshot does not replace the loading state').not.toContain('LNG Outbound Shipments');
+
+    resolveRefresh(fresh);
+    expect(await refresh).toBe(true);
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('LNG Fresh Shipments'));
+    panel.destroy();
+  });
+});
+
+describe('HormuzPanel status badge', () => {
+  it('renders an unexpected status as text, not markup, in the normal tone', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: '<img src=x onerror="window.__hz=1">' as unknown as 'open',
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.wm-badge')).not.toBeNull());
+    const badge = panel.getElement().querySelector<HTMLElement>('.wm-badge')!;
+    expect(panel.getElement().querySelector('img')).toBeNull();
+    expect(badge.textContent).toBe('<IMG SRC=X ONERROR="WINDOW.__HZ=1">');
+    expect(badge.getAttribute('style')).toContain('var(--semantic-normal)');
+    panel.destroy();
+  });
+});
+
+describe('HormuzPanel liveMonitor enrichment', () => {
+  const liveMonitor = {
+    fetchedAt: Date.parse('2026-12-03T03:05:00Z'),
+    lastPoll: '2026-12-03T03:01:20+00:00',
+    summary: {
+      periodHours: 24,
+      totalCrossings: 22,
+      inbound: 7,
+      outbound: 15,
+      outboundIran: 3,
+      outboundOman: 0,
+      outboundUnidentified: 12,
+      inStrait: 12,
+      persianGulfShips: 1938,
+      gulfOfOmanShips: 833,
+      totalShips: 2771,
+      oilExportBarrels24h: 0,
+      oilExportCrudeBarrels24h: 0,
+      oilExportPetrochemBarrels24h: 0,
+    },
+    flows: {
+      strait24hMbd: 0,
+      strait7dAvgMbd: 0.47,
+      fujairah24hMbd: 2.83,
+      fujairah7dAvgMbd: 2.94,
+      stsExports24hMbd: 0,
+      stsExports7dAvgMbd: 1.26,
+      totalMeasured24hMbd: 2.83,
+      totalMeasured7dAvgMbd: 4.67,
+      prewarStraitMbd: 20,
+      prewarFujairahMbd: 1.2,
+      prewarTotalMbd: 21.2,
+      gas7dAvgKt: 18,
+      dryCargo24hKt: 183,
+      dryCargo7dAvgKt: 195,
+      dryCargoIn24hKt: 31,
+      dryCargoOut24hKt: 152,
+    },
+    daily: {
+      crossings: [{ date: '2026-12-02', inbound: 9, outbound: 13, inStrait: 36 }],
+      oil: [{ date: '2026-12-02', crudeBarrels: 0, petrochemBarrels: 659_938, totalBarrels: 659_938, ships: 3 }],
+      gas: [{ date: '2026-12-02', tons: 52_226, ships: 1 }],
+      dryCargo: [{ date: '2026-12-02', inTons: 67_365, outTons: 107_697, totalTons: 175_062, ships: 13 }],
+      fujairah: [{ date: '2026-12-02', barrels: 2_830_579, calls: 2 }],
+      stsExports: [{ date: '2026-12-02', barrels: 833_496, transfers: 2 }],
+    },
+    sanctionedCrossings24h: 2,
+    sanctionsSource: 'OFAC/US-CSL/SEMA (WorldMonitor)',
+    attribution: {
+      source: 'Hormuz Ship Monitor (hormuz.data-tracking.net)',
+      url: 'https://hormuz.data-tracking.net/',
+      license: 'CC BY 4.0',
+    },
+  };
+
+  it('renders Oil Leaving the Gulf flow table, KPI strip, sanctioned badge, and toggles to WTO tab', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: 'disrupted',
+      liveMonitor,
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.hz-live-summary')).not.toBeNull());
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('Oil Leaving the Gulf (mb/d)');
+    expect(text).toContain('Fujairah Bypass');
+    expect(text).toContain('GoO STS Exports');
+    expect(text).toContain('4.67');
+    expect(text).toContain('Iran 3 · Oman 0 · Dark-gap 12');
+    expect(text).toContain('Sanctioned 24h: 2');
+    expect(text).toContain('Measured Gulf Oil (Strait + Fujairah + STS)');
+    expect(text).toContain('Hormuz Ship Monitor (hormuz.data-tracking.net)');
+
+    const wtoBtn = panel.getElement().querySelector<HTMLButtonElement>('[data-hz-tab="wto"]');
+    expect(wtoBtn).not.toBeNull();
+    wtoBtn!.click();
+
+    await vi.waitFor(() => expect(panel.getElement().textContent).toContain('Crude oil transit'));
+    expect(panel.getElement().textContent).toContain('Shipment index by volume');
+    panel.destroy();
+  });
+
+  it('defaults to WTO tab and labels live poll as stale when liveMonitor.stale is true', async () => {
+    serviceMocks.fetchTracker.mockResolvedValue({
+      ...tracker,
+      status: 'disrupted',
+      liveMonitor: { ...liveMonitor, stale: true },
+    });
+    serviceMocks.fetchDependencies.mockResolvedValue(dependencyResponse);
+
+    const panel = new HormuzPanel();
+    document.body.append(panel.getElement());
+    await panel.fetchData();
+
+    await vi.waitFor(() => expect(panel.getElement().querySelector('.hz-live-summary')).not.toBeNull());
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('(stale)');
+    expect(text).toContain('STALE (>6h)');
+    expect(text).toContain('Crude oil transit');
+    const wtoBtn = panel.getElement().querySelector<HTMLButtonElement>('[data-hz-tab="wto"]');
+    expect(wtoBtn?.getAttribute('aria-pressed')).toBe('true');
+    panel.destroy();
   });
 });

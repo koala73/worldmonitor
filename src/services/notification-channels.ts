@@ -1,25 +1,65 @@
 import { getClerkToken, getCurrentClerkUser } from '@/services/clerk';
 import {
+  getWatchlistAlertScope,
+  normalizeWatchlistAlertTickers,
+  sameWatchlistAlertTickers,
+  type MarketWatchlistPreferences,
+} from '@/services/market-watchlist';
+import {
   billingVerificationRetryDelayMs,
   readBillingVerificationCode,
 } from '@/services/billing-retry';
 import { SITE_VARIANT } from '@/config/variant';
+import { SerializedAsyncQueue } from '@/utils/serialized-async-queue';
+import type { ReservoirAlertSettings, RuleEnabledIntent, RuleSaveResult } from '../../shared/alert-rule-shape';
 
-export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'webhook' | 'web_push';
+export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'notion' | 'webhook' | 'web_push';
+export type NotionWriteMode = 'create_page' | 'update_latest_brief';
 export type Sensitivity = 'all' | 'high' | 'critical';
 export type QuietHoursOverride = 'critical_only' | 'silence_all' | 'batch_on_wake';
 export type DigestMode = 'realtime' | 'daily' | 'twice_daily' | 'weekly';
+
+export interface NotionTargetOption {
+  id: string;
+  type: 'page' | 'data_source';
+  title: string;
+  titleProperty?: string;
+  url?: string;
+}
+
+export interface NotionTargetListResult {
+  targets: NotionTargetOption[];
+  hasMore: boolean;
+  nextCursor?: string;
+  linkedAt?: number;
+}
+
+export class NotionConnectionChangedError extends Error {
+  constructor(message = 'Notion connection changed. Reloading destinations.') {
+    super(message);
+    this.name = 'NotionConnectionChangedError';
+  }
+}
 
 export interface NotificationChannel {
   channelType: ChannelType;
   verified: boolean;
   linkedAt: number;
+  deliveryFailure?: { count: number; firstFailedAt: number; lastError: string; disabledAt?: number };
   chatId?: string;
   email?: string;
   slackChannelName?: string;
   slackTeamName?: string;
   slackConfigurationUrl?: string;
+  notionWorkspaceName?: string;
+  notionTargetId?: string;
+  notionTargetType?: 'page' | 'data_source';
+  notionTargetTitle?: string;
+  notionTitleProperty?: string;
+  notionWriteMode?: NotionWriteMode;
   webhookLabel?: string;
+  /** True when deliveries carry an X-WM-Signature (channel has a signing secret). */
+  webhookSigned?: boolean;
   // web_push identity fields
   endpoint?: string;
   p256dh?: string;
@@ -47,6 +87,13 @@ export interface AlertRule {
   // Optional watchlist ticker-scope (#4922 U3). OPT-IN scoped, unlike
   // countries: empty/absent → NO watchlist_story_alert delivery.
   tickers?: string[];
+  // Optional chokepoint-scope for the opt-in chokepoint_disruption event
+  // (#9217). Empty/absent → every chokepoint.
+  chokepoints?: string[];
+  // Watched-site ids for the opt-in watched-site alerts. Empty/absent → none.
+  orbitalSites?: string[];
+  // Opt-in reservoir level alert: the reservoirs followed and the criteria. Empty/absent → none.
+  reservoirAlert?: ReservoirAlertSettings;
 }
 
 export interface ChannelsData {
@@ -176,6 +223,7 @@ async function authFetch(
   init?: RequestInit,
   expectedUserId?: string,
   waitSignal?: AbortSignal | null,
+  perAttemptTimeoutMs?: number,
 ): Promise<Response> {
   // Pin the identity for the whole call, including the retry. `expectedUserId`
   // is opt-in and most callers in this file omit it (every setter reached from
@@ -186,7 +234,10 @@ async function authFetch(
   // current when the call started gives those callers the same protection the
   // activation wizard asks for explicitly.
   const pinnedUserId = expectedUserId ?? clientDeps.getCurrentClerkUser()?.id;
-  const first = await sendOnce(path, init, pinnedUserId);
+  const attemptInit = (): RequestInit | undefined => perAttemptTimeoutMs
+    ? { ...init, signal: AbortSignal.timeout(perAttemptTimeoutMs) }
+    : init;
+  const first = await sendOnce(path, attemptInit(), pinnedUserId);
   if (first.status !== 503) return first;
 
   // No identity could be pinned — `getCurrentClerkUser()` is a synchronous
@@ -206,7 +257,7 @@ async function authFetch(
   if (delayMs === null) return first;
 
   await clientDeps.sleep(delayMs, waitSignal ?? init?.signal ?? null);
-  return sendOnce(path, init, pinnedUserId);
+  return sendOnce(path, attemptInit(), pinnedUserId);
 }
 
 export async function getChannelsData(
@@ -269,43 +320,152 @@ export async function setEmailChannel(
   }
 }
 
-export async function setSlackChannel(
-  webhookEnvelope: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  const res = await authFetch('/api/notification-channels', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'set-channel', channelType: 'slack', webhookEnvelope }),
-  }, undefined, signal);
-  if (!res.ok) throw new Error(`set slack channel: ${res.status}`);
-}
-
 export async function setWebhookChannel(
   webhookUrl: string,
   label?: string,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<{ signingSecret: string | null }> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'set-channel', channelType: 'webhook', webhookEnvelope: webhookUrl, webhookLabel: label }),
   }, undefined, signal);
   if (!res.ok) throw new Error(`set webhook channel: ${res.status}`);
+  const data = await res.json().catch(() => null) as { signingSecret?: unknown } | null;
+  return { signingSecret: typeof data?.signingSecret === 'string' ? data.signingSecret : null };
 }
 
-export async function startSlackOAuth(signal?: AbortSignal): Promise<string> {
+export interface ChannelOAuthLaunch {
+  oauthUrl: string;
+  browserBinding: { url: string; token: string };
+}
+
+export async function startSlackOAuth(signal?: AbortSignal): Promise<ChannelOAuthLaunch> {
   const res = await authFetch('/api/slack/oauth/start', { method: 'POST', signal });
   if (!res.ok) throw new Error(`slack oauth start: ${res.status}`);
-  const data = await res.json() as { oauthUrl: string };
-  return data.oauthUrl;
+  const data = await res.json() as ChannelOAuthLaunch;
+  return data;
 }
 
-export async function startDiscordOAuth(signal?: AbortSignal): Promise<string> {
+export async function startDiscordOAuth(signal?: AbortSignal): Promise<ChannelOAuthLaunch> {
   const res = await authFetch('/api/discord/oauth/start', { method: 'POST', signal });
   if (!res.ok) throw new Error(`discord oauth start: ${res.status}`);
-  const data = await res.json() as { oauthUrl: string };
-  return data.oauthUrl;
+  const data = await res.json() as ChannelOAuthLaunch;
+  return data;
+}
+
+const notionConfigSaveQueue = new SerializedAsyncQueue();
+
+export async function startNotionOAuth(signal?: AbortSignal): Promise<ChannelOAuthLaunch> {
+  const res = await authFetch('/api/notion/oauth/start', { method: 'POST', signal });
+  if (!res.ok) {
+    throw new Error(await notionResponseErrorMessage(res, 'Could not start Notion connection. Please try again.'));
+  }
+  const data = await res.json() as ChannelOAuthLaunch;
+  return data;
+}
+
+export async function listNotionTargets(
+  signal?: AbortSignal,
+  opts?: { cursor?: string; query?: string },
+): Promise<NotionTargetListResult> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'list-notion-targets',
+      ...(opts?.cursor ? { cursor: opts.cursor } : {}),
+      ...(opts?.query ? { query: opts.query } : {}),
+    }),
+    signal,
+  });
+  if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not load Notion pages. Please try again.'));
+  const data = await res.json().catch(() => null) as {
+    targets?: unknown;
+    hasMore?: unknown;
+    nextCursor?: unknown;
+    linkedAt?: unknown;
+  } | null;
+  return {
+    targets: Array.isArray(data?.targets) ? (data.targets as NotionTargetOption[]) : [],
+    hasMore: data?.hasMore === true,
+    ...(typeof data?.nextCursor === 'string' && data.nextCursor ? { nextCursor: data.nextCursor } : {}),
+    ...(typeof data?.linkedAt === 'number' && Number.isFinite(data.linkedAt) ? { linkedAt: data.linkedAt } : {}),
+  };
+}
+
+export async function saveNotionConfig(
+  config: {
+    notionTargetId: string;
+    notionTargetType: 'page' | 'data_source';
+    notionTargetTitle?: string;
+    notionTitleProperty?: string;
+    notionWriteMode: NotionWriteMode;
+    expectedLinkedAt?: number;
+  },
+  expectedUserIdOrSignal?: string | AbortSignal,
+  maybeSignal?: AbortSignal,
+): Promise<void> {
+  const expectedUserId = typeof expectedUserIdOrSignal === 'string'
+    ? expectedUserIdOrSignal
+    : clientDeps.getCurrentClerkUser()?.id;
+  const signal = expectedUserIdOrSignal instanceof AbortSignal ? expectedUserIdOrSignal : maybeSignal;
+  await notionConfigSaveQueue.run(async () => {
+    if (signal?.aborted) {
+      throw signal.reason ?? new Error('Aborted');
+    }
+    const res = await authFetch('/api/notification-channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set-notion-config', ...config }),
+    }, expectedUserId, signal, 15_000);
+    if (res.status === 409) {
+      throw new NotionConnectionChangedError(
+        await notionResponseErrorMessage(res, 'Notion connection changed. Reloading destinations.'),
+      );
+    }
+    if (!res.ok) throw new Error(await notionResponseErrorMessage(res, 'Could not save Notion settings. Please try again.'));
+  });
+}
+
+async function notionResponseErrorMessage(res: Response, fallback: string): Promise<string> {
+  const failure = await res.json().catch(() => null) as { error?: unknown } | null;
+  if ((res.status === 400 || res.status === 401 || res.status === 404 || res.status === 409 || res.status === 503)
+    && typeof failure?.error === 'string' && failure.error) {
+    return failure.error;
+  }
+  return fallback;
+}
+
+async function responseErrorMessage(res: Response, fallback: string): Promise<string> {
+  const failure = await res.json().catch(() => null) as { error?: unknown } | null;
+  return res.status === 400 && typeof failure?.error === 'string' && failure.error ? failure.error : fallback;
+}
+
+/** Microsoft Teams Workflows webhook (#9215). The gateway rejects non-Microsoft hosts with a 400 and a reason. */
+export async function setTeamsChannel(
+  webhookUrl: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'set-channel', channelType: 'teams', webhookEnvelope: webhookUrl }),
+  }, undefined, signal);
+  if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not connect Teams. Please try again.'));
+}
+
+/** Queue a test notification to a connected channel (Teams or Notion). */
+export async function sendChannelTest(
+  channelType: 'teams' | 'notion',
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'send-test', channelType }),
+  }, undefined, signal);
+  if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not send a test message. Please try again.'));
 }
 
 export async function deleteChannel(
@@ -320,16 +480,31 @@ export async function deleteChannel(
   if (!res.ok) throw new Error(`delete channel: ${res.status}`);
 }
 
+/** A rule save. With `enabledIntent` the server decides `enabled` (#10976). */
+export type AlertRuleSave = AlertRule & { enabledIntent?: RuleEnabledIntent };
+
 export async function saveAlertRules(
-  rules: AlertRule,
+  rules: AlertRuleSave,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<Partial<RuleSaveResult>> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'set-alert-rules', ...rules }),
   }, undefined, signal);
-  if (!res.ok) throw new Error(`save alert rules: ${res.status}`);
+  if (res.ok) return await res.json().catch(() => ({})) as Partial<RuleSaveResult>;
+  // Mirror setNotificationConfig: the relay may return structured 400
+  // INCOMPATIBLE_DELIVERY when legacy set-alert-rules hits the
+  // (realtime, high|all) gate. Route that to IncompatibleDeliveryError so the
+  // settings UI can show the helper text instead of a generic save failure.
+  let body: { error?: string; message?: string } = {};
+  try { body = await res.json(); } catch { /* keep default */ }
+  if (res.status === 400 && body.error === 'INCOMPATIBLE_DELIVERY') {
+    throw new IncompatibleDeliveryError(
+      body.message ?? 'Real-time delivery requires Critical sensitivity.',
+    );
+  }
+  throw new Error(`save alert rules: ${res.status}`);
 }
 
 export async function setQuietHours(settings: {
@@ -364,65 +539,38 @@ export async function setDigestSettings(settings: {
   if (!res.ok) throw new Error(`set digest settings: ${res.status}`);
 }
 
-/**
- * Watchlist story alerts (#4922 U3): re-sync the alert rule's ticker-scope
- * after the user edits their market watchlist.
- *
- * No-ops (without any network write) unless the user's rule is enabled AND
- * has opted into 'watchlist_story_alert' — callers additionally gate on
- * PRO tier + signed-in state before invoking, so free/anon watchlist edits
- * never generate 4xx traffic against the PRO-gated endpoint.
- */
-const WATCHLIST_TICKERS_MAX = 50;
-const WATCHLIST_TICKER_RE = /^[A-Z][A-Z0-9&-]{0,11}(\.[A-Z]{1,3})?$/;
+const watchlistSyncQueue = new SerializedAsyncQueue();
 
-function normalizeWatchlistTickers(input: readonly string[] | undefined): string[] {
-  const cleaned: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of input ?? []) {
-    if (typeof raw !== 'string') continue;
-    const upper = raw.trim().toUpperCase();
-    if (!WATCHLIST_TICKER_RE.test(upper)) continue;
-    if (seen.has(upper)) continue;
-    seen.add(upper);
-    cleaned.push(upper);
-  }
-  return cleaned.slice(0, WATCHLIST_TICKERS_MAX);
-}
-
-function tickerSetsEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const bSet = new Set(b);
-  return a.every((ticker) => bSet.has(ticker));
-}
-
-export type WatchlistTickerSyncPayload = Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'sensitivity' | 'channels'> & {
-  tickers: string[];
-};
-
-export function buildWatchlistTickerSyncPayload(rule: AlertRule | undefined, symbols: string[]): WatchlistTickerSyncPayload | null {
-  if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return null;
-  const tickers = normalizeWatchlistTickers(symbols);
-  if (tickerSetsEqual(normalizeWatchlistTickers(rule.tickers), tickers)) return null;
-  return {
-    variant: rule.variant,
-    enabled: rule.enabled,
-    eventTypes: rule.eventTypes,
-    sensitivity: rule.sensitivity,
-    channels: rule.channels,
-    // countries / aiDigestEnabled omitted on purpose — preserve-on-omit.
-    tickers,
-  };
-}
-
-export async function syncWatchlistTickersToAlertRule(
-  symbols: string[],
+export async function saveWatchlistAlertScope(
+  scope: { variant: string; tickers: string[]; expectedWatchlistTickers?: string[] },
+  expectedUserId: string,
   signal?: AbortSignal,
+): Promise<string[] | null> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'sync-watchlist-tickers', ...scope }),
+  }, expectedUserId, signal);
+  if (!res.ok) throw new Error(`sync watchlist tickers: ${res.status}`);
+  // The rule's stored scope after the call, which a skipped compare-and-set
+  // leaves unchanged; null when no enabled rule is opted in.
+  const body = await res.json().catch(() => null) as { tickers?: unknown } | null;
+  return Array.isArray(body?.tickers) ? normalizeWatchlistAlertTickers(body.tickers as string[]) : null;
+}
+
+/** Re-sync the ticker scope of an enabled watchlist story alert after a watchlist edit. */
+export async function syncWatchlistTickersToAlertRule(
+  preferences: MarketWatchlistPreferences,
+  expectedUserId: string,
 ): Promise<void> {
-  const data = await getChannelsData(undefined, signal);
-  const payload = buildWatchlistTickerSyncPayload(data.alertRules?.[0], symbols);
-  if (!payload) return;
-  await saveAlertRules(payload, signal);
+  await watchlistSyncQueue.run(async () => {
+    const { alertRules } = await getChannelsData(expectedUserId);
+    const rule = alertRules.find((candidate) => candidate.variant === SITE_VARIANT);
+    if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return;
+    const { tickers } = getWatchlistAlertScope(preferences);
+    if (sameWatchlistAlertTickers(tickers, normalizeWatchlistAlertTickers(rule.tickers))) return;
+    await saveWatchlistAlertScope({ variant: rule.variant, tickers }, expectedUserId);
+  });
 }
 
 /**
@@ -447,6 +595,7 @@ export class IncompatibleDeliveryError extends Error {
 export async function setNotificationConfig(args: {
   variant: string;
   enabled?: boolean;
+  enabledIntent?: RuleEnabledIntent;
   eventTypes?: string[];
   sensitivity?: Sensitivity;
   channels?: ChannelType[];
@@ -456,13 +605,18 @@ export async function setNotificationConfig(args: {
   digestTimezone?: string;
   countries?: string[];
   tickers?: string[];
-}, expectedUserId?: string, signal?: AbortSignal): Promise<void> {
+  chokepoints?: string[];
+  orbitalSites?: string[];
+  reservoirAlert?: ReservoirAlertSettings;
+  /** Scope a rule with no stored countries to the followed countries, server-side (#10873). */
+  seedCountriesFromFollowed?: boolean;
+}, expectedUserId?: string, signal?: AbortSignal): Promise<Partial<RuleSaveResult>> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'set-notification-config', ...args }),
   }, expectedUserId, signal);
-  if (res.ok) return;
+  if (res.ok) return await res.json().catch(() => ({})) as Partial<RuleSaveResult>;
   let body: { error?: string; message?: string } = {};
   try { body = await res.json(); } catch { /* keep default */ }
   if (res.status === 400 && body.error === 'INCOMPATIBLE_DELIVERY') {

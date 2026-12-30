@@ -23,7 +23,7 @@
  * do NOT need a `touchProMcpTokenLastUsedFireAndForget` helper here.
  */
 
-import { deleteRedisKey } from './redis';
+import { deleteRedisKey } from './redis.js';
 
 /** Negative-cache TTL: 60s — short enough that a re-issued tokenId (vanishingly
  *  rare given Convex IDs) becomes resolvable promptly, long enough to suppress
@@ -61,7 +61,7 @@ export interface ProMcpValidateResult {
  * F3 in the U7+U8 review pass.
  */
 export type ProMcpValidateUnion =
-  | { ok: 'valid'; userId: string }
+  | { ok: 'valid'; userId: string; claude?: boolean }
   | { ok: 'revoked' }
   | { ok: 'transient' };
 
@@ -180,10 +180,16 @@ async function writeNegCache(tokenId: string): Promise<void> {
  *     returns 503 (the OAuth flow is replayable — Claude will retry).
  *   - `config`: edge env missing. U5 returns 500.
  */
+export interface IssueProMcpTokenOptions {
+  redirectHost?: string;
+  isChatGpt?: boolean;
+}
+
 export async function issueProMcpTokenForUser(
   userId: string,
   clientId?: string,
   name?: string,
+  options?: IssueProMcpTokenOptions,
 ): Promise<ProMcpIssueResult> {
   const env = getConvexEnv();
   if (!env) {
@@ -198,7 +204,13 @@ export async function issueProMcpTokenForUser(
     resp = await fetch(`${env.siteUrl}/api/internal-issue-pro-mcp-token`, {
       method: 'POST',
       headers: convexHeaders(env.sharedSecret),
-      body: JSON.stringify({ userId, clientId, name }),
+      body: JSON.stringify({
+        userId,
+        clientId,
+        name,
+        ...(options?.redirectHost !== undefined ? { redirectHost: options.redirectHost } : {}),
+        ...(typeof options?.isChatGpt === 'boolean' ? { isChatGpt: options.isChatGpt } : {}),
+      }),
       signal: AbortSignal.timeout(CONVEX_TIMEOUT_MS),
     });
   } catch (err) {
@@ -258,7 +270,10 @@ export async function issueProMcpTokenForUser(
  * via the OAuth flow anyway). Use {@link validateProMcpTokenOrNull} for
  * that — it wraps this and maps `revoked|transient → null`.
  */
-export async function validateProMcpToken(tokenId: string): Promise<ProMcpValidateUnion> {
+export async function validateProMcpToken(
+  tokenId: string,
+  options: { recordUsage?: boolean; includeHostPolicy?: boolean } = {},
+): Promise<ProMcpValidateUnion> {
   if (!tokenId) return { ok: 'revoked' };
 
   // Step 1: negative-cache short-circuit.
@@ -273,7 +288,7 @@ export async function validateProMcpToken(tokenId: string): Promise<ProMcpValida
     resp = await fetch(`${env.siteUrl}/api/internal-validate-pro-mcp-token`, {
       method: 'POST',
       headers: convexHeaders(env.sharedSecret),
-      body: JSON.stringify({ tokenId }),
+      body: JSON.stringify({ tokenId, recordUsage: options.recordUsage, includeHostPolicy: options.includeHostPolicy }),
       signal: AbortSignal.timeout(CONVEX_TIMEOUT_MS),
     });
   } catch (err) {
@@ -305,7 +320,7 @@ export async function validateProMcpToken(tokenId: string): Promise<ProMcpValida
   }
 
   // Convex returns `null` for revoked / not-found / malformed-id; otherwise
-  // `{userId: string}`. Defensive-shape check before trusting.
+  // `{userId: string, claude?: boolean}`. Defensive-shape check before trusting.
   if (
     body &&
     typeof body === 'object' &&
@@ -314,7 +329,13 @@ export async function validateProMcpToken(tokenId: string): Promise<ProMcpValida
     (body as { userId: string }).userId.length > 0
   ) {
     // Step 3: positive — return WITHOUT caching.
-    return { ok: 'valid', userId: (body as { userId: string }).userId };
+    // During a rolling deploy an older Convex route omits the flag. Keep
+    // stock hidden until the grant check explicitly rules out Claude.
+    return {
+      ok: 'valid',
+      userId: (body as { userId: string }).userId,
+      ...(options.includeHostPolicy ? { claude: !('claude' in body && body.claude === false) } : {}),
+    };
   }
 
   // Step 4: negative — write sentinel and return revoked.
@@ -489,7 +510,7 @@ export function envPrefix(): string {
  * Seconds remaining until the next UTC midnight — used for the
  * `Retry-After` header on -32029 quota-exceeded responses.
  */
-export { secondsUntilUtcMidnight } from './api-key-rate-limit';
+export { secondsUntilUtcMidnight } from './api-key-rate-limit.js';
 
 /** Hard cap per UTC day for Pro MCP `tools/call`s. Plan default. */
 export const PRO_DAILY_QUOTA_LIMIT = 50;

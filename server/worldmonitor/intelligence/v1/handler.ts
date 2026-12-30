@@ -2,6 +2,8 @@ import type { IntelligenceServiceHandler } from '../../../../src/generated/serve
 
 import { getRiskScores } from './get-risk-scores';
 import { getCountryRisk } from './get-country-risk';
+import { getCountryHistory } from './get-country-history';
+import { getCountrySignalObservations } from './get-country-signal-observations';
 import { getPizzintStatus } from './get-pizzint-status';
 import { classifyEvent } from './classify-event';
 import { getCountryIntelBrief } from './get-country-intel-brief';
@@ -13,6 +15,7 @@ import { listSecurityAdvisories } from './list-security-advisories';
 import { listSatellites } from './list-satellites';
 import { listGpsInterference } from './list-gps-interference';
 import { listOrefAlerts } from './list-oref-alerts';
+import { listUkraineAlerts } from './list-ukraine-alerts';
 import { listTelegramFeed } from './list-telegram-feed';
 import { listXFeed } from './list-x-feed';
 import { getCompanyEnrichment } from './get-company-enrichment';
@@ -36,6 +39,8 @@ import { getIntelTimeline } from './get-intel-timeline';
 import { getSimilarEvents } from './get-similar-events';
 
 export const intelligenceHandler: IntelligenceServiceHandler = {
+  getCountrySignalObservations,
+  getCountryHistory,
   getRiskScores,
   getCountryRisk,
   getPizzintStatus,
@@ -49,6 +54,7 @@ export const intelligenceHandler: IntelligenceServiceHandler = {
   listSatellites,
   listGpsInterference,
   listOrefAlerts,
+  listUkraineAlerts,
   listTelegramFeed,
   listXFeed,
   getCompanyEnrichment,

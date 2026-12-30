@@ -19,6 +19,9 @@ export interface ListSanctionsPressureResponse {
   aircraftCount: number;
   semaCount: number;
   semaError?: string;
+  unattributed?: UnattributedSanctionsPressure;
+  flagRegistries: FlagRegistrySanctionsPressure[];
+  regulationTargets: CountrySanctionsPressure[];
 }
 
 export interface SanctionsEntry {
@@ -32,6 +35,9 @@ export interface SanctionsEntry {
   effectiveAt: string;
   isNew: boolean;
   note: string;
+  parentCountryCodes: string[];
+  parentCountryNames: string[];
+  authorities: string[];
 }
 
 export interface CountrySanctionsPressure {
@@ -49,9 +55,25 @@ export interface ProgramSanctionsPressure {
   newEntryCount: number;
 }
 
+export interface UnattributedSanctionsPressure {
+  entryCount: number;
+  vesselCount: number;
+  aircraftCount: number;
+}
+
+export interface FlagRegistrySanctionsPressure {
+  countryCode: string;
+  countryName: string;
+  vesselCount: number;
+  newVesselCount: number;
+  aircraftCount: number;
+  newAircraftCount: number;
+}
+
 export interface LookupSanctionEntityRequest {
   q: string;
   maxResults: number;
+  authority: string;
 }
 
 export interface LookupSanctionEntityResponse {
@@ -66,6 +88,8 @@ export interface SanctionEntityMatch {
   entityType: string;
   countryCodes: string[];
   programs: string[];
+  sourceLists: string[];
+  authorities: string[];
 }
 
 export type SanctionsEntityType = "SANCTIONS_ENTITY_TYPE_UNSPECIFIED" | "SANCTIONS_ENTITY_TYPE_ENTITY" | "SANCTIONS_ENTITY_TYPE_INDIVIDUAL" | "SANCTIONS_ENTITY_TYPE_VESSEL" | "SANCTIONS_ENTITY_TYPE_AIRCRAFT";
@@ -163,7 +187,7 @@ export function createSanctionsServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -182,6 +206,7 @@ export function createSanctionsServiceRoutes(
           const body: LookupSanctionEntityRequest = {
             q: params.get("q") ?? "",
             maxResults: Number(params.get("max_results") ?? "0"),
+            authority: params.get("authority") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("lookupSanctionEntity", body);
@@ -211,7 +236,7 @@ export function createSanctionsServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },

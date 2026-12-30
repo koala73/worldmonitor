@@ -11,6 +11,9 @@
  *      piece failed (avoids enumeration).
  *   2. Asserts the grant payload's `nonce` matches the URL `?nonce=` query
  *      parameter (defense vs grant-payload-swap forgery class).
+ *      Then reads `oauth:nonce:<n>` without consuming it: a CIMD client is
+ *      resolved here, so a vendor blip answers 503 before step 3 or 4 spends
+ *      the link. Step 4's GETDEL stays the authoritative, one-shot read.
  *   3. Atomically `GETDEL mcp-grant:<n>` → recovers `{userId, exp}` written
  *      by U3. Strict equality check against grant payload's `userId` AND
  *      `exp` (defense vs grant-without-redis-record forgery + token cloning
@@ -18,9 +21,10 @@
  *   4. Atomically `GETDEL oauth:nonce:<n>` → recovers
  *      `{client_id, redirect_uri, code_challenge, state}` written by
  *      `api/oauth/authorize.js`. One-shot — replay fails on the second hit.
- *   5. Reads (does NOT consume) `oauth:client:<client_id>` for client_name
- *      + redirect_uri allowlist re-check (defense-in-depth; DCR validated
- *      this at register time but allowlist could be tightened since).
+ *   5. Resolves the client (non-consuming read of `oauth:client:<client_id>`,
+ *      or the CIMD document for a URL client_id, #9244) for client_name +
+ *      redirect_uri re-check (defense-in-depth; DCR validated this at
+ *      register time but allowlist could be tightened since).
  *   6. Re-fetches `getEntitlements(userId)` from Convex — the grant could
  *      be up to 5 minutes old; tier may have lapsed since mint. A denial here
  *      is split three ways (#5622): an unverifiable entitlement or in-flight
@@ -83,6 +87,15 @@ import {
 } from '../../server/_shared/pro-mcp-token';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
+import { isChatGptRedirectHost, mcpGrantName } from '../../shared/agent-client-source';
+// @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../_rate-limit.js';
+// @ts-expect-error — JS module, no declaration file
+import { CHATGPT_OAUTH_CLIENT_ID, clientAllowsRedirectUri, describeClientFailure, isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
+// @ts-expect-error — JS module, no declaration file
+import { isAllowedRedirectUri, redirectDisplayHost } from './_redirect-uri.js';
+import { getEmaSetupContext } from '../../server/_shared/ema-convex';
+import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
 
 /** OAuth authorization-code TTL — matches `api/oauth/authorize.js:10`. */
 const CODE_TTL_SECONDS = 600;
@@ -123,7 +136,8 @@ function htmlError(
     `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Error &#x2014; WorldMonitor MCP</title>
 <style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:ui-monospace,'SF Mono','Cascadia Code',monospace;background:#0a0a0a;color:#e8e8e8;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:1.5rem}.wm-logo{display:flex;align-items:center;gap:.5rem;margin-bottom:2rem;text-decoration:none}.wm-logo svg{color:#2d8a6e}.wm-logo-text{font-size:.75rem;color:#555;letter-spacing:.1em;text-transform:uppercase}.card{width:100%;max-width:420px;background:#111;border:1px solid #1e1e1e;padding:2rem}h1{font-size:.95rem;font-weight:600;color:#ef4444;margin-bottom:.75rem;letter-spacing:.02em}p{font-size:.85rem;color:#666;line-height:1.6}.back{display:inline-block;margin-top:1.5rem;font-size:.75rem;color:#444;text-decoration:none;letter-spacing:.03em}.back:hover{color:#888}.footer{margin-top:1.5rem;font-size:.7rem;color:#2a2a2a;text-align:center}.footer a{color:#333;text-decoration:none}.footer a:hover{color:#555}</style></head>
 <body><a href="https://www.worldmonitor.app" class="wm-logo" target="_blank" rel="noopener">${GLOBE_SVG}<span class="wm-logo-text">WorldMonitor MCP</span></a>
-<div class="card"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p><a href="javascript:history.back()" class="back">&#8592; go back</a></div>
+<div class="card"><h1>${escapeHtml(title)}</h1><p>${escapeHtml(detail)}</p><a href="#" id="back" class="back">&#8592; go back</a></div>
+<script>document.getElementById('back').addEventListener('click',function(e){e.preventDefault();history.back();});</script>
 <p class="footer"><a href="https://www.worldmonitor.app" target="_blank" rel="noopener">worldmonitor.app</a></p>
 </body></html>`,
     { status, headers: { ...PAGE_HEADERS, ...extraHeaders } },
@@ -195,7 +209,7 @@ async function rawRedisGetDel(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/getdel/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -213,7 +227,7 @@ async function rawRedisGet(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -233,7 +247,7 @@ async function rawRedisSetEx(key: string, value: unknown, ttlSeconds: number): P
   try {
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-edge/1.0' },
       body: JSON.stringify([['SET', key, JSON.stringify(value), 'EX', ttlSeconds]]),
       signal: AbortSignal.timeout(3_000),
     });
@@ -254,28 +268,39 @@ export interface NonceData {
   redirect_uri: string;
   code_challenge: string;
   state?: string;
+  /** RFC 9207 issuer captured by GET /oauth/authorize; absent on older nonces. */
+  iss?: string;
+  /** Requested scope captured by GET /oauth/authorize (e.g. 'mcp' or 'mcp mcp:write'). */
+  requested_scope?: string;
   created_at?: number;
 }
 
 export interface ClientData {
   client_name?: string;
   redirect_uris?: unknown;
+  /** True for a client resolved from a CIMD document. */
+  cimd?: boolean;
 }
 
 export interface GrantRedisData {
   userId: string;
   exp: number;
+  approvedWriteScope?: boolean;
+  /** Enterprise Managed Auth express setup: the account the admin approved for. */
+  emaAccountId?: string;
 }
 
 export interface AuthorizeProDeps {
   /** Atomic GETDEL on a raw `mcp-grant:*` or `oauth:nonce:*` key. */
   redisGetDel: (key: string) => Promise<unknown | null>;
-  /** Non-consuming read of the `oauth:client:<id>` row. */
+  /** Non-consuming read of `oauth:nonce:<n>`, the `oauth:client:<id>` row, and the CIMD cache. */
   redisGet: (key: string) => Promise<unknown | null>;
   /** SETEX of `oauth:code:<code>`. Returns false on failure (caller rolls back). */
   redisSetEx: (key: string, value: unknown, ttlSeconds: number) => Promise<boolean>;
   /** Verifies the wire-format HMAC grant. */
   verifyGrant: typeof verifyGrant;
+  /** Charges the grant owner's budget; a Response means refused. Runs before any Redis read. */
+  rateLimit: (req: Request, userId: string) => Promise<Response | null>;
   /**
    * Returns Pro entitlement info or null.
    *
@@ -293,6 +318,10 @@ export interface AuthorizeProDeps {
   randomCode: () => string;
   /** Wall clock — injectable for deterministic tests. */
   now: () => number;
+  /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
+  fetchClientMetadata?: typeof fetch;
+  /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
+  getEmaSetupContext?: typeof getEmaSetupContext;
 }
 
 export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps): Promise<Response> {
@@ -349,6 +378,48 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
     );
   }
 
+  // ----- 2b. Resolve a CIMD client before consuming anything -----
+  // Resolving fetches the vendor's document, which can fail for a moment.
+  // Doing it after the GETDELs below would burn this one-shot link on a
+  // retryable error. A DCR lookup has no such dependency and stays in step 5.
+  const limited = await deps.rateLimit(req, grantPayload.userId);
+  if (limited) {
+    const forwarded: Record<string, string> = {};
+    for (const name of ['Retry-After', 'X-RateLimit-Mode']) {
+      const value = limited.headers.get(name);
+      if (value) forwarded[name] = value;
+    }
+    return limited.status === 429
+      ? htmlError('Too Many Requests', 'Too many authorization attempts. Please wait a few minutes and start over from your dashboard.', 429, forwarded)
+      : htmlError('Service Unavailable', 'Authorization service is temporarily unavailable. Please try again shortly.', limited.status, forwarded);
+  }
+
+  let preResolved: { clientId: string; result: Awaited<ReturnType<typeof resolveOAuthClient>> } | null = null;
+  let peeked: NonceData | null = null;
+  try {
+    peeked = (await deps.redisGet(`oauth:nonce:${nonce}`)) as NonceData | null;
+  } catch {
+    // Without the client_id there is no telling whether step 5 would fetch,
+    // so stop before anything is consumed.
+    return htmlError(
+      'Service Unavailable',
+      'Authorization service is temporarily unavailable. Please try again shortly.',
+      503,
+    );
+  }
+  if (peeked && typeof peeked.client_id === 'string' && isClientMetadataDocumentId(peeked.client_id)) {
+    const early = await resolveOAuthClient(peeked.client_id, {
+      redisGet: deps.redisGet,
+      redisSetEx: deps.redisSetEx,
+      fetch: deps.fetchClientMetadata,
+    });
+    if (!early.ok && early.transient) {
+      return htmlError('Service Unavailable', describeClientFailure(early), 503);
+    }
+    // A permanent failure is reported in step 5, after the link is spent.
+    preResolved = { clientId: peeked.client_id, result: early };
+  }
+
   // ----- 3. Atomic GETDEL mcp-grant:<n> -----
   let grantRedis: GrantRedisData | null;
   try {
@@ -368,8 +439,13 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
     );
   }
   // Strict tuple equality with the signed payload. Even a valid HMAC can't
-  // forge a record that doesn't exist in Redis under the matching userId+exp.
-  if (grantRedis.userId !== grantPayload.userId || grantRedis.exp !== grantPayload.exp) {
+  // forge a record that doesn't exist in Redis under the matching userId+exp+write-approval.
+  if (
+    grantRedis.userId !== grantPayload.userId ||
+    grantRedis.exp !== grantPayload.exp ||
+    Boolean(grantRedis.approvedWriteScope) !== Boolean(grantPayload.approvedWriteScope) ||
+    (grantRedis.emaAccountId ?? null) !== (grantPayload.emaAccountId ?? null)
+  ) {
     return htmlError(
       'Authorization Mismatch',
       'This authorization link is no longer valid. Please start over from your dashboard.',
@@ -402,31 +478,44 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
   const { client_id, redirect_uri, code_challenge } = nonceData;
   const state = typeof nonceData.state === 'string' ? nonceData.state : '';
 
-  // ----- 5. Read oauth:client:<client_id> (no consume) -----
-  let clientData: ClientData | null;
-  try {
-    clientData = (await deps.redisGet(`oauth:client:${client_id}`)) as ClientData | null;
-  } catch {
-    return htmlError(
-      'Service Unavailable',
-      'Authorization service is temporarily unavailable. Please try again shortly.',
-      503,
-    );
-  }
-  if (!clientData) {
+  // ----- 5. Resolve the client (DCR row or CIMD document; no consume) -----
+  // Reuse step 2b's result only for the client_id it resolved.
+  const resolved = preResolved && preResolved.clientId === client_id
+    ? preResolved.result
+    : await resolveOAuthClient(client_id, {
+      redisGet: deps.redisGet,
+      redisSetEx: deps.redisSetEx,
+      fetch: deps.fetchClientMetadata,
+    });
+  if (!resolved.ok) {
+    if (resolved.transient) {
+      return htmlError('Service Unavailable', describeClientFailure(resolved), 503);
+    }
     return htmlError(
       'Unknown Client',
-      'The OAuth client registration has expired. Please re-register the client.',
+      resolved.reason === 'unknown_client'
+        ? 'The OAuth client registration has expired. Please re-register the client.'
+        : describeClientFailure(resolved),
     );
   }
+  const clientData = resolved.client as ClientData;
 
-  // ----- 6. Defense-in-depth: redirect_uri allowlist re-check -----
-  const uris = Array.isArray(clientData.redirect_uris) ? clientData.redirect_uris : [];
-  if (!uris.includes(redirect_uri)) {
+  // ----- 6. Defense-in-depth: redirect_uri re-check -----
+  // A DCR registration keeps the URIs it was created with, so re-check the
+  // current allowlist (as mcp-grant-mint.ts does) to honour a removal.
+  if (!clientAllowsRedirectUri(clientData, redirect_uri)
+    || (!clientData.cimd && !isAllowedRedirectUri(redirect_uri))) {
     return htmlError(
       'Redirect URI Mismatch',
       'The redirect_uri does not match any registered redirect URI for this client.',
     );
+  }
+
+  // ----- 6b. Enterprise Managed Auth express setup -----
+  // No MCP grant row: the code becomes a single-use setup token at
+  // /oauth/token (kind 'ema_setup'), which only /oauth/ema/trusted-issuer reads.
+  if (nonceData.requested_scope === EMA_SETUP_SCOPE || grantPayload.emaAccountId !== undefined) {
+    return completeEmaSetup(deps, userId, grantPayload.emaAccountId, nonceData, state);
   }
 
   // ----- 7. Re-fetch entitlement (grant could be up to 5min old; tier may have lapsed) -----
@@ -455,10 +544,16 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
   }
 
   // ----- 8. Issue the Convex mcpProTokens row -----
-  const clientName = (typeof clientData.client_name === 'string' && clientData.client_name) || 'Unknown Client';
+  const redirectHost = redirectDisplayHost(redirect_uri);
+  const isChatGpt = isChatGptRedirectHost(redirectHost) || client_id === CHATGPT_OAUTH_CLIENT_ID;
   let issueResult: { tokenId: string };
   try {
-    issueResult = await deps.issueProMcpTokenForUser(userId, client_id, `Connected via ${clientName}`);
+    issueResult = await deps.issueProMcpTokenForUser(
+      userId,
+      client_id,
+      mcpGrantName(clientData.client_name),
+      { redirectHost, isChatGpt },
+    );
   } catch (err) {
     if (err instanceof ProMcpIssueFailed) {
       if (err.kind === 'pro-required') {
@@ -491,6 +586,11 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
 
   // ----- 9. Mint OAuth code + write oauth:code:<code> -----
   const code = deps.randomCode();
+  const requestsWriteScope = typeof nonceData.requested_scope === 'string'
+    && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
+  const writeScopeApproved = requestsWriteScope
+    && grantPayload.approvedWriteScope === true
+    && grantRedis.approvedWriteScope === true;
   const codeData = {
     kind: 'pro' as const,
     userId,
@@ -498,7 +598,7 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
     client_id,
     redirect_uri,
     code_challenge,
-    scope: 'mcp_pro' as const,
+    scope: writeScopeApproved ? 'mcp_pro mcp:write' : 'mcp_pro',
   };
 
   let codeStored = false;
@@ -530,6 +630,7 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
       );
       captureSilentError(err, {
         tags: { route: 'api/oauth/authorize-pro', step: 'rollback-revoke' },
+        fingerprint: ['api/oauth/authorize-pro', 'rollback-revoke', err instanceof Error ? err.name : 'Error'],
       });
     }
     return htmlError(
@@ -540,9 +641,17 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
   }
 
   // ----- 11. 302 redirect -----
-  const redirectUrl = new URL(redirect_uri);
+  return codeRedirect(redirect_uri, code, state, nonceData.iss);
+}
+
+function codeRedirect(redirectUri: string, code: string, state: string, iss: string | undefined): Response {
+  const redirectUrl = new URL(redirectUri);
   redirectUrl.searchParams.set('code', code);
   if (state) redirectUrl.searchParams.set('state', state);
+  // The issuer the client discovered, not this host (always api.*).
+  if (typeof iss === 'string' && iss) {
+    redirectUrl.searchParams.set('iss', iss);
+  }
 
   return new Response(null, {
     status: 302,
@@ -552,6 +661,66 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
       Pragma: 'no-cache',
     },
   });
+}
+
+/**
+ * Express setup's last browser step. The nonce, the signed grant and Claude's
+ * exact client and redirect must all say setup, and the approver must still
+ * administer the account the grant names.
+ */
+async function completeEmaSetup(
+  deps: AuthorizeProDeps,
+  userId: string,
+  grantAccountId: string | undefined,
+  nonceData: NonceData,
+  state: string,
+): Promise<Response> {
+  if (
+    nonceData.requested_scope !== EMA_SETUP_SCOPE
+    || !grantAccountId
+    || nonceData.client_id !== CLAUDE_MCP_CLIENT_ID
+    || nonceData.redirect_uri !== CLAUDE_MCP_REDIRECT_URI
+    || typeof nonceData.iss !== 'string'
+    || !nonceData.iss
+  ) {
+    return htmlError(
+      'Authorization Mismatch',
+      'This authorization link is no longer valid. Start setup again from Claude.',
+    );
+  }
+  const ema = await (deps.getEmaSetupContext ?? getEmaSetupContext)(userId);
+  if (ema.kind === 'transient') {
+    return htmlError('Service Unavailable', 'Account lookup is temporarily unavailable. Start setup again from Claude.', 503);
+  }
+  if (ema.kind === 'not_admin' || ema.accountId !== grantAccountId) {
+    return htmlError(
+      'Admin Required',
+      'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth.',
+      403,
+    );
+  }
+
+  const code = deps.randomCode();
+  const codeData = {
+    kind: 'ema_setup' as const,
+    userId,
+    accountId: ema.accountId,
+    client_id: nonceData.client_id,
+    redirect_uri: nonceData.redirect_uri,
+    code_challenge: nonceData.code_challenge,
+    scope: EMA_SETUP_SCOPE,
+    iss: nonceData.iss,
+  };
+  let stored = false;
+  try {
+    stored = await deps.redisSetEx(`oauth:code:${code}`, codeData, CODE_TTL_SECONDS);
+  } catch {
+    stored = false;
+  }
+  if (!stored) {
+    return htmlError('Server Error', 'Failed to store authorization code. Please try again.', 500);
+  }
+  return codeRedirect(nonceData.redirect_uri, code, state, nonceData.iss);
 }
 
 // ---------------------------------------------------------------------------
@@ -564,6 +733,11 @@ export default async function handler(req: Request): Promise<Response> {
     redisGet: rawRedisGet,
     redisSetEx: rawRedisSetEx,
     verifyGrant,
+    // Keyed by the grant's user, because api/internal/mcp-grant-mint.ts limits
+    // minting per user (20 / 10 min). Fail closed like the mint.
+    rateLimit: (request, userId) => checkRateLimit(request, { 'Cache-Control': 'no-store' }, {
+      scope: 'oauth-authorize-pro', identifier: `user:${userId}`, limit: 30, window: '10 m', failClosed: true,
+    }),
     getEntitlements,
     issueProMcpTokenForUser,
     revokeProMcpToken,

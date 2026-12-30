@@ -44,7 +44,7 @@ World Monitor puts these feeds alongside your intelligence data so you can cross
 
 ### Asia-Pacific
 
-- **Taipei** for Taiwan Strait tension monitoring
+- **Taipei** for [Taiwan Strait](https://www.worldmonitor.app/crises/taiwan-strait-tensions/) tension monitoring
 - **Shanghai** for Chinese economic activity indicators
 - **Tokyo**, **Seoul**, and **Sydney** for regional coverage
 
@@ -72,7 +72,7 @@ The real power isn't the webcams alone. It's combining them with World Monitor's
 
 **Scenario: Unrest in Tehran**
 
-1. CII (Country Instability Index) for Iran spikes
+1. CII (Country [Instability Index](/blog/posts/country-instability-index-methodology-explained/)) for Iran spikes
 2. Telegram OSINT channels report protests
 3. Switch to webcam panel, filter to Iran region
 4. Tehran camera shows unusual crowd activity
@@ -84,7 +84,7 @@ Each data source validates the others. A spike in the CII without visible activi
 **Scenario: Taiwan Strait Escalation**
 
 1. Strategic Theater Posture for Taiwan Strait elevates
-2. ADS-B shows increased military flight activity
+2. ADS-B shows increased [military flight activity](/blog/posts/military-flight-tracking-osint/)
 3. AIS shows PLA Navy vessel movements
 4. Taipei webcam shows normal city activity (or doesn't)
 5. Prediction market odds for Taiwan conflict shift
@@ -142,7 +142,7 @@ Yes, the streams run continuously. However, individual cameras may go offline du
 Yes. On mobile, the webcam panel switches to single-view mode for performance. You can filter by region and swipe between cameras.
 
 **Do the webcams work in the desktop app?**
-Yes. The Tauri desktop app includes staggered iframe loading and a custom sidecar relay for YouTube streams, providing the most stable multi-stream experience.
+Yes. The Tauri [desktop app](https://www.worldmonitor.app/docs/desktop-app) includes staggered iframe loading and a custom sidecar relay for YouTube streams, providing the most stable multi-stream experience.
 
 ---
 

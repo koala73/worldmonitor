@@ -88,6 +88,11 @@ function freshnessLabel(min: number | null): string {
   return `${Math.round(min / 1440)}d ago`;
 }
 
+// Same rule the snapshot builder uses to name categories.
+function categoryLabel(category: string): string {
+  return category.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function freshnessClass(min: number | null): string {
   if (min == null) return 'cp-fresh--unknown';
   if (min <= 60) return 'cp-fresh--ok';
@@ -124,7 +129,8 @@ export class ConsumerPricesPanel extends Panel {
   private inflationLoading = false;
   private inflationFilter = '';
   private settings: PanelSettings = loadSettings();
-  private loading = false; // tracks in-flight fetch to avoid duplicates
+  private fetchGeneration = 0;
+  private activeRequestKey: string | null = null;
 
   // CMD+K deep-link: switch to the requested tab (e.g. World) when opened via
   // the `panel:consumer-prices@world` command. Bound once so destroy() can drop it.
@@ -141,7 +147,6 @@ export class ConsumerPricesPanel extends Panel {
     super({
       id: 'consumer-prices',
       title: t('panels.consumerPrices'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.consumerPrices.infoTooltip'),
     });
 
@@ -153,6 +158,8 @@ export class ConsumerPricesPanel extends Panel {
   }
 
   public destroy(): void {
+    this.fetchGeneration++;
+    this.activeRequestKey = null;
     if (typeof window !== 'undefined') {
       window.removeEventListener(OPEN_TAB_EVENT, this.openTabHandler);
     }
@@ -236,38 +243,60 @@ export class ConsumerPricesPanel extends Panel {
   }
 
   public async fetchData(): Promise<void> {
-    if (this.loading) return;
-    this.loading = true;
+    const captured = {
+      market: this.settings.market,
+      basket: this.settings.basket,
+      range: this.settings.range,
+    };
+    const requestKey = JSON.stringify([captured.market, captured.basket, captured.range]);
+    if (this.activeRequestKey === requestKey) return;
+    const generation = ++this.fetchGeneration;
+    this.activeRequestKey = requestKey;
     this.showLoading();
 
-    const { market, basket, range } = this.settings;
+    const stillCurrent = (): boolean => (
+      generation === this.fetchGeneration
+      && this.element?.isConnected === true
+      && this.settings.market === captured.market
+      && this.settings.basket === captured.basket
+      && this.settings.range === captured.range
+    );
 
-    if (market === 'all') {
-      const results = await fetchAllMarketsOverview();
-      if (!this.element?.isConnected) { this.loading = false; return; }
-      this.allMarkets = results;
-      this.loading = false;
+    try {
+      if (captured.market === 'all') {
+        const results = await fetchAllMarketsOverview();
+        if (!stillCurrent()) return;
+        this.allMarkets = results;
+        this.render();
+        return;
+      }
+
+      const [overview, categories, movers, spread, freshness] = await Promise.all([
+        fetchConsumerPriceOverview(captured.market, captured.basket),
+        fetchConsumerPriceCategories(captured.market, captured.basket, captured.range),
+        fetchConsumerPriceMovers(captured.market, captured.range),
+        fetchRetailerPriceSpreads(captured.market, captured.basket),
+        fetchConsumerPriceFreshness(captured.market),
+      ]);
+
+      if (!stillCurrent()) return;
+      this.overview = overview;
+      this.categories = categories;
+      this.movers = movers;
+      this.spread = spread;
+      this.freshness = freshness;
+      if ([overview, categories, movers, spread, freshness].some((response) => response.upstreamUnavailable)) {
+        this.showError(undefined, () => { void this.fetchData(); });
+        return;
+      }
       this.render();
-      return;
+    } catch (error) {
+      if (!stillCurrent()) return;
+      console.error('[ConsumerPrices] fetch failed:', error);
+      this.showError(undefined, () => { void this.fetchData(); });
+    } finally {
+      if (generation === this.fetchGeneration) this.activeRequestKey = null;
     }
-
-    const [overview, categories, movers, spread, freshness] = await Promise.all([
-      fetchConsumerPriceOverview(market, basket),
-      fetchConsumerPriceCategories(market, basket, range),
-      fetchConsumerPriceMovers(market, range),
-      fetchRetailerPriceSpreads(market, basket),
-      fetchConsumerPriceFreshness(market),
-    ]);
-
-    if (!this.element?.isConnected) { this.loading = false; return; }
-
-    this.overview = overview;
-    this.categories = categories;
-    this.movers = movers;
-    this.spread = spread;
-    this.freshness = freshness;
-    this.loading = false;
-    this.render();
   }
 
   private render(): void {
@@ -307,7 +336,7 @@ export class ConsumerPricesPanel extends Panel {
     const marketBarHtml = `
       <div class="cp-market-bar">
         ${MARKETS.map((m) => `
-          <button class="cp-market-btn${market === m.code ? ' active' : ''}" data-market="${m.code}">${m.label}</button>
+          <button class="panel-filter cp-market-btn${market === m.code ? ' active' : ''}" data-market="${m.code}">${m.label}</button>
         `).join('')}
       </div>
     `;
@@ -419,7 +448,8 @@ export class ConsumerPricesPanel extends Panel {
         </tr>`;
     }).join('');
     return `
-      <table class="cp-global-table">
+      <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+      <table class="wm-table cp-global-table">
         <thead>
           <tr>
             <th scope="col">Market</th><th scope="col">Index</th><th scope="col">WoW</th><th scope="col">Spread</th><th scope="col">Updated</th>
@@ -427,6 +457,7 @@ export class ConsumerPricesPanel extends Panel {
         </thead>
         <tbody>${rows}</tbody>
       </table>
+      </div>
       <div class="cp-global-hint">Tap a market row to drill in</div>
     `;
   }
@@ -478,12 +509,13 @@ export class ConsumerPricesPanel extends Panel {
 
     return `
       <div class="cp-world-controls">
-        <input type="search" class="cp-world-filter" data-inflation-filter
+        <input type="search" class="cp-world-filter panel-input" data-inflation-filter
           placeholder="${escapeHtml(t('components.consumerPrices.world.filterPlaceholder'))}"
           value="${escapeHtml(this.inflationFilter)}" />
         <span class="cp-world-count">${escapeHtml(this.inflationCountText(visible))}</span>
       </div>
-      <table class="cp-global-table cp-world-table">
+      <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+      <table class="wm-table cp-global-table cp-world-table">
         <thead>
           <tr>
             <th scope="col">${escapeHtml(t('components.consumerPrices.world.country'))}</th>
@@ -494,6 +526,7 @@ export class ConsumerPricesPanel extends Panel {
         </thead>
         <tbody>${this.inflationTbodyHtml(visible)}</tbody>
       </table>
+      </div>
       <div class="cp-global-hint">${escapeHtml(t('components.consumerPrices.world.source'))}</div>
     `;
   }
@@ -561,12 +594,13 @@ export class ConsumerPricesPanel extends Panel {
     if (!cats?.length) return this.renderEmptyState('No category data yet');
 
     return `
-      <table class="cp-table">
+      <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+      <table class="wm-table cp-table">
         <thead>
           <tr>
             <th scope="col">Category</th>
             <th scope="col">WoW</th>
-            <th scope="col">MoM</th>
+            <th scope="col">Month-over-month change</th>
             <th scope="col">Trend</th>
             <th scope="col">Coverage</th>
           </tr>
@@ -583,6 +617,7 @@ export class ConsumerPricesPanel extends Panel {
           `).join('')}
         </tbody>
       </table>
+      </div>
     `;
   }
 
@@ -618,12 +653,17 @@ export class ConsumerPricesPanel extends Panel {
       <div class="cp-mover-row cp-mover-row--${dir}">
         <div class="cp-mover-title">${escapeHtml(m.title)}</div>
         <div class="cp-mover-meta">
-          <span class="cp-mover-cat">${escapeHtml(m.category)}</span>
-          <span class="cp-mover-retailer">${escapeHtml(m.retailerSlug)}</span>
+          <span class="cp-mover-cat">${escapeHtml(categoryLabel(m.category))}</span>
+          <span class="cp-mover-retailer">${escapeHtml(this.retailerName(m.retailerSlug))}</span>
         </div>
         <div class="cp-mover-pct">${sign}${m.changePct.toFixed(1)}%</div>
       </div>
     `;
+  }
+
+  private retailerName(slug: string): string {
+    const known = [...(this.freshness?.retailers ?? []), ...(this.spread?.retailers ?? [])];
+    return known.find((r) => r.slug === slug)?.name ?? slug;
   }
 
   private renderSpread(): string {

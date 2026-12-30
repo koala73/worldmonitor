@@ -62,6 +62,11 @@ export interface CommodityQuote {
   price: number;
   change: number;
   sparkline: number[];
+  priceSource?: string;
+  priceBasis?: string;
+  priceAt?: number;
+  sparklineIntervalSeconds?: number;
+  sparklineStartAt?: number;
 }
 
 export interface GetPhysicalPremiumsRequest {
@@ -260,6 +265,25 @@ export interface GetCountryStockIndexResponse {
   fetchedAt: string;
 }
 
+export interface GetPriceHistoryRequest {
+  symbols: string;
+  range: string;
+}
+
+export interface GetPriceHistoryResponse {
+  range: string;
+  series: PriceSeries[];
+  unavailable: string[];
+}
+
+export interface PriceSeries {
+  symbol: string;
+  name: string;
+  currency: string;
+  timestamps: number[];
+  closes: number[];
+}
+
 export interface ListGulfQuotesRequest {
 }
 
@@ -277,6 +301,7 @@ export interface GulfQuote {
   price: number;
   change: number;
   sparkline: number[];
+  priceAt?: number;
 }
 
 export interface AnalyzeStockRequest {
@@ -550,6 +575,7 @@ export interface GetFearGreedIndexResponse {
   hygPrice: number;
   tltPrice: number;
   sectorPerformance: FearGreedSectorPerformance[];
+  fsiAsOf?: number;
 }
 
 export interface FearGreedCategory {
@@ -591,6 +617,7 @@ export interface EarningsEntry {
   revenueActual: number;
   hasActuals: boolean;
   surpriseDirection: string;
+  revenueCurrency: string;
 }
 
 export interface GetCotPositioningRequest {
@@ -616,6 +643,8 @@ export interface CotInstrument {
   smallTraderLong: string;
   smallTraderShort: string;
   smallTraderAvailable: boolean;
+  leveragedFundsAvailable: boolean;
+  reportType: string;
 }
 
 export interface GetInsiderTransactionsRequest {
@@ -681,6 +710,8 @@ export interface GetGoldIntelligenceResponse {
   drivers: GoldDriver[];
   etfFlows?: GoldEtfFlows;
   cbReserves?: GoldCbReserves;
+  goldSparklineIntervalSeconds?: number;
+  goldSparklineStartAt?: number;
 }
 
 export interface GoldCrossCurrencyPrice {
@@ -752,6 +783,8 @@ export interface GoldCbReserves {
   topHolders: GoldCbHolder[];
   topBuyers12m: GoldCbMover[];
   topSellers12m: GoldCbMover[];
+  indicator: string;
+  valueIsOunces?: boolean;
 }
 
 export interface GoldCbHolder {
@@ -1083,6 +1116,32 @@ export class MarketServiceClient {
     }
 
     return await resp.json() as GetCountryStockIndexResponse;
+  }
+
+  async getPriceHistory(req: GetPriceHistoryRequest, options?: MarketServiceCallOptions): Promise<GetPriceHistoryResponse> {
+    let path = "/api/market/v1/get-price-history";
+    const params = new URLSearchParams();
+    if (req.symbols != null && req.symbols !== "") params.set("symbols", String(req.symbols));
+    if (req.range != null && req.range !== "") params.set("range", String(req.range));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as GetPriceHistoryResponse;
   }
 
   async listGulfQuotes(_req: ListGulfQuotesRequest, options?: MarketServiceCallOptions): Promise<ListGulfQuotesResponse> {

@@ -1,18 +1,28 @@
 import './styles/base-layer.css';
 import './bootstrap/zod-csp';
+import './bootstrap/abort-signal-fallbacks';
+import './bootstrap/dom-fallbacks';
+import { initPwaInstall } from '@/services/pwa-install-init';
 import { SITE_VARIANT } from '@/config/variant';
 import { installLcpAttributionDebug } from '@/bootstrap/lcp-attribution';
 import { markLcpDebug } from '@/utils/lcp-debug';
-import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
-import { enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
+import { registerWebMcpTools, type WebMcpAppBindings } from '@/services/webmcp';
+import { safeStorageRemove } from '@/utils/safe-storage';
+import { addSentryEventProcessor, enqueueSentryCall, installPreInitErrorQueue, scheduleSentryInit } from '@/bootstrap/sentry-defer';
+import { tagEventWithPlan } from '@/services/sentry-plan-tags';
+import { renderBootFailureScreen } from '@/bootstrap/boot-failure';
+import { activateDeferredDashboardStyles } from '@/bootstrap/dashboard-styles';
 import { registerClsReporting } from '@/bootstrap/cls-report';
 import { registerInpReporting } from '@/bootstrap/inp-report';
 import { registerLcpReporting } from '@/bootstrap/lcp-report';
-import { initVercelAnalytics } from '@/bootstrap/secondary-startup';
+import { initAnalytics, initVercelAnalytics, stripSensitiveParamsFromUrl, trackContentHandoff } from '@/bootstrap/secondary-startup';
 import { loadVariantThemeStylesheet } from '@/bootstrap/variant-theme';
-import { App } from './App';
 import { installUtmInterceptor } from './utils/utm';
 import { captureContentAttributionFromUrl } from '../shared/content-attribution';
+import { captureAgentRefFromSearch } from '../shared/agent-client-source';
+import { agentRefStorage } from '@/services/agent-ref';
+
+initPwaInstall();
 
 if (SITE_VARIANT === 'happy') {
   // Keeps happy-theme.css off other variants' eager CSS graph. On happy, the
@@ -24,24 +34,10 @@ if (SITE_VARIANT === 'happy') {
   void loadVariantThemeStylesheet('happy', () => import('./styles/happy-theme.css'));
 }
 
-// Activate the deferred dashboard app stylesheet. The build
-// (deferDashboardStylesheetLinks in vite.config.ts) emits the large dashboard
-// CSS as <link media="print" data-wm-deferred-style="dashboard"> + a <noscript>
-// blocking copy, so it does not block first paint; flipping media to "all" here
-// applies it once main.js runs. The selector below MUST stay in lockstep with
-// the attribute/value the build writes (data-wm-deferred-style="dashboard" +
-// media="print"). No-JS users get the <noscript> fallback; if main.js fails to
-// execute (e.g. an /assets 404 after a redeploy) the wm-sw-nuke handler in
-// index.html reloads. Kept as the first body statement so it runs before the
-// rest of startup.
-function activateDeferredDashboardStyles(): void {
-  document
-    .querySelectorAll<HTMLLinkElement>('link[data-wm-deferred-style="dashboard"][media="print"]')
-    .forEach((link) => {
-      link.media = 'all';
-    });
-}
-
+// Apply the deferred dashboard stylesheet (see bootstrap/dashboard-styles.ts).
+// If main.js fails to execute (e.g. an /assets 404 after a redeploy) the
+// wm-sw-nuke handler in index.html reloads. Kept as the first body statement so
+// it runs before the rest of startup.
 activateDeferredDashboardStyles();
 installLcpAttributionDebug();
 
@@ -52,6 +48,8 @@ installLcpAttributionDebug();
 // the actual SDK load via requestIdleCallback. The init options + SDK ship in
 // the deferred sentry-*.js chunk, not the main entry.
 installPreInitErrorQueue();
+// Tags every event with the viewer's plan; registered before the queue drains, so queued reports carry it too.
+addSentryEventProcessor(tagEventWithPlan);
 scheduleSentryInit();
 
 // Report field INP attribution to Sentry (through the deferred-Sentry queue) so
@@ -283,8 +281,8 @@ function shouldSuppressCspViolation(
       // `div.show` — an origin-only frame (no path) that appears nowhere in our
       // source, repeated across many users over months. The injector is not
       // identified, but it does not need to be: frame-src is a BOUNDED
-      // allowlist — named hosts plus five vendor wildcard subdomains
-      // (*.clerk.accounts.dev, *.vercel.app, *.dodopayments.com and two more) —
+      // allowlist — named hosts plus four vendor wildcard subdomains
+      // (*.clerk.accounts.dev, *.dodopayments.com and two more) —
       // and div.show falls under none of them, so it can only have been framed
       // into the page from outside. That safety argument depends on frame-src
       // staying bounded — pinned by "CSP frame-src stays a bounded host
@@ -319,6 +317,18 @@ function shouldSuppressCspViolation(
   if (/manifest\.webmanifest$/.test(blockedURI)) return true;
   // Third-party injectors: Google Translate, Facebook Pixel.
   if (/gstatic\.com\/_\/translate/.test(blockedURI) || /facebook\.net/.test(blockedURI)) return true;
+  // Meta Pixel's form-post beacon. An injected server-side GTM tag (stape.io
+  // collect breadcrumbs) submitted a form to https://www.facebook.com/tr/
+  // (WORLDMONITOR-12G: 23 events from one user). The app ships no Meta Pixel,
+  // and the dashboard's form-action admits only 'self' and api.worldmonitor.app,
+  // so the post is never ours. Exact host, /tr path and form-action only: other
+  // facebook.com form targets and /tr under other directives still report.
+  if (directive === 'form-action') {
+    try {
+      const url = new URL(blockedURI);
+      if (url.protocol === 'https:' && url.host === 'www.facebook.com' && /^\/tr\/?$/.test(url.pathname)) return true;
+    } catch { /* scheme-only values fall through */ }
+  }
   // ---- font-src: one invariant, not a host list.
   //
   // The app ships `font-src 'self' data:` (vercel.json, the catch-all route that
@@ -387,10 +397,19 @@ function shouldSuppressCspViolation(
     try {
       const url = new URL(blockedURI);
       if (url.protocol === 'https:' && url.hostname === 'fonts.googleapis.com' && /^\/css2?$/.test(url.pathname)) return true;
+      // Google Fonts' legacy Early Access sheets (`/earlyaccess/<family>.css`),
+      // the same vendor and the same injection class. J0 round 7: Chrome desktop
+      // and Chrome iOS both loading `notosansmalayalam.css`, a family no surface
+      // of ours references.
+      if (url.protocol === 'https:' && url.hostname === 'fonts.googleapis.com' && /^\/earlyaccess\/[a-z0-9]+\.css$/.test(url.pathname)) return true;
       // Chinese-market extension CDN injecting its overlay stylesheet
       // (www.6ppn.com/ext/assets/style.<hash>.css — the /ext/ path is the
       // extension's own asset root). Exact host + .css path (WORLDMONITOR-J0).
       if (url.protocol === 'https:' && url.hostname === 'www.6ppn.com' && cssFile.test(url.pathname)) return true;
+      // Same extension asset shape from a second host
+      // (price.dianxiaobao.net/ext/assets/style.<hash>.css, WORLDMONITOR-J0
+      // round 6, the only unfiltered blockedURI in the issue's last 30 days).
+      if (url.protocol === 'https:' && url.hostname === 'price.dianxiaobao.net' && cssFile.test(url.pathname)) return true;
       // FontAwesome public CDN. The injected sheet is v4.7.0 — a 2016 release
       // this app never shipped — and our style-src is `'self' 'unsafe-inline'`
       // with no cross-origin host at all, so any use.fontawesome.com stylesheet
@@ -407,6 +426,23 @@ function shouldSuppressCspViolation(
       // JS loader under script-src still surfaces.
       if (url.protocol === 'https:' && url.hostname === 'kit.fontawesome.com'
           && /^\/[0-9a-f]+\.css$/.test(url.pathname)) return true;
+      // The Kit's asset host, `ka-p.fontawesome.com/assets/<hex>/<kit>/kit.css`:
+      // same vendor, same per-account kit (WORLDMONITOR-J0 round 9). Exact
+      // host + kit.css path; other files on that host still surface.
+      if (url.protocol === 'https:' && url.hostname === 'ka-p.fontawesome.com'
+          && /^\/assets\/[0-9a-f]+\/\d+\/kit\.css$/.test(url.pathname)) return true;
+      // Public CDN mirrors serving Font Awesome CSS (`cdnjs.cloudflare.com` and
+      // `lib.baomitu.com`, Qihoo 360's China CDN). Same third-party Font Awesome
+      // injection class as the three Font Awesome hosts above (WORLDMONITOR-J0
+      // round 10: the only unfiltered blockedURIs since round 9, both 6.1.2 CSS
+      // sheets injected in the same Mobile Safari session). Because these are
+      // general public CDNs, each rule is pinned to exact host + Font Awesome
+      // versioned `/css/*.css` path; other libraries and script-src blocks on
+      // either host still surface.
+      if (url.protocol === 'https:' && (
+        (url.hostname === 'cdnjs.cloudflare.com' && /^\/ajax\/libs\/font-awesome\/\d+(?:\.\d+)*\/css\/[a-z0-9.-]+\.css$/.test(url.pathname))
+        || (url.hostname === 'lib.baomitu.com' && /^\/font-awesome\/\d+(?:\.\d+)*\/css\/[a-z0-9.-]+\.css$/.test(url.pathname))
+      )) return true;
       // Adobe Typekit / Adobe Fonts kit CSS, from both hosts it serves:
       // `use.typekit.net/<kit>.css` and the `p.typekit.net/p.css?...` tracking
       // sheet — together 17% of this issue's current volume. We self-host every
@@ -427,6 +463,16 @@ function shouldSuppressCspViolation(
       // Exact host + `.css` path, like the 6ppn rule; unpkg under script-src
       // still surfaces, which matters because it is a general npm CDN.
       if (url.protocol === 'https:' && url.hostname === 'unpkg.com' && cssFile.test(url.pathname)) return true;
+      // A Bloomberg page's own stylesheet set (its font service on bwbx.io, the
+      // corporate theme on bloomberg.com, the bbthat.com frontend), all blocked
+      // within one minute of one Safari 27.2 session: a page's <link> tags
+      // copied into ours by an extension. We load no Bloomberg stylesheet;
+      // bloomberg.com appears in src/ only as an HLS manifest, which these
+      // style-src rules do not touch (WORLDMONITOR-J0 round 8, every blocked
+      // URI since round 7 apart from one first-party maplibre sheet).
+      if (url.protocol === 'https:'
+          && (url.hostname === 'assets.bwbx.io' || url.hostname === 'www.bloomberg.com' || url.hostname === 'www.bbthat.com')
+          && cssFile.test(url.pathname)) return true;
     } catch { /* unparseable values fall through */ }
     // Extension bug: a literal unsubstituted `[email]` template placeholder as
     // the stylesheet URL. Not a parseable host; can never be first-party.
@@ -526,22 +572,49 @@ window.addEventListener('securitypolicyviolation', (e) => {
   });
 });
 
-import { debugGetCells, getCellCount } from '@/services/geo-convergence';
 import { initMetaTags } from '@/services/meta-tags';
 import { installFetchFailureAttribution } from '@/services/fetch-failure-attribution';
 import { installRuntimeFetchPatch, installWebApiRedirect } from '@/services/runtime';
-import { loadDesktopSecrets } from '@/services/runtime-config';
+import { adoptPrepaintedShellBrief } from '@/bootstrap/shell-world-brief';
+import { primeBootstrapFastTier } from '@/services/bootstrap-prefetch';
+import { primeFirstHeadlines } from '@/services/first-headlines-prefetch';
+import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { applyStoredTheme } from '@/utils/theme-manager';
+import { applyDeviceTierClass } from '@/utils/device-tier';
 import { applyFont } from '@/services/font-settings';
 import { applyFontScale, FONT_SCALE_STORAGE_KEY } from '@/services/font-scale-settings';
-import { initAnalytics, trackContentHandoff } from '@/services/analytics';
-import { clearChunkReloadGuard, installChunkReloadGuard } from '@/bootstrap/chunk-reload';
+import { rememberLandingUtm } from '@/services/landing-utm';
+import { installChunkReloadGuard, readChunkModule, stripChunkReloadParamFromUrl } from '@/bootstrap/chunk-reload';
 import { initDebugBearRum } from '@/bootstrap/debugbear-rum';
+import { isPageUnloading } from '@/bootstrap/page-unload-signal';
 import { installStaleBundleCheck } from '@/bootstrap/stale-bundle-check';
+import { installBetaConsoleToggle } from '@/bootstrap/beta-console-toggle';
 import { installSwUpdateHandler, readServiceWorkerContainer } from '@/bootstrap/sw-update';
+import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 
-// Auto-reload on stale chunk 404s after deployment (Vite fires this for modulepreload failures).
-const chunkReloadStorageKey = installChunkReloadGuard(__BUILD_HASH__);
+// Auto-reload once per build on stale chunk 404s after deployment (Vite fires
+// `vite:preloadError` for failed dynamic imports and modulepreloads).
+installChunkReloadGuard(__BUILD_HASH__);
+stripChunkReloadParamFromUrl();
+
+// First-touch agent link (`?ref=agent-claude`). Read before App.ts referral
+// capture strips `ref` from the URL; recorded as the sign-up source on the
+// Convex user row (users.ensureRecord), which new API keys inherit.
+// Best-effort: blocked cookies mean "no attribution".
+captureAgentRefFromSearch(window.location.search, agentRefStorage());
+// First-touch channel (UTM, referrer host, landing page), stamped onto the
+// Dodo subscription at checkout. The visit is read now, before any URL
+// rewrite; the module itself loads off the main chunk (bundle budget).
+const acquisitionVisit = {
+  search: window.location.search,
+  pathname: window.location.pathname,
+  referrer: document.referrer,
+  now: Date.now(),
+};
+rememberLandingUtm(window.location.search);
+void import('../shared/acquisition-source')
+  .then((m) => { m.captureFirstTouchAcquisitionFromPage(acquisitionVisit); })
+  .catch(() => { /* no attribution */ });
 
 // Product analytics are secondary startup work; RUM starts once the trusted
 // dashboard entry executes so it can observe page-load vitals.
@@ -552,7 +625,10 @@ if (capturedContentAttribution) {
   // reload does not duplicate the landing handoff.
   trackContentHandoff();
 }
-void initAnalytics();
+// Drop unread secrets (email, license_key) from the live URL before any
+// telemetry vendor initializes.
+stripSensitiveParamsFromUrl();
+void initAnalytics({ waitForAccountRestore: true });
 initVercelAnalytics();
 initDebugBearRum();
 
@@ -571,14 +647,18 @@ installFetchFailureAttribution();
 installRuntimeFetchPatch();
 // In web production, route RPC calls through api.worldmonitor.app (Cloudflare edge).
 installWebApiRedirect();
-// Force-reload tabs running a stale bundle (catches the class of bug where
-// users keep a tab open across a wire-shape change). Skips when build-hash
-// is the 'dev' marker.
+// Update tabs running a stale bundle. A deploy that changes CLIENT_COMPAT
+// force-reloads them (the class of bug where users keep a tab open across a
+// wire-shape change); any other deploy waits until the tab is hidden and
+// quiet. Skips when build-hash is the 'dev' marker.
 installStaleBundleCheck();
-loadDesktopSecrets().catch(() => {});
+if (isDesktopRuntime()) {
+  void import('@/services/runtime-config').then((m) => m.loadDesktopSecrets()).catch(() => {});
+}
 
 // Apply stored theme preference before app initialization (safety net for inline script)
 applyStoredTheme();
+applyDeviceTierClass(document.documentElement);
 applyFont();
 applyFontScale();
 window.addEventListener('storage', (event) => {
@@ -592,6 +672,7 @@ if (SITE_VARIANT && SITE_VARIANT !== 'full') {
   // Swap favicons to variant-specific versions before browser finishes fetching defaults
   document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(link => {
     link.href = link.href
+      .replace(/\/favico\/android-chrome-96x96\.png$/, `/favico/${SITE_VARIANT}/android-chrome-192x192.png`)
       .replace(/\/favico\/favicon/g, `/favico/${SITE_VARIANT}/favicon`)
       .replace(/\/favico\/apple-touch-icon/g, `/favico/${SITE_VARIANT}/apple-touch-icon`);
   });
@@ -607,67 +688,89 @@ safeStorageRemove('wm-settings-open');
 
 // Standalone windows: ?settings=1 = panel display settings, ?live-channels=1 = channel management
 // Both need i18n initialized so t() does not return undefined.
-const urlParams = new URL(location.href).searchParams;
+const urlParams = new URLSearchParams(location.search);
 if (urlParams.get('settings') === '1') {
-  void Promise.all([import('./services/i18n'), import('./settings-window')]).then(
+  void Promise.all([
+    readChunkModule(import('./services/i18n')),
+    readChunkModule(import('./settings-window')),
+  ]).then(
     async ([i18n, m]) => {
       await i18n.initI18n();
       m.initSettingsWindow();
     }
   );
 } else if (urlParams.get('live-channels') === '1') {
-  void Promise.all([import('./services/i18n'), import('./live-channels-window')]).then(
+  void Promise.all([
+    readChunkModule(import('./services/i18n')),
+    readChunkModule(import('./live-channels-window')),
+  ]).then(
     async ([i18n, m]) => {
       await i18n.initI18n();
       m.initLiveChannelsWindow();
     }
   );
 } else {
+  // Start the first dashboard data now instead of after the App chunk loads.
+  adoptPrepaintedShellBrief();
+  primeBootstrapFastTier();
+  primeFirstHeadlines();
   installUtmInterceptor();
-  markLcpDebug('wm:boot:app-construct');
-  const app = new App('app');
-  app
-    .init()
-    .then(() => {
-      clearChunkReloadGuard(chunkReloadStorageKey);
-    })
-    .catch((error: unknown) => {
-      console.error(error);
-      try {
-        // init() registers WebMCP before its first await. A failed boot must
-        // therefore run normal teardown so the browser cannot retain tools
-        // bound to an App that will never become ready.
-        app.destroy();
-      } catch (cleanupError) {
-        // Cleanup is best-effort on a partially initialised App; never replace
-        // the original boot failure with an unhandled teardown rejection.
-        console.error('[App] Failed to clean up after initialization failure:', cleanupError);
-      }
-    });
+  let resolveBindings!: (bindings: WebMcpAppBindings) => void;
+  let rejectBindings!: (error: unknown) => void;
+  const bindings = new Promise<WebMcpAppBindings>((resolve, reject) => {
+    resolveBindings = resolve;
+    rejectBindings = reject;
+  });
+  const webMcpController = registerWebMcpTools(bindings);
+  // Import and constructor failures must reach the global startup error monitors.
+  void readChunkModule(import('./App')).then(({ App }) => {
+    markLcpDebug('wm:boot:app-construct');
+    const app = new App('app');
+    resolveBindings(app.getWebMcpBindings());
+    app
+      .init(webMcpController)
+      .catch((error: unknown) => {
+        console.error(error);
+        // A handled init rejection never reaches the global startup error
+        // monitors, so report it explicitly or boot failures stay invisible.
+        enqueueSentryCall((s) => {
+          s.captureException(error, { tags: { kind: 'boot_failure' } });
+        });
+        try {
+          // init() owns the WebMCP controller before its first await. A failed
+          // boot must run normal teardown so the browser cannot retain tools
+          // bound to an App that will never become ready.
+          app.destroy();
+        } catch (cleanupError) {
+          // Cleanup is best-effort on a partially initialised App; never replace
+          // the original boot failure with an unhandled teardown rejection.
+          console.error('[App] Failed to clean up after initialization failure:', cleanupError);
+        }
+        // After teardown, so the dead skeleton / half-rendered dashboard cannot
+        // paint over it. A render failure must not mask the boot error above.
+        try {
+          renderBootFailureScreen(error);
+        } catch (renderError) {
+          console.error('[App] Failed to render the boot-failure screen:', renderError);
+        }
+      });
+  }).catch((error: unknown) => {
+    rejectBindings(error);
+    webMcpController?.abort();
+    // The guard keeps the page when the connection is the problem, so say so
+    // instead of leaving the skeleton up.
+    if (!isPageUnloading()) renderBootFailureScreen(error);
+    throw error;
+  });
 }
 
-// Debug helpers for geo-convergence testing (remove in production)
-(window as unknown as Record<string, unknown>).geoDebug = {
-  cells: debugGetCells,
-  count: getCellCount,
-};
+installBetaConsoleToggle(window);
 
-// Beta mode toggle: type `beta=true` / `beta=false` in console
-Object.defineProperty(window, 'beta', {
-  get() {
-    const on = safeStorageGet('worldmonitor-beta-mode') === 'true';
-    console.log(`[Beta] ${on ? 'ON' : 'OFF'}`);
-    return on;
-  },
-  set(v: boolean) {
-    if (v) safeStorageSet('worldmonitor-beta-mode', 'true');
-    else safeStorageRemove('worldmonitor-beta-mode');
-    location.reload();
-  },
-});
-
-// Suppress native WKWebView context menu in Tauri — allows custom JS context menus
-if ('__TAURI_INTERNALS__' in window || '__TAURI__' in window) {
+// Suppress native WKWebView context menu in Tauri — allows custom JS context menus.
+// isDesktopRuntime(), not the raw bridge globals: a Tauri window can paint before
+// __TAURI_INTERNALS__ is attached, and the flag-forced desktop build has no
+// globals at all in a browser (#5912).
+if (isDesktopRuntime()) {
   document.addEventListener('contextmenu', (e) => {
     const target = e.target as HTMLElement;
     // Allow native menu on text inputs/textareas for copy/paste
@@ -680,7 +783,7 @@ if ('__TAURI_INTERNALS__' in window || '__TAURI__' in window) {
 // property exists but reading it throws SecurityError (WORLDMONITOR-Y5), which
 // at module scope aborts every top-level statement below. Read it once, safely.
 const swContainer = readServiceWorkerContainer();
-if (!('__TAURI_INTERNALS__' in window) && !('__TAURI__' in window) && swContainer) {
+if (!isDesktopRuntime() && swContainer) {
   installSwUpdateHandler({ version: __APP_VERSION__, swContainer });
 
   const SW_UPDATE_SUCCESS_INTERVAL_MS = 60 * 60 * 1000;
@@ -704,6 +807,15 @@ if (!('__TAURI_INTERNALS__' in window) && !('__TAURI__' in window) && swContaine
     } catch {}
   };
 
+  // Registration used to run here, at module evaluation. Workbox starts its
+  // precache wave the moment the SW installs, and on a slow mobile profile that
+  // wave (74 requests / 882 KB, all High priority) landed inside the paint
+  // window, taking ~4 s of bandwidth from the critical path (#5372). Defer the
+  // register() call to after load + idle so the same manifest is precached
+  // once the page has painted. Only WHEN changes: installSwUpdateHandler stays
+  // above so it still observes the early lifecycle, and the update-check chain
+  // below is unchanged.
+  const registerServiceWorker = (): void => {
   navigator.serviceWorker.register('/sw.js', { scope: '/' })
     .then((registration) => {
       console.log('[PWA] Service worker registered');
@@ -756,6 +868,9 @@ if (!('__TAURI_INTERNALS__' in window) && !('__TAURI__' in window) && swContaine
     .catch((err) => {
       console.warn('[PWA] Service worker registration failed:', err);
     });
+  };
+
+  scheduleAfterFirstPaint(registerServiceWorker);
 }
 
 // --- SW/Cache Nuke Template ---

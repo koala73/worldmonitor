@@ -17,7 +17,8 @@ const produced = await seedIntlDelays({
   logger: { log() {}, warn() {} },
   fetchFn: async url => {
     const iata = new URL(url).searchParams.get('dep_iata');
-    return Response.json({ data: iata === 'CDG' ? [] : [{ flight_status: 'scheduled', departure: { delay: iata === 'FRA' ? 90 : 0 } }] });
+    // 12 departed rows: a delay band above moderate needs a sample of 10+ due flights (#10873, #11890).
+    return Response.json({ data: iata === 'CDG' ? [] : Array.from({ length: 12 }, () => ({ flight_status: 'active', departure: { delay: iata === 'FRA' ? 90 : 0 } })) });
   },
 });
 assert.deepEqual(produced.coverage.map(hub => hub.status), ['normal', 'disruption', 'omitted']);
@@ -41,7 +42,9 @@ globalThis.fetch = async (input, init) => {
   writes.push(command);
   return Response.json({ result: 'OK' });
 };
-const response = await listAirportDelays({}, {});
+const response = await listAirportDelays({
+  request: new Request('https://worldmonitor.app/api/aviation/v1/list-airport-delays'),
+}, {});
 assert.ok(reads.includes(intlKey), 'must read the bare key written by the seeder; saw ' + reads.join(', '));
 assert.ok(reads.includes('aviation:delays:faa:v1'));
 assert.ok(reads.every(key => !key.startsWith('preview:') && !key.startsWith('development:')));

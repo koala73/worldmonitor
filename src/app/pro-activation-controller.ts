@@ -2,6 +2,7 @@ import type { AppContext, AppModule } from '@/app/app-context';
 import type { ProActivationFlowOptions } from '@/components/ProActivationInterstitial';
 import { trackProActivation } from '@/services/analytics';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
+import { reportActivationPromptDecision } from '@/services/onboarding-prompt';
 import {
   getSubscription,
   onSubscriptionChange,
@@ -16,7 +17,6 @@ import {
 import {
   computeFireOnceRecord,
   computeMountClaim,
-  computePendingMarker,
   decideActivationMount,
   activationFlowRetryDelay,
   deriveActivationAccountKey,
@@ -40,6 +40,20 @@ import {
 
 const MOUNT_CLAIM_SETTLE_MS = 75;
 const MOUNT_CLAIM_RETRY_GRACE_MS = 25;
+
+/**
+ * The store handed to the fire-once helpers, or null when it is unreachable.
+ * With site data blocked, reading `window.localStorage` throws SecurityError,
+ * so the handle has to be taken inside a try like every other access here
+ * (Sentry WORLDMONITOR-1D2).
+ */
+function activationStorage(): Storage | null {
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function readPendingMarker(): PendingOnboardingMarker | null {
   try {
@@ -131,11 +145,7 @@ function toSubscriptionSnapshot(
   };
 }
 
-/** Write the durable checkout-return marker without persisting a Clerk user id. */
-export function markProActivationPending(productId: string | null, now = Date.now()): void {
-  const accountKey = deriveActivationAccountKey(getAuthState().user?.id);
-  writePendingMarker(computePendingMarker(productId, accountKey, now));
-}
+export { markProActivationPending } from '@/app/pro-activation-boot';
 
 export interface ProActivationControllerOptions {
   /** Checkout-return boot reloads immediately; evaluate only on the next boot. */
@@ -248,12 +258,10 @@ export class ProActivationController implements AppModule {
     const entitlement = toEntitlementSnapshot(getEntitlementState());
     const subscription = toSubscriptionSnapshot(getSubscription());
     const currentSubscriptionKey = deriveSubscriptionKey(subscription);
-    const fireOnce = readScopedFireOnceRecord(
-      window.localStorage,
-      currentAccountKey,
-      currentSubscriptionKey,
-      now,
-    );
+    const storage = activationStorage();
+    const fireOnce = storage
+      ? readScopedFireOnceRecord(storage, currentAccountKey, currentSubscriptionKey, now)
+      : null;
     const decision = decideActivationMount({
       marker,
       entitlement,
@@ -264,6 +272,11 @@ export class ProActivationController implements AppModule {
       currentAccountKey,
       now,
     });
+
+    // Tell the About-you card whether the interstitial owns this load (KTD6).
+    // 'keep' is still undecided, so it reports nothing.
+    if (decision.action === 'mount') reportActivationPromptDecision('will-open');
+    else if (decision.action !== 'keep') reportActivationPromptDecision('not-due');
 
     switch (decision.action) {
       case 'mount':
@@ -343,13 +356,7 @@ export class ProActivationController implements AppModule {
         () => !this.ctx.isDestroyed && authGeneration === this.authGeneration,
       );
       if (this.abortIfStale(authGeneration)) return;
-      if (openResult === 'not-eligible') {
-        this.resolved = true;
-        this.clearFlowRetry();
-        clearMountClaimIfOwned(this.mountNonce);
-        return;
-      }
-      if (openResult !== 'opened') {
+      if (openResult !== 'opened' && openResult !== 'not-eligible') {
         clearMountClaimIfOwned(this.mountNonce);
         this.scheduleFlowRetry();
         return;
@@ -357,15 +364,17 @@ export class ProActivationController implements AppModule {
       this.resolved = true;
       this.clearFlowRetry();
 
-      // Never consume the pending marker unless durable fire-once persistence
-      // succeeded. Storage failures can then retry on a later boot.
+      // Both terminal outcomes suppress future boot lookups. Never consume the
+      // pending marker unless persistence succeeds, so storage failures can retry.
       const accountKey = deriveActivationAccountKey(expectedUserId);
+      const storage = activationStorage();
       if (
         accountKey &&
+        storage &&
         writeScopedFireOnceRecord(
-          window.localStorage,
+          storage,
           accountKey,
-          computeFireOnceRecord(subscriptionKey, now),
+          computeFireOnceRecord(subscriptionKey, now, openResult),
         )
       ) {
         clearPendingMarker();
@@ -440,6 +449,7 @@ export class ProActivationController implements AppModule {
     now: number,
   ): ChipDecision {
     if (this.ctx.isDesktopApp || !isFireOnceActive(fireOnce, now)) return 'hide';
+    if (fireOnce.outcome === 'not-eligible') return 'hide';
     if (authPending || entitlement === null || subscription === null) return 'wait';
     if (userId === null) return 'hide';
     if (!isProPlanKey(entitlement.planKey) || entitlement.validUntil < now) return 'hide';
@@ -454,24 +464,20 @@ export class ProActivationController implements AppModule {
     // Both listener services replay their current snapshot SYNCHRONOUSLY on
     // subscribe when state is already loaded. armRetry is only called right
     // after an evaluate() consumed that exact snapshot, so the replay is
-    // always redundant — swallow the first invocation per registration or the
+    // always redundant — ignore calls made during registration or the
     // exhaustion fallback in scheduleFlowRetry() would instantly re-trigger
     // evaluate() and recreate the retry loop it was meant to stop.
-    const skipSyncReplay = (cb: () => void): (() => void) => {
-      let first = true;
-      return () => {
-        if (first) {
-          first = false;
-          return;
-        }
-        cb();
-      };
-    };
+    // When state is still null (fresh sign-in) there is no replay, and the
+    // first call is the real first snapshot, so only the synchronous window
+    // may be skipped, never "the first call".
+    let replaying = true;
     const reEvaluate = (): void => {
+      if (replaying) return;
       queueMicrotask(() => void this.evaluate());
     };
-    this.retryUnsubscribers.push(onEntitlementChange(skipSyncReplay(reEvaluate)));
-    this.retryUnsubscribers.push(onSubscriptionChange(skipSyncReplay(reEvaluate)));
+    this.retryUnsubscribers.push(onEntitlementChange(reEvaluate));
+    this.retryUnsubscribers.push(onSubscriptionChange(reEvaluate));
+    replaying = false;
   }
 
   private teardownRetry(): void {
@@ -609,8 +615,7 @@ export class ProActivationController implements AppModule {
             // replays this captured options object long after it was built, so
             // an entitlement that lapsed in between would otherwise deep-link
             // to a tab UnifiedSettings no longer renders.
-            if (hasFeature('mcpAccess')) ctx.unifiedSettings?.open('mcp-clients');
-            else ctx.unifiedSettings?.open('settings');
+            ctx.unifiedSettings?.open(hasFeature('mcpAccess') ? 'mcp-clients' : undefined);
           }
         : undefined,
       openChannelSettings: () => ctx.unifiedSettings?.open('notifications'),

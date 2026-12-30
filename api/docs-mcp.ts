@@ -1,6 +1,6 @@
 // First-party facade for the documentation MCP server at /docs/mcp
-// (vercel.json rewrite → /api/docs-mcp, ahead of the /docs/:match* Mintlify
-// rewrite). The upstream Mintlify server answers protocol-level failures —
+// (vercel.json rewrite → /api/docs-mcp). The upstream Mintlify server answers
+// protocol-level failures —
 // unknown tool, invalid arguments — as tool *results* (`result.isError: true`
 // with the code buried in `structuredContent`) instead of top-level JSON-RPC
 // error objects, which agents (and the orank "MCP error handling" check)
@@ -10,18 +10,24 @@
 //      locally instead of whatever the upstream framework emits;
 //   2. tools/call responses carrying a protocol-level code (-32601/-32602)
 //      inside an isError result are lifted into a real JSON-RPC `error`
-//      object, preserving the upstream SSE/JSON framing.
+//      object, preserving the upstream SSE/JSON framing;
+//   3. tools/list descriptions are replaced with compact versions. Mintlify's
+//      filesystem tool alone spends ~7 KB listing every mounted OpenAPI file,
+//      and the whole list cost ~770 tokens per tool (ora.ai asks for <=400).
+//      Names, schemas and annotations pass through unchanged.
 // Genuine tool-execution failures deliberately stay `isError` results — the
 // MCP spec reserves top-level errors for protocol-level failures only.
-import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, getClientIp } from '../server/_shared/rate-limit';
+import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, checkIpScopedEdgeProof, getClientIp, rateLimitKeyForIp } from '../server/_shared/rate-limit';
 import { readBoundedRequestBody, RequestBodyTooLargeError } from './mcp/bounded-body';
 import { MAX_JSON_RPC_BODY_BYTES } from './mcp/body-limits';
 import { safeJsonRpcId } from './mcp/utils';
+import { anyAbortSignal } from './_abort-signal.js';
 
 export const config = { runtime: 'edge' };
 
 const UPSTREAM_URL = 'https://worldmonitor.mintlify.dev/docs/mcp';
 const UPSTREAM_TIMEOUT_MS = 30_000;
+const BROWSER_DOCS_PATH = '/docs/mcp-quickstart';
 const RATE_LIMIT_ERROR_CODE = -32029; // JSON-RPC code mirrored from api/mcp.ts
 
 const RATE_LIMIT_SCOPE = '/api/docs-mcp';
@@ -38,11 +44,13 @@ const RATE_LIMIT_MAX = RATE_LIMIT_POLICY.limit;
 const RATE_LIMIT_WINDOW = RATE_LIMIT_POLICY.window;
 
 // Request headers worth forwarding to the upstream MCP transport. Everything
-// else (cookies, CF headers, x-forwarded-*) stays on our side.
+// else (cookies, CF headers, x-forwarded-*) stays on our side. `authorization`
+// is deliberately absent: the docs MCP is anonymous, and an MCP client that
+// reuses a WorldMonitor bearer for every path on this origin would otherwise
+// hand that credential to the third-party docs host.
 const FORWARDED_REQUEST_HEADERS = [
   'accept',
   'accept-language',
-  'authorization',
   'content-type',
   'last-event-id',
   'mcp-protocol-version',
@@ -67,6 +75,7 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
   'content-length',
   'transfer-encoding',
   'connection',
+  'set-cookie',
   'cache-control',
   'cdn-cache-control',
   'vercel-cdn-cache-control',
@@ -151,12 +160,43 @@ export function liftProtocolErrorFromToolResult(rpc: unknown): Record<string, un
   return buildJsonRpcError(id, code, message);
 }
 
+// Compact descriptions for the upstream tools, keyed by name prefix (Mintlify
+// suffixes each name with the site, e.g. `search_world_monitor`). An unknown
+// tool keeps its upstream description.
+const DOCS_TOOL_DESCRIPTIONS: ReadonlyArray<readonly [prefix: string, description: string]> = [
+  ['search_', 'Search the World Monitor documentation: guides, API and MCP references, data sources and methodology. Use when you need to answer a question about World Monitor or find the page that covers a feature. Returns matching passages with page titles and links. To read a whole page, pass its path plus `.mdx` to the filesystem tool, e.g. `head -200 /some/page.mdx`.'],
+  ['query_docs_filesystem', 'Run a read-only, stateless shell query over a virtual filesystem holding only the World Monitor docs (`.mdx` pages) and OpenAPI specs; nothing runs on a real machine. Use when you need a whole page, an exact-text match or an OpenAPI spec. Returns the command output as text. Read a page with `cat` or `head` on `/<url-path>.mdx`, search exactly with `rg -il "term" /`, explore with `tree / -L 2` or `ls`. OpenAPI specs are under `/openapi/api/` (`ls /openapi/api`). Supports rg, grep, find, tree, ls, cat, head, tail, wc, sort, uniq, cut, sed, awk and jq. The working directory resets to `/` on every call; chain commands with `&&`. Never guess paths: a missing path means the guess was wrong, not that the topic is undocumented.'],
+  ['submit_feedback', 'Report a problem with a World Monitor documentation page so the docs team can fix it. Use when a page is wrong, outdated, confusing, incomplete or has a broken example. Not for product support or feedback about this tool.'],
+];
+
+export function compactDocsToolList(rpc: unknown): Record<string, unknown> | null {
+  if (rpc === null || typeof rpc !== 'object' || Array.isArray(rpc)) return null;
+  const envelope = rpc as Record<string, unknown>;
+  const result = envelope.result as Record<string, unknown> | undefined;
+  if (!result || typeof result !== 'object' || !Array.isArray(result.tools)) return null;
+  let changed = false;
+  const tools = result.tools.map((tool: unknown) => {
+    if (tool === null || typeof tool !== 'object') return tool;
+    const name = (tool as { name?: unknown }).name;
+    if (typeof name !== 'string') return tool;
+    const match = DOCS_TOOL_DESCRIPTIONS.find(([prefix]) => name.startsWith(prefix));
+    if (!match || (tool as { description?: unknown }).description === match[1]) return tool;
+    changed = true;
+    return { ...(tool as Record<string, unknown>), description: match[1] };
+  });
+  return changed ? { ...envelope, result: { ...result, tools } } : null;
+}
+
 /**
- * Normalize an upstream tools/call response body (SSE or plain JSON). Returns
- * the rewritten body when a protocol-level error was lifted, or null to pass
- * the original bytes through untouched.
+ * Apply `transform` to the single JSON-RPC response in an upstream body (SSE
+ * or plain JSON). Returns the rewritten body, or null to pass the original
+ * bytes through untouched.
  */
-export function normalizeToolCallResponseBody(bodyText: string, contentType: string): string | null {
+function rewriteSingleRpcResponseBody(
+  bodyText: string,
+  contentType: string,
+  transform: (rpc: unknown) => Record<string, unknown> | null,
+): string | null {
   if (contentType.includes('text/event-stream')) {
     const lines = bodyText.split('\n');
     const dataIndexes = lines
@@ -173,9 +213,9 @@ export function normalizeToolCallResponseBody(bodyText: string, contentType: str
     } catch {
       return null;
     }
-    const lifted = liftProtocolErrorFromToolResult(rpc);
-    if (!lifted) return null;
-    lines[dataIndex] = `data: ${JSON.stringify(lifted)}`;
+    const rewritten = transform(rpc);
+    if (!rewritten) return null;
+    lines[dataIndex] = `data: ${JSON.stringify(rewritten)}`;
     return lines.join('\n');
   }
   if (contentType.includes('application/json')) {
@@ -185,10 +225,24 @@ export function normalizeToolCallResponseBody(bodyText: string, contentType: str
     } catch {
       return null;
     }
-    const lifted = liftProtocolErrorFromToolResult(rpc);
-    return lifted ? JSON.stringify(lifted) : null;
+    const rewritten = transform(rpc);
+    return rewritten ? JSON.stringify(rewritten) : null;
   }
   return null;
+}
+
+/**
+ * Normalize an upstream tools/call response body (SSE or plain JSON). Returns
+ * the rewritten body when a protocol-level error was lifted, or null to pass
+ * the original bytes through untouched.
+ */
+export function normalizeToolCallResponseBody(bodyText: string, contentType: string): string | null {
+  return rewriteSingleRpcResponseBody(bodyText, contentType, liftProtocolErrorFromToolResult);
+}
+
+/** Rewrite an upstream tools/list body with the compact descriptions. */
+export function compactToolListResponseBody(bodyText: string, contentType: string): string | null {
+  return rewriteSingleRpcResponseBody(bodyText, contentType, compactDocsToolList);
 }
 
 function withCors(headers: Headers | Record<string, string>): Headers {
@@ -208,11 +262,17 @@ function jsonRpcErrorResponse(status: number, id: JsonRpcId, code: number, messa
 }
 
 async function docsMcpRateLimitResponse(req: Request, id: JsonRpcId): Promise<Response | null> {
+  const proofDenied = checkIpScopedEdgeProof(req, CORS_HEADERS);
+  if (proofDenied) {
+    return jsonRpcErrorResponse(403, id, -32003, 'Cloudflare edge proof required', {
+      'X-RateLimit-Mode': 'edge-proof',
+    });
+  }
   const ip = getClientIp(req);
   // Redis-degraded scoped limits intentionally stay availability-first — the
   // upstream docs MCP is fully public and cheap, so degradation (logged by
   // checkScopedRateLimit) must not take the docs surface down.
-  const scoped = await checkScopedRateLimit(RATE_LIMIT_SCOPE, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, ip);
+  const scoped = await checkScopedRateLimit(RATE_LIMIT_SCOPE, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, rateLimitKeyForIp(ip));
   if (scoped.allowed) return null;
   const retryAfter = Math.max(1, Math.ceil((scoped.reset - Date.now()) / 1000));
   return jsonRpcErrorResponse(
@@ -229,6 +289,9 @@ function upstreamRequestHeaders(req: Request): Headers {
   for (const name of FORWARDED_REQUEST_HEADERS) {
     const value = req.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  if (!headers.has('user-agent')) {
+    headers.set('User-Agent', 'worldmonitor-docs-mcp/1.0');
   }
   return headers;
 }
@@ -250,16 +313,34 @@ export default async function handler(req: Request): Promise<Response> {
     return jsonRpcErrorResponse(405, null, -32600, `Method ${req.method} not allowed`, { Allow: 'GET, POST, DELETE, OPTIONS' });
   }
 
+  // People link and type /docs/mcp expecting a docs page. A browser page load
+  // asks for text/html; an MCP client's GET asks for text/event-stream. Send
+  // the browser to the human guide instead of the endpoint's JSON.
+  const accept = (req.headers.get('accept') ?? '').toLowerCase();
+  if (req.method === 'GET' && accept.includes('text/html') && !accept.includes('text/event-stream')) {
+    return new Response(null, {
+      status: 302,
+      headers: withCors({ Location: BROWSER_DOCS_PATH, 'Cache-Control': 'no-store', Vary: 'Accept' }),
+    });
+  }
+
   if (req.method !== 'POST') {
     const limited = await docsMcpRateLimitResponse(req, null);
     if (limited) return limited;
     // GET opens the SSE listening stream, DELETE terminates a session — both
     // stream through untouched.
-    const upstream = await fetch(UPSTREAM_URL, {
-      method: req.method,
-      headers: upstreamRequestHeaders(req),
-    });
-    return new Response(upstream.body, { status: upstream.status, headers: upstreamResponseHeaders(upstream) });
+    try {
+      const upstream = await fetch(UPSTREAM_URL, {
+        // SSE clients reconnect; cap one listening session without applying the
+        // short JSON-RPC budget to an otherwise healthy stream.
+        signal: anyAbortSignal([req.signal, AbortSignal.timeout(req.method === 'GET' ? 300_000 : 15_000)]),
+        method: req.method,
+        headers: upstreamRequestHeaders(req),
+      });
+      return new Response(upstream.body, { status: upstream.status, headers: upstreamResponseHeaders(upstream) });
+    } catch {
+      return jsonRpcErrorResponse(502, null, -32603, 'Upstream docs MCP server is unreachable');
+    }
   }
 
   // Same shared MCP JSON-RPC body cap as `/api/mcp` (#7406).
@@ -303,15 +384,25 @@ export default async function handler(req: Request): Promise<Response> {
     return jsonRpcErrorResponse(502, classified.kind === 'single' ? classified.id : null, -32603, 'Upstream docs MCP server is unreachable');
   }
 
-  const shouldNormalize =
-    upstream.ok && classified.kind === 'single' && classified.method === 'tools/call';
-  if (!shouldNormalize) {
+  const rewrite = !upstream.ok || classified.kind !== 'single'
+    ? null
+    : classified.method === 'tools/call'
+      ? normalizeToolCallResponseBody
+      : classified.method === 'tools/list'
+        ? compactToolListResponseBody
+        : null;
+  if (!rewrite) {
     return new Response(upstream.body, { status: upstream.status, headers: upstreamResponseHeaders(upstream) });
   }
 
   const contentType = upstream.headers.get('content-type') ?? '';
-  const upstreamBody = await upstream.text();
-  const normalized = normalizeToolCallResponseBody(upstreamBody, contentType);
+  let upstreamBody: string;
+  try {
+    upstreamBody = await upstream.text();
+  } catch {
+    return jsonRpcErrorResponse(502, classified.kind === 'single' ? classified.id : null, -32603, 'Upstream docs MCP server response could not be read');
+  }
+  const normalized = rewrite(upstreamBody, contentType);
   return new Response(normalized ?? upstreamBody, {
     status: upstream.status,
     headers: upstreamResponseHeaders(upstream),

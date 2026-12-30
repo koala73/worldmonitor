@@ -23,8 +23,8 @@
 // like `lint:safe-html`, it fires on the edit that matters.
 //
 // The guard is scoped to Panel subclasses (transitively). Classes with their
-// own unrelated `content` field — `CountryDeepDivePanel`, `RouteExplorer`,
-// `VirtualList` — have no Panel error state to latch and are correctly out of
+// own unrelated `content` field — `CountryDeepDivePanel` and `RouteExplorer`
+// — have no Panel error state to latch and are correctly out of
 // scope. `Panel` itself is exempted BY NAME below, not by the incidental fact
 // that `class Panel` currently has no `extends` clause.
 
@@ -137,10 +137,6 @@ export const LEGACY_DIRECT_CONTENT_WRITES = [
   'src/components/LatestBriefPanel.ts :: clearChildren(this.content) x1',
   'src/components/LatestBriefPanel.ts :: replaceChildren(this.content, …) x1',
   'src/components/LatestBriefPanel.ts :: this.content.appendChild(…) x1',
-  'src/components/LiveNewsPanel.ts :: setTrustedHtml(this.content, …) x3',
-  'src/components/LiveNewsPanel.ts :: this.content.appendChild(…) x3',
-  'src/components/LiveWebcamsPanel.ts :: setTrustedHtml(this.content, …) x2',
-  'src/components/LiveWebcamsPanel.ts :: this.content.appendChild(…) x3',
   'src/components/ProgressChartsPanel.ts :: replaceChildren(this.content, …) x1',
   'src/components/ProgressChartsPanel.ts :: setTrustedHtml(this.content, …) x1',
   'src/components/ProgressChartsPanel.ts :: this.content.appendChild(…) x3',
@@ -155,7 +151,6 @@ export const LEGACY_DIRECT_CONTENT_WRITES = [
   'src/components/SpeciesComebackPanel.ts :: this.content.appendChild(…) x2',
   'src/components/SupplyChainPanel.ts :: this.content.prepend(…) x1',
   'src/components/TechEventsPanel.ts :: replaceChildren(this.content, …) x1',
-  'src/components/TelegramIntelPanel.ts :: replaceChildren(this.content, …) x3',
 ];
 
 /**

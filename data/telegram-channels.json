@@ -1,9 +1,72 @@
 {
   "version": 1,
-  "updatedAt": "2026-04-09T00:00:00Z",
+  "updatedAt": "2026-12-11T00:00:00Z",
   "note": "Product-managed curated list. Not user-configurable.",
   "channels": {
     "full": [
+      {
+        "handle": "SaudiDCD",
+        "label": "Saudi Civil Defense",
+        "topic": "middleeast",
+        "tier": 1,
+        "enabled": true,
+        "region": "saudi-arabia",
+        "maxMessages": 25
+      },
+      {
+        "handle": "InaTEWS_BMKG",
+        "label": "BMKG InaTEWS",
+        "topic": "breaking",
+        "tier": 1,
+        "enabled": true,
+        "region": "indonesia",
+        "maxMessages": 25
+      },
+      {
+        "handle": "dsns_telegram",
+        "label": "Ukraine State Emergency Service",
+        "topic": "breaking",
+        "tier": 1,
+        "enabled": true,
+        "region": "ukraine",
+        "maxMessages": 25
+      },
+      {
+        "handle": "PikudHaOref_all",
+        "label": "Israel Home Front Command",
+        "topic": "middleeast",
+        "tier": 1,
+        "enabled": true,
+        "region": "israel",
+        "maxMessages": 25
+      },
+      {
+        "handle": "cnalatest",
+        "label": "CNA",
+        "topic": "geopolitics",
+        "tier": 2,
+        "enabled": true,
+        "region": "southeast-asia",
+        "maxMessages": 25
+      },
+      {
+        "handle": "govsg",
+        "label": "Singapore Government",
+        "topic": "geopolitics",
+        "tier": 1,
+        "enabled": true,
+        "region": "singapore",
+        "maxMessages": 25
+      },
+      {
+        "handle": "wamnews_en",
+        "label": "Emirates News Agency (WAM)",
+        "topic": "middleeast",
+        "tier": 2,
+        "enabled": true,
+        "region": "united-arab-emirates",
+        "maxMessages": 25
+      },
       {
         "handle": "VahidOnline",
         "label": "Vahid Online",
@@ -20,24 +83,6 @@
         "tier": 2,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 25
-      },
-      {
-        "handle": "AuroraIntel",
-        "label": "Aurora Intel",
-        "topic": "conflict",
-        "tier": 2,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 20
-      },
-      {
-        "handle": "BNONews",
-        "label": "BNO News",
-        "topic": "breaking",
-        "tier": 2,
-        "enabled": true,
-        "region": "global",
         "maxMessages": 25
       },
       {
@@ -77,15 +122,6 @@
         "maxMessages": 25
       },
       {
-        "handle": "IranIntl_En",
-        "label": "Iran International EN",
-        "topic": "geopolitics",
-        "tier": 2,
-        "enabled": true,
-        "region": "iran",
-        "maxMessages": 20
-      },
-      {
         "handle": "kpszsu",
         "label": "Air Force of the Armed Forces of Ukraine",
         "topic": "breaking",
@@ -113,24 +149,6 @@
         "maxMessages": 25
       },
       {
-        "handle": "OsintUpdates",
-        "label": "Osint Updates",
-        "topic": "breaking",
-        "tier": 2,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 20
-      },
-      {
-        "handle": "bellingcat",
-        "label": "Bellingcat",
-        "topic": "osint",
-        "tier": 3,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 10
-      },
-      {
         "handle": "CyberDetective",
         "label": "CyberDetective",
         "topic": "cyber",
@@ -138,15 +156,6 @@
         "enabled": true,
         "region": "global",
         "maxMessages": 15
-      },
-      {
-        "handle": "GeopoliticalCenter",
-        "label": "GeopoliticalCenter",
-        "topic": "geopolitics",
-        "tier": 3,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 20
       },
       {
         "handle": "Middle_East_Spectator",
@@ -197,24 +206,6 @@
         "handle": "osintlive",
         "label": "OSINT Live",
         "topic": "osint",
-        "tier": 3,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 15
-      },
-      {
-        "handle": "OsintTv",
-        "label": "OsintTV",
-        "topic": "geopolitics",
-        "tier": 3,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 15
-      },
-      {
-        "handle": "spectatorindex",
-        "label": "The Spectator Index",
-        "topic": "breaking",
         "tier": 3,
         "enabled": true,
         "region": "global",
@@ -311,30 +302,12 @@
         "maxMessages": 20
       },
       {
-        "handle": "middleeastobserver",
-        "label": "Middle East Observer",
-        "topic": "geopolitics",
-        "tier": 2,
-        "enabled": true,
-        "region": "middleeast",
-        "maxMessages": 20
-      },
-      {
         "handle": "MiddleEastEye_TG",
         "label": "Middle East Eye",
         "topic": "geopolitics",
         "tier": 2,
         "enabled": true,
         "region": "middleeast",
-        "maxMessages": 20
-      },
-      {
-        "handle": "dragonwatch",
-        "label": "Dragon Watch",
-        "topic": "geopolitics",
-        "tier": 2,
-        "enabled": true,
-        "region": "asia",
         "maxMessages": 20
       },
       {
@@ -392,15 +365,6 @@
         "maxMessages": 20
       },
       {
-        "handle": "FarsNews_EN",
-        "label": "Fars News EN",
-        "topic": "geopolitics",
-        "tier": 2,
-        "enabled": true,
-        "region": "iran",
-        "maxMessages": 20
-      },
-      {
         "handle": "SaberinFa",
         "label": "Saberin (IRGC Intel)",
         "topic": "conflict",
@@ -437,15 +401,6 @@
         "maxMessages": 15
       },
       {
-        "handle": "HAMASW",
-        "label": "Hamas-Israel War",
-        "topic": "conflict",
-        "tier": 3,
-        "enabled": true,
-        "region": "middleeast",
-        "maxMessages": 15
-      },
-      {
         "handle": "QudsNen",
         "label": "Quds News",
         "topic": "middleeast",
@@ -473,15 +428,6 @@
         "maxMessages": 15
       },
       {
-        "handle": "dropsitenews",
-        "label": "Drop Site News",
-        "topic": "osint",
-        "tier": 3,
-        "enabled": true,
-        "region": "global",
-        "maxMessages": 15
-      },
-      {
         "handle": "france24_en",
         "label": "France 24 EN",
         "topic": "geopolitics",
@@ -491,22 +437,31 @@
         "maxMessages": 15
       },
       {
-        "handle": "kianmeli1",
-        "label": "Kian Meli (Iran)",
-        "topic": "geopolitics",
-        "tier": 3,
+        "handle": "GeneralStaffZSU",
+        "label": "Ukraine General Staff",
+        "topic": "conflict",
+        "tier": 2,
         "enabled": true,
-        "region": "iran",
-        "maxMessages": 15
+        "region": "ukraine",
+        "maxMessages": 20
       },
       {
-        "handle": "TimesofIsrael",
-        "label": "Times of Israel",
-        "topic": "breaking",
+        "handle": "mod_russia",
+        "label": "Russian Ministry of Defence",
+        "topic": "conflict",
+        "tier": 2,
+        "enabled": true,
+        "region": "russia",
+        "maxMessages": 20
+      },
+      {
+        "handle": "rybar",
+        "label": "Rybar",
+        "topic": "conflict",
         "tier": 3,
         "enabled": true,
-        "region": "middleeast",
-        "maxMessages": 15
+        "region": "russia",
+        "maxMessages": 20
       }
     ],
     "tech": [

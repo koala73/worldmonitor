@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, renewLockIfHeld, isSeedLockLostError, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader, parseRetryAfterMs } from './_seed-utils.mjs';
 import { summarizeMilitaryTheaters, buildMilitarySurges, appendMilitaryHistory } from './_military-surges.mjs';
 import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
+import { lookupPlaneAlertAircraft } from './_plane-alert-registry.mjs';
 import { pathToFileURL } from 'node:url';
+import { POSTURE_THEATERS, calculateTheaterPostures } from './shared/theater-posture.js';
 import { createRequire } from 'node:module';
 
 loadEnvFile(import.meta.url);
@@ -13,12 +15,11 @@ const STALE_KEY = 'military:flights:stale:v1';
 const LIVE_TTL = 600;
 const STALE_TTL = 86400;
 
-const THEATER_POSTURE_LIVE_KEY = 'theater-posture:sebuf:v1';
-const THEATER_POSTURE_STALE_KEY = 'theater_posture:sebuf:stale:v1';
-const THEATER_POSTURE_BACKUP_KEY = 'theater-posture:sebuf:backup:v1';
-const THEATER_POSTURE_LIVE_TTL = 900;
-const THEATER_POSTURE_STALE_TTL = 86400;
-const THEATER_POSTURE_BACKUP_TTL = 604800;
+// Theater posture is published by the AIS relay alone (scripts/shared/theater-posture.js): it has the
+// vessels this seeder does not. This seeder used to write the same keys with zero vessels every
+// 5 minutes, so the API showed no ships two thirds of the time.
+// TTL of the derived live keys (surges, forecast inputs, classification audit).
+const MILITARY_DERIVED_LIVE_TTL = 900;
 const MILITARY_FORECAST_INPUTS_LIVE_KEY = 'military:forecast-inputs:v1';
 const MILITARY_FORECAST_INPUTS_STALE_KEY = 'military:forecast-inputs:stale:v1';
 const MILITARY_FORECAST_INPUTS_LIVE_TTL = 900;
@@ -44,6 +45,17 @@ const PROXY_ENABLED = !!OPENSKY_PROXY_AUTH;
 
 // ── Keyless ADS-B Endpoints ───────────────────────────────
 const ADSBLOL_MIL_ENDPOINT = 'https://api.adsb.lol/v2/mil';
+// adsb.lol drops connections on a share of ticks (`TypeError: fetch failed`)
+// and answers on the next try. Up to three attempts share one 40s phase so the
+// waterfall stays inside the 120s run lock. A retry starts only when the phase
+// can still hold the longest wait (the 3s Retry-After cap, above withRetry's
+// 2.5s second backoff) plus a 5s attempt.
+const ADSBLOL_PHASE_BUDGET_MS = 40_000;
+const ADSBLOL_ATTEMPT_TIMEOUT_MS = 20_000;
+const ADSBLOL_MIN_ATTEMPT_MS = 5_000;
+const ADSBLOL_MAX_RETRIES = 2;
+const ADSBLOL_RETRY_BASE_MS = 1_000;
+const ADSBLOL_MAX_RETRY_AFTER_MS = 3_000;
 const AIRPLANES_LIVE_POINT_ENDPOINT = 'https://api.airplanes.live/v2/point';
 const ADSB_FI_POINT_ENDPOINT = 'https://opendata.adsb.fi/api/v3';
 
@@ -257,17 +269,6 @@ const HOTSPOTS = [
 ];
 
 // ── Theater Posture Theaters ───────────────────────────────
-const POSTURE_THEATERS = [
-  { id: 'iran-theater', bounds: { north: 42, south: 20, east: 65, west: 30 }, thresholds: { elevated: 8, critical: 20 }, strikeIndicators: { minTankers: 2, minAwacs: 1, minFighters: 5 } },
-  { id: 'taiwan-theater', bounds: { north: 30, south: 18, east: 130, west: 115 }, thresholds: { elevated: 6, critical: 15 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 4 } },
-  { id: 'baltic-theater', bounds: { north: 65, south: 52, east: 32, west: 10 }, thresholds: { elevated: 5, critical: 12 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'blacksea-theater', bounds: { north: 48, south: 40, east: 42, west: 26 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'korea-theater', bounds: { north: 43, south: 33, east: 132, west: 124 }, thresholds: { elevated: 5, critical: 12 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'south-china-sea', bounds: { north: 25, south: 5, east: 121, west: 105 }, thresholds: { elevated: 6, critical: 15 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 4 } },
-  { id: 'east-med-theater', bounds: { north: 37, south: 33, east: 37, west: 25 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'israel-gaza-theater', bounds: { north: 33, south: 29, east: 36, west: 33 }, thresholds: { elevated: 3, critical: 8 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-  { id: 'yemen-redsea-theater', bounds: { north: 22, south: 11, east: 54, west: 32 }, thresholds: { elevated: 4, critical: 10 }, strikeIndicators: { minTankers: 1, minAwacs: 1, minFighters: 3 } },
-];
 
 // ── Detection Functions ────────────────────────────────────
 function isKnownHex(hexCode) {
@@ -1093,6 +1094,90 @@ async function fetchOpenSkyGlobal({ source, fetchSources, seenIds, allStates }) 
   fetchSources.regions.push(regionSource);
 }
 
+const WINGBITS_MAX_POSITION_AGE_MS = 10 * 60 * 1000;
+const WINGBITS_MAX_FUTURE_SKEW_MS = 2 * 60 * 1000;
+
+function sanitizeCallsign(raw) {
+  const trimmed = String(raw || '').trim();
+  return /[A-Za-z0-9]/.test(trimmed) ? trimmed : '';
+}
+
+function parseWingbitsTimestampMs(raw) {
+  if (raw == null) return null;
+  if (typeof raw === 'number') {
+    return normalizeResponseNowMs(raw, Number.NaN);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const asNumber = Number(trimmed);
+    if (Number.isFinite(asNumber)) {
+      return normalizeResponseNowMs(asNumber, Number.NaN);
+    }
+    return Date.parse(trimmed);
+  }
+  return Number.NaN;
+}
+
+// Returns epoch ms when `ra`/`ts` is present, `NaN` when present but invalid,
+// or `null` when undated. Undated rows keep lowest precedence (`-Infinity`) so
+// they never evict a fresher dated report across overlapping regions.
+function parseWingbitsReportedAtMs(flight) {
+  if (flight.ra != null && String(flight.ra).trim() !== '') {
+    return parseWingbitsTimestampMs(flight.ra);
+  }
+  if (flight.ts != null && String(flight.ts).trim() !== '') {
+    return parseWingbitsTimestampMs(flight.ts);
+  }
+  return null;
+}
+
+function wingbitsAreasToStates(data, nowMs = Date.now()) {
+  if (!Array.isArray(data)) return [];
+  const byId = new Map();
+  for (const areaResult of data) {
+    const flightList = Array.isArray(areaResult?.data) ? areaResult.data
+      : Array.isArray(areaResult?.flights) ? areaResult.flights
+      : Array.isArray(areaResult) ? areaResult : [];
+    for (const f of flightList) {
+      const rawIcao24 = f.h || f.icao24 || f.id;
+      const icao24 = rawIcao24 ? String(rawIcao24).trim().toLowerCase() : '';
+      if (!icao24) continue;
+      const raMs = parseWingbitsReportedAtMs(f);
+      if (raMs !== null && (!Number.isFinite(raMs) || nowMs - raMs > WINGBITS_MAX_POSITION_AGE_MS || raMs - nowMs > WINGBITS_MAX_FUTURE_SKEW_MS)) continue;
+      const lon = f.lo ?? f.longitude ?? f.lon ?? f.lng;
+      const lat = f.la ?? f.latitude ?? f.lat;
+      if (lat == null || lon == null) continue;
+      const sortMs = raMs ?? -Infinity;
+      const prev = byId.get(icao24);
+      if (prev && prev.sortMs >= sortMs) continue;
+      const callsign = sanitizeCallsign(f.f || f.callsign || f.flight);
+      byId.set(icao24, {
+        sortMs,
+        row: [
+          icao24,
+          callsign,
+          f.co || f.originCountry || '',
+          null,
+          raMs != null ? raMs / 1000 : null,
+          lon,
+          lat,
+          (f.ab || f.altitude || f.alt || 0) * 0.3048,
+          f.og ?? f.gr ?? f.onGround ?? false,
+          (f.gs || f.groundSpeed || f.speed || 0) * 0.514444,
+          f.th || f.heading || f.track || 0,
+          (f.vr || f.verticalRate || 0) * 0.00508,
+          null,
+          null,
+          f.sq || f.squawk || null,
+          buildWingbitsSourceMeta(f),
+        ],
+      });
+    }
+  }
+  return Array.from(byId.values(), (entry) => entry.row);
+}
+
 async function fetchWingbits() {
   const apiKey = process.env.WINGBITS_API_KEY;
   if (!apiKey) {
@@ -1138,39 +1223,7 @@ async function fetchWingbits() {
     }
   }
 
-  const states = [];
-  const seenIds = new Set();
-  for (const areaResult of data) {
-    const flightList = Array.isArray(areaResult.data) ? areaResult.data
-      : Array.isArray(areaResult.flights) ? areaResult.flights
-      : Array.isArray(areaResult) ? areaResult : [];
-    for (const f of flightList) {
-      const icao24 = f.h || f.icao24 || f.id;
-      if (!icao24 || seenIds.has(icao24)) continue;
-      seenIds.add(icao24);
-      const callsign = (f.f || f.callsign || f.flight || '').trim();
-      const raMs = f.ra ? new Date(f.ra).getTime() : (f.ts || Date.now());
-      states.push([
-        icao24,
-        callsign,
-        f.co || f.originCountry || '',
-        null,
-        raMs / 1000,
-        f.lo || f.longitude || f.lon || f.lng,
-        f.la || f.latitude || f.lat,
-        (f.ab || f.altitude || f.alt || 0) * 0.3048,
-        f.og ?? f.gr ?? f.onGround ?? false,
-        (f.gs || f.groundSpeed || f.speed || 0) * 0.514444,
-        f.th || f.heading || f.track || 0,
-        (f.vr || f.verticalRate || 0) * 0.00508,
-        null,
-        null,
-        f.sq || f.squawk || null,
-        buildWingbitsSourceMeta(f),
-      ]);
-    }
-  }
-  return states;
+  return wingbitsAreasToStates(data, Date.now());
 }
 
 // ── ADSB.lol /v2/mil (primary, keyless, global) ──────────
@@ -1238,7 +1291,7 @@ function convertToStates(aircraft, sourceName, seenIds, allStates, responseNowMs
     if (lat == null || lon == null) continue;
     seenIds.add(icao24);
 
-    const callsign = (a.flight || '').trim();
+    const callsign = sanitizeCallsign(a.flight);
     const altBaro = a.alt_baro;
     const onGround = typeof altBaro === 'string' && altBaro === 'ground';
     const altMeters = typeof altBaro === 'number' ? altBaro * 0.3048 : null;
@@ -1277,17 +1330,33 @@ function convertToStates(aircraft, sourceName, seenIds, allStates, responseNowMs
   return added;
 }
 
-async function fetchAdsbLol() {
-  console.log(`  [adsb.lol] GET ${ADSBLOL_MIL_ENDPOINT}`);
-  const resp = await fetch(ADSBLOL_MIL_ENDPOINT, {
-    headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => '');
-    throw new Error(`adsb.lol HTTP ${resp.status}: ${body.substring(0, 200)}`);
-  }
-  const parsed = parseAircraftResponse(await resp.json(), 'adsb.lol');
+async function fetchAdsbLol({ budgetMs = ADSBLOL_PHASE_BUDGET_MS } = {}) {
+  const deadline = Date.now() + budgetMs;
+  const body = await withRetry(async () => {
+    console.log(`  [adsb.lol] GET ${ADSBLOL_MIL_ENDPOINT}`);
+    try {
+      const resp = await fetch(ADSBLOL_MIL_ENDPOINT, {
+        headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
+        signal: AbortSignal.timeout(Math.min(ADSBLOL_ATTEMPT_TIMEOUT_MS, deadline - Date.now())),
+      });
+      if (!resp.ok) {
+        const text = await resp.text().catch(() => '');
+        const err = new Error(`adsb.lol HTTP ${resp.status}: ${text.substring(0, 200)}`);
+        if (resp.status >= 400 && resp.status < 500 && resp.status !== 429) err.nonRetryable = true;
+        const retryAfterMs = parseRetryAfterMs(getResponseHeader(resp.headers, 'Retry-After'));
+        if (retryAfterMs != null) {
+          err.retryAfterMs = retryAfterMs;
+          if (retryAfterMs > ADSBLOL_MAX_RETRY_AFTER_MS) err.nonRetryable = true;
+        }
+        throw err;
+      }
+      return await resp.json();
+    } catch (err) {
+      if (deadline - Date.now() < ADSBLOL_MAX_RETRY_AFTER_MS + ADSBLOL_MIN_ATTEMPT_MS) err.nonRetryable = true;
+      throw err;
+    }
+  }, ADSBLOL_MAX_RETRIES, ADSBLOL_RETRY_BASE_MS);
+  const parsed = parseAircraftResponse(body, 'adsb.lol');
   console.log(`  [adsb.lol] ${parsed.aircraft.length} military aircraft globally`);
 
   const states = [];
@@ -1416,7 +1485,8 @@ async function fetchAllStates() {
       console.log(`  [adsb.lol] ${adsbStates.length} unique aircraft loaded`);
     }
   } catch (e) {
-    console.warn(`  [adsb.lol] ${e.message}`);
+    const cause = e.cause ? ` (cause: ${e.cause.code || e.cause.message || e.cause})` : '';
+    console.warn(`  [adsb.lol] ${e.message}${cause}`);
   }
 
   // Tier 2: Wingbits — keyed, regional
@@ -1477,8 +1547,10 @@ function summarizeClassificationAudit(rawStates, flights, rejected, stageCounter
   let typedFlights = 0;
   let operatorResolved = 0;
   let highConfidenceFlights = 0;
+  let watchlistMatched = 0;
 
   for (const flight of flights) {
+    if (flight.watchlist) watchlistMatched += 1;
     admittedByReason[flight.admissionReason] = (admittedByReason[flight.admissionReason] || 0) + 1;
     if (flight.aircraftTypeInferenceReason === 'callsign_pattern' || flight.classificationReason === 'callsign_pattern') typedByCallsign += 1;
     if (flight.aircraftTypeInferenceReason === 'source_metadata' || flight.operatorInferenceReason === 'source_metadata' || flight.classificationReason === 'source_metadata') typedBySource += 1;
@@ -1507,6 +1579,8 @@ function summarizeClassificationAudit(rawStates, flights, rejected, stageCounter
     hexOnlyAdmissions: hexOnly,
     operatorOtherRate: flights.length ? Number((operatorOther / flights.length).toFixed(3)) : 0,
     unknownTypeRate: flights.length ? Number((unknownType / flights.length).toFixed(3)) : 0,
+    watchlistMatched,
+    watchlistMatchRate: flights.length ? Number((watchlistMatched / flights.length).toFixed(3)) : 0,
     stageWaterfall: {
       rawStates,
       positionEligible: stageCounters.positionEligible,
@@ -1558,7 +1632,7 @@ function summarizeClassificationAudit(rawStates, flights, rejected, stageCounter
 
 function pushRejectedFlight(rejected, state, reason, extra = {}) {
   rejected.push({
-    callsign: (state[1] || '').trim(),
+    callsign: sanitizeCallsign(state[1]),
     hexCode: String(state[0] || '').toUpperCase(),
     reason,
     ...extra,
@@ -1679,7 +1753,7 @@ function getSourcePrefix(state) {
 
 function buildMilitaryFlightRecord(state, classified, sourceHints) {
   const icao24 = state[0];
-  const callsign = (state[1] || '').trim();
+  const callsign = sanitizeCallsign(state[1]);
   const lat = state[6];
   const lon = state[5];
   const baroAlt = state[7];
@@ -1690,6 +1764,11 @@ function buildMilitaryFlightRecord(state, classified, sourceHints) {
   const isInteresting = (hotspot && hotspot.priority === 'high') ||
     classified.aircraftType === 'bomber' || classified.aircraftType === 'reconnaissance' || classified.aircraftType === 'awacs';
   const sourcePrefix = getSourcePrefix(state);
+  // Static hex join over the vendored plane-alert-db watchlist (#6228). This
+  // annotates; it does not change admission or the operator/type enums, so a
+  // listed aircraft the heuristics already classified keeps that
+  // classification and gains a name beside it.
+  const listed = lookupPlaneAlertAircraft(icao24);
 
   return {
     id: `${sourcePrefix}-${icao24}`,
@@ -1704,6 +1783,14 @@ function buildMilitaryFlightRecord(state, classified, sourceHints) {
     onGround: state[8],
     squawk: state[14] || undefined,
     ...classified,
+    watchlist: listed ? {
+      operator: listed.operator,
+      category: listed.category,
+      registration: listed.registration,
+      aircraftModel: listed.type,
+      icaoType: listed.icaoType,
+      group: listed.group,
+    } : undefined,
     sourceMeta: summarizeSourceMeta(state[15] || {}),
     sourceHints: {
       authoritativeMilitary: sourceHints.authoritativeMilitary,
@@ -1725,7 +1812,7 @@ function filterMilitaryFlights(allStates) {
 
   for (const state of allStates) {
     const icao24 = state[0];
-    const callsign = (state[1] || '').trim();
+    const callsign = sanitizeCallsign(state[1]);
     const lat = state[6];
     const lon = state[5];
     if (lat == null || lon == null) continue;
@@ -1781,32 +1868,6 @@ function filterMilitaryFlights(allStates) {
   };
 }
 
-// ── Theater Posture Calculation ────────────────────────────
-function calculateTheaterPostures(flights) {
-  return POSTURE_THEATERS.map((theater) => {
-    const tf = flights.filter(
-      (f) => f.lat >= theater.bounds.south && f.lat <= theater.bounds.north &&
-        f.lon >= theater.bounds.west && f.lon <= theater.bounds.east,
-    );
-    const total = tf.length;
-    const tankers = tf.filter((f) => f.aircraftType === 'tanker').length;
-    const awacs = tf.filter((f) => f.aircraftType === 'awacs').length;
-    const fighters = tf.filter((f) => f.aircraftType === 'fighter').length;
-    const postureLevel = total >= theater.thresholds.critical ? 'critical'
-      : total >= theater.thresholds.elevated ? 'elevated' : 'normal';
-    const strikeCapable = tankers >= theater.strikeIndicators.minTankers &&
-      awacs >= theater.strikeIndicators.minAwacs && fighters >= theater.strikeIndicators.minFighters;
-    const ops = [];
-    if (strikeCapable) ops.push('strike_capable');
-    if (tankers > 0) ops.push('aerial_refueling');
-    if (awacs > 0) ops.push('airborne_early_warning');
-    return {
-      theater: theater.id, postureLevel, activeFlights: total,
-      trackedVessels: 0, activeOperations: ops, assessedAt: Date.now(),
-    };
-  });
-}
-
 // ── Redis Write ────────────────────────────────────────────
 export async function redisSet(url, token, key, value, ttl) {
   const payload = JSON.stringify(value);
@@ -1840,16 +1901,33 @@ export async function redisGet(url, token, key) {
   }
 }
 
+// The stale key is the 24h last-good fallback readers use for viewports the
+// live payload does not cover. A regional tick (adsb.lol failed, Wingbits only)
+// must not replace a global snapshot there, or every request outside the two
+// Wingbits regions loses its fallback until adsb.lol recovers. The global
+// snapshot keeps its original TTL, so it still expires 24h after it was taken.
+export async function publishStaleFlightSnapshot(url, token, payload) {
+  if (payload.coverage !== 'global') {
+    let existing = null;
+    try {
+      existing = await redisGet(url, token, STALE_KEY);
+    } catch (err) {
+      console.warn(`  ${STALE_KEY}: unreadable (${err.message || err}); publishing regional snapshot`);
+    }
+    if (existing?.coverage === 'global') return 'kept';
+  }
+  await redisSet(url, token, STALE_KEY, payload, STALE_TTL);
+  return 'written';
+}
+
 const MILITARY_PUBLICATION_TTL_GROUPS = [
   { keys: [LIVE_KEY, 'seed-meta:military:flights'], ttl: LIVE_TTL },
   {
     keys: [
       STALE_KEY,
-      THEATER_POSTURE_STALE_KEY,
       MILITARY_SURGES_STALE_KEY,
       MILITARY_FORECAST_INPUTS_STALE_KEY,
       MILITARY_CLASSIFICATION_AUDIT_STALE_KEY,
-      'seed-meta:theater-posture',
       'seed-meta:military-forecast-inputs',
       'seed-meta:military-surges',
     ],
@@ -1857,14 +1935,13 @@ const MILITARY_PUBLICATION_TTL_GROUPS = [
   },
   {
     keys: [
-      THEATER_POSTURE_LIVE_KEY,
       MILITARY_FORECAST_INPUTS_LIVE_KEY,
       MILITARY_CLASSIFICATION_AUDIT_LIVE_KEY,
       MILITARY_SURGES_LIVE_KEY,
     ],
-    ttl: THEATER_POSTURE_LIVE_TTL,
+    ttl: MILITARY_DERIVED_LIVE_TTL,
   },
-  { keys: [THEATER_POSTURE_BACKUP_KEY, MILITARY_SURGES_HISTORY_KEY], ttl: THEATER_POSTURE_BACKUP_TTL },
+  { keys: [MILITARY_SURGES_HISTORY_KEY], ttl: MILITARY_SURGES_HISTORY_TTL },
 ];
 
 export async function preserveMilitaryPublicationTtls() {
@@ -1893,6 +1970,21 @@ async function requestForecastRefreshIfEnabled(runId, assessedAt, source) {
 }
 
 // ── Main ───────────────────────────────────────────────────
+const MILITARY_LOCK_TTL_MS = 120_000;
+
+// The provider waterfall can use up to 105s of the lease, so renew it for the
+// publish. Returns false when another run already holds the lock.
+export async function renewPublishLease(runId) {
+  try {
+    await renewLockIfHeld('military:flights', runId, MILITARY_LOCK_TTL_MS);
+    return true;
+  } catch (err) {
+    if (!isSeedLockLostError(err)) throw err;
+    console.warn(`  SKIPPED publish: ${err.message}`);
+    return false;
+  }
+}
+
 async function main() {
   const startMs = Date.now();
   const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1901,9 +1993,9 @@ async function main() {
 
   console.log('=== military:flights Seed (OpenSky disabled) ===');
 
-  // The provider waterfall is capped at 80s (20s primary + 15s Wingbits +
-  // optional 45s gap-fill), leaving the rest of this lease for publish work.
-  const lockResult = await acquireLockSafely('military:flights', runId, 120_000, { label: 'military:flights' });
+  // The provider waterfall is capped at 105s (40s adsb.lol phase + 20s Wingbits
+  // + optional 45s gap-fill); renewPublishLease extends the lease before publish.
+  const lockResult = await acquireLockSafely('military:flights', runId, MILITARY_LOCK_TTL_MS, { label: 'military:flights' });
   if (lockResult.skipped) {
     process.exit(0);
   }
@@ -1955,6 +2047,19 @@ async function main() {
     process.exit(0);
   }
 
+  let leaseHeld = false;
+  try {
+    leaseHeld = await renewPublishLease(runId);
+  } catch (err) {
+    console.error(`  LEASE RENEWAL FAILED: ${err.message || err}`);
+  }
+  if (!leaseHeld) {
+    await preserveMilitaryPublicationTtls();
+    await releaseLock('military:flights', runId);
+    console.log(`\n=== Skipped publish (${Math.round(Date.now() - startMs)}ms) ===`);
+    process.exit(0);
+  }
+
   try {
     const assessedAt = Date.now();
     // adsb.lol /v2/mil is global. Wingbits and point-query gap-fill remain
@@ -1969,11 +2074,11 @@ async function main() {
     };
 
     await redisSet(url, token, LIVE_KEY, payload, LIVE_TTL);
-    await redisSet(url, token, STALE_KEY, payload, STALE_TTL);
+    const staleResult = await publishStaleFlightSnapshot(url, token, payload);
     await redisSet(url, token, MILITARY_CLASSIFICATION_AUDIT_LIVE_KEY, { fetchedAt: assessedAt, sourceVersion: source || '', ...classificationAudit }, MILITARY_CLASSIFICATION_AUDIT_LIVE_TTL);
     await redisSet(url, token, MILITARY_CLASSIFICATION_AUDIT_STALE_KEY, { fetchedAt: assessedAt, sourceVersion: source || '', ...classificationAudit }, MILITARY_CLASSIFICATION_AUDIT_STALE_TTL);
     console.log(`  ${LIVE_KEY}: written`);
-    console.log(`  ${STALE_KEY}: written`);
+    console.log(`  ${STALE_KEY}: ${staleResult === 'kept' ? 'kept global last-good (regional tick)' : 'written'}`);
     console.log(`  ${MILITARY_CLASSIFICATION_AUDIT_LIVE_KEY}: written`);
 
     await writeFreshnessMetadata('military', 'flights', flights.length, source);
@@ -1988,41 +2093,10 @@ async function main() {
       altitude: f.altitude || 0, heading: f.heading || 0, speed: f.speed || 0,
       aircraftType: f.aircraftType || detectAircraftType(f.callsign),
     }));
-    const theaters = calculateTheaterPostures(theaterFlights).map((theater) => ({
-      ...theater,
-      assessedAt,
-    }));
-    const posturePayload = { theaters, provider: source || '' };
-    // Derived from `theaters`, which is already in scope here, so it must NOT live inside the
-    // theater-posture lock block below: `forecastInputsPayload.stats` reads it unconditionally,
-    // including on the lock-skipped branch. #6092 wrapped the publish in `else { try { … } }` and
-    // carried this declaration in with it, leaving the consumer referencing a block-scoped const
-    // -> `PUBLISH FAILED: elevated is not defined` on 100% of runs.
+    // Flight-only levels from the shared rule, for the forecasts' military inputs. The published
+    // posture (with vessels) comes from the relay; vessels add at most half an elevated threshold.
+    const theaters = calculateTheaterPostures(theaterFlights, new Map(), assessedAt);
     const elevated = theaters.filter((t) => t.postureLevel !== 'normal').length;
-    const theaterPostureLockResult = await acquireLockSafely('theater-posture', runId, 120_000, { label: 'theater-posture' });
-    if (theaterPostureLockResult.skipped || !theaterPostureLockResult.locked) {
-      console.log(`  SKIPPED: theater posture publication (${theaterPostureLockResult.skipped ? 'Redis unavailable during lock acquisition' : 'another producer in progress'})`);
-    } else {
-      try {
-        const publicationId = `seed-military-flights:${runId}`;
-        const postureEnvelope = buildEnvelope({
-          fetchedAt: assessedAt,
-          recordCount: theaters.length,
-          sourceVersion: 'theater-posture',
-          schemaVersion: 1,
-          state: 'OK',
-          groupId: publicationId,
-          data: posturePayload,
-        });
-        await redisSet(url, token, THEATER_POSTURE_LIVE_KEY, postureEnvelope, THEATER_POSTURE_LIVE_TTL);
-        await redisSet(url, token, THEATER_POSTURE_STALE_KEY, postureEnvelope, THEATER_POSTURE_STALE_TTL);
-        await redisSet(url, token, THEATER_POSTURE_BACKUP_KEY, postureEnvelope, THEATER_POSTURE_BACKUP_TTL);
-        await redisSet(url, token, 'seed-meta:theater-posture', { fetchedAt: assessedAt, recordCount: theaterFlights.length, sourceVersion: source || '', producer: 'seed-military-flights', publicationId }, 604800);
-        console.log(`  Theater posture: ${theaters.length} theaters (${elevated} elevated)`);
-      } finally {
-        await releaseLock('theater-posture', runId);
-      }
-    }
 
     const priorSurgeHistory = ((await redisGet(url, token, MILITARY_SURGES_HISTORY_KEY))?.history || []);
     const theaterActivity = summarizeMilitaryTheaters(flights, POSTURE_THEATERS, assessedAt);
@@ -2108,6 +2182,8 @@ export {
   normalizeResponseNowMs,
   parseAircraftResponse,
   buildAdsbSourceMeta,
+  sanitizeCallsign,
+  wingbitsAreasToStates,
   convertToStates,
   fetchAdsbLol,
   fetchAirplanesLivePoint,

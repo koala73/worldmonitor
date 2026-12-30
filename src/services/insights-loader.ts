@@ -11,12 +11,17 @@ export interface ServerInsightStory {
   sourceCount: number;
   /**
    * Distinct PUBLISHERS behind the cluster (#6428). Written by
-   * scripts/seed-insights.mjs via countPublisherFamilies, so nine BBC feed
-   * labels count once. Optional only because a payload cached before the
+   * scripts/seed-insights.mjs from publisher families, so nine BBC feed
+   * labels count once, and so do outlets that carried the same copy (#9095). Optional only because a payload cached before the
    * field existed would not carry it; consumers must fail closed rather than
    * fall back to sourceCount, which counts articles.
    */
   uniqueSourceCount?: number;
+  /** Feed labels in the cluster, deduped. Absent on a payload cached before the seeder wrote it. */
+  sources?: string[];
+  /** Publisher families in `sources` whose items carried the same copy (#9095); each group is one publisher. */
+  sameCopy?: string[][];
+  corroborationCount?: number;
   importanceScore: number;
   /** 0-100 source reliability, distinct from importanceScore. Absent on pre-rollout cache. */
   credibilityScore?: number;
@@ -56,6 +61,22 @@ export interface ServerInsights {
     sourcesConsidered: number;
     selectionDrops?: { admissibility: number; sourceCap: number; overflow: number };
   };
+  /** Seven-day threat-level history (stories counted once, on the UTC day
+   * first seen). Absent on payloads seeded before the history existed. */
+  threatTimeline?: ServerThreatTimeline;
+}
+
+export interface ServerThreatTimeline {
+  version: number;
+  /** First UTC day (YYYY-MM-DD) the history was written; earlier days are partial. */
+  recordingSince: string | null;
+  updatedAt: string;
+  /** Days inside the window a seeder outage left incomplete. */
+  partialDays?: string[];
+  days: Array<{
+    date: string;
+    counts: { critical: number; high: number; medium: number; low: number; info: number };
+  }>;
 }
 
 let cached: ServerInsights | null = null;
@@ -117,11 +138,26 @@ function abortInFlightRequest(): void {
   }
   if (!inFlightAbort || inFlightAbort.signal.aborted) return;
   try {
-    inFlightAbort.abort(
-      typeof DOMException === 'function'
-        ? new DOMException('signal timed out', 'TimeoutError')
-        : undefined,
-    );
+    let reason: DOMException | undefined;
+    if (typeof DOMException === 'function') {
+      reason = new DOMException('signal timed out', 'TimeoutError');
+      // Match AbortSignal.timeout's native reason, whose stack is the header
+      // only. Chromium leaves a JS-built DOMException stackless, and Sentry's
+      // fetch instrumentation backfills a stackless rejection with the fetch
+      // call site — so a browser extension's fetch hook that leaks this reason
+      // reported as a first-party insights-loader rejection
+      // (WORLDMONITOR-125/12Z/11N) instead of the zero-frame timeout it is.
+      try {
+        Object.defineProperty(reason, 'stack', {
+          value: 'TimeoutError: signal timed out',
+          configurable: true,
+          writable: true,
+        });
+      } catch {
+        /* engine pins `stack`; an unstamped reason must still abort below */
+      }
+    }
+    inFlightAbort.abort(reason);
   } catch {
     /* already aborted or exotic AbortController */
   }
@@ -203,11 +239,6 @@ export async function fetchServerInsights(timeoutMs = 5_000): Promise<ServerInsi
     }
   })();
   return inFlight;
-}
-
-export function setServerInsights(data: ServerInsights): void {
-  cached = data;
-  rejectedHydration = false;
 }
 
 /** Test-only: reset module-local cache so suites can exercise the drain-once behavior. */

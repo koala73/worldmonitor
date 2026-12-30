@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { hangUntilAbort } from './_lib/hang-until-abort.mjs';
 import { afterEach, describe, it, mock } from 'node:test';
 
 const originalEnv = { ...process.env };
@@ -14,7 +15,7 @@ function restoreEnv(): void {
 
 async function importFreshNotificationChannels() {
   process.env.CONVEX_SITE_URL = 'https://convex.test';
-  process.env.RELAY_SHARED_SECRET = 'relay-secret';
+  process.env.CONVEX_TENANT_RELAY_SECRET = 'relay-secret';
   process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.test';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'upstash-token';
   return import(`../api/notification-channels.ts?test=${Date.now()}-${Math.random()}`);
@@ -58,6 +59,7 @@ function makeSetWebPushRequest(): Request {
 
 type RedisCommand = string[];
 
+
 function installInMemoryUpstash() {
   const store = new Map<string, string>();
   const batches: RedisCommand[][] = [];
@@ -71,6 +73,11 @@ function installInMemoryUpstash() {
       const operation = rawOperation?.toUpperCase();
       if (operation === 'GET') return { result: store.get(key!) ?? null };
       if (operation === 'DEL') return { result: store.delete(key!) ? 1 : 0 };
+      if (operation === 'EVAL') {
+        // The idempotency owned-marker release: EVAL script 1 key owner.
+        const [releasedKey, owner] = options;
+        return { result: store.get(releasedKey!) === owner && store.delete(releasedKey!) ? 1 : 0 };
+      }
       if (operation === 'SET') {
         const hasNx = options.some((option) => option.toUpperCase() === 'NX');
         if (hasNx && store.has(key!)) return { result: null };
@@ -121,11 +128,7 @@ describe('/api/notification-channels relay timeout recovery', () => {
       relaySignals.push(signal);
       assert.equal(body.scheduleWelcome, true);
       if (mutationAttempt === 1) {
-        return await new Promise<Response>((_resolve, reject) => {
-          const rejectForAbort = () => reject(signal.reason ?? new DOMException('Timed out', 'TimeoutError'));
-          if (signal.aborted) rejectForAbort();
-          else signal.addEventListener('abort', rejectForAbort, { once: true });
-        });
+        return hangUntilAbort(signal);
       }
       return Response.json({
         ok: true,
@@ -135,6 +138,7 @@ describe('/api/notification-channels relay timeout recovery', () => {
     });
 
     mod.__setNotificationChannelsDepsForTests({
+      checkScopedRateLimit: async () => ({ allowed: true, limit: 30, reset: 0, degraded: false }),
       validateBearerToken: async () => ({ valid: true, userId: 'user-timeout-retry' }),
       getEntitlements: async () => ({
         planKey: 'pro_monthly',
@@ -179,9 +183,9 @@ describe('/api/notification-channels relay timeout recovery', () => {
     );
     assert.equal(redis.store.size, 0, 'retryable 500 must release the processing marker');
     assert.equal(
-      redis.batches.some((batch) => batch.some(([operation]) => operation === 'DEL')),
+      redis.batches.some((batch) => batch.some(([operation]) => operation === 'EVAL')),
       true,
-      'timeout path must issue the idempotency DEL cleanup',
+      'timeout path must issue the idempotency release',
     );
 
     const second = await mod.default(makeSetChannelRequest(), ctx);
@@ -234,6 +238,7 @@ describe('/api/notification-channels relay timeout recovery', () => {
     });
 
     mod.__setNotificationChannelsDepsForTests({
+      checkScopedRateLimit: async () => ({ allowed: true, limit: 30, reset: 0, degraded: false }),
       validateBearerToken: async () => ({ valid: true, userId: 'user-mixed-deploy' }),
       getEntitlements: async () => ({
         planKey: 'pro_monthly',
@@ -300,6 +305,7 @@ describe('/api/notification-channels relay timeout recovery', () => {
     });
 
     mod.__setNotificationChannelsDepsForTests({
+      checkScopedRateLimit: async () => ({ allowed: true, limit: 30, reset: 0, degraded: false }),
       validateBearerToken: async () => ({ valid: true, userId: 'user-durable-deploy' }),
       getEntitlements: async () => ({
         planKey: 'pro_monthly',
@@ -359,6 +365,7 @@ describe('/api/notification-channels relay timeout recovery', () => {
     });
 
     mod.__setNotificationChannelsDepsForTests({
+      checkScopedRateLimit: async () => ({ allowed: true, limit: 30, reset: 0, degraded: false }),
       validateBearerToken: async () => ({ valid: true, userId: 'user-web-push-deploy' }),
       getEntitlements: async () => ({
         planKey: 'pro_monthly',
@@ -403,6 +410,7 @@ describe('/api/notification-channels email ownership errors', () => {
     installInMemoryUpstash();
     const mod = await importFreshNotificationChannels();
     mod.__setNotificationChannelsDepsForTests({
+      checkScopedRateLimit: async () => ({ allowed: true, limit: 30, reset: 0, degraded: false }),
       validateBearerToken: async () => ({ valid: true, userId: 'user-email-proof' }),
       getEntitlements: async () => ({
         planKey: 'pro_monthly',

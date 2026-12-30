@@ -17,7 +17,7 @@ describe('lcp attribution helpers', () => {
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       value: {
-        location: { href: 'https://worldmonitor.app/dashboard' },
+        location: new URL('https://worldmonitor.app/dashboard'),
         get sessionStorage() { throw new Error('storage blocked'); },
         get localStorage() { throw new Error('storage blocked'); },
       },
@@ -103,6 +103,9 @@ describe('lcp attribution helpers', () => {
     // so the new branch cannot have been inserted ahead of a more specific one.
     assert.equal(__testing__.closestAttributionLabel(inside('#mapContainer')), 'map-container');
     assert.equal(__testing__.closestAttributionLabel(inside('.skeleton-shell')), 'shell');
+    assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-brief]', '.skeleton-shell')), 'shell-brief');
+    assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-headlines]', '.skeleton-shell')), 'shell-headlines');
+    assert.equal(__testing__.closestAttributionLabel(inside('[data-shell-headlines]', '[data-panel-id]', '.panel')), 'shell-headlines');
     assert.equal(__testing__.closestAttributionLabel(inside('.panel')), 'panel');
     assert.equal(__testing__.closestAttributionLabel(inside('.site-footer', '.panel')), 'panel');
     assert.equal(__testing__.closestAttributionLabel(inside('.nothing-known')), '');
@@ -119,7 +122,7 @@ describe('lcp attribution helpers', () => {
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       value: {
-        location: { href: 'https://worldmonitor.app/dashboard?wm_lcp_debug=1' },
+        location: new URL('https://worldmonitor.app/dashboard?wm_lcp_debug=1'),
         sessionStorage: { getItem: () => null },
         localStorage: { getItem: () => null },
       },
@@ -136,7 +139,7 @@ describe('lcp attribution helpers', () => {
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       value: {
-        location: { href: 'https://worldmonitor.app/dashboard?wm_lcp_text=1' },
+        location: new URL('https://worldmonitor.app/dashboard?wm_lcp_text=1'),
         sessionStorage: { getItem: () => null },
         localStorage: { getItem: () => null },
       },

@@ -38,7 +38,7 @@ if (!iso3ToIso2['XKX']) {
 
 // Sort by key
 const sorted3to2 = Object.fromEntries(
-  Object.entries(iso3ToIso2).sort(([a], [b]) => a.localeCompare(b))
+  Object.entries(iso3ToIso2).sort(([a], [b]) => a.localeCompare(b, 'en-US'))
 );
 
 // Invert: ISO2 → ISO3
@@ -49,15 +49,15 @@ for (const [iso3, iso2] of Object.entries(sorted3to2)) {
   }
 }
 const sorted2to3 = Object.fromEntries(
-  Object.entries(iso2ToIso3).sort(([a], [b]) => a.localeCompare(b))
+  Object.entries(iso2ToIso3).sort(([a], [b]) => a.localeCompare(b, 'en-US'))
 );
 
 // Write files
-const out3to2 = path.join(root, 'shared', 'iso3-to-iso2.json');
+const out3to2 = path.join(root, 'scripts', 'shared', 'iso3-to-iso2.json');
 fs.writeFileSync(out3to2, JSON.stringify(sorted3to2, null, 2) + '\n');
 console.log(`Wrote ${Object.keys(sorted3to2).length} entries to ${out3to2}`);
 
-const out2to3 = path.join(root, 'shared', 'iso2-to-iso3.json');
+const out2to3 = path.join(root, 'scripts', 'shared', 'iso2-to-iso3.json');
 fs.writeFileSync(out2to3, JSON.stringify(sorted2to3, null, 2) + '\n');
 console.log(`Wrote ${Object.keys(sorted2to3).length} entries to ${out2to3}`);
 

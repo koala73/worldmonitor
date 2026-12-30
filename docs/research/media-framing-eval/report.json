@@ -1,0 +1,75 @@
+{
+  "evaluatedAt": "2026-11-30T02:49:12.530Z",
+  "models": [
+    "deepseek/deepseek-v4.1-flash"
+  ],
+  "overall": {
+    "n": 150,
+    "accuracy": 0.86,
+    "kappa": 0.6911159050794273
+  },
+  "perLabel": {
+    "favorable": {
+      "support": 14,
+      "predicted": 19,
+      "precision": 0.631578947368421,
+      "recall": 0.8571428571428571,
+      "accuracy": 0.94,
+      "kappa": 0.6944318696242644
+    },
+    "neutral": {
+      "support": 114,
+      "predicted": 101,
+      "precision": 0.9603960396039604,
+      "recall": 0.8508771929824561,
+      "accuracy": 0.86,
+      "kappa": 0.6584255042290175
+    },
+    "critical": {
+      "support": 19,
+      "predicted": 27,
+      "precision": 0.6296296296296297,
+      "recall": 0.8947368421052632,
+      "accuracy": 0.92,
+      "kappa": 0.6935648621041881
+    },
+    "hostile": {
+      "support": 3,
+      "predicted": 3,
+      "precision": 1,
+      "recall": 1,
+      "accuracy": 1,
+      "kappa": 1
+    }
+  },
+  "confusion": {
+    "favorable": {
+      "favorable": 12,
+      "neutral": 2,
+      "critical": 0,
+      "hostile": 0,
+      "unlabeled": 0
+    },
+    "neutral": {
+      "favorable": 7,
+      "neutral": 97,
+      "critical": 10,
+      "hostile": 0,
+      "unlabeled": 0
+    },
+    "critical": {
+      "favorable": 0,
+      "neutral": 2,
+      "critical": 17,
+      "hostile": 0,
+      "unlabeled": 0
+    },
+    "hostile": {
+      "favorable": 0,
+      "neutral": 0,
+      "critical": 0,
+      "hostile": 3,
+      "unlabeled": 0
+    }
+  }
+}

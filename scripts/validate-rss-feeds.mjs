@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -8,14 +9,20 @@ import { isAllowedDomain } from '../api/_rss-allowed-domain-match.js';
 import { RSS_BROWSER_UA, RSS_ACCEPT } from '../api/_rss-fetch-headers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FEEDS_PATH = join(__dirname, '..', 'src', 'config', 'feeds.ts');
-// #4920: the SERVER digest catalog is a separate universe from the client
-// config — buildDigest ingests from _feeds.ts, so completeness must be
-// measured against it too, not just the client list.
-const SERVER_FEEDS_PATH = join(__dirname, '..', 'server', 'worldmonitor', 'news', 'v1', '_feeds.ts');
+// #4920: completeness is measured against both the browser and the server
+// (digest) views of the one catalog.
+const CATALOG_PATH = join(__dirname, '..', 'scripts', 'shared', 'news-catalog.json');
 
 // Same seeder-convention browser UA the live RSS proxy sends (#6624).
 const CHROME_UA = RSS_BROWSER_UA;
+// Hosts whose edge refuses the default headers get the relay's extra ones, so
+// a feed production fetches is not reported dead here (#12339).
+const { rssHostExtraHeaders } = createRequire(import.meta.url)('./shared/rss-host-headers.cjs');
+const requestHeaders = (url) => ({
+  'User-Agent': CHROME_UA,
+  'Accept': RSS_ACCEPT,
+  ...rssHostExtraHeaders(new URL(url).hostname),
+});
 const FETCH_TIMEOUT = 15_000;
 const CONCURRENCY = 10;
 const STALE_DAYS = 30;
@@ -34,114 +41,50 @@ const CONFIG_DRIFT_REASONS = Object.freeze({
 
 // --ci flag hardens the validator for trusted-context CI runs (push-to-main
 // + schedule workflow). NOT enabled in PR CI — PR CI never runs this script
-// because PR contributors can rewrite feeds.ts to make GitHub runners hit
+// because PR contributors can rewrite the feed catalog to make GitHub runners hit
 // arbitrary URLs (SSRF surface). In CI mode:
 //   1. Reject non-https schemes (no plaintext, no file:// etc.)
-//   2. Reject hosts that don't pass api/_rss-allowed-domain-match.js
-//      isAllowedDomain (same www-normalized check the Edge proxy enforces)
+//   2. Require the RSS host allowlist or the exact fixed-source MIIT adapter URL.
+//      The adapter exception does not authorize its host for general proxying.
 //   3. Refuse to follow cross-host redirects (manual redirect handling per
 //      hop with allowlist re-check)
 const CI_MODE = process.argv.includes('--ci');
 
-function extractFeeds() {
-  const src = readFileSync(FEEDS_PATH, 'utf8');
+// Feeds are declared once in shared/news-catalog.json (see shared/news-catalog.ts).
+// This script reads the JSON directly so it never executes app code.
+function loadCatalog() {
+  return JSON.parse(readFileSync(CATALOG_PATH, 'utf8'));
+}
+
+const placedFor = (feed, orderKey) => feed.placements.some((p) => p[orderKey] !== undefined);
+
+/** Browser catalog view: every URL the dashboard can request, per-language URLs labelled `Name [lang]`. */
+export function extractFeeds(catalog = loadCatalog()) {
   const feeds = [];
   const seen = new Set();
-
-  // Match rss('url') or railwayRss('url') — capture raw URL
-  const rssUrlRe = /(?:rss|railwayRss)\(\s*'([^']+)'\s*\)/g;
-  // Match name: 'X' or name: "X" — handles escaped apostrophes (L\'Orient-Le Jour)
-  const nameRe = /name:\s*(?:'((?:[^'\\]|\\.)*)'|"([^"]+)")/;
-  // Match lang key like `en: rss(`, `fr: rss(` — find all on a line with positions
-  const langKeyAllRe = /(?:^|[\s{,])([a-z]{2}):\s*(?:rss|railwayRss)\(/g;
-
-  const lines = src.split('\n');
-  let currentName = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    const nameMatch = line.match(nameRe);
-    if (nameMatch) currentName = nameMatch[1] || nameMatch[2];
-
-    // Build position→lang map for this line
-    const langMap = [];
-    let lm;
-    langKeyAllRe.lastIndex = 0;
-    while ((lm = langKeyAllRe.exec(line)) !== null) {
-      langMap.push({ pos: lm.index, lang: lm[1] });
-    }
-
-    let m;
-    rssUrlRe.lastIndex = 0;
-    while ((m = rssUrlRe.exec(line)) !== null) {
-      const rawUrl = m[1];
-      const rssPos = m.index;
-
-      // Find the closest preceding lang key for this rss() call
-      let lang = null;
-      for (let k = langMap.length - 1; k >= 0; k--) {
-        if (langMap[k].pos < rssPos) { lang = langMap[k].lang; break; }
-      }
-
-      const label = lang ? `${currentName} [${lang}]` : currentName;
-      const key = `${label}|${rawUrl}`;
-
-      if (!seen.has(key)) {
-        seen.add(key);
-        feeds.push({ name: label || 'Unknown', url: rawUrl });
-      }
-    }
+  const push = (name, url) => {
+    const key = `${name}|${url}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    feeds.push(url.startsWith('/') ? { name, url, isLocal: true } : { name, url });
+  };
+  for (const feed of catalog.feeds) {
+    if (!placedFor(feed, 'browserOrder')) continue;
+    const url = feed.browser?.url ?? feed.url;
+    if (typeof url === 'string') push(feed.name, url);
+    else for (const [lang, href] of Object.entries(url)) push(`${feed.name} [${lang}]`, href);
   }
-
-  // Also pick up non-rss() URLs like '/api/fwdstart'
-  const directUrlRe = /name:\s*'([^']+)'[^}]*url:\s*'(\/[^']+)'/g;
-  let dm;
-  while ((dm = directUrlRe.exec(src)) !== null) {
-    const key = `${dm[1]}|${dm[2]}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      feeds.push({ name: dm[1], url: dm[2], isLocal: true });
-    }
-  }
-
   return feeds;
 }
 
-/**
- * #4920: text-extract the SERVER digest catalog (_feeds.ts). Entries are
- * `{ name: '…', url: '…' | gn('…') | gnLocale('…', hl, gl, ceid) }` — the
- * gn()/gnLocale() helpers are replicated here so extracted URLs match what
- * the digest fetches at runtime. Same no-import text-extraction pattern as
- * extractFeeds() above (this script must not execute app code).
- */
-export function extractServerFeeds() {
-  let src;
-  try {
-    src = readFileSync(SERVER_FEEDS_PATH, 'utf8');
-  } catch {
-    return [];
-  }
-  const gn = (q) =>
-    `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
-  const gnLocale = (q, hl, gl, ceid) =>
-    `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
-
+/** #4920: server catalog view — the URLs the digest actually fetches. */
+export function extractServerFeeds(catalog = loadCatalog()) {
   const feeds = [];
   const seen = new Set();
-  // Names may be single- OR double-quoted ("Tom's Hardware").
-  const entryRe = /name:\s*(?:'((?:[^'\\]|\\.)*)'|"([^"]+)")\s*,\s*url:\s*(?:'([^']+)'|gn\(\s*'((?:[^'\\]|\\.)*)'\s*\)|gnLocale\(\s*'((?:[^'\\]|\\.)*)'\s*,\s*'([^']+)'\s*,\s*'([^']+)'\s*,\s*'([^']+)'\s*\))/g;
-  let m;
-  while ((m = entryRe.exec(src)) !== null) {
-    const name = (m[1] ?? m[2]).replace(/\\'/g, "'");
-    let url;
-    if (m[3]) url = m[3];
-    else if (m[4] !== undefined) url = gn(m[4].replace(/\\'/g, "'"));
-    else url = gnLocale(m[5].replace(/\\'/g, "'"), m[6], m[7], m[8]);
-    if (!seen.has(url)) {
-      seen.add(url);
-      feeds.push({ name, url, catalog: 'server' });
-    }
+  for (const feed of catalog.feeds) {
+    if (!placedFor(feed, 'serverOrder') || typeof feed.url !== 'string' || seen.has(feed.url)) continue;
+    seen.add(feed.url);
+    feeds.push({ name: feed.name, url: feed.url, catalog: 'server' });
   }
   return feeds;
 }
@@ -156,14 +99,17 @@ function assertCiAllowed(rawUrl) {
   if (parsed.protocol !== 'https:') {
     throw new Error(`${CONFIG_DRIFT_REASONS.NON_HTTPS} ${parsed.protocol}`);
   }
-  if (!isAllowedDomain(parsed.hostname)) {
+  // This fixed-source adapter is a catalog feed, not a general RSS proxy.
+  // Keep the exception URL-exact so other API paths and query targets stay blocked.
+  const isMiitAdapter = parsed.href === 'https://api.worldmonitor.app/api/miit-news';
+  if (!isMiitAdapter && !isAllowedDomain(parsed.hostname)) {
     throw new Error(`${CONFIG_DRIFT_REASONS.HOST_NOT_ALLOWED} ${parsed.hostname}`);
   }
   return parsed;
 }
 
-async function fetchFeed(url) {
-  if (CI_MODE) {
+export async function fetchFeed(url, { ci = CI_MODE } = {}) {
+  if (ci) {
     // Manual per-hop redirect handling: every hop must satisfy the same
     // https + allowlist gates. Mirrors api/rss-proxy.js redirect re-check.
     // Per-hop timer (NOT a shared budget across hops) — each hop gets the
@@ -178,7 +124,7 @@ async function fetchFeed(url) {
       try {
         resp = await fetch(currentUrl, {
           signal: controller.signal,
-          headers: { 'User-Agent': CHROME_UA, 'Accept': RSS_ACCEPT },
+          headers: requestHeaders(currentUrl),
           redirect: 'manual',
         });
       } finally {
@@ -189,7 +135,19 @@ async function fetchFeed(url) {
         if (!loc) throw new Error(`HTTP ${resp.status} without Location header`);
         if (redirectCount === MAX_REDIRECTS) throw new Error(CONFIG_DRIFT_REASONS.TOO_MANY_REDIRECTS);
         const nextUrl = new URL(loc, currentUrl);
-        assertCiAllowed(nextUrl.href);
+        try {
+          assertCiAllowed(nextUrl.href);
+        } catch (err) {
+          // Name the hop (query stripped) so the report shows where the feed
+          // was sent. redirectHop lets main() re-probe before hard-failing:
+          // origins and anti-bot walls send single requests off-host.
+          const hopErr = new Error(
+            `${err.message} (redirect from ${new URL(currentUrl).hostname} to ${nextUrl.origin}${nextUrl.pathname})`,
+          );
+          // Only allowlist misses are re-probed; a plaintext hop stays fatal.
+          if (err.message.startsWith(CONFIG_DRIFT_REASONS.HOST_NOT_ALLOWED)) hopErr.redirectHop = true;
+          throw hopErr;
+        }
         currentUrl = nextUrl.href;
         continue;
       }
@@ -208,7 +166,7 @@ async function fetchFeed(url) {
   try {
     const resp = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': CHROME_UA, 'Accept': RSS_ACCEPT },
+      headers: requestHeaders(url),
       redirect: 'follow',
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -226,6 +184,12 @@ function parseNewestDate(xml) {
   const doc = parser.parse(xml);
 
   const dates = [];
+
+  const urls = doc?.urlset?.url;
+  for (const entry of Array.isArray(urls) ? urls : urls ? [urls] : []) {
+    const published = entry['news:news']?.['news:publication_date'];
+    if (published) dates.push(new Date(published));
+  }
 
   // RSS 2.0
   const channel = doc?.rss?.channel;
@@ -284,7 +248,7 @@ async function validateFeed(feed) {
     return { ...feed, status: 'OK', newest };
   } catch (err) {
     const msg = err.name === 'AbortError' ? 'Timeout (15s)' : err.message;
-    return { ...feed, status: 'DEAD', detail: msg };
+    return { ...feed, status: 'DEAD', detail: msg, ...(err.redirectHop ? { redirectHop: true } : {}) };
   }
 }
 
@@ -308,6 +272,62 @@ function pad(str, len) {
   return str.length > len ? str.slice(0, len - 1) + '…' : str.padEnd(len);
 }
 
+const isConfigDrift = (r) =>
+  typeof r.detail === 'string' &&
+  Object.values(CONFIG_DRIFT_REASONS).some(prefix => r.detail.startsWith(prefix));
+
+// A redirect hop off the allowlist is drift only when it reproduces: a single
+// request can be bounced to an anti-bot page (Blogger sent one runner request
+// to www.google.com on 2026-12-11) while the feed itself is fine. The guard
+// still never follows the hop. Catalog-URL misses are never re-probed.
+export async function confirmConfigDrift(drift, revalidate = validateFeed) {
+  const confirmed = [];
+  const transient = [];
+  for (const result of drift) {
+    if (!result.redirectHop) {
+      confirmed.push(result);
+      continue;
+    }
+    const { status, detail, redirectHop, newest, ...feed } = result;
+    const retry = await revalidate(feed);
+    if (isConfigDrift(retry)) confirmed.push(retry);
+    else transient.push({ ...retry, firstDetail: detail });
+  }
+  return { confirmed, transient };
+}
+
+// Re-probes redirect-hop misses and puts each recovered result in place of
+// its first attempt, so the report, the soft-fail warning and the health
+// publish all see the same statuses.
+export async function settleRedirectHops(results, revalidate = validateFeed) {
+  const { confirmed, transient } = await confirmConfigDrift(results.filter(isConfigDrift), revalidate);
+  const byUrl = new Map(transient.map((retry) => [retry.url, retry]));
+  for (const retry of transient) {
+    console.warn(`WARN: ${retry.name}: redirect-hop allowlist miss did not reproduce on re-probe ` +
+      `(now ${retry.status}${retry.detail ? `: ${retry.detail}` : ''}). First attempt: ${retry.firstDetail}`);
+  }
+  return {
+    results: results.map((r) => byUrl.get(r.url) ?? r),
+    configDrift: confirmed,
+  };
+}
+
+// The DEAD table truncates detail to 20 characters, which hides the
+// disallowed host. This report is what CI fails on, so it names every feed.
+export function formatConfigDriftFailure(feeds) {
+  const rows = feeds.map((feed) => `  ${feed.name} | ${feed.detail} | ${feed.url}`);
+  return [
+    `FAIL: ${feeds.length} feed(s) violate the CI guardrails ` +
+      `(allowlist drift or plaintext URL).`,
+    ...rows,
+    `Fix shared/news-catalog.json and/or the 4 ` +
+      `allowlist mirrors (shared/rss-allowed-domains.json, .cjs, ` +
+      `scripts/shared/rss-allowed-domains.json, ` +
+      `api/_rss-allowed-domains.js). vite.config.ts now imports isAllowedDomain ` +
+      `from api/_rss-allowed-domain-match.js — no separate dev mirror to sync.`,
+  ].join('\n');
+}
+
 async function main() {
   const clientFeeds = extractFeeds().map((f) => ({ ...f, catalog: 'client' }));
   const serverFeeds = extractServerFeeds();
@@ -325,7 +345,7 @@ async function main() {
   const mode = CI_MODE ? 'CI (https-only + allowlist + per-hop redirect re-check)' : 'standard';
   console.log(`Validating ${feeds.length} RSS feeds (${clientFeeds.length} client, ${serverFeeds.length} server) [${mode}] (${CONCURRENCY} concurrent, ${FETCH_TIMEOUT / 1000}s timeout)...\n`);
 
-  const results = await runBatch(feeds, validateFeed, CONCURRENCY);
+  const { results, configDrift } = await settleRedirectHops(await runBatch(feeds, validateFeed, CONCURRENCY));
 
   const ok = results.filter(r => r.status === 'OK');
   const stale = results.filter(r => r.status === 'STALE');
@@ -377,21 +397,10 @@ async function main() {
   //     produces 100% CI noise and the prior workflow proved no one acts on it.
   //   Promoting third-party failures to hard-fail requires a registry-cleanup PR
   //   first; revisit once the long tail is groomed.
-  const isConfigDrift = (r) =>
-    typeof r.detail === 'string' &&
-    Object.values(CONFIG_DRIFT_REASONS).some(prefix => r.detail.startsWith(prefix));
-  const configDrift = dead.filter(isConfigDrift);
   const thirdPartyDead = dead.filter(r => !isConfigDrift(r));
 
   if (configDrift.length) {
-    console.error(
-      `\nFAIL: ${configDrift.length} feed(s) violate the CI guardrails ` +
-      `(allowlist drift or plaintext URL). Fix src/config/feeds.ts and/or the 4 ` +
-      `allowlist mirrors (shared/rss-allowed-domains.json, .cjs, ` +
-      `scripts/shared/rss-allowed-domains.json, ` +
-      `api/_rss-allowed-domains.js). vite.config.ts now imports isAllowedDomain ` +
-      `from api/_rss-allowed-domain-match.js — no separate dev mirror to sync.`
-    );
+    console.error(`\n${formatConfigDriftFailure(configDrift)}`);
     process.exit(1);
   }
 
@@ -409,7 +418,7 @@ async function main() {
     console.warn(
       `\nWARN: ${thirdPartyDead.length} third-party dead, ${stale.length} stale, ` +
       `${empty.length} empty. Third-party state — not a build failure. ` +
-      `Groom src/config/feeds.ts when the count crosses a threshold worth a PR.`
+      `Groom shared/news-catalog.json when the count crosses a threshold worth a PR.`
     );
   }
 }
@@ -421,7 +430,7 @@ export async function publishFeedHealth(results) {
     console.log('feed-health publish skipped (no UPSTASH_REDIS_REST_URL/TOKEN in env)');
     return { published: false, reason: 'no-creds' };
   }
-  const { buildFeedHealthPayload } = await import('./_feed-health.mjs');
+  const { buildFeedHealthPayload, sustainedAlarms, SUSTAINED_ALARM_ERROR_CODE } = await import('./_feed-health.mjs');
   const redis = (command) => upstashCommand(creds, command);
 
   // Streak continuity (#4927 external review): distinguish "key absent"
@@ -440,14 +449,20 @@ export async function publishFeedHealth(results) {
   }
 
   const payload = buildFeedHealthPayload(results, previous, Date.now());
+  const alarms = sustainedAlarms(payload);
   await redis(['SET', 'news:feed-health:v1', JSON.stringify(payload), 'EX', String(3 * 86400)]);
   await redis(['SET', 'seed-meta:news:feed-health', JSON.stringify({
     fetchedAt: payload.checkedAt,
     recordCount: payload.summary.ok,
     sourceVersion: 'feed-health-v1',
     // #6624: seed-health treats meta.status === 'error' as unhealthy.
-    // A single CBC blip stays ok; N consecutive DEAD/EMPTY runs escalate.
-    status: payload.sustainedFailures.length ? 'error' : 'ok',
+    // A single CBC blip stays ok; N consecutive CBC DEAD/EMPTY runs escalate.
+    // #12826: listed third-party natives stay in sustainedFailureCount without
+    // flipping the seed to error.
+    status: alarms.length ? 'error' : 'ok',
+    // The listed count no longer says what alarmed, so publish the cause:
+    // /api/health relays errorCode and /api/seed-health relays lastErrorCode.
+    ...(alarms.length ? { errorCode: SUSTAINED_ALARM_ERROR_CODE, lastErrorCode: SUSTAINED_ALARM_ERROR_CODE } : {}),
     sustainedFailureCount: payload.sustainedFailures.length,
   }), 'EX', String(7 * 86400)]);
   // Durable activation marker — NO TTL by design (#4927 re-review P1):
@@ -461,6 +476,9 @@ export async function publishFeedHealth(results) {
     for (const feed of payload.silentZeros) {
       console.warn(`  ${feed.name} — ${feed.consecutiveEmpty} consecutive empty runs — ${feed.url}`);
     }
+  }
+  for (const feed of alarms) {
+    console.warn(`\nFEED-HEALTH ALARM: ${feed.name} — ${feed.consecutiveEmpty} consecutive failed runs — ${feed.url}`);
   }
   if (payload.sustainedFailures.length) {
     console.warn(`\nSUSTAINED FEED FAILURES (${payload.sustainedFailures.length} native feeds delivering nothing across runs):`);

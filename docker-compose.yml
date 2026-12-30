@@ -5,9 +5,14 @@
 #
 # Quick start:
 #   cp .env.example .env        # add your API keys
-#   docker compose up -d --build
+#   docker compose pull && docker compose up -d   # pull published images (recommended)
+#   docker compose up -d --build                  # or build the three images from source
 #
 # The app will be available at http://localhost:3000
+#
+# Images default to the `main` tag, built from the same tree as this file.
+# Pin a release instead (image tags have no leading "v"):
+#   echo "WM_IMAGE_TAG=2.11.0" >> .env && docker compose pull && docker compose up -d
 # =============================================================================
 
 services:
@@ -16,30 +21,49 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: worldmonitor:latest
+      # Build-time privacy switches; they apply only with --build (SELF_HOSTING.md).
+      args:
+        VITE_ANALYTICS_ENABLED: "${VITE_ANALYTICS_ENABLED:-true}"
+        VITE_LIVE_MEDIA_PANELS_ENABLED: "${VITE_LIVE_MEDIA_PANELS_ENABLED:-true}"
+        VITE_COUNTRY_OVERRIDES_URL: "${VITE_COUNTRY_OVERRIDES_URL:-}"
+        VITE_PMTILES_URL: "${VITE_PMTILES_URL:-}"
+    image: ghcr.io/koala73/worldmonitor-selfhosted:${WM_IMAGE_TAG:-main}
     container_name: worldmonitor
     ports:
       - "${WM_PORT:-3000}:8080"
     environment:
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
+      INCIDENTS_CURSOR_SECRET: "${INCIDENTS_CURSOR_SECRET:-}"
       WM_SESSION_SECRET: "${WM_SESSION_SECRET:?WM_SESSION_SECRET required — generate with: openssl rand -hex 32}"
       LOCAL_API_PORT: "46123"
       LOCAL_API_MODE: "docker"
       LOCAL_API_CLOUD_FALLBACK: "false"
       WM_TRUSTED_PROXY_CIDRS: "${WM_TRUSTED_PROXY_CIDRS:-}"
       WS_RELAY_URL: "http://ais-relay:3004"
+      # Operator keys accepted by MCP and REST through X-WorldMonitor-Key.
+      WORLDMONITOR_VALID_KEYS: "${WORLDMONITOR_VALID_KEYS:-}"
       RELAY_SHARED_SECRET: "${RELAY_SHARED_SECRET:?RELAY_SHARED_SECRET required — generate with: openssl rand -hex 32}"
       WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-}"
+      # Desktop-key relay. A browser user who enters their own paid desktop key
+      # in Settings gets Pro panels: this server forwards their Pro requests to
+      # the World Monitor cloud with that key, metered on their account's
+      # desktop allocation. Nothing leaves the install until a user enters a
+      # key. Set to "off" to disable the relay and the Settings entry.
+      WORLDMONITOR_SELFHOST_RELAY: "${WORLDMONITOR_SELFHOST_RELAY:-}"
+      # Set to 1 when users reach this install over HTTPS through an outer
+      # TLS proxy (nginx inside the container then sees plain http), so the
+      # desktop-key cookie is marked Secure.
+      WORLDMONITOR_PUBLIC_HTTPS: "${WORLDMONITOR_PUBLIC_HTTPS:-}"
       # LLM provider (any OpenAI-compatible endpoint)
       LLM_API_URL: "${LLM_API_URL:-}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
       LLM_MODEL: "${LLM_MODEL:-}"
-      GROQ_API_KEY: "${GROQ_API_KEY:-}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
       # Data source API keys (optional — features degrade gracefully)
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
       FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"
+      ALPHA_VANTAGE_API_KEY: "${ALPHA_VANTAGE_API_KEY:-}"
       EIA_API_KEY: "${EIA_API_KEY:-}"
       FRED_API_KEY: "${FRED_API_KEY:-}"
       ACLED_EMAIL: "${ACLED_EMAIL:-}"
@@ -53,7 +77,7 @@ services:
     # Create secrets/ dir with one file per key, then uncomment below.
     # See SELF_HOSTING.md or docker-compose.override.yml for details.
     # secrets:
-    #   - GROQ_API_KEY
+    #   - OPENROUTER_API_KEY
     #   - AISSTREAM_API_KEY
     #   - FINNHUB_API_KEY
     #   - FRED_API_KEY
@@ -70,23 +94,87 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.relay
-    image: worldmonitor-ais-relay:latest
+    image: ghcr.io/koala73/worldmonitor-ais-relay:${WM_IMAGE_TAG:-main}
     container_name: worldmonitor-ais-relay
     environment:
       RELAY_SHARED_SECRET: "${RELAY_SHARED_SECRET:?RELAY_SHARED_SECRET required — generate with: openssl rand -hex 32}"
       AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
+      AIS_FEED_PROVIDER: "${AIS_FEED_PROVIDER:-}"
+      AIS_SECONDARY_FEED_PROVIDER: "${AIS_SECONDARY_FEED_PROVIDER:-}"
+      OPENWATERS_API_KEY: "${OPENWATERS_API_KEY:-}"
+      PELYR_API_KEY: "${PELYR_API_KEY:-}"
       FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"
       MARKET_YAHOO_REFRESH_INTERVAL_MS: "${MARKET_YAHOO_REFRESH_INTERVAL_MS:-900000}"
       UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
       UPSTASH_REDIS_REST_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
       UPSTASH_ALLOW_INSECURE_HTTP: "true"
+      # Compose ships no notification-relay worker; disable event queueing by
+      # default so wm:events:queue does not grow unboundedly in Redis (#12779).
+      # Set RELAY_NOTIFICATIONS_ENABLED=true in .env if you attach a worker.
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
       UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
+      # Optional: Jev shadows the classify seed and records disagreements; it decides nothing.
+      TYPESAFE_API_KEY: "${TYPESAFE_API_KEY:-}"
+      TYPESAFE_BASE_URL: "${TYPESAFE_BASE_URL:-}"
+      JEV_SHADOW_ROUTE: "${JEV_SHADOW_ROUTE:-}"
+      # Only the shadow's own key: the relay does not get the general OPENROUTER_API_KEY.
+      JEV_SHADOW_OPENROUTER_API_KEY: "${JEV_SHADOW_OPENROUTER_API_KEY:-}"
       # Classify reads list-feed-digest from this install, not production (#7437).
       # Do not depends_on worldmonitor here — the app already depends_on ais-relay.
       # Transient connection retries cover the compose boot race instead.
       API_BASE_URL: "${API_BASE_URL:-http://worldmonitor:8080}"
       WORLDMONITOR_RELAY_KEY: "${WORLDMONITOR_RELAY_KEY:-}"
       PORT: "3004"
+    depends_on:
+      redis-rest:
+        condition: service_started
+    restart: unless-stopped
+
+  # Opt-in: `docker compose --profile seeders up -d` runs scripts/run-seeders.sh
+  # in a container every SEED_INTERVAL_SECONDS, in place of the host-side cron
+  # SELF_HOSTING.md describes. Run one or the other, not both.
+  seeders:
+    build:
+      context: .
+      dockerfile: Dockerfile.seeders
+    image: ghcr.io/koala73/worldmonitor-seeders:${WM_IMAGE_TAG:-main}
+    container_name: worldmonitor-seeders
+    init: true
+    profiles: ["seeders"]
+    environment:
+      # Seeder API calls target this stack, not production.
+      API_BASE_URL: "${API_BASE_URL:-http://worldmonitor:8080}"
+      # They need no key here; they use an anonymous session.
+      UPSTASH_REDIS_REST_URL: "http://redis-rest:80"
+      REDIS_TOKEN: "${REDIS_TOKEN:?REDIS_TOKEN required — generate with: openssl rand -hex 32}"
+      SEED_INTERVAL_SECONDS: "${SEED_INTERVAL_SECONDS:-1800}"
+      SEED_TIMEOUT: "${SEED_TIMEOUT:-1800}"
+      # Same switch as ais-relay: no worker drains wm:events:queue (#12779).
+      RELAY_NOTIFICATIONS_ENABLED: "${RELAY_NOTIFICATIONS_ENABLED:-false}"
+      # The keys run-seeders.sh reads (optional — a seeder without its key skips)
+      NASA_FIRMS_API_KEY: "${NASA_FIRMS_API_KEY:-${FIRMS_API_KEY:-}}"
+      FIRMS_API_KEY: "${FIRMS_API_KEY:-}"
+      AISSTREAM_API_KEY: "${AISSTREAM_API_KEY:-}"
+      FRED_API_KEY: "${FRED_API_KEY:-}"
+      FINNHUB_API_KEY: "${FINNHUB_API_KEY:-}"
+      EIA_API_KEY: "${EIA_API_KEY:-}"
+      ALPHA_VANTAGE_API_KEY: "${ALPHA_VANTAGE_API_KEY:-}"
+      ACLED_ACCESS_TOKEN: "${ACLED_ACCESS_TOKEN:-}"
+      ACLED_EMAIL: "${ACLED_EMAIL:-}"
+      ACLED_PASSWORD: "${ACLED_PASSWORD:-}"
+      CLOUDFLARE_API_TOKEN: "${CLOUDFLARE_API_TOKEN:-}"
+      AVIATIONSTACK_API: "${AVIATIONSTACK_API:-}"
+      OPENSKY_CLIENT_ID: "${OPENSKY_CLIENT_ID:-}"
+      OPENSKY_CLIENT_SECRET: "${OPENSKY_CLIENT_SECRET:-}"
+      UCDP_ACCESS_TOKEN: "${UCDP_ACCESS_TOKEN:-}"
+      OPENAQ_API_KEY: "${OPENAQ_API_KEY:-}"
+      WAQI_API_KEY: "${WAQI_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      LLM_API_URL: "${LLM_API_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      OLLAMA_API_URL: "${OLLAMA_API_URL:-}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-}"
     depends_on:
       redis-rest:
         condition: service_started
@@ -111,7 +199,7 @@ services:
     build:
       context: docker
       dockerfile: Dockerfile.redis-rest
-    image: worldmonitor-redis-rest:latest
+    image: ghcr.io/koala73/worldmonitor-redis-rest:${WM_IMAGE_TAG:-main}
     container_name: worldmonitor-redis-rest
     # The proxy buffers each accepted request body in full (SRH_MAX_BODY_BYTES,
     # 16MB default), so concurrent large publishes multiply. Measured: 64
@@ -120,6 +208,11 @@ services:
     # the redis service is bounded by --maxmemory. 512m leaves ~7x headroom over
     # one max-size publish (16MB body + concat + UTF-16 string ≈ 64MB transient).
     mem_limit: 512m
+    # The image runs as the unprivileged node user. Let it bind port 80 inside
+    # its own network namespace (Docker already defaults this to 0; Podman and
+    # other runtimes may not), so redis-rest:80 keeps working for every client.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
     ports:
       - "127.0.0.1:8079:80"
     environment:
@@ -134,10 +227,10 @@ services:
     restart: unless-stopped
 
 # Docker secrets — uncomment and point to your secret files.
-# Example: echo "gsk_abc123" > secrets/groq_api_key.txt
+# Example: echo "sk-or-abc123" > secrets/openrouter_api_key.txt
 # secrets:
-#   GROQ_API_KEY:
-#     file: ./secrets/groq_api_key.txt
+#   OPENROUTER_API_KEY:
+#     file: ./secrets/openrouter_api_key.txt
 #   AISSTREAM_API_KEY:
 #     file: ./secrets/aisstream_api_key.txt
 #   FINNHUB_API_KEY:

@@ -9,6 +9,7 @@ import type {
   NumberRange,
   CorridorStatus,
 } from '@/generated/server/worldmonitor/supply_chain/v1/service_server';
+import { getLocale } from '@/utils/ui-locale';
 
 export function formatTransitRange(range: NumberRange | undefined): string {
   if (!range) return '\u2014';
@@ -19,8 +20,8 @@ export function formatTransitRange(range: NumberRange | undefined): string {
 export function formatFreightRange(range: NumberRange | undefined, cargoType: string): string {
   if (!range) return '\u2014';
   const unit = cargoType === 'container' ? '/TEU' : '/ton';
-  if (range.min === range.max) return `$${range.min.toLocaleString()}${unit}`;
-  return `$${range.min.toLocaleString()}\u2013$${range.max.toLocaleString()}${unit}`;
+  if (range.min === range.max) return `$${range.min.toLocaleString(getLocale())}${unit}`;
+  return `$${range.min.toLocaleString(getLocale())}\u2013$${range.max.toLocaleString(getLocale())}${unit}`;
 }
 
 export function formatCostDelta(addedTransitDays: number, addedCostMultiplier: number): string {

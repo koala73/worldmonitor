@@ -1,16 +1,41 @@
 #!/usr/bin/env node
 
 import { createHash } from 'node:crypto';
+import {
+  dyadDayExportTimestamps,
+  mergeDyadBuckets,
+  parseDyadExport,
+  planDyadRepair,
+  rebuildDyadDay,
+  replaceDyadDays,
+  scoreDyads,
+} from './_gdelt-dyad-tension.mjs';
+import { GDELT_BULK_COUNTRY_EVENTS_KEY, GDELT_BULK_DYAD_KEY } from './_gdelt-bulk-contract.mjs';
+import {
+  countryEventsDayStamps,
+  mergeCountryEventsBuckets,
+  parseCountryEventsExport,
+  planCountryEventsRepair,
+  rebuildCountryEventsDay,
+  replaceCountryEventsDays,
+  summarizeCountryEvents,
+} from './_gdelt-country-events.mjs';
 
 import {
   loadEnvFile,
+  loadSharedConfig,
+  markPreservableFetchFailure,
+  readExistingSeedMetaStrict,
   readSeedSnapshot,
   runSeed,
   writeExtraKey,
   writeExtraKeyWithMeta,
 } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
+import { GDELT_COUNTRY_NAMES } from './_conflict-gdelt.mjs';
+import { countryMentionTerms, mentionsCountry } from './shared/country-mention.js';
 import {
+  carriedOutletMatcher,
   extractGdeltBulkCsv,
   GDELT_BULK_TOPICS,
   isGdeltGeoMaterializationRecord,
@@ -19,11 +44,14 @@ import {
   parseGdeltGkgCsv,
 } from './_gdelt-bulk-materializer.mjs';
 import {
+  extractGdeltExportCsv,
   GDELT_MASTER_FILELIST_URL,
+  GDELT_PUBLICATION_LEAD_MS,
   GDELT_ROLLING_WINDOW_MS,
   gdeltTimestampToMs,
   mapGdeltExportToConflictEvents,
   mergeGdeltBulkRollingWindow,
+  parseGdeltRecentExports,
 } from './_conflict-gdelt-bulk.mjs';
 export {
   GDELT_INTEL_KEY,
@@ -51,8 +79,26 @@ loadEnvFile(import.meta.url);
 const MASTER_TAIL_BYTES = 65_536;
 const USER_AGENT = 'WorldMonitor/1.0 (+https://www.worldmonitor.app)';
 const REQUEST_TIMEOUT_MS = 30_000;
+// The state key runs ~4MB. The 5s default timed out its body read on the
+// first attempt of every Railway run and exhausted all retries 1 run in 8.
+const SNAPSHOT_READ_TIMEOUT_MS = 30_000;
 const FETCH_CONCURRENCY = 4;
 const MAX_CATCHUP_FILES_PER_KIND = 8;
+// Dyad history repair. A day is 96 export ZIPs, about 3.6 MB and 11 s at this
+// concurrency (measured 2026-09-28). The live tick takes about 37 s of a 120 s
+// lock, so two days per tick fits and fills a 90-day window in about 11 hours.
+// The manifest lists about 288 lines (export, mentions, gkg) of about 107 bytes
+// per UTC day; 4 MB reaches 90 days back with margin, and each target day's
+// coverage is still checked before it is used.
+// Per-country conflict history repair shares this per-tick allowance with the
+// dyads (days downloaded by either count against the same two, inside the same
+// 60 s budget), so the lock math above is unchanged. Dyad history is complete
+// in steady state, which leaves both slots to the country baseline: its 29
+// past days fill in about 15 ticks (~4 hours) after first deploy instead of
+// four weeks of live accrual.
+const DYAD_REPAIR_DAYS_PER_TICK = 2;
+const DYAD_REPAIR_BUDGET_MS = 60_000;
+const DYAD_REPAIR_TAIL_BYTES = 4_000_000;
 const RECENT_GKG_WINDOW_MS = 2 * 60 * 60 * 1000;
 export const GDELT_BULK_MAX_CONTENT_AGE_MIN = 3 * 60;
 const GDELT_SNAPSHOT_INTERVAL_MS = 15 * 60 * 1000;
@@ -61,6 +107,13 @@ const MAX_RECENT_GEO_RECORDS = 5_000;
 const INTEL_TTL = 86_400;
 const TIMELINE_TTL = 7 * 86_400;
 const STATE_TTL = 14 * 86_400;
+const DYAD_TTL = 92 * 86_400;
+const DYAD_SCORES_KEY = 'gdelt:bulk:dyad-scores:v1';
+// Outlives the 30-day history so a long materializer outage resumes from the
+// stored days instead of rebuilding all of them.
+const COUNTRY_EVENTS_TTL = 32 * 86_400;
+export const COUNTRY_EVENTS_META_KEY = 'seed-meta:gdelt:bulk:country-events';
+export const COUNTRY_EVENTS_ACTIVATION_KEY = 'seed-activated:gdelt:bulk:country-events';
 const CONFLICT_TTL = 6 * 60 * 60;
 const UNREST_TTL = 4.5 * 60 * 60;
 // 3h, NOT 45min: api/health.js gates positiveGeoEvents at maxStaleMin 60 AND
@@ -100,13 +153,13 @@ export function countryIndexRecordCount(index) {
 // Best-effort by design (mirrors seed-cbr-rates): failing to write the marker
 // must not degrade a run that already published good data. The cost of a
 // miss is one more tick of pending, not a wrong verdict.
-async function writeCountryIndexActivation() {
+async function writeActivation(key) {
   try {
     const creds = getOptionalUpstashCreds();
     if (!creds) return;
-    await upstashCommand(creds, ['SET', COUNTRY_ARTICLES_ACTIVATION_KEY, '1']);
+    await upstashCommand(creds, ['SET', key, '1']);
   } catch (error) {
-    console.warn(`  WARN: country-index activation marker write failed: ${error?.message || error}`);
+    console.warn(`  WARN: ${key} activation marker write failed: ${error?.message || error}`);
   }
 }
 
@@ -157,7 +210,9 @@ function validateCurrentFeedCohort(values, nowMs) {
   }
 }
 
-async function fetchBoundedBuffer(fetchImpl, url, maxBytes, { expectedStatus, discardRangePrefix = false, ...options } = {}) {
+async function fetchBoundedBuffer(fetchImpl, url, maxBytes, { expectedStatus, discardRangePrefix = false, signal, ...options } = {}) {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  // A rejection here means GDELT never answered (connect timeout, reset, DNS).
   const response = await fetchImpl(url, {
     ...options,
     headers: {
@@ -165,8 +220,11 @@ async function fetchBoundedBuffer(fetchImpl, url, maxBytes, { expectedStatus, di
       'User-Agent': USER_AGENT,
       ...(options.headers ?? {}),
     },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+    // engines allows Node 20.0-20.2, which lack AbortSignal.any; the service
+    // runs Node 24 (.nvmrc). Without it only the caller's signal is honored.
+    signal: !signal ? timeout
+      : typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : signal,
+  }).catch((error) => { throw markPreservableFetchFailure(error); });
   if (!response.ok) throw new Error(`GDELT bulk HTTP ${response.status} for ${url}`);
   if (expectedStatus && response.status !== expectedStatus) {
     throw new Error(`GDELT bulk expected HTTP ${expectedStatus}, got ${response.status}`);
@@ -178,11 +236,21 @@ async function fetchBoundedBuffer(fetchImpl, url, maxBytes, { expectedStatus, di
   if (!response.body) throw new Error('GDELT bulk response has no body');
   const chunks = [];
   let total = 0;
-  for await (const chunk of response.body) {
-    total += chunk.byteLength;
-    if (total > maxBytes) throw new Error(`GDELT bulk response exceeds ${maxBytes} bytes`);
-    chunks.push(Buffer.from(chunk));
+  let oversized = false;
+  try {
+    for await (const chunk of response.body) {
+      total += chunk.byteLength;
+      if (total > maxBytes) { oversized = true; break; }
+      chunks.push(Buffer.from(chunk));
+    }
+  } catch (error) {
+    // Leaving the loop cancels the stream; a failed cancel must not hide the size error.
+    if (oversized) throw new Error(`GDELT bulk response exceeds ${maxBytes} bytes`);
+    // A body that stops arriving (stalled socket, reset, the request timeout
+    // firing mid-read) is the same outage as no answer at all.
+    throw markPreservableFetchFailure(error);
   }
+  if (oversized) throw new Error(`GDELT bulk response exceeds ${maxBytes} bytes`);
   const buffer = Buffer.concat(chunks, total);
   if (!discardRangePrefix) return buffer;
   const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
@@ -234,7 +302,14 @@ export async function fetchGdeltBulkFiles({
     maxPerKind: MAX_CATCHUP_FILES_PER_KIND,
   });
   if (descriptors.length === 0) {
-    throw new Error('GDELT bulk manifest has no newer GKG or export snapshot');
+    const error = new Error('GDELT bulk manifest has no newer GKG or export snapshot');
+    // GDELT lists a new file every 15 minutes, a few minutes late. A tick that
+    // runs before the next file is listed (or soon after a redeploy's run) finds
+    // the cursor already current: a wait, not a fault. runSeed still exits 75
+    // once the last publish passes maxStaleMin. A tail with no readable
+    // descriptor at all stays alarming.
+    const caughtUp = parseGdeltBulkDescriptors(manifest.toString('utf8'), { maxPerKind: 1 }).length > 0;
+    throw caughtUp ? markPreservableFetchFailure(error) : error;
   }
   validateCurrentFeedCohort(descriptors.map((descriptor) => ({ descriptor })), nowMs);
   const downloaded = await mapWithConcurrency(
@@ -253,10 +328,189 @@ export async function fetchGdeltBulkFiles({
       const csv = extractGdeltBulkCsv(zip, descriptor);
       return descriptor.kind === 'gkg'
         ? { descriptor, records: parseGdeltGkgCsv(csv) }
-        : { descriptor, events: mapGdeltExportToConflictEvents(csv) };
+        : {
+            descriptor,
+            events: mapGdeltExportToConflictEvents(csv),
+            dyads: parseDyadExport(csv),
+            countries: parseCountryEventsExport(csv),
+          };
     },
   );
   return downloaded;
+}
+
+// GDELT geocodes by the places an article mentions, so a headline is attached
+// only when it names the event's country.
+const MAX_CONFLICT_HEADLINE_CHARS = 200;
+const ISO2_BY_CONFLICT_COUNTRY = new Map(
+  Object.entries(GDELT_COUNTRY_NAMES).map(([iso2, name]) => [name, iso2]),
+);
+
+// The GKG parser stores article URLs in WHATWG form without a fragment; an
+// export row keeps the URL as GDELT wrote it.
+function articleUrlKey(value) {
+  try {
+    const url = new URL(String(value || ''));
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function conflictHeadlineFinder(gkgBatches) {
+  const titleByUrl = new Map();
+  for (const batch of gkgBatches) {
+    for (const record of batch.records) {
+      const key = articleUrlKey(record?.url);
+      if (key && record?.title && !titleByUrl.has(key)) titleByUrl.set(key, record.title);
+    }
+  }
+  const termsByIso2 = new Map();
+  return (event) => {
+    const title = titleByUrl.get(articleUrlKey(event?.url));
+    const iso2 = ISO2_BY_CONFLICT_COUNTRY.get(event?.country);
+    if (!title || !iso2) return '';
+    if (!termsByIso2.has(iso2)) termsByIso2.set(iso2, countryMentionTerms(iso2));
+    if (!mentionsCountry(title, termsByIso2.get(iso2))) return '';
+    return title.length > MAX_CONFLICT_HEADLINE_CHARS
+      ? `${title.slice(0, MAX_CONFLICT_HEADLINE_CHARS - 1).trimEnd()}…`
+      : title;
+  };
+}
+
+function withConflictHeadlines(events, headlineFor) {
+  return events.map((event) => {
+    const title = headlineFor(event);
+    return title ? { ...event, title } : event;
+  });
+}
+
+// Rebuild incomplete past days of an export-derived history, newest first.
+// Days a run skips without downloading (an upstream gap, or a manifest tail
+// that does not reach them) do not use the download budget. A day whose
+// download or verification fails is recorded in `failures` so the planner
+// backs it off. Completed days and failures are written to `into` and
+// `failures` as they happen, so a caller that stops waiting still keeps them.
+// `signal` aborts in-flight downloads and stops new ones. Outcomes use a fixed
+// vocabulary; no upstream text. `parse` maps one export CSV to the per-cohort
+// fields that `rebuild(date, [{ timestamp, ...parsed }])` sums into one day.
+async function repairExportDays({
+  dates,
+  parse,
+  rebuild,
+  stampsFor = dyadDayExportTimestamps,
+  nowMs,
+  fetchImpl,
+  maxDays,
+  into,
+  failures,
+  signal,
+  deadlineAt,
+  clock,
+}) {
+  const outcomes = {};
+  const count = (outcome) => { outcomes[outcome] = (outcomes[outcome] ?? 0) + 1; };
+  const done = () => ({ days: into, outcomes, failures });
+  if (dates.length === 0 || maxDays <= 0) return done();
+  let manifest;
+  try {
+    manifest = await fetchBoundedBuffer(
+      fetchImpl,
+      GDELT_MASTER_FILELIST_URL,
+      DYAD_REPAIR_TAIL_BYTES,
+      {
+        headers: { Range: `bytes=-${DYAD_REPAIR_TAIL_BYTES}` },
+        expectedStatus: 206,
+        discardRangePrefix: true,
+        signal,
+      },
+    );
+  } catch (error) {
+    if (signal?.aborted) { count('over_budget'); return done(); }
+    throw error;
+  }
+  const descriptors = parseGdeltRecentExports(manifest.toString('utf8'), Number.MAX_SAFE_INTEGER);
+  const byTimestamp = new Map(descriptors.map((descriptor) => [descriptor.exportTimestamp, descriptor]));
+  const earliest = descriptors[0]?.exportTimestamp ?? '';
+  let downloaded = 0;
+  for (const date of dates) {
+    if (downloaded >= maxDays) break;
+    if (signal?.aborted || clock() >= deadlineAt) { count('over_budget'); break; }
+    const stamps = stampsFor(date);
+    // A suffix range can start mid-day; only a tail that begins before the
+    // day proves a missing cohort is an upstream gap. Dates run newest first,
+    // so every later date predates the tail too.
+    if (!earliest || earliest > stamps[0]) { count('manifest_short'); break; }
+    const dayDescriptors = stamps.map((stamp) => byTimestamp.get(stamp));
+    if (dayDescriptors.some((descriptor) => !descriptor)) { count('upstream_gap'); continue; }
+    downloaded += 1;
+    try {
+      const batches = await mapWithConcurrency(dayDescriptors, FETCH_CONCURRENCY, async (descriptor) => {
+        signal?.throwIfAborted();
+        const zip = await fetchBoundedBuffer(fetchImpl, descriptor.url, descriptor.size, { signal });
+        if (zip.length !== descriptor.size
+          || createHash('md5').update(zip).digest('hex') !== descriptor.md5) {
+          throw Object.assign(new Error('history repair verification failed'), { repairOutcome: 'verify_failed' });
+        }
+        const csv = extractGdeltExportCsv(zip, descriptor.exportTimestamp);
+        return { timestamp: descriptor.exportTimestamp, ...parse(csv) };
+      });
+      into[date] = rebuild(date, batches);
+      count('repaired');
+    } catch (error) {
+      // An abort is the budget running out, not the day's fault.
+      if (signal?.aborted) { count('over_budget'); break; }
+      failures[date] = nowMs;
+      count(error?.repairOutcome ?? 'fetch_failed');
+    }
+  }
+  return done();
+}
+
+/** Days a repair result spent its download allowance on (rebuilt or failed). */
+export function repairDaysUsed(result) {
+  return Object.keys(result?.days ?? {}).length + Object.keys(result?.failures ?? {}).length;
+}
+
+export async function repairDyadHistory({
+  snapshot,
+  nowMs,
+  fetchImpl = globalThis.fetch,
+  maxDays = DYAD_REPAIR_DAYS_PER_TICK,
+  into = {},
+  failures = {},
+  signal,
+  deadlineAt = Infinity,
+  clock = Date.now,
+}) {
+  return repairExportDays({
+    dates: planDyadRepair(snapshot, nowMs, 90),
+    parse: (csv) => ({ dyads: parseDyadExport(csv) }),
+    rebuild: rebuildDyadDay,
+    nowMs, fetchImpl, maxDays, into, failures, signal, deadlineAt, clock,
+  });
+}
+
+export async function repairCountryEventsHistory({
+  snapshot,
+  nowMs,
+  fetchImpl = globalThis.fetch,
+  maxDays = DYAD_REPAIR_DAYS_PER_TICK,
+  into = {},
+  failures = {},
+  signal,
+  deadlineAt = Infinity,
+  clock = Date.now,
+}) {
+  // Today is rebuilt through the cursor only; later cohorts are the live merge's.
+  return repairExportDays({
+    dates: planCountryEventsRepair(snapshot, nowMs, 30),
+    parse: (csv) => ({ countries: parseCountryEventsExport(csv) }),
+    rebuild: (date, batches) => rebuildCountryEventsDay(date, batches, snapshot.cursor),
+    stampsFor: (date) => countryEventsDayStamps(date, snapshot.cursor),
+    nowMs, fetchImpl, maxDays, into, failures, signal, deadlineAt, clock,
+  });
 }
 
 function recentBatches(previous, current, nowMs) {
@@ -375,21 +629,53 @@ function feedCoverage({
   };
 }
 
+// Topic lists rank outlets the dashboard already carries first (#12042).
+function loadCarriedOutletMatcher() {
+  return carriedOutletMatcher({
+    allowedDomains: loadSharedConfig('rss-allowed-domains.json'),
+    newsCatalog: loadSharedConfig('news-catalog.json'),
+  });
+}
+
+// True when Redis never answered or stopped sending the body (timeout, reset).
+// An answered error, or an answer that is not readable JSON, is not an outage.
+function isRedisReadOutage(error) {
+  return [error, error?.cause].some((err) => err?.name === 'TimeoutError'
+    || (err instanceof TypeError && /^(fetch failed|terminated)$/.test(err.message)));
+}
+
+// The multi-MB state body can stall past its timeout on every attempt
+// (2026-12-11, 2026-12-16). Nothing has been written at that point, so the tick
+// may ride on last-good data like a GDELT outage does.
+async function readMaterializerSnapshot(key) {
+  try {
+    return await readSeedSnapshot(key, { strict: true, timeoutMs: SNAPSHOT_READ_TIMEOUT_MS });
+  } catch (error) {
+    throw isRedisReadOutage(error) ? markPreservableFetchFailure(error) : error;
+  }
+}
+
 export async function fetchMaterializedGdelt(deps = {}) {
   const {
     _now = () => Date.now(),
-    _readSnapshot = (key) => readSeedSnapshot(key, { strict: true }),
+    _readSnapshot = readMaterializerSnapshot,
     _fetchFiles = fetchGdeltBulkFiles,
+    _repairDyadHistory = repairDyadHistory,
+    _repairCountryEventsHistory = repairCountryEventsHistory,
+    _dyadRepairBudgetMs = DYAD_REPAIR_BUDGET_MS,
+    _loadCarriedOutletMatcher = loadCarriedOutletMatcher,
   } = deps;
   const nowMs = _now();
   // The country index is read back from its own key rather than carried in
   // the state key: the state already holds the compacted geo batches and the
   // conflict window, and ~250 countries of rows would push it toward the 5MB
   // write ceiling (#7748).
-  const [previousIntel, previousState, previousCountryIndex] = await Promise.all([
+  const [previousIntel, previousState, previousCountryIndex, previousDyads, previousCountryEvents] = await Promise.all([
     _readSnapshot(GDELT_INTEL_KEY),
     _readSnapshot(GDELT_BULK_STATE_KEY),
     _readSnapshot(GDELT_BULK_COUNTRY_ARTICLES_KEY),
+    _readSnapshot(GDELT_BULK_DYAD_KEY),
+    _readSnapshot(GDELT_BULK_COUNTRY_EVENTS_KEY),
   ]);
   const downloaded = await _fetchFiles({
     afterTimestamp: previousState?.cursor || {},
@@ -430,18 +716,21 @@ export async function fetchMaterializedGdelt(deps = {}) {
       timelines: previousTimelines,
       reference: previousState?.reference,
       countryIndex: previousCountryIndex,
+      topicGate: previousState?.topicGate,
     },
     nowMs,
+    isCarriedOutlet: _loadCarriedOutletMatcher(),
   });
   if (materialized.freshTopicCount === 0) {
     throw new Error('GDELT bulk materializer has no fresh GDELT topic matches');
   }
 
+  const conflictHeadline = conflictHeadlineFinder(currentGkgBatches);
   const exportBatches = downloaded
     .filter(({ descriptor }) => descriptor.kind === 'export')
     .map(({ descriptor, events, csv }) => ({
       timestamp: descriptor.timestamp,
-      events: events ?? mapGdeltExportToConflictEvents(csv),
+      events: withConflictHeadlines(events ?? mapGdeltExportToConflictEvents(csv), conflictHeadline),
     }));
   const latestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(-1);
   const oldestExport = exportBatches.map(({ timestamp }) => timestamp).sort().at(0);
@@ -482,8 +771,89 @@ export async function fetchMaterializedGdelt(deps = {}) {
     throw new Error('GDELT bulk materializer has no conflict export data');
   }
 
+  const mergedDyads = mergeDyadBuckets(previousDyads, downloaded
+    .filter(({ descriptor }) => descriptor.kind === 'export')
+    .map(({ descriptor, dyads, csv }) => ({
+      timestamp: descriptor.timestamp, dyads: dyads ?? parseDyadExport(csv),
+    })), nowMs);
+  // mergeDyadBuckets keeps only the cursor and days; carry the repair backoff.
+  const liveDyads = previousDyads?.repairFailures
+    ? { ...mergedDyads, repairFailures: previousDyads.repairFailures }
+    : mergedDyads;
+  const exportCountryBatches = downloaded
+    .filter(({ descriptor }) => descriptor.kind === 'export')
+    .map(({ descriptor, countries, csv }) => ({
+      timestamp: descriptor.timestamp, countries: countries ?? parseCountryEventsExport(csv),
+    }));
+  const mergedCountryEvents = mergeCountryEventsBuckets(previousCountryEvents, exportCountryBatches, nowMs);
+  const liveCountryEvents = previousCountryEvents?.repairFailures
+    ? { ...mergedCountryEvents, repairFailures: previousCountryEvents.repairFailures }
+    : mergedCountryEvents;
+  // History repair is best-effort: a failure or an overrun keeps whatever days
+  // finished and never holds or fails the live publication.
+  // The budget aborts the repair's downloads, not just the wait for them.
+  // Dyads go first; the country history gets whatever day allowance and time
+  // they leave, so both together stay inside one tick's repair budget.
+  const repairedDays = {};
+  const repairFailures = {};
+  const repairedCountryDays = {};
+  const countryRepairFailures = {};
+  const repairAbort = new AbortController();
+  const repairDeadlineAt = Date.now() + _dyadRepairBudgetMs;
+  let repairTimer;
+  const repairOutcome = await Promise.race([
+    Promise.resolve()
+      .then(() => _repairDyadHistory({
+        snapshot: liveDyads, nowMs, into: repairedDays, failures: repairFailures,
+        signal: repairAbort.signal, deadlineAt: repairDeadlineAt,
+      }))
+      .then((result) => {
+        Object.assign(repairedDays, result?.days ?? {});
+        Object.assign(repairFailures, result?.failures ?? {});
+        return result?.outcomes ?? {};
+      }, () => ({ failed: 1 }))
+      .then(async (dyadOutcomes) => {
+        const daysLeft = DYAD_REPAIR_DAYS_PER_TICK - repairDaysUsed({ days: repairedDays, failures: repairFailures });
+        if (daysLeft <= 0 || repairAbort.signal.aborted) return dyadOutcomes;
+        const countryOutcomes = await Promise.resolve()
+          .then(() => _repairCountryEventsHistory({
+            snapshot: liveCountryEvents, nowMs, maxDays: daysLeft,
+            into: repairedCountryDays, failures: countryRepairFailures,
+            signal: repairAbort.signal, deadlineAt: repairDeadlineAt,
+          }))
+          .then((result) => {
+            Object.assign(repairedCountryDays, result?.days ?? {});
+            Object.assign(countryRepairFailures, result?.failures ?? {});
+            return result?.outcomes ?? {};
+          }, () => ({ failed: 1 }));
+        return {
+          ...dyadOutcomes,
+          ...Object.fromEntries(Object.entries(countryOutcomes).map(([outcome, n]) => [`country_${outcome}`, n])),
+        };
+      }),
+    new Promise((resolve) => {
+      repairTimer = setTimeout(() => {
+        repairAbort.abort();
+        resolve({ over_budget: 1 });
+      }, _dyadRepairBudgetMs);
+      repairTimer.unref?.();
+    }),
+  ]).finally(() => clearTimeout(repairTimer));
+  const dyads = replaceDyadDays(liveDyads, repairedDays, nowMs, repairFailures);
+  const countryEvents = replaceCountryEventsDays(
+    liveCountryEvents, repairedCountryDays, nowMs, countryRepairFailures,
+  );
+  if (Object.keys(repairOutcome).length > 0) {
+    const remaining = planDyadRepair(dyads, nowMs, 90).length;
+    const countryRemaining = planCountryEventsRepair(countryEvents, nowMs, 30).length;
+    const summary = Object.entries(repairOutcome).map(([outcome, n]) => `${outcome}=${n}`).join(' ');
+    console.log(`  History repair: ${summary} remaining=${remaining} country_remaining=${countryRemaining}`);
+  }
+
   return {
     ...materialized.intel,
+    _dyads: { ...dyads, ...scoreDyads(dyads, nowMs), updatedAt: nowMs },
+    _countryEvents: { ...countryEvents, ...summarizeCountryEvents(countryEvents, nowMs), updatedAt: nowMs },
     _timelines: materialized.timelines,
     _unrest: materialized.unrest,
     _positive: materialized.positive,
@@ -504,6 +874,7 @@ export async function fetchMaterializedGdelt(deps = {}) {
           .at(-1) || previousState?.cursor?.export || '',
       },
       recentGkgBatches: compactedGeoBatches,
+      topicGate: materialized.topicGate,
       timelines: materialized.timelines,
       reference: materialized.reference,
       conflict: conflictPayload,
@@ -533,8 +904,8 @@ export function gdeltBulkContentMeta(data, nowMs = Date.now()) {
       : NaN;
   });
   if (requiredSourceTimes.some((timestamp) =>
-    !Number.isFinite(timestamp) || timestamp <= 0 || timestamp > nowMs)) return null;
-  const observedAt = Math.min(...requiredSourceTimes);
+    !Number.isFinite(timestamp) || timestamp <= 0 || timestamp > nowMs + GDELT_PUBLICATION_LEAD_MS)) return null;
+  const observedAt = Math.min(nowMs, ...requiredSourceTimes);
   return { newestItemAt: observedAt, oldestItemAt: observedAt };
 }
 
@@ -545,11 +916,49 @@ export function declareRecords(data) {
   );
 }
 
+const GDELT_BULK_DEGRADED_CODES = new Set([
+  'GDELT_BULK_OUTPUTS_INCOMPLETE',
+  'GDELT_BULK_CURSOR_WRITE_FAILED',
+]);
+
+async function readPreviousGdeltMetaSafely(reader) {
+  try {
+    return { previousMeta: await reader(), historyReadFailed: false };
+  } catch {
+    return { previousMeta: null, historyReadFailed: true };
+  }
+}
+
+function nextGdeltDegradedPatch(errorCode, errorReason, previousMeta, { historyReadFailed = false, ...extra } = {}) {
+  let consecutiveSourceFailures;
+  if (historyReadFailed) {
+    consecutiveSourceFailures = null;
+  } else if (GDELT_BULK_DEGRADED_CODES.has(previousMeta?.lastSourceFailureCode)) {
+    consecutiveSourceFailures = Number.isInteger(previousMeta?.consecutiveSourceFailures)
+      && previousMeta.consecutiveSourceFailures >= 1
+      ? Math.min(previousMeta.consecutiveSourceFailures + 1, 100)
+      : null;
+  } else {
+    consecutiveSourceFailures = 1;
+  }
+  return {
+    sourceState: 'degraded',
+    errorCode,
+    lastSourceFailureCode: errorCode,
+    consecutiveSourceFailures,
+    errorReason,
+    ...extra,
+  };
+}
+
 export async function afterPublish(data, _meta, deps = {}) {
   const {
     _writeExtraKey = writeExtraKey,
     _writeExtraKeyWithMeta = writeExtraKeyWithMeta,
-    _writeActivationMarker = writeCountryIndexActivation,
+    _readExistingSeedMeta = () => readExistingSeedMetaStrict('intelligence', 'gdelt-intel'),
+    _writeActivationMarker = () => writeActivation(COUNTRY_ARTICLES_ACTIVATION_KEY),
+    _writeDyadActivationMarker = () => writeActivation('seed-activated:gdelt:bulk:dyad-tension'),
+    _writeCountryEventsActivationMarker = () => writeActivation(COUNTRY_EVENTS_ACTIVATION_KEY),
   } = deps;
   const outputOperations = Object.entries(data._timelines ?? {}).flatMap(
     ([topic, series]) => [
@@ -572,6 +981,32 @@ export async function afterPublish(data, _meta, deps = {}) {
     ],
   );
   outputOperations.push(
+    {
+      // Keep the replay cursor and daily buckets out of the dashboard read.
+      label: DYAD_SCORES_KEY,
+      run: () => _writeExtraKeyWithMeta(
+        DYAD_SCORES_KEY,
+        { updatedAt: data._dyads.updatedAt, tensionPairs: data._dyads.tensionPairs },
+        3 * GDELT_SNAPSHOT_INTERVAL_MS / 1000,
+        data._dyads.tensionPairs.length,
+      ),
+    },
+    {
+      label: GDELT_BULK_DYAD_KEY,
+      run: () => _writeExtraKeyWithMeta(
+        GDELT_BULK_DYAD_KEY, data._dyads, DYAD_TTL,
+        Object.keys(data._dyads?.days ?? {}).length,
+        'seed-meta:gdelt:bulk:dyad-tension',
+      ),
+    },
+    {
+      label: COUNTRY_EVENTS_META_KEY,
+      run: () => _writeExtraKeyWithMeta(
+        GDELT_BULK_COUNTRY_EVENTS_KEY, data._countryEvents, COUNTRY_EVENTS_TTL,
+        Object.keys(data._countryEvents?.byCountry ?? {}).length,
+        COUNTRY_EVENTS_META_KEY,
+      ),
+    },
     {
       label: GDELT_BULK_CONFLICT_KEY,
       run: () => _writeExtraKey(GDELT_BULK_CONFLICT_KEY, data._conflict, CONFLICT_TTL),
@@ -624,6 +1059,14 @@ export async function afterPublish(data, _meta, deps = {}) {
   if (countryIndexResult?.status === 'fulfilled' && countryIndexResult.value !== false) {
     await _writeActivationMarker();
   }
+  const dyadResult = settled[outputOperations.findIndex(({ label }) => label === GDELT_BULK_DYAD_KEY)];
+  if (dyadResult?.status === 'fulfilled' && dyadResult.value !== false) {
+    await _writeDyadActivationMarker();
+  }
+  const countryEventsResult = settled[outputOperations.findIndex(({ label }) => label === COUNTRY_EVENTS_META_KEY)];
+  if (countryEventsResult?.status === 'fulfilled' && countryEventsResult.value !== false) {
+    await _writeCountryEventsActivationMarker();
+  }
   const failures = settled.flatMap((result, index) => {
     if (result.status === 'rejected') return [result.reason];
     if (result.value === false) {
@@ -637,17 +1080,19 @@ export async function afterPublish(data, _meta, deps = {}) {
     // already-successful publish into FATAL exit 1 — precisely the #5478
     // incident the predecessor fixed with a degrade-not-crash afterPublish.
     // The cursor is deliberately NOT advanced, so the next tick replays the
-    // same static cohort idempotently, and the error status + reason land on
-    // seed-meta so health alarms instead of the process crash-looping.
+    // same static cohort idempotently, and consecutiveSourceFailures lets
+    // health absorb a single transient failure before alarming SEED_ERROR.
     const summary = failures.map((error) => error?.message || error).join('; ');
     console.warn(`  WARNING: GDELT bulk output publication incomplete (cursor held): ${summary}`);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
-      freshnessMetaPatch: {
-        status: 'error',
-        errorReason: 'gdelt_bulk_outputs_incomplete',
-        failedOutputs: failures.length,
-      },
+      freshnessMetaPatch: nextGdeltDegradedPatch(
+        'GDELT_BULK_OUTPUTS_INCOMPLETE',
+        'gdelt_bulk_outputs_incomplete',
+        previousMeta,
+        { historyReadFailed, failedOutputs: failures.length },
+      ),
     };
   }
   // State is the cursor/rolling accumulator. Write it last so a partial output
@@ -658,15 +1103,26 @@ export async function afterPublish(data, _meta, deps = {}) {
     // Same reasoning: a cursor write failure must not crash a run whose
     // products all landed. Holding the cursor replays the cohort next tick.
     console.warn(`  WARNING: GDELT bulk cursor write failed (cohort will replay): ${error?.message || error}`);
+    const { previousMeta, historyReadFailed } = await readPreviousGdeltMetaSafely(_readExistingSeedMeta);
     return {
       completionState: 'DEGRADED',
-      freshnessMetaPatch: {
-        status: 'error',
-        errorReason: 'gdelt_bulk_cursor_write_failed',
-      },
+      freshnessMetaPatch: nextGdeltDegradedPatch(
+        'GDELT_BULK_CURSOR_WRITE_FAILED',
+        'gdelt_bulk_cursor_write_failed',
+        previousMeta,
+        { historyReadFailed },
+      ),
     };
   }
-  return { completionState: 'OK' };
+  return {
+    completionState: 'OK',
+    freshnessMetaPatch: {
+      sourceState: 'ok',
+      errorCode: null,
+      lastSourceFailureCode: null,
+      consecutiveSourceFailures: 0,
+    },
+  };
 }
 
 export const RUN_SEED_OPTS = {
@@ -678,6 +1134,11 @@ export const RUN_SEED_OPTS = {
   declareRecords,
   schemaVersion: 1,
   maxStaleMin: 45,
+  // The 15-minute worker exits 0 on a tick GDELT never answered, or stopped
+  // sending a body mid-download, or that found no file newer than its cursor,
+  // or whose Redis state read stalled, while the last publish is inside
+  // maxStaleMin, so one blip does not crash the service.
+  allowPreservedFetchFailure: true,
   contentMeta: gdeltBulkContentMeta,
   // The fetch boundary accepts a source cohort up to two hours old. One more
   // hour lets the 15-minute worker recover without flapping at that boundary.

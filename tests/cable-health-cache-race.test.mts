@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { lua, lauxlib, lualib, to_luastring, to_jsstring } from 'fengari';
 
@@ -8,11 +9,18 @@ import { getCableHealth } from '../server/worldmonitor/infrastructure/v1/get-cab
 import { __testing__ as health } from '../api/health.js';
 import { cableHealthToDigestInput } from '../shared/analysis-composite-adapters';
 import { sidecarCacheGet, sidecarCacheSet } from '../server/_shared/sidecar-cache';
+import { NGA_BROADCAST_WARN_URL, NGA_DAILY_MEMO_MAX_AGE_MS, NGA_DAILY_MEMO_URLS } from '../server/_shared/nga-broadcast-warnings';
 
 const CACHE_KEY = 'cable-health-v1';
-const NGA_CACHE_KEY = 'cable-health-nga-warnings-v2';
+const NGA_CACHE_KEY = 'cable-health-nga-warnings-v3';
 const META_KEY = 'seed-meta:cable-health';
 const NEG_SENTINEL = '__WM_NEG__';
+// The memo fixtures are "IN FORCE AS OF 061440Z NOV 26".
+const MEMO_AS_OF = Date.UTC(2026, 10, 6, 14, 40);
+const MEMO_FIXTURES = new Map(NGA_DAILY_MEMO_URLS.map((url) => [
+  url,
+  readFileSync(new URL(`./fixtures/nga-daily-memos/${url.slice(url.lastIndexOf('/') + 1)}`, import.meta.url), 'utf8'),
+]));
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
 const originalEnv = new Map<string, string | undefined>();
@@ -209,8 +217,8 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
   });
 
   let clockSequence = 0;
-  function clockFixture() {
-    let now = originalNow() + (++clockSequence) * 86_400_000;
+  function clockFixture(options: { start?: number; ngaMaintenance?: boolean } = {}) {
+    let now = options.start ?? originalNow() + (++clockSequence) * 86_400_000;
     const start = now;
     const store = new Map<string, { value: string; expiresAt: number }>();
     let upstreamAvailable = true;
@@ -257,6 +265,8 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
         try { return Response.json({ result: callRedis(JSON.parse(String(init?.body))) }); }
         catch (error) { return Response.json({ error: String(error) }); }
       }
+      if (options.ngaMaintenance && url === NGA_BROADCAST_WARN_URL) return new Response('maintenance', { status: 503 });
+      if (options.ngaMaintenance && MEMO_FIXTURES.has(url)) return new Response(MEMO_FIXTURES.get(url));
       if (url.startsWith('https://msi.nga.mil/')) {
         upstreamStarted.resolve();
         await upstreamGate;
@@ -304,13 +314,40 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
     assert.equal(f.read(META_KEY).fetchedAt, second.generatedAt);
   });
 
-  it('migrates a legacy cache hit to its original 90-minute deadline', async () => {
+  it('stops publishing when cached daily memoranda pass their maximum age', async () => {
+    const memoExpiry = MEMO_AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS;
+    const f = clockFixture({ start: memoExpiry - 2 * 60 * 60_000, ngaMaintenance: true });
+    const first = await getCableHealth({} as never, {} as never);
+    assert.ok(first.generatedAt > 0, 'memoranda inside their age bound are published');
+
+    f.advance(60);
+    const beforeExpiry = await getCableHealth({} as never, {} as never);
+    assert.ok(beforeExpiry.generatedAt > first.generatedAt, 'refreshes from the memoranda until they expire');
+
+    f.advance(3 * 60);
+    assert.deepEqual(await getCableHealth({} as never, {} as never), { generatedAt: 0, cables: {} });
+    assert.equal(f.read(META_KEY).fetchedAt, beforeExpiry.generatedAt,
+      'expired memoranda cannot advance success metadata from the NGA cache');
+    assert.notEqual(f.verdict().status, 'OK');
+  });
+
+  it('does not publish a cached memo set read after its deadline', async () => {
+    const memoExpiry = MEMO_AS_OF + NGA_DAILY_MEMO_MAX_AGE_MS;
+    const f = clockFixture({ start: memoExpiry + 2 * 60 * 60_000, ngaMaintenance: true });
+    const expired = { warnings: [{ text: 'FAULT REPORTED ON SUBMARINE CABLE MAREA', issueDate: '' }], expiresAtMs: memoExpiry };
+    f.store.set(NGA_CACHE_KEY, { value: JSON.stringify(expired), expiresAt: Infinity });
+    assert.deepEqual(await getCableHealth({} as never, {} as never), { generatedAt: 0, cables: {} });
+    assert.equal(f.read(CACHE_KEY), null);
+    assert.equal(f.read(META_KEY), null);
+  });
+
+  it('migrates a legacy cache hit to its original 95-minute retention deadline', async () => {
     const f = clockFixture();
     const first = await getCableHealth({} as never, {} as never);
     f.store.get(CACHE_KEY)!.expiresAt = f.start + 30 * 60_000;
     f.advance(29);
     assert.deepEqual(await getCableHealth({} as never, {} as never), first);
-    assert.equal(f.store.get(CACHE_KEY)!.expiresAt, f.start + 90 * 60_000);
+    assert.equal(f.store.get(CACHE_KEY)!.expiresAt, f.start + 95 * 60_000);
     assert.equal(f.read(META_KEY).fetchedAt, first.generatedAt);
     f.advance(31);
     assert.equal(f.verdict().status, 'OK');
@@ -365,7 +402,7 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
     f.store.delete(META_KEY);
     f.store.get(CACHE_KEY)!.expiresAt = Infinity;
     f.advance(1);
-    f.beforeRepair(() => f.advance(90));
+    f.beforeRepair(() => f.advance(95));
     await getCableHealth({} as never, {} as never);
     assert.deepEqual(f.read(CACHE_KEY), first, 'late repair makes no cache mutation');
     assert.equal(f.read(META_KEY), null, 'late repair cannot claim a successful observation');
@@ -383,7 +420,7 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
     assert.deepEqual(sidecarCacheGet(META_KEY), { fetchedAt: first.generatedAt, recordCount: 0 });
     f.advance(31);
     assert.deepEqual(sidecarCacheGet(CACHE_KEY), first);
-    f.advance(90);
+    f.advance(95);
     assert.equal(sidecarCacheGet(CACHE_KEY), null);
   });
 
@@ -417,6 +454,18 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
     assert.equal(f.store.get(CACHE_KEY)!.expiresAt, expiry);
 
     f.advance(90);
+    assert.deepEqual(await getCableHealth({} as never, {} as never), { generatedAt: 0, cables: {} },
+      'the 90-minute serving cutoff is unchanged');
+    assert.equal(f.read(META_KEY).fetchedAt, f.start);
+    assert.equal(f.store.get(CACHE_KEY)!.expiresAt, expiry);
+
+    // Health rounds age to whole minutes, so 90m31s is the first stale reading.
+    // The payload must still exist then, or a late warm-ping reads as EMPTY.
+    f.advance(90 + 31 / 60);
+    assert.ok(f.read(CACHE_KEY), 'payload outlives the rounded staleness boundary');
+    assert.equal(f.verdict().status, 'STALE_SEED');
+
+    f.advance(95);
     await getCableHealth({} as never, {} as never);
     assert.equal(f.read(CACHE_KEY), null);
     assert.notEqual(f.verdict().status, 'OK');
@@ -426,7 +475,8 @@ describe('getCableHealth cache publication', { concurrency: 1 }, () => {
   it('does not claim a successful empty observation when the first upstream fetch fails', async () => {
     const f = clockFixture();
     f.failUpstream();
-    await getCableHealth({} as never, {} as never);
+    const response = await getCableHealth({} as never, {} as never);
+    assert.deepEqual(response, { generatedAt: 0, cables: {} });
     assert.equal(f.read(CACHE_KEY), null);
     assert.equal(f.read(META_KEY), null);
     assert.notEqual(f.verdict().status, 'OK');

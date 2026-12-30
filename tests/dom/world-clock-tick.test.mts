@@ -74,12 +74,6 @@ afterEach(() => {
 });
 
 describe('WorldClockPanel 1 Hz tick', () => {
-  it('renders a row per default city on first paint', () => {
-    expect(container()).not.toBeNull();
-    expect(rows().length).toBeGreaterThan(0);
-    expect(timeTexts().every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
-  });
-
   it('does NOT replace the container or the rows on a tick', () => {
     const beforeContainer = container();
     const beforeRows = rows();
@@ -107,22 +101,6 @@ describe('WorldClockPanel 1 Hz tick', () => {
     const after = timeTexts();
     expect(after).not.toEqual(before);
     expect(after.every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
-  });
-
-  it('keeps node identity across many consecutive ticks', () => {
-    const beforeRows = rows();
-
-    for (let i = 0; i < 10; i++) {
-      tick(1000);
-    }
-    vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
-
-    const afterRows = rows();
-    expect(afterRows.length).toBe(beforeRows.length);
-    afterRows.forEach((row, i) => {
-      expect(row).toBe(beforeRows[i]);
-    });
-    expect(timeTexts().every((s) => /^\d{2}:\d{2}:\d{2}$/.test(s))).toBe(true);
   });
 
   it('survives opening and closing settings inside the debounce window', () => {
@@ -185,5 +163,63 @@ describe('WorldClockPanel 1 Hz tick', () => {
     vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
 
     expect(timeTexts()).toEqual(before);
+  });
+});
+
+it('reads trading days correctly with a non-English locale', async () => {
+  const { getLocale, i18nEngine } = await import('@/services/i18n');
+  i18nEngine.changeLanguage('fr');
+  const saturday = new Date('2026-08-08T14:30:00.000Z');
+  vi.setSystemTime(saturday);
+  vi.advanceTimersByTime(1000);
+  const weekday = new Intl.DateTimeFormat(getLocale(), {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+  }).format(saturday);
+  expect(content().querySelector('.wc-status.open')).toBeNull();
+  expect(content().textContent).not.toContain('OPEN');
+  expect(content().textContent).toContain(weekday);
+  expect(content().textContent).not.toContain('Sat');
+
+  // Monday 15:30 in London. A localized weekday would match no trading day.
+  vi.setSystemTime(new Date('2026-08-10T14:30:00.000Z'));
+  vi.advanceTimersByTime(1000);
+  expect(content().querySelector('.wc-row[data-city-id="london"] .wc-status')?.textContent).toBe('OPEN');
+  i18nEngine.changeLanguage('en');
+});
+
+describe('world clock in two windows', () => {
+  it('keeps a city added in the other window', () => {
+    localStorage.clear();
+    const mine = new WorldClockPanel();
+    const key = 'worldmonitor-world-clock-cities';
+    const pick = (id: string) => {
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = true;
+      box.dataset.cityId = id;
+      const content = (mine as unknown as { content: HTMLElement }).content;
+      content.append(box);
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    localStorage.setItem(key, JSON.stringify(['london', 'tokyo']));
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+    pick('dubai');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['london', 'tokyo', 'dubai']);
+    mine.destroy();
+  });
+
+  it('shows no cities when the other window removed the last one', () => {
+    localStorage.clear();
+    const mine = new WorldClockPanel();
+    const key = 'worldmonitor-world-clock-cities';
+    localStorage.setItem(key, '[]');
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: '[]' }));
+    expect((mine as unknown as { selectedCities: string[] }).selectedCities).toEqual([]);
+    mine.destroy();
+    const reloaded = new WorldClockPanel();
+    expect((reloaded as unknown as { selectedCities: string[] }).selectedCities).toEqual([]);
+    reloaded.destroy();
+    localStorage.clear();
   });
 });

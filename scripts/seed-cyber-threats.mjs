@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, verifySeedKey, writeExtraKey } from './_seed-utils.mjs';
+import { isIP } from 'node:net';
+import { loadEnvFile, CHROME_UA, runSeed, verifySeedKey, readSeedSnapshot, writeExtraKey } from './_seed-utils.mjs';
+import { cyberHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -10,7 +12,10 @@ const ABUSEIPDB_MIN_INTERVAL_MS = 2 * 60 * 60 * 1000; // 2h — keeps daily call
 
 const CANONICAL_KEY = 'cyber:threats:v2';
 const BOOTSTRAP_KEY = 'cyber:threats-bootstrap:v2';
-const CACHE_TTL = 10800; // 3h — survives 1 missed 2h cron cycle
+// 6h, three 2h cron cycles. It must outlive health's 240-minute budget: at 3h,
+// one run killed by a deploy let the layer expire at 3h while health still
+// called it fresh until 4h, so the map showed no threats for that hour.
+const CACHE_TTL = 21600;
 
 // Issue #4008: the bulk sources (AbuseIPDB blacklist, C2Intel plaintext) carry
 // no upstream first-seen, so `firstSeenAt` was 0 for the majority of records,
@@ -22,20 +27,29 @@ const CACHE_TTL = 10800; // 3h — survives 1 missed 2h cron cycle
 // instead of growing unbounded. Internal cache key (cache: prefix), not public.
 const FIRST_SEEN_KEY = 'cache:cyber:first-seen:v1';
 const FIRST_SEEN_TTL = 14 * 24 * 60 * 60; // 14d — refreshed every run; survives multi-day cron gaps
+const GEO_CACHE_KEY = 'cache:cyber:geoip:v1';
+const GEO_CACHE_TTL = 7 * 24 * 60 * 60; // 7d — persists resolved IP->geo across runs so coverage converges
+const GEO_CACHE_TTL_MS = GEO_CACHE_TTL * 1000;
+const GEO_CACHE_MAX_ENTRIES = 5000;
 
 const FEODO_URL = 'https://feodotracker.abuse.ch/downloads/ipblocklist.json';
 const URLHAUS_RECENT_URL = (limit) => `https://urlhaus-api.abuse.ch/v1/urls/recent/limit/${limit}/`;
 const C2INTEL_URL = 'https://raw.githubusercontent.com/drb-ra/C2IntelFeeds/master/feeds/IPC2s-30day.csv';
-const OTX_INDICATORS_URL = 'https://otx.alienvault.com/api/v1/indicators/export?type=IPv4&modified_since=';
+const OTX_INDICATORS_URL = 'https://otx.alienvault.com/api/v1/indicators/export?types=IPv4&modified_since=';
 const ABUSEIPDB_BLACKLIST_URL = 'https://api.abuseipdb.com/api/v2/blacklist';
 
 const UPSTREAM_TIMEOUT_MS = 10_000;
 const MAX_LIMIT = 1000;
+// OTX filters the export by `types=` (a singular `type=` is ignored and returns every
+// indicator type). It serves 1000 rows per page with OTX-hosted `next` links, and `count`
+// is the number of DISTINCT indicators (14d on 2026-10-06: 239 rows, 234 distinct, count 234).
+// Coverage needs every page; the cap bounds a runaway cursor.
+const OTX_MAX_PAGES = 10;
 const DEFAULT_DAYS = 14;
 const MAX_CACHED_THREATS = 2000;
-const GEO_MAX_UNRESOLVED = 200;
+const GEO_MAX_UNRESOLVED = 500;
 const GEO_CONCURRENCY = 12;
-const GEO_OVERALL_TIMEOUT_MS = 15_000;
+const GEO_OVERALL_TIMEOUT_MS = 25_000;
 const GEO_PER_IP_TIMEOUT_MS = 2000;
 
 export const THREAT_TYPE_MAP = {
@@ -111,7 +125,7 @@ function toNum(value) {
 }
 
 function validCoords(lat, lon) {
-  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && (lat !== 0 || lon !== 0);
 }
 
 function isIPv4(v) {
@@ -183,6 +197,7 @@ function sanitize(t) {
     source: t.source || 'feodo',
     indicator,
     indicatorType: t.indicatorType || 'ip',
+    hostIp: t.hostIp && isIp(t.hostIp) ? clean(t.hostIp, 80).toLowerCase() : '',
     lat: t.lat ?? null,
     lon: t.lon ?? null,
     country: t.country || '',
@@ -227,15 +242,53 @@ async function fetchGeoIp(ip, signal) {
   } catch { return null; }
 }
 
-async function hydrateCoordinates(threats) {
+function geoTargetIp(t) {
+  if (t.indicatorType === 'ip') {
+    const ip = clean(t.indicator, 80).toLowerCase();
+    return isIp(ip) ? ip : '';
+  }
+  const hostIp = clean(t.hostIp || '', 80).toLowerCase();
+  return isIp(hostIp) ? hostIp : '';
+}
+
+async function hydrateCoordinates(threats, nowMs = Date.now()) {
+  const validCache = new Map();
+  let prunedCount = 0;
+  let cacheReadFailed = false;
+  try {
+    const raw = await readSeedSnapshot(GEO_CACHE_KEY, { strict: true });
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [ip, entry] of Object.entries(raw)) {
+        const normIp = clean(ip, 80).toLowerCase();
+        const lat = toNum(entry?.lat);
+        const lon = toNum(entry?.lon);
+        const cachedAt = typeof entry?.cachedAt === 'number' && Number.isFinite(entry.cachedAt) ? entry.cachedAt : 0;
+        const fresh = cachedAt > 0 && cachedAt <= nowMs + 60_000 && nowMs - cachedAt < GEO_CACHE_TTL_MS;
+        if (isIp(normIp) && validCoords(lat, lon) && fresh) {
+          validCache.set(normIp, { lat, lon, country: normCountry(entry?.country), cachedAt });
+        } else {
+          prunedCount += 1;
+        }
+      }
+    }
+  } catch (e) {
+    cacheReadFailed = true;
+    console.warn(`  GeoIP cache read failed — ${e?.message || e}`);
+  }
+
   const unresolvedIps = [];
-  const seen = new Set();
+  const seenUnresolved = new Set();
+  const seenCached = new Set();
   for (const t of threats) {
     if (validCoords(t.lat, t.lon)) continue;
-    if (t.indicatorType !== 'ip') continue;
-    const ip = clean(t.indicator, 80).toLowerCase();
-    if (!isIp(ip) || seen.has(ip)) continue;
-    seen.add(ip);
+    const ip = geoTargetIp(t);
+    if (!ip) continue;
+    if (validCache.has(ip)) {
+      seenCached.add(ip);
+      continue;
+    }
+    if (seenUnresolved.has(ip)) continue;
+    seenUnresolved.add(ip);
     unresolvedIps.push(ip);
   }
 
@@ -254,19 +307,35 @@ async function hydrateCoordinates(threats) {
       const ip = queue.shift();
       if (!ip) continue;
       const geo = await fetchGeoIp(ip, controller.signal);
-      if (geo) resolved.set(ip, geo);
+      if (geo) resolved.set(ip, { ...geo, cachedAt: nowMs });
     }
   });
 
   try { await Promise.all(workers); } catch { /* aborted */ }
   clearTimeout(timeout);
 
-  console.log(`  GeoIP: resolved ${resolved.size}/${capped.length} IPs`);
+  if (!cacheReadFailed && (resolved.size > 0 || prunedCount > 0)) {
+    const mergedEntries = new Map(validCache);
+    for (const [ip, geo] of resolved) mergedEntries.set(ip, geo);
+    const ordered = Array.from(mergedEntries.entries());
+    if (ordered.length > GEO_CACHE_MAX_ENTRIES) {
+      ordered.sort((a, b) => b[1].cachedAt - a[1].cachedAt);
+      ordered.length = GEO_CACHE_MAX_ENTRIES;
+    }
+    const nextCache = Object.fromEntries(ordered);
+    try {
+      await writeExtraKey(GEO_CACHE_KEY, nextCache, GEO_CACHE_TTL);
+    } catch (e) {
+      console.warn(`  GeoIP cache write failed — ${e?.message || e}`);
+    }
+  }
+
+  console.log(`  GeoIP: ${seenCached.size} cached, resolved ${resolved.size}/${capped.length} new IPs (${unresolvedIps.length} uncached)`);
 
   return threats.map((t) => {
     if (validCoords(t.lat, t.lon)) return t;
-    if (t.indicatorType !== 'ip') return t;
-    const lookup = resolved.get(clean(t.indicator, 80).toLowerCase());
+    const ip = geoTargetIp(t);
+    const lookup = ip ? (validCache.get(ip) || resolved.get(ip)) : null;
     if (lookup) return { ...t, lat: lookup.lat, lon: lookup.lon, country: t.country || lookup.country };
     const cent = countryCentroid(t.country, t.indicator);
     if (cent) return { ...t, lat: cent.lat, lon: cent.lon };
@@ -278,15 +347,194 @@ async function hydrateCoordinates(threats) {
 // Source fetchers
 // ========================================================================
 
+const PROVIDER_MAX_DECODED_BYTES = 4 * 1024 * 1024;
+
+function utf8JsonBytes(value) {
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
+}
+
+function boundedText(value, maxBytes, required = false) {
+  return typeof value === 'string' && value.length <= maxBytes
+    && (!required || value.length > 0) && Buffer.byteLength(value, 'utf8') <= maxBytes;
+}
+
+function providerResult(ok, threats = [], observedAt = null, reason = 'upstream-error') {
+  return { ok, threats, observedAt, outcome: ok ? 'observed' : 'unavailable', reason: ok ? 'success' : reason };
+}
+
+function providerRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length <= 64
+    && !['error', 'errors', 'message', 'detail'].some(key => Object.hasOwn(value, key))
+    && value.success !== false;
+}
+
+function providerIp(value) {
+  return boundedText(value, 80, true) && isIP(value.trim()) !== 0;
+}
+
+function providerRow(row, source) {
+  if (!providerRecord(row) || utf8JsonBytes(row) > 16384) return false;
+  const fields = {
+    feodo: ['ip_address', 'dst_ip', 'ip', 'ioc', 'host', 'status', 'c2_status', 'first_seen',
+      'first_seen_utc', 'dateadded', 'last_online', 'last_seen', 'last_seen_utc',
+      'malware', 'malware_family', 'family', 'tags', 'country', 'country_code',
+      'port', 'hostname', 'as_number', 'as_name'],
+    urlhaus: ['url', 'ioc', 'url_status', 'status', 'tags', 'host', 'ip_address', 'ip',
+      'date_added', 'dateadded', 'firstseen', 'first_seen', 'last_online', 'last_seen',
+      'threat', 'threat_type', 'country', 'country_code', 'id', 'urlhaus_reference',
+      'urlhaus_link', 'reporter', 'blacklists', 'larted', 'takedown_time'],
+    otx: ['indicator', 'ip', 'tags', 'title', 'description', 'created', 'modified', 'type', 'id', 'content'],
+    abuseipdb: ['ipAddress', 'ip', 'abuseConfidenceScore', 'countryCode', 'country', 'lastReportedAt'],
+  };
+  if (Object.keys(row).some(key => !fields[source].includes(key)
+    && !['latitude', 'lat', 'longitude', 'lon'].includes(key))) return false;
+  const stringFields = ['ip_address', 'dst_ip', 'ip', 'ioc', 'host', 'indicator', 'ipAddress',
+    'url', 'status', 'c2_status', 'url_status', 'country', 'country_code', 'countryCode',
+    'malware', 'malware_family', 'family', 'threat', 'threat_type', 'title', 'description', 'type'];
+  if (stringFields.some(key => row[key] != null && !boundedText(row[key], key === 'url' ? 1024 : 4096))) return false;
+  const dateFields = ['first_seen', 'first_seen_utc', 'dateadded', 'last_online', 'last_seen',
+    'last_seen_utc', 'date_added', 'firstseen', 'created', 'modified', 'lastReportedAt'];
+  if (dateFields.some(key => row[key] != null && row[key] !== ''
+    && (!boundedText(row[key], 80, true) || toEpochMs(row[key]) <= 0))) return false;
+  if (row.tags != null && !(boundedText(row.tags, 4096)
+    || (Array.isArray(row.tags) && row.tags.length <= 16 && row.tags.every(tag => boundedText(tag, 160))))) return false;
+  for (const [keys, max] of [[['latitude', 'lat'], 90], [['longitude', 'lon'], 180]]) {
+    if (keys.some(key => row[key] != null && ((typeof row[key] !== 'number' && !boundedText(row[key], 80, true))
+      || !Number.isFinite(Number(row[key])) || toNum(row[key]) !== Number(row[key])
+      || Math.abs(Number(row[key])) > max))) return false;
+  }
+  if (source === 'feodo') {
+    const status = clean(row.status || row.c2_status || '', 30).toLowerCase();
+    return providerIp(row.ip_address || row.dst_ip || row.ip || row.ioc || row.host)
+      && ['', 'online', 'offline'].includes(status);
+  }
+  if (source === 'urlhaus') {
+    const status = clean(row.url_status || row.status || '', 30).toLowerCase();
+    const rawUrl = row.url || row.ioc;
+    if (!boundedText(rawUrl, 1024, true) || !['', 'online', 'offline'].includes(status)) return false;
+    try {
+      const parsed = new URL(rawUrl);
+      return ['http:', 'https:'].includes(parsed.protocol) && !!parsed.hostname;
+    } catch { return false; }
+  }
+  if (source === 'otx') return providerIp(row.indicator || row.ip)
+    && (row.type == null || ['IPv4', 'IPv6'].includes(row.type));
+  const score = row.abuseConfidenceScore;
+  return providerIp(row.ipAddress || row.ip) && typeof score === 'number'
+    && Number.isInteger(score) && score >= 0 && score <= 100;
+}
+
+function otxIncomplete() {
+  return Object.assign(new Error('Incomplete OTX page cannot establish source coverage'), { code: 'OTX_INCOMPLETE_PAGE' });
+}
+
+// A `next` cursor is followed only on the export endpoint itself; anything else means
+// coverage cannot be established and nothing is fetched (the API key never leaves OTX).
+function otxNextUrl(next) {
+  if (next == null) return null;
+  if (typeof next !== 'string') return undefined;
+  let url;
+  try { url = new URL(next); } catch { throw otxIncomplete(); }
+  const exportUrl = new URL(OTX_INDICATORS_URL);
+  if (url.origin !== exportUrl.origin || url.pathname !== exportUrl.pathname) throw otxIncomplete();
+  return url.href;
+}
+
+// Page-level coverage checks run before row validation so a known-incomplete export is
+// reported as incomplete even when its rows or wrapper are also malformed.
+function otxPageCoverage(payload, page) {
+  if (Array.isArray(payload)) {
+    if (page > 1 || payload.length > MAX_LIMIT) throw otxIncomplete();
+    return { next: null, count: null };
+  }
+  const rows = payload?.results;
+  if (Array.isArray(rows) && rows.length > MAX_LIMIT) throw otxIncomplete();
+  if (page === 1 && typeof payload?.previous === 'string') throw otxIncomplete();
+  const next = otxNextUrl(payload?.next);
+  const count = Number.isSafeInteger(payload?.count) && payload.count >= 0 ? payload.count : null;
+  return { next, count };
+}
+
+async function providerRows(response, source, containerKeys, bareArray = false, otxPage = null) {
+  let payload;
+  try { payload = await response.json(); } catch { return null; }
+  if (source === 'otx') {
+    const { next, count } = otxPageCoverage(payload, otxPage.page);
+    if (next === undefined) return null;
+    if (count !== null && otxPage.count !== null && count !== otxPage.count) throw otxIncomplete();
+    const pageRows = Array.isArray(payload) ? payload : payload?.results;
+    if (Array.isArray(pageRows)) {
+      for (const row of pageRows) otxPage.indicators.add(row?.indicator ?? row?.ip);
+    }
+    otxPage.count = count ?? otxPage.count;
+    if (!next && otxPage.count !== null && Array.isArray(pageRows) && otxPage.indicators.size !== otxPage.count) {
+      throw otxIncomplete();
+    }
+    otxPage.next = next;
+  }
+  if (utf8JsonBytes(payload) > PROVIDER_MAX_DECODED_BYTES) return null;
+  let rows;
+  if (bareArray && Array.isArray(payload)) rows = payload;
+  else {
+    if (!providerRecord(payload)) return null;
+    const allowed = source === 'urlhaus' ? ['urls', 'data', 'query_status']
+      : source === 'otx' ? ['results', 'count', 'next', 'previous']
+      : source === 'abuseipdb' ? ['data', 'meta'] : ['data'];
+    if (Object.keys(payload).some(key => !allowed.includes(key))) return null;
+    if (source === 'otx' && ((payload.count !== undefined && (!Number.isSafeInteger(payload.count) || payload.count < 0))
+      || ['next', 'previous'].some(key => payload[key] != null && !boundedText(payload[key], 4096)))) return null;
+    if (source === 'abuseipdb' && payload.meta !== undefined
+      && (!providerRecord(payload.meta) || Object.keys(payload.meta).some(key => key !== 'generatedAt')
+        || (payload.meta.generatedAt !== undefined
+          && (!boundedText(payload.meta.generatedAt, 80, true) || toEpochMs(payload.meta.generatedAt) <= 0)))) return null;
+    if (source === 'urlhaus' && payload.query_status === 'no_results') {
+      if (Object.keys(payload).some(key => !['query_status', 'urls'].includes(key))
+        || (payload.urls !== undefined && (!Array.isArray(payload.urls) || payload.urls.length !== 0))) return null;
+      return [];
+    }
+    if (payload.query_status !== undefined && payload.query_status !== 'ok') return null;
+    const present = containerKeys.filter(key => Object.hasOwn(payload, key));
+    if (present.length !== 1 || !Array.isArray(payload[present[0]])) return null;
+    rows = payload[present[0]];
+  }
+  if (rows.length > 10000 || !rows.every(row => providerRow(row, source))) return null;
+  return rows;
+}
+
+function c2IntelRows(text) {
+  if (!boundedText(text, PROVIDER_MAX_DECODED_BYTES)) return null;
+  const lines = text.split('\n');
+  if (lines.length > 10000) return null;
+  const rows = [];
+  let header = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (!boundedText(line, 16384)) return null;
+    if (/^#?\s*ip,(?:description|ioc)$/i.test(line)) {
+      if (header || rows.length > 0) return null;
+      header = true;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    const comma = line.indexOf(',');
+    if (comma < 0 || !providerIp(line.slice(0, comma))
+      || !boundedText(line.slice(comma + 1), 4096, true) || !line.slice(comma + 1).trim()) return null;
+    rows.push(line);
+  }
+  return rows.length > 0 || header || !text.trim() ? rows : null;
+}
+
 async function fetchFeodo(cutoffMs) {
   try {
     const resp = await fetch(FEODO_URL, {
       headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!resp.ok) return { ok: false, threats: [] };
-    const payload = await resp.json();
-    const records = Array.isArray(payload) ? payload : (Array.isArray(payload?.data) ? payload.data : []);
+    if (!resp.ok) return providerResult(false);
+    const records = await providerRows(resp, 'feodo', ['data'], true);
+    if (records === null) return providerResult(false, [], null, 'invalid-payload');
     const threats = [];
     for (const r of records) {
       const ip = clean(r?.ip_address || r?.dst_ip || r?.ip || r?.ioc || r?.host, 80).toLowerCase();
@@ -309,25 +557,25 @@ async function fetchFeodo(cutoffMs) {
       if (threats.length >= MAX_LIMIT) break;
     }
     console.log(`  Feodo: ${threats.length} threats`);
-    return { ok: true, threats };
+    return providerResult(true, threats, Date.now());
   } catch (e) {
     console.warn(`  Feodo: failed — ${e.message}`);
-    return { ok: false, threats: [] };
+    return providerResult(false);
   }
 }
 
 async function fetchUrlhaus(cutoffMs) {
   const authKey = clean(process.env.URLHAUS_AUTH_KEY || '', 200);
-  if (!authKey) { console.log('  URLhaus: skipped (no URLHAUS_AUTH_KEY)'); return { ok: false, threats: [] }; }
+  if (!authKey) { console.log('  URLhaus: skipped (no URLHAUS_AUTH_KEY)'); return { ...providerResult(false, [], null, 'missing-key'), outcome: 'unconfigured' }; }
   try {
     const resp = await fetch(URLHAUS_RECENT_URL(MAX_LIMIT), {
       method: 'GET',
       headers: { Accept: 'application/json', 'Auth-Key': authKey, 'User-Agent': CHROME_UA },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!resp.ok) return { ok: false, threats: [] };
-    const payload = await resp.json();
-    const rows = Array.isArray(payload?.urls) ? payload.urls : (Array.isArray(payload?.data) ? payload.data : []);
+    if (!resp.ok) return providerResult(false);
+    const rows = await providerRows(resp, 'urlhaus', ['urls', 'data']);
+    if (rows === null) return providerResult(false, [], null, 'invalid-payload');
     const threats = [];
     for (const r of rows) {
       const rawUrl = clean(r?.url || r?.ioc || '', 1024);
@@ -336,8 +584,10 @@ async function fetchUrlhaus(cutoffMs) {
       const tags = normTags(r?.tags);
       let hostname = '';
       if (rawUrl) { try { hostname = clean(new URL(rawUrl).hostname, 255).toLowerCase(); } catch {} }
-      const recordIp = clean(r?.host || r?.ip_address || r?.ip, 80).toLowerCase();
-      const ipCand = isIp(recordIp) ? recordIp : (isIp(hostname) ? hostname : '');
+      const recordHost = clean(r?.host, 80).toLowerCase();
+      const recordIp = clean(r?.ip_address || r?.ip, 80).toLowerCase();
+      const ipCand = isIp(recordHost) ? recordHost : (isIp(hostname) ? hostname : '');
+      const hostIp = !ipCand && isIp(recordIp) ? recordIp : '';
       const indType = ipCand ? 'ip' : (hostname ? 'domain' : 'url');
       const indicator = ipCand || hostname || rawUrl;
       if (!indicator) continue;
@@ -356,19 +606,20 @@ async function fetchUrlhaus(cutoffMs) {
         : tags.includes('ransomware') || tags.includes('botnet') ? 'critical'
         : type === 'malware_host' ? 'high' : 'medium';
       const t = sanitize({
-        id: `urlhaus:${indType}:${indicator}`, type, source: 'urlhaus', indicator, indicatorType: indType,
+        id: `urlhaus:${indType}:${indicator}`, type, source: 'urlhaus', indicator, indicatorType: indType, hostIp,
         lat: toNum(r?.latitude ?? r?.lat), lon: toNum(r?.longitude ?? r?.lon),
         country: normCountry(r?.country || r?.country_code), severity: sev,
-        malwareFamily: clean(r?.threat, 80), tags, firstSeen, lastSeen,
+        // URLhaus's threat field is a classification, not a malware family.
+        malwareFamily: '', tags: normTags([threat, ...tags], 9), firstSeen, lastSeen,
       });
       if (t) threats.push(t);
       if (threats.length >= MAX_LIMIT) break;
     }
     console.log(`  URLhaus: ${threats.length} threats`);
-    return { ok: true, threats };
+    return providerResult(true, threats, Date.now());
   } catch (e) {
     console.warn(`  URLhaus: failed — ${e.message}`);
-    return { ok: false, threats: [] };
+    return providerResult(false);
   }
 }
 
@@ -378,10 +629,11 @@ async function fetchC2Intel() {
       headers: { Accept: 'text/plain', 'User-Agent': CHROME_UA },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!resp.ok) return { ok: false, threats: [] };
-    const text = await resp.text();
+    if (!resp.ok) return providerResult(false);
+    const rows = c2IntelRows(await resp.text());
+    if (rows === null) return providerResult(false, [], null, 'invalid-payload');
     const threats = [];
-    for (const line of text.split('\n')) {
+    for (const line of rows) {
       if (!line || line.startsWith('#')) continue;
       const ci = line.indexOf(',');
       if (ci < 0) continue;
@@ -405,25 +657,31 @@ async function fetchC2Intel() {
       if (threats.length >= MAX_LIMIT) break;
     }
     console.log(`  C2Intel: ${threats.length} threats`);
-    return { ok: true, threats };
+    return providerResult(true, threats, Date.now());
   } catch (e) {
     console.warn(`  C2Intel: failed — ${e.message}`);
-    return { ok: false, threats: [] };
+    return providerResult(false);
   }
 }
 
 async function fetchOtx(days) {
   const apiKey = clean(process.env.OTX_API_KEY || '', 200);
-  if (!apiKey) { console.log('  OTX: skipped (no OTX_API_KEY)'); return { ok: false, threats: [] }; }
+  if (!apiKey) { console.log('  OTX: skipped (no OTX_API_KEY)'); return { ...providerResult(false, [], null, 'missing-key'), outcome: 'unconfigured' }; }
   try {
     const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    const resp = await fetch(`${OTX_INDICATORS_URL}${encodeURIComponent(since)}`, {
-      headers: { Accept: 'application/json', 'X-OTX-API-KEY': apiKey, 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!resp.ok) return { ok: false, threats: [] };
-    const payload = await resp.json();
-    const results = Array.isArray(payload?.results) ? payload.results : (Array.isArray(payload) ? payload : []);
+    const otxPage = { page: 0, indicators: new Set(), count: null, next: `${OTX_INDICATORS_URL}${encodeURIComponent(since)}` };
+    const results = [];
+    while (otxPage.next) {
+      if (++otxPage.page > OTX_MAX_PAGES) throw otxIncomplete();
+      const resp = await fetch(otxPage.next, {
+        headers: { Accept: 'application/json', 'X-OTX-API-KEY': apiKey, 'User-Agent': CHROME_UA },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      if (!resp.ok) return providerResult(false);
+      const rows = await providerRows(resp, 'otx', ['results'], true, otxPage);
+      if (rows === null) return providerResult(false, [], null, 'invalid-payload');
+      results.push(...rows);
+    }
     const threats = [];
     for (const r of results) {
       const ip = clean(r?.indicator || r?.ip || '', 80).toLowerCase();
@@ -441,16 +699,29 @@ async function fetchOtx(days) {
       if (threats.length >= MAX_LIMIT) break;
     }
     console.log(`  OTX: ${threats.length} threats`);
-    return { ok: true, threats };
+    return providerResult(true, threats, Date.now());
   } catch (e) {
     console.warn(`  OTX: failed — ${e.message}`);
-    return { ok: false, threats: [] };
+    return providerResult(false, [], null, e.code === 'OTX_INCOMPLETE_PAGE' ? 'incomplete-page' : 'upstream-error');
   }
+}
+
+// A failed blacklist call (non-OK, e.g. a 429 from the daily cap, an invalid body, or a thrown error) falls back to the
+// last good 24h list instead of publishing 0 rows, so the feed does not flap between
+// 500 rows and none. The retained rows carry no fresh observation clock.
+async function retainedAbuseIpDb(label, reason = 'upstream-error') {
+  const cached = await verifySeedKey(ABUSEIPDB_CACHE_KEY).catch(() => null);
+  if (Array.isArray(cached) && cached.length > 0) {
+    console.warn(`  AbuseIPDB: ${label} — keeping ${cached.length} cached threats`);
+    return { ...providerResult(true, cached), outcome: 'retained', reason: `${reason}-cache` };
+  }
+  console.warn(`  AbuseIPDB: ${label} — no cache`);
+  return providerResult(false, [], null, reason);
 }
 
 async function fetchAbuseIpDb() {
   const apiKey = clean(process.env.ABUSEIPDB_API_KEY || '', 200);
-  if (!apiKey) { console.log('  AbuseIPDB: skipped (no ABUSEIPDB_API_KEY)'); return { ok: false, threats: [] }; }
+  if (!apiKey) { console.log('  AbuseIPDB: skipped (no ABUSEIPDB_API_KEY)'); return { ...providerResult(false, [], null, 'missing-key'), outcome: 'unconfigured' }; }
 
   try {
     const lastCall = await verifySeedKey(ABUSEIPDB_RATE_KEY);
@@ -459,10 +730,10 @@ async function fetchAbuseIpDb() {
       const cached = await verifySeedKey(ABUSEIPDB_CACHE_KEY);
       if (Array.isArray(cached) && cached.length > 0) {
         console.log(`  AbuseIPDB: ${cached.length} threats (cached, called ${Math.round((Date.now() - lastTs) / 60000)}m ago)`);
-        return { ok: true, threats: cached };
+        return { ...providerResult(true, cached), outcome: 'retained', reason: 'rate-cache' };
       }
       console.log('  AbuseIPDB: skipped (rate limit, no cache)');
-      return { ok: false, threats: [] };
+      return providerResult(false, [], null, 'rate-cache-missing');
     }
   } catch (e) {
     console.warn('  AbuseIPDB: rate-limit check failed (Redis) — proceeding with caution:', e?.message || e);
@@ -477,9 +748,9 @@ async function fetchAbuseIpDb() {
       headers: { Accept: 'application/json', Key: apiKey, 'User-Agent': CHROME_UA },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (!resp.ok) return { ok: false, threats: [] };
-    const payload = await resp.json();
-    const records = Array.isArray(payload?.data) ? payload.data : [];
+    if (!resp.ok) return retainedAbuseIpDb(`HTTP ${resp.status}`);
+    const records = await providerRows(resp, 'abuseipdb', ['data']);
+    if (records === null) return retainedAbuseIpDb('invalid payload', 'invalid-payload');
     const threats = [];
     for (const r of records) {
       const ip = clean(r?.ipAddress || r?.ip || '', 80).toLowerCase();
@@ -498,10 +769,9 @@ async function fetchAbuseIpDb() {
     console.log(`  AbuseIPDB: ${threats.length} threats`);
     await writeExtraKey(ABUSEIPDB_CACHE_KEY, threats, 86400).catch(() => {});
     await writeExtraKey(ABUSEIPDB_RATE_KEY, { calledAt: Date.now() }, 86400).catch(() => {});
-    return { ok: true, threats };
+    return providerResult(true, threats, Date.now());
   } catch (e) {
-    console.warn(`  AbuseIPDB: failed — ${e.message}`);
-    return { ok: false, threats: [] };
+    return retainedAbuseIpDb(`failed — ${e.message}`);
   }
 }
 
@@ -518,7 +788,14 @@ export function dedupeThreats(threats) {
     const eSeen = existing.lastSeen || existing.firstSeen;
     const cSeen = t.lastSeen || t.firstSeen;
     if (cSeen >= eSeen) {
-      map.set(key, { ...existing, ...t, tags: normTags([...existing.tags, ...t.tags]) });
+      map.set(key, {
+        ...existing,
+        ...t,
+        hostIp: t.hostIp || existing.hostIp || '',
+        tags: normTags([...existing.tags, ...t.tags], t.source === 'urlhaus' ? 9 : 8),
+      });
+    } else if (!existing.hostIp && t.hostIp) {
+      map.set(key, { ...existing, hostIp: t.hostIp });
     }
   }
   return Array.from(map.values());
@@ -608,8 +885,16 @@ async function fetchAllThreats() {
     fetchAbuseIpDb(),
   ]);
 
-  const anyOk = feodo.ok || urlhaus.ok || c2intel.ok || otx.ok || abuseipdb.ok;
-  if (!anyOk) throw new Error('All 5 IOC sources failed');
+  if (otx.reason === 'incomplete-page') {
+    throw Object.assign(new Error('Incomplete OTX page prevents an unqualified cyber snapshot'), {
+      code: 'OTX_INCOMPLETE_PAGE', nonRetryable: true,
+    });
+  }
+
+  // A retained AbuseIPDB list (rate window or failed call) keeps the feed populated but is
+  // not a fresh observation: a run where nothing was observed must fail, so seed-meta ages.
+  const anyObserved = [feodo, urlhaus, c2intel, otx, abuseipdb].some((p) => p.ok && p.outcome === 'observed');
+  if (!anyObserved) throw new Error('All 5 IOC sources failed');
 
   const combined = dedupeThreats([
     ...feodo.threats, ...urlhaus.threats, ...c2intel.threats, ...otx.threats, ...abuseipdb.threats,
@@ -622,7 +907,7 @@ async function fetchAllThreats() {
   // every source, including AbuseIPDB/C2Intel which carry no upstream date.
   await applyObservedFirstSeen(combined, now);
 
-  const hydrated = await hydrateCoordinates(combined);
+  const hydrated = await hydrateCoordinates(combined, now);
 
   // Keep all threats — geo-resolved first, then unresolved (so the seed never returns 0
   // when GeoIP APIs are rate-limited). Frontend handles missing location gracefully.
@@ -637,7 +922,9 @@ async function fetchAllThreats() {
   });
 
   const threats = results.slice(0, MAX_CACHED_THREATS).map(toProto);
-  console.log(`  Final threats (with coords): ${threats.length}`);
+  const locatedThreats = threats.filter((t) => Boolean(t.location)).length;
+  const unlocatedThreats = threats.length - locatedThreats;
+  console.log(`  Final threats: ${threats.length} (${locatedThreats} with coords, ${unlocatedThreats} without)`);
 
   return { threats };
 }
@@ -648,6 +935,19 @@ function validate(data) {
 
 export function declareRecords(data) {
   return Array.isArray(data?.threats) ? data.threats.length : 0;
+}
+
+export function cyberThreatsAfterPublish(data) {
+  const threats = Array.isArray(data?.threats) ? data.threats : [];
+  const locatedCount = threats.filter(
+    (t) => validCoords(t?.location?.latitude ?? null, t?.location?.longitude ?? null),
+  ).length;
+  return {
+    freshnessMetaPatch: {
+      locatedCount,
+      unlocatedCount: threats.length - locatedCount,
+    },
+  };
 }
 
 // isMain guard so tests can import the pure helpers (mergeObservedFirstSeen,
@@ -665,6 +965,7 @@ if (isMain) {
     declareRecords,
     schemaVersion: 1,
     maxStaleMin: 240,
+    afterPublish: withHistoryAfterPublish(cyberThreatsAfterPublish, cyberHistoryAfterPublish),
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
     process.exit(1);

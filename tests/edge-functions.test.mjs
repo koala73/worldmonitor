@@ -46,46 +46,57 @@ const allApiFiles = trackedApiSources.map((file) => ({
   path: join(root, file),
 }));
 
-describe('scripts/shared/ stays in sync with shared/', () => {
-  // Historical scope: .json (data) + .cjs (helpers).
-  // Explicit additions (must be mirrored): edge-safe modules the cron consumes
-  // (e.g. brief-llm-core.js + its .d.ts). Other .js files in shared/ are
-  // client-only and intentionally NOT mirrored — grow this list only when a
-  // new file is imported from `scripts/`.
-  const explicitMirroredFiles = new Set([
-    'brief-llm-core.js',
-    'brief-llm-core.d.ts',
-    'correlation-runtime-mode.js',
-    'physical-divergence-contract.js',
-    'physical-divergence-contract.d.ts',
-    'physical-divergence-staleness.js',
-    'physical-divergence-staleness.d.ts',
-    // #6428: publisher-family resolution for corroboration counting, consumed
-    // by scripts/_clustering.mjs (Railway rootDirectory=scripts) and by the
-    // edge digest. Must stay byte-identical.
-    'publisher-families.js',
-    'publisher-families.d.ts',
-    // U6/U7: pure URL classifier consumed by the brief filter (edge) AND
-    // by the audit script under scripts/. Must stay byte-identical.
-    'url-classifier.js',
-  ]);
-  // The attribution manifest is canonical at shared/ and is consumed by
-  // repository-rooted build tooling. It is not a scripts-runtime input, so a
-  // second committed copy would recreate the shared-file merge hotspot.
-  const canonicalOnlyFiles = new Set(['source-attribution-manifest.json']);
-  const sharedFiles = readdirSync(sharedDir).filter(
-    (f) => !canonicalOnlyFiles.has(f)
-      && (f.endsWith('.json') || f.endsWith('.cjs') || explicitMirroredFiles.has(f)),
-  );
-  for (const file of sharedFiles) {
-    it(`scripts/shared/${file} matches shared/${file}`, () => {
-      const srcPath = join(scriptsSharedDir, file);
-      assert.ok(existsSync(srcPath), `scripts/shared/${file} is missing — run: cp shared/${file} scripts/shared/`);
-      const original = readFileSync(join(sharedDir, file), 'utf8');
-      const copy = readFileSync(srcPath, 'utf8');
-      assert.strictEqual(copy, original, `scripts/shared/${file} is out of sync with shared/${file} — run: cp shared/${file} scripts/shared/`);
-    });
-  }
+describe('scripts/shared/ has no mirrored duplicates of shared/', () => {
+  // Railway `nixpacks-root-scripts` services build with `rootDirectory: scripts`,
+  // so anything shared between those workers and the rest of the repo lives once
+  // in `scripts/shared/`. Same-name JS/CJS/MJS entries in `shared/` must be thin
+  // re-exports pointing at `scripts/shared/`, and JSON data files must never be
+  // duplicated in both directories.
+  const listRelFiles = (dir, prefix = '') => {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) out.push(...listRelFiles(join(dir, entry.name), rel));
+      else out.push(rel);
+    }
+    return out;
+  };
+
+  const sharedFiles = listRelFiles(sharedDir);
+  const sharedSet = new Set(sharedFiles);
+  const sameName = listRelFiles(scriptsSharedDir)
+    .filter((rel) => sharedSet.has(rel))
+    .sort();
+
+  it('no JSON data file is duplicated in both shared/ and scripts/shared/', () => {
+    const dupJson = sameName.filter((rel) => rel.endsWith('.json'));
+    assert.deepStrictEqual(
+      dupJson,
+      [],
+      `Duplicate JSON file(s) in shared/ and scripts/shared/ — keep canonical copy in scripts/shared/ only: ${dupJson.join(', ')}`,
+    );
+  });
+
+  it('every same-name code file in shared/ delegates to scripts/shared/ instead of duplicating it', () => {
+    const nonDelegated = [];
+    for (const rel of sameName) {
+      if (rel.endsWith('.json')) continue;
+      const sharedSource = readFileSync(join(sharedDir, rel), 'utf8').trim();
+      const target = `${'../'.repeat(rel.split('/').length)}scripts/shared/${rel}`;
+      const escapedTarget = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const forwardingPattern = new RegExp(
+        `^(?:export\\s+\\*\\s+from\\s+['"]${escapedTarget}['"]|export\\s+\\{[\\w\\s,]+\\}\\s+from\\s+['"]${escapedTarget}['"]|module\\.exports\\s*=\\s*require\\(['"]${escapedTarget}['"]\\));?$`,
+      );
+      if (!forwardingPattern.test(sharedSource)) {
+        nonDelegated.push(rel);
+      }
+    }
+    assert.deepStrictEqual(
+      nonDelegated,
+      [],
+      `Duplicate code file(s) in shared/ and scripts/shared/ — re-export from ../scripts/shared/<file> instead of maintaining two copies: ${nonDelegated.join(', ')}`,
+    );
+  });
 });
 
 describe('Edge Function shared helpers resolve', () => {
@@ -96,15 +107,14 @@ describe('Edge Function shared helpers resolve', () => {
     // Content parity, not just a smoke check. api/_rss-allowed-domains.js is a
     // hand-maintained literal mirror of the shared JSON (Vercel edge esbuild
     // cannot import JSON via import attributes, and api/*.js cannot import from
-    // ../shared), so this assertion is the only thing stopping it drifting from
-    // the source of truth. A domain added to shared/ but missed here 403s in the
-    // edge proxy while every other consumer works — the same silent-drift class
-    // the scripts/shared/ check above already guards against.
-    const shared = JSON.parse(readFileSync(join(sharedDir, 'rss-allowed-domains.json'), 'utf8'));
+    // ../scripts/shared), so this assertion is the only thing stopping it drifting
+    // from the source of truth. A domain added to scripts/shared/ but missed here
+    // 403s in the edge proxy while every other consumer works.
+    const shared = JSON.parse(readFileSync(join(scriptsSharedDir, 'rss-allowed-domains.json'), 'utf8'));
     assert.deepStrictEqual(
       domains,
       shared,
-      'api/_rss-allowed-domains.js is out of sync with shared/rss-allowed-domains.json — ' +
+      'api/_rss-allowed-domains.js is out of sync with scripts/shared/rss-allowed-domains.json — ' +
         'update the literal array in api/_rss-allowed-domains.js to match',
     );
   });
@@ -119,6 +129,62 @@ describe('Edge Function no node: built-ins', () => {
         !match,
         `${name}: imports node:${match?.[1]} — Vercel Edge Runtime does not support node: built-in modules. Use an edge-compatible alternative.`,
       );
+    });
+  }
+});
+
+// Vercel's Node runtime compiles each file on its own and loads the result as
+// native ESM ("type": "module"), so a relative import must name the file it
+// resolves to. An extensionless `../server/_shared/x` bundles fine on Edge and
+// runs fine under tsx, then fails at module load in production with
+// ERR_MODULE_NOT_FOUND on every request. That is what reverted #7578 (GHSA-887j).
+// Walk each Node-runtime route's whole local import graph and require it.
+describe('Node-runtime routes load as native ESM', () => {
+  const nodeRuntimeRoutes = trackedApiSources
+    .filter((file) => ['api', 'api/oauth'].includes(dirname(file)))
+    .filter((file) => !/export\s+const\s+config\s*=\s*\{[^}]*\bruntime\s*:\s*['"]edge['"]/.test(readFileSync(join(root, file), 'utf-8')));
+
+  it('finds the Node-runtime routes, so the guard cannot pass vacuously', () => {
+    assert.ok(nodeRuntimeRoutes.includes('api/mcp-proxy.ts'), `found: ${nodeRuntimeRoutes.join(', ')}`);
+  });
+
+  for (const route of nodeRuntimeRoutes) {
+    it(`${route} names the file of every relative import in its graph`, async () => {
+      const { build } = await import('esbuild');
+      const { metafile } = await build({
+        entryPoints: [join(root, route)],
+        absWorkingDir: root,
+        bundle: true,
+        write: false,
+        metafile: true,
+        platform: 'node',
+        format: 'esm',
+        packages: 'external',
+        logLevel: 'silent',
+      });
+      const unresolvable = [];
+      for (const [file, input] of Object.entries(metafile.inputs)) {
+        for (const { original, external } of input.imports) {
+          if (!external && original?.startsWith('.') && !/\.(?:m?js|cjs)$/.test(original)) {
+            unresolvable.push(`${file}: '${original}'`);
+          }
+        }
+      }
+      assert.deepEqual(unresolvable, [], 'give each relative import its .js file name; a .ts source is imported as .js');
+    });
+  }
+});
+
+// AGENTS.md: legacy JS entries share code only through `_*.js` helpers or
+// packages. Importing another route entry couples two deployables and bundles
+// the whole sibling handler (#8305 briefly had authorize.js import register.js).
+describe('Legacy JS entries import only _-prefixed relative modules', () => {
+  for (const { name, path } of allEdgeFunctions) {
+    it(`${name} imports no sibling route entry`, () => {
+      const src = readFileSync(path, 'utf-8');
+      const specs = [...src.matchAll(/(?:from|import\()\s*['"](\.[^'"]+)['"]/g)].map((m) => m[1]);
+      const routes = specs.filter((spec) => !spec.split('/').pop().startsWith('_'));
+      assert.deepEqual(routes, [], `${name}: move shared code into a _-prefixed helper`);
     });
   }
 });
@@ -248,13 +314,16 @@ describe('api/slack/oauth/start.ts safety', () => {
 describe('api/slack/oauth/callback.ts safety', () => {
   const callbackPath = join(root, 'api', 'slack', 'oauth', 'callback.ts');
 
-  it("uses '*' as postMessage targetOrigin (works on all WM subdomains and previews)", () => {
+  it('posts the success message only to the opener origin stored with the state', () => {
     const src = readFileSync(callbackPath, 'utf-8');
     assert.ok(
-      src.includes("APP_ORIGIN = '*'"),
-      "callback.ts: postMessage targetOrigin must be '*' so it works on tech/finance/happy subdomains and " +
-      'preview deployments — a hardcoded origin would silently drop messages on all other origins. ' +
-      "Security comes from the e.origin check in the listener, not from targetOrigin.",
+      src.includes('postMessage(${msg},${safeJsonInScript(openerOrigin)})'),
+      'callback.ts: the connected message carries channel and workspace names, so it must target the ' +
+      "opener origin recorded by start (server/_shared/channel-oauth-state.ts), not '*'.",
+    );
+    assert.ok(
+      src.includes("callbackMatchesBrowser('slack', req, oauthState)"),
+      'callback.ts: must refuse a callback from a browser that did not call start',
     );
   });
 

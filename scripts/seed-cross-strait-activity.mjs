@@ -87,6 +87,7 @@ function withoutOperatorOnlyDiagnostics(source) {
     proxyControlProbe: _proxyControlProbe,
     shadowIndexProbe: _shadowIndexProbe,
     candidates: _candidates,
+    xDiscovery: _xDiscovery,
     requestDiagnostics: _requestDiagnostics,
     ...publicSource
   } = source;
@@ -235,6 +236,20 @@ export async function writeSourceHealth(snapshot, writer = writeExtraKey, reader
       const attemptedAt = Date.parse(snapshot?.generatedAt ?? '');
       attemptMeta = sourceAttemptMeta(previous, source, attemptedAt);
       healthy = healthy && attemptMeta.consecutiveSourceFailures === 0;
+    } else if (source.id === 'japan-mod' && !healthy && !blocked && source.xDiscovery?.ok === false) {
+      const discovery = source.xDiscovery;
+      const errorCode = discovery.errorCodes?.[0];
+      if (/^JMOD_X_[A-Z0-9_]{1,57}$/.test(errorCode)) attemptMeta.errorCode = errorCode;
+      if (errorCode === 'JMOD_X_BUDGET_UNAVAILABLE' && discovery.consecutiveSourceFailures
+        && source.candidates?.length > 0) {
+        attemptMeta = {
+          errorCode,
+          lastSourceFailureCode: errorCode,
+          firstSourceFailureAt: discovery.firstSourceFailureAt,
+          lastSourceAttemptAt: Date.parse(discovery.checkedAt),
+          consecutiveSourceFailures: discovery.consecutiveSourceFailures,
+        };
+      }
     }
     const metaTtlSeconds = healthy || blocked
       ? CROSS_STRAIT_ACTIVITY_TTL_SECONDS
@@ -247,7 +262,7 @@ export async function writeSourceHealth(snapshot, writer = writeExtraKey, reader
     const writeMeta = () => writer(sourceHealthMetaKey(source.id), {
       fetchedAt: Number.isFinite(fetchedAt) ? fetchedAt : 0,
       recordCount: sourceRecordCount(snapshot, source.id),
-      sourceState: healthy ? 'ok' : (source.id === 'taiwan-mnd' ? 'degraded' : (blocked ? 'blocked' : 'error')),
+      sourceState: healthy ? 'ok' : (attemptMeta.consecutiveSourceFailures ? 'degraded' : (blocked ? 'blocked' : 'error')),
       stale: !healthy && !blocked,
       ...attemptMeta,
     }, metaTtlSeconds);
@@ -465,8 +480,8 @@ if (process.argv[1]?.endsWith('seed-cross-strait-activity.mjs')) {
     // Bumped with the #5904 discovery cutover and the bounded empty-content
     // proxy fallback: a merged PR is not proof the new adapter is running, and
     // the published `_seed.sourceVersion` is what lets an operator distinguish
-    // this resilient homepage-discovery run from an older deployed adapter.
-    sourceVersion: 'taiwan-mnd-html+japan-joint-staff-homepage-v3',
+    // this X-capable discovery run from an older deployed adapter.
+    sourceVersion: 'taiwan-mnd-html+japan-joint-staff-x-v4',
     schemaVersion: 1,
     maxStaleMin: CROSS_STRAIT_ACTIVITY_MAX_STALE_MIN,
     contentMeta: crossStraitActivityContentMeta,

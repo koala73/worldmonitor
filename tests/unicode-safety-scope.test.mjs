@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   EXCLUDED_PREFIXES,
+  LOCALE_DATA_FILES,
   LOCALE_DATA_PREFIXES,
   SCAN_ROOTS,
   isLocaleData,
@@ -130,6 +131,25 @@ describe('unicode safety locale allowance', () => {
   it('rejects the joiners outside locale data', () => {
     // The allowance is scoped to locale paths — source code gets no exemption.
     assert.equal(scanText('src/services/i18n.ts', 'a' + ZWNJ + 'b').length, 1);
+  });
+});
+
+describe('unicode safety locale allowance for the brief string table', () => {
+  it('covers the generated brief strings file and nothing else under shared/', () => {
+    assert.deepEqual(LOCALE_DATA_FILES, ['shared/brief-strings.data.js']);
+    assert.equal(isLocaleData('shared/brief-strings.data.js'), true);
+    assert.equal(isLocaleData('shared/brief-strings.js'), false);
+    assert.equal(scanText('shared/brief-strings.js', 'a' + ZWNJ + 'b').length, 1);
+  });
+
+  it('accepts the committed table and still rejects a bidi control in it', () => {
+    const rel = 'shared/brief-strings.data.js';
+    const text = readFileSync(join(ROOT, rel), 'utf8');
+    assert.ok(text.includes(ZWNJ), 'the Persian strings use ZWNJ');
+    assert.deepEqual(scanText(rel, text), []);
+    const found = scanText(rel, '"x": "a' + String.fromCodePoint(0x202e) + 'b"');
+    assert.equal(found.length, 1);
+    assert.equal(found[0].kind, 'bidi-control');
   });
 });
 

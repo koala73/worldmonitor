@@ -130,7 +130,7 @@ describe('China corporate disclosure production registration (#5577)', () => {
   });
 
   it('shares the document-host policy across the producer and renderer', () => {
-    const policy = read('shared/china-corporate-disclosure-policy.js');
+    const policy = read('scripts/shared/china-corporate-disclosure-policy.js');
     const adapters = read('scripts/china-corporate-disclosures/adapters.mjs');
     const renderer = read('src/components/market-disclosures.ts');
     assert.match(policy, /CHINA_DISCLOSURE_DOCUMENT_HOSTS/);

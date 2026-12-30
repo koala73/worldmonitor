@@ -30,7 +30,8 @@ vi.mock("../_shared/auth-session", () => ({
 }));
 
 const validateApiKey = vi.fn();
-vi.mock("../../api/_api-key.js", () => ({
+vi.mock("../../api/_api-key.js", async (importOriginal) => ({
+  ...await importOriginal<Record<string, unknown>>(),
   USER_API_KEY_GATEWAY_VALIDATION_ERROR: "User API key requires gateway validation",
   validateApiKey: (...a: unknown[]) => validateApiKey(...a),
 }));
@@ -54,14 +55,26 @@ vi.mock("../_shared/usage", async (importOriginal) => {
 });
 
 import { createDomainGateway } from "../gateway";
+import { OPERATOR_KEY_DAILY_CEILINGS, operatorKeyQuotaPrincipal } from "../_shared/high-usage-alarm";
 import { getRequiredTier } from "../_shared/entitlement-check";
 import { createIntelligenceServiceRoutes } from "../../src/generated/server/worldmonitor/intelligence/v1/service_server";
 import { intelligenceHandler } from "../worldmonitor/intelligence/v1/handler";
+import {
+  drainLlmProviderAccepted,
+  drainUnservedLlmResponse,
+  markLlmProviderAccepted,
+  markRetryableResponse,
+  markUnservedLlmResponse,
+} from "../_shared/response-headers";
+import { getCountryIntelBrief } from "../worldmonitor/intelligence/v1/get-country-intel-brief";
+import { summarizeArticle } from "../worldmonitor/news/v1/summarize-article";
 
 const callLlm = vi.fn();
+const callLlmReasoning = vi.fn();
 vi.mock("../_shared/llm", async (importOriginal) => ({
   ...await importOriginal<typeof import("../_shared/llm")>(),
   callLlm: (...args: unknown[]) => callLlm(...args),
+  callLlmReasoning: (...args: unknown[]) => callLlmReasoning(...args),
 }));
 
 const cachedFetchJson = vi.fn();
@@ -209,9 +222,25 @@ beforeEach(() => {
     options.validate(JSON.stringify({ level: "high", category: "conflict" }));
     return { content: JSON.stringify({ level: "high", category: "conflict" }) };
   });
+  callLlmReasoning.mockReset().mockResolvedValue(null);
 });
 
 describe("gateway direct LLM quota", () => {
+  test.each([
+    [{ "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate" }, 403],
+    [{}, 403],
+    [{ "Sec-Fetch-Site": "same-origin" }, 200],
+    [{ Origin: "https://www.worldmonitor.app" }, 200],
+  ])("cookie-backed model requests require request intent: %j", async (intent, status) => {
+    validateApiKey.mockResolvedValue({ valid: true, required: true, kind: "enterprise", credential: "cookie-operator" });
+    const calls = { classify: 0, deduct: 0, cache: 0 };
+    const response = await makeGateway(calls)(req(`${CLASSIFY_PATH}?title=Novel`, {
+      headers: { Cookie: "__Host-wm-pro-key=cookie-operator", ...intent },
+    }), { waitUntil: () => {} });
+    expect(response.status).toBe(status);
+    expect(calls.classify).toBe(status === 200 ? 1 : 0);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  });
   describe.each([CLASSIFY_PATH, COUNTRY_BRIEF_PATH, ANALYZE_PATH])("GET compatibility quota: %s", (path) => {
     beforeEach(() => {
       const entitlements = {
@@ -509,6 +538,51 @@ describe("gateway direct LLM quota", () => {
     expect(reserveDirectLlmQuota).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "user_pro" }),
     );
+  });
+
+  test("operator key classify-event reserves on its per-key bucket at the operator ceiling", async () => {
+    // Operator keys used to bypass this reservation entirely (unbounded spend
+    // on a leaked key). They now share widget-agent's wm:<sha256> bucket.
+    const calls = { classify: 0, deduct: 0, cache: 0 };
+    resolveClerkSession.mockResolvedValue(null);
+    validateApiKey.mockResolvedValue({
+      valid: true, required: true, kind: "enterprise", credential: "operator-test-key",
+    });
+
+    const res = await makeGateway(calls)(
+      req(`${CLASSIFY_PATH}?title=Novel%20headline`, {
+        headers: { "X-WorldMonitor-Key": "operator-test-key" },
+      }),
+      { waitUntil: () => {} },
+    );
+
+    expect(res.status).toBe(200);
+    expect(calls.classify).toBe(1);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledWith(expect.objectContaining({
+      userId: await operatorKeyQuotaPrincipal("operator-test-key"),
+      limit: OPERATOR_KEY_DAILY_CEILINGS.directLlmCalls,
+    }));
+  });
+
+  test("operator key is refused once its direct-LLM ceiling is spent", async () => {
+    const calls = { classify: 0, deduct: 0, cache: 0 };
+    resolveClerkSession.mockResolvedValue(null);
+    validateApiKey.mockResolvedValue({
+      valid: true, required: true, kind: "enterprise", credential: "operator-test-key",
+    });
+    reserveDirectLlmQuota.mockResolvedValue({
+      ok: false, reason: "cap-exceeded", floor: OPERATOR_KEY_DAILY_CEILINGS.directLlmCalls, retryAfterSec: 60,
+    });
+
+    const res = await makeGateway(calls)(
+      req(`${CLASSIFY_PATH}?title=Novel%20headline`, {
+        headers: { "X-WorldMonitor-Key": "operator-test-key" },
+      }),
+      { waitUntil: () => {} },
+    );
+
+    expect(res.status).toBe(429);
+    expect(calls.classify).toBe(0);
   });
 
   test("Pro bearer analyze-stock uses a principal-scoped endpoint bucket", async () => {
@@ -867,5 +941,559 @@ describe("direct LLM limit resolution by caller class", () => {
     expect(res.status).toBe(200);
     expect(calls.deduct).toBe(1);
     expect(reserveDirectLlmQuota).not.toHaveBeenCalled();
+  });
+});
+
+// The reservation is charged BEFORE the handler runs, so every outcome that
+// serves no answer has to give the slot back through the reservation's own
+// rollback (#5147's open checklist item; the same defect api/chat-analyst.ts
+// fixed for its self-metered reservation in #7217). The stub routes pin the
+// gateway's decision; the real intelligence routes pin that the handlers'
+// degraded envelopes actually raise the marker the gateway acts on.
+describe("direct LLM quota release on unserved requests", () => {
+  const rollback = vi.fn();
+
+  function proSession() {
+    const entitlements = {
+      planKey: "pro",
+      features: { tier: 1, planLimits: { dashboardAiCallsPerDay: 50 } },
+      validUntil: Date.now() + 60_000,
+    };
+    resolveClerkSession.mockResolvedValue({ userId: "user_pro", orgId: null, role: "pro" });
+    checkEntitlementDetailed.mockResolvedValue({ response: null, entitlements });
+    getEntitlements.mockResolvedValue(entitlements);
+  }
+
+  function deductRequest(query: string) {
+    const body = JSON.stringify({ query });
+    return req(DEDUCT_PATH, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer pro",
+        "Content-Type": "application/json",
+        "Content-Length": String(new TextEncoder().encode(body).length),
+      },
+      body,
+    });
+  }
+
+  function classifyRequest() {
+    return req(`${CLASSIFY_PATH}?title=Novel%20headline`, {
+      headers: { Authorization: "Bearer pro" },
+    });
+  }
+
+  function stubGateway(handler: (request: Request) => Promise<Response>) {
+    return createDomainGateway([{ method: "GET", path: CLASSIFY_PATH, handler }]);
+  }
+
+  beforeEach(() => {
+    rollback.mockReset().mockResolvedValue(undefined);
+    reserveDirectLlmQuota.mockResolvedValue({ ok: true, newCount: 1, rollback });
+    proSession();
+  });
+
+  test("a served 200 keeps the reservation", async () => {
+    const res = await stubGateway(async () => json({ ok: true }))(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("a handler that throws releases the reservation with the 500", async () => {
+    const res = await stubGateway(async () => {
+      throw new Error("upstream exploded");
+    })(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(500);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([400, 429, 503])("a handler %s response releases the reservation", async (status) => {
+    const res = await stubGateway(async () => json({ message: "no" }, status))(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(status);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("a 200 envelope marked unserved releases the reservation", async () => {
+    const res = await stubGateway(async (request) => {
+      markUnservedLlmResponse(request);
+      return json({ classification: undefined });
+    })(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("a retryable 200 envelope releases the reservation", async () => {
+    const res = await stubGateway(async (request) => {
+      markRetryableResponse(request);
+      return json({ summary: "", fallback: true });
+    })(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("a response body that fails to stream releases the reservation with the rejection", async () => {
+    const gateway = stubGateway(async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("body stream broke"));
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await expect(gateway(classifyRequest(), { waitUntil: () => {} })).rejects.toThrow("body stream broke");
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("a provider-accepted call stays charged when its body fails to stream", async () => {
+    const gateway = stubGateway(async (request) => {
+      markLlmProviderAccepted(request);
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("body stream broke"));
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    await expect(gateway(classifyRequest(), { waitUntil: () => {} })).rejects.toThrow("body stream broke");
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["invalid syntax", "[[[", "invalid_expression"],
+    ["invalid input type", "length(classification.confidence)", "invalid_expression"],
+    ["unsafe expansion", `classification${" | [@,@,@,@,@,@,@,@]".repeat(5)}`, "invalid_expression"],
+  ])("a failed projection (%s) keeps completed model work charged", async (_name, expression, error) => {
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(
+      req(`${CLASSIFY_PATH}?title=Novel%20headline&jmespath=${encodeURIComponent(expression)}`, { headers: { Authorization: "Bearer pro" } }),
+      { waitUntil: () => {} },
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ _jmespath_error: expect.stringContaining(error) });
+    expect(callLlm).toHaveBeenCalledTimes(1);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("an oversized projection keeps completed handler work charged", async () => {
+    const completedWork = vi.fn(async () => json({ answer: "x".repeat(256 * 1024) }));
+    const res = await stubGateway(completedWork)(
+      req(`${CLASSIFY_PATH}?title=Novel%20headline&jmespath=answer`, { headers: { Authorization: "Bearer pro" } }),
+      { waitUntil: () => {} },
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ _jmespath_error: expect.stringContaining("projection_too_large") });
+    expect(completedWork).toHaveBeenCalledTimes(1);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("a successful jmespath projection keeps the reservation", async () => {
+    const res = await stubGateway(async () => json({ classification: { category: "conflict" } }))(
+      req(`${CLASSIFY_PATH}?title=Novel%20headline&jmespath=classification.category`, { headers: { Authorization: "Bearer pro" } }),
+      { waitUntil: () => {} },
+    );
+
+    expect(res.status).toBe(200);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  // A provider that accepted the prompt has billed it, whatever the handler
+  // then does with the reply. Refunding that slot let a caller replay
+  // replies the handler rejects (token limit, failed validation) forever
+  // under only the per-minute limit, spending provider budget past the cap.
+  test.each([
+    ["an unserved envelope", async (request: Request) => {
+      markUnservedLlmResponse(request);
+      return json({ classification: undefined });
+    }],
+    ["a retryable envelope", async (request: Request) => {
+      markRetryableResponse(request);
+      return json({ summary: "", fallback: true });
+    }],
+    ["a 503", async () => json({ message: "no" }, 503)],
+    ["a thrown error", async () => {
+      throw new Error("post-processing exploded");
+    }],
+  ])("a provider-accepted call stays charged through %s", async (_name, respond) => {
+    const res = await stubGateway(async (request) => {
+      markLlmProviderAccepted(request);
+      return respond(request);
+    })(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBeGreaterThanOrEqual(200);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("the provider-accepted marker is drained even when nothing was reserved", async () => {
+    const entitlements = {
+      planKey: "enterprise",
+      features: { tier: 2, planLimits: { dashboardAiCallsPerDay: null } },
+      validUntil: Date.now() + 60_000,
+    };
+    checkEntitlementDetailed.mockResolvedValue({ response: null, entitlements });
+    getEntitlements.mockResolvedValue(entitlements);
+    let handledRequest: Request | undefined;
+
+    await stubGateway(async (handled) => {
+      handledRequest = handled;
+      markLlmProviderAccepted(handled);
+      return json({ ok: true });
+    })(classifyRequest(), { waitUntil: () => {} });
+
+    expect(reserveDirectLlmQuota).not.toHaveBeenCalled();
+    expect(drainLlmProviderAccepted(handledRequest!)).toBe(false);
+  });
+
+  test("the unserved marker is drained even when nothing was reserved", async () => {
+    const entitlements = {
+      planKey: "enterprise",
+      features: { tier: 2, planLimits: { dashboardAiCallsPerDay: null } },
+      validUntil: Date.now() + 60_000,
+    };
+    checkEntitlementDetailed.mockResolvedValue({ response: null, entitlements });
+    getEntitlements.mockResolvedValue(entitlements);
+    // The handler receives a principal-stamped clone, so the marker lives on
+    // that object; asserting against the caller's request would pass vacuously.
+    let handledRequest: Request | undefined;
+
+    const res = await stubGateway(async (handled) => {
+      handledRequest = handled;
+      markUnservedLlmResponse(handled);
+      return json({ classification: undefined });
+    })(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(reserveDirectLlmQuota).not.toHaveBeenCalled();
+    expect(rollback).not.toHaveBeenCalled();
+    expect(handledRequest).toBeDefined();
+    expect(drainUnservedLlmResponse(handledRequest!)).toBe(false);
+  });
+
+  test("real classification keeps the charge on a served answer", async () => {
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ classification: { category: "conflict" } });
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("real classification keeps the charge on a cache hit", async () => {
+    cachedFetchJson.mockResolvedValue({ level: "high", category: "conflict", timestamp: Date.now() });
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(callLlm).not.toHaveBeenCalled();
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("real classification releases the reservation for a cache hit that fails validation", async () => {
+    cachedFetchJson.mockResolvedValue({ level: "high", category: "<img src=x>", timestamp: Date.now() });
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({});
+    expect(callLlm).not.toHaveBeenCalled();
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("real classification releases the reservation when the LLM returns nothing", async () => {
+    callLlm.mockResolvedValue(null);
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({});
+    expect(callLlm).toHaveBeenCalledTimes(1);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("real classification keeps the charge when the provider billed a reply the validator rejected", async () => {
+    callLlm.mockImplementation(async (options) => {
+      options.onProviderAccepted?.();
+      expect(options.validate("not json")).toBe(false);
+      return null;
+    });
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({});
+    expect(callLlm).toHaveBeenCalledTimes(1);
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("real deduct-situation keeps the charge when the provider billed a reply that yielded nothing", async () => {
+    callLlmReasoning.mockImplementation(async (options) => {
+      options.onProviderAccepted?.();
+      return null;
+    });
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(deductRequest("What happens next in the Red Sea?"), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ provider: "error" });
+    expect(callLlmReasoning).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
+  test("real classification releases the reservation for a blank title", async () => {
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(req(`${CLASSIFY_PATH}?title=`, { headers: { Authorization: "Bearer pro" } }), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({});
+    expect(callLlm).not.toHaveBeenCalled();
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("real classification releases the reservation when the LLM transport throws", async () => {
+    cachedFetchJson.mockRejectedValue(new Error("redis down"));
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(classifyRequest(), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({});
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("real deduct-situation releases the reservation when the reasoning budget yields nothing", async () => {
+    cachedFetchJson.mockResolvedValue(null);
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(deductRequest("What happens next in the Red Sea?"), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ provider: "error" });
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("real deduct-situation releases the reservation for a blank query", async () => {
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(deductRequest("   "), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ provider: "skipped" });
+    expect(cachedFetchJson).not.toHaveBeenCalled();
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).toHaveBeenCalledTimes(1);
+  });
+
+  test("real deduct-situation keeps the charge on a served analysis", async () => {
+    cachedFetchJson.mockResolvedValue({ analysis: "Escalation is likely.", model: "m", provider: "groq" });
+    const gateway = createDomainGateway(createIntelligenceServiceRoutes(intelligenceHandler));
+    const res = await gateway(deductRequest("What happens next in the Red Sea?"), { waitUntil: () => {} });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ analysis: "Escalation is likely.", provider: "groq" });
+    expect(rollback).not.toHaveBeenCalled();
+  });
+});
+
+// The two remaining gateway-metered handlers are driven directly: what
+// matters is that each empty envelope raises the marker on the very Request
+// the gateway will drain, and that a served summary does not.
+describe("unserved-LLM marker on the remaining metered handlers", () => {
+  function handlerCtx(url: string, init: RequestInit = {}) {
+    const request = new Request(url, init);
+    return { ctx: { request } as never, request };
+  }
+
+  // A 400 releases the reservation on status alone ("a handler 400 response
+  // releases the reservation"), so a rejected code needs no unserved marker.
+  test.each(["ZZZ", "ZZ"])("country brief rejects country code %s with a 400 before any read", async (code) => {
+    const { ctx } = handlerCtx(`https://www.worldmonitor.app/api/intelligence/v1/get-country-intel-brief?country_code=${code}`);
+    await expect(getCountryIntelBrief(ctx, { countryCode: code } as never)).rejects.toMatchObject({
+      name: "ValidationError",
+      violations: [{ field: "country_code" }],
+    });
+    expect(cachedFetchJson).not.toHaveBeenCalled();
+  });
+
+  test("country brief marks a failed LLM path as unserved", async () => {
+    cachedFetchJson.mockRejectedValue(new Error("redis down"));
+    const { ctx, request } = handlerCtx("https://www.worldmonitor.app/api/intelligence/v1/get-country-intel-brief?country_code=US");
+    const res = await getCountryIntelBrief(ctx, { countryCode: "US" } as never);
+
+    expect(res.brief).toBe("");
+    expect(drainUnservedLlmResponse(request)).toBe(true);
+  });
+
+  test("country brief keeps a served brief charged", async () => {
+    cachedFetchJson.mockResolvedValue({
+      countryCode: "US", countryName: "United States", brief: "Stable.", model: "m", generatedAt: 1, sources: [],
+    });
+    const { ctx, request } = handlerCtx("https://www.worldmonitor.app/api/intelligence/v1/get-country-intel-brief?country_code=US");
+    const res = await getCountryIntelBrief(ctx, { countryCode: "US" } as never);
+
+    expect(res.brief).toBe("Stable.");
+    expect(drainUnservedLlmResponse(request)).toBe(false);
+  });
+
+  test("summarize-article marks a denied non-premium call as unserved", async () => {
+    const { ctx, request } = handlerCtx("https://www.worldmonitor.app/api/news/v1/summarize-article", { method: "POST" });
+    const res = await summarizeArticle(ctx, { provider: "groq", mode: "brief", headlines: ["A headline"] } as never);
+
+    expect(res.summary).toBe("");
+    expect(res.status).toBe("SUMMARIZE_STATUS_ERROR");
+    expect(drainUnservedLlmResponse(request)).toBe(true);
+  });
+
+  test("summarize-article marks a rejected headline set as unserved", async () => {
+    // A configured provider and a supported target language, so the call gets
+    // past the credential and language checks to the headline validation.
+    vi.stubEnv("OPENROUTER_API_KEY", "test-openrouter-key");
+    try {
+      const { ctx, request } = handlerCtx("https://www.worldmonitor.app/api/news/v1/summarize-article", { method: "POST" });
+      const res = await summarizeArticle(ctx, { provider: "openrouter", mode: "translate", variant: "fr", headlines: [] } as never);
+
+      expect(res.summary).toBe("");
+      expect(res.statusDetail).toBe("Headlines array required");
+      expect(drainUnservedLlmResponse(request)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // The operator key resolves as premium; the stubbed provider answers the
+  // completion POST and the reachability probe.
+  function stubSummaryProvider(completion: Response | (() => Response)) {
+    vi.stubEnv("OPENROUTER_API_KEY", "test-openrouter-key");
+    vi.stubEnv("WORLDMONITOR_VALID_KEYS", "test-operator-key");
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push(init.body);
+        return typeof completion === "function" ? completion() : completion.clone();
+      }
+      return new Response("ok", { status: 200 });
+    }));
+    return posts;
+  }
+
+  function premiumSummaryCtx() {
+    return handlerCtx("https://www.worldmonitor.app/api/news/v1/summarize-article", {
+      method: "POST",
+      headers: { "X-WorldMonitor-Key": "test-operator-key" },
+    });
+  }
+
+  let summarySeq = 0;
+  function summaryRequest() {
+    summarySeq += 1;
+    return { provider: "openrouter", mode: "brief", headlines: [`Parliament passes the budget ${summarySeq}`] } as never;
+  }
+
+  test("summarize-article reports provider acceptance on a billed reply it rejects at the token limit", async () => {
+    const posts = stubSummaryProvider(json({
+      choices: [{ message: { content: "Parliament passed the budget after a long" }, finish_reason: "length" }],
+      usage: { total_tokens: 140, prompt_tokens: 40, completion_tokens: 100 },
+    }));
+    try {
+      const { ctx, request } = premiumSummaryCtx();
+      const res = await summarizeArticle(ctx, summaryRequest());
+
+      expect(posts).toHaveLength(1);
+      expect(res.summary).toBe("");
+      expect(drainUnservedLlmResponse(request)).toBe(true);
+      expect(drainLlmProviderAccepted(request)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("summarize-article does not report acceptance when the provider refused the prompt", async () => {
+    const posts = stubSummaryProvider(() => new Response("overloaded", { status: 503 }));
+    try {
+      const { ctx, request } = premiumSummaryCtx();
+      const res = await summarizeArticle(ctx, summaryRequest());
+
+      expect(posts).toHaveLength(1);
+      expect(res.summary).toBe("");
+      expect(drainUnservedLlmResponse(request)).toBe(true);
+      expect(drainLlmProviderAccepted(request)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("summarize-article does not report acceptance for a request rejected before dispatch", async () => {
+    const posts = stubSummaryProvider(json({ choices: [{ message: { content: "unused" } }] }));
+    try {
+      const { ctx, request } = premiumSummaryCtx();
+      const res = await summarizeArticle(ctx, { provider: "openrouter", mode: "brief", headlines: [] } as never);
+
+      expect(posts).toHaveLength(0);
+      expect(res.statusDetail).toBe("Headlines array required");
+      expect(drainUnservedLlmResponse(request)).toBe(true);
+      expect(drainLlmProviderAccepted(request)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("country brief reports provider acceptance when the billed brief is rejected", async () => {
+    // A premium caller's own context in a non-English brief goes straight to
+    // the model, without the shared digest read or evidence grounding.
+    vi.stubEnv("WORLDMONITOR_VALID_KEYS", "test-operator-key");
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    callLlm.mockImplementation(async (options) => {
+      options.onProviderAccepted?.();
+      return null;
+    });
+    try {
+      const { ctx, request } = handlerCtx(
+        "https://www.worldmonitor.app/api/intelligence/v1/get-country-intel-brief?country_code=US&lang=fr&context=Budget%20vote%20delayed",
+        { headers: { "X-WorldMonitor-Key": "test-operator-key" } },
+      );
+      const res = await getCountryIntelBrief(ctx, { countryCode: "US" } as never);
+
+      expect(callLlm).toHaveBeenCalledTimes(1);
+      expect(res.brief).toBe("");
+      expect(drainUnservedLlmResponse(request)).toBe(true);
+      expect(drainLlmProviderAccepted(request)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("summarize-article marks an unsupported translation language as unserved", async () => {
+    const { ctx, request } = handlerCtx("https://www.worldmonitor.app/api/news/v1/summarize-article", { method: "POST" });
+    const res = await summarizeArticle(ctx, { provider: "openrouter", mode: "translate", variant: "xx", headlines: ["A headline"] } as never);
+
+    expect(res.summary).toBe("");
+    expect(res.statusDetail).toBe("Unsupported translation language");
+    expect(drainUnservedLlmResponse(request)).toBe(true);
   });
 });

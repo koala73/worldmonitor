@@ -17,6 +17,8 @@ import { getCachedJson } from '../../../_shared/redis';
 import { filterRevokedUrls, readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
 import { countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
+import { isBriefRelevantTitle } from '../../../../shared/brief-relevance.js';
+import { headlineWithoutPublisher } from '../../../../shared/headline-publisher.js';
 
 const DIGEST_KEY_EN = 'news:digest:v1:full:en';
 const MAX_GROUNDING_ITEMS = 15;
@@ -41,28 +43,43 @@ export interface CountryIntelCacheKeyOpts {
   countryCode: string;
   lang: string;
   isPremium: boolean;
-  /** 16-char sha prefix of the caller context, or 'base' when absent. Premium-only input. */
+  /** 16-char SHA prefix of effective sources and any used caller context; 'base' when absent. Premium-only. */
   contextHash: string;
-  /** 8-char sha prefix of the premium framework, or ''. Premium-only input. */
+  /** Full 64-char SHA-256 hex of the premium framework, or ''. Premium-only input. */
   frameworkHash: string;
   /** OWID energy data-year, or '' when unavailable. */
   energyYear: string;
   /** Audited primary-energy import data-year, or '' when unavailable. */
   energyImportYear: string;
+  /** NOTAM-closed or -restricted monitored airports, e.g. 'OEJN:closed'; '' when none. */
+  airportTag?: string;
+  /** Digest of the country's confirmed watched-site change flags; '' when none. */
+  imageryTag?: string;
 }
 
 export function deriveCountryIntelCacheKey(opts: CountryIntelCacheKeyOpts): string {
-  // v8 retires briefs generated with forced impacts and forecasts beyond their source titles.
+  // v9 retires headline-only briefs: their empty-section disclaimers and
+  // "withheld" notices, and their grounding on sports and global items.
   const energyTag = opts.energyYear ? `:e${opts.energyYear}` : '';
   const energyImportTag = opts.energyImportYear ? `:i${opts.energyImportYear}` : '';
+  // A closure that starts or ends re-keys the brief instead of waiting out
+  // the 6h cache; countries with no NOTAM keep their existing key.
+  const airportTag = opts.airportTag ? `:a${opts.airportTag}` : '';
+  // Likewise a newly confirmed satellite imagery change re-keys the brief.
+  const imageryTag = opts.imageryTag ? `:o${opts.imageryTag}` : '';
+  // English v13 and non-English v10 (#11217): prompt titles no longer carry the publisher byline.
+  const version = opts.lang === 'en' ? 'v13' : 'v10';
   if (!opts.isPremium) {
     // Anonymous tier: caller inputs must not reach the key, or the shared
     // cache degenerates back into a per-caller one (and one caller's
     // context could mint entries served to everyone).
-    return `ci-sebuf:v8:${opts.countryCode}:${opts.lang}:shared${energyTag}${energyImportTag}`;
+    return `ci-sebuf:${version}:${opts.countryCode}:${opts.lang}:shared${energyTag}${energyImportTag}${airportTag}${imageryTag}`;
   }
+  // Retire premium entries whose parsed sources could differ from their hashed context.
+  const premiumVersion = opts.lang === 'en' ? 'v14' : 'v11';
   const fw = opts.frameworkHash ? `:${opts.frameworkHash}` : '';
-  return `ci-sebuf:v8:${opts.countryCode}:${opts.lang}:${opts.contextHash}${fw}${energyTag}${energyImportTag}`;
+  const context = opts.lang === 'en' && !opts.frameworkHash ? `sources:${opts.contextHash}` : opts.contextHash;
+  return `ci-sebuf:${premiumVersion}:${opts.countryCode}:${opts.lang}:${context}${fw}${energyTag}${energyImportTag}${airportTag}${imageryTag}`;
 }
 
 interface DigestItemForBrief {
@@ -111,6 +128,11 @@ function normalizeUrl(value: unknown): string {
   }
 }
 
+/** Revoked URLs in the form a brief cites them; the set itself holds raw feed links. */
+export function citedForms(urls: ReadonlySet<string>): Set<string> {
+  return new Set([...urls].map(normalizeUrl).filter(Boolean));
+}
+
 function normalizeDate(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   const ms = new Date(value).getTime();
@@ -150,8 +172,10 @@ export function buildSharedCountryContext(
   // news:digest:v1:* has to apply the operator suppression set itself. Skipping
   // it here published a revoked URL in this brief's `sources[]` — and the brief
   // is cached for 6h, so it outlived the digest's own TTL.
+  const revokedCitations = citedForms(revokedUrls);
   const allItems = filterRevokedUrls(flattenDigest(digest), revokedUrls).kept.filter(
-    (item) => typeof item.title === 'string' && item.title.length > 0,
+    (item) => typeof item.title === 'string' && item.title.length > 0
+      && (revokedCitations.size === 0 || !revokedCitations.has(normalizeUrl(item.link ?? item.url))),
   );
   if (allItems.length === 0) return EMPTY_CONTEXT;
 
@@ -162,14 +186,18 @@ export function buildSharedCountryContext(
   // Union (AU)", "2pm ET" or "CM Maryam" — the defect the corpus freeze
   // published (#7748). Raw text, NOT lowercased: demonyms are case-sensitive.
   const terms = countryMentionTerms(countryCode);
+  // Sports, entertainment and awards items mention a country without saying
+  // anything about its situation (shared/brief-relevance.js).
   const countryItems = allItems.filter((item) => {
-    const text = `${typeof item.title === 'string' ? item.title : ''} ${typeof item.snippet === 'string' ? item.snippet : ''}`;
-    return mentionsCountry(text, terms);
+    const text = `${typeof item.title === 'string' ? item.title : ''}\n\n${typeof item.snippet === 'string' ? item.snippet : ''}`;
+    return mentionsCountry(text, terms) && isBriefRelevantTitle(item.title);
   });
 
-  // No country match → ground on the top global items instead. A generic
-  // world-situation brief beats an empty prompt (mirrors the MCP tool).
-  const groundingItems = (countryItems.length > 0 ? countryItems : allItems).slice(0, MAX_GROUNDING_ITEMS);
+  // No relevant country match → no grounding. The old fallback to top global
+  // items produced briefs that read as claims about a country no headline
+  // covered; the handler's empty path is the honest answer.
+  if (countryItems.length === 0) return EMPTY_CONTEXT;
+  const groundingItems = countryItems.slice(0, MAX_GROUNDING_ITEMS);
   const sources = collectBriefSources(groundingItems);
   const sourceLines = sources.length > 0 ? ['Brief source articles:', ...briefSourceContextLines(sources)] : [];
   // Digest titles are feed-derived and land one-per-line under a 'Headlines:'
@@ -179,7 +207,9 @@ export function buildSharedCountryContext(
   // sibling source lines above are accidentally safe only because
   // JSON.stringify escapes the newline.)
   const headlineLines = groundingItems
-    .map((item) => (typeof item.title === 'string' ? sanitizeForPromptLine(item.title) : ''))
+    .map((item) => (typeof item.title === 'string'
+      ? sanitizeForPromptLine(headlineWithoutPublisher(item.title, String(item.link ?? item.url ?? ''), String(item.source ?? '')))
+      : ''))
     .filter(Boolean);
   const contextSnapshot = [...sourceLines, 'Headlines:', ...headlineLines].join('\n').slice(0, MAX_CONTEXT_CHARS);
   return { contextSnapshot, sources };
@@ -190,7 +220,9 @@ export async function fetchSharedCountryContext(countryCode: string): Promise<Sh
   try {
     const [digest, revoked] = await Promise.all([
       getCachedJson(DIGEST_KEY_EN, true),
-      readRevokedUrlSet(),
+      // Fresh, not memoized: a set from before a new SADD would ground a brief
+      // that the serve-time check then has to discard and pay to rebuild.
+      readRevokedUrlSet({ fresh: true }),
     ]);
     // Fail CLOSED on an unreadable suppression set, matching the digest
     // endpoint's own replay tiers: this brief is cached for 6h, so grounding it

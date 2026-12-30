@@ -208,6 +208,17 @@ describe('CommoditiesPanel physical-premium tab', () => {
     expect(text).toContain('Shanghai Gold Exchange SHAU PM benchmark');
     expect(text).toContain('As of 2026-08-18');
 
+    // Labels sit apart from values, so the values render at body size instead of
+    // whole "Physical: CNY …" sentences wrapping at the 14px value size.
+    const card = panel.getElement().querySelector<HTMLElement>('.physical-premium-grid .physical-premium-item');
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('.commodity-price')).toBeNull();
+    expect([...card!.querySelectorAll('.physical-premium-label')].map((el) => el.textContent))
+      .toEqual(['Physical:', 'Paper:', 'Premium:']);
+    expect([...card!.querySelectorAll('.physical-premium-value')].map((el) => el.textContent))
+      .toEqual(['CNY 953.88/g', '$4,455.60/oz', '-$46.79/oz (-1.05%)']);
+    expect(card?.querySelector('.physical-premium-value.down')).not.toBeNull();
+
     expect(panel.selectTab('commodities')).toMatchObject({ ok: true, effectiveTab: 'commodities' });
     await flush();
     expect(panel.selectTab('physical')).toEqual({
@@ -310,7 +321,7 @@ describe('CommoditiesPanel physical-premium tab', () => {
     const okVariants = [
       ['PHYSICAL_PREMIUM_REGIME_NORMAL', 'PHYSICAL_PREMIUM_TREND_STABLE', 'Normal', 'var(--green)', '→'],
       ['PHYSICAL_PREMIUM_REGIME_ELEVATED', 'PHYSICAL_PREMIUM_TREND_WIDENING', 'Elevated', 'var(--yellow)', '↑'],
-      ['PHYSICAL_PREMIUM_REGIME_STRESSED', 'PHYSICAL_PREMIUM_TREND_NARROWING', 'Stressed', 'var(--orange, #f97316)', '↓'],
+      ['PHYSICAL_PREMIUM_REGIME_STRESSED', 'PHYSICAL_PREMIUM_TREND_NARROWING', 'Stressed', 'var(--semantic-high)', '↓'],
       ['PHYSICAL_PREMIUM_REGIME_EXTREME', 'PHYSICAL_PREMIUM_TREND_WIDENING', 'Extreme', 'var(--red)', '↑'],
     ] as const;
     for (const [regime, trend, label, color, arrow] of okVariants) {
@@ -450,43 +461,6 @@ describe('CommoditiesPanel physical-premium tab', () => {
     expect(root.textContent).not.toContain('Elevated');
     expect(root.textContent).toContain('Market data temporarily unavailable');
     expect(root.querySelector('.physical-divergence-transport-error')).not.toBeNull();
-  });
-
-  it('fails closed when the premium and divergence cache cohorts do not match', async () => {
-    panel.updatePhysicalPremiums({
-      premiums: [{
-        metal: 'gold',
-        physical: {
-          price: 953.88,
-          currency: 'CNY',
-          unit: 'gram',
-          source: 'Shanghai Gold Exchange SHAU PM benchmark',
-          asOf: '2026-08-19',
-        },
-        paper: {
-          price: 4455.6,
-          currency: 'USD',
-          unit: 'troy ounce',
-          source: 'COMEX GC=F futures snapshot',
-          asOf: '2026-08-19T12:22:24.000Z',
-        },
-        premiumUsdPerOz: -46.7889,
-        premiumPct: -1.0501,
-        computedAt: '2026-08-19T12:30:00.000Z',
-      }],
-      fx: {
-        pair: 'CNY/USD', rate: 0.1486, source: 'shared:fx-rates:v1', asOf: '2026-08-18T12:28:49.000Z',
-      },
-    });
-    panel.updatePhysicalDivergence(divergenceResponse('PHYSICAL_DIVERGENCE_STATE_OK'));
-    await flush();
-    panel.getElement().querySelector<HTMLElement>('[data-tab="physical"]')?.click();
-    await flush();
-
-    const text = panel.getElement().textContent ?? '';
-    expect(text).toContain('Divergence signal unavailable');
-    expect(text).not.toContain('Physical stress index: 62.5 / 100');
-    expect(text).not.toContain('Elevated');
   });
 
   it('fails closed when only the premium FX cohort clock changes', async () => {

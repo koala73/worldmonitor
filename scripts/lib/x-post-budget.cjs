@@ -2,9 +2,26 @@
 
 const { createHash, randomUUID } = require('node:crypto');
 
-const DEFAULT_X_POST_DAILY_LIMIT = 600;
-const DEFAULT_X_POST_MONTHLY_LIMIT = 20_000;
+// The daily limit is the scheduled hold below plus 95 spare Posts, one full
+// Company Monitoring lease (MAX_COMPANY_MONITORING_X_RETURNED_POSTS). The
+// monthly limit covers a 31-day month at the daily limit.
+const DEFAULT_X_POST_DAILY_LIMIT = 650;
+const DEFAULT_X_POST_MONTHLY_LIMIT = 20_500;
 const DEFAULT_X_CURATED_DAILY_COVERAGE_POSTS = 505;
+// Japan MOD discovery reads the Joint Staff timeline once per 12-hour UTC slot.
+// Without a hold, on-demand Company Monitoring spends the spare capacity first
+// and the scheduled read is refused for the rest of the UTC day.
+const JAPAN_MOD_X_SLOT_POSTS = 25;
+const JAPAN_MOD_X_DAILY_SLOTS = 2;
+const DEFAULT_X_DAILY_COVERAGE_POSTS = DEFAULT_X_CURATED_DAILY_COVERAGE_POSTS
+  + (JAPAN_MOD_X_SLOT_POSTS * JAPAN_MOD_X_DAILY_SLOTS);
+// Every producer builds its budget from this. The previous total keeps a day
+// whose stored model predates the Japan hold admissible: RESERVE_LUA refuses an
+// upward same-day model change, so that day runs on the lower model instead.
+const X_SHARED_COVERAGE_MODEL = Object.freeze({
+  dailyCoveragePosts: DEFAULT_X_DAILY_COVERAGE_POSTS,
+  previousDailyCoveragePosts: DEFAULT_X_CURATED_DAILY_COVERAGE_POSTS,
+});
 const X_POST_COST_USD_MICROS = 5_000;
 const DEFAULT_RESERVATION_TTL_SECONDS = 60 * 60;
 const MAX_RECEIPT_BYTES = 64 * 1024;
@@ -53,9 +70,18 @@ function assertXPostBudgetAdmission(url, admission) {
 // matching the moment RESERVE started writing the literal "done", leaving dead
 // code that read as a working rollback. A failed once-per-day item therefore
 // stays consumed until its EXAT day expiry -- that is the intended trade, since
-// an unknown transport outcome must never be retried on the same paid budget.
+// an unknown X request outcome must never be retried on the same paid budget.
 // Unknown transport outcomes keep their full reservation because X may have
 // returned billable Posts before the connection failed.
+//
+// A lost Redis reply is different: X has not been called yet. Repeating RESERVE
+// with the same reservation id returns the committed admission unchanged, so
+// the caller can ask again without charging twice or losing the slot.
+// A delayed first call that arrives after settlement is refused unchanged.
+// A retry refused because the source window ended in the meantime settles its
+// own reservation at zero, so the committed charge and lock do not outlive it.
+// Repeating SETTLE after a lost reply is also safe: a committed settlement with
+// the same count and receipt is returned as already settled, with no second refund.
 const RESERVE_LUA = [
   'local requested = tonumber(ARGV[1])',
   'local coverageTotal = tonumber(ARGV[2]) or 0',
@@ -71,7 +97,10 @@ const RESERVE_LUA = [
   'local coverageRaw = redis.call("get", KEYS[5])',
   'local coverageHeld = tonumber(coverageRaw or "0") or 0',
   'local coverageModelRaw = redis.call("get", KEYS[9])',
-  'if hasReceipt then',
+  'local ownReservation = redis.call("get", KEYS[3])',
+  'if ownReservation ~= false and string.match(ownReservation, "^settled:") then return {0, dayUsed, monthUsed, 3, coverageHeld, ""} end',
+  'local isReplay = ownReservation == ARGV[1]',
+  'if hasReceipt and not isReplay then',
   '  local pendingReceipt = redis.call("get", KEYS[7])',
   '  if pendingReceipt ~= false then return {0, dayUsed, monthUsed, 4, coverageHeld, pendingReceipt} end',
   '  if redis.call("exists", KEYS[8]) == 1 then return {0, dayUsed, monthUsed, 5, coverageHeld, ""} end',
@@ -81,6 +110,7 @@ const RESERVE_LUA = [
   '  local serverNowMs = (tonumber(serverTime[1]) * 1000) + math.floor(tonumber(serverTime[2]) / 1000)',
   '  if serverNowMs >= deadlineMs then return {0, dayUsed, monthUsed, 7, coverageHeld, ""} end',
   'end',
+  'if isReplay then return {1, dayUsed, monthUsed, 0, coverageHeld, ""} end',
   'local coverageEffectiveHeld = coverageHeld',
   'local coverageShouldWrite = false',
   'local hasCoverageState = coverageRaw ~= false or coverageModelRaw ~= false',
@@ -355,6 +385,27 @@ function unavailableStatus(period, options) {
   });
 }
 
+async function runBudgetAttempts(run, phase, id, day, trace) {
+  const reserve = phase === 'reserve';
+  const reservation = trace ? createHash('sha256').update(id).digest('hex').slice(0, 16) : undefined;
+  for (let attempt = 1; ; attempt++) {
+    trace?.(`${phase}_start`, { reservation, day, attempt });
+    const reply = await run();
+    const code = reserve ? nonNegativeAt(reply, 0) : integerAt(reply, 0);
+    if (trace) {
+      let result = 'unknown';
+      const validCounters = [1, 2, reserve ? 4 : 5].every(index => nonNegativeAt(reply, index) !== null);
+      if (validCounters && code !== null) {
+        if (reserve && code === 1) result = 'admitted';
+        if (reserve && code === 0) result = 'denied';
+        if (!reserve) result = code === 2 ? 'replayed' : code === 1 ? 'settled' : 'refused';
+      }
+      trace(`${phase}_reply`, { reservation, day, attempt, result });
+    }
+    if (code !== null || attempt === 2) return reply;
+  }
+}
+
 function createXPostBudget(options = {}) {
   const evalCommand = options.evalCommand;
   if (typeof evalCommand !== 'function') throw new Error('X Post budget requires evalCommand');
@@ -364,6 +415,10 @@ function createXPostBudget(options = {}) {
   const dailyLimit = positiveInteger(options.dailyLimit, DEFAULT_X_POST_DAILY_LIMIT, 'dailyLimit');
   const monthlyLimit = positiveInteger(options.monthlyLimit, DEFAULT_X_POST_MONTHLY_LIMIT, 'monthlyLimit');
   const dailyCoveragePosts = boundedNonNegativeInteger(options.dailyCoveragePosts);
+  const previousDailyCoveragePosts = boundedNonNegativeInteger(options.previousDailyCoveragePosts);
+  if (previousDailyCoveragePosts >= dailyCoveragePosts && options.previousDailyCoveragePosts != null) {
+    throw new Error('previousDailyCoveragePosts must be below dailyCoveragePosts');
+  }
   const costUsdMicrosPerPost = positiveInteger(options.costUsdMicrosPerPost, X_POST_COST_USD_MICROS, 'costUsdMicrosPerPost');
   const reservationTtlSeconds = positiveInteger(
     options.reservationTtlSeconds,
@@ -403,12 +458,27 @@ function createXPostBudget(options = {}) {
     nextRequestBlockedReason: nextRequest.blockedReason,
   });
 
+  // A coverage unit marked previousModelCoverageUnit: false has no slot in the
+  // previous model, so on a previous-model day it reads from spare capacity.
+  const previousModelRequest = (request) => {
+    if (request.previousModelCoverageUnit !== false) return request;
+    const { coverageId: _coverageId, coverageUnitPosts: _coverageUnitPosts, ...spareRequest } = request;
+    return spareRequest;
+  };
+
   async function reserve(request = {}) {
+    const admission = await reserveAgainst(request, dailyCoveragePosts);
+    if (admission.reason !== 'coverage_model_mismatch' || !previousDailyCoveragePosts) return admission;
+    // Code 6 returns before RESERVE_LUA writes anything, so retrying is safe.
+    return reserveAgainst(previousModelRequest(request), previousDailyCoveragePosts);
+  }
+
+  async function reserveAgainst(request, modelCoveragePosts) {
     const requestedPosts = positiveInteger(request.requestedPosts, 0, 'requestedPosts');
     if (!requestedPosts) throw new Error('requestedPosts must be a positive integer');
     const coverageTotal = Math.min(
       dailyLimit,
-      Math.max(dailyCoveragePosts, boundedNonNegativeInteger(request.coverageTotal)),
+      Math.max(modelCoveragePosts, boundedNonNegativeInteger(request.coverageTotal)),
     );
     const coverageUnitPosts = boundedNonNegativeInteger(request.coverageUnitPosts);
     const deadlineMs = request.deadlineMs == null ? 0 : Number(request.deadlineMs);
@@ -432,40 +502,42 @@ function createXPostBudget(options = {}) {
     const hasReceipt = rawReceiptScope !== '';
     const receiptScope = hasReceipt ? scopePart(rawReceiptScope) : 'none';
     const keys = keysFor(period, reservationId, onceScope, coverageId, receiptScope);
-    let result;
-    try {
-      result = await evalCommand(
-        RESERVE_LUA,
-        [
-          keys.dayKey,
-          keys.monthKey,
-          keys.reservationKey,
-          keys.onceKey,
-          keys.coverageHoldKey,
-          keys.coverageMarkerKey,
-          keys.receiptKey,
-          keys.inflightKey,
-          keys.coverageModelKey,
-        ],
-        [
-          String(requestedPosts),
-          String(coverageTotal),
-          String(dailyLimit),
-          String(monthlyLimit),
-          String(period.dayExpiresAtSeconds),
-          String(period.monthExpiresAtSeconds),
-          String(reservationTtlSeconds),
-          request.oncePerDay === true ? '1' : '0',
-          String(coverageUnitPosts),
-          hasCoverageUnit ? '1' : '0',
-          hasReceipt ? '1' : '0',
-          coverageModel,
-          String(deadlineMs),
-        ],
-      );
-    } catch {
-      result = null;
-    }
+    const runReserve = async () => {
+      try {
+        return await evalCommand(
+          RESERVE_LUA,
+          [
+            keys.dayKey,
+            keys.monthKey,
+            keys.reservationKey,
+            keys.onceKey,
+            keys.coverageHoldKey,
+            keys.coverageMarkerKey,
+            keys.receiptKey,
+            keys.inflightKey,
+            keys.coverageModelKey,
+          ],
+          [
+            String(requestedPosts),
+            String(coverageTotal),
+            String(dailyLimit),
+            String(monthlyLimit),
+            String(period.dayExpiresAtSeconds),
+            String(period.monthExpiresAtSeconds),
+            String(reservationTtlSeconds),
+            request.oncePerDay === true ? '1' : '0',
+            String(coverageUnitPosts),
+            hasCoverageUnit ? '1' : '0',
+            hasReceipt ? '1' : '0',
+            coverageModel,
+            String(deadlineMs),
+          ],
+        );
+      } catch {
+        return null;
+      }
+    };
+    const result = await runBudgetAttempts(runReserve, 'reserve', reservationId, period.day, request.trace);
     const admitted = nonNegativeAt(result, 0);
     const dailyUsed = nonNegativeAt(result, 1);
     const monthlyUsed = nonNegativeAt(result, 2);
@@ -511,6 +583,20 @@ function createXPostBudget(options = {}) {
         6: 'coverage_model_mismatch',
         7: 'source_window_expired',
       }[reasonCode] || 'daily_limit';
+      if (reasonCode === 7) {
+        // A first RESERVE whose reply was lost may have committed this id before
+        // the retry was refused here. X was never called, so settle it at zero:
+        // that refunds the posts and drops the in-flight receipt lock. Without a
+        // committed reservation SETTLE writes nothing. Best effort (#12702).
+        const released = await settle({
+          id: reservationId,
+          reservedPosts: requestedPosts,
+          period,
+          ...(hasReceipt ? { receiptKey: keys.receiptKey, inflightKey: keys.inflightKey } : {}),
+        }, 0, null, { discardReceipt: true }).catch(() => null);
+        // Report the counters after the refund, not the ones read before it.
+        if (released?.settled) return { allowed: false, reason, status: released.status };
+      }
       return { allowed: false, reason, status };
     }
     return {
@@ -563,30 +649,32 @@ function createXPostBudget(options = {}) {
       receiptHash = createHash('sha256').update(receiptJson).digest('hex');
     }
     const keys = keysFor(reservation.period, reservation.id);
-    let result;
-    try {
-      result = await evalCommand(
-        SETTLE_LUA,
-        [
-          keys.dayKey,
-          keys.monthKey,
-          keys.reservationKey,
-          keys.coverageHoldKey,
-          reservation.receiptKey || keys.receiptKey,
-          reservation.inflightKey || keys.inflightKey,
-        ],
-        [
-          String(actual),
-          String(reservation.period.dayExpiresAtSeconds),
-          hasReceiptScope ? '1' : '0',
-          receiptJson,
-          receiptHash,
-          storeReceipt ? '1' : '0',
-        ],
-      );
-    } catch {
-      result = null;
-    }
+    const runSettle = async () => {
+      try {
+        return await evalCommand(
+          SETTLE_LUA,
+          [
+            keys.dayKey,
+            keys.monthKey,
+            keys.reservationKey,
+            keys.coverageHoldKey,
+            reservation.receiptKey || keys.receiptKey,
+            reservation.inflightKey || keys.inflightKey,
+          ],
+          [
+            String(actual),
+            String(reservation.period.dayExpiresAtSeconds),
+            hasReceiptScope ? '1' : '0',
+            receiptJson,
+            receiptHash,
+            storeReceipt ? '1' : '0',
+          ],
+        );
+      } catch {
+        return null;
+      }
+    };
+    const result = await runBudgetAttempts(runSettle, 'settle', reservation.id, reservation.period.day, settlementOptions.trace);
     const settlementCode = integerAt(result, 0);
     const dailyUsed = nonNegativeAt(result, 1);
     const monthlyUsed = nonNegativeAt(result, 2);
@@ -636,6 +724,7 @@ function createXPostBudget(options = {}) {
   async function withReturnedPosts(request = {}) {
     if (typeof request.execute !== 'function') throw new Error('X Post budget requires execute');
     const admission = await reserve(request);
+    request.trace?.('admission', { result: admission.allowed ? 'allowed' : admission.reason });
     if (!admission.allowed) {
       if (admission.reason !== 'pending_receipt') return admission;
       let receipt;
@@ -671,6 +760,7 @@ function createXPostBudget(options = {}) {
     try {
       result = await request.execute(admission, issueXPostBudgetAdmission());
     } catch (error) {
+      request.trace?.('settlement', { result: 'skipped_request_failed' });
       await releaseReceiptInflight(admission.reservation);
       if (error && typeof error === 'object') error.xPostBudgetStatus = admission.status;
       throw error;
@@ -690,6 +780,7 @@ function createXPostBudget(options = {}) {
       else if (body.data == null && Array.isArray(body.errors) && body.errors.length > 0) returnedPosts = 0;
     }
     if (returnedPosts == null || returnedPosts > admission.reservation.reservedPosts) {
+      request.trace?.('settlement', { result: 'unsettled_response' });
       await releaseReceiptInflight(admission.reservation);
       return {
         allowed: true,
@@ -709,8 +800,9 @@ function createXPostBudget(options = {}) {
       }
     }
     const settlement = await settle(admission.reservation, returnedPosts, receipt, {
-      discardReceipt: !responseOk,
+      discardReceipt: !responseOk, trace: request.trace,
     });
+    request.trace?.('settlement', { result: settlement.settled ? 'settled' : settlement.reason || 'failed', returnedPosts });
     if (!settlement.settled) await releaseReceiptInflight(admission.reservation);
     return {
       allowed: true,
@@ -774,19 +866,26 @@ function createXPostBudget(options = {}) {
     ) {
       return unavailableStatus(period, { dailyLimit, monthlyLimit, costUsdMicrosPerPost });
     }
-    const projection = requestedPosts > 0
-      ? projectCoverageHold({
-        coverageHeld: dailyCoverageHeld,
-        coverageState,
-        coverageModel,
-        expectedTotal: dailyCoveragePosts,
-        coverageUnitPosts,
-        dailyLimit,
-      })
+    const project = (expectedTotal, unitPosts) => projectCoverageHold({
+      coverageHeld: dailyCoverageHeld,
+      coverageState,
+      coverageModel,
+      expectedTotal,
+      coverageUnitPosts: unitPosts,
+      dailyLimit,
+    });
+    let projectedUnitPosts = coverageUnitPosts;
+    let projection = requestedPosts > 0
+      ? project(dailyCoveragePosts, coverageUnitPosts)
       : { coverageHeld: dailyCoverageHeld, blockedReason: null };
+    if (projection.blockedReason && previousDailyCoveragePosts) {
+      // Mirror reserve(): a unit without a previous-model slot reads from spare.
+      if (nextRequest.previousModelCoverageUnit === false) projectedUnitPosts = 0;
+      projection = project(previousDailyCoveragePosts, projectedUnitPosts);
+    }
     return toStatus(period, dailyUsed, monthlyUsed, projection.coverageHeld, true, {
       requestedPosts,
-      coverageUnitPosts,
+      coverageUnitPosts: projectedUnitPosts,
       blockedReason: projection.blockedReason,
     });
   }
@@ -798,6 +897,9 @@ module.exports = {
   DEFAULT_X_POST_DAILY_LIMIT,
   DEFAULT_X_POST_MONTHLY_LIMIT,
   DEFAULT_X_CURATED_DAILY_COVERAGE_POSTS,
+  DEFAULT_X_DAILY_COVERAGE_POSTS,
+  JAPAN_MOD_X_SLOT_POSTS,
+  X_SHARED_COVERAGE_MODEL,
   X_POST_COST_USD_MICROS,
   DEFAULT_RESERVATION_TTL_SECONDS,
   MAX_RECEIPT_BYTES,

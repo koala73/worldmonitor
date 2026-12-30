@@ -199,6 +199,17 @@ describe('docker self-hosting — no default credentials (#3804)', () => {
     );
   });
 
+  it('docker-compose.yml forwards operator MCP/REST keys to the app container (#5449)', async () => {
+    const compose = await read('docker-compose.yml');
+    const worldmonitor = serviceBlock(compose, 'worldmonitor');
+
+    assert.match(
+      worldmonitor,
+      /WORLDMONITOR_VALID_KEYS:\s*"\$\{WORLDMONITOR_VALID_KEYS:-\}"/,
+      'worldmonitor must receive WORLDMONITOR_VALID_KEYS so the self-hosted MCP X-WorldMonitor-Key path documented in SELF_HOSTING.md works',
+    );
+  });
+
   it('docker-compose.yml points ais-relay Classify at the in-network app (#7437)', async () => {
     const compose = await read('docker-compose.yml');
     const relay = serviceBlock(compose, 'ais-relay');
@@ -224,6 +235,12 @@ describe('docker self-hosting — no default credentials (#3804)', () => {
       /depends_on:[\s\S]*worldmonitor/,
       'ais-relay must not depend_on worldmonitor — that would cycle with the app depends_on',
     );
+  });
+
+  it('docker-compose.yml points the seeders profile at the in-network app', async () => {
+    const seeders = (parse(await read('docker-compose.yml')) as ComposeConfig).services?.seeders?.environment;
+    assert.equal(seeders?.API_BASE_URL, '${API_BASE_URL:-http://worldmonitor:8080}');
+    assert.ok(seeders && !('WORLDMONITOR_RELAY_KEY' in seeders), 'seeders read this stack with an anonymous session, not the relay key');
   });
 
   it('docker-compose.yml bounds redis-rest memory against its per-request body buffer (#7099)', async () => {
@@ -364,6 +381,35 @@ exec "$@"
         (await readFile(nodeArgLog, 'utf8')).trim().split('\n'),
         ['C:\\fixture\\seed-probe.mjs', 'C:\\fixture\\seed-probe.mjs'],
       );
+    } finally {
+      await rm(fixtureRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('scripts/run-seeders.sh picks API_BASE_URL from the caller, then .env, then this stack', async () => {
+    const fixtureRoot = await mkdtemp(join(tmpdir(), 'wm-run-seeders-api-base-'));
+    try {
+      await mkdir(join(fixtureRoot, 'scripts'));
+      await writeFile(join(fixtureRoot, 'scripts/run-seeders.sh'), await read('scripts/run-seeders.sh'));
+      await writeFile(join(fixtureRoot, 'scripts/seed-probe.mjs'), '// fixture seeder\n');
+      await writeExecutable(join(fixtureRoot, 'node'), '#!/bin/sh\nprintf %s "$API_BASE_URL" > "$SEEN"\necho ok\n');
+      const seen = join(fixtureRoot, 'seen');
+      const cases: Array<[string, Record<string, string>, string]> = [
+        ['', {}, 'http://localhost:3000'],
+        ['API_BASE_URL=\nWM_PORT=8088\n', {}, 'http://localhost:8088'],
+        ['API_BASE_URL=https://from-env.example\n', {}, 'https://from-env.example'],
+        ['API_BASE_URL=\n', { API_BASE_URL: 'https://caller.example' }, 'https://caller.example'],
+        ['API_BASE_URL=https://from-env.example\n', { API_BASE_URL: 'https://caller.example' }, 'https://caller.example'],
+      ];
+      for (const [dotenv, env, expected] of cases) {
+        await writeFile(join(fixtureRoot, '.env'), `REDIS_TOKEN=fixture-token\n${dotenv}`);
+        const result = spawnSync('sh', [join(fixtureRoot, 'scripts/run-seeders.sh')], {
+          encoding: 'utf8',
+          env: { PATH: `${fixtureRoot}${delimiter}${process.env.PATH || ''}`, SEEN: seen, SEED_TIMEOUT: '0', ...env },
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(await readFile(seen, 'utf8'), expected, JSON.stringify([dotenv, env]));
+      }
     } finally {
       await rm(fixtureRoot, { recursive: true, force: true });
     }

@@ -48,10 +48,23 @@ export function splitDeductionContext(geoContext: string): PromptContextParts {
   const primaryContext = normalized.slice(0, headerMatch.index).trim();
   const afterHeader = normalized.slice(headerMatch.index + headerMatch[0].length);
   const newsBlock = afterHeader.split('\n').filter(Boolean);
+  const jsonRecords = headerMatch[1] === 'Recent News: (JSON records)';
   const recentNews = trimList(
     newsBlock
       .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
-      .filter(Boolean),
+      .filter((line) => {
+        if (!jsonRecords) return Boolean(line);
+        // The request length cap can cut the last record. Never pass a partial
+        // title/source object through as legacy prose or decode its newlines.
+        try {
+          const record = JSON.parse(line);
+          return record !== null && typeof record === 'object' && !Array.isArray(record)
+            && Object.keys(record).length === 2
+            && typeof record.title === 'string' && typeof record.source === 'string';
+        } catch {
+          return false;
+        }
+      }),
     10,
     1400,
   );
@@ -62,7 +75,6 @@ export function splitDeductionContext(geoContext: string): PromptContextParts {
 export function inferProviderLabel(apiUrl: string): string {
   try {
     const host = new URL(apiUrl).hostname.toLowerCase();
-    if (host.includes('groq')) return 'groq';
     if (host.includes('openrouter')) return 'openrouter';
     if (host.includes('ollama')) return 'ollama';
     if (host.includes('openai')) return 'openai-compatible';
@@ -141,13 +153,14 @@ Rules:
 Return Markdown with exactly these sections in this order:
 **Bottom line**
 **What we know**
-**Most likely path (next 24-72h)**
+**Most likely path (next <window>)**
 **Alternative paths**
 **Key drivers**
 **Signals to watch**
 **Confidence**
 
 Formatting rules:
+- In the "Most likely path" heading, replace <window> with the time window the question asks about (for example 24 hours or 2 weeks), or 24-72h if it names none.
 - Use short bullets under each section where useful.
 - In "Alternative paths", include 2 alternatives with rough likelihood bands.
 - In "Confidence", state High, Medium, or Low and explain why.

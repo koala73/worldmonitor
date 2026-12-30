@@ -1,5 +1,5 @@
 // @ts-expect-error — JS module, no declaration file
-import { keyFingerprint, sha256Hex } from './_crypto.js';
+import { getOperatorKeys, keyFingerprint, sha256Hex } from './_crypto.js';
 // @ts-expect-error — JS module, no declaration file
 import { getRedisCredentials } from './_upstash-json.js';
 import { validateUserApiKeyHash } from './_user-api-key.js';
@@ -9,7 +9,9 @@ import { validateUserApiKeyHash } from './_user-api-key.js';
  *
  * U6 of plan 2026-05-10-001 (`feat-pro-mcp-clerk-auth-quota-plan`) introduced
  * the discriminated `McpAuthContext` union — the same `oauth:token:<uuid>`
- * Redis namespace stores three disjoint shapes:
+ * Redis namespace stores three identity types. Claude OAuth records also
+ * carry claude: true for host policy. For operator keys the hash then lives
+ * in { kind: 'env_key', api_key_hash, claude: true }.
  *
  *   Legacy (env-key issued, written by `storeNewTokens` / `storeLegacyToken`
  *   in `api/oauth/token.js`): a bare JSON-string holding either a 64-hex
@@ -56,13 +58,16 @@ async function fetchOAuthValue(key) {
   // prefix even though the shared pipeline helpers now prefix app-owned keys
   // by default.
   const resp = await fetch(`${creds.url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${creds.token}` },
+    headers: { Authorization: `Bearer ${creds.token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   // Throw on HTTP error so callers can distinguish Redis failure (→ 503) from missing token (→ 401).
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
 
   const data = await resp.json();
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Redis malformed response');
+  }
   if (!data.result) return null;
   try { return JSON.parse(data.result); } catch { return null; }
 }
@@ -82,7 +87,7 @@ async function isRefreshFamilyRevoked(familyId) {
 // Legacy: 16-char fingerprint for client_credentials tokens (backward compat)
 export async function resolveApiKeyFromFingerprint(fingerprint) {
   if (typeof fingerprint !== 'string' || !fingerprint) return null;
-  const validKeys = (process.env.WORLDMONITOR_VALID_KEYS || '').split(',').filter(Boolean);
+  const validKeys = getOperatorKeys();
   for (const k of validKeys) {
     if (await keyFingerprint(k) === fingerprint) return k;
   }
@@ -92,7 +97,7 @@ export async function resolveApiKeyFromFingerprint(fingerprint) {
 // New: full SHA-256 (64 hex chars) for authorization_code / refresh_token issued tokens
 export async function resolveApiKeyFromHash(fullHash) {
   if (typeof fullHash !== 'string' || fullHash.length !== 64) return null;
-  const validKeys = (process.env.WORLDMONITOR_VALID_KEYS || '').split(',').filter(Boolean);
+  const validKeys = getOperatorKeys();
   for (const k of validKeys) {
     if (await sha256Hex(k) === fullHash) return k;
   }
@@ -144,10 +149,17 @@ export async function resolveBearerToContext(token) {
     return apiKey ? { kind: 'env_key', apiKey } : null;
   }
 
+  const host = raw.claude === true ? { claude: true } : {};
+  if (raw.kind === 'env_key' && raw.claude === true) {
+    const apiKey = await resolveApiKeyFromHash(raw.api_key_hash);
+    return apiKey ? { kind: 'env_key', apiKey, ...host } : null;
+  }
+
   if (raw && typeof raw === 'object' && raw.kind === 'user_key') {
     const result = await validateUserApiKeyHash(raw.api_key_hash);
     if (!result.ok && result.status === 503) throw new Error('API key validation unavailable');
-    return result.ok ? { kind: 'user_key', userId: result.userId } : null;
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp';
+    return result.ok ? { kind: 'user_key', userId: result.userId, scope, ...host } : null;
   }
 
   // New Pro object shape — defensive shape-check before trusting.
@@ -155,7 +167,8 @@ export async function resolveBearerToContext(token) {
     const userId = typeof raw.userId === 'string' ? raw.userId : '';
     const mcpTokenId = typeof raw.mcpTokenId === 'string' ? raw.mcpTokenId : '';
     if (!userId || !mcpTokenId) return null;
-    return { kind: 'pro', userId, mcpTokenId };
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp_pro';
+    return { kind: 'pro', userId, mcpTokenId, scope, ...host };
   }
 
   // Unknown / future / malformed shape → null (no implicit pass-through).

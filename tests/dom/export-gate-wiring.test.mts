@@ -155,28 +155,15 @@ describe('setupExportPanel — CTA routing through resolveGateAction', () => {
     expect(openSpy).not.toHaveBeenCalled();
   });
 
-  it('sends a free user to the pricing page', () => {
+  it('sends a free user to the pricing page', async () => {
     verdict.mockReturnValue({ locked: true, reason: 'free_tier' });
     manager.setupExportPanel();
 
     trigger().click();
     cta().click();
 
-    expect(openSpy).toHaveBeenCalledWith(`${PRO_ORIGIN}/pro`, '_blank');
+    await vi.waitFor(() => expect(openSpy).toHaveBeenCalledWith(`${PRO_ORIGIN}/pro#pricing`, '_blank'));
     expect(authModalOpen).not.toHaveBeenCalled();
-  });
-
-  it('routes a lapsed subscriber to the reactivation anchor, never a bare upsell', () => {
-    verdict.mockReturnValue({ locked: true, reason: 'lapsed' });
-    manager.setupExportPanel();
-
-    trigger().click();
-    cta().click();
-
-    expect(openSpy).toHaveBeenCalledWith(
-      `${PRO_ORIGIN}/pro#pricing`,
-      '_blank',
-    );
   });
 
   it('uses the reason live at CLICK time, not the one captured when the control was built', () => {

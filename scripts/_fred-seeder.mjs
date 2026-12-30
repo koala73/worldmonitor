@@ -3,6 +3,7 @@ import {
   allSettledWithConcurrency,
   fredFetchJson,
   getRedisCredentials,
+  markPreservableFetchFailure,
   redisCommand,
   resolveProxyForConnect,
 } from './_seed-utils.mjs';
@@ -39,7 +40,7 @@ function clamp(v) { return Math.min(100, Math.max(0, v)); }
 
 const STRESS_COMPONENTS = [
   { id: 'T10Y2Y', label: 'Yield Curve', weight: 0.20, score: (v) => clamp((0.5 - v) / (0.5 - (-1.5)) * 100) },
-  { id: 'T10Y3M', label: 'Bank Spread', weight: 0.15, score: (v) => clamp((0.5 - v) / (0.5 - (-1.0)) * 100) },
+  { id: 'T10Y3M', label: '10Y-3M Treasury Spread', weight: 0.15, score: (v) => clamp((0.5 - v) / (0.5 - (-1.0)) * 100) },
   { id: 'VIXCLS', label: 'Volatility', weight: 0.20, score: (v) => clamp((v - 15) / (80 - 15) * 100) },
   { id: 'STLFSI4', label: 'Financial Stress', weight: 0.20, score: (v) => clamp((v - (-1)) / (5 - (-1)) * 100) },
   { id: 'GSCPI', label: 'Supply Chain', weight: 0.15, score: (v) => clamp((v - (-2)) / (4 - (-2)) * 100) },
@@ -241,7 +242,9 @@ async function fetchOneFredSeries(seriesId, apiKey, fredFetchFn, proxyAuth, cach
   const [obsResp, metaResp] = await Promise.allSettled(requests);
 
   if (obsResp.status === 'rejected') {
-    throw new Error(`fetch failed — ${obsResp.reason?.message || obsResp.reason}`);
+    throw Object.assign(new Error(`fetch failed — ${obsResp.reason?.message || obsResp.reason}`, {
+      cause: obsResp.reason,
+    }), { preservableFetchFailure: obsResp.reason?.preservableFetchFailure === true });
   }
 
   const obsData = obsResp.value;
@@ -285,6 +288,7 @@ export async function fetchFredSeries({
   proxyAuth = resolveProxyForConnect(),
   readMetaCache = readFredSeriesMetaCache,
   writeMetaCache = writeFredSeriesMetaCache,
+  throwOnEmpty = false,
 } = {}) {
   const apiKey = process.env.FRED_API_KEY;
   if (!apiKey) throw new Error('Missing FRED_API_KEY');
@@ -325,5 +329,15 @@ export async function fetchFredSeries({
   const metaHits = FRED_SEED_SERIES.filter((seriesId) => cachedMeta[seriesId]).length;
   console.log(`  FRED series: ${fredCount}/${FRED_SEED_SERIES.length} (series-meta cache: ${metaHits}/${FRED_SEED_SERIES.length} hits)`);
   if (fredCount === 0) console.warn('  [WARN] FRED series: 0 fetched — all series failed or returned no observations. Check FRED_API_KEY and PROXY_URL. FRED-dependent panels will go stale.');
+  if (fredCount === 0 && throwOnEmpty) {
+    const error = new AggregateError(
+      settled.filter((result) => result.status === 'rejected').map((result) => result.reason),
+      'FRED returned no usable series',
+    );
+    if (settled.every((result) => result.status === 'rejected' && result.reason?.preservableFetchFailure === true)) {
+      markPreservableFetchFailure(error);
+    }
+    throw error;
+  }
   return results;
 }

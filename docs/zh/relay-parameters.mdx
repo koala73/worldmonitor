@@ -22,7 +22,7 @@ description: "AIS 与 OpenSky 中继路径使用的每一个环境变量清单 �
 
 | 变量 | 必填 | 示例 | 说明 |
 | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | 是 | `ais_...` | 用于 AIS 上游 WebSocket 数据流。 |
+| `AISSTREAM_API_KEY` | 使用默认 `AIS_FEED_PROVIDER` 时 | `ais_...` | 默认 AIS 上游 WebSocket 数据流的密钥。其他供应商需要各自的密钥。 |
 | `RELAY_SHARED_SECRET` | 是 | `wm_relay_prod_...` | 必须与 Vercel 的值完全匹配。 |
 | `RELAY_AUTH_HEADER` | 推荐 | `x-relay-key` | 如果从默认值更改，必须与 Vercel 匹配。 |
 
@@ -40,7 +40,11 @@ description: "AIS 与 OpenSky 中继路径使用的每一个环境变量清单 �
 
 | 变量 | 设置位置 | 默认值 | 必填 | 用途 |
 | --- | --- | --- | --- | --- |
-| `AISSTREAM_API_KEY` | Railway | 无 | 是 | AIS 上游数据源的认证。 |
+| `AISSTREAM_API_KEY` | Railway | 无 | 任一数据源为 `aisstream` 时 | aisstream.io 数据流的认证密钥。 |
+| `AIS_FEED_PROVIDER` | Railway | `aisstream` | 否 | 提供船舶位置数据的供应商：`aisstream`、`openwaters` 或 `pelyr`。未知名称会关闭 AIS，不会回退到其他供应商。 |
+| `AIS_SECONDARY_FEED_PROVIDER` | Railway | 无（关闭） | 否 | 与第一个供应商同时运行的第二个供应商。可用名称相同，且必须与 `AIS_FEED_PROVIDER` 不同。参见[两个 AIS 数据源](#两个-ais-数据源)。 |
+| `OPENWATERS_API_KEY` | Railway | 无 | 任一数据源为 `openwaters` 时 | Open Waters 数据流的认证密钥。需要覆盖全球的套餐。 |
+| `PELYR_API_KEY` | Railway | 无 | 任一数据源为 `pelyr` 时 | Pelyr 数据流的认证密钥。需要没有区域限制的套餐。 |
 | `VITE_AISSTREAM_API_KEY` | 仅本地开发 | 无 | 否 | 在缺少 `AISSTREAM_API_KEY` 时的本地回退。不建议用于生产环境。 |
 | `PORT` | Railway/本地 | `3004` | 否 | 中继进程的 HTTP 服务器监听端口。 |
 | `WS_RELAY_URL` | Vercel + 服务器处理器 | 无 | 是（针对中继支持的功能） | Vercel/服务器用于访问 Railway 中继的基础 URL。 |
@@ -84,6 +88,17 @@ description: "AIS 与 OpenSky 中继路径使用的每一个环境变量清单 �
 | `AIS_UPSTREAM_QUEUE_HARD_CAP` | Railway | `8000`（必须 `> HIGH_WATER`） | 否 | 丢弃传入上游消息前的最大队列大小。 |
 | `AIS_UPSTREAM_DRAIN_BATCH` | Railway | `250`（最小 `1`） | 否 | 每周期排出的最大消息数。 |
 | `AIS_UPSTREAM_DRAIN_BUDGET_MS` | Railway | `20`（最小 `2`） | 否 | 每个排出周期的最大 CPU 时间预算。 |
+
+### 两个 AIS 数据源
+
+设置 `AIS_SECONDARY_FEED_PROVIDER` 后，中继为每个供应商保持一个连接。每个连接独立重试，其中一个中断不会影响另一个。
+
+- 每艘船只有一行记录。采用最新的位置，该行的 `source` 标明其来源供应商。
+- 一行记录绝不混合多个供应商的数据。来自一个数据源的位置不会用另一个数据源的船型或船名补全。
+- `/ais/snapshot` 中的 `sources` 列出所发布数据背后的供应商。`/health` 在 `ingestion.aisSnapshot.upstream.feeds` 下列出每个数据源。
+- 只有 `aisstream` 的原始消息会转发给 WebSocket 客户端。Pelyr 的许可证禁止转发；Open Waters 包含 AISHub 数据，适用同样的规则。
+
+Open Waters 数据采用开放数据库许可证（ODbL）。船舶密度等计数会同时使用两个数据源。在将 Open Waters 与付费数据源同时运行之前，请先审阅 ODbL 条款。
 
 ## 速率限制 / 日志 / 指标
 

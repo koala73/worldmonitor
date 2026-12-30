@@ -22,6 +22,16 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('health freshness ingestion', () => {
+  it('does not synthesize healthy sources or a Redis outage while refresh is pending', async () => {
+    __resetHealthFreshnessForTests();
+    const before = structuredClone(dataFreshness.getSource('gdelt'));
+    await assert.rejects(refreshDataFreshnessFromHealth({
+      urlResolver: (path) => path,
+      fetchFn: async () => jsonResponse({ status: 'REFRESH_PENDING', retryAfterSeconds: 3 }, 503),
+    }), /health freshness fetch failed: 503/);
+    assert.deepEqual(dataFreshness.getSource('gdelt'), before);
+  });
+
   it('identifies the weather source and outage gap as NWS/ECCC/WMO SWIC coverage', async () => {
     __resetHealthFreshnessForTests();
     await refreshDataFreshnessFromHealth({
@@ -41,7 +51,7 @@ describe('health freshness ingestion', () => {
 
     const weatherGap = getIntelligenceGaps().find(gap => gap.source === 'weather');
 
-    assert.equal(dataFreshness.getSource('weather')?.name, 'Severe Weather Alerts (NWS, ECCC, WMO SWIC)');
+    assert.equal(dataFreshness.getSource('weather')?.name, 'Weather Alerts');
     assert.match(weatherGap?.message ?? '', /NWS, ECCC, or WMO SWIC/);
 
     // The two assertions above are satisfied by DataFreshnessTracker's constructor alone:
@@ -529,7 +539,7 @@ describe('health freshness ingestion', () => {
     );
     assert.match(
       appSrc,
-      /scheduleAfterFirstPaint\(\(\)\s*=>\s*\{[\s\S]*?scheduleRefresh\(\s*['"]health-freshness['"][\s\S]*?refreshDataFreshnessFromHealth\(\)[\s\S]*?REFRESH_INTERVALS\.healthFreshness[\s\S]*?runImmediately:\s*true/,
+      /scheduleAfterFirstPaint\(\(\)\s*=>\s*\{[\s\S]*?scheduleRefresh\(\s*['"]health-freshness['"][\s\S]*?refreshDataFreshnessFromHealth\(\{\s*signal\s*\}\)[\s\S]*?REFRESH_INTERVALS\.healthFreshness[\s\S]*?runImmediately:\s*true/,
       'App scheduler should hydrate health freshness at post-paint idle (never in the LCP window — #4907) and then on an interval, independent of panel visibility',
     );
   });

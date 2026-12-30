@@ -4,7 +4,7 @@
  *
  * The CLI verifies every host's ownership key before notifying search engines:
  *   node scripts/seo-indexnow-submit.mjs
- *   node scripts/seo-indexnow-submit.mjs --host worldmonitor.app
+ *   node scripts/seo-indexnow-submit.mjs --host www.worldmonitor.app
  *
  * IndexNow requires all URLs in one request to share the same host.
  * Submits separate batches per subdomain.
@@ -16,15 +16,20 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { SITE_ORIGIN, SITEMAP_INDEX_MEMBERS, SITEMAP_MAIN_FILENAME } from './build-sitemap.mjs';
+import {
+  MACHINE_READABLE_URLS,
+  SITE_ORIGIN,
+  SITEMAP_INDEX_MEMBERS,
+  SITEMAP_MAIN_FILENAME,
+} from './build-sitemap.mjs';
 
 // Keys must be genuinely random (`openssl rand -hex 16`). The previous value
 // (a7f3e9d1b2c44e8f9a0b1c2d3e4f5a6b) is permanently rejected by Bing with
 // 403 UserForbiddedToAccessSite even though the key file served fine — never
 // reuse it (#6055).
 export const INDEXNOW_KEY = 'f25eec9ff48713a38c0a66a7f0628d46';
-const APEX_INDEXNOW_KEY = '315df476ff0a007d587f6a7455aa3e4e';
 const BLOG_DIR = new URL('../blog-site/src/content/blog/', import.meta.url);
+const BLOG_BEST_GUIDES_DIR = new URL('../blog-site/src/content/guides/best/', import.meta.url);
 const BLOG_AUTHORS_DIR = new URL('../blog-site/src/pages/authors/', import.meta.url);
 const GLOSSARY_SOURCE = new URL('../blog-site/src/data/glossary.ts', import.meta.url);
 const ROOT_SITEMAP = new URL('../public/sitemap.xml', import.meta.url);
@@ -100,23 +105,32 @@ function getBlogGlossaryUrls() {
   return slugs.map((slug) => `https://www.worldmonitor.app/blog/glossary/${slug}/`).sort();
 }
 
+function getBlogGuideUrls() {
+  return readdirSync(BLOG_BEST_GUIDES_DIR)
+    .filter((file) => file.endsWith('.md'))
+    .map((file) => `https://www.worldmonitor.app/blog/best/${basename(file, '.md')}/`)
+    .sort();
+}
+
 function getBlogUrls() {
   return [
     'https://www.worldmonitor.app/blog/',
     'https://www.worldmonitor.app/blog/glossary/',
+    'https://www.worldmonitor.app/blog/guides/',
     ...getBlogAuthorUrls(),
     ...getBlogGlossaryUrls(),
+    ...getBlogGuideUrls(),
     ...getBlogPostUrls(),
   ];
 }
 
-const APEX_HOST = 'worldmonitor.app';
 const WWW_HOST = 'www.worldmonitor.app';
 
-const APEX_URLS = uniqueSorted(getSitemapUrlsForHost(APEX_HOST));
 const WWW_URLS = uniqueSorted([
   ...getSitemapUrlsForHost(WWW_HOST),
   ...getBlogUrls(),
+  // Kept out of the sitemap (#8608) but still announced to IndexNow.
+  ...MACHINE_READABLE_URLS,
 ]);
 
 /**
@@ -133,7 +147,7 @@ const WWW_URLS = uniqueSorted([
  */
 export const INDEXNOW_VARIANT_HOSTS = Object.freeze(
   uniqueSorted(ROOT_SITEMAP_URLS.map((url) => new URL(url).hostname))
-    .filter((host) => host !== APEX_HOST && host !== WWW_HOST),
+    .filter((host) => host !== WWW_HOST),
 );
 
 function urlsForHost(host, extraUrls = []) {
@@ -150,7 +164,6 @@ function batch(host, urls, key = INDEXNOW_KEY) {
 }
 
 export const INDEXNOW_BATCHES = Object.freeze([
-  batch(APEX_HOST, APEX_URLS, APEX_INDEXNOW_KEY),
   batch(WWW_HOST, WWW_URLS),
   // The sitemap lists each variant's canonical /dashboard; the bare root is the
   // AI-crawler stub surface middleware.ts serves, so submit both.
@@ -218,6 +231,7 @@ export async function getPublishedBatches({ fetchImpl = globalThis.fetch } = {})
     const urls = [...pages].filter(url => new URL(url).hostname === config.host);
     if (urls.length === 0) throw new Error(`published sitemap has no pages for ${config.host}`);
     if (INDEXNOW_VARIANT_HOSTS.includes(config.host)) urls.push(`https://${config.host}/`);
+    if (config.host === WWW_HOST) urls.push(...MACHINE_READABLE_URLS);
     const uniqueUrls = uniqueSorted(urls);
     if (uniqueUrls.length > 10_000) throw new Error(`${config.host} exceeds the IndexNow 10000 URL batch limit`);
     return { ...config, urls: uniqueUrls };
@@ -225,11 +239,8 @@ export async function getPublishedBatches({ fetchImpl = globalThis.fetch } = {})
 }
 
 export const INDEXNOW_ENDPOINTS = Object.freeze([
+  // IndexNow shares accepted URLs with all participants.
   'https://api.indexnow.org/IndexNow',
-  'https://www.bing.com/IndexNow',
-  'https://searchadvisor.naver.com/indexnow',
-  'https://search.seznam.cz/indexnow',
-  'https://yandex.com/indexnow',
 ]);
 
 /**

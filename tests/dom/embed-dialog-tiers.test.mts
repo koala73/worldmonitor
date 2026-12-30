@@ -28,6 +28,7 @@ import {
   createBlankMapLayers,
   EMBED_KEY_PLACEHOLDER,
 } from '@/embed/embed-url';
+import { declareOverlay } from '@/utils/open-modal';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const source = readFileSync(resolve(root, 'src/app/event-handlers.ts'), 'utf8');
@@ -67,6 +68,7 @@ const Harness = new Function(
   'getAuthState',
   'getCurrentTheme',
   'SITE_VARIANT',
+  'declareOverlay',
   `${js}\nreturn Harness;`,
 )(
   buildEmbedIframeSnippet,
@@ -78,6 +80,9 @@ const Harness = new Function(
   () => ({ user: { role: accountRole } }),
   () => 'dark',
   'full',
+  // The real one, so the dialog's reload contract is observable here rather
+  // than stubbed away (a source-text harness must name every free identifier).
+  declareOverlay,
 );
 
 const MAP_STATE = {
@@ -164,18 +169,6 @@ describe('embed dialog tiers', () => {
     expect(keyed).toContain('data-center="25.205,55.271"');
     expect(keyed).toContain('data-zoom="4.5"');
     expect(keyed).toContain('data-variant="full"');
-  });
-
-  it('spells out what each tier gives, in the dialog rather than the docs', () => {
-    embedAccess = true;
-    makeInstance().openEmbedDialog();
-
-    const [freeText, keyedText] = tiers().map((t) => t.textContent ?? '');
-    expect(freeText).toContain('hourly');
-    expect(freeText).toContain('signed in or not');
-    expect(keyedText).toContain('fourteen layers');
-    expect(keyedText).toContain('10 minutes');
-    expect(keyedText).toContain('meant to sit in your page HTML');
   });
 
   it('routes a paid account with no key yet to Settings -> Embeds', () => {

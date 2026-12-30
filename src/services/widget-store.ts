@@ -4,10 +4,12 @@ import { clearPanelColSpanEntry, clearPanelSpanEntry } from '@/utils/panel-stora
 import { getAuthState } from '@/services/auth-state';
 import { isEntitled, getEntitlementState } from '@/services/entitlements';
 import {
-  clearLegacyKeyStorage,
+  clearBrowserKeySession,
   migrateLegacyKeysToHttpOnlySession,
+  readBrowserKeySessionStatus,
   readLegacySessionKey,
 } from '@/services/browser-key-session';
+import { isSelfHostKeyUnlocked, subscribeSelfHostKey } from '@/services/self-host-key';
 
 const STORAGE_KEY = 'wm-custom-widgets';
 const MAX_WIDGETS = 10;
@@ -129,16 +131,18 @@ export async function saveWidget(spec: CustomWidgetSpec): Promise<void> {
     };
     const existing = loadWidgets().filter(w => w.id !== trimmed.id);
     const updated = [...existing, trimmed].slice(-MAX_WIDGETS);
-    saveToStorage(STORAGE_KEY, updated);
+    if (!saveToStorage(STORAGE_KEY, updated)) throw new Error('Storage refused saving widget');
   }
 }
 
-export function deleteWidget(id: string): void {
+/** Returns false when the browser refused the write, so it comes back on the next load. */
+export function deleteWidget(id: string): boolean {
   const updated = loadFromStorage<CustomWidgetSpec[]>(STORAGE_KEY, []).filter(w => w.id !== id);
-  saveToStorage(STORAGE_KEY, updated);
+  const saved = saveToStorage(STORAGE_KEY, updated);
   try { localStorage.removeItem(proHtmlKey(id)); } catch { /* ignore */ }
   clearPanelSpanEntry(id);
   clearPanelColSpanEntry(id);
+  return saved;
 }
 
 export function getWidget(id: string): CustomWidgetSpec | null {
@@ -150,20 +154,65 @@ export function getWidget(id: string): CustomWidgetSpec | null {
 // JS-readable cookies. New writes go to /api/wm-session, which sets short-lived
 // HttpOnly cookies. We keep only a tab-local hint so current-page flows can
 // update immediately without re-exposing the raw key after reload.
+//
+// A hint turns on only when the server has said the key is valid: an accepted
+// exchange, or the boot status read (GET /api/wm-session) that restores an
+// accepted key after a reload. A key that is merely present proves nothing.
 
 let widgetSessionHint = false;
 let proSessionHint = false;
 let migrationStarted = false;
+// Bumped by every explicit key change, so a status answer requested before the
+// change cannot overwrite it.
+let hintGeneration = 0;
 const accessListeners = new Set<() => void>();
 
 function notifyAccessChanged(): void {
   for (const listener of accessListeners) listener();
 }
 
-/** Observe tab-local tester-key changes without exposing credential values. */
+// A self-hosted install's desktop-key verdict is a Pro signal too (KTD9), so
+// its unlock changes reach the same listeners. Other verdict changes (a status
+// message, a failed check) do not change access and are not forwarded.
+let selfHostUnlocked = false;
+subscribeSelfHostKey(() => {
+  const unlocked = isSelfHostKeyUnlocked();
+  if (unlocked === selfHostUnlocked) return;
+  selfHostUnlocked = unlocked;
+  notifyAccessChanged();
+});
+
+/** Observe tab-local tester-key and self-host key access changes without exposing credential values. */
 export function subscribeWidgetAccess(listener: () => void): () => void {
   accessListeners.add(listener);
   return () => accessListeners.delete(listener);
+}
+
+function applyHints(next: { widget?: boolean; pro?: boolean }): void {
+  const widget = next.widget ?? widgetSessionHint;
+  const pro = next.pro ?? proSessionHint;
+  if (widget === widgetSessionHint && pro === proSessionHint) return;
+  widgetSessionHint = widget;
+  proSessionHint = pro;
+  notifyAccessChanged();
+}
+
+async function restoreKeySessionHints(widgetKey: string, proKey: string): Promise<void> {
+  if (widgetKey || proKey) {
+    const generation = hintGeneration;
+    // A rejected key is removed from storage; a transport failure keeps it for
+    // the next boot. Neither turns a hint on.
+    const result = await migrateLegacyKeysToHttpOnlySession({ widgetKey, proKey });
+    if (generation === hintGeneration) {
+      applyHints({
+        widget: result.widget === 'accepted' ? true : undefined,
+        pro: result.pro === 'accepted' ? true : undefined,
+      });
+    }
+  }
+  const generation = hintGeneration;
+  const status = await readBrowserKeySessionStatus();
+  if (status && generation === hintGeneration) applyHints(status);
 }
 
 function migrateLegacyKeyStorage(): void {
@@ -171,35 +220,35 @@ function migrateLegacyKeyStorage(): void {
   migrationStarted = true;
   const widgetKey = readLegacySessionKey('wm-widget-key');
   const proKey = readLegacySessionKey('wm-pro-key');
-  if (!widgetKey && !proKey) return;
-  widgetSessionHint = !!widgetKey;
-  proSessionHint = !!proKey;
-  void migrateLegacyKeysToHttpOnlySession({ widgetKey, proKey })
-    .catch(() => { /* retry on next boot; keep legacy storage until success */ });
+  // Never awaited: auth and bootstrap init must not wait on this.
+  void restoreKeySessionHints(widgetKey, proKey)
+    .catch(() => { /* retry on next boot; a transport failure keeps legacy storage */ });
 }
 
-export function setWidgetKey(key: string): void {
+async function setKeySession(name: 'wm-widget-key' | 'wm-pro-key', key: string): Promise<boolean> {
   const trimmed = key.trim();
-  widgetSessionHint = !!trimmed;
-  notifyAccessChanged();
-  if (!trimmed) {
-    clearLegacyKeyStorage('wm-widget-key');
-    return;
+  const field = name === 'wm-widget-key' ? 'widget' : 'pro';
+  // Any explicit change outranks a status answer still in flight.
+  hintGeneration += 1;
+  const ok = trimmed
+    ? (await migrateLegacyKeysToHttpOnlySession(field === 'widget' ? { widgetKey: trimmed } : { proKey: trimmed })).ok
+    : await clearBrowserKeySession(name);
+  // A rejected key leaves the server's previous cookie in place, so the hint
+  // keeps describing that cookie.
+  if (ok) {
+    if (field === 'widget') widgetSessionHint = !!trimmed;
+    else proSessionHint = !!trimmed;
+    notifyAccessChanged();
   }
-  void migrateLegacyKeysToHttpOnlySession({ widgetKey: trimmed })
-    .catch(() => { /* caller can retry; no new JS-readable write */ });
+  return ok;
 }
 
-export function setProKey(key: string): void {
-  const trimmed = key.trim();
-  proSessionHint = !!trimmed;
-  notifyAccessChanged();
-  if (!trimmed) {
-    clearLegacyKeyStorage('wm-pro-key');
-    return;
-  }
-  void migrateLegacyKeysToHttpOnlySession({ proKey: trimmed })
-    .catch(() => { /* caller can retry; no new JS-readable write */ });
+export function setWidgetKey(key: string): Promise<boolean> {
+  return setKeySession('wm-widget-key', key);
+}
+
+export function setProKey(key: string): Promise<boolean> {
+  return setKeySession('wm-pro-key', key);
 }
 
 export function isWidgetFeatureEnabled(): boolean {
@@ -239,7 +288,8 @@ export function isProUser(): boolean {
     isWidgetFeatureEnabled() ||
     isProWidgetEnabled() ||
     getAuthState().user?.role === 'pro' ||
-    isEntitled()
+    isEntitled() ||
+    isSelfHostKeyUnlocked()
   );
 }
 

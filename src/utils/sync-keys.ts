@@ -1,7 +1,53 @@
+import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference } from '../../shared/pinned-webcams';
+import {
+  PINNED_INVESTIGATIONS_PREF_KEY,
+  normalizePinnedInvestigationsPreference,
+} from '../../shared/investigation-domain';
 import {
   ACCOUNT_PROVENANCE_PREFERENCE_KEYS,
   ROLLING_DEPLOYMENT_PREFERENCE_KEYS,
 } from '../../shared/cloud-preferences-contract';
+import { safeStorageGet } from './safe-storage';
+
+/** Device-local: the dashboard tab the live panel and order keys describe (src/app/live-layout.ts). */
+export const LIVE_LAYOUT_TAB_KEY = 'worldmonitor-live-layout-tab';
+export const LAST_SIGNED_IN_AS_KEY = 'wm-last-signed-in-as';
+export const MARKET_WATCHLIST_STORAGE_KEY = 'wm-market-watchlist-v1';
+export const MARKET_CATALOG_SELECTION_STORAGE_KEY = 'wm-market-catalog-selection-v1';
+export const MARKET_DEVICE_WATCHLIST_KEY = 'wm-market-device-watchlist-v1';
+/** Each account's watchlist on a device without cloud sync, restored when that account returns. */
+export const MARKET_ACCOUNT_WATCHLISTS_KEY = 'wm-market-account-watchlists-v1';
+
+export function localPrefsBelongToAccount(userId: string): boolean {
+  return safeStorageGet(LAST_SIGNED_IN_AS_KEY) === userId;
+}
+
+/** Read account-owned preference edits during handoff, even with cloud sync disabled. */
+export function parsePersistedDirtyKeys(
+  raw: string | null,
+  allowedKeys: Iterable<string>,
+  expectedUserId: string,
+): string[] {
+  if (!raw) return [];
+
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return []; }
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    (parsed as { userId?: unknown }).userId !== expectedUserId ||
+    !Array.isArray((parsed as { keys?: unknown }).keys)
+  ) {
+    return [];
+  }
+
+  const allowed = new Set(allowedKeys);
+  const keys = new Set<string>();
+  for (const key of (parsed as { keys: unknown[] }).keys) {
+    if (typeof key === 'string' && allowed.has(key)) keys.add(key);
+  }
+  return [...keys];
+}
 
 export const CLOUD_SYNC_KEYS = [
   'worldmonitor-panels',
@@ -18,10 +64,11 @@ export const CLOUD_SYNC_KEYS = [
   'worldmonitor-variant',
   'worldmonitor-map-mode',
   'wm-breaking-alerts-v1',
-  'wm-market-watchlist-v1',
-  'wm-market-catalog-selection-v1',
+  MARKET_WATCHLIST_STORAGE_KEY,
+  MARKET_CATALOG_SELECTION_STORAGE_KEY,
   'aviation:watchlist:v1',
   'wm-pinned-webcams',
+  'wm-pinned-investigations',
   'wm-map-provider',
   'wm-font-family',
   'wm-font-scale',
@@ -45,10 +92,15 @@ export const CLOUD_SYNC_KEYS = [
   'wm-map-theme:carto',
   // Live-stream mode
   'wm-live-streams-always-on',
+  'wm-live-news-autoplay',
+  'wm-live-media-idle-stop',
   // #4923 read-state: previous-visit timestamp driving "new since you were
   // last here" — synced so a phone visit doesn't re-flag stories already
   // read on desktop.
   'wm-read-state-v1',
+  // Product-analytics opt-out (src/services/analytics.ts): an account's choice
+  // follows it to every device and variant it signs in on.
+  'wm-analytics-opt-out',
 ] as const;
 
 export type CloudSyncKey = (typeof CLOUD_SYNC_KEYS)[number];
@@ -82,6 +134,12 @@ export function resolveCloudBlobKeyAction(
   data: Record<string, unknown>,
 ): CloudBlobKeyAction {
   const value = data[key];
+  if (key === PINNED_WEBCAMS_KEY && Object.prototype.hasOwnProperty.call(data, key)) {
+    return { kind: 'set', value: normalizePinnedWebcamsPreference(value) };
+  }
+  if (key === PINNED_INVESTIGATIONS_PREF_KEY && Object.prototype.hasOwnProperty.call(data, key)) {
+    return { kind: 'set', value: normalizePinnedInvestigationsPreference(value) };
+  }
   if (typeof value === 'string') return { kind: 'set', value };
   if (!(key in data) && !ABSENCE_TOLERANT_SYNC_KEYS.has(key)) return { kind: 'remove' };
   return { kind: 'keep' };

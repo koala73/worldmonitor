@@ -57,11 +57,13 @@ const DEFERRED_FETCH_WRAPPERS = new Set(['initAnalytics()', 'initDebugBearRum()'
  * src/bootstrap/sw-update.ts.
  */
 const NON_FETCH_BOOTSTRAP = new Set([
+  'installBetaConsoleToggle()',
   'installChunkReloadGuard()',
   'installSwUpdateHandler()',
   'initI18n()',
   'initLiveChannelsWindow()',
   'initMetaTags()',
+  'initPwaInstall()',
   'initSettingsWindow()',
   'initVercelAnalytics()',
   'installLcpAttributionDebug()',
@@ -156,7 +158,8 @@ describe('fetch attribution install order (src/main.ts)', () => {
       // claimed to "pin the deferral" while asserting nothing but this index
       // comparison — it would have passed even if the callee started wrapping
       // fetch synchronously, which is the whole risk.
-      const idx = callIndex(source, deferred);
+      // Match the call by name, so arguments (initAnalytics({ ... })) still count.
+      const idx = callIndex(source, deferred.slice(0, -1));
       assert.notEqual(idx, -1, `${deferred} missing from src/main.ts — update this guard`);
       assert.ok(
         idx < callIndex(source, ATTRIBUTION_INSTALL),

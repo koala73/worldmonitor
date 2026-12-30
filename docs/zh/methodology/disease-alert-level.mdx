@@ -9,7 +9,7 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 
 "疾病爆发"面板为每个条目标注 **ALERT**、**WARNING** 或 **WATCH**。以下是关于这个标签的诚实版本：
 
-**它读的是标题。** 如果标题或摘要中出现 *outbreak*、*emergency*、*epidemic*、*pandemic* 这类词，条目就被标为 ALERT；出现 *warning*、*spread* 之类则标为 WARNING；其余一律为 WATCH。
+**它读的是标题。** 如果标题或摘要中出现 *outbreak*、*emergency*、*epidemic*、*pandemic* 这类词，条目就被标为 ALERT；出现 *warning*、*spread* 之类则标为 WARNING；其余一律为 WATCH。例外：标题把爆发归到早于发布年份的年份（如 "Canada's 2025 measles outbreak offers a cautionary tale"）属于背景报道，保持 WATCH。
 
 机制就是这些。背后没有模型，没有病例数阈值，也没有任何流行病学评估。
 
@@ -43,7 +43,7 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 分类器看到的是经过按来源解析器规范化后的条目 `title` 与 `desc` 字段：
 
 - WHO Disease Outbreak News（`whoNormalizeItem`）
-- CDC HAN 和 Outbreak News Today RSS（`rssNormalizeItem`）
+- CDC HAN、ECDC 流行病学更新与 CIDRAP 疾病新闻 RSS（`rssNormalizeItem`）
 - ThinkGlobalHealth 疾病追踪器，由 ProMED 来源的实时告警支持（`tghNormalizeItem`）
 
 没有数值评分权重。标签纯粹是分类的，面板中显示的顺序是 `alert > warning > watch`。

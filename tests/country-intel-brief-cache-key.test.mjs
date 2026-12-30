@@ -5,6 +5,9 @@ import {
   deriveCountryIntelCacheKey,
   buildSharedCountryContext,
 } from '../server/worldmonitor/intelligence/v1/_country-brief-context.ts';
+import { countryImageryFlagsFrom } from '../server/worldmonitor/intelligence/v1/_country-brief-evidence.ts';
+import { confirmedFlagsTag } from '../shared/orbital/country-rollup.js';
+import { CONFIRMED, RAISED, flagAfter, rollupOf, siteOf, watchedRead } from './helpers/orbital-country-rollup.mjs';
 
 describe('country intel brief cache key derivation', () => {
   it('anon callers share one key per country+lang regardless of client context', () => {
@@ -17,7 +20,32 @@ describe('country intel brief cache key derivation', () => {
       contextHash: 'bbbbbbbbbbbbbbbb', frameworkHash: '', energyYear: '2024', energyImportYear: '2023',
     });
     assert.equal(a, b, 'anon key must not vary with client context');
-    assert.ok(a.startsWith('ci-sebuf:v8:FR:en:shared'), `anon key should use shared namespace, got ${a}`);
+    assert.ok(a.startsWith('ci-sebuf:v13:FR:en:shared'), `anon key should use shared namespace, got ${a}`);
+  });
+
+  it('re-keys a brief when a NOTAM closes or reopens one of its airports', () => {
+    const mk = (isPremium, airportTag) => deriveCountryIntelCacheKey({
+      countryCode: 'SA', lang: 'en', isPremium, contextHash: 'base', frameworkHash: '', energyYear: '2024', energyImportYear: '2023', airportTag,
+    });
+    for (const premium of [false, true]) {
+      assert.equal(mk(premium, ''), mk(premium, undefined), 'no NOTAM keeps the existing key');
+      assert.notEqual(mk(premium, ''), mk(premium, 'OEJN:closed'));
+      assert.notEqual(mk(premium, 'OEJN:closed'), mk(premium, 'OEJN:restricted'));
+    }
+  });
+
+  it('re-keys a brief when a watched site\'s imagery change is confirmed', () => {
+    const mk = (isPremium, imageryTag) => deriveCountryIntelCacheKey({
+      countryCode: 'IR', lang: 'en', isPremium, contextHash: 'base', frameworkHash: '', energyYear: '2024', energyImportYear: '2023', imageryTag,
+    });
+    const now = Date.UTC(2026, 8, 21, 12);
+    const natanz = siteOf('nuclear:natanz', 'Natanz Enrichment Facility');
+    const tagOf = (tail) => confirmedFlagsTag(countryImageryFlagsFrom(watchedRead(rollupOf('IR', now, [{ site: natanz, flag: flagAfter(natanz.id, now, tail) }])), 'IR', now));
+    assert.equal(tagOf(RAISED), '', 'a raised flag leaves the key alone');
+    for (const premium of [false, true]) {
+      assert.equal(mk(premium, tagOf(RAISED)), mk(premium, undefined));
+      assert.notEqual(mk(premium, tagOf(CONFIRMED)), mk(premium, ''));
+    }
   });
 
   it('anon key ignores framework hash (framework is premium-only input)', () => {
@@ -50,8 +78,30 @@ describe('country intel brief cache key derivation', () => {
     assert.notEqual(mk('aaaaaaaaaaaaaaaa', ''), mk('bbbbbbbbbbbbbbbb', ''), 'premium context must personalize the key');
     assert.equal(mk('aaaaaaaaaaaaaaaa', ''), mk('aaaaaaaaaaaaaaaa', ''), 'same premium context must share the key');
     assert.notEqual(mk('aaaaaaaaaaaaaaaa', 'deadbeef'), mk('aaaaaaaaaaaaaaaa', ''), 'framework must personalize the key');
-    assert.ok(mk('aaaaaaaaaaaaaaaa', '').startsWith('ci-sebuf:v8:FR:en:aaaaaaaaaaaaaaaa'));
+    assert.ok(mk('aaaaaaaaaaaaaaaa', '').startsWith('ci-sebuf:v14:FR:en:sources:aaaaaaaaaaaaaaaa'));
     assert.ok(!mk('aaaaaaaaaaaaaaaa', '').includes(':shared'));
+  });
+
+  it('retires premium entries made before context and source parsing agreed', () => {
+    const options = { countryCode: 'FR', lang: 'en', isPremium: true, contextHash: 'abc', frameworkHash: '', energyYear: '2024', energyImportYear: '2023' };
+    assert.equal(deriveCountryIntelCacheKey(options), 'ci-sebuf:v14:FR:en:sources:abc:e2024:i2023');
+    assert.equal(deriveCountryIntelCacheKey({ ...options, frameworkHash: 'def' }), 'ci-sebuf:v14:FR:en:abc:def:e2024:i2023');
+    assert.equal(deriveCountryIntelCacheKey({ ...options, lang: 'fr' }), 'ci-sebuf:v11:FR:fr:abc:e2024:i2023');
+    assert.equal(deriveCountryIntelCacheKey({ ...options, lang: 'fr', frameworkHash: 'def' }), 'ci-sebuf:v11:FR:fr:abc:def:e2024:i2023');
+    assert.equal(deriveCountryIntelCacheKey({ ...options, isPremium: false }), 'ci-sebuf:v13:FR:en:shared:e2024:i2023');
+  });
+});
+
+describe('country relationship grounding generation namespace', () => {
+  it('keeps anonymous generations stable while premium entries use the repaired namespace', () => {
+    for (const isPremium of [false, true]) {
+      const options = { countryCode: 'FR', lang: 'en', isPremium, contextHash: 'abc', frameworkHash: 'def', energyYear: '2024', energyImportYear: '2023' };
+      const key = deriveCountryIntelCacheKey(options);
+      assert.ok(key.startsWith(isPremium ? 'ci-sebuf:v14:FR:en:' : 'ci-sebuf:v13:FR:en:'));
+      assert.equal(deriveCountryIntelCacheKey({ ...options, lang: 'fr' }), isPremium
+        ? 'ci-sebuf:v11:FR:fr:abc:def:e2024:i2023'
+        : 'ci-sebuf:v10:FR:fr:shared:e2024:i2023');
+    }
   });
 });
 
@@ -82,10 +132,34 @@ describe('shared country context from the news digest', () => {
     assert.equal(sources[0].publishedAt, '2026-07-05T08:00:00.000Z');
   });
 
-  it('falls back to top digest items when nothing matches the country', () => {
-    const { contextSnapshot, sources } = buildSharedCountryContext(digest, 'JP');
-    assert.ok(contextSnapshot.includes('Headlines:'));
-    assert.ok(sources.length > 0, 'fallback grounding should still surface sources');
+  it('returns empty context when nothing mentions the country (no global fallback)', () => {
+    // A brief grounded on top global items reads as a claim about the country
+    // it never made; zero mentions must reach the handler's empty path.
+    assert.deepEqual(buildSharedCountryContext(digest, 'JP'), { contextSnapshot: '', sources: [] });
+  });
+
+  it('drops sports items and returns empty context when they were the only mentions', () => {
+    const sportsOnly = {
+      items: [
+        { title: 'Burkina Faso beat Mali 2-1 in AFCON qualifier', source: 'Wire', link: 'https://example.com/bf-afcon' },
+        { title: 'Burkina Faso striker signs for French club', source: 'Wire', link: 'https://example.com/bf-striker' },
+        { title: 'Unrelated market rally continues', source: 'Bloomberg', link: 'https://example.com/markets' },
+      ],
+    };
+    assert.deepEqual(buildSharedCountryContext(sportsOnly, 'BF'), { contextSnapshot: '', sources: [] });
+  });
+
+  it('keeps relevant country items while filtering its sports items out of sources and headlines', () => {
+    const mixed = {
+      items: [
+        { title: 'Burkina Faso beat Mali 2-1 in AFCON qualifier', source: 'Wire', link: 'https://example.com/bf-afcon' },
+        { title: 'Burkina Faso junta extends transition by five years', source: 'Reuters', link: 'https://example.com/bf-junta' },
+      ],
+    };
+    const { contextSnapshot, sources } = buildSharedCountryContext(mixed, 'BF');
+    assert.deepEqual(sources.map((source) => source.url), ['https://example.com/bf-junta']);
+    assert.ok(!contextSnapshot.includes('AFCON'), 'sports headline must not reach the Headlines block');
+    assert.ok(contextSnapshot.includes('Source [1]: {"title":"Burkina Faso junta'));
   });
 
   it('returns empty context for an empty or malformed digest', () => {
@@ -129,6 +203,18 @@ describe('shared country grounding', () => {
     };
     const { sources } = buildSharedCountryContext(digest, 'AU');
     assert.deepEqual(sources.map((source) => source.url), ['https://example.com/australia']);
+  });
+
+  it('does not let a snippet supply the country signal a headline lacks', () => {
+    const digest = {
+      items: [
+        { title: 'Jordan Signs Book Deal With Major Publisher', snippet: 'US officials met on Friday.', source: 'Wire', link: 'https://example.com/person' },
+        { title: 'Jordan Signs Film Deal With Major Studio', snippet: 'Israel officials met on Friday.', source: 'Wire', link: 'https://example.com/person-2' },
+        { title: 'Flooding in Jordan', snippet: 'Water Levels Remain High', source: 'Wire', link: 'https://example.com/country' },
+      ],
+    };
+    const { sources } = buildSharedCountryContext(digest, 'JO');
+    assert.deepEqual(sources.map((source) => source.url), ['https://example.com/country']);
   });
 
   it('reaches a country through an alias or demonym the display name misses', () => {

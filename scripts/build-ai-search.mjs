@@ -23,6 +23,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { CII_FORMULA_VERSION } from '../server/worldmonitor/intelligence/v1/_risk-config.ts';
 import { AI_DATA_CENTERS } from '../src/config/ai-datacenters.ts';
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';
 import { UNDERSEA_CABLES } from '../src/config/geo-map.ts';
@@ -31,7 +32,7 @@ import { PIPELINES } from '../shared/pipelines-data.ts';
 import { INTEL_HOTSPOTS } from '../shared/geo-data.ts';
 import { lngFacilityCount } from './_storage-facility-registry.mjs';
 import { SOURCE_DOMAINS } from './crawlable-sources-page.mjs';
-import { resolveLatestResilienceSnapshotPath } from './build-crawlable-corpus.mjs';
+import { publishedRankedCountries } from './build-crawlable-corpus.mjs';
 import {
   AI_SEARCH_COVERAGE_CLOSE,
   AI_SEARCH_COVERAGE_HEADING,
@@ -60,26 +61,11 @@ const RECONCILED_RE = /^Coverage reconciled: \d{4}-\d{2}-\d{2}\b.*$/m;
 const FACTS_RECONCILED_RE = /^Facts reconciled: \d{4}-\d{2}-\d{2}\b.*$/m;
 
 const read = (rootDir, relativePath) => readFileSync(join(rootDir, relativePath), 'utf8');
-const readJson = (rootDir, relativePath) => JSON.parse(read(rootDir, relativePath));
 const count = (value) => value.toLocaleString('en-US');
 
 /** UTC so a late-evening run in a +04:00 timezone cannot date as tomorrow. */
 export function todayUtc() {
   return new Date().toISOString().slice(0, 10);
-}
-
-/**
- * Countries in the latest published resilience ranking. The rankable universe
- * (196) and the published ranking (170) are different facts and third-party
- * coverage has conflated them, so ai-search.md states both with their
- * definitions attached.
- */
-export function publishedRankedCountries(rootDir = ROOT) {
-  const snapshot = readJson(rootDir, resolveLatestResilienceSnapshotPath(rootDir));
-  if (!Array.isArray(snapshot.items) || snapshot.items.length === 0) {
-    throw new Error('the published resilience ranking snapshot must contain ranked items');
-  }
-  return { ranked: snapshot.items.length, capturedAt: snapshot.capturedAt };
 }
 
 /**
@@ -117,22 +103,22 @@ export function mapLayerCoverageText(registry, fullVariant) {
 export function buildCoverageBullets({ stats, resilience }) {
   const attribution = stats.sourceAttribution;
   return [
-    `- ${count(attribution.providerCount)} active data providers across ${count(attribution.activeHosts)} observed source hosts (${count(attribution.structuredHosts)} structured/API, ${count(attribution.feedHosts)} news & OSINT feed, ${count(attribution.operationalStatusHosts)} operational-status; a host can be more than one), grouped into ${count(SOURCE_DOMAINS.length)} signal domains — full catalog at https://www.worldmonitor.app/sources/`,
+    `- ${count(attribution.providerCount)} active data providers across ${count(attribution.activeHosts)} observed source hosts (${count(attribution.structuredHosts)} structured/API, ${count(attribution.feedHosts)} news & OSINT feed, ${count(attribution.operationalStatusHosts)} operational-status; a host can be more than one), grouped into ${count(SOURCE_DOMAINS.length)} signal domains — complete catalog at https://www.worldmonitor.app/sources/`,
     // Two different "feed" counts exist and the homepage publishes the other
     // one, so this bullet names both rather than leaving an agent to reconcile
     // 724 against a hero stat of 461.
-    `- ${count(stats.feedDefinitions)} feed definitions in the shared feed registry — distinct from the ${count(attribution.feedHosts)} feed-publishing hosts above, since one host can back several feed definitions`,
+    `- ${count(stats.feedDefinitions)} feed definitions in the shared feed registry — distinct from the ${count(attribution.feedHosts)} news & OSINT feed hosts among the ${count(attribution.activeHosts)} observed source hosts, since one host can back several feed definitions`,
     // "Freshness-tracked" is a different axis from the source catalog's signal
     // domains, and the two sat adjacent with no definition — an agent could
     // reasonably have collapsed them into one grouping. Name the axis. No
     // example stream names: nothing here derives them, and an unverified list
     // inside the generated block would rot behind every gate that guards it.
-    `- ${count(stats.freshnessSources)} named live data streams whose staleness is tracked and surfaced individually — a different axis from the ${count(SOURCE_DOMAINS.length)} signal domains above, which group the source catalog by subject`,
+    `- ${count(stats.freshnessSources)} named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's ${count(SOURCE_DOMAINS.length)} signal domains, which group the source catalog by subject`,
     mapLayerCoverage(stats),
     `- ${count(stats.panelClasses)} concrete panel implementations across ${count(stats.variantCount)} product variants`,
     `- ${count(stats.mcpToolCount)} MCP tools; use \`tools/list\` for the live inventory`,
     `- ${count(stats.locales)} supported interface languages`,
-    `- ${count(stats.tier1Countries)} countries scored by the Country Instability Index (CII v8)`,
+    `- ${count(stats.tier1Countries)} countries scored by the Country Instability Index (CII ${CII_FORMULA_VERSION})`,
     `- ${count(stats.rankableUniverseCountries)}-country rankable universe for the Country Resilience Index, of which ${count(resilience.ranked)} are ranked in the published snapshot captured ${resilience.capturedAt}`,
     `- ${count(CHOKEPOINT_REGISTRY.length)} maritime chokepoints with AIS-based transit intelligence`,
     `- ${count(UNDERSEA_CABLES.length)} submarine cable routes`,
@@ -148,7 +134,7 @@ export function buildCoverageSection({ stats, resilience, reconciledAt }) {
     COVERAGE_OPEN,
     COVERAGE_HEADING,
     '',
-    `Coverage reconciled: ${reconciledAt}. Every figure below is generated from this repository's authoritative registries by \`npm run build:ai-search\` — the same registries that produce https://www.worldmonitor.app/sources/.`,
+    `Coverage reconciled: ${reconciledAt}. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by \`npm run build:ai-search\` — the same registries that produce https://www.worldmonitor.app/sources/.`,
     '',
     ...buildCoverageBullets({ stats, resilience }),
     COVERAGE_CLOSE,

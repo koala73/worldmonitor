@@ -16,7 +16,7 @@ import { CANADA_ROAD_SOURCES } from '../src/services/canada-roads-core';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(root, rel), 'utf8');
 
-const roadsSrc = read('src/services/canada-roads.ts');
+const roadsSrc = read('src/services/canada-roads-freshness.ts');
 const freshnessSrc = read('src/services/data-freshness.ts');
 const loaderSrc = read('src/app/data-loader.ts');
 const panelsSrc = read('src/config/panels.ts');

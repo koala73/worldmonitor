@@ -5,34 +5,14 @@
 // 2023 World Oil Transit Chokepoints table shared with
 // scripts/seed-chokepoint-baselines.mjs.
 
+import { CHOKEPOINT_COUNTRY_CODES } from '../shared/chokepoint-countries.js';
 import { buildEiaOilTransitBaselines } from './chokepoint-eia-baselines.mjs';
 
 export const CHOKEPOINT_PAGE_CONTENT_PATH = 'scripts/chokepoint-page-content.mjs';
 
-// The four terms of the published disruption score, in formula order, named
-// once so no surface has to restate them. Every label must say enough for a
-// reader to map it onto a metric we publish: an anomaly bonus named without its
-// source is what left a war-zone score of 70 unreconstructable from the page
-// showing it (#7614). The hub FAQ renders from this list; the methodology page,
-// the blog explainer and the detail-page score driver are held to it by
-// tests/crawlable-corpus.test.mjs, which also reds when the server-side score
-// assembly grows a term no label here accounts for.
-export const CHOKEPOINT_SCORE_INPUTS = Object.freeze([
-  { id: 'threat', label: 'a baseline geopolitical threat weight' },
-  { id: 'warnings', label: 'active NGA navigational warnings' },
-  { id: 'ais', label: 'AIS congestion severity' },
-  { id: 'anomaly', label: 'a transit anomaly bonus when PortWatch daily transits drop sharply under high-threat conditions' },
-]);
-
-// Metrics a chokepoint page displays that never move the score, published
-// beside the inputs so a reader cannot infer that a visible number fed the
-// badge. Note the split inside PortWatch: the anomaly bonus reads its daily
-// transit history, while the week-over-week figure is presentation only.
-export const CHOKEPOINT_SCORE_CONTEXT_ONLY = Object.freeze([
-  'AIS event counts',
-  'relay transit counts',
-  'PortWatch week-over-week movement',
-]);
+// The score inputs live in the middleware-safe hub module so the live hub FAQ
+// can restate them at request time; re-exported here for existing importers.
+export { CHOKEPOINT_SCORE_CONTEXT_ONLY, CHOKEPOINT_SCORE_INPUTS } from './chokepoint-hub-live.mjs';
 
 // Committed observation dates for Dataset temporalCoverage and <time datetime>
 // stamps. Docker corpus builds exclude `.git`, so gitFileLastmod() is null
@@ -86,7 +66,7 @@ const CONFLICT_GUIDE = {
 export const CHOKEPOINT_CONTENT = {
   suez: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE, EARLY_WARNING_TUTORIAL, SUPPLY_CHAIN_DASHBOARD, SCENARIO_GUIDE, COMMODITY_GUIDE, COUNTRY_RISK_WORKFLOW],
-    countryCodes: ['EG'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.suez,
     crisisSlugs: ['red-sea-security'],
     region: 'Mediterranean ↔ Red Sea',
     glossarySlug: 'suez-canal',
@@ -112,7 +92,7 @@ export const CHOKEPOINT_CONTENT = {
   },
   malacca_strait: {
     editorialLinks: [MARITIME_EXPLAINER, SUPPLY_CHAIN_DASHBOARD],
-    countryCodes: ['MY', 'ID', 'SG'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.malacca_strait,
     region: 'Indian Ocean ↔ South China Sea',
     glossarySlug: 'strait-of-malacca',
     whyHeading: 'Why is the Strait of Malacca East Asia’s default energy and container gate?',
@@ -136,7 +116,7 @@ export const CHOKEPOINT_CONTENT = {
     ],
   },
   hormuz_strait: {
-    countryCodes: ['IR', 'OM', 'BH', 'KW', 'QA', 'SA', 'AE'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.hormuz_strait,
     crisisSlugs: ['hormuz-gulf-security', 'iran-israel-escalation'],
     editorialLinks: [
       MARITIME_EXPLAINER,
@@ -149,6 +129,21 @@ export const CHOKEPOINT_CONTENT = {
     ],
     region: 'Persian Gulf ↔ Gulf of Oman',
     glossarySlug: 'strait-of-hormuz',
+    // The H1 carries "is the Strait of Hormuz open"; the title and description
+    // carry the ship-count question the live reading also answers. With the
+    // open question in all three, search returned other sites for "how many
+    // ships are passing through Hormuz compared with normal" and never this page.
+    // answerHead states the reading itself in both: the traffic band, ships per
+    // day as a share of normal, the PortWatch day and the disruption score
+    // (chokepointAnswerHead). The engines that cited other Hormuz pages first
+    // in the 2026-11-26 audit all had the answer in the title. The static pair
+    // below stands in when the reading has no year-earlier share. "Normal" is
+    // the year-earlier level, which only Hormuz can call normal.
+    answerHead: true,
+    metaTitle: 'Strait of Hormuz Ships per Day vs Normal | World Monitor',
+    metaDescription:
+      'How many ships cross the Strait of Hormuz today? IMF PortWatch daily transits against the year-earlier normal, a live disruption score and navigation warnings.',
+    heading: 'Is the Strait of Hormuz open?',
     whyHeading: 'Why is the Strait of Hormuz the most watched energy chokepoint?',
     blurb:
       'The Strait of Hormuz is the narrow waterway connecting the Persian Gulf to the Gulf of Oman and the open ocean. It is the single most closely watched energy chokepoint on Earth: about 20% of the world’s seaborne crude oil — and a large share of LNG — has no alternative route out of the Gulf.',
@@ -160,20 +155,26 @@ export const CHOKEPOINT_CONTENT = {
       'There is no second strait out of the Gulf. Overland bypass pipelines can move a fraction of crude to the Red Sea or Gulf of Oman, but they do not carry the LNG that Ras Laffan loads, and they do not recreate the 21.0 million barrels a day in the EIA 2023 World Oil Transit Chokepoints Hormuz row. World Monitor therefore enables the energy shock model on this waterway and keeps a dedicated transit research report in /research/.',
     faqs: [
       {
-        question: 'Is there a sea route that avoids the Strait of Hormuz?',
-        answer: 'No. Gulf exports that leave by ship must use Hormuz. Bypass pipelines move some crude overland; they are not a second seaborne strait and they do not move Qatar’s LNG.',
+        question: 'Is the Strait of Hormuz open right now?',
+        answer: 'This page’s live reading at the top gives the current disruption score, active navigational warnings and the latest IMF PortWatch daily transit count with its publication lag. The score is a risk signal, not an official open or closed declaration.',
       },
       {
-        question: 'Does World Monitor model an energy shock for Hormuz?',
-        answer: 'Yes. Hormuz is shock-model supported. The committed EIA 2023 baseline is 21.0 million barrels a day, the largest row in that seven-waterway series.',
+        question: 'How many ships pass through the Strait of Hormuz each day?',
+        answer: 'The live reading at the top of this page gives the latest IMF PortWatch daily transit count, the seven-day average, and that average as a percentage of the daily average over the twelve months that ended a year earlier. The reading names that baseline period. PortWatch publishes several days behind, so the reading also states the date of the latest count.',
       },
     ],
   },
   bab_el_mandeb: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE, EARLY_WARNING_TUTORIAL, SUPPLY_CHAIN_DASHBOARD, SCENARIO_GUIDE],
-    countryCodes: ['YE', 'DJ', 'ER'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.bab_el_mandeb,
     crisisSlugs: ['red-sea-security'],
     region: 'Red Sea ↔ Gulf of Aden',
+    // "bab el mandeb transit" is this page's largest search query, so the
+    // title keeps the word. The comparison is called a year ago, never normal:
+    // the year-earlier baseline here was already depressed by Red Sea attacks.
+    metaTitle: 'Bab el-Mandeb Ship Transits vs a Year Ago | World Monitor',
+    metaDescription:
+      'How many ships cross Bab el-Mandeb today? IMF PortWatch daily transits against the year-earlier average, plus live disruption risk and Red Sea security signals.',
     whyHeading: 'Why do Suez sailings also have to clear Bab el-Mandeb?',
     blurb:
       'Bab el-Mandeb is the strait between the Horn of Africa and the Arabian Peninsula that connects the Red Sea to the Gulf of Aden and the Indian Ocean. Every ship using the Suez Canal route also transits Bab el-Mandeb, so attacks or instability here push traffic onto the far longer Cape of Good Hope route.',
@@ -189,15 +190,18 @@ export const CHOKEPOINT_CONTENT = {
         answer: 'Not on a voyage between the Indian Ocean and the Mediterranean. The Red Sea has one southern gate. Intra-Red Sea moves are a different geography.',
       },
       {
-        question: 'Does World Monitor model an energy shock for Bab el-Mandeb?',
-        answer: 'Yes. It is one of the four shock-model chokepoints. The EIA 2023 World Oil Transit Chokepoints baseline is 6.2 million barrels a day.',
+        question: 'How many ships pass through Bab el-Mandeb each day?',
+        answer: 'The live reading at the top of this page gives the latest IMF PortWatch daily transit count, the seven-day average, and that average as a percentage of the daily average over the twelve months that ended a year earlier. The reading names that baseline period. Traffic here was already below its pre-crisis level in that baseline, so a reading near 100% means steady, not back to normal. PortWatch publishes several days behind, so the reading also states the date of the latest count.',
       },
     ],
   },
   panama: {
     editorialLinks: [MARITIME_EXPLAINER, SUPPLY_CHAIN_DASHBOARD, SCENARIO_GUIDE],
-    countryCodes: ['PA'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.panama,
     region: 'Atlantic ↔ Pacific',
+    metaTitle: 'Panama Canal Status: Drought & Transits | World Monitor',
+    metaDescription:
+      'Panama Canal status: live disruption risk and AIS warnings for the Atlantic-Pacific lock canal, where Gatún Lake drought can cut daily transits and ship draft.',
     whyHeading: 'Why can drought close the Panama Canal when both oceans are open?',
     blurb:
       'The Panama Canal cuts across the Isthmus of Panama to link the Atlantic and Pacific oceans, saving vessels the long voyage around South America. Its lock system depends on freshwater from Gatún Lake, so drought can throttle daily transits and reshape Asia–US East Coast routing.',
@@ -220,7 +224,7 @@ export const CHOKEPOINT_CONTENT = {
   },
   taiwan_strait: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE, SCENARIO_GUIDE, COUNTRY_RISK_WORKFLOW, CONFLICT_GUIDE],
-    countryCodes: ['TW', 'CN'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.taiwan_strait,
     region: 'East China Sea ↔ South China Sea',
     whyHeading: 'Why does military tension in the Taiwan Strait hit containers first?',
     blurb:
@@ -244,7 +248,7 @@ export const CHOKEPOINT_CONTENT = {
   },
   cape_of_good_hope: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE, EARLY_WARNING_TUTORIAL, COMMODITY_GUIDE],
-    countryCodes: ['ZA'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.cape_of_good_hope,
     region: 'Atlantic ↔ Indian Ocean',
     whyHeading: 'When is the Cape of Good Hope a chokepoint rather than just a longer road?',
     blurb:
@@ -268,7 +272,7 @@ export const CHOKEPOINT_CONTENT = {
   },
   gibraltar: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE],
-    countryCodes: ['ES', 'MA'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.gibraltar,
     region: 'Atlantic ↔ Mediterranean',
     whyHeading: 'Why does every Suez–Europe loop still have to use Gibraltar?',
     blurb:
@@ -292,7 +296,7 @@ export const CHOKEPOINT_CONTENT = {
   },
   bosphorus: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE],
-    countryCodes: ['TR'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.bosphorus,
     crisisSlugs: ['ukraine-war'],
     region: 'Black Sea ↔ Sea of Marmara',
     whyHeading: 'Why can the Montreux Convention close the Bosporus to more than grain?',
@@ -317,8 +321,11 @@ export const CHOKEPOINT_CONTENT = {
   },
   korea_strait: {
     editorialLinks: [MARITIME_EXPLAINER],
-    countryCodes: ['KR', 'JP'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.korea_strait,
     region: 'East China Sea ↔ Sea of Japan',
+    metaTitle: 'Korea Strait (Tsushima Strait) Status | World Monitor',
+    metaDescription:
+      'Korea Strait status: live disruption risk and AIS warnings for the Tsushima passage between South Korea and Japan, linking the East China Sea and Sea of Japan.',
     whyHeading: 'Why watch the Korea Strait if no modelled trade corridor is mapped?',
     blurb:
       'The Korea Strait lies between the Korean Peninsula and the Japanese islands, linking the East China Sea to the Sea of Japan. It is a key passage for North Asian container and energy traffic and a closely watched naval corridor.',
@@ -341,7 +348,7 @@ export const CHOKEPOINT_CONTENT = {
   },
   dover_strait: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE],
-    countryCodes: ['GB', 'FR'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.dover_strait,
     region: 'English Channel ↔ North Sea',
     whyHeading: 'Why is Dover among the busiest lanes if World Monitor maps no corridor row?',
     blurb:
@@ -365,9 +372,12 @@ export const CHOKEPOINT_CONTENT = {
   },
   kerch_strait: {
     editorialLinks: [MARITIME_EXPLAINER, TRADE_ROUTE_GUIDE],
-    countryCodes: ['UA', 'RU'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.kerch_strait,
     crisisSlugs: ['ukraine-war'],
     region: 'Black Sea ↔ Sea of Azov',
+    metaTitle: 'Kerch Strait Status: Bridge & Sea of Azov | World Monitor',
+    metaDescription:
+      'Kerch Strait status: live disruption risk, navigational warnings and AIS congestion on the only sea route from the Black Sea to the Sea of Azov, by its bridge.',
     whyHeading: 'Why does control of the Kerch Strait gate Azov-basin trade?',
     blurb:
       'The Kerch Strait connects the Black Sea to the Sea of Azov and is the only sea route to the Azov ports of Ukraine and Russia. It has been a repeated flashpoint in the Russia–Ukraine conflict, where control of the strait directly gates Azov-basin trade.',
@@ -390,8 +400,11 @@ export const CHOKEPOINT_CONTENT = {
   },
   lombok_strait: {
     editorialLinks: [MARITIME_EXPLAINER],
-    countryCodes: ['ID'],
+    countryCodes: CHOKEPOINT_COUNTRY_CODES.lombok_strait,
     region: 'Indian Ocean ↔ Java Sea',
+    metaTitle: 'Lombok Strait Status: Malacca Bypass | World Monitor',
+    metaDescription:
+      'Lombok Strait status: live disruption risk and AIS warnings for the deep-water route between Bali and Lombok that large bulk carriers use instead of Malacca.',
     whyHeading: 'When do ships choose Lombok instead of Malacca?',
     blurb:
       'The Lombok Strait, between Bali and Lombok, is a deep-water alternative to the Malacca–Singapore route. It is favoured by the largest, deepest-draft bulk carriers and serves as a relief valve when Malacca is congested or disrupted.',

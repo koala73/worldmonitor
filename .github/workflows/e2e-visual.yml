@@ -3,6 +3,7 @@ name: E2E Visual
 # Intentionally NOT named "Test". Deploy-gate aggregates every job of Test /
 # Typecheck / Lint Code / Security Audit / Stacked Merge Guard into the required `gate` check.
 # Visual goldens and the chrome gallery are evidence, not a merge blocker.
+# No push trigger: main gets one nightly run instead of one per merge.
 
 on:
   pull_request:
@@ -18,8 +19,6 @@ on:
       - '.github/workflows/e2e-visual.yml'
       - '.github/workflows/publish-e2e-screenshots.yml'
       - 'scripts/playwright-screenshot-gallery.mjs'
-  push:
-    branches: [main]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -44,16 +43,14 @@ concurrency:
 jobs:
   visual-goldens:
     name: visual-goldens
-    # Skip ordinary main pushes. Goldens stay on map-touching PRs, nightly,
-    # and manual dispatch so SwiftShader flake cannot sit on the hot path.
     if: >-
-      github.event_name != 'push' &&
-      (github.event_name != 'workflow_dispatch' || inputs.suite == 'both' || inputs.suite == 'visual-goldens')
+      (github.event_name != 'workflow_dispatch' || inputs.suite == 'both' || inputs.suite == 'visual-goldens') &&
+      (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -76,6 +73,7 @@ jobs:
         run: npm run test:e2e:visual:full
       - name: Upload full visual-goldens Playwright artifacts
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: playwright-visual-goldens-full-${{ github.run_id }}-${{ github.run_attempt }}
@@ -87,6 +85,7 @@ jobs:
         run: npm run test:e2e:visual:tech
       - name: Upload tech visual-goldens Playwright artifacts
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: playwright-visual-goldens-tech-${{ github.run_id }}-${{ github.run_attempt }}
@@ -96,12 +95,12 @@ jobs:
 
   chrome-gallery:
     name: chrome-gallery
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.suite == 'both' || inputs.suite == 'chrome' }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.suite == 'both' || inputs.suite == 'chrome') && (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -123,6 +122,7 @@ jobs:
         run: npm run test:e2e:chrome
       - name: Upload chrome Playwright artifacts
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: playwright-chrome-${{ github.run_id }}-${{ github.run_attempt }}

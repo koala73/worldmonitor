@@ -121,6 +121,16 @@ describe('api/_upstash-json.js deployment key prefix mechanics (#7674)', () => {
     ]);
   });
 
+  it('redisPipeline prefixes every key in MGET unless raw', async () => {
+    stubUpstash();
+    await upstash.redisPipeline([['MGET', 'app:a', 'app:b']]);
+    await upstash.redisPipeline([['MGET', 'seed:a', 'seed:b']], 5_000, true);
+    assert.deepEqual(pipelineBodies, [
+      [['MGET', `${PREFIX}app:a`, `${PREFIX}app:b`]],
+      [['MGET', 'seed:a', 'seed:b']],
+    ]);
+  });
+
   it('setCachedData writes prefixed by default and verbatim when raw', async () => {
     stubUpstash();
     await upstash.setCachedData('app:owned:v1', { x: 1 }, 60);
@@ -135,19 +145,21 @@ describe('api/_upstash-json.js deployment key prefix mechanics (#7674)', () => {
     stubUpstash();
     await upstash.redisPipeline([
       ['GET', 'app:a'],
+      ['MGET', 'app:e', 'app:f'],
       ['SET', 'app:b', '1', 'EX', '60'],
       ['INCR', 'app:c'],
       ['ZRANGE', 'app:d', '0', '-1'],
     ]);
-    await upstash.redisPipeline([['GET', 'seed:a']], 5_000, true);
+    await upstash.redisPipeline([['GET', 'seed:a'], ['MGET', 'seed:b', 'seed:c']], 5_000, true);
     assert.deepEqual(pipelineBodies, [
       [
         ['GET', `${PREFIX}app:a`],
+        ['MGET', `${PREFIX}app:e`, `${PREFIX}app:f`],
         ['SET', `${PREFIX}app:b`, '1', 'EX', '60'],
         ['INCR', `${PREFIX}app:c`],
         ['ZRANGE', `${PREFIX}app:d`, '0', '-1'],
       ],
-      [['GET', 'seed:a']],
+      [['GET', 'seed:a'], ['MGET', 'seed:b', 'seed:c']],
     ]);
   });
 
@@ -225,6 +237,17 @@ describe('api/_upstash-json.js deployment key prefix mechanics (#7674)', () => {
         assert.equal(upstash.getKeyPrefix(), serverRedis.getKeyPrefix(),
           `api and server prefixes must agree for VERCEL_ENV=${env ?? '<unset>'}`);
       }
+
+      process.env.VERCEL_ENV = 'preview';
+      process.env.VERCEL_GIT_COMMIT_SHA = SHA;
+      serverRedis.__resetKeyPrefixCacheForTests();
+      stubUpstash();
+      await serverRedis.runRedisPipeline([['MGET', 'app:e', 'app:f']]);
+      await serverRedis.runRedisPipeline([['MGET', 'seed:b', 'seed:c']], true);
+      assert.deepEqual(pipelineBodies, [
+        [['MGET', `${PREFIX}app:e`, `${PREFIX}app:f`]],
+        [['MGET', 'seed:b', 'seed:c']],
+      ], 'server/_shared/redis.ts runRedisPipeline must mirror MGET multi-key prefixing');
     } finally {
       if (savedEnv === undefined) delete process.env.VERCEL_ENV;
       else process.env.VERCEL_ENV = savedEnv;
@@ -239,9 +262,17 @@ describe('isAppOwnedRedisKey (#7674)', () => {
   it('names the route-owned exceptions and leaves the seeder fleet raw', () => {
     assert.equal(isAppOwnedRedisKey('temporal:anomalies:v1'), true);
     assert.equal(isAppOwnedRedisKey('seed-meta:temporal:anomalies'), true);
-    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:v8'), true);
-    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:stale:v8'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:v14'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:stale:v14'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:rejected:v14'), true);
     assert.equal(isAppOwnedRedisKey('seed-meta:intelligence:risk-scores'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:history:IR'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:history:US'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:history:index'), true);
+    assert.equal(isAppOwnedRedisKey('seed-meta:intelligence:risk-scores-history'), true);
+    assert.equal(isAppOwnedRedisKey('seed-activated:intelligence:risk-scores-history'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:history:IR:extra'), false);
+    assert.equal(isAppOwnedRedisKey('risk:scores:history:ir'), false);
     assert.equal(isAppOwnedRedisKey('supply_chain:chokepoints:v4'), true);
     assert.equal(isAppOwnedRedisKey('seed-meta:supply_chain:chokepoints'), true);
     assert.equal(isAppOwnedRedisKey('cable-health-v1'), true);
@@ -337,7 +368,7 @@ describe('mcp get_keyword_spikes reads and writes the preview namespace (#7674)'
 
 describe('health sweep classifies the temporal producer keys into the preview namespace (#7674)', () => {
   it('temporal data + stamp are prefixed; every seeder key and marker stays raw', async () => {
-    const { handleHealth } = await import('../api/health.js');
+    const { handleHealth, __testing__ } = await import('../api/health.js');
     process.env.WORLDMONITOR_VALID_KEYS = 'prefix-health-test-key';
 
     globalThis.fetch = (async (input, init = {}) => {
@@ -380,7 +411,9 @@ describe('health sweep classifies the temporal producer keys into the preview na
     // start with the prefix, so the verdict paths must contain exactly one.
     const verdictSnapshotKeys = pipelineBodies
       .flat()
-      .map((command) => String(command[1]))
+      .flatMap((command) => command[0] === 'EVAL'
+        ? command.slice(3, 3 + Number(command[2])).map(String)
+        : [String(command[1])])
       .filter((key) => key.includes('health:verdict'));
     assert.ok(
       verdictSnapshotKeys.some((key) => key === `${PREFIX}health:verdict:v2`
@@ -391,6 +424,14 @@ describe('health sweep classifies the temporal producer keys into the preview na
       verdictSnapshotKeys.every((key) => key.indexOf(PREFIX) === key.lastIndexOf(PREFIX)),
       'no verdict key may carry the deployment prefix twice',
     );
+
+    const snapshotWriteKeys = pipelineBodies.flat()
+      .filter((command) => command[0] === 'EVAL' && command[1] === __testing__.HEALTH_VERDICT_WRITE_SNAPSHOT_SCRIPT)
+      .flatMap((command) => command.slice(4, 6));
+    assert.deepEqual(snapshotWriteKeys.sort(), [
+      `${PREFIX}health:verdict:v2`,
+      `${PREFIX}health:verdict:compact:v2`,
+    ].sort(), 'both fenced snapshot writes must use this deployment namespace');
 
     // The sweep is the pipeline that starts with the data-key STRLEN/LLEN
     // commands.
@@ -522,7 +563,7 @@ describe('brief envelopes stay raw under preview (#7674)', () => {
     ));
     // Miss → the route's documented 404; the assertion is about the KEY.
     assert.equal(res.status, 404);
-    assert.deepEqual(getPaths, [`brief:${userId}:${issueDate}`],
-      'the seeder-composed envelope must be read raw — a prefixed read would 404 every preview brief');
+    assert.deepEqual([...getPaths].sort(), [`brief:l10n:${userId}:${issueDate}`, `brief:${userId}:${issueDate}`].sort(),
+      'the seeder-composed envelope and its localized sibling must be read raw — a prefixed read would 404 every preview brief');
   });
 });

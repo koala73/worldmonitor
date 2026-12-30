@@ -2,6 +2,7 @@ import { Panel } from './Panel';
 import type { NewsItem } from '@/types';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { getLocale } from '@/services/i18n';
 
 
 /**
@@ -40,7 +41,7 @@ export class HeroSpotlightPanel extends Panel {
       : '';
 
     // Time formatting
-    const timeStr = item.pubDate.toLocaleDateString(undefined, {
+    const timeStr = item.pubDate.toLocaleDateString(getLocale(), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',

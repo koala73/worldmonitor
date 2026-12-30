@@ -7,11 +7,13 @@ import type {
 
 import {
   getCachedJson,
+  getKeyPrefix,
   readCachedJson,
   setCachedJson,
   setCachedJsonIfAbsent,
+  type CacheReadResult,
 } from '../../../_shared/redis';
-import { resolveFireDetectionTotalCount } from '../../../../src/services/wildfires/payload';
+import { summarizeWildfireDetections } from '../../../../scripts/shared/wildfire-fires-summary.mjs';
 import {
   BASELINE_TTL,
   MIN_SAMPLES,
@@ -37,6 +39,30 @@ interface AnomalySnapshot {
   anomalies: TemporalAnomalyProto[];
   trackedTypes: string[];
   computedAt: string;
+}
+
+// One deployment per isolate. A Redis eviction or replacement can be hidden
+// here for up to 60s. Downstream HTTP caches can extend that visibility lag.
+let snapshotL1: { prefix: string; loadedAt: number; expiresAt: number; snapshot: AnomalySnapshot } | null = null;
+
+export function __resetTemporalAnomaliesL1ForTests(): void {
+  snapshotL1 = null;
+}
+
+function snapshotCachePrefix(): string | null {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') return null;
+  if (process.env.WM_TEST_ENABLE_L1_CACHE !== '1' && (process.env.NODE_TEST_CONTEXT || process.env.VITEST)) return null;
+  return getKeyPrefix();
+}
+
+function hasSnapshotShape(snapshot: AnomalySnapshot): boolean {
+  return typeof snapshot.computedAt === 'string'
+    && Array.isArray(snapshot.trackedTypes) && snapshot.trackedTypes.every(type => typeof type === 'string')
+    && Array.isArray(snapshot.anomalies) && snapshot.anomalies.every(item =>
+      item != null && typeof item.type === 'string' && typeof item.region === 'string'
+      && typeof item.severity === 'string' && typeof item.message === 'string'
+      && Number.isFinite(item.currentCount) && Number.isFinite(item.expectedCount)
+      && Number.isFinite(item.zScore) && Number.isFinite(item.multiplier));
 }
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -65,6 +91,24 @@ function formatMessage(type: string, count: number, mean: number, multiplier: nu
 
 async function tryAcquireLock(): Promise<boolean> {
   return setCachedJsonIfAbsent(BASELINE_LOCK_KEY, 1, BASELINE_LOCK_TTL);
+}
+
+/**
+ * The fires count source is the derived summary (#9509). seed-fire-detections
+ * writes it right after the canonical key in the same run, so a miss means the
+ * reader deployed before the seeder's next tick or that extra-key write failed:
+ * recompute the projection from the canonical key then, and only then. A
+ * present-but-unusable summary keeps its own verdict, a read error on either
+ * key stays an error, and a canonical payload that cannot be summarized is
+ * handed over as read so the parser rejects it: present and undatable, which
+ * fails the content clock closed, never "absent".
+ */
+async function readFiresSummary(summaryKey: string): Promise<CacheReadResult> {
+  const summary = await readCachedJson(summaryKey, true);
+  if (summary.status !== 'miss') return summary;
+  const canonical = await readCachedJson('wildfire:fires:v1', true);
+  if (canonical.status !== 'hit') return canonical;
+  return { status: 'hit', value: summarizeWildfireDetections(canonical.value) ?? canonical.value };
 }
 
 /**
@@ -201,15 +245,14 @@ async function writeTemporalAnomaliesSeedMeta(
  */
 const COUNT_EXTRACTORS: Record<keyof CountSourcePayloads, (data: Record<string, unknown>) => number> = {
   news: (data) => (data.topStories as unknown[] | undefined)?.length ?? 0,
-  satellite_fires: (data) =>
-    // wildfire:fires:v1 is itself capped at WILDFIRE_CANONICAL_DETECTION_LIMIT (#5866)
-    // and carries the pre-cap FIRMS total in `pagination`. Counting the array instead
-    // would saturate this baseline at the cap, silently flattening every fire-volume
-    // anomaly above it — the z-score would read "normal" during a record fire season.
-    resolveFireDetectionTotalCount({
-      fireDetections: (data.fireDetections as unknown[] | undefined) ?? [],
-      pagination: data.pagination as { totalCount?: number } | undefined,
-    }),
+  // The summary's totalCount is the pre-cap total: wildfire:fires:v1 is capped at
+  // WILDFIRE_CANONICAL_DETECTION_LIMIT (#5866), and counting a capped array would
+  // saturate this baseline at the cap, flattening every fire-volume anomaly above
+  // it — the z-score would read "normal" during a record fire season.
+  satellite_fires: (data) => {
+    const total = Number(data.totalCount);
+    return Number.isFinite(total) && total >= 0 ? total : 0;
+  },
   // military:flights:v1 is a RAW payload (no seed envelope): the globally
   // tracked military flights from the seeder/RPC producer.
   military_flights: (data) => (data.flights as unknown[] | undefined)?.length ?? 0,
@@ -236,22 +279,37 @@ const COUNT_EXTRACTORS: Record<keyof CountSourcePayloads, (data: Record<string, 
 };
 
 export async function listTemporalAnomalies(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   _req: ListTemporalAnomaliesRequest,
 ): Promise<ListTemporalAnomaliesResponse> {
   try {
-    // HOT PATH — exactly ONE Redis round trip, no writes.
-    //
-    // This previously re-SET the snapshot and re-stamped seed-meta on every cache
-    // hit, which cost two further serial round trips on ~200k requests/day. Against
-    // a single-region store those round trips dominate the response: measured p50
-    // was ~3x the caller's RTT to us-east (12ms in iad1, 384ms in fra1, 1077ms in
-    // hkg1). The stamp is now written only by a successful rebuild below, so it
-    // reports "the data was rebuilt recently" instead of "somebody asked recently".
+    const prefix = snapshotCachePrefix();
+    if (snapshotL1 && snapshotL1.prefix === prefix) {
+      const now = Date.now();
+      // The infrastructure warmer checks Redis on behalf of direct readers.
+      const revalidate = ctx.request?.headers.get('cache-control')?.split(',').some(v => v.trim().toLowerCase() === 'no-cache');
+      if (!revalidate && now >= snapshotL1.loadedAt && now < snapshotL1.expiresAt) return structuredClone(snapshotL1.snapshot);
+      snapshotL1 = null;
+    }
+
+    // Only a prefixed Redis read can populate L1. Never extend the rebuild
+    // deadline or bypass the next read after a local rebuild or lock loss.
     const cached = await getCachedJson(TEMPORAL_ANOMALIES_KEY) as AnomalySnapshot | null;
     if (cached?.computedAt) {
-      const age = Date.now() - new Date(cached.computedAt).getTime();
-      if (age < TEMPORAL_ANOMALIES_REBUILD_AFTER_MS) return cached;
+      const loadedAt = Date.now();
+      const computedAt = new Date(cached.computedAt).getTime();
+      const rebuildAt = computedAt + TEMPORAL_ANOMALIES_REBUILD_AFTER_MS;
+      if (Number.isFinite(computedAt) && loadedAt < rebuildAt) {
+        if (prefix !== null && computedAt <= loadedAt && hasSnapshotShape(cached)) {
+          snapshotL1 = {
+            prefix,
+            loadedAt,
+            expiresAt: Math.min(loadedAt + 60_000, rebuildAt),
+            snapshot: structuredClone(cached),
+          };
+        }
+        return cached;
+      }
     }
 
     const lockAcquired = await tryAcquireLock();
@@ -283,7 +341,9 @@ export async function listTemporalAnomalies(
           // Railway seeders (same convention as every other seed-key read in
           // server/). The prefixing default made preview rebuilds request
           // rows nothing ever writes, silently emptying the route (#7575).
-          await readCachedJson(sourceKey, true),
+          type === 'satellite_fires'
+            ? await readFiresSummary(sourceKey)
+            : await readCachedJson(sourceKey, true),
         ] as const),
       );
       const erroredSourceTypes = countReads
@@ -299,6 +359,9 @@ export async function listTemporalAnomalies(
         // contract — the strict clock fail-closes on any configured source
         // that was not read this cycle.
         countPayloads[type as keyof CountSourcePayloads] = data;
+        // A posture published without AIS counts only the USNI roster. Folding
+        // that lower total in would corrupt the baseline.
+        if (type === 'vessels' && data.aisAvailable === false) continue;
         counts[type] = COUNT_EXTRACTORS[type as keyof CountSourcePayloads](data);
       }
 

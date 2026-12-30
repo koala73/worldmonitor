@@ -72,9 +72,25 @@ function parseProxyConfig(raw) {
  * silently exits on 10043, while a negative index resolves to 10000 — below
  * the sticky floor and not a sticky exit at all.
  */
-function parseProxyConfigForAttempt(raw, attempt = 0) {
+function pinDecodoCountryAuth(auth, host, country) {
+  if (!country) return auth;
+  const code = String(country).trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(code)) throw new Error(`invalid proxy country code: ${country}`);
+  const normalizedHost = String(host || '').toLowerCase().replace(/\.$/u, '');
+  if (!auth || !/(^|\.)decodo\.com$/.test(normalizedHost)) return auth;
+  const colon = auth.indexOf(':');
+  if (colon <= 0) return auth;
+  const user = auth.slice(0, colon);
+  const pass = auth.slice(colon + 1);
+  if (/-country-/i.test(user)) return auth;
+  const pinnedUser = `${user.startsWith('user-') ? user : `user-${user}`}-country-${code}`;
+  return `${pinnedUser}:${pass}`;
+}
+
+function parseProxyConfigForAttempt(raw, attempt = 0, { country } = {}) {
   const config = parseProxyConfig(raw);
   if (!config) return null;
+  const auth = pinDecodoCountryAuth(config.auth, config.host, country);
   const index = Number.isFinite(Number(attempt)) ? Math.max(0, Math.trunc(Number(attempt))) : 0;
   const port = Number(config.port);
   // Normalize for provider detection only: the host:port:user:pass form keeps
@@ -88,15 +104,49 @@ function parseProxyConfigForAttempt(raw, attempt = 0) {
     || port < range[0]
     || port > range[1]
   ) {
-    return config;
+    return auth === config.auth ? config : { ...config, auth };
   }
 
   const [minPort, maxPort] = range;
   const stickyPortCount = maxPort - minPort + 1;
   return {
     ...config,
+    auth,
     port: minPort + ((port - minPort + index) % stickyPortCount),
   };
+}
+
+/**
+ * The curl -x URL for OREF. OREF answers only Israeli IPs, so a Decodo login
+ * (normally the shared PROXY_URL) gets Decodo's Israel-targeted username,
+ * `user-<name>-country-il`. That lets OREF reuse the one residential login
+ * instead of keeping its own copy. A username that already names a country is
+ * kept as configured. Other providers keep their legacy pass-through.
+ *
+ * The route is built by curlProxyString, like every other curl caller, so the
+ * configured TLS transport and the Decodo curl host carry over. Credentials
+ * are encoded once: URL and host:port:user:pass inputs are encoded here, and
+ * the bare user:pass@host form, which is already URL-shaped, is kept as is.
+ */
+function resolveOrefProxyUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const legacy = value.includes('://') ? value : `http://${value}`;
+  const cfg = parseProxyConfig(value);
+  const host = String(cfg?.host || '').toLowerCase().replace(/\.$/u, '');
+  if (!cfg?.auth || !/(^|\.)decodo\.com$/.test(host)) return legacy;
+  const pinnedAuth = pinDecodoCountryAuth(cfg.auth, cfg.host, 'il');
+  const colon = pinnedAuth.indexOf(':');
+  let user = pinnedAuth.slice(0, colon);
+  let pass = pinnedAuth.slice(colon + 1);
+  // A URL's credentials were decoded by the parser and host:port:user:pass
+  // carries raw text, so both are encoded here exactly once. Only the bare
+  // user:pass@host:port form is already URL-shaped and passes verbatim.
+  if (/^https?:\/\//i.test(value) || !value.includes('@')) {
+    user = encodeURIComponent(user);
+    pass = encodeURIComponent(pass);
+  }
+  return curlProxyString({ ...cfg, auth: `${user}:${pass}` });
 }
 
 /**
@@ -116,7 +166,7 @@ function resolveProxyConfigWithFallback() {
 }
 
 /**
- * Returns proxy as "user:pass@host:port" string for use with curl -x.
+ * Returns a proxy URL for curl -x, preserving the configured TLS transport.
  * Decodo: gate.decodo.com → us.decodo.com (curl endpoint differs from CONNECT endpoint).
  * Returns empty string if no proxy configured.
  */
@@ -138,7 +188,8 @@ function resolveProxyString(raw = process.env.PROXY_URL || '') {
 function curlProxyString(cfg) {
   const normalizedHost = String(cfg.host || '').toLowerCase().replace(/\.$/u, '');
   const host = normalizedHost === DECODO_GATE_HOST ? DECODO_CURL_HOST : cfg.host;
-  return cfg.auth ? `${cfg.auth}@${host}:${cfg.port}` : `${host}:${cfg.port}`;
+  const base = cfg.auth ? `${cfg.auth}@${host}:${cfg.port}` : `${host}:${cfg.port}`;
+  return `${cfg.tls ? 'https' : 'http'}://${base}`;
 }
 
 /**
@@ -285,11 +336,17 @@ function proxyConnectTunnel(targetHostname, proxyConfig, { timeoutMs = 20_000, t
   });
 }
 
-function readBoundedResponseStream(stream, maxResponseBytes = Infinity) {
+function readBoundedResponseStream(stream, maxResponseBytes = Infinity, truncateAtLimit = false) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let responseBytes = 0;
     stream.on('data', (chunk) => {
+      if (truncateAtLimit && responseBytes + chunk.byteLength >= maxResponseBytes) {
+        chunks.push(chunk.subarray(0, maxResponseBytes - responseBytes));
+        stream.destroy();
+        resolve(Buffer.concat(chunks));
+        return;
+      }
       responseBytes += chunk.byteLength;
       if (responseBytes > maxResponseBytes) {
         stream.destroy();
@@ -311,6 +368,7 @@ function proxyFetch(url, proxyConfig, {
   method = 'GET',
   body = null,
   maxResponseBytes = Infinity,
+  truncateAtLimit = false,
   timeoutMs = 20_000,
   signal,
   connectTunnel = proxyConnectTunnel,
@@ -356,6 +414,10 @@ function proxyFetch(url, proxyConfig, {
 
       const req = requestFn({
         hostname: targetUrl.hostname,
+        // The tunnel is to :443. With only `createConnection` there is no agent,
+        // so Node would default to port 80 and send `Host: <host>:80` over TLS,
+        // which ENTSO-E rejects as an inconsistent request URL (HTTP 400).
+        defaultPort: 443,
         path: targetUrl.pathname + targetUrl.search,
         method,
         headers: reqHeaders,
@@ -369,7 +431,7 @@ function proxyFetch(url, proxyConfig, {
         if (enc === 'gzip') stream = resp.pipe(zlib.createGunzip());
         else if (enc === 'deflate') stream = resp.pipe(zlib.createInflate());
 
-        readBoundedResponseStream(stream, maxResponseBytes).then(
+        readBoundedResponseStream(stream, maxResponseBytes, truncateAtLimit).then(
           (buffer) => resolveOnce({
             ok: resp.statusCode >= 200 && resp.statusCode < 300,
             status: resp.statusCode,
@@ -397,6 +459,7 @@ module.exports = {
   parseProxyConfigForAttempt,
   resolveProxyConfig,
   resolveProxyConfigWithFallback,
+  resolveOrefProxyUrl,
   resolveProxyString,
   resolveProxyStringForAttempt,
   resolveProxyStringConnect,

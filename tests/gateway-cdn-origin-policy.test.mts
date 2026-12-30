@@ -2,10 +2,24 @@ import assert from 'node:assert/strict';
 import { afterEach, before, describe, it } from 'node:test';
 
 import { createDomainGateway } from '../server/gateway.ts';
+import { __resetRateLimitForTest } from '../server/_shared/rate-limit';
 import { issueSessionToken } from '../api/_session.js';
 
 const originalKeys = process.env.WORLDMONITOR_VALID_KEYS;
 const originalSecret = process.env.WM_SESSION_SECRET;
+const originalEnv = { ...process.env };
+const originalFetch = globalThis.fetch;
+
+function allowRateAdmission() {
+  process.env.UPSTASH_REDIS_REST_URL = 'https://cdn-policy-redis.invalid';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'fixture';
+  __resetRateLimitForTest();
+  globalThis.fetch = async (input, init) => {
+    assert.equal(new URL(String(input)).hostname, 'cdn-policy-redis.invalid');
+    const commands = JSON.parse(String(init?.body));
+    return Response.json(commands.map(() => ({ result: [29, 30] })));
+  };
+}
 
 // Anonymous browser access now requires a wms_ session token (issue #3541).
 // Tests mint one once and pass it on every "browser-like" request.
@@ -17,6 +31,12 @@ before(async () => {
 });
 
 afterEach(() => {
+  globalThis.fetch = originalFetch;
+  for (const key of ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']) {
+    if (originalEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = originalEnv[key];
+  }
+  __resetRateLimitForTest();
   if (originalKeys == null) delete process.env.WORLDMONITOR_VALID_KEYS;
   else process.env.WORLDMONITOR_VALID_KEYS = originalKeys;
   if (originalSecret == null) delete process.env.WM_SESSION_SECRET;
@@ -94,7 +114,19 @@ describe('gateway CDN origin policy', () => {
 
   it('avoids shared CDN caching for session-bearing preview origin GETs', async () => {
     const origin = 'https://worldmonitor-git-feature-eliewm.vercel.app';
-    const res = await requestPublicRoute(origin);
+    // Previews are trusted only as their own deployment (server/cors.ts).
+    const saved = [process.env.VERCEL_ENV, process.env.VERCEL_BRANCH_URL];
+    process.env.VERCEL_ENV = 'preview';
+    process.env.VERCEL_BRANCH_URL = new URL(origin).host;
+    let res: Response;
+    try {
+      res = await requestPublicRoute(origin);
+    } finally {
+      ['VERCEL_ENV', 'VERCEL_BRANCH_URL'].forEach((k, i) => {
+        if (saved[i] === undefined) delete process.env[k];
+        else process.env[k] = saved[i];
+      });
+    }
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), origin);
     assert.equal(res.headers.get('Vary'), 'Origin');
@@ -140,9 +172,12 @@ describe('gateway CDN origin policy', () => {
 
   for (const path of [
     '/api/news/v1/list-feed-digest?variant=full&lang=en&public=1',
+    // The dashboard entry script's one-category request (first-headlines-prefetch.ts).
+    '/api/news/v1/list-feed-digest?variant=full&lang=en&category=politics&public=1',
     '/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1',
   ]) {
     it(`CDN-shields the exact caller-invariant public RPC variant: ${path}`, async () => {
+      allowRateAdmission();
       const handler = createHandler();
       const res = await handler(new Request(`https://worldmonitor.app${path}`, {
         headers: { Origin: 'https://worldmonitor.app' },
@@ -153,6 +188,7 @@ describe('gateway CDN origin policy', () => {
     });
 
     it(`keeps the public RPC response invariant when credentials are attached: ${path}`, async () => {
+      allowRateAdmission();
       const handler = createHandler();
       const res = await handler(new Request(`https://worldmonitor.app${path}`, {
         headers: {
@@ -172,9 +208,11 @@ describe('gateway CDN origin policy', () => {
   // RPC (#5285). server/_shared/mcp-internal-hmac.ts strips the same echo for signing.
   for (const [path, rpc] of [
     ['/api/news/v1/list-feed-digest?variant=full&lang=en&public=1', 'list-feed-digest'],
+    ['/api/news/v1/list-feed-digest?variant=full&lang=en&category=politics&public=1', 'list-feed-digest'],
     ['/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1', 'get-displacement-summary'],
   ] as const) {
     it(`CDN-shields the public RPC variant when the router echoes ?rpc=: ${path}`, async () => {
+      allowRateAdmission();
       const handler = createHandler();
       const res = await handler(new Request(`https://worldmonitor.app${path}&rpc=${rpc}`, {
         headers: { Origin: 'https://worldmonitor.app' },
@@ -190,6 +228,10 @@ describe('gateway CDN origin policy', () => {
     for (const path of [
       '/api/news/v1/list-feed-digest?variant=full&lang=en',
       '/api/news/v1/list-feed-digest?variant=full&lang=en&public=1&jmespath=categories',
+      // Only the first panel's category has a public one-category shape.
+      '/api/news/v1/list-feed-digest?variant=full&lang=en&category=tech&public=1',
+      '/api/news/v1/list-feed-digest?variant=full&lang=en&category=&public=1',
+      '/api/news/v1/list-feed-digest?variant=full&lang=en&category=politics&category=tech&public=1',
       '/api/displacement/v1/get-displacement-summary?flow_limit=49&public=1',
       '/api/displacement/v1/get-displacement-summary?flow_limit=500&public=1',
       '/api/displacement/v1/get-displacement-summary?flow_limit=50&public=1&year=2026',

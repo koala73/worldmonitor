@@ -36,12 +36,15 @@ import { readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
 import { validateBearerToken } from '../../server/auth-session';
+// @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../_rate-limit.js';
 import { checkProEntitlement } from '../../server/_shared/pro-entitlement';
 import {
   BriefShareUrlError,
   BRIEF_PUBLIC_POINTER_PREFIX,
   buildPublicBriefUrl,
   encodePublicPointer,
+  publicBaseUrl,
 } from '../../server/_shared/brief-share-url';
 
 const ISSUE_SLOT_RE = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
@@ -53,21 +56,11 @@ const ISSUE_SLOT_RE = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
 // keeps the two sides in lockstep.
 const BRIEF_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-/**
- * Public base URL for the share links we mint. Preview and development
- * pointers live in their deployment namespace, so their URLs must stay on
- * that deployment. Production remains pinned to the configured canonical
- * origin to prevent host-header reflection.
- */
-export function publicBaseUrl(req: Request): string {
-  const requestOrigin = new URL(req.url).origin;
-  if (process.env.VERCEL_ENV === 'preview' || process.env.VERCEL_ENV === 'development') {
-    return requestOrigin;
-  }
-  const pinned = process.env.WORLDMONITOR_PUBLIC_BASE_URL;
-  if (pinned) return pinned.replace(/\/+$/, '');
-  return requestOrigin;
-}
+// The destination selector lives with the hash derivation so the private
+// magazine view (api/brief/[userId]/[issueDate].ts) mints the same share URL
+// this route does. Re-exported here because tests/brief-share-url.test.mts
+// pins the round-trip contract through this module.
+export { publicBaseUrl };
 
 export default async function handler(
   req: Request,
@@ -83,13 +76,22 @@ export default async function handler(
     return new Response(null, { status: 204, headers: cors });
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405, cors);
+    return jsonResponse({ error: 'Method not allowed' }, 405, { ...cors, Allow: 'POST, OPTIONS' });
   }
 
   const authHeader = req.headers.get('Authorization') ?? '';
   const jwt = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
   if (!jwt) return jsonResponse({ error: 'UNAUTHENTICATED' }, 401, cors);
 
+  // Verify locally and charge the limit before the plan lookup, which is a Clerk call.
+  const identity = await validateBearerToken(jwt, { resolvePlan: false });
+  if (!identity.valid || !identity.userId) {
+    return jsonResponse({ error: 'UNAUTHENTICATED' }, 401, cors);
+  }
+  const limited = await checkRateLimit(req, cors, {
+    scope: 'brief-share-url', identifier: `user:${identity.userId}`, limit: 20, window: '60 s',
+  });
+  if (limited) return limited;
   const session = await validateBearerToken(jwt);
   if (!session.valid || !session.userId) {
     return jsonResponse({ error: 'UNAUTHENTICATED' }, 401, cors);
@@ -165,7 +167,7 @@ export default async function handler(
       }
     } catch (err) {
       console.error('[api/brief/share-url] latest pointer read failed:', (err as Error).message);
-      captureSilentError(err, { tags: { route: 'api/brief/share-url', step: 'latest-pointer-read' }, ctx });
+      captureSilentError(err, { tags: { route: 'api/brief/share-url', step: 'latest-pointer-read' }, fingerprint: ['api/brief/share-url', 'latest-pointer-read', err instanceof Error ? err.name : 'Error'], ctx });
       return jsonResponse({ error: 'service_unavailable' }, 503, cors);
     }
   }
@@ -185,7 +187,7 @@ export default async function handler(
     existing = await readRawJsonFromUpstash(`brief:${session.userId}:${issueSlot}`, 3_000, true);
   } catch (err) {
     console.error('[api/brief/share-url] Upstash read failed:', (err as Error).message);
-    captureSilentError(err, { tags: { route: 'api/brief/share-url', step: 'envelope-read' }, ctx });
+    captureSilentError(err, { tags: { route: 'api/brief/share-url', step: 'envelope-read' }, fingerprint: ['api/brief/share-url', 'envelope-read', err instanceof Error ? err.name : 'Error'], ctx });
     return jsonResponse({ error: 'service_unavailable' }, 503, cors);
   }
   if (existing == null) {

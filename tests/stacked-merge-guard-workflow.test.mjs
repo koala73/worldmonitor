@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, posix, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -54,6 +54,25 @@ describe('stacked merge guard workflow', () => {
     pin(setupNode.uses);
     assert.equal(setupNode.with['node-version'], '24');
   });
+
+  it('sparse-checks out exactly the checker and every local module it imports', () => {
+    const checkout = guard.jobs['stacked-merge-guard'].steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with.filter, 'blob:none');
+    assert.equal(checkout.with['sparse-checkout-cone-mode'], false);
+    const sparse = checkout.with['sparse-checkout'].trim().split('\n');
+    const seen = new Set();
+    const queue = ['scripts/check-stacked-merge.mjs'];
+    while (queue.length) {
+      const file = queue.shift();
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const source = readFileSync(resolve(repoRoot, file), 'utf8');
+      for (const [, spec] of source.matchAll(/^\s*import\b[^'"]*['"](\.{1,2}\/[^'"]+)['"]/gm)) {
+        queue.push(posix.join(posix.dirname(file), spec));
+      }
+    }
+    assert.deepEqual(sparse.sort(), [...seen].sort(), 'a local import missing from the sparse list fails the required check');
+  });
 });
 
 describe('orphaned stacked merge monitor workflow', () => {
@@ -65,7 +84,23 @@ describe('orphaned stacked merge monitor workflow', () => {
       contents: 'read',
       issues: 'write',
       'pull-requests': 'write',
+      actions: 'write',
     });
+  });
+
+  it('retargets open children first, then still reconciles when the retarget fails (#8518)', () => {
+    const steps = monitor.jobs.monitor.steps;
+    const retarget = steps.findIndex((step) => step.name === 'Retarget open children of the closed PR');
+    const reconcile = steps.findIndex((step) => step.name === 'Reconcile closed PR and merged descendants');
+    assert.ok(retarget !== -1, 'workflow must retarget children of a merged parent');
+    assert.ok(retarget < reconcile, 'retarget is time-critical and must run before the slow reconcile');
+    assert.equal(steps[retarget].run, 'node scripts/check-stacked-merge.mjs --mode retarget');
+    assert.equal(steps[retarget].env.GH_TOKEN, '${{ github.token }}');
+    assert.equal(steps[reconcile].if, '${{ !cancelled() }}');
+    assert.equal(monitor.on.pull_request_target, undefined, 'must not run under pull_request_target');
+    const checkouts = steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkouts.length, 1);
+    assert.equal(checkouts[0].with.ref, '${{ github.event.repository.default_branch }}', 'never execute PR-head code with a write token');
   });
 
   it('checks out the default branch and reconciles the closed stack', () => {

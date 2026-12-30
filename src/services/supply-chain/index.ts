@@ -1,3 +1,4 @@
+import { onlyNavigationWarningsMissing } from './chokepoint-coverage';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { premiumFetch } from '@/services/premium-fetch';
 import type { CargoType } from '@/config/bypass-corridors';
@@ -84,7 +85,9 @@ function vulnerabilityRequestSignal(callerSignal?: AbortSignal): AbortSignal {
 const client = new SupplyChainServiceClient(getRpcBaseUrl(), { fetch: premiumFetch });
 
 const shippingBreaker = createCircuitBreaker<GetShippingRatesResponse>({ name: 'Shipping Rates', cacheTtlMs: 60 * 60 * 1000, persistCache: true });
-const chokepointBreaker = createCircuitBreaker<GetChokepointStatusResponse>({ name: 'Chokepoint Status', cacheTtlMs: 90 * 60 * 1000, persistCache: true });
+// Shorter than the strip poll's shortest jittered gap (0.9 x 10 min), so every
+// poll asks the server; the server status refreshes every 6 min.
+const chokepointBreaker = createCircuitBreaker<GetChokepointStatusResponse>({ name: 'Chokepoint Status', cacheTtlMs: 5 * 60 * 1000, persistCache: true });
 const mineralsBreaker = createCircuitBreaker<GetCriticalMineralsResponse>({ name: 'Critical Minerals', cacheTtlMs: 24 * 60 * 60 * 1000, persistCache: true });
 const chinaCorridorBreaker = createCircuitBreaker<ChinaCorridorControlTowerResponse>({
   name: 'China Corridor Control Towers',
@@ -92,15 +95,14 @@ const chinaCorridorBreaker = createCircuitBreaker<ChinaCorridorControlTowerRespo
 });
 
 const emptyShipping: GetShippingRatesResponse = { indices: [], fetchedAt: '', upstreamUnavailable: false };
-const emptyChokepoints: GetChokepointStatusResponse = { chokepoints: [], fetchedAt: '', upstreamUnavailable: false };
+const emptyChokepoints: GetChokepointStatusResponse = { chokepoints: [], fetchedAt: '', upstreamUnavailable: false, aisSources: [] };
 const emptyMinerals: GetCriticalMineralsResponse = { minerals: [], fetchedAt: '', upstreamUnavailable: false };
 const isCacheableChokepointStatus = (value: GetChokepointStatusResponse): boolean =>
-  value.chokepoints.length > 0 && !value.upstreamUnavailable;
+  value.chokepoints.length > 0 && (!value.upstreamUnavailable || onlyNavigationWarningsMissing(value.chokepoints));
 
 // A hydrated response is returned immediately for first paint, then refreshed
 // once in the background. The breaker coalesces the normal cached case; this
-// service-owned promise also coalesces degraded hydration, which is deliberately
-// not admitted to the breaker cache.
+// service-owned promise also coalesces hydration that the breaker cannot cache.
 const chokepointHydrationRefreshes = new WeakMap<
   GetChokepointStatusResponse,
   Promise<GetChokepointStatusResponse>
@@ -149,10 +151,13 @@ export async function fetchShippingRates(): Promise<GetShippingRatesResponse> {
 
 function loadLiveChokepointStatus(forceRefresh = false): Promise<GetChokepointStatusResponse> {
   return chokepointBreaker.execute(async () => {
-    return client.getChokepointStatus({});
+    // Bounded because a stale entry waits for this request; at the deadline the saved reading is returned.
+    return client.getChokepointStatus({}, { signal: AbortSignal.timeout(10_000) });
   }, emptyChokepoints, {
     shouldCache: isCacheableChokepointStatus,
     forceRefresh,
+    // A stale entry waits for the refresh instead of showing the old reading for another poll.
+    staleRefreshMode: 'await',
   });
 }
 
@@ -305,15 +310,8 @@ export async function fetchCountryChokepointIndex(
   }
 }
 
-/** Top 10 HS2 sectors seeded for chokepoint exposure. */
-export const SEEDED_HS2_CODES = ['27', '84', '85', '87', '30', '72', '39', '29', '10', '62'] as const;
-
-/** Short labels for display. */
-export const HS2_SHORT_LABELS: Record<string, string> = {
-  '27': 'Energy', '84': 'Machinery', '85': 'Electronics', '87': 'Vehicles',
-  '30': 'Pharma', '72': 'Iron & Steel', '39': 'Plastics', '29': 'Chemicals',
-  '10': 'Cereals', '62': 'Apparel',
-};
+import { HS2_SHORT_LABELS, SEEDED_HS2_CODES } from '../../../shared/hs2-sectors';
+export { HS2_SHORT_LABELS, SEEDED_HS2_CODES };
 
 export interface SectorExposureSummary {
   hs2: string;
@@ -541,28 +539,6 @@ export interface VulnerabilityRankingFilters {
   band?: string;
   state?: string;
   pageSize?: number;
-}
-
-export async function fetchVulnerabilityRankings(
-  filters: VulnerabilityRankingFilters = {},
-  options?: { signal?: AbortSignal },
-): Promise<ListVulnerabilityRankingsResponse> {
-  const empty: ListVulnerabilityRankingsResponse = {
-    vulnerabilities: [],
-    generatedAt: '',
-    methodologyVersion: '',
-    upstreamUnavailable: true,
-  };
-  try {
-    return await client.listVulnerabilityRankings({
-      commodityId: filters.commodityId || '',
-      band: filters.band || '',
-      state: filters.state || '',
-      pageSize: filters.pageSize || 25,
-    }, { signal: vulnerabilityRequestSignal(options?.signal) });
-  } catch {
-    return empty;
-  }
 }
 
 const emptyMultiSectorShock: GetMultiSectorCostShockResponse = {

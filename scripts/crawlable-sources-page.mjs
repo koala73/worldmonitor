@@ -3,6 +3,10 @@
 // template does not obscure the corpus orchestration and other page families.
 
 import { createHash } from 'node:crypto';
+import {
+  INDEXABLE_ROBOTS_CONTENT,
+  SOURCES_PAGINATION_ROBOTS_CONTENT,
+} from '../shared/seo-robots.mjs';
 import { sourcesBookmarkScript, sourcesSearchScript } from './crawlable-sources-search.mjs';
 
 import {
@@ -90,39 +94,92 @@ export const SOURCE_DOMAINS = [
     name: 'Tech Ecosystem',
     anchor: 'tech-ecosystem',
     blurb: 'Company HQs, startup hubs, cloud regions, accelerators, and research signals from repository analytics to conference calendars.',
-    providers: ['Crunchbase News', 'GitHub', 'OSS Insight', 'Product Hunt'],
+    providers: ['Crunchbase News', 'GitHub', 'Product Hunt'],
   },
 ];
 
 const SOURCE_DOMAIN_MATCHERS = [
   ['china', /china|cross-strait|taiwan.mnd|pbo[cC]|safe\.gov|stats\.gov\.cn|sse\.com|szse\.cn/],
-  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
+  ['military', /military|defen[cs]e|gpsjam|wingbits|oref|ubilling|pizzint|mirta|airplanes\.live|adsb\.lol|celestrak/],
   ['aviation', /aviation|airline|airspace|airport|flight|notam|opensky|travelpayouts/],
   ['environment', /climate|natural|earthquake|wildfire|fire-detection|weather|cyclone|disaster|air-quality|radiation|disease|eonet|firms/],
-  ['energy', /energy|fuel|gas-storage|petroleum|oil-stock|electricity|gold|commodity|mineral|jodi|eia\.gov|gie\.eu|ember|low-carbon|power-reliability|fossil/],
+  ['energy', /energy|fuel|gas-storage|petroleum|oil-stock|electricity|gold|commodity|mineral|jodi|eia\.gov|gie\.eu|ember|low-carbon|power-reliability|grid-clock|fossil/],
   ['infrastructure', /infrastructure|cyber|cable|cloudflare|service-status|pipeline|internet-outage|portwatch|chokepoint|maritime|navigational-warning|abuseipdb|abuse\.ch/],
-  ['finance', /econom|market|finance|stock|crypto|coin|exchange-rate|\bfx\b|yield|central-bank|trade|supply-chain|grocery|bigmac|debt|bis-|ecb-|eurostat|world-bank|comtrade|fao-food|treasury|fiscaldata/],
-  ['technology', /research|company|github|agentskills|technology|regulatory|tender|patent|startup|product-hunt|ossinsight|exa\.ai|firecrawl/],
-  ['geopolitics', /conflict|unrest|acled|ucdp|gdelt|security-advisor|sanction|travel-advisor|displacement|resilience|country-fact|prediction-market|forecast-market|hapi/],
+  ['finance', /econom|market|finance|stock|crypto|coin|exchange-rate|\bfx\b|yield|central-bank|trade|supply-chain|grocery|food-prices|bigmac|debt|bis-|ecb-|eurostat|world-bank|comtrade|fao-food|treasury|fiscaldata|world-cpi|oecd|e-stat|abs\.gov\.au/],
+  ['technology', /research|company|github|agentskills|technology|regulatory|tender|patent|startup|product-hunt|exa\.ai|firecrawl/],
+  ['geopolitics', /conflict|unrest|acled|ucdp|gdelt|security-advisor|sanction|travel-advisor|displacement|cross-border|resilience|country-fact|prediction-market|forecast-market|hapi/],
 ];
 
 // The manifest records providers and code references, not a marketing domain.
 // Keep ambiguous structured providers explicit so a new unmatched provider
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
+  ['data.fieldmaps.io', 'geopolitics'],
+  ['Publications Office of the European Union (Official Journal)', 'geopolitics'],
+  ['IODA (Georgia Tech)', 'infrastructure'],
+  ['interactives.cnas.org', 'technology'],
+  ['epoch.ai', 'technology'],
+  ['OpenStreetMap (via QLever)', 'infrastructure'],
+  ['PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)', 'infrastructure'],
+  ['fawazahmed0 currency-api', 'finance'],
+  ['ammancity.gov.jo', 'finance'],
+  ['data.1212.mn', 'finance'],
+  ['datos.odepa.gob.cl', 'finance'],
+  ['sidra.ibge.gov.br', 'finance'],
+  ['www.stats.gov.sa', 'finance'],
+  ['madr.gov.dz', 'finance'],
+  ['api.siat.stat.uz', 'finance'],
+  ['precios.maga.gob.gt', 'finance'],
+  ['simaniger.net', 'finance'],
+  ['stat.gov.kg', 'finance'],
+  ['stat.gov.kz', 'finance'],
+  ['stat.uz', 'finance'],
+  ['tcb.gov.bd', 'finance'],
+  ['ugandacoffee.go.ug', 'finance'],
+  ['www.nabc.go.th', 'finance'],
+  ['www.ocpv-ci.com', 'finance'],
+  ['www.viwanda.go.tz', 'finance'],
+  ['www.bi.go.id', 'finance'],
+  ['www.cbsl.gov.lk', 'finance'],
+  ['www.da.gov.ph', 'finance'],
+  ['www.economia-sniim.gob.mx', 'finance'],
+  ['www.onagri.nat.tn', 'finance'],
+  ['www.pbs.gov.pk', 'finance'],
+  ['hormuz.data-tracking.net', 'infrastructure'],
+  // NGA broadcast warnings feed chokepoint status and cable health from server/_shared.
+  ['msi.nga.mil', 'infrastructure'],
   ['Alberta Emergency Alert', 'environment'],
   ['B.C. Evacuation Orders and Alerts', 'environment'],
   ['SaskAlert', 'environment'],
   ['Hyperliquid', 'finance'],
   ['Barchart', 'finance'],
+  // ICESat-2 ATL13 granule search and subsetting for Strategic Water Levels.
+  ['NASA Earthdata CMR', 'environment'],
+  ['SlideRule Earth', 'environment'],
   ['TradingView', 'finance'],
   ['api.rainviewer.com', 'environment'],
+  // #6229: NVD CVE reference store for the cyber surface (scripts/seed-cve-reference.mjs).
+  ['NVD (NIST)', 'infrastructure'],
+  // #6153: Moscow Exchange ISS serves the RU country stock index (scripts/_country-stock-index-moex.mjs).
+  ['iss.moex.com', 'finance'],
+  // #9094: locates published fact-checks for /verify and verify_claim.
+  ['factchecktools.googleapis.com', 'news'],
+  // BestTime live busyness is the fallback feed for the PizzINT (Pentagon pizza) panel.
+  ['besttime.app', 'military'],
+  // Turkey's crude imports by origin for the energy shock model.
+  ['www.epdk.gov.tr', 'energy'],
+  // UN M49 region table behind media-perspective outlet_regions (build-time only).
+  ['unstats.un.org', 'news'],
   ['api.scrapecreators.com', 'news'],
   ['api.telegram.org', 'news'],
   ['api.tzevaadom.co.il', 'military'],
   ['api.usaspending.gov', 'finance'],
   ['api.windy.com', 'environment'],
   ['archive-api.open-meteo.com', 'environment'],
+  ['open-meteo.caseyjhand.com', 'environment'],
+  ['identity.dataspace.copernicus.eu', 'environment'],
+  ['sh.dataspace.copernicus.eu', 'environment'],
+  ['planetarycomputer.microsoft.com', 'environment'],
   ['British Geological Survey World Mineral Statistics', 'energy'],
   ['Bank of Canada', 'finance'],
   ['bothsidesofthetable.com', 'technology'],
@@ -134,11 +191,16 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['CWFIS / CWFIF (NRCan)', 'environment'],
   ['BC Wildfire Service (OpenMaps)', 'environment'],
   ['data.ecb.europa.eu', 'finance'],
+  ['fred.stlouisfed.org', 'finance'],
   ['SEC EDGAR', 'finance'],
   ['datalab.wto.org', 'finance'],
   ['disrupt-africa.com', 'technology'],
   ['Element84 Earth Search STAC', 'environment'],
+  ['Microsoft Planetary Computer', 'environment'],
+  ['NASA GIBS', 'environment'],
+  ['EUMETSAT EUMETView', 'environment'],
   ['Earthquakes Canada (NRCan)', 'environment'],
+  ['EMSC-CSEM SeismicPortal', 'environment'],
   ['en.sge.com.cn', 'finance'],
   ['Environment and Climate Change Canada (ECCC)', 'environment'],
   ['SEC EDGAR Full-Text Search', 'finance'],
@@ -188,7 +250,11 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
 // Keep the hostname as the traceability link, but never make it do double duty
 // as the visible provider title.
 const SOURCE_NAME_OVERRIDES = new Map([
+  ['interactives.cnas.org', 'CNAS Sovereign AI Index'],
+  ['epoch.ai', 'Epoch AI'],
+  ['hormuz.data-tracking.net', 'UK Maritime Trade Operations (UKMTO) via hormuz.data-tracking.net'],
   ['acleddata.com', 'ACLED'],
+  ['factchecktools.googleapis.com', 'Google Fact Check Tools API'],
   ['adsb.lol', 'ADSB.lol'],
   ['aerotime.aero', 'AeroTime'],
   ['agentskills.io', 'Agent Skills'],
@@ -206,15 +272,17 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['api.iea.org', 'International Energy Agency (IEA)'],
   ['api.imd.gov.in', 'India Meteorological Department'],
   ['api.imf.org', 'International Monetary Fund (IMF)'],
-  ['api.ossinsight.io', 'OSS Insight'],
   ['en.sge.com.cn', 'Shanghai Gold Exchange (SGE)'],
   ['api.planespotters.net', 'Planespotters.net'],
   ['api.sam.gov', 'SAM.gov'],
   ['api.spdrgoldshares.com', 'SPDR Gold Shares'],
   ['api.stlouisfed.org', 'Federal Reserve Economic Data (FRED)'],
+  ['apps.bea.gov', 'U.S. Bureau of Economic Analysis (BEA)'],
+  ['fred.stlouisfed.org', 'Federal Reserve Economic Data (FRED)'],
   ['api.ted.europa.eu', 'Tenders Electronic Daily (TED)'],
   ['api.tzevaadom.co.il', 'Tzeva Adom'],
   ['api.unhcr.org', 'UNHCR'],
+  ['data.unhcr.org', 'UNHCR Operational Data Portal'],
   ['api.usaspending.gov', 'USAspending.gov'],
   ['api.weather.gc.ca', 'Environment and Climate Change Canada (ECCC)'],
   ['api.weather.gov', 'U.S. National Weather Service'],
@@ -225,6 +293,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['auth.opensky-network.org', 'OpenSky Network'],
   ['budgetlab.yale.edu', 'The Budget Lab at Yale'],
   ['celestrak.org', 'CelesTrak'],
+  ['planetarycomputer.microsoft.com', 'Microsoft Planetary Computer'],
   ['comtradeapi.un.org', 'UN Comtrade'],
   ['customer-api.wingbits.com', 'Wingbits'],
   ['data-api.ecb.europa.eu', 'European Central Bank (ECB)'],
@@ -261,11 +330,13 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['feodotracker.abuse.ch', 'Feodo Tracker'],
   ['finance.yahoo.com', 'Yahoo Finance'],
   ['firms.modaps.eosdis.nasa.gov', 'NASA FIRMS'],
+  ['identity.dataspace.copernicus.eu', 'Copernicus Data Space Ecosystem (identity)'],
+  ['sh.dataspace.copernicus.eu', 'Copernicus Sentinel Hub (Sentinel-5P TROPOMI)'],
   ['gain.nd.edu', 'Notre Dame Global Adaptation Initiative'],
   ['gamma-api.polymarket.com', 'Polymarket'],
   ['geospatial-usace.opendata.arcgis.com', 'U.S. Army Corps of Engineers'],
   ['ghoapi.azureedge.net', 'World Health Organization (WHO)'],
-  ['github.blog', 'GitHub Blog'],
+  ['blog.github.com', 'GitHub Blog'],
   ['gml.noaa.gov', 'NOAA Global Monitoring Laboratory'],
   ['hacker-news.firebaseio.com', 'Hacker News'],
   ['hapi.humdata.org', 'UN OCHA Humanitarian API (HAPI)'],
@@ -290,7 +361,6 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['cp24.com', 'CP24'],
   ['ctvnews.ca', 'CTV News'],
   ['dlnews.com', 'DL News'],
-  ['euromaidanpress.com', 'Euromaidan Press'],
   ['focustaiwan.tw', 'Focus Taiwan'],
   ['gmfus.org', 'German Marshall Fund'],
   ['hiiraan.com', 'Hiiraan Online'],
@@ -306,6 +376,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['montrealgazette.com', 'Montreal Gazette'],
   ['oglobo.globo.com', 'O Globo'],
   ['pravda.com.ua', 'Ukrainska Pravda'],
+  ['rss.unian.net', 'UNIAN'],
   ['rferl.org', 'RFE/RL'],
   ['rieti.go.jp', 'RIETI'],
   ['spglobal.com', 'S&P Global'],
@@ -323,6 +394,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['whitehouse.gov', 'The White House'],
   ['wilsoncenter.org', 'Wilson Center'],
   ['wublockchain.com', 'Wu Blockchain'],
+  ['news.cn', 'Xinhua'],
   ['xinhuanet.com', 'Xinhua'],
   ['zn.ua', 'ZN.UA'],
   ['news.mit.edu', 'MIT News'],
@@ -332,6 +404,8 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['nominatim.openstreetmap.org', 'OpenStreetMap Nominatim'],
   ['otx.alienvault.com', 'AlienVault Open Threat Exchange'],
   ['overpass-api.de', 'OpenStreetMap Overpass API'],
+  ['qlever.dev', 'OpenStreetMap (QLever)'],
+  ['zenodo.org', 'PNNL Global Data Center Footprint Dataset'],
   ['patents.google.com', 'Google Patents'],
   ['portwatch.imf.org', 'IMF PortWatch'],
   ['pro-api.coingecko.com', 'CoinGecko'],
@@ -354,17 +428,54 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['services7.arcgis.com', 'ArcGIS'],
   ['services9.arcgis.com', 'ArcGIS'],
   ['stats.bis.org', 'Bank for International Settlements (BIS)'],
+  ['tgftp.nws.noaa.gov', 'India Meteorological Department'],
   ['tools.cdc.gov', 'U.S. Centers for Disease Control and Prevention'],
   ['travel.state.gov', 'U.S. Department of State'],
   ['ucdpapi.pcr.uu.se', 'Uppsala Conflict Data Program (UCDP)'],
   ['urlhaus-api.abuse.ch', 'URLhaus'],
   ['wabi-europe-north-b-api.analysis.windows.net', 'Microsoft Power BI'],
   ['web.archive.org', 'Internet Archive'],
+  ['ammancity.gov.jo', 'Greater Amman Municipality Central Market'],
+  ['data.1212.mn', 'National Statistics Office of Mongolia'],
+  ['datos.odepa.gob.cl', 'Chile Office of Agricultural Studies and Policies (ODEPA)'],
+  ['sidra.ibge.gov.br', 'Brazilian Institute of Geography and Statistics (IBGE)'],
+  ['www.stats.gov.sa', 'Saudi General Authority for Statistics (GASTAT)'],
+  ['fdw.fews.net', 'FEWS NET Data Warehouse'],
+  ['data.moa.gov.tw', 'Taiwan Ministry of Agriculture'],
+  ['www.geostat.ge', 'National Statistics Office of Georgia'],
+  ['storage.data.gov.my', 'Malaysia KPDN PriceCatcher'],
+  ['mercadocentral.gob.ar', 'Mercado Central de Buenos Aires'],
+  ['ws.cso.ie', 'Central Statistics Office of Ireland'],
+  ['lustat.statec.lu', 'STATEC Luxembourg'],
+  ['agriculture.ld.admin.ch', 'Swiss FOAG linked data'],
+  ['lindas.cz-aws.net', 'Swiss FOAG on LINDAS'],
+  ['data.stat.gov.lv', 'Central Statistical Bureau of Latvia'],
+  ['makstat.stat.gov.mk', 'North Macedonia MakStat'],
+  ['madr.gov.dz', 'Algeria Ministry of Agriculture (MADR)'],
+  ['api.siat.stat.uz', 'Uzbekistan Statistics Agency'],
+  ['precios.maga.gob.gt', 'Guatemala Ministry of Agriculture (MAGA)'],
+  ['simaniger.net', 'SIMA Niger'],
+  ['stat.gov.kg', 'National Statistical Committee of Kyrgyzstan'],
+  ['stat.gov.kz', 'Kazakhstan Bureau of National Statistics'],
+  ['stat.uz', 'Uzbekistan Statistics Agency'],
+  ['tcb.gov.bd', 'Trading Corporation of Bangladesh'],
+  ['ugandacoffee.go.ug', 'Uganda Coffee Development Authority'],
+  ['www.nabc.go.th', 'Thailand National Agricultural Big Data Center'],
+  ['www.ocpv-ci.com', "Côte d'Ivoire OCPV"],
+  ['www.viwanda.go.tz', 'Tanzania Ministry of Industry and Trade'],
+  ['www.bi.go.id', 'Bank Indonesia PIHPS'],
+  ['www.cbsl.gov.lk', 'Central Bank of Sri Lanka'],
+  ['www.da.gov.ph', 'Philippines Department of Agriculture'],
+  ['www.economia-sniim.gob.mx', 'Mexico SNIIM'],
+  ['www.onagri.nat.tn', 'Tunisia ONAGRI'],
+  ['www.pbs.gov.pk', 'Pakistan Bureau of Statistics'],
   ['www.cbr.ru', 'Bank of Russia'],
   ['www.contractsfinder.service.gov.uk', 'UK Contracts Finder'],
+  ['www.cidrap.umn.edu', 'Center for Infectious Disease Research and Policy (CIDRAP)'],
   ['www.ecb.europa.eu', 'European Central Bank (ECB)'],
   ['www.ecdc.europa.eu', 'European Centre for Disease Prevention and Control'],
   ['www.eia.gov', 'U.S. Energy Information Administration (EIA)'],
+  ['www.epdk.gov.tr', 'Energy Market Regulatory Authority of Türkiye (EPDK)'],
   ['www.fao.org', 'UN Food and Agriculture Organization (FAO)'],
   ['www.federalreserve.gov', 'U.S. Federal Reserve'],
   ['www.gdacs.org', 'Global Disaster Alert and Coordination System (GDACS)'],
@@ -374,13 +485,15 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['www.iea.org', 'International Energy Agency (IEA)'],
   ['www.jodidata.org', 'Joint Organisations Data Initiative (JODI)'],
   ['www.gets.govt.nz', 'New Zealand Government Electronic Tenders Service'],
-  ['www.mbie.govt.nz', 'New Zealand Ministry of Business, Innovation and Employment'],
+  ['www.comcom.govt.nz', 'New Zealand Commerce Commission'],
   ['www.mnd.gov.tw', 'Taiwan Ministry of National Defense'],
   ['www.mod.go.jp', 'Japan Ministry of Defense'],
   ['www.ncei.noaa.gov', 'NOAA National Centers for Environmental Information'],
+  ['www.news24.com', 'News24'],
   ['www.newyorkfed.org', 'Federal Reserve Bank of New York'],
   ['www.opec.org', 'OPEC'],
   ['www.oref.org.il', 'Israel Home Front Command'],
+  ['ubilling.net.ua', 'Ubilling Aerial Alerts'],
   ['www.pbc.gov.cn', "People's Bank of China"],
   ['www.safe.gov.cn', 'State Administration of Foreign Exchange (SAFE)'],
   ['www.samr.gov.cn', 'China State Administration for Market Regulation'],
@@ -388,6 +501,7 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['www.stats.gov.cn', 'National Bureau of Statistics of China'],
   ['www.szse.cn', 'Shenzhen Stock Exchange'],
   ['www.unep.org', 'UN Environment Programme (UNEP)'],
+  ['www.unognewsroom.org', 'UN Geneva Newsroom'],
   ['www.war.gov', 'Pentagon'],
   ['www.weather.gov.hk', 'Hong Kong Observatory'],
   ['www.whitehouse.gov', 'The White House'],
@@ -403,14 +517,20 @@ const US_EMBASSY_COUNTRIES = new Map([
   ['co', 'Colombia'],
   ['de', 'Germany'],
   ['do', 'the Dominican Republic'],
+  ['id', 'Indonesia'],
   ['in', 'India'],
   ['it', 'Italy'],
+  ['kh', 'Cambodia'],
   ['mm', 'Myanmar'],
   ['mx', 'Mexico'],
+  ['my', 'Malaysia'],
+  ['ph', 'the Philippines'],
   ['pk', 'Pakistan'],
   ['pl', 'Poland'],
+  ['sg', 'Singapore'],
   ['th', 'Thailand'],
   ['ua', 'Ukraine'],
+  ['vn', 'Vietnam'],
 ]);
 
 const BRAND_TOKEN_OVERRIDES = new Map([
@@ -512,7 +632,6 @@ const BRAND_TOKEN_OVERRIDES = new Map([
   ['opensky-network', 'OpenSky Network'],
   ['optimistdaily', 'The Optimist Daily'],
   ['oryxspioenkop', 'Oryx'],
-  ['outbreaknewstoday', 'Outbreak News Today'],
   ['pitchbook', 'PitchBook'],
   ['polsatnews', 'Polsat News'],
   ['premiumtimesng', 'Premium Times'],
@@ -540,7 +659,9 @@ const BRAND_TOKEN_OVERRIDES = new Map([
   ['spdrgoldshares', 'SPDR Gold Shares'],
   ['taskandpurpose', 'Task & Purpose'],
   ['techinasia', 'Tech in Asia'],
+  ['techafricanews', 'TechAfrica News'],
   ['techcabal', 'TechCabal'],
+  ['techcentral', 'TechCentral'],
   ['techcrunch', 'TechCrunch'],
   ['technologyreview', 'MIT Technology Review'],
   ['techstars', 'Techstars'],
@@ -677,7 +798,7 @@ export function buildSourceCatalog(entries, { logicalProviders = [] } = {}) {
     ]);
     catalog.push({
       provider: logical.provider,
-      displayName: sourceProviderDisplayName(logical.provider, hosts),
+      displayName: logical.provider,
       domainId: 'news',
       originCountry: logical.originCountry ?? resolveSourceOrigin({
         provider: logical.provider,
@@ -793,6 +914,7 @@ export function buildSourcePages(sourceCatalog) {
         path: `/sources/${domain.id}/${number === 1 ? '' : `page/${number}/`}`,
         name: `${domain.name}${number === 1 ? '' : ` — page ${number}`}`,
         domainId: domain.id,
+        pageNumber: number,
         providers: providers.slice(offset, offset + 60),
       });
     }
@@ -800,16 +922,25 @@ export function buildSourcePages(sourceCatalog) {
   });
 }
 
+function sourceCategoryDocumentTitle(name) {
+  const longTitle = `${name}: Data Sources and Providers | World Monitor`;
+  const title = [...longTitle].length > 60
+    ? `${name} Data Sources | World Monitor`
+    : longTitle;
+  if ([...title].length > 60) {
+    throw new Error(`${name} document title is ${[...title].length} characters: ${title}`);
+  }
+  return title;
+}
+
 export function renderSourcesIndex({ sourceStats, sourceCatalog, catalogDatasets = [], baseUrl, lastmod, helpers, directoryPages = null, sourcePage = null, catalogAnchors = sourceCardAnchors(sourceCatalog), siblingPages = [] }) {
-  const { absoluteUrl, breadcrumbLd, dataCatalogLd, escapeHtml, pageDocument, withUtmSource } = helpers;
+  const { absoluteUrl, breadcrumbLd, dataCatalogLd, escapeHtml, pageDocument } = helpers;
   const path = sourcePage?.path || '/sources/';
   const pageUrl = absoluteUrl(baseUrl, path);
   const description = sourcePage
     ? `Browse ${sourceCatalog.length} providers in ${sourcePage.name}, with source hosts, origins and coverage. Part of World Monitor's complete source catalog.`
     : `Explore ${sourceStats.providerCount} active providers and ${sourceStats.activeHosts} source hosts across World Monitor's global intelligence, markets, energy, cyber, aviation, climate and news coverage.`;
-  // Query precedes the fragment — withUtmSource() would append after the
-  // anchor and push the query into the fragment, so build these by hand.
-  const docsHref = (anchor) => `/docs/data-sources?utm_source=seo-sources${anchor ? `#${anchor}` : ''}`;
+  const docsHref = (anchor) => `/docs/data-sources${anchor ? `#${anchor}` : ''}`;
   const domainCounts = new Map(SOURCE_DOMAINS.map((domain) => [domain.id, 0]));
   for (const provider of sourceCatalog) {
     domainCounts.set(provider.domainId, (domainCounts.get(provider.domainId) || 0) + 1);
@@ -863,14 +994,15 @@ export function renderSourcesIndex({ sourceStats, sourceCatalog, catalogDatasets
         </a>
         <span class="source-nav-links">
           <a href="/sources/" aria-current="page">Sources</a>
+          <a href="/reference/coverage/">Coverage</a>
           <a href="/blog/">Blog</a>
-          <a href="/docs">Docs</a>
+          <a href="/docs/documentation">Docs</a>
           <a href="https://github.com/koala73/worldmonitor" target="_blank" rel="noreferrer">GitHub</a>
         </span>
-        <a class="source-nav-cta" href="${withUtmSource('/dashboard', 'sources-nav')}">Launch dashboard <span aria-hidden="true">→</span></a>`;
+        <a class="source-nav-cta" href="/dashboard">Launch dashboard <span aria-hidden="true">→</span></a>`;
   const sourceFooter = `<div class="source-footer-inner">
       <span><strong>WORLD MONITOR</strong><small>Open-source global intelligence</small></span>
-      <span class="source-footer-links"><a href="/sources/">Sources</a><a href="${docsHref('')}">Data docs</a><a href="${withUtmSource('/docs/source-attribution', 'seo-sources')}">Attribution ledger</a><a href="/docs/terms">Terms</a></span>
+      <span class="source-footer-links"><a href="/sources/">Sources</a><a href="${docsHref('')}">Data docs</a><a href="/docs/source-attribution">Attribution ledger</a><a href="/docs/terms">Terms</a></span>
     </div>`;
   const catalogNavigation = directoryPages
     ? `<ul class="source-pages source-directory">${directoryPages.map((page) => `<li><a href="${page.path}">${escapeHtml(page.name)}</a> (${page.providers.length} providers)</li>`).join('')}</ul>`
@@ -882,7 +1014,7 @@ export function renderSourcesIndex({ sourceStats, sourceCatalog, catalogDatasets
           <p class="lede">The map is only as useful as the signals behind it. World Monitor combines ${sourceStats.providerCount} active providers across ${sourceStats.activeHosts} observed source hosts spanning news, conflict, markets, military, climate, aviation, infrastructure and technology. ${sourcePage ? 'This page lists ' + sourceCatalog.length + ' providers. <a href="/sources/#catalog">Search all providers</a> or browse the pages below.' : 'Browse providers by domain, or search the full inventory below.'}</p>
           <div class="hero-actions">
             <a class="cta" href="#catalog">${sourcePage ? 'Browse this page' : 'Find a provider'} <span aria-hidden="true">↓</span></a>
-            <a class="secondary-cta" href="${withUtmSource('/dashboard', 'sources-hero')}">Open the live dashboard <span aria-hidden="true">→</span></a>
+            <a class="secondary-cta" href="/dashboard">Open the live dashboard <span aria-hidden="true">→</span></a>
           </div>
           <p class="trust-line"><span>Manifest-derived</span><span>Build-checked</span><span>Source-attributed</span></p>
           <p class="catalog-updated">Catalog last updated ${escapeHtml(lastmod)} · ${sourceStats.providerCount} active providers across ${sourceStats.activeHosts} source hosts</p>
@@ -918,7 +1050,7 @@ ${domainCards}
         <div><p class="eyebrow">Trust through traceability</p><h2 id="trust-heading">The count follows the code.</h2></div>
         <div>
           <p>This inventory is generated from the source-attribution manifest and checked against the external URLs that World Monitor uses. Adding or removing a source changes this page at build time.</p>
-          <p>An active listing confirms use and attribution tracking. It does not claim that a provider's redistribution terms have completed review. The <a href="${withUtmSource('/docs/source-attribution', 'seo-sources')}">attribution ledger</a> records that posture, and the <a href="${docsHref('source-credibility-%26-feed-tiering')}">credibility methodology</a> explains feed tiers and bias metadata.</p>
+          <p>An active listing confirms use and attribution tracking. It does not claim that a provider's redistribution terms have completed review. The <a href="/docs/source-attribution">attribution ledger</a> records that posture, and the <a href="${docsHref('source-credibility-%26-feed-tiering')}">credibility methodology</a> explains feed tiers and bias metadata.</p>
         </div>
       </section>
       <section class="provenance-section" aria-labelledby="provenance-heading">
@@ -943,7 +1075,7 @@ ${domainCards}
           <label for="source-coverage"><span>Country covered</span><select id="source-coverage"><option value="all">All coverage</option>${coverageOptions.map((country) => `<option value="${country.code}">${escapeHtml(country.name)}</option>`).join('')}</select></label>
           <button type="button" class="reset-filter" data-source-filter="all">Reset</button>
         </div>
-        <div class="catalog-meta"><p id="source-results" aria-live="polite">${directoryPages ? 'Choose a filter or enter a provider name.' : `${sourceCatalog.length} providers shown`}</p><a href="${withUtmSource('/docs/source-attribution', 'seo-sources')}">Open the host-by-host ledger <span aria-hidden="true">↗</span></a></div>
+        <div class="catalog-meta"><p id="source-results" aria-live="polite">${directoryPages ? 'Choose a filter or enter a provider name.' : `${sourceCatalog.length} providers shown`}</p><a href="/docs/source-attribution">Open the host-by-host ledger <span aria-hidden="true">↗</span></a></div>
         <p class="catalog-country-note" id="source-country-note" aria-live="polite" hidden></p>
         <div class="provider-grid" id="source-catalog" data-source-catalog>
 ${providerCards}
@@ -957,7 +1089,7 @@ ${providerCards}
         <p class="eyebrow">From source to signal</p>
         <h2>Now watch the signals converge.</h2>
         <p>Open the live map to follow the providers above as one real-time global operating picture.</p>
-        <a class="cta" href="${withUtmSource('/dashboard', 'sources-footer')}">Launch World Monitor <span aria-hidden="true">→</span></a>
+        <a class="cta" href="/dashboard">Launch World Monitor <span aria-hidden="true">→</span></a>
       </section>`;
   const extraStyles = `      .sources-page { --bg: #030504; --panel: #090d0b; --panel-2: #0d1410; --text: #f1f7f2; --muted: #8e9b92; --line: #1d2921; --accent: #4ade80; background: radial-gradient(circle at 50% 0, rgba(74,222,128,.09), transparent 27rem), var(--bg); }
       .sources-page header, .sources-page main, .sources-page footer { max-width: none; padding-left: 0; padding-right: 0; }
@@ -1150,7 +1282,7 @@ ${providerCards}
   return pageDocument({
     baseUrl,
     path,
-    title: sourcePage ? `${sourcePage.name} sources | World Monitor` : 'Data Source Catalog | World Monitor',
+    title: sourcePage ? sourceCategoryDocumentTitle(sourcePage.name) : 'Global Data Sources: OSINT, Markets, Energy | World Monitor',
     description,
     lastmod,
     jsonLd: [
@@ -1182,6 +1314,12 @@ ${providerCards}
       { name: 'Sources', path: '/sources/' },
       ...(sourcePage ? [{ name: sourcePage.name, path }] : []),
     ]),
+    // Pagination beyond each domain index is crawlable for humans but
+    // intentionally noindex + omitted from the root sitemap, like the
+    // changelog pagination. Page 1 stays indexable.
+    robots: (sourcePage?.pageNumber ?? 1) === 1
+      ? INDEXABLE_ROBOTS_CONTENT
+      : SOURCES_PAGINATION_ROBOTS_CONTENT,
     body,
     bodyClass: 'sources-page',
     headerNav: sourceNav,
