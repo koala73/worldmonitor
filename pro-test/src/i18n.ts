@@ -99,23 +99,14 @@ export function pinnedWelcomeContentLanguage(): SupportedLanguage | null {
     : null;
 }
 
-function languageOverride(): string | null {
-  if (typeof window === 'undefined' || typeof window.location === 'undefined') return null;
-  const queryLang = new URLSearchParams(window.location.search).get('lang')?.trim();
-  return pickSupportedLanguage([queryLang], SUPPORTED_SET, normalize);
-}
-
-/** Carry only the supported language override into a fresh internal link. */
-export function withLanguageOverride(path: string): string {
-  const lang = languageOverride();
-  if (!lang) return path;
-  const url = new URL(path, window.location.origin);
-  url.searchParams.set('lang', lang);
-  return url.pathname + url.search + url.hash;
-}
-
 function detectBrowserLanguage(): SupportedLanguage {
-  return (languageOverride() ?? detectNavigatorLanguage(SUPPORTED_SET, normalize)) as SupportedLanguage;
+  if (typeof window !== 'undefined' && typeof window.location !== 'undefined') {
+    const queryLang = new URLSearchParams(window.location.search).get('lang')?.trim();
+    // An unsupported ?lang= falls through to the browser language.
+    const picked = pickSupportedLanguage([queryLang], SUPPORTED_SET, normalize);
+    if (picked) return picked as SupportedLanguage;
+  }
+  return detectNavigatorLanguage(SUPPORTED_SET, normalize) as SupportedLanguage;
 }
 
 // Marketing site has no language switcher — querystring (`?lang=fr`) is the

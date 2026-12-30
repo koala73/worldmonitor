@@ -11,7 +11,7 @@ import {
   LineChart, Search, Building2,
   Landmark, Fuel, Compass, Bot, Users
 } from 'lucide-react';
-import { t, withLanguageOverride } from './i18n';
+import { t } from './i18n';
 import {
   ensureClerk,
   startCheckout,
@@ -19,6 +19,7 @@ import {
   trackProAuthUnavailable,
   tryResumeCheckoutFromUrl,
 } from './services/checkout';
+import { withVisitContext } from './services/checkout-intent-url';
 import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { scheduleClerkLoad, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, subscribeClerkLoaded } from './services/clerk';
 import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-user-state';
@@ -39,13 +40,14 @@ import {
 } from './assets/dashboard-screenshot';
 import { ensureTurnstileScript } from './turnstile';
 import { VoiceCards } from './components/Voices';
-// Below the fold: loaded on demand so the published-pulse JSON, the live
-// feed client and the plan table stay out of the initial /pro chunk.
+// The ?review= page replaces the whole view; if its chunk fails, offer the plan grid.
 const CheckoutReview = lazy(() => import('./components/CheckoutReview').catch(() => ({
   default: () => <main className="p-12 text-center">
-    <a className="text-wm-green underline" href={withLanguageOverride('/pro#pricing')}>{t('pricing.review.compare')}</a>
+    <a className="text-wm-green underline" href={withVisitContext('/pro#pricing', window.location.search)}>{t('pricing.review.compare')}</a>
   </main>,
 })));
+// Below the fold: loaded on demand so the published-pulse JSON, the live
+// feed client and the plan table stay out of the initial /pro chunk.
 const LiveBriefCard = lazy(() => import('./components/LiveBriefCard').then((m) => ({ default: m.LiveBriefCard })));
 // A failed lazy import (stale deploy hash, flaky network) must not unmount the
 // whole page with its pricing cards and checkout; the section just goes missing.

@@ -352,9 +352,9 @@ function PlanLink({ path, name }: { path: string; name: string }) {
 }
 
 /**
- * The tier CTA — rendered identically by the card columns and the Enterprise
- * band, so the checkout spinner/disabled semantics and the external-link rel
- * policy can never drift between the two surfaces.
+ * The tier CTA — rendered identically by the card columns, the Enterprise
+ * band and the review page, so the checkout spinner/disabled semantics and the
+ * external-link rel policy can never drift between them.
  */
 export function TierCta({ cta, highlighted, loadingProductId, rateLimited, onCheckout }: {
   cta: CtaProps;

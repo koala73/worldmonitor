@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
-import { t, withLanguageOverride } from '../i18n';
+import { t } from '../i18n';
+import { withVisitContext } from '../services/checkout-intent-url';
 import { Logo } from './Logo';
 import {
   checkoutPriceLabel, formatPrice, localizeTier, ProPriceEstimate, TierCta,
@@ -29,7 +30,7 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
     <main className="max-w-lg mx-auto px-5 py-20">
       <Logo />
       <h1 className="my-6 font-display text-2xl">{t('pricing.review.unavailable')}</h1>
-      <a href={withLanguageOverride('/pro#pricing')} className="text-wm-green underline">{t('pricing.review.compare')}</a>
+      <a href={withVisitContext('/pro#pricing', window.location.search)} className="text-wm-green underline">{t('pricing.review.compare')}</a>
     </main>
   );
   if (!key || extraKey !== undefined || extraPeriod !== undefined || !tier ||
@@ -55,7 +56,7 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
           <Logo compactOnNarrow />
           <a className="flex items-center gap-2 min-w-0 text-end text-sm text-wm-muted hover:text-wm-text"
-            href={withLanguageOverride(`/pro?billing=${period}#plan-${encodeURIComponent(key)}`)}>
+            href={withVisitContext(`/pro?billing=${period}#plan-${encodeURIComponent(key)}`, window.location.search)}>
             <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />{t('pricing.review.compare')}
           </a>
         </div>
@@ -79,9 +80,10 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
           <section className="rounded-xl border border-wm-border bg-wm-card p-5 sm:p-7 md:col-start-2 md:row-span-2 md:row-start-1 md:self-start">
             <fieldset disabled={status.loadingProductId !== null} className="min-w-0 space-y-3">
               <legend className="mb-3 font-display text-lg font-medium">{t('pricing.review.billing')}</legend>
+              {/* `!`: the inline critical CSS sets `main .border` outside any layer, which outranks utilities. */}
               {choices.map(({ option, price }) => (
                 <label key={option}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 p-3 text-sm hover:border-wm-muted has-checked:border-wm-green has-checked:bg-wm-green/5 has-focus-visible:ring-2 has-focus-visible:ring-wm-green">
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 p-3 text-sm hover:border-wm-muted has-checked:border-wm-green! has-checked:bg-wm-green/5 has-focus-visible:ring-2 has-focus-visible:ring-wm-green">
                   <span className="flex items-center gap-2">
                     <input type="radio" name="billing" value={option} checked={period === option}
                       className="size-4 accent-wm-green scheme-dark"

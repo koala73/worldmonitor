@@ -256,6 +256,54 @@ test('a checkout retry keeps the mission after a signed-out return clears the UR
   await expect(page.locator('body')).toHaveAttribute('data-retry-url', /wm_checkout_panel=cii/);
 });
 
+test('a review visit keeps its plan and attribution through compare and sign-in', async ({ page }) => {
+  await serveBuiltPro(page);
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      Clerk: {
+        user: null, load: async () => {}, addListener: () => () => {},
+        openSignUp: ({ forceRedirectUrl }: { forceRedirectUrl: string }) => {
+          document.body.dataset.returnUrl = forceRedirectUrl;
+        },
+      },
+      __internal_ClerkUICtor: class {},
+    });
+  });
+  const visit = {
+    ref: 'partner1', utm_campaign: 'mcp-paid-funnel', wm_checkout_mission: 'crisis-desk', wm_checkout_panel: 'cii',
+    wm_checkout_handoff: 'desktop', wm_checkout_account: 'unknown',
+  };
+  const oneUse = { wm_checkout_product: 'other', wm_checkout_discount: 'PASTED', wm_checkout_ref: 'pasted' };
+  await page.goto(`${ORIGIN}/pro?${new URLSearchParams({ billing: 'annual', review: 'pro', ...visit, ...oneUse })}`);
+
+  const compare = new URL((await page.getByRole('link', { name: 'Compare plans' }).getAttribute('href'))!, ORIGIN);
+  expect(Object.fromEntries(compare.searchParams)).toEqual({ billing: 'annual', ...visit });
+  expect(compare.hash).toBe('#plan-pro');
+
+  // The chosen period must be outlined; /pro's inline critical CSS outranks plain border utilities.
+  const outline = (name: RegExp) => page.locator('label', { has: page.getByRole('radio', { name }) })
+    .evaluate(el => getComputedStyle(el).borderTopColor);
+  expect(await outline(/Annual/)).not.toBe(await outline(/Monthly/));
+
+  await page.getByRole('button', { name: 'Continue to checkout' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Create account/ }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-return-url', /wm_checkout_product=/);
+  const returnUrl = new URL((await page.locator('body').getAttribute('data-return-url'))!);
+  const catalog = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
+  const pro = catalog.find((tier: { localeKey: string }) => tier.localeKey === 'pro');
+  expect(Object.fromEntries(returnUrl.searchParams)).toMatchObject({
+    ...visit, wm_checkout_product: pro.annualProductId, wm_checkout_ref: visit.ref,
+  });
+  expect(returnUrl.searchParams.has('review')).toBe(false);
+  expect(returnUrl.searchParams.has('wm_checkout_discount')).toBe(false);
+
+  // Clerk came back without a session, so checkout cannot resume. The buyer must see the plan to retry.
+  await page.goto(returnUrl.href);
+  const card = page.locator('#plan-pro');
+  await expect(card.getByRole('heading')).toBeInViewport();
+  await expect(card.locator('[data-price-amount]')).toHaveText('$359.99');
+});
+
 test('review keeps the live catalog and locale when billing changes', async ({ page }) => {
   await serveBuiltPro(page);
   const tiers = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
