@@ -1052,9 +1052,10 @@ for (const mobile of [false, true]) {
         // Measure the canvas only after its on-screen position settles, or the gesture lands on the news panels.
         const canvas = frame.locator('#mapContainer canvas').first();
         await expect.poll(async () => {
-          const first = JSON.stringify(await canvas.boundingBox());
+          const first = await canvas.boundingBox();
+          if (!first) return false;
           await page.waitForTimeout(150);
-          return first === JSON.stringify(await canvas.boundingBox());
+          return JSON.stringify(first) === JSON.stringify(await canvas.boundingBox());
         }).toBe(true);
         const bounds = await canvas.boundingBox();
         expect(bounds).not.toBeNull();
