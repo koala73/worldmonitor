@@ -165,34 +165,34 @@ export function createFleetAccumulator({
     if (!wanted.has(id)) return;
     const deployments = byService.get(id);
     const seen = seenIds.get(id);
+    const known = seen.get(node?.id);
+    const viewerSawRunning = Boolean(known?.active)
+      && RUNNING_STATUSES.includes(deployments[known.index]?.status);
     if (!active
-      && !seen.has(node?.id)
+      && !viewerSawRunning
       && activeEvidenceServices.has(id)
       && isNewerRunning(id, node)) {
-      // A distinct deployable record newer than the earlier Viewer snapshot
-      // can be a manual upload or rollback that became active mid-scan. The
-      // old active marker is no longer proof; force a fresh direct read unless
-      // this fleet stream exhausts and therefore contains the full history.
+      // A deployable record newer than the earlier Viewer snapshot can be a
+      // manual upload, a rollback, or a listed build that became active
+      // mid-scan. The old active marker is no longer proof; force a fresh
+      // direct read unless this fleet stream exhausts and therefore contains
+      // the full history. This also covers a repeated id: a deployment seen
+      // running replaced the snapshot even if another read has it as REMOVED.
       dropActiveEvidence(id);
       refreshCoverage(id);
     }
     if (typeof node?.id === 'string' && node.id.length > 0) {
-      const existing = seen.get(node.id);
-      if (existing) {
+      if (known) {
         // The active projection is read first. The later fleet stream can
         // carry the same deployment after BUILDING became FAILED/SUCCESS, so
         // replace only that older snapshot. Repeated fleet records stay
         // newest-first and the first one wins.
-        if (!active && existing.active) {
-          // A Viewer build that has since started running replaces whatever the
-          // Viewer listed as serving before it.
-          if (!RUNNING_STATUSES.includes(deployments[existing.index]?.status)
-            && isNewerRunning(id, node)) dropActiveEvidence(id);
+        if (!active && known.active) {
           const preserveActive = !staleActiveEvidence.has(id)
-            && deployments[existing.index]?.status === node?.status;
+            && deployments[known.index]?.status === node?.status;
           if (preserveActive) VIEWER_ACTIVE_DEPLOYMENTS.add(node);
-          deployments[existing.index] = node;
-          seen.set(node.id, { index: existing.index, active: preserveActive });
+          deployments[known.index] = node;
+          seen.set(node.id, { index: known.index, active: preserveActive });
           refreshCoverage(id);
         }
         return;

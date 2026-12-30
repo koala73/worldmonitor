@@ -954,6 +954,19 @@ describe('fleet read deadline', () => {
       assert.deepEqual(deployments.filter(({ id }) => id === 'build-a').map(({ status }) => status), ['FAILED']);
     });
 
+    it('does not restore the snapshot when a replacement the fleet stream saw running is later removed', async () => {
+      const running = { ...node('a', 'SUCCESS', '2026-08-04T12:30:00Z'), id: 'replacement-a' };
+      const removed = { id: 'replacement-a', status: 'REMOVED', createdAt: '2026-08-04T12:30:00Z', meta: {} };
+      const deployments = await readAfterFleetSaw(running, { direct: [removed, ...skippedOnly] });
+      assert.equal(newestRunning(deployments).id, 'replacement-a');
+    });
+
+    it('keeps the snapshot when a newer deployment was only ever seen removed', async () => {
+      const removed = cliRow('removed-a', 'REMOVED', '2026-08-04T12:30:00Z', 'removed');
+      const { deployments } = await readFallback([removed, ...skippedOnly], [active]);
+      assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
+    });
+
     it('drops the older active marker once a newer Viewer build starts running', async () => {
       const building = { ...node('a', 'BUILDING', '2026-08-04T12:10:00Z'), id: 'upload-a' };
       const running = { id: 'upload-a', status: 'SUCCESS', createdAt: '2026-08-04T12:10:00Z', meta: {} };
