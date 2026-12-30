@@ -1208,7 +1208,15 @@ const NOTIFICATION_CLAIM_AND_PUSH_SCRIPT = [
   "return 'OK'",
 ].join('\n');
 
+// Pinned copy of api/health.js. Only the fixed deadline claim is allowed.
+const HEALTH_ROLLOUT_DEADLINE_SCRIPT = [
+  "local owner = redis.call('get', KEYS[1])",
+  "return redis.call('get', KEYS[2]) or",
+  "  (owner == ARGV[1] and redis.call('set', KEYS[2], ARGV[2], 'NX') and ARGV[2])",
+].join('\n');
+
 const ALLOWED_EVAL_SCRIPTS = new Set([
+  HEALTH_ROLLOUT_DEADLINE_SCRIPT,
   READ_REPORTS_SCRIPT,
   WRITE_REPORTS_SCRIPT,
   DIGEST_DELIVERY_CLAIM_SCRIPT,

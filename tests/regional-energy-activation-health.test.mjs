@@ -24,18 +24,15 @@ test('first fetch error is visible inside rollout grace without a success clock'
   assert.equal(entry.status, 'SEED_ERROR');
 });
 test('regional deadlines use persistent NX and existing budgets capped at one day', () => {
-  const commands = regionalEnergyRolloutCommands(now, 'production');
-  // 31 live regional feeds (searg is parked), reservoirLevels, orbitalCatalog, orbitalSites,
-  // orbitalWaterExtent, airTrafficHistoryWingbits, airTrafficDetector and nationalDebtTreasury,
-  // two commands each.
-  assert.equal(commands.length, 76);
-  const wingbits = commands.find(c => c[0] === 'SET' && c[1] === 'health:rollout-deadline:seed-meta:aviation:traffic-history-wingbits');
-  assert.deepEqual(wingbits.slice(2), [String(now + 60 * 60000), 'NX']);
-  const cammesa = commands.find(c => c[0] === 'SET' && c[1].includes(':cammesa:'));
-  assert.deepEqual(cammesa.slice(2), [String(now + 180 * 60000), 'NX']);
-  const anp = commands.find(c => c[0] === 'SET' && c[1].includes(':anp:'));
-  assert.deepEqual(anp.slice(2), [String(now + 1440 * 60000), 'NX']);
-  assert.deepEqual(regionalEnergyRolloutCommands(now, 'preview'), []);
+  const commands = regionalEnergyRolloutCommands(now, 'owner', 'production');
+  const deadlines = new Map(commands.map(command => [command[4], command[6]]));
+  assert.equal(commands.length, 38);
+  assert.equal(deadlines.size, commands.length);
+  assert.equal(deadlines.get('health:rollout-deadline:seed-meta:aviation:traffic-history-wingbits'), String(now + 60 * 60000));
+  assert.equal(deadlines.get('health:rollout-deadline:energy:regional:cammesa:v1'), String(now + 180 * 60000));
+  assert.equal(deadlines.get('health:rollout-deadline:energy:regional:anp:v1'), String(now + 1440 * 60000));
+  assert.equal(deadlines.get('health:rollout-deadline:orbital:sites:v1:launch'), String(now + 1440 * 60000));
+  assert.deepEqual(regionalEnergyRolloutCommands(now, 'owner', 'preview'), []);
 });
 test('a Wingbits traffic series that never publishes becomes EMPTY at its deadline, despite being on-demand', () => {
   const wingbits = 'airTrafficHistoryWingbits';

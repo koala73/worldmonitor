@@ -111,6 +111,15 @@ const accepts = (gate, args) => {
   }
 };
 
+it('accepts the health deadline script verbatim without allowing general fenced mutations', async () => {
+  const { __testing__: health } = await import('../api/health.js');
+  const gate = buildGate();
+  const [command] = health.fredRatesRolloutCommands(Date.now(), 'owner', 'production');
+  assert.deepEqual(gate.commandForExecution(command), command);
+  assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+  assert.equal(accepts(gate, ['EVAL', health.HEALTH_VERDICT_MUTATION_SCRIPT, ...command.slice(2)]), false);
+});
+
 it('accepts the emitted digest delivery claim and rejects a modified script', async () => {
   const gate = buildGate();
   const claimed = await claimDigestDelivery('digest:last-sent:v1:user:full', null, async ([command]) => {
