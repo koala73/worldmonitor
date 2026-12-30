@@ -7202,7 +7202,7 @@ export async function handleHealth(req, ctx, options = {}) {
     if (!allDataKeys.includes(key)) allDataKeys.push(key);
   }
   if (!allDataKeys.includes(CONTRACTS_FINDER_CANONICAL_KEY)) allDataKeys.push(CONTRACTS_FINDER_CANONICAL_KEY);
-  const allMetaKeys = Object.values(SEED_META).map(s => s.key);
+  const allMetaKeys = [...new Set(Object.values(SEED_META).map(s => s.key))];
   const activationEntries = Object.entries(ACTIVATION_MARKERS);
   const fredRolloutCommands = fredRatesRolloutCommands(now);
   const regionalRolloutCommands = regionalEnergyRolloutCommands(now);
