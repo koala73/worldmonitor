@@ -99,8 +99,7 @@ Vessels reappearing after gaps are flagged for the duration of the session.
 AIS data flows through a WebSocket relay for real-time updates without polling:
 
 ```
-AISStream -> WebSocket Relay -> Browser
-              (ws://relay)
+Configured AIS provider(s) -> WebSocket Relay -> Browser
 ```
 
 The connection automatically reconnects on disconnection with a 30-second backoff. When the Ships layer is disabled, the WebSocket disconnects to conserve resources.
@@ -118,16 +117,18 @@ Browser -> Railway Relay -> External APIs
 
 | Endpoint | Purpose | Authentication |
 |----------|---------|----------------|
-| `/` (WebSocket) | AIS vessel stream | API key for the configured AIS provider |
+| `/` (WebSocket) | AIS vessel stream | Relay shared secret |
 | `/opensky` | Military aircraft | OAuth2 Bearer token |
 | `/rss` | Blocked RSS feeds | None (user-agent spoofing) |
 | `/health` | Status check | None |
 
+WebSocket clients authenticate to the relay with `RELAY_SHARED_SECRET` using the `x-relay-key` header (or the header set by `RELAY_AUTH_HEADER`) or a Bearer token. The relay uses each provider's API key for its upstream AIS connection.
+
 **Environment Variables** (Railway):
 
 - `AIS_FEED_PROVIDER` - AIS provider of ship positions: `aisstream` (default), `openwaters` or `pelyr`
-- `AIS_SECONDARY_FEED_PROVIDER` - optional second AIS provider that runs beside the first
-- `AISSTREAM_API_KEY`, `OPENWATERS_API_KEY` or `PELYR_API_KEY` - key for each AIS provider you select
+- `AIS_SECONDARY_FEED_PROVIDER` - optional second AIS provider from the same list. It must differ from the primary provider
+- `AISSTREAM_API_KEY` for `aisstream`, `OPENWATERS_API_KEY` for `openwaters`, and `PELYR_API_KEY` for `pelyr`. Set the key for each selected provider
 - `OPENSKY_CLIENT_ID` - OAuth2 client ID
 - `OPENSKY_CLIENT_SECRET` - OAuth2 client secret
 
