@@ -48,13 +48,12 @@ function listPrice(tier: PricingTier, annual: boolean): string | undefined {
 // request to WM Analyst or a checkout intent.
 export function answerPricingQuestion(question: string, tiers: PricingTier[], previous?: Plan): PricingAnswer {
   const q = question.toLowerCase();
-  // Match the longer names first so "Pro Business" never also selects Pro.
-  const planNames = /\b(pro business|pro|api starter|api business|free|enterprise)\b/g;
+  // Match longer names first. "Free trial" and "free demo" describe offers, not tiers.
+  const planNames = /\b(pro business|pro|api starter|api business|free(?!\s+(trial|demo)\b)|enterprise)\b/g;
   const names = new Set(q.match(planNames));
   const topic = q.replace(planNames, ' ');
-  // "Free trial" describes the offer. "Free vs Pro" names two tiers.
-  const comparison = /\b(compare|difference|vs|versus|between)\b/.test(q);
-  if (!comparison && /\b(trial|try|demo)\b/.test(q) && !/\bfree (plan|tier|dashboard)\b/.test(q)) names.delete('free');
+  const compareTiers = names.size > 1 && /\b(compare|difference|vs|versus|between|than|or)\b/.test(q);
+  if (!compareTiers && /\b(trial|try|demo)\b/.test(q) && !/\bfree (plan|tier|dashboard)\b/.test(q)) names.delete('free');
   // Neutral replies keep the selection. A comparison has no single named plan.
   const named = names.size === 1 ? tiers.find(t => names.has(t.name.toLowerCase())) : undefined;
   const selected = names.size ? planKey(named) : previous;
@@ -62,8 +61,6 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return { text, label: 'Compare plans', href: '/pro#pricing', plan };
   }
 
-  // "Or" can join offers ("trial or demo"). Only consider it after resolving the tiers.
-  const compareTiers = names.size > 1 && (comparison || /\bor\b/.test(q));
   if (/\b(on[- ]premises?|sso|scim)\b/.test(q) || (names.has('enterprise') && !compareTiers)) {
     return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact', plan: undefined };
   }
@@ -82,8 +79,9 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   const work = /\b(commercial(?:ly)?|clients?|employer|company|at work|for work|work use|exports?)\b/.test(topic);
   const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
   const api = /\b(apis?|rest|sdks?|python|programmatic)\b/.test(topic);
+  const license = /\blicen[cs](es?|ing)\b/.test(q);
   if (/\b(free|trial|try|demo)\b/.test(q)) {
-    if (work || /\blicen[cs]e\b/.test(q)) return compare('Free access does not include a commercial license. ' + uses.proBusiness);
+    if (work || license) return compare('Free access does not include a commercial license. ' + uses.proBusiness);
     if (/\b(mcp|claude|chatgpt|gpt)\b/.test(q)) {
       return compare('A free account gets up to 5 cached MCP calls a day, including from Claude or ChatGPT. Pro adds live-data tools.');
     }
@@ -116,10 +114,8 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   let plan: Plan;
   if (/\b(redistribution|customer-facing)\b/.test(topic)) plan = 'apiBusiness';
   else if (api) plan = selected === 'apiBusiness' ? selected : 'api';
-  else if (work || personal) {
-    if (selected === 'api' || selected === 'apiBusiness') plan = selected;
-    else plan = work ? 'proBusiness' : 'pro';
-  } else if (shortcut || analyst || integration || price || /^\s*plans?\s*[?.!]*$/.test(topic)) plan = selected ?? 'pro';
+  else if (work) plan = selected && selected !== 'pro' ? selected : 'proBusiness';
+  else if (shortcut || personal || license || analyst || integration || price || /^\s*plans?\s*[?.!]*$/.test(topic)) plan = selected ?? 'pro';
   else return compare('I can help with pricing, billing, licenses and integrations. Try “What does Pro cost?”');
 
   const tier = tiers.find(t => t.localeKey === plan);

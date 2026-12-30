@@ -65,8 +65,9 @@ test('distinguishes notifications and OAuth MCP from keyed API access', () => {
   assert.equal(answerPricingQuestion('API Business yearly cost?', tiers).href, '/pro?billing=annual#plan-apiBusiness');
 });
 
-test('usage descriptions keep the named API plan and its review link', () => {
+test('compatible usage descriptions keep the named plan and its review link', () => {
   for (const [question, name, key] of [
+    ['Pro Business pricing for personal use?', 'Pro Business', 'proBusiness'],
     ['API Starter pricing for internal company tools?', 'API Starter', 'api'],
     ['Can I use API Starter at work?', 'API Starter', 'api'],
     ['API Business pricing for personal use?', 'API Business', 'apiBusiness'],
@@ -81,6 +82,11 @@ test('usage descriptions keep the named API plan and its review link', () => {
 test('compares both named plans even when an API or an integration is mentioned', () => {
   for (const [question, first, second] of [
     ['Is Pro cheaper than Pro Business?', 'Pro costs', 'Pro Business costs'],
+    ['Is Free cheaper than Pro?', 'free dashboard', 'Pro costs'],
+    ['Is Pro Business cheaper than Enterprise?', 'Pro Business costs', 'Enterprise has custom pricing'],
+    ['Can I try Free or Pro Business?', 'free dashboard', 'Pro Business costs'],
+    ['Can I try Pro Business or Free?', 'Pro Business costs', 'free dashboard'],
+    ['Can I try the Free plan or Pro?', 'free dashboard', 'Pro costs'],
     ['Pro and Pro Business pricing', 'Pro costs', 'Pro Business costs'],
     ['Compare Pro and API Business', 'Pro costs $39.99', 'API Business costs $299.99'],
     ['API Starter vs Pro Business for Slack', 'API Starter costs $99.99', 'Pro Business costs $49.99'],
@@ -88,6 +94,7 @@ test('compares both named plans even when an API or an integration is mentioned'
   ]) {
     const answer = answerPricingQuestion(question, tiers);
     assert.equal(answer.href, '/pro#pricing');
+    assert.equal(answer.plan, undefined, question);
     assert.ok(answer.text.includes(first) && answer.text.includes(second), answer.text);
   }
   assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
@@ -126,6 +133,9 @@ test('a plan name alone is a shortcut but does not make unrelated questions pric
 });
 
 test('answers free-account limits and commercial licensing before offering the dashboard', () => {
+  const paid = answerPricingQuestion('What license does Pro Business include?', tiers, 'api');
+  assert.match(paid.text, /Pro Business costs.*commercial license/);
+  assert.equal(paid.href, '/pro?billing=monthly#plan-proBusiness');
   const mcp = answerPricingQuestion('Can I use MCP with Claude on the free plan?', tiers);
   assert.match(mcp.text, /free account.*5 cached MCP calls a day/i);
   const license = answerPricingQuestion('Can I use the free plan commercially?', tiers);
