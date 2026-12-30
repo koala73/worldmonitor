@@ -187,7 +187,10 @@ export interface RequestEvent {
   country: string | null;
   ip_city: string | null;
   ip_region: string | null;
+  /** Vercel entry region from x-vercel-id. */
   execution_region: string | null;
+  /** Vercel function region from VERCEL_REGION. */
+  function_region: string | null;
   execution_plane: ExecutionPlane;
   origin_kind: OriginKind | null;
   cache_tier: CacheTier | null;
@@ -414,6 +417,7 @@ export function buildRequestEvent(p: {
     ip_city: p.ipCity,
     ip_region: p.ipRegion,
     execution_region: p.executionRegion,
+    function_region: process.env.VERCEL_REGION ?? null,
     execution_plane: p.executionPlane,
     origin_kind: p.originKind,
     cache_tier: p.cacheTier,

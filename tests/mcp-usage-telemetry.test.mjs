@@ -850,17 +850,44 @@ describe('api/mcp — requested_tool and tool outcome on wm_api_usage (#9431)', 
   });
 
   it('REST rows built without the MCP fields carry the four keys as null', async () => {
-    const { buildRequestEvent } = await import('../server/_shared/usage.ts');
-    const ev = buildRequestEvent({
-      requestId: 'req_1', domain: 'market', route: '/api/market/v1/list', method: 'GET', status: 200,
-      durationMs: 1, reqBytes: 0, resBytes: 10, customerId: null, principalId: null, authKind: 'anon',
-      tier: 0, planKey: null, country: null, ipCity: null, ipRegion: null, executionRegion: null,
-      executionPlane: 'vercel-edge', originKind: null, cacheTier: null, ip: null, userAgent: null,
-      uaHash: null, referer: null, acceptLanguage: null, host: null, sentryTraceId: null, reason: 'ok',
-    });
-    for (const key of ['requested_tool', 'tool_error_kind', 'tool_result_bytes', 'tool_jmespath', 'denial_reason', 'offer_plan']) {
-      assert.ok(key in ev, `${key} is present on every row`);
-      assert.equal(ev[key], null);
+    const prevRegion = process.env.VERCEL_REGION;
+    delete process.env.VERCEL_REGION;
+    try {
+      const { buildRequestEvent } = await import('../server/_shared/usage.ts');
+      const ev = buildRequestEvent({
+        requestId: 'req_1', domain: 'market', route: '/api/market/v1/list', method: 'GET', status: 200,
+        durationMs: 1, reqBytes: 0, resBytes: 10, customerId: null, principalId: null, authKind: 'anon',
+        tier: 0, planKey: null, country: null, ipCity: null, ipRegion: null, executionRegion: null,
+        executionPlane: 'vercel-edge', originKind: null, cacheTier: null, ip: null, userAgent: null,
+        uaHash: null, referer: null, acceptLanguage: null, host: null, sentryTraceId: null, reason: 'ok',
+      });
+      for (const key of ['requested_tool', 'tool_error_kind', 'tool_result_bytes', 'tool_jmespath', 'denial_reason', 'offer_plan', 'function_region']) {
+        assert.ok(key in ev, `${key} is present on every row`);
+        assert.equal(ev[key], null);
+      }
+    } finally {
+      if (prevRegion === undefined) delete process.env.VERCEL_REGION;
+      else process.env.VERCEL_REGION = prevRegion;
+    }
+  });
+
+  it('REST rows record VERCEL_REGION as function_region', async () => {
+    const prevRegion = process.env.VERCEL_REGION;
+    process.env.VERCEL_REGION = 'iad1';
+    try {
+      const { buildRequestEvent } = await import('../server/_shared/usage.ts');
+      const ev = buildRequestEvent({
+        requestId: 'req_1', domain: 'market', route: '/api/market/v1/list', method: 'GET', status: 200,
+        durationMs: 1, reqBytes: 0, resBytes: 10, customerId: null, principalId: null, authKind: 'anon',
+        tier: 0, planKey: null, country: null, ipCity: null, ipRegion: null, executionRegion: 'lhr1',
+        executionPlane: 'vercel-edge', originKind: null, cacheTier: null, ip: null, userAgent: null,
+        uaHash: null, referer: null, acceptLanguage: null, host: null, sentryTraceId: null, reason: 'ok',
+      });
+      assert.equal(ev.execution_region, 'lhr1');
+      assert.equal(ev.function_region, 'iad1');
+    } finally {
+      if (prevRegion === undefined) delete process.env.VERCEL_REGION;
+      else process.env.VERCEL_REGION = prevRegion;
     }
   });
 

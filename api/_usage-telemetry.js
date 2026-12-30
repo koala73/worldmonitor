@@ -179,6 +179,7 @@ function emitStandaloneAuthUsage(ctx, req, res, startedAt, reason, route) {
       ip_city: req.headers.get('x-vercel-ip-city') ?? null,
       ip_region: req.headers.get('x-vercel-ip-country-region') ?? null,
       execution_region: deriveExecutionRegion(req),
+      function_region: process.env.VERCEL_REGION ?? null,
       execution_plane: 'vercel-edge',
       origin_kind: originKind(req),
       cache_tier: 'no-store',
