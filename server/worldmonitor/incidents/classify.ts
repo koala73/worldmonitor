@@ -92,9 +92,10 @@ function isEnglishCourtFollowup(title: string): boolean {
   // in the main clause, and ignore only the background trial clause.
   const main = title.split(/\b(?:as|while|during) (?:[a-z-]+ ){0,4}trial\b/, 1)[0]!;
   const headline = /\b(?:evacuates?|evacuated|forces? evacuation|prompts? lockdown|injures?|kills?)\b/.test(main) ? main : title;
-  // A conviction can identify the person affected by the new incident.
+  // Require a predicate boundary after the new status. In "shooting injured
+  // officer", injured modifies the victim and the conviction is still the news.
   return ENGLISH_COURT_FOLLOWUP_RE.test(headline.replace(
-    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)\b)/g,
+    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)(?:$|[,.!?]| (?:in|during|after|following|at|by|for|on|near|outside|while|when)\b))/g,
     '',
   ));
 }
