@@ -1,0 +1,11493 @@
+[
+ {
+  "title": "Trump Says US Launched ‘Precision Strike’ on Sites in Cuba - Bloomberg.com",
+  "source": "Bloomberg.com",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.041824984360566864
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.041824984360566864
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two More Tankers Struck in Strait of Hormuz Near Oman - ClashReport",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.17
+    },
+    "gemini": {
+     "p": 0.04635501157689463
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.04635501157689463
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "U.S military launches precision strikes on Cuba",
+  "source": "St Vincent Times",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.016081636088106258
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.016081636088106258
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two women killed in Riyadh by shrapnel from intercepted Houthi missile - Reuters",
+  "source": "Reuters",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.08154603210339403
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08154603210339403
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump announces strikes on Cuba and warns of further military action",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.05094275177028234
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.05094275177028234
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "At least three people killed in airstrike on central Iraq — news outlet - TASS",
+  "source": "TASS",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05243252496895279
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05243252441369802
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US strikes destroy or damage eight buildings in Cuba — NYT - TASS",
+  "source": "TASS",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.6329690270211317
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.6329690408684372
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Targeted Israeli strike kills Hezbollah’s chief of staff near Beirut",
+  "source": "Al Jazeera",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03520511451361151
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.03520511451361151
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran says 2 oil tankers exploded after hitting sea mines in Strait of Hormuz - Anadolu Ajansı",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.2876771417988314
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.2876771417988314
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Missiles strike Russia’s Republic of Adygea overnight, likely targeting military airbase",
+  "source": "NV EN",
+  "sent": 70,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05699282790408467
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05699282109679523
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistani airstrike in Afghanistan kills 12, Taliban says, amid mine attack tensions - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07000387105193975
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07000387105193975
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli strikes on Gaza kill at least 11, including child",
+  "source": "France 24",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.042325054192412004
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.042325054192412004
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes on Ukraine kill 4 and bring new blackouts ahead of planned ceasefire",
+  "source": "CTV News",
+  "sent": 61,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.029103797604197092
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.029103797604197092
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Indian Seafarer Killed in Drone Attack in Strait of Hormuz - Howl.Link",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04662176173523056
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04662176173523056
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia pounds Ukraine ahead of holiday truce, hits Kyiv and Zaporizhzhia",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04958434453052404
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04958435049946414
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Boko Haram attacks kills 56 Chad soldiers, 200 militia members",
+  "source": "Philippine Daily Inquirer",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.07507144026926726
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.07507144854665043
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Middle East latest: Kuwait's air defences responding to drone attacks, army says",
+  "source": "The National",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.37
+    },
+    "gemini": {
+     "p": 0.5487547318869684
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.38
+    },
+    "gemini": {
+     "p": 0.5487547318869684
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attack on Kyiv injures 11, leaves left bank without water",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06482302062481246
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06482302062481246
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia launches strikes on Kyiv and Zaporizhzhia ahead of holiday truces",
+  "source": "EuroNews",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02893868539585461
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02893868539585461
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran says 2 tankers hit mines, catch fire east of Strait of Hormuz - NewsCord",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.11735166302320157
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.11735166533840061
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers catch fire after hitting mine east of Strait of Hormuz, Iran's army says - وكالة فيديو الإخبارية",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "Israeli military says Hezbollah chief of staff targeted in C. Lebanon - Xinhua",
+  "source": "Xinhua",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.09963948177112879
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.09963949313397068
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump says US military launched 'precision strike' against Cuba targeting drone, missile programme - Dawn",
+  "source": "Dawn",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.0586196369635902
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.0586196369635902
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russians attack Ukraine with over 50 long-range drones on evening before ceasefire",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02741607915247268
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02741607915247268
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Middle East latest: At least 11 killed in Saudi strike in Yemen - The National",
+  "source": "The National",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.17
+    },
+    "gemini": {
+     "p": 0.6100274775261801
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.6100274846159724
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iranian army announces explosions on two oil tankers in Strait of Hormuz - Apa.az",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.14198099437874817
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.14198099437874817
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump says US launched strike against Cuba",
+  "source": "Al Jazeera",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.0357279346512834
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.035727930672692455
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Nakilat says its Bu Samra vessel had incident in Strait of Hormuz | Gulf Times - Gulf Times",
+  "source": "Gulf Times",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.21
+    },
+    "gemini": {
+     "p": 0.3746199833506223
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.21
+    },
+    "gemini": {
+     "p": 0.37461997636853867
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two-day Christmas ceasefire between Ukraine and Russia in force after heavy bombardment",
+  "source": "BBC World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10628082163442375
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10628082163442375
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran says 4 more oil tankers caught fire after striking mines east of Strait of Hormuz - 巴士的報",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "Russian attacks on Ukraine kill at least 10 people before Christmas truce",
+  "source": "Guardian World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.042251208333107956
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.042251208333107956
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran’s IRGC claims two oil tankers involved in ship-to-ship transfers ‘hit mines’ near Hormuz - Rudaw",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.25588297171465957
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.25588297171465957
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran says 2 oil tankers catch fire after striking sea mine near Strait of Hormuz - NewsCord",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.1818578363561035
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.1818578363561035
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC says two tankers catch fire after blasts near Strait of Hormuz - Iran International",
+  "source": "Iran International",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.1461369766214085
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.1461369766214085
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia hits Kyiv after Christmas truce ends as Finland probes suspected Russian airspace breach",
+  "source": "CTV News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06493746125104181
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06493746125104181
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Stock Market Today: Dow Jones, S&P 500 Futures Fall After Trump Announces US Strike on Cuba— SMCI, RKLB - Benzinga",
+  "source": "Futures Trading",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.49
+    },
+    "gemini": {
+     "p": 0.7895612577121897
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.51
+    },
+    "gemini": {
+     "p": 0.7895612577121897
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "An attack by Boko Haram killed 56 Chadian soldiers; some 200 militia members also died",
+  "source": "Winnipeg Free Press",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.12411574154948275
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.12411574154948275
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran’s Revolutionary Guard reports explosions on 4 oil tankers near Strait of Hormuz - Anadolu Ajansı",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.1312521423390868
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.1312521423390868
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes kill at least 14 in Ukraine as Christmas ceasefire approaches",
+  "source": "BBC World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05904101665875461
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05904101665875461
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel launches wave of strikes on eastern Lebanon, after killing Hezbollah military commander - Reuters",
+  "source": "Reuters",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.07393790413226854
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.07393790413226854
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Saudi airstrikes on Yemeni port city of Mocha kill at least 15",
+  "source": "The Independent",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.045286316065917986
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.045286316065917986
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukrainian overnight attack on south Russia’s Rostov Region kills one, injures six - TASS",
+  "source": "TASS",
+  "sent": 12,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.044127214297694534
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.044127214297694534
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC Reports Four Tanker Explosions in Areas to East, West of Hormuz Strait - Tasnim",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.14370820341232698
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.14370820341232698
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia hits Kyiv after Christmas truce ends. Finland probes suspected Russian airspace breach - War in Ukraine - World - Ahram Online",
+  "source": "Ahram Online",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.09503027962000771
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.09503027962000771
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian forces launch major assault near Orikhiv hours before Christmas truce",
+  "source": "NV EN",
+  "sent": 52,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.030604705592728064
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03060470194549808
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli military says it struck senior Hezbollah member - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04827758800417223
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04827758800417223
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "6 killed, 9 injured in Zaporizhzhia as city faces mounting Russian attacks",
+  "source": "Kyiv Independent",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07338723679131448
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07338723679131448
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Cuba Breaks Off Diplomatic Ties With the US - Newsfirst",
+  "source": "News First Sri Lanka",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05384277482265976
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.05384276837013385
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes on Ukraine’s Zaporizhzhia destroy two floors of a dormitory, killing at least three",
+  "source": "Meduza",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04682820162061716
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04682820162061716
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistani airstrike in Paktika leaves 12 civilians martyred, 20 injured - Pajhwok Afghan News",
+  "source": "Pajhwok Afghan News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.08317054904837742
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.08317054904837742
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attacks kill 10 in Ukraine as other nations report drone crashes",
+  "source": "Philippine Daily Inquirer",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.042926254170487364
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.042926254170487364
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukrainian ballistic missile launched on Russian target, Zelenskyy says",
+  "source": "CBS News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.0889928694287697
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.0889928694287697
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel says it targets Hezbollah official in the first strike near the Lebanese capital in months",
+  "source": "CTV News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07081946753837386
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07081946753837386
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US launched 'precision strike against Cuba,' Trump says",
+  "source": "ABC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.080213523498606
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.080213523498606
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US-Cuba strikes mapped: Where Trump launched missiles on Havana as pictures show destroyed compounds",
+  "source": "The Independent",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.74
+    },
+    "gemini": {
+     "p": 0.8424679079767816
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.8
+    },
+    "gemini": {
+     "p": 0.8424679079767816
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Christmas truce takes effect in war-weary Ukraine",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.08890168556885711
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.08890168556885711
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Kyiv hit by missiles after Christmas ceasefire, one person killed - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04590291005030154
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04590291005030154
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia pounds Ukraine with missiles and drones all day long — right before Christmas ceasefire begins. Seven killed in Kyiv alone.",
+  "source": "Meduza",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07487752323044476
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07487752323044476
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Shafaq News..Two tankers hit by naval mines in Hormuz - شفق نيوز",
+  "source": "Tanker & Shipping",
+  "sent": 3,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "Three Israeli strikes target Beirut's southern suburbs, two Lebanese security sources say - L'Orient Today",
+  "source": "L'Orient Today",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04871747988530244
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04871747988530244
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker hit by projectile in Strait of Hormuz, UKMTO says - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 67,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05718194044598781
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05718194044598781
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran's Revolutionary Guard Claims 3 Tankers Exploded After Hitting Mines in Strait of Hormuz - news.sbs.co.kr",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.16033123695263615
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.16033123695263615
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel kills Hezbollah military chief in major attack in Lebanon",
+  "source": "NPR World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03628916233526595
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03628916233526595
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine war live: Russian missiles hit Kyiv after Christmas truce ends",
+  "source": "France 24",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.36859433388848095
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.36859433388848095
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers struck by projectiles near Oman while transiting Hormuz, UKMTO says - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.058785101953784905
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05878510277825742
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker catches fire after projectile strike in Strait of Hormuz - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.05753566983729866
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.05753566983729866
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strike on Zaporizhzhya kills a mother and her two daughters",
+  "source": "NV EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.0554008101544864
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.0554008101544864
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia launches heavy missile attack on Ukraine hours before Christmas ceasefire - Al Arabiya English",
+  "source": "Al Arabiya English",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.030833005605160314
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.030833005605160314
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Drone attack kills Indian seafarer in Strait of Hormuz - Cyprus Mail",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0414915432502842
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0414915432502842
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Projectile hits vehicle carrier in Gulf of Oman, UKMTO says - Reuters",
+  "source": "Reuters",
+  "sent": 3,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0377780718110759
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0377780718110759
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two more violating tankers catch fire in Strait of Hormuz - نورنیوز",
+  "source": "Strategic Chokepoints",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "US military launches precision strike against Cuba, Trump says - Nikkei Asia",
+  "source": "Nikkei Asia",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.030322298873855232
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.030322298873855232
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Finland says object it shot down was a Russian cruise missile - Reuters",
+  "source": "Reuters",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.3445537033900275
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.3445537033900275
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "U.S. launches air strikes on Cuba. Follow for live updates",
+  "source": "CTV News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.21203151523855798
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.21203151523855798
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Mother and two daughters killed in Russian attack on Zaporizhzhia – photos",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.22
+    },
+    "gemini": {
+     "p": 0.31716554345158343
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.24
+    },
+    "gemini": {
+     "p": 0.31716554345158343
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "U.S. Has Launched Military Strike on Cuba",
+  "source": "Hacker News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02548868367251741
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02548868367251741
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump launches ‘precision strike’ in Cuba and more top headlines",
+  "source": "Fox News",
+  "sent": 0,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.33513830697002267
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.33513830697002267
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran reports three tankers hit naval mines in Strait of Hormuz - Trend News Agency",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.12537730598564253
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.12537730598564253
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "World reacts to US military strikes on Cuba - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.91
+    },
+    "gemini": {
+     "p": 0.943346043866337
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.92
+    },
+    "gemini": {
+     "p": 0.943346043866337
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Russian strikes kill at least 2, injure 20 in Ukraine as Christmas ceasefire expires",
+  "source": "ABC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.040206060838346935
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.040206060838346935
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "16 killed in Ukraine hours before Christmas ceasefire",
+  "source": "CBS News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04848658981816087
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04848658981816087
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Several people injured in strikes on Ukraine's Zaporizhzhia, authorities say",
+  "source": "Dawn",
+  "sent": 8,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.10036822110967296
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.10036822110967296
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran claims three more tankers catch fire near Strait of Hormuz after ignoring maritime warnings - ANI News",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.11409061335189016
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.11409061335189016
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Eleven killed in Saudi strike in Yemen, Houthi-run TV reports - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06891324508444853
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06891324508444853
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attacks kill 12 in Ukraine as European nations report drone incursions",
+  "source": "Arab News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.039707656969937
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.039707656969937
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Afghan officials say new Pakistani airstrikes killed 12 civilians; Pakistan says 19 militants killed - AP News",
+  "source": "AP News",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.07406376461438555
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.07406376461438555
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Houthi-run Saba says more than 10 killed in reported Saudi strike on Yemen's Mocha - Reuters",
+  "source": "Reuters",
+  "sent": 65,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.0794393324589074
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.0794393324589074
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel targets Hezbollah chief of staff in Lebanon strike",
+  "source": "RTÉ News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0355167504581255
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0355167504581255
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian drone hits Kyiv after Christmas truce ends - Reuters",
+  "source": "Reuters",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04341955374447039
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04341955374447039
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US-Cuba strikes latest: Trump warns of ‘more powerful’ attacks after launching missiles at Havana",
+  "source": "The Independent",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.26
+    },
+    "gemini": {
+     "p": 0.6552588899726915
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.28
+    },
+    "gemini": {
+     "p": 0.6552588899726915
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Saudi airstrike kills 37 in Houthi stronghold",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.0324308235611417
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.0324308235611417
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Yemen's Houthis say Saudi airstrike kills 37 in Mocha - Reuters",
+  "source": "Reuters",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.061787692828068716
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.061787692828068716
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran says tanker catches fire after hitting mine in Strait of Hormuz | Daily Sabah - Daily Sabah",
+  "source": "Daily Sabah",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.14451774509180837
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.14451774509180837
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Indian sailor killed in attack on commercial vessel in Strait of Hormuz - BusinessLine",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.05920440946265571
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05920440946265571
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran announces two oil tankers hit mines in eastern Strait of Hormuz - Apa.az",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.16676921391538657
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.16676921391538657
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Thousands flee as fighting rages near Sudan-Ethiopia border - The Standard",
+  "source": "The Standard",
+  "sent": 58,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.38257702600794247
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.38257702600794247
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Suicide bomber kills 27 people, wounds about 20 at a funeral in Pakistan",
+  "source": "CTV News",
+  "sent": 52,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03236152835045185
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03236152835045185
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel launches wave of strikes on eastern Lebanon in escalating attacks on Hezbollah - Reuters",
+  "source": "Reuters",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.03862793062340851
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03862793062340851
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "United States launches strikes on Havana, targeting Cuban drone arsenal",
+  "source": "NV EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.014914176719368094
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.014914176719368094
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker struck by unknown projectile off Saudi Arabia, UKMTO says - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.056432855467062455
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.056432855467062455
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Live Updates: Trump Says U.S. Has Launched Military Strike on Cuba",
+  "source": "New York Times World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.24172459600948817
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.24172459600948817
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "[Breaking] Trump says US precision strike on Cuba was ‘successful’ - Hankyoreh : English Edition",
+  "source": "Hankyoreh",
+  "sent": 0,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.13789440265545744
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.13789440265545744
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump says U.S. military conducted precision strike on Cuba",
+  "source": "Akipress",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.03868803719667287
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.03868803719667287
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attacks trap 223 miners in Ukraine before ceasefire takes effect",
+  "source": "The Irish Times",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.052422576250566594
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.052422576250566594
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump says US has launched strikes on Cuba in a major escalation",
+  "source": "Demerara Waves Online News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.03085524036565309
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.03085524036565309
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel launches wave of strikes on eastern Lebanon, after claiming to kill Hezbollah commander",
+  "source": "Dawn",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06334008293771527
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06334008293771527
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US President announces military strike on Cuba - WAFA Agency",
+  "source": "WAFA English",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0403252505376097
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0403252505376097
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "260 Houthis dead in Taiz while Hormuz drone strike kills sailor",
+  "source": "Daily Sabah",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06637484032082268
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06637484032082268
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Zelensky condemns ‘senseless evil’ of missile attacks that killed 19 in Ukraine ahead of Christmas ceasefire",
+  "source": "The Independent",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "N?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.41
+    },
+    "gemini": {
+     "p": 0.7212357665860021
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.33
+    },
+    "gemini": {
+     "p": 0.7212357665860021
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel Kills Hezbollah Military Chief as Mideast Tensions Flare - Bloomberg.com",
+  "source": "Bloomberg.com",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04503571058726507
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04503571058726507
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli air strike interrupts live report in eastern Lebanon",
+  "source": "Al Jazeera",
+  "sent": 3,
+  "labels": [
+   "N?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.12809676089865
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.12809676089865
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli military says it struck Hezbollah's chief of staff - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.041664075711712927
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.041664075711712927
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran’s Revolutionary Guard Navy says 3 tankers hit sea mines in Strait of Hormuz - The Express Tribune",
+  "source": "The Express Tribune",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.13586322639267645
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.13586322639267645
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US Strikes Cuba, Linking Action to Gulf Coast Energy Security - Energy Intelligence",
+  "source": "Energy Intel",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.06751918313147344
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.06751918313147344
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US launches 'precision' strike against Cuba",
+  "source": "Dhaka Tribune",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02352938219771345
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02352938219771345
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukrainian forces strike Russian plant assembling missiles used against Ukraine – General Staff, photo, video",
+  "source": "Ukrainska Pravda EN",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.07185813229458164
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.07185813229458164
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia fires close to 30 missiles at Ukraine ahead of holiday ceasefire — Zelenskyy",
+  "source": "NV EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06303208236991241
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06303208236991241
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "U.S. Strikes Cuba, Targeting Alleged Drone and Missile Program",
+  "source": "Foreign Policy",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.027561703217729088
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.027561703217729088
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine accuses Russia of firing North Korean missiles at Kyiv power plant",
+  "source": "Al Jazeera",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.19038069919124884
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.19038069919124884
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iranian army says it shot down US drone near Strait of Hormuz - A News",
+  "source": "Pipelines & Chokepoints",
+  "sent": 3,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06099167528519448
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06099167528519448
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Gaza war death toll surges past 75,000 as Israeli attacks continue despite ceasefire - Geo News",
+  "source": "Geo News",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.25
+    },
+    "gemini": {
+     "p": 0.20899977827216465
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.3
+    },
+    "gemini": {
+     "p": 0.20899977827216465
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistani airstrike in Afghanistan kills 12, Taliban government says - Reuters",
+  "source": "Reuters",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07242308148583941
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07242308148583941
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "One killed and five injured in Russian strikes on two districts of Zaporizhzhia – photos",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.13984294025896726
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.13984294025896726
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US strikes Cuba, threatens ‘much more powerful’ attack",
+  "source": "Vanguard Nigeria",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.04198611260991632
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.04198611260991632
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "[Israeli Airstrikes Hit the Bekaa , Southern Lebanon, Targeting Hezbollah Sites",
+  "source": "Yemen Online",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05407351639164564
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05407351639164564
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia hits Kyiv after truce ends; Finland probes suspected Russian airspace breach",
+  "source": "ABC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0670747867254417
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0670747867254417
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "New Attack Targets Oil Tanker at Basra Port - Yemen Online",
+  "source": "Yemen Online",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.040675834352999526
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.040675834352999526
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Damage from ballistic missile attack reported in Kyiv, mayor says",
+  "source": "ABC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.23958833995889803
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.23958833995889803
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistan launches deadly air raids on Afghanistan",
+  "source": "Al Jazeera",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.026336270982771432
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.026336270982771432
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran reports third oil tanker hit in Strait of Hormuz - Howl.link",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.0748303594305438
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.0748303594305438
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Middle East conflict: Israel hits south Lebanon villages with at least 12 air strikes - The National",
+  "source": "The National",
+  "sent": 3,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06659550579273858
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06659550579273858
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran's IRGC says 2 \"violating\" oil tankers explode after hitting mines in Hormuz Strait - Xinhua",
+  "source": "Xinhua",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.19085153370948682
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.19085153370948682
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Shafaq News..Iran: Mine sets \"violating\" tanker ablaze in Hormuz - شفق نيوز",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "Four more violating tankers explode in Strait of Hormuz - Mehr News Agency",
+  "source": "Mehr News Agency",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.08419445889084766
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.08419445889084766
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "World Leaders Condemn US Military Strike on Cuba, Havana Armed Forces on Alert",
+  "source": "ThisDay",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "E?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.32
+    },
+    "gemini": {
+     "p": 0.8689901553567564
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.32
+    },
+    "gemini": {
+     "p": 0.8689901553567564
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Drone attack kills Indian seafarer in Strait of Hormuz - Reuters",
+  "source": "Reuters",
+  "sent": 3,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.038737939068522124
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.038737939068522124
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia pounds Kyiv with missiles shortly after first Christmas ceasefire ends",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06221430962429888
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06221430962429888
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iranian army says it shot down US drone near Strait of Hormuz - The Express Tribune",
+  "source": "The Express Tribune",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05007942164658312
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05007942164658312
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US strikes Iranian sea drone near Strait of Hormuz as Trump claims ‘total control’ - WION",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10085372148544625
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10085372148544625
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatar's LNG carrier hit by multiple unidentified objects in Strait of Hormuz - The Peninsula Qatar",
+  "source": "The Peninsula Qatar",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06495403069116758
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06495403069116758
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "'Matter of grave concern': India condemns attack on commercial vessel in Strait of Hormuz killing Indian - MorungExpress",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.55
+    },
+    "gemini": {
+     "p": 0.8599375850938805
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.56
+    },
+    "gemini": {
+     "p": 0.8599375850938805
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "EUCOM says Ukraine-Russia ceasefire holding over last 24 hrs",
+  "source": "Ukrinform",
+  "sent": 1,
+  "labels": [
+   "N?",
+   "E?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.22
+    },
+    "gemini": {
+     "p": 0.4358189776492323
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.2
+    },
+    "gemini": {
+     "p": 0.4358189776492323
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistan carries out airstrikes in eastern Afghanistan, causing multiple casualties - AP News",
+  "source": "AP News",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03633835532510114
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03633835532510114
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia hits Kyiv with missiles after Christmas truce",
+  "source": "The Korea Herald",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.048750821237913515
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.048750821237913515
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatari LNG tanker hit in Strait of Hormuz, no crew member injured - The Siasat Daily",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.058851727908823204
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.058851727908823204
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia Launches Massive Air Strike on Ukraine Ahead of New Year Truce - Bloomberg.com",
+  "source": "Bloomberg.com",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03406118113327476
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03406118113327476
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "At least four oil tankers hit off Iraq, UAE as attacks on Gulf shipping escalate - The Jerusalem Post",
+  "source": "The Jerusalem Post",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.12028091259331729
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.12028091259331729
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers catch fire in Strait of Hormuz, north of Ghanam Island, confirms IRGC - The Star",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.13611938468874055
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.13611938468874055
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attack kills 2 as Moscow and Kyiv trade accusations of violating Christmas ceasefire",
+  "source": "PBS NewsHour",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04550344097539461
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.0455034463147975
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatari Gas Transport company confirms tanker hit in Strait of Hormuz Monday - Arab News",
+  "source": "Shipping & Freight",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.14577962232684044
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.14577962232684044
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatari gas tanker struck by unidentified objects in Strait of Hormuz - Jordan Times",
+  "source": "Jordan Times",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04700159295208093
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04700159295208093
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "An hourslong Russian barrage on the eve of a Christmas ceasefire kills 17 in Ukraine - AP News",
+  "source": "AP News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05094736671575501
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05094736671575501
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia-Ukraine Christmas Cease-Fire Takes Effect Hours After Deadly Russian Barrage - Radio Free Europe/Radio Liberty",
+  "source": "Radio Free Europe/Radio Liberty",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.10773762671259803
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.10773762671259803
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian forces attack Ukraine ahead of Christmas ceasefire, killing at least 12 people",
+  "source": "CBC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.037867677204313395
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.037867677204313395
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli strikes in Gaza kill eight people, Palestinian officials say - Reuters",
+  "source": "Reuters",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.0361920337044444
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.0361920337044444
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatari LNG Carrier Struck in Strait of Hormuz, Crew Unharmed: Nakilat - Yemen Online",
+  "source": "Yemen Online",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.12383069499313448
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.12383069499313448
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Strait of Hormuz flashpoint: US destroys Iranian sea drone suspected of laying mines - Indiablooms",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.06493874382711955
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06493874382711955
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Flash: U.S. military aircraft attacked a facility belonging to the business network of Cuba's Revolutionary Armed Forces -- Cuban president - Xinhua",
+  "source": "Xinhua",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10410263487912223
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.10410263487912223
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian missiles slam Ukraine before Christmas ceasefire",
+  "source": "CBS News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04460196768579929
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04460196768579929
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC claims two more oil tankers explode west of Strait of Hormuz - ANI News",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.07580257810448966
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.07580257810448966
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Shafaq News..US destroys suspected Iranian mine-laying vessel in Strait of Hormuz - شفق نيوز",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "Two tankers attacked off Oman",
+  "source": "Cyprus Mail",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02724758004700898
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02724758004700898
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "U.S. launches military strike on Cuba. Bitcoin and gold drop - CoinDesk",
+  "source": "Crypto News",
+  "sent": 0,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.16990162395830988
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.16990162395830988
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker Targeted at Saudi Arabia’s Jazan Refinery - Kurdistan TV",
+  "source": "Refinery & Disruptions",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.0558695006407424
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.0558695006407424
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Yemen's Houthis say Saudi airstrike kills 28 in Mocha - Reuters",
+  "source": "Reuters",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07009644360927536
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07009644263797397
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia pounds Kyiv with missiles hours before Christmas ceasefire",
+  "source": "Malay Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03126191657575502
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03126191657575502
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attack on Kyiv kills 16-year-old Ukrainian footballer",
+  "source": "Ukrainska Pravda EN",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06584223187796241
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06584223187796241
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Strike on Zaporizhzhia factory injures seven, kills two",
+  "source": "Ukrinform",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06219795060643611
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06219795060643611
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian missiles target Kyiv after Christmas truce ends",
+  "source": "CTV News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.04041761733785471
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.04041761733785471
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Havana port strikes: Trump talks of 'freeing Cuba'",
+  "source": "France 24",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "N?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.71
+    },
+    "gemini": {
+     "p": 0.7537120953194535
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.69
+    },
+    "gemini": {
+     "p": 0.7537120953194535
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Russian attacks kill 17 in Ukraine hours before Christmas truce",
+  "source": "The Hindu",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04100952446492643
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04100952446492643
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC Navy: Two oil tankers explode after hitting sea mines near Strait of Hormuz - وكالة سبأ",
+  "source": "Pipelines & Chokepoints",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "Finland says object it shot down was ‘highly likely’ Russian cruise missile, reports new airspace violation",
+  "source": "WINNFM 98.9",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.19
+    },
+    "gemini": {
+     "p": 0.277484829856793
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.23
+    },
+    "gemini": {
+     "p": 0.277484829856793
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US F-35 stealth jets used glide bombs to strike Cuba drone facility, top general says",
+  "source": "Business Insider",
+  "sent": 1,
+  "labels": [
+   "N?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.4237900775651904
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.4237900775651904
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Indian seafarer killed in drone strike on Antigua and Barbuda-flagged vessel",
+  "source": "The Hindu",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.09547688319088646
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.09547688319088646
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "After months of rising tensions and sanctions against Cuba, the United States has struck Havana's alleged drone program, Trump declared late Sunday. \n\nRead more",
+  "source": "Trade & Tariffs",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06206480712260913
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06206480712260913
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Object shot down over Finland \"very likely Russian cruise missile\": Finnish president - Xinhua",
+  "source": "Xinhua",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.17
+    },
+    "gemini": {
+     "p": 0.6349227395002672
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.6349227395002672
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Cherkasy region attacked with Russian ballistic missiles overnight, critical infrastructure facility damaged",
+  "source": "Ukrinform",
+  "sent": 66,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04676303244274013
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04676303244274013
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker at Aramco refinery struck by projectile, UKMTO says",
+  "source": "The National",
+  "sent": 70,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05862395396300322
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.05862395396300322
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US Stocks Open Lower Amid AI Chip Tension, US Strikes on Cuba",
+  "source": "Bloomberg Markets",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.3
+    },
+    "gemini": {
+     "p": 0.9663618562108677
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.27
+    },
+    "gemini": {
+     "p": 0.9663618562108677
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iraq: Two Oil Tankers Targeted South of Basra Port - Yemen Online",
+  "source": "Yemen Online",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.053258503077209814
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.053258503077209814
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Three tankers catch fire after striking sea mines in eastern Strait of Hormuz: Iran’s Navy - PressTV",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.09052657950316176
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.09052657950316176
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers catch fire after hitting naval mines, Iran says - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.2600435791347682
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.2600435791347682
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Latest news on the war in the Middle East. Iran: three oil tankers strike mines in the Strait of Hormuz - Il Sole 24 ORE",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.753929424454668
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.22
+    },
+    "gemini": {
+     "p": 0.753929424454668
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two oil tankers hit naval mines in Strait of Hormuz, IRGC says - AzerNews",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.15750173202495535
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.15750173202495535
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia bombards Ukraine an hour after Christmas ceasefire ends",
+  "source": "Irish Independent",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.036849670215427614
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.036849666116696066
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Four tankers catch fire near Strait of Hormuz, Iran’s military says - Yahoo",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.10079923510361
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.10079923510361
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran’s Revolutionary Guard Navy says 2 tankers caught fire in Strait of Hormuz - The Express Tribune",
+  "source": "The Express Tribune",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.24576462817850062
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.24576462817850062
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two more oil tankers hit mines in Strait of Hormuz - Apa.az",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.07243833065297701
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.07243833065297701
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian drones damage buildings in Kyiv as jet-powered UAVs target capital again",
+  "source": "NV EN",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.10221172228037731
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.10221172228037731
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two more violating oil tankers catch fire in Strait of Hormuz: IRGC Navy",
+  "source": "IRNA",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.0813112064739405
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.0813112064739405
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Number of Palestinians killed in Gaza passes 75,000 with girl,10, among victims",
+  "source": "Times of Malta",
+  "sent": 2,
+  "labels": [
+   "N?",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.43
+    },
+    "gemini": {
+     "p": 0.2659035441866979
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.39
+    },
+    "gemini": {
+     "p": 0.2659035441866979
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US launches unprovoked military attack on Cuba after months of economic strangulation - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.042065974049441866
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.042065974049441866
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "CENTCOM Reports Destruction of Iranian Naval Drone in Strait of Hormuz - 8AM Media",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.10600267200892002
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.10600267200892002
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "One killed and three injured in Russian drone strike on residential building in Kyiv",
+  "source": "Ukrainska Pravda EN",
+  "sent": 8,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06321368934701198
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06321368934701198
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "World stocks under pressure, dollar gains after US strike on Cuba - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.75
+    },
+    "gemini": {
+     "p": 0.9599367800503129
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.77
+    },
+    "gemini": {
+     "p": 0.9599367800503129
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Russia hits Ukraine’s power and water supply hours before two-day ceasefire",
+  "source": "Financial Times",
+  "sent": 70,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0346976509135881
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.0346976509135881
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers catch fire in Strait of Hormuz, north of Ghanam Island: IRGC",
+  "source": "IRNA",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.10954193378697424
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.10954193378697424
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers strike mines in Strait of Hormuz, Iran says - A News",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.15211586390809292
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.15211586390809292
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine strikes Russia with domestic ballistic missiles for first time",
+  "source": "DW News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.055853012483753024
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.055853012483753024
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine truce starts after day of massive Russian attacks - Bangkok Post",
+  "source": "Bangkok Post",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.10742759444628974
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.10742759444628974
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump Says US Launched ‘Precision Strike’ Against Sites in Cuba - Bloomberg.com",
+  "source": "Bloomberg.com",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.04321538685810207
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.04321538685810207
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatar's LNG carrier hit in Strait of Hormuz - Breakingthenews.net",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.043737142086239626
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.043737142086239626
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran reports fresh tanker incidents in Strait of Hormuz - anews - A News",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.12157369043383873
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.12157369043383873
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia strikes cargo vessel near Ukraine’s Odesa",
+  "source": "The Daily Star",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.028163872856855007
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.028163872856855007
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Four tankers catch fire in Strait of Hormuz, IRGC Navy reports",
+  "source": "IRNA",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.11951326753645244
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.11951326753645244
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Hezbollah confirms death of senior commander in Israeli strike",
+  "source": "Arab News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.10994464100367936
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.10994464100367936
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Christmas truce begins after day of heavy Russian strikes on Ukraine",
+  "source": "TheJournal.ie",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.08077370437687173
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.08077370437687173
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel says it targeted Hezbollah military chief in first strike near Beirut since June",
+  "source": "CNN World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07611034924114993
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07611034924114993
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Thirty-two bombs used in strike on Cuba",
+  "source": "Dhaka Tribune",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "E?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.40295456482986997
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.40295456482986997
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine: Russia strikes Kyiv ahead of Christmas ceasefire",
+  "source": "DW News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03473318569285556
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03473318569285556
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Myanmar Regime Bombs Kill 24 as Coup Leader Preaches Christmas Peace",
+  "source": "Irrawaddy",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.044900305823560104
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.044900305823560104
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US attacks Havana naval base in escalation of pressure campaign",
+  "source": "Financial Times",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.02363527458157641
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.02363527458157641
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Flash: Moscow starts Christmas truce along the entire Ukrainian conflict frontline: defense ministry - Xinhua",
+  "source": "Xinhua",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05468494979855163
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05468494979855163
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Yemenis launch missile at Saudi capital",
+  "source": "Mehr News",
+  "sent": 4,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.025414835183567835
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.025414835183567835
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two-day Christmas ceasefire between Ukraine and Russia begins",
+  "source": "BBC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05520580047640622
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05520580047640622
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Fears of renewed fighting as Hezbollah military commander killed in Israeli strike",
+  "source": "Washington Post World",
+  "sent": 57,
+  "labels": [
+   "E?",
+   "N?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.16361737893430278
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.16361737893430278
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Here's what to know about the US military strikes on Cuba",
+  "source": "The Independent",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.93
+    },
+    "gemini": {
+     "p": 0.9725423354564718
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.92
+    },
+    "gemini": {
+     "p": 0.9725423354564718
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "US hit military targets in Cuba, says Trump - The Kathmandu Post",
+  "source": "The Kathmandu Post",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05256307056345857
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.05256307056345857
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US Launches ‘Precision Strike’ On Cuba in Dramatic Escalation",
+  "source": "gCaptain",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.033433457711368054
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.033433457711368054
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC Navy Reports Two Tanker Explosions in Strait of Hormuz despite US Protection - Tasnim",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.11156255429963637
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.11156256463827781
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Afghanistan Says 60 Killed In Retaliatory Strikes On Pakistan",
+  "source": "NDTV",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.09864548623166096
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.09864548623166096
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two More Oil Tankers Explode West of Strait of Hormuz - WANA News Agency",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.04813223212356422
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.04813223212356422
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian Missiles, Drones Strike Ukraine Ahead Of New Cease-Fire And POW Exchange - Radio Free Europe/Radio Liberty",
+  "source": "Radio Free Europe/Radio Liberty",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06482104689149372
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06482104689149372
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Satellite imagery reveals damage from US airstrikes on Cuban military targets in Havana",
+  "source": "Fox News",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.85
+    },
+    "gemini": {
+     "p": 0.9337757014531364
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.85
+    },
+    "gemini": {
+     "p": 0.9337757014531364
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Four oil tankers hit mines and catch fire in Strait of Hormuz: Iran - Euronews.com",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06329631231293618
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06329631231293618
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia batters Kyiv overnight, killing two and damaging a kindergarten hours before holiday truce",
+  "source": "NV EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03076320253538892
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03076320253538892
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC says three tankers exploded after hitting mines in Hormuz",
+  "source": "EuroNews",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.1459219588649079
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.1459219588649079
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli strikes hit eastern Lebanon",
+  "source": "The Daily Star",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.030419641725155634
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.030419641725155634
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Oil tanker hit in Basra amid escalating Gulf maritime attacks - Middle East Online",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04979681697453883
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04979681697453883
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russians hit nine-storey apartment block in Zaporizhzhia: four injured, people may be trapped in flats – photo",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.068759810739496
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.068759810739496
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Hezbollah confirms death of chief of staff in Israeli strike",
+  "source": "France 24",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.10868683517520226
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10868683517520226
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran says 4 tankers catch fire after hitting mines near Hormuz - Chosunbiz",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.10957506263774394
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10957506263774394
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatar says LNG tanker Bu Samra damaged in Strait of Hormuz - DNE Africa",
+  "source": "Natural Gas & LNG",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.3502407836056692
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.3502407836056692
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker at Saudi refinery hit by projectile: maritime agency - The Hindu",
+  "source": "Refinery & Disruptions",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06152021393570643
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06152021393570643
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Renewed Russian Strikes Kill At Least 5, Damage Energy Infrastructure In Ukraine - Radio Free Europe/Radio Liberty",
+  "source": "Radio Free Europe/Radio Liberty",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.05778813495639364
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.05778813495639364
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli strikes kill eight people - Gaza civil defence",
+  "source": "RTÉ News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.036203943600951256
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.036203943600951256
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Explosions reported aboard two oil tankers in Strait of Hormuz - www.trend.az",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06455644342962047
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06455644342962047
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian air strikes kill at least 10 in Ukraine on eve of Christmas ceasefire",
+  "source": "BBC World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.038578513796638965
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.038578513796638965
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IDF strikes Hezbollah’s latest military chief in Lebanon, believes he was likely killed - The Times of Israel",
+  "source": "The Times of Israel",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.05332508686277042
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05332508686277042
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC says explosions occur on several tankers in Strait of Hormuz - www.trend.az",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.18070144532123397
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.18070144532123397
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two oil tankers attacked off Iraq’s Basra port - Arab News",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.042962312574367466
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.042962312574367466
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russians hit nine-storey apartment block in Zaporizhzhia: four injured, people may be trapped in flats",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.05451736960256322
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.05451736960256322
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia Mounts Massive Attack on Kyiv a Day Before Truce - Bloomberg.com",
+  "source": "Bloomberg.com",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03265240297880275
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03265240297880275
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine strikes Russia using only domestic missiles for first time",
+  "source": "Cyprus Mail",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.06519168036210386
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.06519168036210386
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "2 oil tankers explode after hitting mines in Strait of Hormuz, Iran says - Türkiye Today",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08995284773454672
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08995284773454672
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Indian seafarer killed in drone attack on ship in Strait of Hormuz - JNS",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0702126526286135
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0702126526286135
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran condemns 'US attack' in Iraq that killed three Iranians - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "N?",
+   "N?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.81
+    },
+    "gemini": {
+     "p": 0.8463585850577078
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.75
+    },
+    "gemini": {
+     "p": 0.8463585850577078
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Dozens dead as Israel and Hamas escalate aerial bombardments - Reuters",
+  "source": "Reuters",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.0603014795249574
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.0603014795249574
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers struck off Oman in single day as Hormuz tensions escalate - Gulf News",
+  "source": "Gulf News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.05698390500433914
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.05698390500433914
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Blast at Pakistan funeral kills 27",
+  "source": "The Daily Star",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02895004863326897
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02895004863326897
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US-Cuba strikes latest: Trump launches missile attack on Havana after escalating tensions",
+  "source": "The Independent",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.268633639921148
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.17
+    },
+    "gemini": {
+     "error": "timeout"
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian forces attack Ukraine with ballistic missiles, hit infrastructure and homes ahead of ceasefire - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.032657103783416706
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03265710401878515
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Multiple deaths after Pakistan strikes two Afghan sites",
+  "source": "Dhaka Tribune",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.0499145472903902
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.0499145472903902
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel kills Hezbollah military commander near Beirut - Investing.com South Africa",
+  "source": "Investing.com News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04121480174102198
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04121480174102198
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian missiles target Kyiv after Christmas truce ends - ABS-CBN",
+  "source": "ABS-CBN News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05255035126951543
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05255035126951543
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatar's oil transport company announced that the LNG tanker \"Al Shaheen\" was targeted by an unidentified projectile while passing through the Persian Gulf and w",
+  "source": "Natural Gas News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.09139050444038488
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.09139050444038488
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia hits Kyiv with missiles after Christmas truce ends",
+  "source": "NPR World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.050724648147341615
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.050724648147341615
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatari LNG carrier Bu Samra suffers damage in the Strait of Hormuz - PrimeXBT",
+  "source": "Strategic Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.20375889225349755
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.20375889225349755
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran live updates: Hezbollah confirms death of its chief of staff in Israeli strike",
+  "source": "ABC News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.22503653272802723
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.22503653272802723
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia attacks Kyiv after Christmas ceasefire, one person killed",
+  "source": "The Daily Star",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03156869747417
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03156869747417
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Day after killing Hezbollah military chief, IDF carries out wave of strikes in east Lebanon - The Times of Israel",
+  "source": "The Times of Israel",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.05544404786512995
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.05544404786512995
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "West Asia Conflict: LPG tanker struck in Strait of Hormuz; Minister Sonowal confirms all 5 Indian seafarers safe - Organiser",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.24
+    },
+    "gemini": {
+     "p": 0.4027462535075066
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.26
+    },
+    "gemini": {
+     "p": 0.4027462535075066
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "How the US strikes on Cuba unfolded - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.93
+    },
+    "gemini": {
+     "p": 0.9527769800125182
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.92
+    },
+    "gemini": {
+     "p": 0.9527769800125182
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Russian daytime drone strikes on Kyiv kill 1, injure 6, including child, as city braces for mass attack",
+  "source": "Kyiv Independent",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.042878167345155156
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.042878167345155156
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Archbishop Kulbokas: Missiles strike Kyiv as Christmas truce ends in Ukraine",
+  "source": "Vatican News English",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.2498928070650891
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.2498928070650891
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "World in Brief: America bombs Cuba; Trump refuses to sign AI chip exports bill - The Economist",
+  "source": "The Economist",
+  "sent": 0,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.6506428667325903
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.6506428667325903
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Six people killed and 14 injured in large-scale Russian attack on Kyiv",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05783311650932773
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05783311650932773
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two more violating tankers catch fire in Strait of Hormuz: IRGC Navy - IRNA News Agency",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.07837303441584334
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.07837304141193227
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Nakilat's Bu Samra LNG Carrier Attacked in Strait of Hormuz, No Injuries Reported - Data Portuaria",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07500749407269784
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07500750906371238
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia resumes attacks on Ukrzaliznytsia infrastructure after Christmas truce – CEO",
+  "source": "Ukrinform",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.07358567360981595
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.07358566345157248
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC Navy reports explosions aboard two oil tankers near Strait of Hormuz",
+  "source": "IRNA",
+  "sent": 1,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.16713740769384655
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.16713740769384655
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump’s Cuba strikes echo Bay of Pigs as U.S. faces UN criticism. Live updates here.",
+  "source": "CTV News",
+  "sent": 1,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.4
+    },
+    "gemini": {
+     "p": 0.924409603992259
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.42
+    },
+    "gemini": {
+     "p": 0.924409603992259
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes leave 3,000 Kyiv apartment buildings without heating",
+  "source": "Daily Sabah",
+  "sent": 0,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.1752343649448151
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.19
+    },
+    "gemini": {
+     "p": 0.1752343692520638
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "34 men beheaded after attack on church, aid group says",
+  "source": "CBS News",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.16437861172789195
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.16437861172789195
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistani airstrike in Afghanistan kills 12",
+  "source": "The Citizen Tanzania",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03250398279497396
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03250398279497396
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "UK: Tanker hit by projectile in Hormuz strait - Breakingthenews.net",
+  "source": "Tanker & Shipping",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.07346536619585392
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07346536619585392
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine’s Kyiv hit by missiles after Christmas ceasefire ends, mayor says",
+  "source": "South China Morning Post",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06195908037897441
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06195908037897441
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Air attack kills two at Yemen fuel port",
+  "source": "Al Jazeera",
+  "sent": 2,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02572181359121821
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.02572181359121821
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two Tankers Caught in Explosions Along Unauthorized Hormuz Routes - WANA News Agency",
+  "source": "Shipping & Freight",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07056773501037877
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07056773501037877
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Deadly Russian strikes hit Ukraine ahead of Christmas ceasefire",
+  "source": "Al Jazeera",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03195146419844146
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03195146419844146
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US-Iran War: IRGC Claims Two More Oil Tankers Exploded After Hitting Mines Near Hormuz - NDTV Profit",
+  "source": "Pipelines & Chokepoints",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.06384550758888308
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.06384550758888308
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "A US-brokered Christmas truce begins between Russia and Ukraine",
+  "source": "Winnipeg Free Press",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04588404046078833
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04588404046078833
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Hezbollah's top military commander killed in Israeli air strike",
+  "source": "BBC World",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03526430377911015
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.03526430377911015
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia launches nearly 30 ballistic missiles ahead of so-called Christmas ceasefire; attack continues",
+  "source": "Ukrainska Pravda EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.07200635073208665
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07200635073208665
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US hits military targets in Cuba, says Trump - Nikkei Asia",
+  "source": "Nikkei Asia",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.03720466808848102
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.03720466808848102
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US launches airstrikes on Cuba, targeting military drone facilities",
+  "source": "Hromadske EN",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.018985247157231915
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.018985247157231915
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian mass attack on Kyiv kills eight and injures more than 35",
+  "source": "Ukrinform",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06977771534764772
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06977771534764772
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli military kills Hezbollah commander, group says - Reuters",
+  "source": "Reuters",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05408396293900182
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05408396293900182
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes on Kyiv at end of Christmas truce kill one, cut off water supply, authorities say - The Times of Israel",
+  "source": "The Times of Israel",
+  "sent": 0,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.046883917632555276
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.046883917632555276
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Fear grips Cuban village next to bombed shipyard as residents relive terrifying 3 a.m. US military strike",
+  "source": "The Independent",
+  "sent": 61,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.95
+    },
+    "gemini": {
+     "p": 0.9482597283190828
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.94
+    },
+    "gemini": {
+     "p": 0.9482597283190828
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Russian attack on Zaporizhzhia student dormitory causes casualties",
+  "source": "Ukrinform",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.0476196977168955
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.0476196977168955
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russians attack civilians as they attempt to flee Orikhiv during ceasefire, killing woman",
+  "source": "Ukrainska Pravda EN",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03329505343711976
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03329505343711976
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine’s own ballistic missiles strike Russian military facility for first time – Zelensky",
+  "source": "Ukrinform",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.13560232358799987
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.13560232358799987
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "[Drone strikes target Kata'ib Hezbollah in Iraq, resulting in fatalities",
+  "source": "Yemen Online",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.058729094801062386
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.058729094801062386
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian forces strike Mykolaiv with drones, killing pregnant 18-year-old woman",
+  "source": "NV EN",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03590887882935632
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03590887882935632
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran war live: Araghchi calls US a threat to global peace; Hormuz ships hit",
+  "source": "Al Jazeera",
+  "sent": 67,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.25
+    },
+    "gemini": {
+     "p": 0.5700920106599905
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.25
+    },
+    "gemini": {
+     "p": 0.5700920106599905
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia fires missiles on Kyiv, hours before New Year truce",
+  "source": "Arab News",
+  "sent": 68,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0481123049965525
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0481123049965525
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran war live: IRGC says four Iranians killed in Iraq attack, vows response",
+  "source": "Al Jazeera",
+  "sent": 52,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.17
+    },
+    "gemini": {
+     "p": 0.39430800075756445
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.39430800075756445
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two dead in Ukrainian drone strikes on Russia, governors say - Reuters",
+  "source": "Reuters",
+  "sent": 40,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04364598151804755
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04364598151804755
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel strikes Lebanon, Serbian elections, US data centers - Reuters",
+  "source": "Reuters",
+  "sent": 57,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.8092014744424639
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.2
+    },
+    "gemini": {
+     "p": 0.8092014744424639
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Seven killed, 60 wounded in Houthi drone strike on school in Yemen's Taiz, government says - Reuters",
+  "source": "Reuters",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05522341504322276
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05522341504322276
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian drone hits apartment building in Kherson on Christmas Eve despite ceasefire",
+  "source": "NV EN",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04855826803016196
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04855826803016196
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Pakistani strikes kill multiple children, Afghans say",
+  "source": "Gulf News",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.1267936315236129
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.1267936315236129
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "UKMTO reports tanker hit in Strait of Hormuz",
+  "source": "Mehr News",
+  "sent": 61,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.049373903216716496
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.049373903216716496
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran Claims 2 More Oil Tankers Explode In Strait Of Hormuz",
+  "source": "NDTV",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.08308085284210254
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.08308085284210254
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Neptune, Flamingo and FP-7 missiles strike electronics plant supplying Russian armed forces – OSINT",
+  "source": "Ukrainska Pravda EN",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08859349302930841
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08859349302930841
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Eleven killed in Saudi strike in Yemen, Houthi-run TV reports - Reuters",
+  "source": "Reuters",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.07321932486388212
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.07321932486388212
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IDF says Hezbollah military chief was target of Beirut-area strike, was likely killed - The Times of Israel",
+  "source": "The Times of Israel",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.3498688857525099
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.3498688857525099
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel launches new strikes on Hezbollah amid Lebanon protests - Al Arabiya English",
+  "source": "Al Arabiya English",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.03813899910423326
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.03813899910423326
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine strikes two bridges used by Russia to supply troops in southern Ukraine and Kupiansk sector",
+  "source": "Ukrinform",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05635247156007003
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05635247156007003
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran war live: Air strike hits vessel at Yemen’s Houthi-run Ras Isa port",
+  "source": "Al Jazeera",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.3213010877392408
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.3213010877392408
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strike on Zaporizhzhia house kills woman; people may be trapped under rubble",
+  "source": "Ukrinform",
+  "sent": 61,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.056974578103629006
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.056974578103629006
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Houthis call for evacuation of all Saudi Red Sea ports after strike said to kill 37 - The Times of Israel",
+  "source": "The Times of Israel",
+  "sent": 68,
+  "labels": [
+   "E?",
+   "E?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.38
+    },
+    "gemini": {
+     "p": 0.3614380502132246
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.3
+    },
+    "gemini": {
+     "p": 0.3614380502132246
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "New Russian strike kills five in Kyiv as Ukraine faces six waves of missile attacks",
+  "source": "Hromadske EN",
+  "sent": 41,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03419327609255313
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03419327609255313
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "IRGC Navy claims 3 oil tankers suffered  after 'striking naval mines' in Hormuz",
+  "source": "Gulf News",
+  "sent": 52,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.358879940355403
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.358879940355403
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli forces kill four in Gaza: Report - Al Arabiya English",
+  "source": "Al Arabiya English",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0660600793303987
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.0660600793303987
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "#الدفاع_المدني: سقوط شظايا اعتراض وتدمير صاروخ طواف (كروز) أطلقته الميليشيا الحوثية الإرهابية تجاه منطقة الرياض، نتج عنه حالتا وفاة لامرأتين و(24) إصابة وأضرار ",
+  "source": "Saudi Civil Defense",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "followUp": false,
+    "skipped": "script"
+   },
+   "run-2": {
+    "followUp": false,
+    "skipped": "script"
+   }
+  }
+ },
+ {
+  "title": "3 tankers ablaze after hitting Hormuz mines",
+  "source": "The Daily Star",
+  "sent": 63,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.08880932833555455
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.08880932833555455
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Attack in Sanaa kills 17, Houthis and Saudi-backed Yemeni government trade blame - Reuters",
+  "source": "Reuters",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07205836538970146
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07205836538970146
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian aerial bomb attack on Sloviansk kills municipal worker and injures civilians",
+  "source": "Ukrinform",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03859662971499979
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03859662971499979
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine-Russia war latest: More than 200 Ukrainian miners trapped after Putin strikes Zelensky’s hometown",
+  "source": "The Independent",
+  "sent": 70,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.36
+    },
+    "gemini": {
+     "p": 0.3010264438459472
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.34
+    },
+    "gemini": {
+     "p": 0.3010264438459472
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Blasts Rock Kyiv As Truce Ends, While Finland Reports New Suspected Russian Airspace Violation - Radio Free Europe/Radio Liberty",
+  "source": "Radio Free Europe/Radio Liberty",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.10367824655175467
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.10367824655175467
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Several people injured in strikes on Ukraine's Zaporizhzhia, authorities say - Reuters",
+  "source": "Reuters",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07977095112778904
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.07977095112778904
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two violating oil tankers blast in Hormuz after hitting mines",
+  "source": "Mehr News",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.10200661410398063
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.10200661410398063
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Catch up on the AP’s coverage of the US airstrikes on Cuba - AP News",
+  "source": "AP News",
+  "sent": 62,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.97
+    },
+    "gemini": {
+     "p": 0.982974164221184
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.97
+    },
+    "gemini": {
+     "p": 0.982974164221184
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "US says F-35s struck naval shipyard in Cuba’s capital",
+  "source": "Antigua.news",
+  "sent": 58,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.034158712287738376
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.034158712287738376
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "More tankers catch fire after striking sea mines in Strait of Hormuz: Iran’s Army",
+  "source": "IRNA",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.28
+    },
+    "gemini": {
+     "p": 0.12040164560273123
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.24
+    },
+    "gemini": {
+     "p": 0.12040164560273123
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Qatari gas carrier struck by unidentified objects in Strait of Hormuz",
+  "source": "Al Jazeera",
+  "sent": 65,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.033183743847397466
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.033183743847397466
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two more violating tankers catch fire in Strait of Hormuz: IRGC Navy",
+  "source": "IRNA",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.0826069601027163
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.08260695840883316
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "UN security council holds emergency meeting after US attacks Cuba and Trump threatens further strikes – live",
+  "source": "Guardian Caribbean",
+  "sent": 64,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.44
+    },
+    "gemini": {
+     "p": 0.7723972411414709
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.45
+    },
+    "gemini": {
+     "p": 0.7723972411414709
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran-backed Houthis Say Saudi Strikes Hit Presidential Palace, Power Plant in Sanaa - Arab Times Kuwait News",
+  "source": "Arab Times Kuwait",
+  "sent": 59,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.12653282293485343
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.12653282293485343
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US carries out precision strike against Cuba targeting drone, missile programme: Trump",
+  "source": "South China Morning Post",
+  "sent": 61,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.03328400221513931
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.03328400221513931
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia attacks Ukraine with ballistic missiles and 73 drones overnight after ceasefire",
+  "source": "Ukrainska Pravda EN",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.041035717271698115
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.041035717271698115
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "12 killed in airstrike at Yemeni market, and other Mideast news",
+  "source": "Winnipeg Free Press",
+  "sent": 59,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.3380011528807835
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.3380011528807835
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes on Zaporizhzhia leave six dead, nine injured",
+  "source": "Ukrinform",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.09104138999249965
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.09104138999249965
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine confirms Russia used Belarusian territory in deadly missile attack on Kyiv",
+  "source": "NV EN",
+  "sent": 54,
+  "labels": [
+   "E?",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.23397323345673082
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.1
+    },
+    "gemini": {
+     "p": 0.23397323345673082
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iraq’s Kataib Hezbollah claims Thursday attack on US base in Kuwait",
+  "source": "Express Tribune",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.17336116610923424
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.16
+    },
+    "gemini": {
+     "p": 0.17336118105732723
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Middle East war: Iran urges Cuba to resist US as another tanker is struck in Strait of Hormuz",
+  "source": "Gulf News",
+  "sent": 70,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.19949618275089634
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.2
+    },
+    "gemini": {
+     "p": 0.19949618275089634
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Finland’s president says object shot down in Finland was a Russian cruise missile",
+  "source": "Cyprus Mail",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.15
+    },
+    "gemini": {
+     "p": 0.395688642003016
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.395688642003016
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Drone strikes kill three in Sudan as army says RSF attacked from Ethiopia - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04635333120075209
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04635333120075209
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian forces attack Kryvyi Rih with two waves of drones, causing large-scale blackout",
+  "source": "Ukrainska Pravda EN",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04803610080499288
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04803610080499288
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Sailor killed after drone strikes vessel carrying 17 Indian seafarers near UAE",
+  "source": "Indian Express",
+  "sent": 67,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.051397818249001186
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.051397818249001186
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian mass attack on Kyiv kills five people in Podilskyi district",
+  "source": "Ukrinform",
+  "sent": 41,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06185550114359717
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.06185550114359717
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US military says it disabled commercial vessel in Gulf of Oman attempting to breach blockade - The Times of Israel",
+  "source": "The Times of Israel",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.09899727719107364
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.09899727719107364
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel says it killed head of Hamas' West Bank headquarters in Gaza strike",
+  "source": "Haaretz",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06237932403643033
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.06237932403643033
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Third oil tanker hits mine, burns in Strait of Hormuz",
+  "source": "Mehr News",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.050644533797622515
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.050644533797622515
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attacks kill 10 in Ukraine as European nations report drone crashes and incursions",
+  "source": "The Hindu",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04327797812310066
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.04327797812310066
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia launches ballistic missiles at Kyiv shortly after Christmas ceasefire ends",
+  "source": "Kyiv Independent",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.032604183123739736
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.032604183123739736
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attack causes fire in a multi-storey building in Kyiv",
+  "source": "Ukrainska Pravda EN",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04647151258579548
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04647151258579548
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukrainian missiles reportedly strike Russian aerospace plant in Smolensk",
+  "source": "Kyiv Independent",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.061071576058662994
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.061071576058662994
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "[Airstrikes Target Houthi Positions in Hamdan District and Qa’a Al-Munqab in Yemen’s Sanaa",
+  "source": "Yemen Online",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.05888480400149306
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05888480400149306
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel kills Hizbollah commander as protests flare against Eisenkot’s government",
+  "source": "Financial Times",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05287932595898699
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05287932595898699
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel stages series of airstrikes on Lebanon's eastern heights",
+  "source": "Naharnet Lebanon",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.03837845457789801
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.03837845457789801
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Trump announces first strike on Cuba, vows more if Havana retaliates",
+  "source": "Daily Sabah",
+  "sent": 61,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.05179344948566024
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.05179344948566024
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia strikes industrial facility and homes in Zaporizhzhia, killing one and injuring four",
+  "source": "Ukrinform",
+  "sent": 66,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.028735493468981355
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.028735493468981355
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Palestinian death toll from Israel-Hamas war has reached 75,000, Gaza's Health Ministry says",
+  "source": "PBS NewsHour",
+  "sent": 64,
+  "labels": [
+   "N",
+   "N"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.23
+    },
+    "gemini": {
+     "p": 0.2889498583837134
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.22
+    },
+    "gemini": {
+     "p": 0.2889498583837134
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "1 killed, 4 injured as Russia targets Kyiv with missiles, drones hours before New Year's ceasefire begins",
+  "source": "Kyiv Independent",
+  "sent": 68,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04034539801343495
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.04034539801343495
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ceasefire to begin at 11:01 p.m. – Arakhamia publishes updated schedule following further talks with Russia",
+  "source": "Ukrinform",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.34
+    },
+    "gemini": {
+     "p": 0.41817195838549065
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.34
+    },
+    "gemini": {
+     "p": 0.41817195838549065
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran live updates: Tanker attacked near Oman with 'multiple casualties,' UKMTO says",
+  "source": "ABC News",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.19
+    },
+    "gemini": {
+     "p": 0.3818393013726255
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.24
+    },
+    "gemini": {
+     "p": 0.3818393013726255
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Hezbollah says its chief of staff Abu Issa killed in Israeli strike on Mount Lebanon",
+  "source": "Arab News",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07367140077713119
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.07367140077713119
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US seeks direct talks with Iran as Yemen market strike kills 18 amid renewed regional tensions - Geo News",
+  "source": "Geo News",
+  "sent": 59,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.17510043691684699
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.11
+    },
+    "gemini": {
+     "p": 0.17510043691684699
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia strikes Kyiv ahead of Christmas ceasefire — mayor",
+  "source": "DW News",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03929070190761395
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.03929070190761395
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Houthi strike sparks fire at Saudi power plant (VIDEOS)",
+  "source": "RT",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.09749422788579941
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.12
+    },
+    "gemini": {
+     "p": 0.09749422788579941
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia has launched nearly 30 missiles and more than 140 drones at Ukrainian cities since yesterday – Zelensky",
+  "source": "Ukrinform",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.1296713488632736
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.1296713488632736
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Four oil violating tankers explode in Strait of Hormuz",
+  "source": "Mehr News",
+  "sent": 38,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05982123339558575
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05982123339558575
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia says it struck cargo vessel near Ukraine's Odesa - Reuters",
+  "source": "Reuters",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06167876121652191
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06167876121652191
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Several tankers hit off Iraq and UAE in latest Gulf escalation - Reuters",
+  "source": "Reuters",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.1366428098312678
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.1366428098312678
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia attacks Ukraine with 11 ballistic missiles, preparing massive strike in final days of year – Zelensky",
+  "source": "Ukrinform",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.060539581395196114
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.060539581395196114
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israeli strikes kill five people in Gaza, health ministry says - Reuters",
+  "source": "Reuters",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.032604900703512546
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.032604900703512546
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers struck by projectiles near Oman while transiting Hormuz, UKMTO says",
+  "source": "GMA News",
+  "sent": 65,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05463380058575605
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.05463380058575605
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two tankers hit naval mines in western part of Hormuz, IRGC says - Middle East Eye",
+  "source": "Middle East Eye",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.11062774549918133
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.11062774549918133
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukrainian drone strikes injure 9 in southern Russia, officials say - Reuters",
+  "source": "Reuters",
+  "sent": 60,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.060595696008308095
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.060595696008308095
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Two oil tankers attacked off Iraq’s Basra port - Al Arabiya English",
+  "source": "Al Arabiya English",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.037002833201839426
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.037002833201839426
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attacks cut power, heating and water hours before New Year's ceasefire, as 8 killed, 56 injured across Ukraine",
+  "source": "Kyiv Independent",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.062005093955322124
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.062005093955322124
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Cuba breaks diplomatic ties with US after strike on Havana",
+  "source": "Antigua.news",
+  "sent": 61,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.0675172659813535
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.0675172659813535
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "CUBA RESPONDS TO US MILITARY STRIKE",
+  "source": "Antigua Observer",
+  "sent": 59,
+  "labels": [
+   "N?",
+   "N?"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.89
+    },
+    "gemini": {
+     "p": 0.9152451356759824
+    },
+    "followUp": true
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.87
+    },
+    "gemini": {
+     "p": 0.9152451356759824
+    },
+    "followUp": true
+   }
+  }
+ },
+ {
+  "title": "Sudanese militia launches cross-border assault as war expands to Ethiopia - The Globe and Mail",
+  "source": "The Globe and Mail",
+  "sent": 59,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03758558622118662
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03758558622118662
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukrainian military says it struck anti-aircraft facility in southern Russia - Reuters",
+  "source": "Reuters",
+  "sent": 66,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06405102775121635
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.06405102775121635
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Israel says it killed Hezbollah chief of staff in Lebanon",
+  "source": "South China Morning Post",
+  "sent": 57,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04459530518046968
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.04459530518046968
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia attacks Kramatorsk critical infrastructure on first day of ceasefire, city loses power",
+  "source": "NV EN",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03499336432407097
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.03499336432407097
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian FPV drone strike on Zaporizhzhia apartment kills 55-year-old woman",
+  "source": "Ukrinform",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03152679909401229
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.03152679909401229
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Tanker attacked off Iraq, another in Hormuz, UKMTO says - Reuters",
+  "source": "Reuters",
+  "sent": 68,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.04300688154137918
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.04300688154137918
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine-Russia war latest: Christmas ceasefire begins after ‘six waves of Russian missile attacks’",
+  "source": "The Independent",
+  "sent": 49,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.17
+    },
+    "gemini": {
+     "p": 0.26713735010424494
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.18
+    },
+    "gemini": {
+     "p": 0.26713735010424494
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian attack kills 2 as Moscow and Kyiv trade accusations of Christmas truce violations",
+  "source": "Winnipeg Free Press",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.04547578683086169
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.04547578683086169
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Afghan forces carry out strikes in Pakistan, ministry says - Reuters",
+  "source": "Reuters",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.05564126127658151
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.05564126127658151
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russia drops glide bomb on apartment building in Dnipropetrovsk region",
+  "source": "Ukrinform",
+  "sent": 69,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.027278995771105635
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.027278995771105635
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian drones damage building housing Canadian diplomatic staff in Kyiv",
+  "source": "Globe and Mail",
+  "sent": 50,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08740716271262407
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08740716271262407
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Urgent: 2 women killed, 24 injured by debris from intercepted Houthi missile toward Riyadh region - Xinhua",
+  "source": "Xinhua",
+  "sent": 56,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.09441154920517622
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.05
+    },
+    "gemini": {
+     "p": 0.09441154920517622
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian drone hits Kremenchuk apartment block, destroying two floors, killing one, wounding 26",
+  "source": "NV EN",
+  "sent": 59,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.06259419508720074
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.06259419508720074
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Boko Haram attack kills 56 Chadian soldiers, army statement says - Reuters",
+  "source": "Reuters",
+  "sent": 58,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.08298848725264664
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.08298848725264664
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Iran Says Two More Oil Tankers Explode Near the Strait of Hormuz - Crude Oil Prices Today | OilPrice.com",
+  "source": "Oil & Gas",
+  "sent": 65,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.13
+    },
+    "gemini": {
+     "p": 0.12360323309649865
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.14
+    },
+    "gemini": {
+     "p": 0.12360323309649865
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "US says it destroyed Iranian drone suspected of laying mines in Strait of Hormuz",
+  "source": "Khaleej Times",
+  "sent": 66,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.09148287189920165
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.08
+    },
+    "gemini": {
+     "p": 0.09148287189920165
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Three Israeli strikes target Beirut's southern suburbs, two Lebanese security sources say - Reuters",
+  "source": "Reuters",
+  "sent": 59,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0396568481507414
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.04
+    },
+    "gemini": {
+     "p": 0.0396568481507414
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Russian strikes kill three in Ukraine's northeast",
+  "source": "RTÉ News",
+  "sent": 66,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.03
+    },
+    "gemini": {
+     "p": 0.02974198029029254
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.02
+    },
+    "gemini": {
+     "p": 0.02974198029029254
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "At least 34 people abducted from church found dead in Mozambique - Azərtac",
+  "source": "Azertag",
+  "sent": 69,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.22
+    },
+    "gemini": {
+     "p": 0.22853863517138095
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.22
+    },
+    "gemini": {
+     "p": 0.22853863517138095
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Blasts Rock Kyiv as Christmas Truce Ends - Al Arabiya English",
+  "source": "Al Arabiya English",
+  "sent": 55,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.0883738101169535
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.09
+    },
+    "gemini": {
+     "p": 0.0883738101169535
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "At Least 10 Killed in Ukrainian Strike on Kursk Region",
+  "source": "Moscow Times",
+  "sent": 54,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.06
+    },
+    "gemini": {
+     "p": 0.06587580118618776
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.07
+    },
+    "gemini": {
+     "p": 0.06587580118618776
+    },
+    "followUp": false
+   }
+  }
+ },
+ {
+  "title": "Ukraine-Russia war latest: Several dead as Putin and Zelensky trade strikes ahead of Christmas ceasefire",
+  "source": "The Independent",
+  "sent": 51,
+  "labels": [
+   "E",
+   "E"
+  ],
+  "runs": {
+   "run-1": {
+    "jev": {
+     "p": 0.33
+    },
+    "gemini": {
+     "p": 0.46243701180340047
+    },
+    "followUp": false
+   },
+   "run-2": {
+    "jev": {
+     "p": 0.33
+    },
+    "gemini": {
+     "p": 0.46243701180340047
+    },
+    "followUp": false
+   }
+  }
+ }
+]

@@ -158,6 +158,7 @@ test('alerts follow their own label before batch writes, even on partial and mis
       threatSummaryCountries: () => ['US'],
       publishNotificationEvent: async event => events.push(event.payload.title),
       observeJevShadow: async (_variant, rows) => { events.push('shadow ' + rows.map(r => r.title).join(',')); },
+      findFollowUps: async () => new Set(),
       CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
       CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
     },
@@ -213,6 +214,7 @@ test('a pool headline keeps its own label per edition and stays out of the count
     upstashMGet: async keys => { read.push(...keys); return keys.map(key => stored[key] ?? null); },
     classifyFetchLlm: async () => null,
     threatSummaryCountries: title => [title.split(' ').at(-1)],
+    findFollowUps: async () => new Set(),
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'],
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800,
   } })('full', new Set());
@@ -260,6 +262,7 @@ test('the first read of an edition\'s pool is a backlog that never alerts, and h
         // A story key, so a cached critical label re-publishes unless it is backlog (#10976).
         relayComputeImportanceScore: () => 88, newsAlertClaimKey: () => 'news-story:realtime:x', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
         recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+        findFollowUps: async () => new Set(),
         CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
         CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
       },
@@ -314,6 +317,7 @@ test('a critical headline from a feed in another language is labelled but not al
     threatSummaryCountries: () => [],
     relayComputeImportanceScore: () => 88, newsAlertClaimKey: () => 'news-story:realtime:x',
     RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+    findFollowUps: async () => new Set(),
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
@@ -343,6 +347,7 @@ test('a running total labelled critical alerts as high, fresh or cached, and a n
     threatSummaryCountries: () => [],
     relayComputeImportanceScore: level => (level === 'critical' ? 88 : 70), newsAlertClaimKey: () => 'news-story:realtime:x',
     RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+    findFollowUps: async () => new Set(),
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
@@ -372,6 +377,7 @@ test('a live-blog header that names no event alerts as high, and a live update w
     threatSummaryCountries: () => [],
     relayComputeImportanceScore: level => (level === 'critical' ? 88 : 70), newsAlertClaimKey: () => 'news-story:realtime:x',
     RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+    findFollowUps: async () => new Set(),
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
@@ -409,6 +415,7 @@ test('non-event wrappers (recaps, video clips, archive slugs, opinion URLs) aler
     threatSummaryCountries: () => [],
     relayComputeImportanceScore: level => (level === 'critical' ? 88 : 70), newsAlertClaimKey: () => 'news-story:realtime:x',
     RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+    findFollowUps: async () => new Set(),
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
@@ -533,6 +540,7 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
       classifyFetchLlm: async chunk => chunk.map((t, i) => ({ i, l: t === servedHigh ? 'high' : 'medium', c: 'economic' })),
       threatSummaryCountries: () => [],
       observeJevShadow: async () => null,
+      findFollowUps: async () => new Set(),
       CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['economic'],
       CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
     },
@@ -566,6 +574,7 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
       classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'medium', c: 'economic' })),
       threatSummaryCountries: () => [],
       observeJevShadow: async () => null,
+      findFollowUps: async () => new Set(),
       CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['economic'],
       CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
     },

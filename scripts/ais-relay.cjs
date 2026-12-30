@@ -6100,6 +6100,10 @@ const observeJevShadow = jevShadow.createShadowObserver({
   record: (row) => upstashEval(JEV_SHADOW_PUSH_SCRIPT, [jevShadow.SHADOW_LOG_KEY], [JSON.stringify(row), jevShadow.SHADOW_LOG_MAX, jevShadow.SHADOW_LOG_TTL_S]),
 });
 
+// Jev and Gemini Decision 2 check each `critical` label (off unless
+// NEWS_CRITICAL_CONSENSUS=1).
+const { findFollowUps } = require('./lib/critical-followup-gate.cjs');
+
 let classifyInFlight = false;
 
 // One edition is classified at a time, whether the 15-minute cycle or the
@@ -6566,6 +6570,14 @@ async function seedClassifyForVariant(variant, seenTitles) {
       if (!CLASSIFY_VALID_LEVELS.includes(entry.l) || !CLASSIFY_VALID_CATEGORIES.includes(entry.c)) continue;
       acceptedLevels.set(idx, entry.l);
       accepted.push({ title: chunk[idx], level: entry.l, category: entry.c });
+    }
+    // A follow-up to an earlier event is `high` by the prompt's own rule. Corrected
+    // here, before the label is stored, so alerts, the dashboard and the brief agree.
+    const followUps = await findFollowUps(accepted.filter((e) => e.level === 'critical').map((e) => e.title));
+    for (const entry of accepted) {
+      if (!followUps.has(entry.title)) continue;
+      entry.level = 'high';
+      acceptedLevels.set(chunk.indexOf(entry.title), 'high');
     }
     // Every copy of an alertable story, each on its own coverage.
     const observedPublishers = await readObservedPublishers(chunk.flatMap((title, i) =>

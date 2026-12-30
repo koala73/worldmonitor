@@ -640,3 +640,31 @@ test('a lost reply for a story another publish holds stays a duplicate', async (
   assert.equal(upstash.state.loseEvalReplies, 0, 'the second copy must reach the claim and lose its reply');
   assert.deepEqual(titles(upstash.alerts()), [CNN_TITLE], output());
 });
+
+test('a critical headline both decision models call a follow-up is labelled and alerted as high', async (t) => {
+  const recap = 'Residents describe the night a drone hit their village in Zaporizhzhia';
+  const strike = 'Russian drone strike on Zaporizhzhia apartment block kills 12';
+  // The gate calls OpenRouter through fetch. Answer it in the relay process,
+  // and refuse every other OpenRouter call.
+  const stub = `data:text/javascript,${encodeURIComponent(`
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (!String(url).startsWith('https://openrouter.ai/')) return real(url, init);
+      if (!String(url).endsWith('/decisions')) return new Response('', { status: 503 });
+      const { headline } = JSON.parse(init.body).state;
+      return Response.json({ answers: { follow_up: { type: 'noul', noul: headline.startsWith('Residents') ? 0.95 : 0.05 } } });
+    };`)}`;
+  const items = [{ title: recap, source: 'Reuters' }, { title: strike, source: 'Reuters' }];
+  const severities = (upstash) => Object.fromEntries(upstash.alerts().map((e) => [e.payload.title, e.severity]));
+
+  const on = await startRelay(t, { env: { NEWS_CRITICAL_CONSENSUS: '1', OPENROUTER_API_KEY: 'test-key', NODE_OPTIONS: `--import=${stub}` } });
+  await on.cycle(items);
+  assert.deepEqual(severities(on.upstash), { [recap]: 'high', [strike]: 'critical' }, on.output());
+  // The stored label is what the dashboard, the brief and a later copy read.
+  const levels = [...on.upstash.store].filter(([key]) => key.startsWith('classify:sebuf:v6:')).map(([, row]) => JSON.parse(row.value).level);
+  assert.deepEqual(levels.sort(), ['critical', 'high'], on.output());
+
+  const off = await startRelay(t);
+  await off.cycle(items);
+  assert.deepEqual(severities(off.upstash), { [recap]: 'critical', [strike]: 'critical' }, off.output());
+});

@@ -234,3 +234,23 @@ Two alerts reached all 37 `full` subscribers on 2026-12-12 that reported nothing
 **What this narrows.** `isRunningTally` leaves a single-attack toll alone at any count, and `tests/running-tally.test.mjs` pins "Death toll from Russian attack in Dymer rises to four" as not a running total. That still holds, and the same headline is now capped by this rule. A headline framed as a toll update under ten no longer pages as `critical`, even when it is the first copy of the strike the pipeline sees. The strike's own report ("Israeli strike kills two in Gaza tents") is not matched and pages as before. Whether that report should page at all is #12378.
 
 **Verification.** On the 7,868 distinct titles in the same eight days, the rule newly matches six. Four were already `high` and matched no subscriber rule. Two were `critical`, both Middle East Eye on Gaza: "rises to four" on 12-06, which the check had skipped, and this one.
+
+## Follow-ups labelled critical, 2026-12-30
+
+Two alerts on 2026-12-30 covered the 12-28 US strike on Cuba and reported nothing new: "Fear grips Cuban village next to bombed shipyard as residents relive terrifying 3 a.m. US military strike" (08:41Z, 61 sent) and "Catch up on the AP's coverage of the US airstrikes on Cuba" (11:28Z, 62 sent). The classifier labelled both `critical`. The repeat check named the original strike alert in both votes each time, but nearly every subscriber's receipt for it was over 48 hours old, so it skipped 11 and 8 people (#13164).
+
+**What ships.** `scripts/lib/critical-followup-gate.cjs` asks Jev 1.14 and Gemini Decision 2 one yes/no question about each headline the relay has just labelled `critical`: is it a follow-up to something already reported, instead of a report of a new event? When both answer with a probability of 0.6 or more, the label becomes `high` before it is stored, so the alert, the dashboard and the brief agree. A disagreement, an error, a timeout (4 s a call, 6 s a batch), a title in another script or one over 300 characters keeps `critical`. It is off unless `NEWS_CRITICAL_CONSENSUS=1` is set on `ais-relay`. Each check logs one `[critical-gate]` line. Saudi Civil Defense posts do not go through it.
+
+**Choosing the question.** On 300 other critical headlines, "does the headline report a specific event?" was useless: Jev answered yes to recaps too. "Is it about earlier coverage or the aftermath?" separated them but put real strikes near the bar. The shipped wording moved those down (a strike that cut Kyiv's water fell from 0.63 to 0.11).
+
+**Held-out run.** 399 critical headlines from 12-22 to 12-30: all 129 broadcasts and 270 others that matched a realtime rule. Two labellers judged them blind. The question, the threshold and the pass rule were committed before either model answered. Both runs gave the same result:
+
+| Labellers | Headlines | Made `high` |
+|---|---|---|
+| Both say event, no doubt | 361 | 0 |
+| Both say follow-up, no doubt | 13 | 8 |
+| Either had a doubt | 25 | 3 |
+
+Both Cuba follow-ups above were caught. The one arguable change that had been broadcast is "CUBA RESPONDS TO US MILITARY STRIKE" (59 sent), which both labellers marked as a doubtful follow-up. Missed: running totals ("has reached 75,000") and some market and condemnation headlines.
+
+**Limits.** 13 clear follow-ups is a small sample, and several are about one story. Eight of the 361 clear events are in another script and were never asked. None of the other 353 was demoted, which still allows a true rate of up to about 0.8%. The labellers were models, not a person. Reproduce with `node scripts/eval-critical-followup-gate.mjs`.
