@@ -13,7 +13,7 @@ function flashText(text: string): string {
 
 // "Kyiv TV Tower" and "Iran Press Conference" read like outlets, but they are
 // part of the story.
-const notAnOutlet = /\b(?:tower|station|building|headquarters|hq|studios?|cent(?:re|er)|conference)$/i;
+const notAnOutlet = /\s(?:tower|station|building|headquarters|hq|studios?|cent(?:re|er)|conference)$/i;
 // In "Iran-backed Houthis", Iran is not where the story happened.
 const sponsor = /[\p{L}.]{1,40}[-\u2010\u2011](?:backed|aligned|allied|linked|led|funded|sponsored)(?!\p{L})/giu;
 

@@ -244,6 +244,7 @@ describe('headline scans over static keyword lists', () => {
     ['Minister Li Shan meets envoys in Beijing', [39.9, 116.4]],
     ['Clashes reported in Shan State', [20, 96.5]],
     ['Breaking - Iran Press Conference', [35.7, 51.4]],
+    ['Air defenses intercept drones - https://example.org/kyiv/station', null],
     ['Iran-backed Houthis launch drones overnight', [15.4, 44.2]],
     ['Iraq says progress made at crisis talks with Iran-backed militia', [33.3, 44.4]],
     ['Airstrikes hit Sana\u2019a overnight', [15.4, 44.2]],
