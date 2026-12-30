@@ -25,6 +25,19 @@ test('distinguishes notifications and OAuth MCP from keyed API access', () => {
   assert.equal(answerPricingQuestion('API Business yearly cost?', tiers).href, '/pro?billing=annual#plan-apiBusiness');
 });
 
+test('compares both named plans even when an API or an integration is mentioned', () => {
+  for (const [question, first, second] of [
+    ['Compare Pro and API Business', 'Pro costs $39.99', 'API Business costs $299.99'],
+    ['API Starter vs Pro Business for Slack', 'API Starter costs $99.99', 'Pro Business costs $49.99'],
+    ['Difference between API Starter and API Business?', 'API Starter costs', 'API Business costs'],
+  ]) {
+    const answer = answerPricingQuestion(question, tiers);
+    assert.equal(answer.href, '/pro#pricing');
+    assert.ok(answer.text.includes(first) && answer.text.includes(second), answer.text);
+  }
+  assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
+});
+
 test('keeps free, enterprise, unavailable and unrelated requests outside the purchase flow', () => {
   assert.equal(answerPricingQuestion('Is there a free Pro trial?', tiers).href, '/dashboard');
   assert.equal(answerPricingQuestion('Enterprise pricing?', tiers).href, '/pro#enterprise-contact');

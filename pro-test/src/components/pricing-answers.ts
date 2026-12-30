@@ -13,7 +13,7 @@ export interface PricingTier {
 
 const uses = {
   pro: 'Pro is for personal research by one person. It includes WM Analyst, alerts and scheduled digests.',
-  proBusiness: 'Pro Business covers one person doing client or employer work. It adds a commercial license and report exports.',
+  proBusiness: 'Pro Business covers client work and employer reporting for one named user. It adds a commercial license and report exports.',
   api: 'REST API keys, SDKs and API-managed webhook subscriptions start with API Starter for internal tools. Pro and Pro Business do not include REST keys.',
   apiBusiness: 'API Business covers customer-facing products, subject to redistribution limits. Check the license terms for your data sources.',
 };
@@ -26,8 +26,8 @@ export interface PricingAnswer {
   plan?: Plan;
 }
 
-function compare(text: string): PricingAnswer {
-  return { text, label: 'Compare plans', href: '/pro#pricing' };
+function compare(text: string, plan?: Plan): PricingAnswer {
+  return { text, label: 'Compare plans', href: '/pro#pricing', plan };
 }
 
 function listPrice(tier: PricingTier, annual: boolean): string | undefined {
@@ -46,16 +46,29 @@ function listPrice(tier: PricingTier, annual: boolean): string | undefined {
 // request to WM Analyst or a checkout intent.
 export function answerPricingQuestion(question: string, tiers: PricingTier[], previous?: Plan): PricingAnswer {
   const q = question.toLowerCase();
+  // Match the longer names first so "Pro Business" never also selects Pro.
+  const names = new Set(q.match(/\b(pro business|pro|api starter|api business|free|enterprise)\b/g));
+  if (names.size > 1 && /\b(compare|difference|vs|versus|or|between)\b/.test(q)) {
+    const summaries = Array.from(names, name => {
+      if (name === 'free') return 'The free dashboard needs no account.';
+      if (name === 'enterprise') return 'Enterprise has custom pricing for shared deployments.';
+      const tier = tiers.find(t => t.name.toLowerCase() === name);
+      const key = tier?.localeKey;
+      if (!tier || !key || !Object.hasOwn(uses, key)) return undefined;
+      return [listPrice(tier, false), uses[key as Plan]].filter(Boolean).join(' ');
+    });
+    return compare(summaries.includes(undefined) ? 'Check the plan cards for the current options and prices.' : summaries.join(' '));
+  }
   if (/\b(enterprise|on[- ]premises?|sso|scim)\b/.test(q)) {
     return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact' };
   }
-  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime);
+  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime, previous);
   if (/\b(free|trial|try|demo)\b/.test(q)) {
     return { text: 'The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate Pro trial. WM Analyst is a paid feature.', label: 'Open free dashboard', href: DASHBOARD_PATH };
   }
   const price = /\b(prices?|pricing|costs?|monthly|month|billing|how much)\b/.test(q);
   if (!price && /\b(checkout|sign ?up|sign ?in|buy|purchase|subscribe|account|payment)\b/.test(q)) {
-    return compare('Choose a plan and billing period, then select Get Started. Sign in or create an account and review taxes, discounts and the final total before paying. No sales call is required.');
+    return compare('Choose a plan and billing period, then select Get Started. Sign in or create an account and review taxes, discounts and the final total before paying. No sales call is required.', previous);
   }
 
   const annual = /\b(annual(?:ly)?|year(?:ly)?|discounts?|sav(?:e|ings))\b/.test(q);

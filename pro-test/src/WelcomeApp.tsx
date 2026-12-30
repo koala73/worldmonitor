@@ -21,6 +21,7 @@ import { maybeRedirectWelcomeVisitor } from './services/welcome-redirect';
 
 export default function WelcomeApp() {
   const [arm, setArm] = useState<'control' | 'value'>();
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
     // Send a returning, actively-signed-in visitor straight to the app. We
     // decide this from the live `__session` JWT alone so the Clerk SDK (~3MB)
@@ -31,6 +32,7 @@ export default function WelcomeApp() {
     // readDocumentCookie() absorbs sandboxed-iframe SecurityError on cookie
     // access (Sentry WORLDMONITOR-14B) so the landing page still renders.
     if (maybeRedirectWelcomeVisitor(readDocumentCookie(), window.location)) return;
+    setMounted(true);
     if (effectiveWelcomeContentLanguage() === 'en') return startWelcomeExperiment(setArm);
   }, []);
 
@@ -54,7 +56,8 @@ export default function WelcomeApp() {
         <Depth />
         <Agents />
         <PricingTeaser />
-        <PricingAssistant />
+        {/* The floating launcher needs hydrated handlers and has no static action. */}
+        {mounted && <PricingAssistant />}
         <FAQ />
         <FinalCta />
       </main>

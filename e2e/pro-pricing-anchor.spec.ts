@@ -93,6 +93,20 @@ test('an unavailable chat bundle still lets a buyer reach pricing', async ({ pag
   await expect(page.locator('#pricing')).toBeInViewport();
 });
 
+test('pricing chat keeps the selected plan across a general billing question', async ({ page }) => {
+  await serveBuiltPro(page);
+  await page.goto(ORIGIN + '/pro#pricing');
+  await page.getByRole('button', { name: 'Ask about pricing' }).click();
+  const chat = page.getByRole('dialog', { name: 'Pricing assistant' });
+  const input = chat.getByRole('textbox');
+  for (const question of ['Pro Business pricing?', 'Can I cancel?', 'And annually?']) {
+    await input.fill(question);
+    await input.press('Enter');
+  }
+  await expect(chat.getByRole('log')).toContainText('Cancel anytime');
+  await expect(chat.getByRole('link').last()).toHaveAttribute('href', '/pro?billing=annual#plan-proBusiness');
+});
+
 test('pricing chat leaves the rightmost checkout button clickable on a small laptop', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await serveBuiltPro(page);
