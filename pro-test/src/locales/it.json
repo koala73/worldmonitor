@@ -81,8 +81,8 @@
     "free": "Gratis",
     "pro": "Pro",
     "enterprise": "Enterprise",
-    "priceMonthly": "39,99 € / mese",
-    "priceAnnual": "{{price}} € / anno"
+    "priceMonthly": "39,99 USD / mese",
+    "priceAnnual": "{{price}} USD / anno"
   },
   "proShowcase": {
     "proTier": "LIVELLO PRO",

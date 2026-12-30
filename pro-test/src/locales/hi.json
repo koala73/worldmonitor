@@ -81,8 +81,8 @@
     "free": "मुफ़्त",
     "pro": "Pro",
     "enterprise": "Enterprise",
-    "priceMonthly": "₹39.99 / माह",
-    "priceAnnual": "₹{{price}} / वर्ष"
+    "priceMonthly": "USD 39.99 / माह",
+    "priceAnnual": "USD {{price}} / वर्ष"
   },
   "proShowcase": {
     "proTier": "PRO टियर",
