@@ -80,14 +80,7 @@ it('keeps checkout auth assignments separate and drops malformed analytics witho
   }
 });
 
-it('relays only a complete, recent welcome assignment without blocking checkout', async () => {
-  const assignment = { arm: 'value', channel: 'github-readme', vw: 'narrow-split', assignedAt: Date.now() };
-  assert.deepEqual((await relayedBody(undefined, { welcomeExperiment: assignment })).welcomeExperiment, assignment);
-  for (const invalid of [
-    { arm: 'other' }, { channel: 'GitHub' }, { vw: 'desktop' }, { email: 'private' },
-    { assignedAt: 1.5 }, { assignedAt: Date.now() + 60_000 }, { assignedAt: Date.now() - 31 * 86_400_000 },
-  ]) {
-    const body = await relayedBody(undefined, { welcomeExperiment: { ...assignment, ...invalid } });
-    assert.equal('welcomeExperiment' in body, false);
-  }
+it('drops the ended homepage test field that an already open tab can still send', async () => {
+  const assignment = { arm: 'value', channel: 'direct', vw: 'wide', assignedAt: Date.now() };
+  assert.equal('welcomeExperiment' in await relayedBody(undefined, { welcomeExperiment: assignment }), false);
 });
