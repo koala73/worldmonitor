@@ -8,7 +8,8 @@
 // what these tests are for.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -18,6 +19,7 @@ import {
   RAILWAY_INVENTORY_TIMEOUT_MS,
   createRailwayCliEnv,
   DEPLOYMENT_READ_DEADLINE_ERROR,
+  FLEET_MAX_PAGES,
   readAllDeployments,
   readDeployments,
   readDeploymentsForFleet,
@@ -89,6 +91,37 @@ describe('Railway CLI child capability boundary', () => {
     readServices('production', { projectId: 'project-1', timeoutMs: 4_500, spawnImpl });
     runRailway(['--version'], { env: { ...sourceEnv, RAILWAY_HTTP_TIMEOUT: '1' } }, spawnImpl);
     assert.deepEqual(httpTimeouts, ['180', '5', String(RAILWAY_CALL_TIMEOUT_MS / 1000)]);
+  });
+
+  it('marks a timed-out call so a caller can retry it', () => {
+    const run = (script, options) => () => runRailway(['status'], { env: sourceEnv, ...options }, (
+      (_command, _args, { env, ...spawnOptions }) => spawnSync('/bin/sh', ['-c', script], spawnOptions)
+    ));
+    assert.throws(run('exec sleep 10', { timeout: 200 }), { code: 'ETIMEDOUT' });
+    // Both of these also end with SIGTERM, but repeating them cannot help.
+    assert.throws(run('exec yes', { timeout: 10_000, maxBuffer: 1_000 }), { code: 'ENOBUFS' });
+    assert.throws(run('kill -TERM $$', { timeout: 10_000 }), (error) => (
+      error.code === undefined && error.message === 'railway status was stopped by SIGTERM'
+    ));
+  });
+
+  it('marks a real timed-out async call as a timeout, but not another failure', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'railway-timeout-'));
+    const railway = join(directory, 'railway');
+    const call = (script, timeoutMs) => {
+      writeFileSync(railway, `#!/bin/sh\n${script}\n`);
+      chmodSync(railway, 0o755);
+      return runRailwayApiAsync('query { me { id } }', {}, {
+        timeoutMs,
+        env: { PATH: `${directory}:${process.env.PATH}` },
+      });
+    };
+    try {
+      await assert.rejects(call('exec sleep 10', 200), { code: 'ETIMEDOUT' });
+      await assert.rejects(call('echo Unauthorized >&2; exit 1', 10_000), { code: 1 });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('applies the allowlist to sync and async Railway children', async () => {
@@ -693,6 +726,56 @@ describe('fleet paging', () => {
     assert.deepEqual(result.unresolved, ['a', 'b'], 'the caller has to read every partial history directly');
   });
 
+  it('reads the same number of records when Railway returns 100 per request', async () => {
+    // Railway returned 100 rows for `first: 500` on 2026-12-30. The one service
+    // still missing appears at record 2,501.
+    let served = 0;
+    const api = (_query, { first }) => {
+      const start = served;
+      served += Math.min(first, 100);
+      return {
+        deployments: {
+          edges: Array.from({ length: served - start }, (_, index) => ({
+            node: {
+              id: `d-${start + index}`,
+              ...node(start + index < 2500 ? 'a' : 'b', 'SUCCESS', '2026-08-04T10:00:00Z', 'aaa'),
+            },
+          })),
+          pageInfo: { hasNextPage: true, endCursor: `cursor-${served}` },
+        },
+      };
+    };
+    const result = await readFleetDeployments({
+      projectId: 'p', environmentId: 'e', serviceIds: ['a', 'b'], notBefore: HEAD_AT,
+      api, accumulatorFactory: createFleetAccumulator,
+    });
+    assert.deepEqual(result.unresolved, []);
+    assert.equal(result.records, 2600);
+  });
+
+  it('stops at the record budget whatever the page size is', async () => {
+    for (const rowsPerPage of [100, 500]) {
+      let pages = 0;
+      const api = () => {
+        pages += 1;
+        return {
+          deployments: {
+            edges: Array.from({ length: rowsPerPage }, (_, index) => ({
+              node: { id: `d-${pages}-${index}`, ...node('a', 'SUCCESS', '2026-08-04T10:00:00Z', 'aaa') },
+            })),
+            pageInfo: { hasNextPage: true, endCursor: `cursor-${pages}` },
+          },
+        };
+      };
+      const result = await readFleetDeployments({
+        projectId: 'p', environmentId: 'e', serviceIds: ['a', 'b'], notBefore: HEAD_AT,
+        api, accumulatorFactory: createFleetAccumulator,
+      });
+      assert.equal(result.records, 5000, `${rowsPerPage} rows per page`);
+      assert.deepEqual(result.unresolved, ['a', 'b']);
+    }
+  });
+
   it('treats a capped but non-exhausted stream as unresolved even when every service appeared', async () => {
     const api = pager([
       page([
@@ -1160,6 +1243,106 @@ describe('fleet read deadline', () => {
       [DEPLOYMENT_READ_DEADLINE_ERROR, DEPLOYMENT_READ_DEADLINE_ERROR],
     );
   });
+
+  it('leaves time for direct reads when the fleet stream is slow', async () => {
+    let clock = 0;
+    let page = 0;
+    const services = [{ id: 'a', name: 'svc-a' }, { id: 'b', name: 'svc-b' }];
+    const routes = [];
+    const result = await readDeploymentsForFleet({
+      services,
+      environment: 'production',
+      environmentId: 'e',
+      projectId: 'p',
+      window: 50,
+      concurrency: 1,
+      onRoute: (route) => routes.push(route),
+      notBefore: HEAD_AT,
+      accumulatorFactory: createFleetAccumulator,
+      deadlineAt: 780_000,
+      monotonicNow: () => clock,
+      readFleet: (args) => readFleetDeployments({
+        ...args,
+        api: () => {
+          clock += 20_000;
+          page += 1;
+          return {
+            deployments: {
+              edges: [{ node: { id: `d-${page}`, ...node('a', 'SUCCESS', '2026-08-04T10:00:00Z', 'aaa') } }],
+              pageInfo: { hasNextPage: true, endCursor: `cursor-${page}` },
+            },
+          };
+        },
+      }),
+      readDirect: async (service) => {
+        clock += 20_000;
+        return [node(service.id, 'SUCCESS', '2026-08-04T11:00:00Z', 'aaa')];
+      },
+    });
+    assert.deepEqual(services.map(({ id }) => result.get(id).error), [null, null]);
+    assert.deepEqual(routes, [
+      { route: 'per-service', reason: 'the fleet stream used half of the time left in the run' },
+    ]);
+  });
+});
+
+describe('fleet stream page budget', () => {
+  const services = [{ id: 'a', name: 'svc-a' }];
+  const page = (number) => ({
+    deployments: { edges: [], pageInfo: { hasNextPage: true, endCursor: `cursor-${number}` } },
+  });
+
+  it('stops a stream of empty pages at the default page cap', async () => {
+    let pages = 0;
+    const result = await readFleetDeployments({
+      projectId: 'p',
+      environmentId: 'e',
+      serviceIds: ['a'],
+      notBefore: HEAD_AT,
+      accumulatorFactory: createFleetAccumulator,
+      api: () => {
+        pages += 1;
+        assert.ok(pages <= FLEET_MAX_PAGES);
+        return page(pages);
+      },
+    });
+    assert.equal(pages, FLEET_MAX_PAGES);
+    assert.equal(FLEET_MAX_PAGES, 50);
+    assert.deepEqual(result.unresolved, ['a']);
+  });
+
+  it('limits each page call to the time left in the stream share', async () => {
+    let clock = 0;
+    const timeouts = [];
+    const routes = [];
+    const result = await readDeploymentsForFleet({
+      services,
+      environment: 'production',
+      environmentId: 'e',
+      projectId: 'p',
+      window: 50,
+      onRoute: (route) => routes.push(route),
+      accumulatorFactory: createFleetAccumulator,
+      deadlineAt: 140_000,
+      monotonicNow: () => clock,
+      readFleet: (args) => readFleetDeployments({
+        ...args,
+        api: (_query, _variables, options) => {
+          timeouts.push(options?.timeoutMs);
+          clock += options?.timeoutMs ?? 60_000;
+          if (timeouts.length === 1) return page(1);
+          throw Object.assign(new Error('railway api timed out'), { code: 'ETIMEDOUT' });
+        },
+      }),
+      readDirect: async () => [node('a', 'SUCCESS', '2026-08-04T11:00:00Z', 'aaa')],
+    });
+    assert.deepEqual(timeouts, [60_000, 10_000]);
+    assert.equal(clock, 70_000, 'the direct reads keep their half');
+    assert.deepEqual(routes, [
+      { route: 'per-service', reason: 'the fleet stream used half of the time left in the run' },
+    ]);
+    assert.equal(result.get('a').error, null);
+  });
 });
 
 describe('complete per-service history paging', () => {
@@ -1186,7 +1369,7 @@ describe('complete per-service history paging', () => {
           },
         },
       ),
-      /deadline expired before page 2/,
+      { code: 'ETIMEDOUT', message: /deadline expired before page 2/ },
     );
 
     assert.equal(calls, 1, 'the expired deadline must stop before another API call');
@@ -1284,5 +1467,48 @@ describe('complete per-service history paging', () => {
       ),
       /malformed deployment history record/,
     );
+  });
+
+  it('stops at a requested record count across capped pages', async () => {
+    const requests = [];
+    const deployments = await readAllDeployments(
+      { id: 'service-1', name: 'seed-one' },
+      'environment-1',
+      {
+        maxRecords: 250,
+        api: async (_query, variables) => {
+          requests.push(variables.after ?? null);
+          return {
+            deployments: {
+              edges: Array.from({ length: 100 }, (_, index) => ({
+                node: {
+                  id: `d-${requests.length}-${index}`,
+                  ...node('service-1', 'SKIPPED', '2026-08-04T11:00:00Z', 'aaa'),
+                },
+              })),
+              pageInfo: { hasNextPage: true, endCursor: `cursor-${requests.length}` },
+            },
+          };
+        },
+      },
+    );
+    assert.equal(deployments.length, 250);
+    assert.deepEqual(requests, [null, 'cursor-1', 'cursor-2']);
+  });
+
+  it('asks Railway to leave out the statuses a caller excludes', async () => {
+    let input;
+    await readAllDeployments({ id: 'service-1', name: 'seed-one' }, 'environment-1', {
+      excludeStatuses: ['SUCCESS', 'SKIPPED'],
+      api: async (_query, variables) => {
+        input = variables.input;
+        return { deployments: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } };
+      },
+    });
+    assert.deepEqual(input, {
+      serviceId: 'service-1',
+      environmentId: 'environment-1',
+      status: { notIn: ['SUCCESS', 'SKIPPED'] },
+    });
   });
 });

@@ -26,6 +26,8 @@ import { storeStockAnalysisSnapshot } from '../server/worldmonitor/market/v1/pre
 import { STOCK_ANALYSIS_PRO_LIMIT } from '../src/services/stock-analysis-targets.ts';
 import { MarketServiceClient } from '../src/generated/client/worldmonitor/market/v1/service_client.ts';
 import { validationFailure } from './helpers/validation-failure.mts';
+import { yahooQuoteSummaryAuthResponse } from './helpers/yahoo-quote-summary-auth.mts';
+import { __resetYahooQuoteSummaryForTests } from '../server/worldmonitor/market/v1/_yahoo-quote-summary.ts';
 
 // The gateway always hands the handler its Request; the handler marks
 // provider acceptance on it for the direct-LLM quota.
@@ -106,6 +108,11 @@ function createRedisAwareFetch() {
       }) } }] });
     }
 
+    const yahooAuth = yahooQuoteSummaryAuthResponse(url);
+    if (yahooAuth) return yahooAuth;
+    if (url.includes('query1.finance.yahoo.com/v10/finance/quoteSummary')) {
+      return new Response(JSON.stringify({ quoteSummary: { result: [{}] } }), { status: 200 });
+    }
     if (url.includes('query1.finance.yahoo.com')) {
       return new Response(JSON.stringify(mockChartPayload), { status: 200 });
     }
@@ -184,6 +191,7 @@ function createRedisAwareFetch() {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  __resetYahooQuoteSummaryForTests();
   if (originalRedisUrl == null) delete process.env.UPSTASH_REDIS_REST_URL;
   else process.env.UPSTASH_REDIS_REST_URL = originalRedisUrl;
   if (originalRedisToken == null) delete process.env.UPSTASH_REDIS_REST_TOKEN;
