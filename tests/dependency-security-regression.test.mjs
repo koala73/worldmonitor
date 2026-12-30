@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -163,9 +163,12 @@ for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {
 
 // http-cache-semantics 4.3.0 can give restricted responses a longer lifetime than
 // the backport it replaced. Astro reads that lifetime only for allowed remote images.
-it('the blog allows no remote image hosts', () => {
-  const config = readFileSync(new URL('../blog-site/astro.config.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(config, /\b(?:domains|remotePatterns)\b/, 'review docs/security/dependency-dispositions-2026-10-02.md first');
+// Import the config, not its text, so settings from another module count too.
+const blogInstalled = existsSync(new URL('../blog-site/node_modules/astro/package.json', import.meta.url));
+it('the blog allows no remote image hosts', { skip: !blogInstalled }, async () => {
+  const { default: config } = await import('../blog-site/astro.config.mjs');
+  const { domains = [], remotePatterns = [] } = config.image ?? {};
+  assert.deepEqual([...domains, ...remotePatterns], [], 'review docs/security/dependency-dispositions-2026-10-02.md first');
 });
 
 it('shell-quote rejects a line terminator after a comment token', () => {
