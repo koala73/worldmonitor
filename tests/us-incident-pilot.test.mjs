@@ -7,7 +7,7 @@ import { produceIncidents } from '../scripts/seed-public-safety-incidents.mjs';
 import { seedEuPublicSafetyReports } from '../scripts/seed-eu-public-safety-reports.mjs';
 
 test('US evidence rejects ambiguous sites and malformed upstream data', () => {
-  for (const title of ['Chicago resident killed in Rome', 'Flooding in Miami, Oklahoma', 'Fire in Chicago and Miami', 'Crash near Los Angeles', 'Storm in New York']) {
+  for (const title of ['Chicago resident killed in Rome', 'Flooding in Miami, Oklahoma', 'Fire in Chicago and Miami', 'Crash near Los Angeles', 'Storm in New York', 'Shooting in Evanston, not in Chicago', 'Flooding not in New Jersey']) {
     assert.equal(usLocality(title), undefined);
   }
   assert.equal(usLocality('Storm in NYC').label, 'New York City');
@@ -15,7 +15,7 @@ test('US evidence rejects ambiguous sites and malformed upstream data', () => {
   assert.equal(county.precision, 'region');
   assert.equal(county.coordinates, undefined);
   assert.throws(() => usQuakes('{}'), /Invalid USGS/);
-  assert.deepEqual(usQuakes('{"type":"FeatureCollection","features":[]}'), []);
+  assert.deepEqual(usQuakes('{"type":"FeatureCollection","features":[]}').blocks, []);
 });
 
 test('US pilot from scheduled feeds through incident classification, list, sync and coverage', async t => {
@@ -27,7 +27,7 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
   const time = now - 60000;
   const quake = (id, coordinates) => ({
     id, geometry: { type: 'Point', coordinates },
-    properties: { type: 'earthquake', time, updated: time, mag: 3.4, place: '3 km NE of San Ramon, CA' },
+    properties: { type: 'earthquake', time, updated: time, mag: 3.4, place: id === 'nc123' ? '5 km N of Nice, CA' : '3 km NE of San Ramon, CA' },
   });
   const rows = [];
   let published;
@@ -44,7 +44,7 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
       return { result: cmd[0] === 'GET' ? null : [] };
     }));
     if (hostname === 'earthquake.usgs.gov') return Response.json({ type: 'FeatureCollection', features: [
-      quake('nc123', [-121.97, 37.77]), quake('nc456', [-121.98, 37.78]), quake('foreign', [2.35, 48.85]),
+      quake('nc123', [-122.85, 39.17]), quake('nc456', [-121.98, 37.78]), quake('foreign', [2.35, 48.85]),
     ] });
     if (hostname === 'www.cbsnews.com') return new Response(`<rss><channel><item>
       <title>Several hurt in Chicago</title><link>https://www.cbsnews.com/chicago/news/story/</link>
@@ -84,6 +84,8 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
     dataSource: new RedisIncidentDataSource() };
   const query = { countries: ['US'] };
   const coverage = await executeGetIncidentCoverage(query, options);
+  const advisory = await executeGetIncidentCoverage({ ...query, categories: ['official_advisory'] }, options);
+  assert.deepEqual(advisory.countries[0].sources.map(s => s.sourceId), [CBS]);
   assert.equal(coverage.summary.state, 'partial');
   assert.equal(coverage.countries[0].healthySources, 2);
   assert.deepEqual(coverage.countries[0].sources.map(s => s.sourceId).sort(), [CBS, USGS]);
@@ -115,10 +117,12 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
   const now = Date.now();
   const time = now - 60000;
   const buckets = new Map();
-  let features;
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  let features, metadata;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const { hostname } = new URL(url);
-    if (hostname === 'earthquake.usgs.gov') return Response.json({ type: 'FeatureCollection', features });
+    if (hostname === 'earthquake.usgs.gov') return Response.json({ type: 'FeatureCollection', features, metadata });
     if (hostname !== 'redis.invalid') return new Response('<rss><channel></channel></rss>');
     return Response.json(JSON.parse(init.body).map(cmd => {
       if (cmd[0] === 'HDEL') for (const id of cmd.slice(2)) buckets.get(cmd[1]).delete(id);
@@ -134,10 +138,10 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
     id, geometry: { type: 'Point', coordinates: [longitude, latitude] },
     properties: { updated, time: origin, type: 'earthquake', mag: 3.1, place: 'San Ramon, CA' },
   });
-  const run = async items => {
+  const run = async (items, expected = 'ok') => {
     features = items;
     const summary = await seedEuPublicSafetyReports();
-    assert.equal(summary.sources.find(s => s.sourceId === USGS).status, 'ok');
+    assert.equal(summary.sources.find(s => s.sourceId === USGS).status, expected);
     return (await produceIncidents(async (op, key) => {
       if (key.endsWith(':last-run')) return JSON.stringify(summary);
       if (op === 'SMEMBERS') return [];
@@ -162,4 +166,13 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
   assert.ok(rows().every(r => r.eventLocation === null));
   assert.equal((await run(original)).length, 0);
   assert.equal((await run([quake('nc123', time + 3, -121.97, 37.77)])).length, 1);
+  metadata = { status: 200, generated: time, count: 0 };
+  assert.equal((await run([])).length, 1);
+  metadata.generated = ++clock;
+  metadata.count = 1;
+  assert.equal((await run([])).length, 1);
+  assert.equal((await run([{}], 'malformed-feed')).length, 1);
+  metadata.count = 0;
+  assert.equal((await run([])).length, 0);
+  assert.equal((await run(original)).length, 0);
 });

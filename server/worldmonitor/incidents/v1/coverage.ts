@@ -102,7 +102,7 @@ export const EXPECTED_INCIDENT_SOURCES: readonly ExpectedIncidentSource[] = Obje
     const official = sourceClass === 'official-civil-protection';
     return {
       sourceId, country, sourceClass,
-      classes: official ? ['hazard_weather'] : ['civil_unrest', 'security_threat', 'transport_disruption', 'infrastructure_outage', 'hazard_weather', 'industrial_accident', 'public_health', 'unknown'],
+      classes: official ? ['hazard_weather'] : ['official_advisory', 'civil_unrest', 'security_threat', 'transport_disruption', 'infrastructure_outage', 'hazard_weather', 'industrial_accident', 'public_health', 'unknown'],
       infrequentNoticeSource: official,
       checkBudgetMs: official ? OFFICIAL_CHECK_BUDGET_MS : CONTINUOUS_CHECK_BUDGET_MS,
       contentFreshnessBudgetMs: official ? OFFICIAL_CONTENT_BUDGET_MS : CONTINUOUS_CONTENT_BUDGET_MS,

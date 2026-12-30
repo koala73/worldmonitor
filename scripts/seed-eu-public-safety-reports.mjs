@@ -476,7 +476,8 @@ async function fetchPublisher(spec) {
     const xml = feed.ok ? feed.xml.trim() : '';
     if (spec.sourceId === USGS && feed.ok) {
       try {
-        blocks.push(...usQuakes(xml));
+        // USGS has one daily snapshot and no secondary sections.
+        return { ok: true, ...usQuakes(xml), failedFeeds, malformedItems };
       } catch {
         failedFeeds.push({ url: urls[i], errorCode: 'MALFORMED_FEED' });
       }
@@ -650,6 +651,18 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
+    if (spec.sourceId === USGS && fetched.generated > 0 && fetched.generated <= writeNow) {
+      const present = new Set(blocks.map(b => (b.quake ?? b.withdrawal).canonicalUrl));
+      for (const { report } of globalExistingById.values()) {
+        if (report.sourceId !== USGS || !report.eventLocation || present.has(report.canonicalUrl)
+          || report.sourcePublishedAt <= fetched.generated - DAY_MS || report.sourcePublishedAt > fetched.generated
+          || report.ingestedAt >= fetched.generated) continue;
+        candidates.push({
+          canonicalUrl: report.canonicalUrl, correctionId: String(fetched.generated),
+          title: 'Withdrawn earthquake', clampedPubMs: report.sourcePublishedAt,
+        });
+      }
+    }
     candidates.sort((a, b) => spec.sourceId === USGS
       ? Number(b.correctionId) - Number(a.correctionId)
       : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));

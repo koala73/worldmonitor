@@ -172,7 +172,7 @@ function eligibleReports(latest, sources, revoked, now) {
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
       expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
-      ...(row.sourceId === USGS ? { providerGeometry: row.eventLocation, externalEventKey: canonicalUrl } : {}),
+      ...(row.sourceId === USGS ? { providerGeometry: { ...row.eventLocation, provenance: 'official_notice' }, externalEventKey: canonicalUrl } : {}),
       // geographicScope describes the publisher, never the event.
     });
   }

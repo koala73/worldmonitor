@@ -43,7 +43,7 @@ export function usQuakes(text) {
       continue;
     }
     const label = typeof p.place === 'string' && p.place.trim().slice(0, 140);
-    if (!label) continue;
+    if (!label) throw new Error('Invalid USGS place');
     // Keep the USGS distance in the headline. A leading number on a geometry
     // label looks like a private street address to the general geocoder.
     const site = label.replace(/^(\d+) km ([NSEW]{1,3}) of /, '$1km $2 of ');
@@ -53,7 +53,11 @@ export function usQuakes(text) {
       eventLocation: { latitude, longitude, label: site, countryCode: 'US' },
     } });
   }
-  return [...latest.values()];
+  const meta = feed.metadata;
+  // Only a complete snapshot can establish that an event has disappeared.
+  const generated = meta?.status === 200 && meta.count === feed.features.length
+    && Number.isSafeInteger(meta.generated) ? meta.generated : null;
+  return { blocks: [...latest.values()], generated };
 }
 
 const regions = [
@@ -68,6 +72,7 @@ const cities = [
 
 export function usLocality(title) {
   const text = title.replace(/\bNYC\b/g, 'New York City');
+  if (/\b(?:not|never)\s+(?:in|across)\b/i.test(text)) return;
   const region = regions.find(([name]) => text.includes(name));
   if (region) {
     const [label, admin1, uncertaintyRadiusKm] = region;
