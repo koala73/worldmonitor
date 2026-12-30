@@ -994,6 +994,14 @@ describe('fleet read deadline', () => {
       assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
     });
 
+    it('uses a build that finished while a newer one is still building', async () => {
+      const finished = { ...node('a', 'BUILDING', '2026-08-02T10:00:00Z', 'fresh'), id: 'finished-a' };
+      const building = { ...node('a', 'BUILDING', '2026-08-03T10:00:00Z', 'head'), id: 'building-a' };
+      const running = cliRow(finished.id, 'SUCCESS', finished.createdAt, 'fresh');
+      const { deployments } = await readFallback([...skippedOnly, running], [building, finished, active]);
+      assert.equal(newestRunning(deployments).meta.commitHash, 'fresh');
+    });
+
     it('drops the older active marker once a newer Viewer build starts running', async () => {
       const building = { ...node('a', 'BUILDING', '2026-08-04T12:10:00Z'), id: 'upload-a' };
       const running = { id: 'upload-a', status: 'SUCCESS', createdAt: '2026-08-04T12:10:00Z', meta: {} };

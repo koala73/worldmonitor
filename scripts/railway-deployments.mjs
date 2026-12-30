@@ -93,6 +93,20 @@ function isServingSince(deployment, since) {
 }
 
 /**
+ * The creation time a replacement for the Viewer snapshot has to reach.
+ *
+ * Railway also lists builds in progress as active. They are not serving yet, so
+ * they set the cutoff only when the snapshot has no running deployment.
+ */
+function replacementCutoff(activeDeployments) {
+  const running = activeDeployments.filter(({ status }) => RUNNING_STATUSES.includes(status));
+  const baseline = running.length > 0 ? running : activeDeployments;
+  return baseline.length > 0
+    ? Math.max(...baseline.map(createdAtMs))
+    : Number.POSITIVE_INFINITY;
+}
+
+/**
  * Keep the requested recent-event window plus an older running baseline.
  *
  * A busy service can have `window` newer SKIPPED records. Dropping the next
@@ -145,7 +159,7 @@ export function createFleetAccumulator({
   const covered = new Set();
   const seenIds = new Map([...wanted].map((id) => [id, new Map()]));
   const activeEvidenceServices = new Set();
-  const newestActiveAt = new Map();
+  const replacementCutoffs = new Map();
   const staleActiveEvidence = new Set();
   let oldestSeen = Number.POSITIVE_INFINITY;
   let exhausted = false;
@@ -163,7 +177,7 @@ export function createFleetAccumulator({
   };
 
   const isNewerRunning = (id, node) => (
-    isServingSince(node, newestActiveAt.get(id) ?? Number.POSITIVE_INFINITY)
+    isServingSince(node, replacementCutoffs.get(id) ?? Number.POSITIVE_INFINITY)
   );
   const dropActiveEvidence = (id) => {
     staleActiveEvidence.add(id);
@@ -230,16 +244,13 @@ export function createFleetAccumulator({
       if (!isValidDeploymentTimestamp(deployment.createdAt)) {
         throw new Error(`initial Railway deployment for ${serviceId} must have a valid createdAt timestamp`);
       }
-      newestActiveAt.set(
-        serviceId,
-        Math.max(newestActiveAt.get(serviceId) ?? Number.NEGATIVE_INFINITY, Date.parse(deployment.createdAt)),
-      );
       // Active deployment evidence answers what is serving, but it must not
       // advance the recent-event cursor. The fleet stream still has to cross
       // the comparison-head timestamp so a skipped or failed push cannot hide
       // behind an older active image.
       absorbDeployment(deployment, { active: true });
     }
+    replacementCutoffs.set(serviceId, replacementCutoff(deployments));
   }
 
   return {
@@ -303,10 +314,9 @@ export function withActiveDeployments(deployments, activeDeployments, {
   const limited = limitDeploymentHistory(history, window);
   // A replacement that only the fleet stream saw retires the Viewer baseline,
   // so it has to survive a window full of skipped pushes in its place.
-  const newestActiveAt = activeDeployments.length > 0
-    ? Math.max(...activeDeployments.map(createdAtMs))
-    : Number.POSITIVE_INFINITY;
   const running = newestRunning(history);
-  if (isServingSince(running, newestActiveAt) && !limited.includes(running)) limited.push(running);
+  if (isServingSince(running, replacementCutoff(activeDeployments)) && !limited.includes(running)) {
+    limited.push(running);
+  }
   return limited;
 }
