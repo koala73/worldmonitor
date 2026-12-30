@@ -151,6 +151,14 @@ export function scoreTrial(key, labelsA, labelsB) {
   };
 }
 
+/** How many of these headlines met the critical alert rule, from the relay's score log. */
+export function deliveredCount(rows, scoreLog) {
+  // notification-relay.cjs stores the first 160 characters of a title.
+  const stored = (title) => String(title).slice(0, 160).replace(/\s+/g, ' ').trim();
+  const delivered = new Set(scoreLog.filter((row) => row.severity === 'critical' && row.importanceScore >= 82).map((row) => stored(row.title)));
+  return rows.filter((row) => delivered.has(stored(row.title))).length;
+}
+
 function parseRows(values) {
   return values.flatMap((value) => {
     try { return [typeof value === 'string' ? JSON.parse(value) : value]; } catch { return []; }
@@ -185,10 +193,8 @@ async function main([mode, dir, ...labelFiles]) {
   const days = (Math.max(...rows.map((row) => row.at)) - from) / DAY_MS;
   const failedShare = (total('failed') + total('skipped')) / Math.max(1, total('asked') + total('skipped'));
 
-  // What reached subscribers' critical rule, from the relay's own score log.
-  const delivered = new Set(parseRows(await read('ZRANGEBYSCORE', 'shadow:score-log:v5', String(from), '+inf') ?? [])
-    .filter((row) => row.severity === 'critical' && row.importanceScore >= 82).map((row) => row.title));
-  const sent = (group) => groups[group].filter((row) => delivered.has(row.title)).length;
+  const scoreLog = parseRows(await read('ZRANGEBYSCORE', 'shadow:score-log:v5', String(from), '+inf') ?? []);
+  const sent = (group) => deliveredCount(groups[group], scoreLog);
 
   console.log(`${days.toFixed(1)} days, ${(100 * failedShare).toFixed(1)}% of headlines without both answers`);
   for (const day of [...new Set(Object.keys(counts).map((field) => field.split(':')[0]))].sort()) {

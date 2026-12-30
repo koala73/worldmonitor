@@ -196,13 +196,14 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
     await record(rows, failed, kept);
     const changed = rows.filter((row) => pageDecision(row) !== null && pageDecision(row) !== pagesToday(row)).length;
     log(`[page-shadow] asked ${rows.length}, failed ${failed.length}, today pages ${rows.filter(pagesToday).length}, models page ${rows.filter(pageDecision).length}, differ ${changed}, day total ${spent.asked}`);
-    failedInARow = failed.length === rows.length ? failedInARow + failed.length : 0;
+    for (const row of rows) failedInARow = pageDecision(row) === null ? failedInARow + 1 : 0;
     const reasons = [...new Set(failed.flatMap((row) => [row.jev.error, row.gemini.error]).filter(Boolean))];
-    const refused = failedInARow > 0 && reasons.some((reason) => /^http_40[123]$/.test(reason));
+    // A bad key or no credit. A 403 can be one headline that moderation flagged.
+    const refused = reasons.some((reason) => /^http_40[12]$/.test(reason));
     if (refused || failedInARow >= OUTAGE_ROWS) {
       failedInARow = 0;
       pausedUntil = now() + (refused ? REFUSED_PAUSE_MS : PAUSE_MS);
-      warn(`[page-shadow] no headline got both answers (${reasons.join(', ')}), pausing ${(pausedUntil - now()) / 60_000} min`);
+      warn(`[page-shadow] headlines are not getting both answers (${reasons.join(', ')}), pausing ${(pausedUntil - now()) / 60_000} min`);
     }
   }
 

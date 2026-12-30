@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 
-import { groupRows, parseLabels, sampleToLabel, scoreTrial } from '../scripts/report-critical-page-shadow.mjs';
+import { deliveredCount, groupRows, parseLabels, sampleToLabel, scoreTrial } from '../scripts/report-critical-page-shadow.mjs';
 
 const { LOG_KEY, MODELS, QUESTIONS, QUESTION_SET, createPageShadow, pageDecision, pagesToday } = createRequire(import.meta.url)('../scripts/lib/critical-page-shadow.cjs');
 
@@ -167,6 +167,18 @@ describe('the shadow observer', () => {
     }
   });
 
+  it('pauses on a run of failures inside a batch, and not on one refused headline', async () => {
+    const mixed = harness({ answer: (body) => (body.state.headline === 'Good' ? reply(PAGE) : new Response('no', { status: 503 })) });
+    mixed.shadow.observe('full', [entry('Good'), ...Array.from({ length: 49 }, (_, i) => entry(`Outage ${i}`))]);
+    await mixed.shadow.idle();
+    assert.match(mixed.warnings.at(-1), /pausing 10 min/);
+    // OpenRouter answers 403 for one input its moderation flags.
+    const flagged = harness({ answer: () => new Response('no', { status: 403 }) });
+    flagged.shadow.observe('full', [entry('One')]);
+    await flagged.shadow.idle();
+    assert.deepEqual(flagged.warnings, []);
+  });
+
   it('retries one failed call and does not pause for one lost headline', async () => {
     let first = true;
     const flaky = harness({ answer: () => { if (!first) return reply(PAGE); first = false; return new Response('no', { status: 503 }); } });
@@ -244,6 +256,12 @@ describe('the trial report', () => {
     const sample = sampleToLabel(groups);
     assert.equal(sample.length, 150);
     assert.equal(sample.reduce((sum, r) => sum + r.weight, 0), 300);
+  });
+
+  it('finds a delivered headline the score log cut at 160 characters', () => {
+    const long = `Missile hits tanker ${'x'.repeat(200)}`;
+    const log = [{ title: long.slice(0, 160), severity: 'critical', importanceScore: 85 }, { title: 'High one', severity: 'high', importanceScore: 90 }, { title: 'Low score', severity: 'critical', importanceScore: 81 }];
+    assert.equal(deliveredCount([{ title: long }, { title: 'High one' }, { title: 'Low score' }], log), 1);
   });
 
   it('refuses a label file with a gap, a repeat or an unknown label', () => {
