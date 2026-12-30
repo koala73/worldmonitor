@@ -113,8 +113,10 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   const prices = tier && listPrice(tier, annual);
   if (!prices) return compare('I can’t confirm that price. Check the plan cards for available billing periods.');
   let details = uses[plan];
-  if (analyst && (plan === 'api' || plan === 'apiBusiness')) {
-    details = 'This plan includes the Pro dashboard with WM Analyst.';
+  if (analyst) {
+    details = `${tier.name} includes WM Analyst in the Pro dashboard.`;
+  } else if (/\b(python|sdks?)\b/.test(q) && (plan === 'api' || plan === 'apiBusiness')) {
+    details = `${tier.name} includes the Python SDK and a REST API key. ${plan === 'api' ? 'Use it for internal tools.' : 'Customer-facing use is subject to redistribution limits.'}`;
   } else if (integration && (plan === 'pro' || plan === 'proBusiness')) {
     details = 'Pro and Pro Business support Slack, Teams, Discord, Telegram, email and webhooks for alerts and digests. Connect Claude or ChatGPT via OAuth MCP. REST keys and API-managed webhooks require an API plan.';
   }

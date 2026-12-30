@@ -30,14 +30,14 @@ test('capability follow-ups retain compatible plans and allow explicit switches'
   const api = answerPricingQuestion('API Business pricing?', tiers);
   const sdk = answerPricingQuestion('Does it include Python SDK access?', tiers, api.plan);
   assert.equal(sdk.href, '/pro?billing=monthly#plan-apiBusiness');
-  assert.match(sdk.text, /API Business costs.*SDK/);
+  assert.match(sdk.text, /API Business costs.*API Business includes the Python SDK/);
   assert.equal(answerPricingQuestion('API Starter pricing?', tiers, sdk.plan).plan, 'api');
   assert.match(answerPricingQuestion('Does it include WM Analyst?', tiers, sdk.plan).text, /API Business costs.*WM Analyst/);
 
   const work = answerPricingQuestion('Pro Business pricing?', tiers);
   const analyst = answerPricingQuestion('Does it include WM Analyst?', tiers, work.plan);
   assert.equal(analyst.href, '/pro?billing=monthly#plan-proBusiness');
-  assert.match(analyst.text, /Pro Business costs.*WM Analyst/);
+  assert.match(analyst.text, /Pro Business costs.*Pro Business includes WM Analyst/);
   assert.equal(answerPricingQuestion('Pro pricing?', tiers, analyst.plan).plan, 'pro');
   assert.equal(answerPricingQuestion('Does it include Python SDK access?', tiers, work.plan).plan, 'api');
 });
