@@ -71,7 +71,7 @@ function updateDeckHotspots(titles: string[]) {
 function expectedFlash(title: string): [number, number] | null {
   const { ordered } = tokenizeForMatch(title);
   const targets = [...INTEL_HOTSPOTS, ...CONFLICT_ZONES];
-  for (const tier of ['places', 'fallback'] as const) {
+  for (const tier of ['places', 'capitals', 'fallback', 'actors'] as const) {
     const matches = targets.flatMap(t => t.flashKeywords?.[tier] ?? []).filter(keyword => {
       const words = tokenizeForMatch(keyword).ordered;
       return ordered.some((_, i) => words.every((part, j) => ordered[i + j] === part));
@@ -153,6 +153,30 @@ describe('headline scans over static keyword lists', () => {
     ]);
   });
 
+  it('prefers a named site to a capital, which often stands for its government', async () => {
+    expect(await flash([
+      'Tehran says it struck tanker in Strait of Hormuz',
+      'Moscow says drones shot down over Crimea',
+      'Washington vows to reopen the Strait of Hormuz',
+      'Moscow hit by drones',
+    ])).toEqual([[26.2, 56.5], [48.5, 31], [26.2, 56.5], [55.75, 37.6]]);
+    expect(await flash(['Washington condemns missile strike on Kyiv'])).toEqual([]);
+  });
+
+  it('places Houthi and Yemeni stories in Yemen only when they name no place', async () => {
+    expect(await flash([
+      'Coalition intercepts two drones launched by Houthis',
+      'Yemeni army announces 210 airstrikes on Houthi positions',
+      'Two killed by intercepted Houthi missile debris in Riyadh',
+      'Houthis fire missile at Israel',
+    ])).toEqual([[15.4, 44.2], [15.4, 44.2], [24.7, 46.7], [32.1, 34.8]]);
+  });
+
+  it('does not flash Sudan for South Sudan', async () => {
+    expect(await flash(['Fighting erupts in South Sudan', 'South Sudanese forces clash near Juba'])).toEqual([]);
+    expect(await flash(['Sudan and South Sudan reopen crossing'])).toEqual([[15.5, 30]]);
+  });
+
   it('requires a shared target for equally specific places', async () => {
     expect(await flash(['Clashes in Peshawar, KPK', 'Clashes in Khyber Pakhtunkhwa (KPK)'])).toEqual([[31.8, 69], [31.8, 69]]);
     expect(await flash(['Iran and Iraq resume talks', 'UK envoy visits Kyiv and Moscow'])).toEqual([]);
@@ -187,14 +211,19 @@ describe('headline scans over static keyword lists', () => {
       { ...item('Air defenses intercept drones - Iran International', 9), link: google + 'air' },
       'Breaking news - Iran attacks shipping in the Red Sea',
       { ...item('Missiles hit Moscow as Russia reports explosions - The Kyiv Independent', 11), publisher: 'Kyiv Independent' },
-    ])).toEqual([[50.45, 30.5], [51.5, -0.12], [10.5, -66.9], [55.75, 37.6], [14.5, 46], [55.75, 37.6]]);
+      { ...item('Explosion reported - Kyiv TV Tower', 12), publisher: 'Reuters' },
+      { ...item('Air raid sirens - Kyiv Today - Reuters', 13), publisher: 'Reuters' },
+    ])).toEqual([
+      [50.45, 30.5], [51.5, -0.12], [10.5, -66.9], [55.75, 37.6], [14.5, 46], [55.75, 37.6], [50.45, 30.5], [50.45, 30.5],
+    ]);
   });
 
-  it('counts the same hotspot headlines as matching each headline and keyword pair', () => {
+  it('counts headlines with a keyword that belongs to the hotspot, not a topic alone', () => {
     vi.mocked(updateHotspotEscalation).mockClear();
     updateDeckHotspots(TITLES);
-    const expected = INTEL_HOTSPOTS.map(({ id, keywords }) => {
-      const count = TITLES.filter(title => matchesAnyKeyword(tokenizeForMatch(title), keywords)).length;
+    const expected = INTEL_HOTSPOTS.map(({ id, keywords, contextKeywords = [] }) => {
+      const own = keywords.filter(keyword => !contextKeywords.includes(keyword));
+      const count = TITLES.filter(title => matchesAnyKeyword(tokenizeForMatch(title), own)).length;
       return [id, count, count > 0, count / 2];
     });
     expect(vi.mocked(updateHotspotEscalation).mock.calls).toEqual(expected);

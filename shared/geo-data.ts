@@ -21,9 +21,12 @@ export interface HistoricalContext {
   cyclicalRisk?: string;
 }
 
+/** Names that locate a map pulse, most specific tier first. */
 export interface FlashKeywords {
   places: string[];
+  capitals: string[];
   fallback: string[];
+  actors: string[];
 }
 
 export interface Hotspot {
@@ -32,6 +35,8 @@ export interface Hotspot {
   lat: number;
   lon: number;
   keywords: string[];
+  /** Entries of `keywords` that name a subject reported worldwide. They count only beside another keyword. */
+  contextKeywords?: string[];
   flashKeywords?: FlashKeywords;
   subtext?: string;
   location?: string;
@@ -82,6 +87,8 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
+  /** Entries of `keywords` that name a subject reported worldwide. They count only beside another keyword. */
+  contextKeywords?: string[];
   flashKeywords?: FlashKeywords;
   /** Keywords for the headlines on the conflict card, when they differ from `keywords`. */
   headlineKeywords?: string[];
@@ -96,11 +103,18 @@ export interface ConflictZone {
   peaceAgreements?: string[];
 }
 
-// These builders only create data. Mark all three so importing the config
+// These builders only create data. Mark each one so importing the config
 // barrel doesn't pull the entire hotspot and conflict catalog into startup.
 /* @__NO_SIDE_EFFECTS__ */
 function places(...names: string[]) {
   return { names, tier: 'places' } as const;
+}
+
+// A capital is often shorthand for its government ("Tehran says it struck a
+// tanker in the Strait of Hormuz"), so any other named site wins.
+/* @__NO_SIDE_EFFECTS__ */
+function capitals(...names: string[]) {
+  return { names, tier: 'capitals' } as const;
 }
 
 // Country names, broad regions and government seats often identify the
@@ -110,20 +124,34 @@ function fallbackPlaces(...names: string[]) {
   return { names, tier: 'fallback' } as const;
 }
 
-// Search and activity keep every keyword in editorial order.
+// Groups and nationalities that locate a story only when it names no place.
 /* @__NO_SIDE_EFFECTS__ */
-function newsKeywords(...terms: (string | { names: string[]; tier: keyof FlashKeywords })[]) {
+function actors(...names: string[]) {
+  return { names, tier: 'actors' } as const;
+}
+
+// Subjects reported worldwide. Alone they never locate a story.
+/* @__NO_SIDE_EFFECTS__ */
+function topics(...names: string[]) {
+  return { names, tier: 'topics' } as const;
+}
+
+// Search keeps every keyword in editorial order.
+/* @__NO_SIDE_EFFECTS__ */
+function newsKeywords(...terms: (string | { names: string[]; tier: keyof FlashKeywords | 'topics' })[]) {
   const keywords: string[] = [];
-  const flashKeywords: FlashKeywords = { places: [], fallback: [] };
+  const contextKeywords: string[] = [];
+  const flashKeywords: FlashKeywords = { places: [], capitals: [], fallback: [], actors: [] };
   for (const term of terms) {
     if (typeof term === 'string') {
       keywords.push(term);
     } else {
       keywords.push(...term.names);
-      flashKeywords[term.tier].push(...term.names);
+      if (term.tier === 'topics') contextKeywords.push(...term.names);
+      else flashKeywords[term.tier].push(...term.names);
     }
   }
-  return { keywords, flashKeywords };
+  return { keywords, contextKeywords, flashKeywords };
 }
 
 // Hotspot levels are NOT hardcoded - they are dynamically calculated based on news activity
@@ -137,7 +165,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 14.0,
     lon: -1.0,
     location: 'Sahel Region (Mali, Burkina Faso, Niger)',
-    ...newsKeywords(fallbackPlaces('burkina faso', 'mali', 'niger', 'sahel'), 'junta', 'coup', 'wagner', 'africa corps'),
+    ...newsKeywords(fallbackPlaces('burkina faso', 'mali', 'niger', 'sahel'), topics('junta', 'coup'), 'wagner', 'africa corps'),
     agencies: ['Wagner', 'Junta Forces'],
     description: 'Region of instability, military coups, and Islamist insurgency. Russian influence growing.',
     status: 'Monitoring',
@@ -160,7 +188,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 18.5,
     lon: -72.3,
     location: 'Haiti, Caribbean',
-    ...newsKeywords(fallbackPlaces('haiti'), places('port-au-prince'), 'gangs', 'kenya mission', 'barbecue'),
+    ...newsKeywords(fallbackPlaces('haiti'), capitals('port-au-prince'), topics('gangs'), 'kenya mission', topics('barbecue')),
     agencies: ['UN', 'HNP', 'Kenya Police'],
     description: 'Gang violence, government collapse, international security mission.',
     status: 'Monitoring',
@@ -183,7 +211,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 10.0,
     lon: 49.0,
     location: 'Somalia, Ethiopia, Djibouti',
-    ...newsKeywords(fallbackPlaces('somalia'), 'piracy', 'al-shabaab', fallbackPlaces('ethiopia', 'somaliland'), 'red sea'),
+    ...newsKeywords(fallbackPlaces('somalia'), topics('piracy'), 'al-shabaab', fallbackPlaces('ethiopia', 'somaliland'), 'red sea'),
     agencies: ['USAFRICOM', 'EUNAVFOR'],
     description: 'Resurgent piracy, Al-Shabaab activity, Ethiopia-Somaliland port dispute.',
     status: 'Monitoring',
@@ -208,7 +236,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     location: 'Pakistan–Afghanistan border (KP, Balochistan)',
     ...newsKeywords(
       fallbackPlaces('pakistan', 'afghanistan'), 'ttp', 'taliban', places('torkham', 'chaman', 'waziristan', 'khyber', 'peshawar'),
-      'border', 'cross-border', 'airstrike', fallbackPlaces('pak-afghan'),
+      topics('border', 'cross-border', 'airstrike'), fallbackPlaces('pak-afghan'),
     ),
     agencies: ['Pakistan Military', 'TTP', 'Afghan Taliban'],
     description: 'Ongoing conflict along the Pak–Afghan border. Pakistan military operations against TTP; cross-border strikes and border closures. Tensions with Afghan Taliban over border security.',
@@ -233,7 +261,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -77.0,
     location: 'Washington D.C., USA',
     ...newsKeywords(
-      fallbackPlaces('pentagon', 'white house'), 'congress', 'cia', 'nsa', places('washington'), 'biden', 'trump', 'senate',
+      fallbackPlaces('pentagon', 'white house'), 'congress', 'cia', 'nsa', capitals('washington'), 'biden', 'trump', 'senate',
       'supreme court', 'vance', 'elon',
     ),
     agencies: ['Pentagon', 'CIA', 'NSA', 'State Dept'],
@@ -249,7 +277,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     location: 'California, USA',
     ...newsKeywords(
       'google', 'apple', 'meta', 'nvidia', 'openai', 'anthropic', places('silicon valley', 'san francisco', 'palo alto'),
-      'tech layoffs', 'ai', 'artificial intelligence',
+      topics('tech layoffs', 'ai', 'artificial intelligence'),
     ),
     agencies: ['Big Tech', 'AI Labs', 'VC'],
     description: 'Global tech center. AI development hub. Major economic indicator.',
@@ -263,7 +291,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -74.0,
     location: 'New York City, USA',
     ...newsKeywords(
-      places('wall street'), 'fed', 'federal reserve', 'nyse', 'nasdaq', 'dow', 'sp500', 'stock market', 'goldman', 'jpmorgan',
+      places('wall street'), 'fed', 'federal reserve', 'nyse', 'nasdaq', 'dow', 'sp500', topics('stock market'), 'goldman', 'jpmorgan',
       'blackrock',
     ),
     agencies: ['Fed', 'SEC', 'NYSE'],
@@ -277,7 +305,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 29.76,
     lon: -95.37,
     location: 'Texas, USA',
-    ...newsKeywords(places('houston'), 'nasa', 'spacex', 'oil', 'energy', places('texas'), 'exxon', 'chevron', 'lng'),
+    ...newsKeywords(places('houston'), 'nasa', 'spacex', topics('oil', 'energy'), places('texas'), 'exxon', 'chevron', topics('lng')),
     agencies: ['NASA', 'Energy Corps'],
     description: 'Energy sector HQ. NASA mission control. Space industry.',
     status: 'Monitoring',
@@ -289,7 +317,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 55.75,
     lon: 37.6,
     location: 'Russia',
-    ...newsKeywords(fallbackPlaces('kremlin'), 'putin', fallbackPlaces('russia'), 'fsb', places('moscow'), 'russian'),
+    ...newsKeywords(fallbackPlaces('kremlin'), 'putin', fallbackPlaces('russia'), 'fsb', capitals('moscow'), 'russian'),
     agencies: ['Kremlin', 'FSB', 'GRU', 'SVR'],
     description: 'Russian Federation command center. Military operations hub.',
     status: 'Monitoring',
@@ -312,7 +340,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 39.9,
     lon: 116.4,
     location: 'China',
-    ...newsKeywords(places('beijing'), 'xi', fallbackPlaces('china'), 'pla', 'ccp', 'chinese', 'jinping'),
+    ...newsKeywords(capitals('beijing'), 'xi', fallbackPlaces('china'), 'pla', 'ccp', 'chinese', 'jinping'),
     agencies: ['PLA', 'MSS', 'CCP Politburo'],
     description: 'Chinese Communist Party headquarters. PLA command center.',
     status: 'Monitoring',
@@ -335,7 +363,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 50.45,
     lon: 30.5,
     location: 'Ukraine',
-    ...newsKeywords(places('kyiv'), fallbackPlaces('ukraine'), 'zelensky', 'ukrainian', places('kiev')),
+    ...newsKeywords(capitals('kyiv'), fallbackPlaces('ukraine'), 'zelensky', 'ukrainian', capitals('kiev')),
     agencies: ['Ukrainian Armed Forces', 'SBU'],
     description: 'Active conflict zone. NATO support operations.',
     status: 'Monitoring',
@@ -358,7 +386,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 25.03,
     lon: 121.5,
     location: 'Taiwan',
-    ...newsKeywords(fallbackPlaces('taiwan'), places('taipei'), 'tsmc', 'strait', 'taiwanese'),
+    ...newsKeywords(fallbackPlaces('taiwan'), capitals('taipei'), 'tsmc', topics('strait'), 'taiwanese'),
     agencies: ['ROC Military', 'TSMC'],
     description: 'Taiwan Strait tensions. Semiconductor supply chain.',
     status: 'Monitoring',
@@ -381,7 +409,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 35.7,
     lon: 51.4,
     location: 'Iran',
-    ...newsKeywords(fallbackPlaces('iran'), places('tehran'), 'irgc', 'khamenei', 'persian', 'iranian'),
+    ...newsKeywords(fallbackPlaces('iran'), capitals('tehran'), 'irgc', 'khamenei', 'persian', 'iranian'),
     agencies: ['IRGC', 'Quds Force', 'MOIS'],
     description: 'Iranian nuclear program. Regional proxy operations.',
     status: 'Monitoring',
@@ -427,7 +455,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 39.0,
     lon: 125.75,
     location: 'North Korea',
-    ...newsKeywords(fallbackPlaces('north korea'), 'kim', places('pyongyang'), fallbackPlaces('dprk'), 'korean'),
+    ...newsKeywords(fallbackPlaces('north korea'), 'kim', capitals('pyongyang'), fallbackPlaces('dprk'), topics('korean')),
     agencies: ['KPA', 'RGB', 'Lazarus Group'],
     description: 'Nuclear weapons program. Missile testing. Cyber operations.',
     status: 'Monitoring',
@@ -450,7 +478,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 51.5,
     lon: -0.12,
     location: 'United Kingdom',
-    ...newsKeywords(places('london'), fallbackPlaces('uk', 'britain'), 'gchq', 'mi6', 'british'),
+    ...newsKeywords(capitals('london'), fallbackPlaces('uk', 'britain'), 'gchq', 'mi6', 'british'),
     agencies: ['MI6', 'GCHQ', 'MI5'],
     description: 'UK intelligence headquarters. Five Eyes member.',
     status: 'Monitoring',
@@ -462,7 +490,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 50.85,
     lon: 4.35,
     location: 'Belgium (NATO HQ)',
-    ...newsKeywords('nato', places('brussels'), 'eu', 'european union', fallbackPlaces('europe')),
+    ...newsKeywords('nato', capitals('brussels'), 'eu', 'european union', fallbackPlaces('europe')),
     agencies: ['NATO', 'EU Commission'],
     description: 'NATO alliance headquarters. European Union center.',
     status: 'Monitoring',
@@ -474,7 +502,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 10.5,
     lon: -66.9,
     location: 'Venezuela',
-    ...newsKeywords(fallbackPlaces('venezuela'), 'maduro', places('caracas'), 'venezuelan'),
+    ...newsKeywords(fallbackPlaces('venezuela'), 'maduro', capitals('caracas'), 'venezuelan'),
     agencies: ['Maduro Govt', 'SEBIN'],
     description: 'Political crisis. Economic sanctions. Regional instability.',
     status: 'Monitoring',
@@ -487,8 +515,8 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -102.5,
     location: 'Mexico',
     ...newsKeywords(
-      fallbackPlaces('mexico'), 'cartel', places('sinaloa', 'jalisco'), 'narco', 'cjng', 'fentanyl', 'el chapo',
-      'national guard mexico', 'zetas', places('michoacan', 'juarez', 'tijuana'), 'border violence', 'mexican army', 'sedena',
+      fallbackPlaces('mexico'), topics('cartel'), places('sinaloa', 'jalisco'), topics('narco'), 'cjng', topics('fentanyl'), 'el chapo',
+      'national guard mexico', 'zetas', places('michoacan', 'juarez', 'tijuana'), topics('border violence'), 'mexican army', 'sedena',
       'extradition mexico',
     ),
     agencies: ['Sedena', 'National Guard', 'DEA', 'FGR'],
@@ -513,7 +541,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 64.18,
     lon: -51.7,
     location: 'Greenland (Denmark)',
-    ...newsKeywords(fallbackPlaces('greenland'), places('nuuk'), 'arctic', 'denmark', 'danish'),
+    ...newsKeywords(fallbackPlaces('greenland'), capitals('nuuk'), topics('arctic'), 'denmark', 'danish'),
     agencies: ['Danish Defence', 'US Space Force', 'Arctic Council'],
     description: 'Arctic strategic territory. US military presence, sovereignty questions.',
     status: 'Monitoring',
@@ -526,7 +554,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 24.7,
     lon: 46.7,
     location: 'Saudi Arabia',
-    ...newsKeywords('saudi', places('riyadh'), 'mbs', 'aramco', 'opec', fallbackPlaces('saudi arabia')),
+    ...newsKeywords('saudi', capitals('riyadh'), 'mbs', 'aramco', 'opec', fallbackPlaces('saudi arabia')),
     agencies: ['GIP', 'Saudi Royal Court', 'Aramco'],
     description: 'Saudi Arabia power center. OPEC+ decisions. Regional influence.',
     status: 'Monitoring',
@@ -538,7 +566,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 30.0,
     lon: 31.2,
     location: 'Egypt',
-    ...newsKeywords(fallbackPlaces('egypt'), places('cairo'), 'sisi', 'egyptian', places('suez')),
+    ...newsKeywords(fallbackPlaces('egypt'), capitals('cairo'), 'sisi', 'egyptian', places('suez')),
     agencies: ['GIS', 'Egyptian Armed Forces'],
     description: 'Egyptian command. Gaza border control. Suez Canal security.',
     status: 'Monitoring',
@@ -550,7 +578,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 33.3,
     lon: 44.4,
     location: 'Iraq',
-    ...newsKeywords(fallbackPlaces('iraq'), places('baghdad'), 'iraqi', 'pmf', 'militia'),
+    ...newsKeywords(fallbackPlaces('iraq'), capitals('baghdad'), 'iraqi', 'pmf', topics('militia')),
     agencies: ['Iraqi Security Forces', 'PMF', 'US Embassy'],
     description: 'Iraqi government. Iran-backed militias. US military presence.',
     status: 'Monitoring',
@@ -562,7 +590,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 33.5,
     lon: 36.3,
     location: 'Syria',
-    ...newsKeywords(fallbackPlaces('syria'), places('damascus'), 'assad', 'syrian', 'hts'),
+    ...newsKeywords(fallbackPlaces('syria'), capitals('damascus'), 'assad', 'syrian', 'hts'),
     agencies: ['Syrian Govt', 'HTS', 'Russian Forces', 'Turkish Forces'],
     description: 'Syrian civil war aftermath. Multiple foreign interventions.',
     status: 'Monitoring',
@@ -574,7 +602,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 25.3,
     lon: 51.5,
     location: 'Qatar',
-    ...newsKeywords(fallbackPlaces('qatar'), places('doha'), 'qatari', 'al jazeera'),
+    ...newsKeywords(fallbackPlaces('qatar'), capitals('doha'), 'qatari', 'al jazeera'),
     agencies: ['Qatari State Security', 'CENTCOM Forward HQ'],
     description: 'Qatar diplomatic hub. US CENTCOM base. Al Jazeera HQ.',
     status: 'Monitoring',
@@ -586,7 +614,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 39.9,
     lon: 32.9,
     location: 'Turkey',
-    ...newsKeywords(fallbackPlaces('turkey'), places('ankara'), 'erdogan', 'turkish', 'mit'),
+    ...newsKeywords(fallbackPlaces('turkey'), capitals('ankara'), 'erdogan', 'turkish', topics('mit')),
     agencies: ['MIT', 'Turkish Armed Forces', 'AKP'],
     description: 'NATO member. Kurdish conflict. Syria/Libya operations.',
     status: 'Monitoring',
@@ -598,7 +626,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 33.9,
     lon: 35.5,
     location: 'Lebanon',
-    ...newsKeywords(fallbackPlaces('lebanon'), places('beirut'), 'hezbollah', 'lebanese', 'nasrallah'),
+    ...newsKeywords(fallbackPlaces('lebanon'), capitals('beirut'), 'hezbollah', 'lebanese', 'nasrallah'),
     agencies: ['LAF', 'Hezbollah', 'UNIFIL'],
     description: 'Lebanon crisis. Hezbollah stronghold. Israel border tensions.',
     status: 'Monitoring',
@@ -609,7 +637,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     subtext: 'Yemen/Houthis',
     lat: 15.4,
     lon: 44.2,
-    ...newsKeywords(fallbackPlaces('yemen'), 'houthi', places('sanaa'), 'yemeni', 'red sea'),
+    ...newsKeywords(fallbackPlaces('yemen'), actors('houthi'), capitals('sanaa'), actors('yemeni'), 'red sea'),
     agencies: ['Houthi Forces', 'Saudi Coalition', 'US Navy'],
     description: 'Yemen conflict. Houthi Red Sea attacks. Shipping disruption.',
     status: 'Monitoring',
@@ -631,7 +659,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     subtext: 'UAE/ECSR',
     lat: 24.5,
     lon: 54.4,
-    ...newsKeywords(fallbackPlaces('uae'), places('abu dhabi'), fallbackPlaces('emirates'), 'emirati', places('dubai')),
+    ...newsKeywords(fallbackPlaces('uae'), capitals('abu dhabi'), fallbackPlaces('emirates'), 'emirati', places('dubai')),
     agencies: ['ECSR', 'UAE Armed Forces'],
     description: 'UAE strategic hub. Regional military operations.',
     status: 'Monitoring',
@@ -675,7 +703,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://iran.un.org/en/node/313396',
       asOf: '2026-03-12',
     },
-    ...newsKeywords(fallbackPlaces('iran'), places('tehran'), 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'centcom', places('isfahan', 'bushehr')),
+    ...newsKeywords(fallbackPlaces('iran'), capitals('tehran'), 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'centcom', places('isfahan', 'bushehr')),
     headlineKeywords: ['iran', 'tehran', 'khamenei', 'epic fury', 'roaring lion', 'irgc', 'isfahan', 'bushehr'],
     actorKeywords: ['iran'],
     startDate: 'Feb 28, 2026',
@@ -689,7 +717,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
     center: [56.5, 26.2],
     intensity: 'high',
     parties: ['Iran (IRGC Navy)', 'US Navy (5th Fleet)', 'Coalition forces'],
-    ...newsKeywords(places('hormuz'), 'strait', places('persian gulf'), 'shipping', 'tanker', 'oil', 'blockade', 'navy'),
+    ...newsKeywords(places('hormuz'), topics('strait'), places('persian gulf'), topics('shipping', 'tanker', 'oil', 'blockade', 'navy')),
     headlineKeywords: ['hormuz', 'strait of hormuz', 'persian gulf'],
     startDate: 'Feb 28, 2026',
     location: 'Strait of Hormuz & Persian Gulf Approaches',
@@ -766,7 +794,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://www.unicef.org/media/185516/file/UNICEF-Lebanon-Situation-Report-No-6-September-2026.pdf',
       asOf: '2026-09',
     },
-    ...newsKeywords('hezbollah', fallbackPlaces('lebanon', 'israel'), 'border', 'rocket', 'airstrike'),
+    ...newsKeywords('hezbollah', fallbackPlaces('lebanon', 'israel'), topics('border', 'rocket', 'airstrike')),
     headlineKeywords: ['hezbollah', 'lebanon', 'south lebanon', 'litani', 'beirut'],
     ignorePhrases: ['kataib hezbollah', "kata'ib hezbollah", 'kataeb hezbollah'],
     startDate: 'Oct 8, 2023',
@@ -829,7 +857,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       url: 'https://data.unhcr.org/en/country/yem',
       asOf: '2026-08-31',
     },
-    ...newsKeywords('houthi', places('red sea'), fallbackPlaces('yemen'), 'missile', 'drone', 'ship'),
+    ...newsKeywords('houthi', places('red sea'), fallbackPlaces('yemen'), topics('missile', 'drone', 'ship')),
     headlineKeywords: ['houthi', 'houthis', 'red sea', 'yemen', 'bab el-mandeb', 'gulf of aden'],
     startDate: 'Nov 19, 2023',
     location: 'Red Sea & Gulf of Aden, Yemen',
@@ -863,8 +891,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-12-14',
     },
     ...newsKeywords(
-      fallbackPlaces('sudan'), places('khartoum', 'darfur'), 'rsf', 'saf', places('el fasher', 'port sudan', 'wad madani', 'al jazirah'),
-      'famine', 'hemedti',
+      fallbackPlaces('sudan'), capitals('khartoum'), places('darfur'), 'rsf', 'saf', places('el fasher', 'port sudan', 'wad madani', 'al jazirah'),
+      topics('famine'), 'hemedti',
     ),
     headlineKeywords: ['sudan', 'sudanese', 'sudanese armed forces', 'khartoum', 'darfur', 'rsf', 'el fasher', 'port sudan', 'wad madani', 'al jazirah', 'hemedti'],
     ignorePhrases: ['south sudan', 'south sudanese', 's sudan'],
@@ -900,8 +928,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-10-26',
     },
     ...newsKeywords(
-      fallbackPlaces('myanmar', 'burma'), 'rohingya', places('shan', 'rakhine'), 'arakan army', places('kachin'), 'pdf', 'nug', 'coup',
-      'resistance', 'junta', 'tatmadaw',
+      fallbackPlaces('myanmar', 'burma'), 'rohingya', places('shan', 'rakhine'), 'arakan army', places('kachin'), topics('pdf'), 'nug',
+      topics('coup', 'resistance', 'junta'), 'tatmadaw',
     ),
     headlineKeywords: ['myanmar', 'burma', 'rohingya', 'shan state', 'rakhine', 'arakan army', 'kachin', 'tatmadaw'],
     startDate: 'Feb 1, 2021',
@@ -987,8 +1015,8 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-06-30',
     },
     ...newsKeywords(
-      fallbackPlaces('pakistan', 'afghanistan'), 'ttp', 'taliban', places('torkham', 'chaman', 'waziristan', 'kpk'), 'border',
-      'cross-border', 'airstrike',
+      fallbackPlaces('pakistan', 'afghanistan'), 'ttp', 'taliban', places('torkham', 'chaman', 'waziristan', 'kpk'),
+      topics('border', 'cross-border', 'airstrike'),
     ),
     headlineKeywords: ['pakistan', 'afghanistan', 'ttp', 'taliban', 'torkham', 'chaman', 'waziristan', 'kpk'],
     actorKeywords: ['pakistan', 'afghanistan'],

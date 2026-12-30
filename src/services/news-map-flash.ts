@@ -18,16 +18,19 @@ function flashHeadline({ title, publisher, source, link }: NewsItem): string {
   const google = !outlet && /^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(link)
     ? splitGoogleNewsTitle(title).source : '';
   const credit = outlet || google || source;
+  // Feeds disagree on a leading "The". With a known publisher, no other ending
+  // is a credit: "Explosion reported - Kyiv TV Tower" keeps its place.
+  const bare = credit.replace(/^the\s+/i, '');
   let headline = title;
   while (true) {
-    const exact = withoutOwnSourceSuffix(headline, credit);
-    const shorter = exact === headline ? withoutPublisherCredit(headline, outlet) : exact;
+    const exact = [credit, bare, `The ${bare}`].reduce(withoutOwnSourceSuffix, headline);
+    const shorter = exact === headline && !outlet ? withoutPublisherCredit(headline) : exact;
     if (shorter === headline) return headline;
     headline = shorter;
   }
 }
 
-const tiers = ['places', 'fallback'] as const;
+const tiers = ['places', 'capitals', 'fallback', 'actors'] as const;
 
 // Merge aliases of the same pin across both catalogs, keeping hotspot order.
 function prepareTargets() {
@@ -36,16 +39,21 @@ function prepareTargets() {
     if (!entry.flashKeywords) continue;
     const [lon, lat] = 'center' in entry ? entry.center : [entry.lon, entry.lat];
     const key = `${lat},${lon}`;
-    const pin = pins.get(key) ?? { lat, lon, places: [], fallback: [] };
+    const pin = pins.get(key) ?? { lat, lon, places: [], capitals: [], fallback: [], actors: [] };
     for (const tier of tiers) pin[tier].push(...entry.flashKeywords[tier].map(flashText));
+    // Tokens match exactly, so an actor also needs its plural ("Houthis").
+    pin.actors.push(...entry.flashKeywords.actors.map(name => flashText(`${name}s`)));
     pins.set(key, pin);
   }
   return [...pins.values()];
 }
 const targets = prepareTargets();
+// "South Sudan" contains a catalog name but is a different place.
+const otherNames = [...new Set(CONFLICT_ZONES.flatMap(zone => zone.ignorePhrases ?? []).map(flashText))];
 
 export function findFlashLocation(item: NewsItem): { lat: number; lon: number } | null {
-  const headline = flashText(flashHeadline(item));
+  // The break keeps the words around a removed name from joining into a new one.
+  const headline = otherNames.reduce((text, name) => text.split(name).join(' | '), flashText(flashHeadline(item)));
   for (const tier of tiers) {
     const matches = new Set<string>();
     for (const target of targets) {

@@ -30,6 +30,7 @@ async function originFor(title: string): Promise<string | undefined> {
 test('a topic word alone does not place a story at a hotspot', async () => {
   assert.equal(await originFor('Naver Cloud Teams Up with Korea Hydro & Nuclear Power, KEPCO KDN on AI Transformation of Nuclear Power... - BigGo Finance'), undefined);
   assert.equal(await originFor('Lithuania could return to building nuclear power, energy minister says - marketscreener.com'), undefined);
+  assert.equal(await originFor('Drone strike shuts nuclear plant'), undefined);
 });
 
 test('a story that names a hotspot place keeps its nearby assets', async () => {

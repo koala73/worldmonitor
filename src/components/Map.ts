@@ -6,6 +6,7 @@ import { select, type Selection } from 'd3-selection';
 import { curveCardinal, line as d3Line } from 'd3-shape';
 import { UKMTO_SOURCE_URL, ukmtoIncidentLabel, type UkmtoMapIncident } from '../../shared/ukmto-incidents';
 import { iso2ToUnCode } from '../../shared/country-numeric-codes';
+import { hotspotKeywordCounter } from '../../shared/hotspot-news';
 import { FOCUS_CENTRES, type FocusFitBounds } from '@/utils/focus-map';
 import type { ReservoirLevel } from '@/services/climate';
 import { continuousTrack, pointNear, sweptSwath, type OrbitalTarget, type PassTrack, type TrackPoint } from '@/services/orbital/track-geometry';
@@ -57,7 +58,7 @@ import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
-import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch } from '@/utils/keyword-match';
+import { tokenizeForMatch } from '@/utils/keyword-match';
 import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
@@ -4869,15 +4870,15 @@ export class MapComponent {
       let score = 0;
       let hasBreaking = false;
       let matchedCount = 0;
-      const keywords = spot.keywords.map(prepareKeyword);
+      const countKeywords = hotspotKeywordCounter(spot);
 
       headlines.forEach(({ item, tokens }) => {
-        const matches = keywords.filter(keyword => matchPreparedKeyword(tokens, keyword));
+        const matches = countKeywords(tokens);
 
-        if (matches.length > 0) {
+        if (matches > 0) {
           matchedCount++;
           // Base score per match
-          score += matches.length * 2;
+          score += matches * 2;
 
           // Breaking news is critical
           if (item.isAlert) {
