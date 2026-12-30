@@ -22,6 +22,8 @@ import {
   type Candle,
   type AnalystData,
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
+import { yahooQuoteSummaryAuthResponse } from './helpers/yahoo-quote-summary-auth.mts';
+import { __resetYahooQuoteSummaryForTests } from '../server/worldmonitor/market/v1/_yahoo-quote-summary.ts';
 
 // The gateway always hands the handler its Request; the handler marks
 // provider acceptance on it for the direct-LLM quota.
@@ -33,6 +35,7 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  __resetYahooQuoteSummaryForTests();
 });
 
 const analyzeStockSrc = readFileSync(
@@ -119,6 +122,8 @@ function installAnalyzeStockFetchMock(handleUrl?: (url: string) => Response | un
     urls.push(url);
     const handled = handleUrl?.(url);
     if (handled) return handled;
+    const yahooAuth = yahooQuoteSummaryAuthResponse(url);
+    if (yahooAuth) return yahooAuth;
     if (url.includes('range=6mo&interval=1d')) {
       return new Response(JSON.stringify(yahooHistoryPayload()), { status: 200 });
     }

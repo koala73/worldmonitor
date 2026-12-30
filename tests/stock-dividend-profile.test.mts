@@ -9,6 +9,8 @@ import {
   type AnalystData,
   type DividendProfile,
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
+import { withYahooQuoteSummaryAuth } from './helpers/yahoo-quote-summary-auth.mts';
+import { __resetYahooQuoteSummaryForTests } from '../server/worldmonitor/market/v1/_yahoo-quote-summary.ts';
 
 const emptyAnalystData: AnalystData = {
   analystConsensus: { strongBuy: 0, buy: 0, hold: 0, sell: 0, strongSell: 0, total: 0, period: '' },
@@ -20,6 +22,7 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  __resetYahooQuoteSummaryForTests();
 });
 
 function makeDividendChartPayload(dividends: Record<string, { amount: number; date: number }>) {
@@ -74,9 +77,9 @@ function makeCalendarQuartersThroughNow(
 
 describe('fetchDividendProfile', () => {
   it('returns empty profile when no dividend events', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify({ chart: { result: [{ meta: {}, events: {} }] } }), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('GOOG', 170);
     assert.equal(profile.dividendYield, 0);
     assert.equal(profile.dividendFrequency, '');
@@ -84,18 +87,18 @@ describe('fetchDividendProfile', () => {
   });
 
   it('returns empty profile on fetch failure', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response('', { status: 500 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('FAIL', 100);
     assert.equal(profile.dividendYield, 0);
   });
 
   it('computes yield, frequency, and CAGR from quarterly dividends', async () => {
     const divs = makeQuarterlyDividends();
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('JNJ', 160);
     assert.ok(profile.dividendYield > 0, 'yield should be positive');
     assert.equal(profile.dividendFrequency, 'Quarterly');
@@ -105,9 +108,9 @@ describe('fetchDividendProfile', () => {
 
   it('produces a non-zero CAGR for a quarterly payer with several full calendar years', async () => {
     const divs = makeCalendarQuartersThroughNow(Date.now(), 4);
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('KO', 100);
     assert.equal(profile.dividendFrequency, 'Quarterly');
     assert.ok(
@@ -141,7 +144,7 @@ describe('fetchDividendProfile', () => {
     const windowStartMs = Date.UTC(currentYear - 5, 6, 1, 4);
     const payload = makeDividendChartPayload(flatQuarterlyPayments(windowStartMs, Date.now()));
     payload.chart.result[0].timestamp = [windowStartMs / 1000];
-    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => new Response(JSON.stringify(payload), { status: 200 }))) as typeof fetch;
     const profile = await fetchDividendProfile('FLAT', 100);
     // The window's first year has only the Sep and Dec payments ($1.00 vs $2.00
     // in every full year); counting it as complete reports ~18.92% growth.
@@ -153,7 +156,7 @@ describe('fetchDividendProfile', () => {
     const windowStartMs = Date.UTC(currentYear - 4, 0, 1, 5); // a New York bar: 00:00 ET
     const payload = makeDividendChartPayload(makeCalendarQuartersThroughNow(Date.now(), 4));
     payload.chart.result[0].timestamp = [windowStartMs / 1000];
-    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => new Response(JSON.stringify(payload), { status: 200 }))) as typeof fetch;
     const profile = await fetchDividendProfile('KO', 100);
     // (0.65 / 0.50) ^ (1/3) - 1 = 9.14%: currentYear - 4 is complete and counted.
     assert.equal(profile.dividendCagr, 9.14);
@@ -165,7 +168,7 @@ describe('fetchDividendProfile', () => {
     const listedMs = Date.UTC(currentYear - 3, 6, 1, 13);
     const payload = makeDividendChartPayload(flatQuarterlyPayments(listedMs, Date.now()));
     payload.chart.result[0].timestamp = [listedMs / 1000];
-    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => new Response(JSON.stringify(payload), { status: 200 }))) as typeof fetch;
     const profile = await fetchDividendProfile('IPO', 100);
     assert.equal(profile.dividendCagr, 0);
   });
@@ -207,7 +210,7 @@ describe('fetchDividendProfile', () => {
     const { divs } = flatMonthlyPaymentsSinceFiveYearsAgo();
     const payload = makeDividendChartPayload(divs);
     delete (payload.chart.result[0] as { timestamp?: number[] }).timestamp;
-    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => new Response(JSON.stringify(payload), { status: 200 }))) as typeof fetch;
     const profile = await fetchDividendProfile('FLAT', 100);
     assert.equal(profile.dividendCagr, 0);
   });
@@ -220,7 +223,7 @@ describe('fetchDividendProfile', () => {
     const { fiveYearsAgo, divs } = flatMonthlyPaymentsSinceFiveYearsAgo();
     const payload = makeDividendChartPayload(divs);
     payload.chart.result[0].timestamp = [Date.UTC(fiveYearsAgo.getFullYear(), 0, 1, 5) / 1000];
-    globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => new Response(JSON.stringify(payload), { status: 200 }))) as typeof fetch;
     const profile = await fetchDividendProfile('FLAT', 100);
     assert.equal(profile.dividendCagr, 0);
   });
@@ -246,9 +249,9 @@ describe('fetchDividendProfile', () => {
       const amount = 2.0 + (4 - k) * 0.25; // newest highest -> positive CAGR
       divs[String(ts)] = { amount, date: ts };
     }
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('EU', 50);
     assert.equal(profile.dividendFrequency, 'Annual');
     assert.ok(
@@ -275,9 +278,9 @@ describe('fetchDividendProfile', () => {
       const ts = now - (m * 30 * 24 * 3600);
       divs[String(ts)] = { amount: 0.10, date: ts };
     }
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('MAIN', 40);
     assert.equal(profile.dividendFrequency, 'Monthly');
   });
@@ -289,9 +292,9 @@ describe('fetchDividendProfile', () => {
       const ts = now - (y * 366 * 24 * 3600);
       divs[String(ts)] = { amount: 2.00, date: ts };
     }
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('EU', 50);
     assert.equal(profile.dividendFrequency, 'Annual');
   });
@@ -308,9 +311,9 @@ describe('fetchDividendProfile', () => {
       const ts = now - silenceSec - q * quarterSec;
       divs[String(ts)] = { amount: 0.50, date: ts };
     }
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('SUSP', 100);
     assert.equal(profile.dividendYield, 0);
     assert.equal(profile.trailingAnnualDividendRate, 0);
@@ -336,9 +339,9 @@ describe('fetchDividendProfile', () => {
       const ts = now - (30 + q * 90) * day;
       divs[String(ts)] = { amount: 0.30, date: ts };
     }
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('SHIFT', 100);
     assert.equal(profile.dividendFrequency, 'Quarterly');
   });
@@ -359,9 +362,9 @@ describe('fetchDividendProfile', () => {
     // One payment inside the trailing year at roughly T-60d.
     const recentTs = now - 60 * 24 * 3600;
     divs[String(recentTs)] = { amount: 0.50, date: recentTs };
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('SLOW', 100);
     // Exactly one payment in trailing 12 months → paymentsPerYear ≈ 1 → Annual.
     assert.equal(profile.dividendFrequency, 'Annual');
@@ -373,9 +376,9 @@ describe('fetchDividendProfile', () => {
       [String(now)]: { amount: 0, date: now },
       [String(now - 100)]: { amount: 0, date: now - 100 },
     };
-    globalThis.fetch = (async () => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async () => {
       return new Response(JSON.stringify(makeDividendChartPayload(divs)), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('ZERO', 100);
     assert.equal(profile.dividendYield, 0);
   });
@@ -390,13 +393,13 @@ describe('fetchDividendProfile', () => {
         ],
       },
     };
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/v10/finance/quoteSummary/')) {
         return new Response(JSON.stringify(summaryPayload), { status: 200 });
       }
       return new Response(JSON.stringify(chartPayload), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('JNJ', 160);
     assert.equal(profile.payoutRatio, 0.42);
   });
@@ -404,13 +407,13 @@ describe('fetchDividendProfile', () => {
   it('leaves payoutRatio undefined when summaryDetail fetch fails', async () => {
     const divs = makeQuarterlyDividends();
     const chartPayload = makeDividendChartPayload(divs);
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/v10/finance/quoteSummary/')) {
         return new Response('', { status: 500 });
       }
       return new Response(JSON.stringify(chartPayload), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('JNJ', 160);
     assert.equal(profile.payoutRatio, undefined);
     assert.ok(profile.dividendYield > 0, 'dividend yield should still be computed even if payoutRatio fetch failed');
@@ -426,13 +429,13 @@ describe('fetchDividendProfile', () => {
         ],
       },
     };
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = withYahooQuoteSummaryAuth((async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/v10/finance/quoteSummary/')) {
         return new Response(JSON.stringify(summaryPayload), { status: 200 });
       }
       return new Response(JSON.stringify(chartPayload), { status: 200 });
-    }) as typeof fetch;
+    })) as typeof fetch;
     const profile = await fetchDividendProfile('JNJ', 160);
     assert.equal(profile.payoutRatio, undefined);
   });
