@@ -1,4 +1,3 @@
-import { welcomeExperiment } from '../../../shared/welcome-experiment';
 import { deriveActivationAccountKey } from '../../../shared/activation-account-key';
 import { authAttempt, enrollCheckoutAuth, rememberAuthAttempt } from './checkout-auth-experiment';
 import { signupIntentProps } from '../../../shared/clerk-signup-intent';
@@ -785,7 +784,6 @@ async function doCheckout(
         discountCode: options.discountCode,
         referralCode: options.referralCode,
         attributionSource: options.attributionSource,
-        welcomeExperiment: welcomeExperiment(),
         authExperiment: savedAuth,
         acquisition: getFirstTouchAcquisitionForCheckout(),
         // #4438: only set when the user confirmed "start a new checkout anyway"
