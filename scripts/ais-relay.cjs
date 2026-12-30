@@ -3562,6 +3562,7 @@ async function startUkraineAlertsPollLoop() {
 // ─────────────────────────────────────────────────────────────
 const UCDP_ACCESS_TOKEN = (process.env.UCDP_ACCESS_TOKEN || process.env.UC_DP_KEY || '').trim();
 const UCDP_REDIS_KEY = 'conflict:ucdp-events:v1';
+const { publishUcdpRpc } = require('./shared/ucdp-rpc.cjs');
 const UCDP_PAGE_SIZE = 1000;
 // The trailing-window fetch (annual release by date, then every monthly
 // candidate release) is shared with scripts/seed-ucdp-events.mjs so the two
@@ -3845,7 +3846,10 @@ async function seedUcdpEvents() {
     }
 
     const payload = { events: capped, fetchedAt: Date.now(), version, candidateVersion, candidateComplete, annualFailedPages: failedPages, totalRaw: allEvents.length, filteredCount: capped.length, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals, window };
-    const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, { recordCount: capped.length, sourceVersion: 'ucdp' });
+    const groupId = crypto.randomUUID();
+    const ok = await envelopeWrite(UCDP_REDIS_KEY, payload, UCDP_TTL_SECONDS, {
+      fetchedAt: payload.fetchedAt, recordCount: capped.length, sourceVersion: 'ucdp', groupId,
+    });
     if (!ok) {
       console.warn('[UCDP] Canonical write failed, extending existing key TTLs (preserving last good data)');
       await extendUcdpTtls();
@@ -3920,6 +3924,7 @@ async function seedUcdpEvents() {
       } catch (err) {
         console.warn(`[UCDP] intel-history hook unavailable: ${err?.message || err}`);
       }
+      await publishUcdpRpc(payload, groupId, (key, value, ttl) => upstashSet(key, value, ttl, { deadlineMs: 5_000 }));
     }
     const newConflicts = capped.filter(e => e.deathsBest >= 10 && !ucdpPrevAlertedIds.has(e.id)).sort((a, b) => b.deathsBest - a.deathsBest);
     for (const e of newConflicts.slice(0, 2)) {
