@@ -1009,11 +1009,11 @@ export async function afterPublish(data, _meta, deps = {}) {
     },
     {
       label: GDELT_BULK_CONFLICT_KEY,
-      run: () => _writeExtraKey(GDELT_BULK_CONFLICT_KEY, data._conflict, CONFLICT_TTL),
+      run: () => _writeExtraKey(GDELT_BULK_CONFLICT_KEY, data._conflict, CONFLICT_TTL, undefined, { compressPayload: true }),
     },
     {
       label: GDELT_BULK_UNREST_KEY,
-      run: () => _writeExtraKey(GDELT_BULK_UNREST_KEY, data._unrest, UNREST_TTL),
+      run: () => _writeExtraKey(GDELT_BULK_UNREST_KEY, data._unrest, UNREST_TTL, undefined, { compressPayload: true }),
     },
     {
       label: GDELT_BULK_ARTICLES_KEY,
