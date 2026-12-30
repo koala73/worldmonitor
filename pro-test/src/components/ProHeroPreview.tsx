@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, Bell, Lock, MessageSquare, Terminal } from 'lucide-react';
 import { t } from '../i18n';
 
@@ -242,7 +242,22 @@ const MAP_NODES = [
 
 export const ProHeroPreview = () => {
   const [activeLens, setActiveLens] = useState<HeroLens>('all');
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const lens = LENSES.find((item) => item.id === activeLens) ?? LENSES[0]!;
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % LENSES.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + LENSES.length) % LENSES.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = LENSES.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextLens = LENSES[nextIndex];
+    if (!nextLens) return;
+    setActiveLens(nextLens.id);
+    tabRefs.current[nextIndex]?.focus();
+  };
 
   return (
     <div className="mt-10 sm:mt-12 max-w-5xl mx-auto rounded-xl border border-wm-border bg-wm-card overflow-hidden text-left">
@@ -257,15 +272,20 @@ export const ProHeroPreview = () => {
           aria-label={t('heroPreview.tablistLabel')}
           className="flex flex-wrap items-center gap-1 rounded-lg border border-wm-border bg-wm-card p-1"
         >
-          {LENSES.map((item) => {
+          {LENSES.map((item, index) => {
             const selected = item.id === lens.id;
             return (
               <button
                 key={item.id}
+                ref={(el) => { tabRefs.current[index] = el; }}
+                id={`hero-preview-tab-${item.id}`}
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                aria-controls="hero-preview-panel"
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveLens(item.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   selected
                     ? 'bg-wm-raised text-wm-text border border-white/10'
@@ -281,7 +301,12 @@ export const ProHeroPreview = () => {
       </div>
 
       {/* Main 2-column layout: Ask It (left) | Subscribe + Build (right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.22fr_0.98fr] divide-y lg:divide-y-0 lg:divide-x divide-wm-border">
+      <div
+        id="hero-preview-panel"
+        role="tabpanel"
+        aria-labelledby={`hero-preview-tab-${lens.id}`}
+        className="grid grid-cols-1 lg:grid-cols-[1.22fr_0.98fr] divide-y lg:divide-y-0 lg:divide-x divide-wm-border"
+      >
         {/* LEFT PANE: ASK IT */}
         <div className="p-4 sm:p-5 min-w-0 flex flex-col gap-3.5">
           <div className="flex items-center justify-between gap-2 text-xs">
