@@ -99,6 +99,9 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
   const chicago = list.incidents.filter(i => i.location.label === 'Chicago');
   assert.equal(new Set(chicago.map(i => i.id)).size, 2);
   assert.equal(list.incidents.length, 4);
+  const atOrigin = await executeListIncidents({ ...query, timeField: 'occurred_at', from: time - 1, to: time + 1 }, options);
+  assert.equal(atOrigin.incidents.length, 2);
+  assert.ok(atOrigin.incidents.every(i => i.timestamps.occurredAt === time));
   const changes = await executeListIncidentChanges({ ...query, checkpoint: list.syncCheckpoint }, options);
   assert.deepEqual(changes.changes, []);
   process.env.US_INCIDENT_CBS_RIGHTS = '0';
@@ -214,7 +217,9 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
   assert.equal((await run([...original, deleted, quake('nc789', time, -122.1, 37.8)])).length, 2);
   const earlier = time - 86400000;
   const revision = quake('nc123', time + 1, -122.1, 37.8, earlier);
-  await run([revision, ...original]);
+  const correctedTime = time - 2 * 3600000;
+  const corrected = await run([revision, quake('nc456', time + 1, -121.98, 37.78, correctedTime), ...original]);
+  assert.equal(corrected.find(i => i.location.coordinates.longitude === -121.98).timestamps.occurredAt, correctedTime);
   assert.equal(rows().length, 2);
   const moved = rows().find(r => r.canonicalUrl.endsWith('nc123'));
   assert.equal(moved.sourcePublishedAt, earlier);

@@ -172,7 +172,11 @@ function eligibleReports(latest, sources, revoked, now) {
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
       expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
-      ...(row.sourceId === USGS ? { providerGeometry: { ...row.eventLocation, provenance: 'official_notice' }, externalEventKey: canonicalUrl } : {}),
+      ...(row.sourceId === USGS ? {
+        occurredAt: row.sourcePublishedAt,
+        providerGeometry: { ...row.eventLocation, provenance: 'official_notice' },
+        externalEventKey: canonicalUrl,
+      } : {}),
       // CBS supplies only a headline and a coarse location. Match revisions
       // of the same article, never separate stories by city and class alone.
       ...(row.sourceId === CBS ? { externalEventKey: row.reportId } : {}),
