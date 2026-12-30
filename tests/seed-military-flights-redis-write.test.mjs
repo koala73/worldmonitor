@@ -7,14 +7,19 @@ import {
   redisDel,
   redisGet,
   redisSet,
+  verifyLiveFlights,
 } from '../scripts/seed-military-flights.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalSetTimeout = globalThis.setTimeout;
 const originalRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
 const originalRedisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+const redisUrl = 'https://redis.test';
+const redisToken = 'test-token';
 
 beforeEach(() => {
+  process.env.UPSTASH_REDIS_REST_URL = redisUrl;
+  process.env.UPSTASH_REDIS_REST_TOKEN = redisToken;
   globalThis.setTimeout = (callback, _delay, ...args) => {
     queueMicrotask(() => callback(...args));
     return 0;
@@ -96,6 +101,56 @@ test('redisSet retries a transient HTTP failure before succeeding', async () => 
   assert.equal(calls, 2);
 });
 
+test('live verification uses the UTF-8 bytes of the exact SET value and skips GET on a match', async () => {
+  const key = 'military:flights:v1';
+  const commands = [];
+  const payload = { flights: [{ callsign: 'ÉCHO "一"' }], coverage: 'global', fetchedAt: 123 };
+  const stored = JSON.stringify(payload);
+  const bytes = Buffer.byteLength(stored, 'utf8');
+  globalThis.fetch = async (_url, init) => {
+    const command = JSON.parse(init.body);
+    commands.push(command);
+    return Response.json({ result: command[0] === 'SET' ? 'OK' : bytes });
+  };
+
+  const size = await redisSet(redisUrl, redisToken, key, payload, 600);
+  assert.equal(size, bytes);
+  assert.equal(await verifyLiveFlights(redisUrl, redisToken, size), true);
+  assert.deepEqual(commands, [['SET', key, stored, 'EX', 600], ['STRLEN', key]]);
+});
+
+for (const [reason, probe] of [
+  ['different length', () => Response.json({ result: 41 })],
+  ['numeric string', () => Response.json({ result: '42' })],
+  ['null length', () => Response.json({ result: null })],
+  ['Upstash error', () => Response.json({ error: 'WRONGTYPE' })],
+  ['HTTP failure', () => new Response('unavailable', { status: 503 })],
+  ['transport failure', () => { throw new Error('fetch failed'); }],
+]) {
+  test(`live verification falls back to a full GET after one STRLEN attempt on ${reason}`, async () => {
+    const requests = [];
+    const replacement = { flights: [{ id: 'new' }] };
+    globalThis.fetch = async (target, init) => {
+      requests.push(init.body ? JSON.parse(init.body) : target);
+      return init.body ? probe() : Response.json({ result: JSON.stringify(replacement) });
+    };
+
+    assert.deepEqual(await verifyLiveFlights(redisUrl, redisToken, 42), replacement);
+    assert.deepEqual(requests, [['STRLEN', 'military:flights:v1'], redisUrl + '/get/military%3Aflights%3Av1']);
+  });
+}
+
+test('live verification preserves a missing key and propagates a failed fallback read', async () => {
+  globalThis.fetch = async (_target, init) => Response.json({ result: init.body ? 0 : null });
+  assert.equal(await verifyLiveFlights(redisUrl, redisToken, 42), null);
+
+  globalThis.fetch = async (_target, init) => {
+    if (init.body) return Response.json({ result: 0 });
+    throw new Error('fallback GET failed');
+  };
+  await assert.rejects(verifyLiveFlights(redisUrl, redisToken, 42), /fallback GET failed/);
+});
+
 test('redisGet distinguishes an Upstash rejection from a missing history key', async () => {
   globalThis.fetch = async () => new Response(JSON.stringify({ error: 'ERR injected read failure' }), {
     status: 200,
@@ -127,8 +182,6 @@ test('redisDel surfaces a command rejection while clearing the OpenSky cooldown'
 });
 
 test('publish-failure preservation extends every military publication key at its recovery TTL', async () => {
-  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
-  process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
   const ttlByKey = new Map();
   globalThis.fetch = async (_url, init) => {
     const pipeline = JSON.parse(init.body);
