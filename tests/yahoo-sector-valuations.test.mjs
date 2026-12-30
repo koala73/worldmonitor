@@ -1829,6 +1829,10 @@ describe('per-symbol v7 tier defers its proxy leg to the rotating batch (#6279)'
       singleSymbolProxyQuotes(harness).length >= 1,
       'when batch cannot run, configured-exit proxy must recover direct failures',
     );
+    assert.equal(
+      harness.quoteRequests().filter((r) => r.transport === 'direct').length, 1,
+      'the recovery must not repeat the direct request that already failed',
+    );
     assert.equal(result.valuations.XLK?.trailingPE, 31.2);
   });
 

@@ -666,7 +666,9 @@ async function collectV7Valuations(
         else diagnostics.push({ symbol: s, outcomes: [deadlineDiagnostic] });
         continue;
       }
-      const result = await client.fetchV7Detailed(s, { deadlineAt, skipProxy: false });
+      // The direct leg already ran above; repeating it could spend the budget
+      // this proxy request needs.
+      const result = await client.fetchV7Detailed(s, { deadlineAt, skipDirect: true });
       const entry = diagnostics.find((item) => item.symbol === s);
       if (entry) entry.outcomes.push(...(result?.diagnostics || []));
       else diagnostics.push({ symbol: s, outcomes: result?.diagnostics || [] });
@@ -1385,7 +1387,7 @@ class YahooQuoteSummaryClient {
     return result.kind === 'success' ? result.value : null;
   }
 
-  async fetchV7Detailed(symbol, { deadlineAt = null, skipProxy = false } = {}) {
+  async fetchV7Detailed(symbol, { deadlineAt = null, skipDirect = false, skipProxy = false } = {}) {
     return this._fetchRoute('v7Quote', symbol, {
       buildUrl: (ticker, crumb) => {
         const query = new URLSearchParams({ symbols: ticker, crumb });
@@ -1394,6 +1396,7 @@ class YahooQuoteSummaryClient {
       parseResponse: parseV7Quote,
       source: 'yahoo_v7_quote_authenticated',
       deadlineAt,
+      skipDirect,
       skipProxy,
     });
   }
