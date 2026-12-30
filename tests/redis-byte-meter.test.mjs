@@ -343,9 +343,11 @@ describe('review fixes', () => {
     const script = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
     await (await meter.fetch(REDIS, { method: 'POST', body: JSON.stringify(['EVAL', script, '1', 'seed-lock:market:quotes', 'run-1']) })).text();
     await (await meter.fetch(REDIS, { method: 'POST', body: JSON.stringify(['EVALSHA', 'abc', '0', 'arg']) })).text();
+    await (await meter.fetch(REDIS, { method: 'POST', body: JSON.stringify(['EVAL_RO', 'return 1', '1', 'news:digest:v1:full:en']) })).text();
     const rows = meter.drain();
     assert.ok(row(rows, 'EVAL', 'seed-lock:market:quotes'));
     assert.ok(row(rows, 'EVALSHA', 'none'));
+    assert.ok(row(rows, 'EVAL_RO', 'news:digest:v1:full:*'));
   });
 
   it('reads the Redis URL when a call is made, so credentials loaded after start still count', async () => {
