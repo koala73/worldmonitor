@@ -60,6 +60,9 @@ describe('uninstall scripts track the one-binary desktop model', () => {
     assert.doesNotMatch(ps1, /-match 'resources\\\\sidecar\\\\node'/, 'the unscoped sidecar path match from the first attempt must not return');
     assert.match(ps1, /if \(\$InstallDirs\.Count -eq 0\) \{ return \}/, 'no install dir means no process stop; the bundled uninstaller handles it');
     assert.match(ps1, /WM_UNINSTALL_SKIP_PROCESS_STOP/);
+    assert.match(ps1, /Remove-Item -LiteralPath \$d -Recurse -Force/, 'Windows data removal uses -LiteralPath to prevent wildcard expansion');
+    assert.match(ps1, /IsNullOrWhiteSpace\(\$env:APPDATA\)/, 'guards empty APPDATA before Join-Path');
+    assert.match(ps1, /IsNullOrWhiteSpace\(\$env:LOCALAPPDATA\)/, 'guards empty LOCALAPPDATA before Join-Path');
   });
 
   it('is documented with manual steps and without piping a script from a URL', () => {
@@ -182,6 +185,11 @@ describe('uninstall-desktop.sh against a sandboxed home', { skip: !canRun && 'ba
     const bad = run(tmpdir(), ['--variant', 'tech']);
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /Unknown option: --variant/);
+    for (const unsafeHome of ['', '/']) {
+      const refused = run(unsafeHome, ['--dry-run', '--keep-secrets']);
+      assert.equal(refused.status, 1, `HOME=${JSON.stringify(unsafeHome)} must fail closed`);
+      assert.match(refused.stderr, /HOME must be set to a non-root directory/);
+    }
     assert.equal(execFileSync('bash', [resolve(root, 'scripts/uninstall-desktop.sh'), '--help'], { encoding: 'utf8' }).includes('--keep-data'), true);
   });
 });

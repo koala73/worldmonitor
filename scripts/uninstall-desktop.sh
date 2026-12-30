@@ -66,6 +66,11 @@ if [ "$OS" != "Darwin" ] && [ "$OS" != "Linux" ]; then
   exit 1
 fi
 
+if [ -z "${HOME:-}" ] || [ "$HOME" = "/" ]; then
+  echo "Refusing to run: HOME must be set to a non-root directory." >&2
+  exit 1
+fi
+
 REMOVE_PATHS=()
 
 add_path_if_exists() {

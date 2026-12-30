@@ -79,11 +79,15 @@ function Get-InstallDirs {
       if ($loc) { $dirs += $loc }
     }
   }
-  foreach ($candidate in @(
-    (Join-Path $env:LOCALAPPDATA "Programs\$Product"),
-    (Join-Path $env:ProgramFiles $Product)
-  )) {
-    if (Test-Path $candidate) { $dirs += $candidate.TrimEnd('\') }
+  $candidates = @()
+  if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $candidates += Join-Path $env:LOCALAPPDATA "Programs\$Product"
+  }
+  if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+    $candidates += Join-Path $env:ProgramFiles $Product
+  }
+  foreach ($candidate in $candidates) {
+    if (Test-Path -LiteralPath $candidate) { $dirs += $candidate.TrimEnd('\') }
   }
   return @($dirs | Select-Object -Unique)
 }
@@ -105,11 +109,15 @@ $installDirs = Get-InstallDirs -Entries $uninstallers
 
 $dataDirs = @()
 if (-not $KeepData) {
-  foreach ($dir in @(
-    (Join-Path $env:APPDATA $Identifier),
-    (Join-Path $env:LOCALAPPDATA $Identifier)
-  )) {
-    if (Test-Path $dir) { $dataDirs += $dir }
+  $dataCandidates = @()
+  if (-not [string]::IsNullOrWhiteSpace($env:APPDATA)) {
+    $dataCandidates += Join-Path $env:APPDATA $Identifier
+  }
+  if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+    $dataCandidates += Join-Path $env:LOCALAPPDATA $Identifier
+  }
+  foreach ($dir in $dataCandidates) {
+    if (Test-Path -LiteralPath $dir) { $dataDirs += $dir }
   }
 }
 
@@ -179,14 +187,14 @@ foreach ($u in $uninstallers) {
 }
 
 foreach ($d in $dataDirs) {
-  if (Test-Path $d) {
-    Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $d) {
+    Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Removed $d"
   }
 }
 
 foreach ($c in $credTargets) {
-  cmdkey /delete:$c | Out-Null
+  cmdkey /delete:"$c" | Out-Null
   Write-Host "Removed Credential Manager entry: $c"
 }
 
