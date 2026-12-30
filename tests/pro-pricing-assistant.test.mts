@@ -26,6 +26,19 @@ test('billing questions switch to a named plan and otherwise keep the selection'
   assert.equal(answerPricingQuestion('How do I subscribe?', tiers, initial.plan).plan, 'apiBusiness');
 });
 
+test('neutral replies carry the plan forward until a buyer changes or clears it', () => {
+  const initial = answerPricingQuestion('Pro Business pricing?', tiers);
+  const unsupported = answerPricingQuestion('Give me a stock forecast', tiers, initial.plan);
+  assert.equal(unsupported.href, '/pro#pricing');
+  const annual = answerPricingQuestion('And annually?', tiers, unsupported.plan);
+  assert.equal(annual.href, '/pro?billing=annual#plan-proBusiness');
+  const switched = answerPricingQuestion('Can I cancel Pro?', tiers, annual.plan);
+  assert.equal(switched.plan, 'pro');
+  for (const question of ['Free pricing?', 'Enterprise pricing?', 'Compare Pro and API Starter']) {
+    assert.equal(answerPricingQuestion(question, tiers, initial.plan).plan, undefined, question);
+  }
+});
+
 test('capability follow-ups retain compatible plans and allow explicit switches', () => {
   const api = answerPricingQuestion('API Business pricing?', tiers);
   const sdk = answerPricingQuestion('Does it include Python SDK access?', tiers, api.plan);

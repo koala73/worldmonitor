@@ -23,11 +23,8 @@ export interface PricingAnswer {
   text: string;
   label: string;
   href: string;
-  plan?: Plan;
-}
-
-function compare(text: string, plan?: Plan): PricingAnswer {
-  return { text, label: 'Compare plans', href: '/pro#pricing', plan };
+  /** Selection for the next question, even when this answer has no price. */
+  plan: Plan | undefined;
 }
 
 function planKey(tier: PricingTier | undefined): Plan | undefined {
@@ -53,6 +50,13 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   const q = question.toLowerCase();
   // Match the longer names first so "Pro Business" never also selects Pro.
   const names = new Set(q.match(/\b(pro business|pro|api starter|api business|free|enterprise)\b/g));
+  // Neutral replies keep the selection. A comparison has no single named plan.
+  const named = names.size === 1 ? tiers.find(t => names.has(t.name.toLowerCase())) : undefined;
+  const selected = names.size ? planKey(named) : previous;
+  function compare(text: string, plan = selected): PricingAnswer {
+    return { text, label: 'Compare plans', href: '/pro#pricing', plan };
+  }
+
   if (names.size > 1 && /\b(compare|difference|vs|versus|or|between)\b/.test(q)) {
     const summaries = Array.from(names, name => {
       if (name === 'free') return 'The free dashboard needs no account.';
@@ -65,11 +69,9 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return compare(summaries.includes(undefined) ? 'Check the plan cards for the current options and prices.' : summaries.join(' '));
   }
   if (/\b(enterprise|on[- ]premises?|sso|scim)\b/.test(q)) {
-    return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact' };
+    return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact', plan: undefined };
   }
-  // A named plan replaces the previous selection even when the answer is about billing.
-  const selected = names.size ? planKey(tiers.find(t => names.has(t.name.toLowerCase()))) : previous;
-  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime, selected);
+  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime);
   const work = /\b(pro business|commercial(?:ly)?|clients?|employer|company|at work|for work|work use|exports?)\b/.test(q);
   const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
   const api = /\b(api|apis|rest|sdks?|python|programmatic)\b/.test(q);
@@ -80,19 +82,19 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     }
     if (api) return compare(uses.api);
     if (integration) return compare('Compare the free dashboard with paid plans for alert delivery and integrations.');
-    return { text: 'The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate Pro trial. WM Analyst is a paid feature.', label: 'Open free dashboard', href: DASHBOARD_PATH };
+    return { text: 'The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate Pro trial. WM Analyst is a paid feature.', label: 'Open free dashboard', href: DASHBOARD_PATH, plan: selected };
   }
   // Only preselect an interval the buyer asks for, e.g. “monthly instead of annual”.
   const requested = q.replace(/\b(instead of|rather than|not|no|without|don['’]t)\s+(?:want |pay |paying )?(?:by )?(annual(?:ly)?|year(?:ly)?|month(?:ly)?)\b/g, '');
   const monthly = /\bmonth(?:ly)?\b/.test(requested);
   const yearly = /\b(annual(?:ly)?|year(?:ly)?)\b/.test(requested);
   if ((monthly && yearly) || (!monthly && !yearly && requested !== q)) {
-    return compare('Choose monthly or annual billing on the pricing page to review the total.', selected);
+    return compare('Choose monthly or annual billing on the pricing page to review the total.');
   }
   const annual = yearly || (!monthly && /\b(discounts?|sav(?:e|ings))\b/.test(q));
   const price = annual || monthly || /\b(prices?|pricing|costs?|billing|how much)\b/.test(q);
   if (!price && /\b(checkout|sign ?up|sign ?in|buy|purchase|subscribe|account|payment)\b/.test(q)) {
-    return compare('Choose a plan and billing period, then select Get Started. Sign in or create an account and review taxes, discounts and the final total before paying. No sales call is required.', selected);
+    return compare('Choose a plan and billing period, then select Get Started. Sign in or create an account and review taxes, discounts and the final total before paying. No sales call is required.');
   }
 
   const personal = /\b(personal|individual|solo)\b/.test(q);
@@ -111,7 +113,7 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
 
   const tier = tiers.find(t => t.localeKey === plan);
   const prices = tier && listPrice(tier, annual);
-  if (!prices) return compare('I can’t confirm that price. Check the plan cards for available billing periods.');
+  if (!prices) return compare('I can’t confirm that price. Check the plan cards for available billing periods.', plan);
   let details = uses[plan];
   if (analyst) {
     details = `${tier.name} includes WM Analyst in the Pro dashboard.`;
