@@ -67,6 +67,8 @@ test('distinguishes notifications and OAuth MCP from keyed API access', () => {
 
 test('compares both named plans even when an API or an integration is mentioned', () => {
   for (const [question, first, second] of [
+    ['Is Pro cheaper than Pro Business?', 'Pro costs', 'Pro Business costs'],
+    ['Pro and Pro Business pricing', 'Pro costs', 'Pro Business costs'],
     ['Compare Pro and API Business', 'Pro costs $39.99', 'API Business costs $299.99'],
     ['API Starter vs Pro Business for Slack', 'API Starter costs $99.99', 'Pro Business costs $49.99'],
     ['Difference between API Starter and API Business?', 'API Starter costs', 'API Business costs'],
@@ -76,6 +78,29 @@ test('compares both named plans even when an API or an integration is mentioned'
     assert.ok(answer.text.includes(first) && answer.text.includes(second), answer.text);
   }
   assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
+  assert.equal(answerPricingQuestion('Enterprise with Pro', tiers).href, '/pro#enterprise-contact');
+});
+
+test('free trial wording keeps the paid tier for the next billing question', () => {
+  const initial = answerPricingQuestion('Pro Business pricing?', tiers);
+  for (const q of ['Does Pro Business have a free trial?', 'Is there a free trial?', 'Can I try it free?']) {
+    const trial = answerPricingQuestion(q, tiers, initial.plan);
+    assert.match(trial.text, /Pro Business trial/);
+    assert.equal(trial.href, '/dashboard');
+    assert.equal(answerPricingQuestion('And annually?', tiers, trial.plan).href, '/pro?billing=annual#plan-proBusiness');
+  }
+  assert.equal(answerPricingQuestion('Compare Free and Pro', tiers, initial.plan).plan, undefined);
+});
+
+test('a plan name alone is a shortcut but does not make unrelated questions pricing requests', () => {
+  for (const name of ['Pro', 'Pro Business', 'API Starter', 'API Business']) {
+    const shortcut = answerPricingQuestion(name + '?', tiers);
+    assert.ok(shortcut.href.startsWith('/pro?billing=monthly#plan-'), name);
+    assert.equal(shortcut.plan, tiers.find(t => t.name === name)?.localeKey);
+    for (const q of ['Give me a stock forecast with ' + name, 'Does ' + name + ' offer refunds?']) {
+      assert.equal(answerPricingQuestion(q, tiers).href, '/pro#pricing', q);
+    }
+  }
 });
 
 test('answers free-account limits and commercial licensing before offering the dashboard', () => {

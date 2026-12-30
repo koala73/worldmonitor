@@ -49,7 +49,12 @@ function listPrice(tier: PricingTier, annual: boolean): string | undefined {
 export function answerPricingQuestion(question: string, tiers: PricingTier[], previous?: Plan): PricingAnswer {
   const q = question.toLowerCase();
   // Match the longer names first so "Pro Business" never also selects Pro.
-  const names = new Set(q.match(/\b(pro business|pro|api starter|api business|free|enterprise)\b/g));
+  const planNames = /\b(pro business|pro|api starter|api business|free|enterprise)\b/g;
+  const names = new Set(q.match(planNames));
+  const topic = q.replace(planNames, ' ');
+  // "Free trial" describes the offer. "Free vs Pro" names two tiers.
+  const comparison = /\b(compare|difference|vs|versus|or|between)\b/.test(q);
+  if (!comparison && /\b(trial|try|demo)\b/.test(q) && !/\bfree (plan|tier)\b/.test(q)) names.delete('free');
   // Neutral replies keep the selection. A comparison has no single named plan.
   const named = names.size === 1 ? tiers.find(t => names.has(t.name.toLowerCase())) : undefined;
   const selected = names.size ? planKey(named) : previous;
@@ -57,7 +62,7 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return { text, label: 'Compare plans', href: '/pro#pricing', plan };
   }
 
-  if (names.size > 1 && /\b(compare|difference|vs|versus|or|between)\b/.test(q)) {
+  if (names.size > 1 && (comparison || (!names.has('free') && !names.has('enterprise')))) {
     const summaries = Array.from(names, name => {
       if (name === 'free') return 'The free dashboard needs no account.';
       if (name === 'enterprise') return 'Enterprise has custom pricing for shared deployments.';
@@ -72,9 +77,9 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact', plan: undefined };
   }
   if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime);
-  const work = /\b(pro business|commercial(?:ly)?|clients?|employer|company|at work|for work|work use|exports?)\b/.test(q);
+  const work = /\b(commercial(?:ly)?|clients?|employer|company|at work|for work|work use|exports?)\b/.test(topic);
   const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
-  const api = /\b(api|apis|rest|sdks?|python|programmatic)\b/.test(q);
+  const api = /\b(apis?|rest|sdks?|python|programmatic)\b/.test(topic);
   if (/\b(free|trial|try|demo)\b/.test(q)) {
     if (work || /\blicen[cs]e\b/.test(q)) return compare('Free access does not include a commercial license. ' + uses.proBusiness);
     if (/\b(mcp|claude|chatgpt|gpt)\b/.test(q)) {
@@ -82,7 +87,8 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     }
     if (api) return compare(uses.api);
     if (integration) return compare('Compare the free dashboard with paid plans for alert delivery and integrations.');
-    return { text: 'The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate Pro trial. WM Analyst is a paid feature.', label: 'Open free dashboard', href: DASHBOARD_PATH, plan: selected };
+    const trialPlan = selected && tiers.find(t => t.localeKey === selected)?.name;
+    return { text: `The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate ${trialPlan ?? 'Pro'} trial. WM Analyst is a paid feature.`, label: 'Open free dashboard', href: DASHBOARD_PATH, plan: selected };
   }
   // Only preselect an interval the buyer asks for, e.g. “monthly instead of annual”.
   const requested = q.replace(/\b(instead of|rather than|not|no|without|don['’]t)\s+(?:want |pay |paying )?(?:by )?(annual(?:ly)?|year(?:ly)?|month(?:ly)?)\b/g, '');
@@ -103,12 +109,14 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return compare('The free dashboard needs no account. Choose Pro for personal research, Pro Business for client work, API Starter for internal REST or SDK access, and API Business for customer-facing applications.');
   }
 
+  // A bare name is a shortcut. Otherwise require a supported buying topic.
+  const shortcut = names.size === 1 && !/\w/.test(topic);
   let plan: Plan;
-  if (/\b(api business|redistribution|customer-facing)\b/.test(q)) plan = 'apiBusiness';
+  if (/\b(redistribution|customer-facing)\b/.test(topic)) plan = 'apiBusiness';
   else if (api) plan = selected === 'apiBusiness' ? selected : 'api';
-  else if (work) plan = 'proBusiness';
+  else if (work) plan = selected === 'apiBusiness' ? selected : 'proBusiness';
   else if (personal) plan = 'pro';
-  else if (names.size || analyst || integration || price || /\bplans?\b/.test(q)) plan = selected ?? 'pro';
+  else if (shortcut || analyst || integration || price || /^\s*plans?\s*[?.!]*$/.test(topic)) plan = selected ?? 'pro';
   else return compare('I can help with pricing, annual billing, personal or business use, the free dashboard and integrations. Try “What does Pro cost?”');
 
   const tier = tiers.find(t => t.localeKey === plan);
