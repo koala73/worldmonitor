@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 
 import {
   buildSanctionsLookup,
@@ -213,11 +214,15 @@ describe('seed-hormuz-monitor', () => {
 
   it('unwraps upstashCommand { result } responses when loading sanctions from Redis', async () => {
     const entities = [{ id: 'OFAC:1', name: 'SANCTIONED TANKER', et: 'vessel' }];
-    const loaded = await loadSanctionsFromRedis(
-      async () => ({ result: JSON.stringify({ data: entities }) }),
-      { restUrl: 'https://example.upstash.io', token: 'test' },
-    );
-    assert.deepEqual(loaded, entities);
+    const wrapped = buildEnvelope({ fetchedAt: Date.now(), recordCount: entities.length, sourceVersion: 'fixture',
+      schemaVersion: 1, state: 'OK', groupId: crypto.randomUUID(), data: entities });
+    for (const value of [entities, wrapped]) {
+      const loaded = await loadSanctionsFromRedis(
+        async () => ({ result: JSON.stringify(value) }),
+        { restUrl: 'https://example.upstash.io', token: 'test' },
+      );
+      assert.deepEqual(loaded, entities);
+    }
   });
 
   it('extracts contentMeta from lastPoll and rejects non-parseable lastPoll in validateFn', () => {
