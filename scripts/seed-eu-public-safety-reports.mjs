@@ -13,6 +13,8 @@ import {
   MAX_RETRY_AFTER_MS,
 } from './_seed-utils.mjs';
 import proxyUtils from './_proxy-utils.cjs';
+import { usIncidentSources, USGS, CBS } from './shared/us-public-safety-sources.js';
+import { usQuakes, usLocality } from './shared/us-incident-evidence.mjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
 import {
   SOURCE_BYTES,
@@ -36,6 +38,7 @@ const COMPLETION_META_KEY = 'seed-completion:news:eu-public-safety-reports';
 const CACHE_TTL = 7200; // 120 min > 90-min health staleness budget (3x 30-min interval)
 const RSS_MAX_BYTES = 1_500_000;
 const MAX_BACKFILL_ITEMS = 100;
+const CBS_WITHDRAWN_TITLE = 'Location withdrawn';
 const MAX_TITLE_CHARS = 500;
 const MAX_URL_CHARS = 2048;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -305,20 +308,20 @@ async function readRevokedSet() {
   return normalized;
 }
 
-async function readCheckpoints() {
+async function readCheckpoints(specs) {
   const map = new Map();
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
     return map;
   }
-  const commands = EU_PUBLIC_SAFETY_SOURCES.map((spec) => ['GET', checkpointKey(spec.sourceId)]);
+  const commands = specs.map((spec) => ['GET', checkpointKey(spec.sourceId)]);
   const res = await upstashPipeline(commands);
-  for (let i = 0; i < EU_PUBLIC_SAFETY_SOURCES.length; i++) {
+  for (let i = 0; i < specs.length; i++) {
     const raw = res[i]?.result;
     if (typeof raw !== 'string') continue;
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.sourceId === 'string') {
-        map.set(EU_PUBLIC_SAFETY_SOURCES[i].sourceId, parsed);
+        map.set(specs[i].sourceId, parsed);
       }
     } catch { /* ignore malformed checkpoint */ }
   }
@@ -337,7 +340,7 @@ function budgetKey(day, field) {
   return day + ':' + field.split(':', 1)[0];
 }
 
-async function preloadActiveBuckets(nowMs) {
+async function preloadActiveBuckets(nowMs, includeUS) {
   const globalExistingById = new Map();
   const sourceBytes = new Map();
   const allBucketRows = [];
@@ -345,7 +348,10 @@ async function preloadActiveBuckets(nowMs) {
     return { globalExistingById, sourceBytes, allBucketRows };
   }
   // Keep each REST response within one day budget. No report outlives seven days.
-  for (const day of listRetentionDays(nowMs, DEFAULT_MAX_AGE_MS / DAY_MS)) {
+  // Isolate the pilot from the existing daily Redis limit and EU source quotas.
+  const days = listRetentionDays(nowMs, DEFAULT_MAX_AGE_MS / DAY_MS);
+  const buckets = includeUS ? days.flatMap(day => [day, 'us:' + day]) : days;
+  for (const day of buckets) {
     const [result] = await upstashPipeline([readReportsCommand(`${KEY_PREFIX}:day:${day}`)]);
     const raw = result?.result;
     const entries = Array.isArray(raw)
@@ -373,7 +379,7 @@ async function preloadActiveBuckets(nowMs) {
   return { globalExistingById, sourceBytes, allBucketRows };
 }
 
-export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
+export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, maxBytes = RSS_MAX_BYTES) {
   try {
     let currentUrl = new URL(feedUrl);
     const permittedHosts = Array.isArray(allowedHosts) && allowedHosts.length > 0
@@ -387,7 +393,8 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       : null;
     const headers = {
       'User-Agent': CHROME_UA,
-      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+      Accept: currentUrl.pathname.endsWith('.geojson') ? 'application/geo+json, application/json'
+        : 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
     };
     let resp = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -396,7 +403,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       }
       if (proxy) {
         const result = await proxyUtils.proxyFetch(currentUrl.href, proxy, {
-          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: RSS_MAX_BYTES, truncateAtLimit: true,
+          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: maxBytes, truncateAtLimit: true,
         });
         if (result.ok) return { ok: true, xml: result.buffer.toString('utf8') };
         resp = new Response(null, { status: result.status, headers: { location: result.location } });
@@ -421,7 +428,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
     if (!resp || !resp.ok) return { ok: false, errorCode: `HTTP_${resp ? resp.status : 0}` };
     if (!resp.body) {
       const text = await resp.text();
-      return { ok: true, xml: text.length > RSS_MAX_BYTES ? text.slice(0, RSS_MAX_BYTES) : text };
+      return { ok: true, xml: text.length > maxBytes ? text.slice(0, maxBytes) : text };
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder('utf-8');
@@ -431,7 +438,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const remaining = RSS_MAX_BYTES - totalBytes;
+        const remaining = maxBytes - totalBytes;
         if (remaining <= 0) {
           await reader.cancel();
           break;
@@ -439,7 +446,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
         const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
         chunks.push(decoder.decode(slice, { stream: true }));
         totalBytes += slice.byteLength;
-        if (totalBytes >= RSS_MAX_BYTES) {
+        if (totalBytes >= maxBytes) {
           await reader.cancel();
           break;
         }
@@ -460,14 +467,23 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
 // checkpoint. Keep each XML document separate so a truncated one cannot hide
 // a malformed boundary or invalidate a successful sibling.
 async function fetchPublisher(spec) {
-  const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl];
+  const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl, ...(spec.sections ?? [])];
   const feeds = await Promise.all(urls.map(url =>
-    fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts)));
+    fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts, spec.maxBytes)));
   let malformedItems = 0;
   const failedFeeds = [];
   const blocks = [];
   for (const [i, feed] of feeds.entries()) {
     const xml = feed.ok ? feed.xml.trim() : '';
+    if (spec.format === 'usgs-geojson' && feed.ok) {
+      try {
+        // USGS has one daily snapshot and no secondary sections.
+        return { ok: true, ...usQuakes(xml), failedFeeds, malformedItems };
+      } catch {
+        failedFeeds.push({ url: urls[i], errorCode: 'MALFORMED_FEED' });
+      }
+      continue;
+    }
     const head = asciiLower(xml.slice(0, 4096));
     const tail = asciiLower(xml.slice(-4096));
     const rss = (head.includes('<rss') && tail.includes('</rss>'))
@@ -486,13 +502,14 @@ async function fetchPublisher(spec) {
 
 export async function seedEuPublicSafetyReports() {
   const startedAt = Date.now();
-  const checkpoints = await readCheckpoints();
+  const specs = [...EU_PUBLIC_SAFETY_SOURCES, ...usIncidentSources()];
+  const checkpoints = await readCheckpoints(specs);
 
   // Fetch all due upstream RSS feeds concurrently with bounded per-feed timeouts
   // so the fetch phase finishes well inside the 90s bundle section deadline, and
   // BEFORE snapshotting Redis buckets for writes.
   const fetchedFeeds = await Promise.all(
-    EU_PUBLIC_SAFETY_SOURCES.map(async (spec) => {
+    specs.map(async (spec) => {
       if (spec.rights?.commercialRedistribution !== true) {
         return { spec, prev: null, skipped: true, rightsIneligible: true, fetched: null };
       }
@@ -507,7 +524,7 @@ export async function seedEuPublicSafetyReports() {
 
   const writeNow = Date.now();
   const revokedUrls = await readRevokedSet();
-  const { globalExistingById, sourceBytes, allBucketRows } = await preloadActiveBuckets(writeNow);
+  const { globalExistingById, sourceBytes, allBucketRows } = await preloadActiveBuckets(writeNow, specs.some(s => s.country === 'US'));
 
   // Repair interrupted cross-day moves even if the feed no longer includes the item.
   if (allBucketRows.length > 0) {
@@ -584,7 +601,23 @@ export async function seedEuPublicSafetyReports() {
     let newestPublishedAt = null;
 
     const candidates = [];
-    for (const { block, isAtom } of blocks) {
+    const cbsLocations = new Map();
+    for (const { block, isAtom, quake, withdrawal } of blocks) {
+      if (withdrawal) {
+        const id = computeScheduledReportId(USGS, withdrawal.canonicalUrl);
+        const old = globalExistingById.get(id)?.report;
+        // Never retain foreign events. Replace only a previously accepted
+        // row, keeping its original expiry and clearing location evidence.
+        if (old?.sourceId === USGS) candidates.push({
+          ...withdrawal, title: 'Withdrawn earthquake', clampedPubMs: old.sourcePublishedAt,
+        });
+        continue;
+      }
+      if (quake) {
+        if (quake.clampedPubMs > writeNow) reject('future');
+        else candidates.push(quake);
+        continue;
+      }
       const title = normalizeText(extractXmlTag(block, 'title'), MAX_TITLE_CHARS);
       const rawLink = isAtom ? extractAtomLink(block) : extractXmlTag(block, 'link');
       const canonicalUrl = canonicalizeUrl(rawLink);
@@ -600,10 +633,20 @@ export async function seedEuPublicSafetyReports() {
       if (!isAllowedHost(host, spec.allowedLinkHosts)) { reject('host'); continue; }
 
       const clampedPubMs = Math.min(pubMs, writeNow);
-      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs });
+      // All copies of one CBS version must agree, including across scheduled runs.
+      let cbsVersion;
+      if (spec.sourceId === CBS) {
+        cbsVersion = `${clampedPubMs}:${canonicalUrl}`;
+        const label = usLocality(title)?.label;
+        const stored = globalExistingById.get(computeScheduledReportId(CBS, canonicalUrl))?.report;
+        const conflict = (cbsLocations.has(cbsVersion) && cbsLocations.get(cbsVersion) !== label)
+          || (stored?.sourcePublishedAt === clampedPubMs && usLocality(stored.title)?.label !== label);
+        cbsLocations.set(cbsVersion, conflict ? null : label);
+      }
+      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs, cbsVersion });
     }
 
-    if (fetched.malformed || (blocks.length > 0 && !candidates.length)) {
+    if (fetched.malformed || (blocks.some(b => !b.withdrawal) && !candidates.length)) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
       await writeCheckpoint(prev, {
@@ -620,36 +663,70 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
-    candidates.sort((a, b) => b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
+    if (spec.sourceId === USGS && fetched.generated > 0 && fetched.generated <= writeNow) {
+      const present = new Set(blocks.map(b => (b.quake ?? b.withdrawal).canonicalUrl));
+      for (const { report } of globalExistingById.values()) {
+        if (report.sourceId !== USGS || !report.eventLocation || present.has(report.canonicalUrl)
+          || report.sourcePublishedAt <= fetched.generated - DAY_MS || report.sourcePublishedAt > fetched.generated
+          || report.ingestedAt >= fetched.generated) continue;
+        candidates.push({
+          canonicalUrl: report.canonicalUrl, correctionId: String(fetched.generated),
+          title: 'Withdrawn earthquake', clampedPubMs: report.sourcePublishedAt,
+        });
+      }
+    }
+    candidates.sort((a, b) => spec.sourceId === USGS
+      ? Number(b.correctionId) - Number(a.correctionId)
+      : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
     const seen = new Set();
+    const excludedCbsUrls = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
-    for (const { block, isAtom, title, canonicalUrl, clampedPubMs } of candidates) {
+    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId, cbsVersion } of candidates) {
+      const outsidePilot = spec.sourceId === CBS && !cbsLocations.get(cbsVersion);
+      const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
+      const prior = globalExistingById.get(reportId);
+      if (outsidePilot && !prior) excludedCbsUrls.add(canonicalUrl);
+      if (spec.sourceId === CBS && (!/^https:\/\/www\.cbsnews\.com\/(?:[a-z]+\/)?news\//.test(canonicalUrl)
+        || excludedCbsUrls.has(canonicalUrl))) {
+        reject('outsidePilot');
+        continue;
+      }
+      const atLimit = !prior && sourceStored >= MAX_BACKFILL_ITEMS;
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
-      if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || seen.size >= MAX_BACKFILL_ITEMS) {
+      if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || atLimit) {
         reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
         continue;
       }
-      const day = utcDay(clampedPubMs);
-      const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
+      const day = (spec.bucketPrefix ?? '') + utcDay(clampedPubMs);
       if (seen.has(reportId)) { duplicateCount++; continue; }
       seen.add(reportId);
-      const description = isAtom
+      const description = !spec.rights.snippetAllowed ? '' : isAtom
         ? extractXmlTag(block, 'summary') || extractXmlTag(block, 'content')
         : extractXmlTag(block, 'description') || extractXmlTag(block, 'content:encoded');
       const permittedSnippet = spec.rights.snippetAllowed
         ? normalizeText(description, spec.rights.maxSnippetChars)
         : '';
-      const correctionId = normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
+      const correctionId = revisionId || normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
 
-      const prior = globalExistingById.get(reportId);
+      // A known article can lose its location on correction. Keep a version
+      // marker so older copies cannot restore the obsolete headline.
+      const retainedTitle = outsidePilot ? CBS_WITHDRAWN_TITLE : title;
       const existing = prior?.report;
       let isPromotion = false;
       if (existing) {
         if (existing.sourceId !== spec.sourceId) { reject('sourceMismatch'); continue; }
-        if (clampedPubMs < existing.sourcePublishedAt) { duplicateCount++; continue; }
+        // USGS can revise the origin time in either direction, even across midnight.
+        if (revisionId ? Number(existing.correctionId) >= Number(revisionId) : clampedPubMs < existing.sourcePublishedAt) {
+          duplicateCount++;
+          continue;
+        }
+        if (spec.sourceId === CBS && existing.title === CBS_WITHDRAWN_TITLE && clampedPubMs === existing.sourcePublishedAt) {
+          duplicateCount++;
+          continue;
+        }
         const sameContent =
-          existing.title === title &&
+          existing.title === retainedTitle &&
           existing.permittedSnippet === permittedSnippet &&
           existing.correctionId === correctionId &&
           existing.sourcePublishedAt === clampedPubMs;
@@ -669,14 +746,14 @@ export async function seedEuPublicSafetyReports() {
         category: spec.category,
         language: spec.language,
         canonicalUrl,
-        title,
+        title: retainedTitle,
         permittedSnippet,
         sourcePublishedAt: clampedPubMs,
         ingestedAt: writeNow,
         correctionId,
         revision: existing ? (isPromotion ? (existing.revision ?? 1) : (existing.revision ?? 1) + 1) : 1,
         geographicScope: spec.geographicScope,
-        eventLocation: null,
+        eventLocation: eventLocation ?? null,
         rights: spec.rights,
         retainedFrom: 'scheduled-ingestion',
       };

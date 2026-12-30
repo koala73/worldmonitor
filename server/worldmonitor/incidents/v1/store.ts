@@ -1,6 +1,6 @@
 import { publicIncidentSourceUrl } from '../tracker';
 import { canonicalIncidentUrl } from '../../../../shared/incident-url';
-import { getEuPublicSafetySource } from '../../../../shared/eu-public-safety-sources';
+import { getEuPublicSafetySource, US_INCIDENT_SOURCES } from '../../../../shared/eu-public-safety-sources';
 import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
@@ -310,7 +310,8 @@ function isMemoFresh(memo: MemoizedSnapshot | null, nowMs: number, wallNowMs: nu
 }
 
 function hasRedistributionGrant(sourceId: string): boolean {
-  return getEuPublicSafetySource(sourceId)?.rights?.commercialRedistribution === true;
+  return getEuPublicSafetySource(sourceId)?.rights?.commercialRedistribution === true
+    || US_INCIDENT_SOURCES.some(s => s.sourceId === sourceId && s.rights.commercialRedistribution);
 }
 
 type SourceContent = Record<string, { publishedAt: number; url: string }>;

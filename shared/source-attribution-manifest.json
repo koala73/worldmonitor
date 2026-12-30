@@ -5048,6 +5048,9 @@
         },
         {
           "path": "scripts/seed-earthquakes.mjs"
+        },
+        {
+          "path": "scripts/shared/us-public-safety-sources.js"
         }
       ]
     },
@@ -17415,6 +17418,9 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        },
+        {
+          "path": "scripts/shared/us-public-safety-sources.js"
         }
       ]
     },
