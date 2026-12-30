@@ -163,7 +163,8 @@ describe('Convex watch fan-out (#5632)', () => {
 
   it('shows the email reminder on the free plan and stacks it with the Telegram one', async () => {
     const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
-    const root = document.createElement('div');
+    const root = document.body.appendChild(document.createElement('div'));
+    cleanup.push(() => root.remove());
     const open = vi.fn();
     cleanup.push(mountChannelReconnectNotice(root, open));
     // Email is a free channel: the free snapshot has no plan expiry to wait for.
@@ -172,10 +173,13 @@ describe('Convex watch fan-out (#5632)', () => {
     expect(root.querySelector('span')?.textContent).toBe(
       'Email notifications are paused. Link your account email in notification settings.',
     );
-    root.querySelector('button')!.click();
+    const emailButton = root.querySelector('button')!;
+    emailButton.click();
     expect(open).toHaveBeenCalledOnce();
     captured!({ ...PRO!, telegramReconnectRequired: true, emailReconnectRequired: true });
     expect([...root.querySelectorAll('aside')].map(el => el.dataset.channel)).toEqual(['telegram', 'email']);
+    // A rebuilt banner would drop keyboard focus from its button.
+    expect(root.querySelector('[data-channel="email"] button')).toBe(emailButton);
     expect(root.querySelector('[data-channel="telegram"] span')?.textContent).toBe(
       'Telegram notifications are paused. Confirm your chat in notification settings.',
     );
