@@ -439,7 +439,7 @@ export function renderCurrentFigures(facts, capturedAt) {
     '',
     ...lines,
     '',
-    `Cite as World Monitor (${SITE_ORIGIN}) with the page and its date. The [chokepoint dataset](${SITE_ORIGIN}/data/v1/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](${SITE_ORIGIN}/docs/terms). UCDP and IMF PortWatch figures remain their owners'.`,
+    `Cite as World Monitor (${SITE_ORIGIN}) with the page and its date. The [chokepoint dataset](${SITE_ORIGIN}/data/v2/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](${SITE_ORIGIN}/docs/terms). UCDP and IMF PortWatch figures remain their owners'.`,
     '',
   ].join('\n');
 }

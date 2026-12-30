@@ -505,18 +505,19 @@ describe('vercel.json source matching', () => {
   });
 });
 
-describe('open data under /data/v1', () => {
+// v1 is frozen at its last day; v2 publishes daily (#13158). Both stay served.
+for (const version of ['v1', 'v2']) describe(`open data under /data/${version}`, () => {
   it('revalidates versioned open data hourly instead of caching it as immutable', () => {
-    assert.equal(effectiveCacheControl('/data/v1/chokepoints/latest.json'), 'public, max-age=3600');
+    assert.equal(effectiveCacheControl(`/data/${version}/chokepoints/latest.json`), 'public, max-age=3600');
   });
 
   it('keeps open data readable cross-origin', () => {
-    assert.equal(effectiveHeader('/data/v1/chokepoints/latest.csv', 'Access-Control-Allow-Origin'), '*');
+    assert.equal(effectiveHeader(`/data/${version}/chokepoints/latest.csv`, 'Access-Control-Allow-Origin'), '*');
   });
 
   it('lets the CDN serve stale open data briefly while it revalidates', () => {
     assert.equal(
-      effectiveHeader('/data/v1/chokepoints/latest.json', 'CDN-Cache-Control'),
+      effectiveHeader(`/data/${version}/chokepoints/latest.json`, 'CDN-Cache-Control'),
       'public, s-maxage=3600, stale-while-revalidate=600',
     );
   });
@@ -526,13 +527,14 @@ describe('open data under /data/v1', () => {
   });
 
   it('sends the bare dataset path to the committed datasheet instead of a 404', () => {
-    const datasheet = '/data/v1/chokepoints/README.md';
-    for (const source of ['/data/v1/chokepoints', '/data/v1/chokepoints/']) {
+    const datasheet = `/data/${version}/chokepoints/README.md`;
+    for (const source of [`/data/${version}/chokepoints`, `/data/${version}/chokepoints/`]) {
       const redirect = vercelConfig.redirects.find((entry) => entry.source === source);
       assert.deepEqual(redirect, { source, destination: datasheet, permanent: false }, `${source} must redirect to the datasheet`);
     }
     assert.ok(readFileSync(resolve(__dirname, `../public${datasheet}`), 'utf-8').length > 0);
-    const rewrite = vercelConfig.rewrites.find((entry) => entry.destination.startsWith('/api/open-data-chokepoints?'));
+    const rewrite = vercelConfig.rewrites.find((entry) => entry.source.startsWith(`/data/${version}/chokepoints/`));
+    assert.equal(rewrite.destination, `/api/open-data-chokepoints?version=${version.slice(1)}&file=:file`);
     const [prefix, pattern] = rewrite.source.split(':file');
     assert.equal(
       new RegExp(`^${pattern}$`).test(datasheet.slice(prefix.length)),
@@ -547,8 +549,8 @@ describe('open data under /data/v1', () => {
     return match[1];
   };
 
-  it('gives the self-hosted image the same hourly, cross-origin rule for /data/v1/', () => {
-    const block = nginxLocation('/data/v1/');
+  it(`gives the self-hosted image the same hourly, cross-origin rule for /data/${version}/`, () => {
+    const block = nginxLocation(`/data/${version}/`);
     assert.match(block, /add_header Cache-Control "public, max-age=3600";/);
     assert.match(block, /add_header Access-Control-Allow-Origin "\*" always;/);
     assert.match(nginxLocation('/data/'), /add_header Cache-Control "public, max-age=31536000, immutable";/);

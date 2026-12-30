@@ -187,7 +187,6 @@ const WEBHOOKS_BLOCK = `webhooks:
                                 reason:
                                     type: string
                                     enum:
-                                        - ais_congestion_spike
                                         - navigational_warning
                                         - transit_drop
                                         - score_threshold

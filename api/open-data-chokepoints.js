@@ -2,12 +2,15 @@ import { readRawJsonFromUpstash } from './_upstash-json.js';
 
 export const config = { runtime: 'edge' };
 
-// Serves the chokepoint status open dataset at /data/v1/chokepoints/* (vercel.json
-// rewrites those paths here). scripts/build-open-data-chokepoints.mjs publishes
-// the files to these keys every day; README.md and schema.json stay static.
-export const OPEN_DATA_CHOKEPOINT_KEYS = Object.freeze({
-  index: 'open-data:chokepoints:v1:index',
-  dayPrefix: 'open-data:chokepoints:v1:day:',
+// Serves the chokepoint status open dataset at /data/v{1,2}/chokepoints/*
+// (vercel.json rewrites those paths here with ?version=). Each schema major
+// version is its own archive. scripts/build-open-data-chokepoints.mjs publishes
+// v2 every day; v1 stopped at its last day when disruption_score dropped AIS
+// congestion (#13158) and is served as it stands. README.md and schema.json
+// stay static.
+export const OPEN_DATA_CHOKEPOINT_ARCHIVES = Object.freeze({
+  1: Object.freeze({ index: 'open-data:chokepoints:v1:index', dayPrefix: 'open-data:chokepoints:v1:day:' }),
+  2: Object.freeze({ index: 'open-data:chokepoints:v2:index', dayPrefix: 'open-data:chokepoints:v2:day:' }),
 });
 
 const FILE_RE = /^(latest|\d{4}-\d{2}-\d{2})\.(json|csv)$/;
@@ -18,7 +21,7 @@ const HIT_HEADERS = {
   'CDN-Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=600',
   'Vercel-CDN-Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=600',
 };
-// vercel.json gives every /data/v1 path an hour of Vercel-CDN-Cache-Control,
+// vercel.json gives every /data/v1 and /data/v2 path an hour of Vercel-CDN-Cache-Control,
 // so misses and errors must set it too or a 404 outlives the next publish.
 const MISS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -48,21 +51,21 @@ const text = (body, status, headers) => new Response(body, { status, headers: { 
 
 const readKey = (key) => readRawJsonFromUpstash(key, 3_000, true);
 
-async function readFile(file, nowMs) {
+async function readFile(keys, file, nowMs) {
   if (file === 'index.json') {
-    const index = await readKey(OPEN_DATA_CHOKEPOINT_KEYS.index);
+    const index = await readKey(keys.index);
     return index && { body: `${JSON.stringify(index, null, 2)}\n`, type: CONTENT_TYPES.json };
   }
   const match = FILE_RE.exec(file);
   if (!match) return null;
   let [, date, format] = match;
   if (date === 'latest') {
-    date = (await readKey(OPEN_DATA_CHOKEPOINT_KEYS.index))?.latest;
+    date = (await readKey(keys.index))?.latest;
     if (!date) return null;
   } else if (!isArchivableDate(date, nowMs)) {
     return null;
   }
-  const day = await readKey(`${OPEN_DATA_CHOKEPOINT_KEYS.dayPrefix}${date}`);
+  const day = await readKey(`${keys.dayPrefix}${date}`);
   return day && typeof day[format] === 'string' && { body: day[format], type: CONTENT_TYPES[format] };
 }
 
@@ -70,10 +73,14 @@ export default async function handler(req) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return text('Method not allowed\n', 405, { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' });
   }
-  const file = new URL(req.url).searchParams.get('file') ?? '';
+  const params = new URL(req.url).searchParams;
+  const file = params.get('file') ?? '';
+  const version = params.get('version') ?? '';
+  const keys = Object.hasOwn(OPEN_DATA_CHOKEPOINT_ARCHIVES, version) ? OPEN_DATA_CHOKEPOINT_ARCHIVES[version] : null;
+  if (!keys) return text(`No such dataset version: ${version}\n`, 404, MISS_HEADERS);
   let found;
   try {
-    found = await readFile(file, Date.now());
+    found = await readFile(keys, file, Date.now());
   } catch {
     return text('Open data store unavailable, retry shortly\n', 503, ERROR_HEADERS);
   }

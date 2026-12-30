@@ -186,7 +186,7 @@ The score is:
 ```text
 disruptionScore = min(
   100,
-  threatLevelWeight + warningComponent + aisComponent + anomalyBonus
+  threatLevelWeight + warningComponent + anomalyBonus
 )
 ```
 
@@ -194,15 +194,17 @@ Where:
 
 - `threatLevelWeight` is the geopolitical baseline weight in the taxonomy below.
 - `warningComponent = min(15, activeWarnings * 5)`.
-- `aisComponent = min(15, maxCongestionSeverity * 5)`, where low/elevated/high
-  AIS congestion severity maps to 1/2/3.
 - `anomalyBonus = 10` only when PortWatch daily transit history shows a 50% or
   larger traffic drop against the prior 30-day transit-count baseline and the
   threat level is `war_zone` or `critical`.
 
-Those four terms are the whole formula. AIS event counts, relay transit counts,
-and PortWatch week-over-week movement are published as context and never enter
-the score. PortWatch feeds both sides: `anomalyBonus` reads its daily transit
+Those three terms are the whole formula. AIS congestion severity, AIS event
+counts, relay transit counts, and PortWatch week-over-week movement are
+published as context and never enter the score. AIS congestion severity
+compares a strait's ship count with a fixed figure, so it moves with the AIS
+provider and the relay's vessel cap rather than with traffic. It returns to the
+score once it is measured against each strait's month-on-month baseline from one
+provider. PortWatch feeds both sides: `anomalyBonus` reads its daily transit
 history through `supply_chain:portwatch:v1`, while the week-over-week figure is
 presentation only.
 
@@ -315,17 +317,21 @@ The daily status of every tracked chokepoint is published as an open dataset und
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It needs no key or
 signup.
 
-- [Latest snapshot, JSON](https://www.worldmonitor.app/data/v1/chokepoints/latest.json)
-- [Latest snapshot, CSV](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv)
-- [Available dates](https://www.worldmonitor.app/data/v1/chokepoints/index.json)
-- [Datasheet](https://www.worldmonitor.app/data/v1/chokepoints/README.md): columns, withheld fields, licence and limits
-- [JSON Schema](https://www.worldmonitor.app/data/v1/chokepoints/schema.json)
+- [Latest snapshot, JSON](https://www.worldmonitor.app/data/v2/chokepoints/latest.json)
+- [Latest snapshot, CSV](https://www.worldmonitor.app/data/v2/chokepoints/latest.csv)
+- [Available dates](https://www.worldmonitor.app/data/v2/chokepoints/index.json)
+- [Datasheet](https://www.worldmonitor.app/data/v2/chokepoints/README.md): columns, withheld fields, licence and limits
+- [JSON Schema](https://www.worldmonitor.app/data/v2/chokepoints/schema.json)
 
 One snapshot is published a day, at about 06:23 UTC, from the public
 `GetChokepointStatus` response this page describes. Each day also keeps a dated
 file (`YYYY-MM-DD.json` and `.csv`), and an earlier day is never rewritten.
 Third-party figures such as the EIA baselines and raw PortWatch counts are not
 in the dataset. The datasheet lists every withheld field and the reason.
+
+This is version 2 of the dataset. It started when the disruption score stopped
+counting AIS congestion. The version 1 files under `/data/v1/chokepoints/` still
+include that input. They are no longer updated and stay online unchanged.
 
 ## Known Limits
 
