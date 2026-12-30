@@ -84,6 +84,8 @@ const BUILDING_DATE_RE = new RegExp(
 );
 
 // Apply these to headlines only. Excerpts often describe a previous event.
+const ENGLISH_COURT_FOLLOWUP_RE =
+  /\b(?:convicted (?:of|for|in)|sentenced (?:to|for|in)|(?:pleads?|pleaded|pled|found) (?:not )?guilty|acquitted (?:of|in)|on trial for|trial (?:begins|opens|starts) (?:for|in))\b/;
 const FRENCH_FOLLOWUP_RE =
   /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
 // "Être agressé dans la rue" is advice or fear unless it just happened ("vient
@@ -644,6 +646,7 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
+    (localizedText.language === 'en' && ENGLISH_COURT_FOLLOWUP_RE.test(title)) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
     (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
