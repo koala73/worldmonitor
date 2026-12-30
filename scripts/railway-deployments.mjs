@@ -274,12 +274,14 @@ export function createFleetAccumulator({
     },
     result() {
       return {
-        byService: new Map(
-          [...byService].map(([serviceId, deployments]) => [
-            serviceId,
-            orderByRecency(deployments),
-          ]),
-        ),
+        byService: new Map([...byService].map(([serviceId, deployments]) => {
+          const history = orderByRecency(deployments);
+          // A replacement takes over the retired Viewer baseline's marker, so
+          // limitDeploymentHistory keeps it under a window of skipped pushes.
+          const running = newestRunning(history);
+          if (isNewerRunning(serviceId, running)) VIEWER_ACTIVE_DEPLOYMENTS.add(running);
+          return [serviceId, history];
+        })),
         // Exhausting the stream proves a service genuinely has no running
         // deployment; running out of budget proves nothing.
         unresolved: exhausted ? [] : [...wanted].filter((id) => !covered.has(id)),
@@ -310,13 +312,5 @@ export function withActiveDeployments(deployments, activeDeployments, {
   // read last. `railway deployment list` rows carry no serviceId.
   accumulator.absorb([...deployments, ...fleetDeployments]
     .map((deployment) => ({ ...deployment, serviceId })));
-  const history = accumulator.result().byService.get(serviceId);
-  const limited = limitDeploymentHistory(history, window);
-  // A replacement that only the fleet stream saw retires the Viewer baseline,
-  // so it has to survive a window full of skipped pushes in its place.
-  const running = newestRunning(history);
-  if (isServingSince(running, replacementCutoff(activeDeployments)) && !limited.includes(running)) {
-    limited.push(running);
-  }
-  return limited;
+  return limitDeploymentHistory(accumulator.result().byService.get(serviceId), window);
 }

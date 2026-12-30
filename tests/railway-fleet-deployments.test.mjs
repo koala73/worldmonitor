@@ -1020,6 +1020,39 @@ describe('fleet read deadline', () => {
     });
   });
 
+  it('keeps a replacement older than the window when the fleet stream is exhausted', async () => {
+    const at = (day) => `2026-08-0${day}T10:00:00Z`;
+    const evidence = new Map([['a', [
+      { ...node('a', 'BUILDING', at(3), 'head'), id: 'building-a' },
+      { ...node('a', 'SUCCESS', at(1), 'old'), id: 'old-a' },
+    ]]]);
+    const skipped = Array.from({ length: 50 }, (_, index) => ({
+      ...node('a', 'SKIPPED', new Date(HEAD_AT - index * 60_000).toISOString()),
+      id: `skip-${index}`,
+    }));
+    const replacement = { ...node('a', 'SUCCESS', at(2), 'fresh'), id: 'replacement-a' };
+    const result = await readDeploymentsForFleet({
+      services: [{ id: 'a' }],
+      environment: 'production',
+      environmentId: 'environment-1',
+      projectId: 'project-1',
+      window: 50,
+      accumulatorFactory: (args) => createFleetAccumulator({ ...args, initialDeploymentsByService: evidence }),
+      activeDeploymentsByService: evidence,
+      readFleet: (args) => readFleetDeployments({
+        ...args,
+        api: () => ({
+          deployments: {
+            edges: [...skipped, replacement].map((deployment) => ({ node: deployment })),
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        }),
+      }),
+      readDirect: async () => assert.fail('an exhausted stream needs no direct read'),
+    });
+    assert.equal(newestRunning(result.get('a').deployments)?.meta.commitHash, 'fresh');
+  });
+
   it('direct-reads only the service missing a Viewer active baseline', async () => {
     const directReads = [];
     const active = node('a', 'SUCCESS', '2026-08-04T10:00:00Z', 'serving-a');
