@@ -63,10 +63,9 @@ The disruption score combines:
 
 - a baseline geopolitical threat weight
 - active NGA navigational warnings
-- AIS congestion severity
 - a transit anomaly bonus when PortWatch daily transits drop sharply under high-threat conditions
 
-Nothing else moves the number. AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs. PortWatch supplies both: the anomaly bonus compares its daily transit history, seven days against the prior thirty, while the week-over-week figure on the page is presentation only.
+Nothing else moves the number. AIS congestion severity, AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs. PortWatch supplies both: the anomaly bonus compares its daily transit history, seven days against the prior thirty, while the week-over-week figure on the page is presentation only.
 
 The score is capped at 100. Green is below 20, yellow is 20 to 49, and red is 50 or higher.
 

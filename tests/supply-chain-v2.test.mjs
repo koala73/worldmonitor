@@ -82,7 +82,6 @@ import {
   detectSpike,
   THREAT_LEVEL,
   warningComponent,
-  aisComponent,
 } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
 
 describe('Scoring integration with v2 minerals (top-3 slicing)', () => {
@@ -123,76 +122,69 @@ describe('Warning component (0-15)', () => {
   it('10 warnings → 15 (still capped)', () => assert.equal(warningComponent(10), 15));
 });
 
-describe('AIS component (0-15)', () => {
-  it('severity 0 → 0', () => assert.equal(aisComponent(0), 0));
-  it('severity 1 (low) → 5', () => assert.equal(aisComponent(1), 5));
-  it('severity 2 (elevated) → 10', () => assert.equal(aisComponent(2), 10));
-  it('severity 3 (high) → 15', () => assert.equal(aisComponent(3), 15));
-});
-
 describe('Composite disruption score', () => {
   it('normal threat + no data = 0 (green)', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.normal, 0, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.normal, 0);
     assert.equal(score, 0);
     assert.equal(scoreToStatus(score), 'green');
   });
 
   it('normal threat + 1 warning = 5 (green)', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.normal, 1, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.normal, 1);
     assert.equal(score, 5);
     assert.equal(scoreToStatus(score), 'green');
   });
 
   it('elevated threat + no data = 15 (green)', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.elevated, 0, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.elevated, 0);
     assert.equal(score, 15);
     assert.equal(scoreToStatus(score), 'green');
   });
 
   it('elevated threat + 1 warning = 20 (yellow)', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.elevated, 1, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.elevated, 1);
     assert.equal(score, 20);
     assert.equal(scoreToStatus(score), 'yellow');
   });
 
   it('high threat + no data = 30 (yellow) — Suez baseline', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.high, 0, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.high, 0);
     assert.equal(score, 30);
     assert.equal(scoreToStatus(score), 'yellow');
   });
 
   it('critical threat + no data = 40 (yellow) — Bab el-Mandeb baseline', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.critical, 0, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.critical, 0);
     assert.equal(score, 40);
     assert.equal(scoreToStatus(score), 'yellow');
   });
 
   it('critical threat + 2 warnings = 50 (red)', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.critical, 2, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.critical, 2);
     assert.equal(score, 50);
     assert.equal(scoreToStatus(score), 'red');
   });
 
   it('war_zone + no data = 70 (red) — Hormuz baseline', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 0, 0);
+    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 0);
     assert.equal(score, 70);
     assert.equal(scoreToStatus(score), 'red');
   });
 
-  it('war_zone + 2 warnings + elevated AIS = 90', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 2, 2);
-    assert.equal(score, 90);  // 70 + 10 + 10
+  it('war_zone + 2 warnings = 80', () => {
+    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 2);
+    assert.equal(score, 80);  // 70 + 10
     assert.equal(scoreToStatus(score), 'red');
   });
 
-  it('war_zone + max warnings + max AIS = 100', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 3, 3);
-    assert.equal(score, 100);  // 70 + 15 + 15
+  it('war_zone + max warnings = 85', () => {
+    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 3);
+    assert.equal(score, 85);  // 70 + 15
   });
 
-  it('overflow clamps at 100', () => {
-    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 10, 3);
-    assert.equal(score, 100);
+  it('war_zone + 10 warnings = 85 (warnings cap at 15)', () => {
+    const score = computeDisruptionScore(THREAT_LEVEL.war_zone, 10);
+    assert.equal(score, 85);
   });
 });
 

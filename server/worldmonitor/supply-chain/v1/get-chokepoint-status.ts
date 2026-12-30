@@ -561,7 +561,7 @@ async function fetchChokepointData() {
     const transitMovementAvailable = ts ? (ts.dataAvailable ?? true) : false;
     const anomaly = ts?.anomaly ?? { dropPct: 0, signal: false };
     const anomalyBonus = anomaly.signal ? 10 : 0;
-    const disruptionScore = Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length, maxSeverity) + anomalyBonus);
+    const disruptionScore = Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length) + anomalyBonus);
     const status = scoreToStatus(disruptionScore);
 
     const congestionLevel = aisObserved

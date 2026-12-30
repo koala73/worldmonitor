@@ -97,7 +97,7 @@ GDACS `RED` 或 `ORANGE` 警报，并将其作为 `hazardAlertLevel` 和 `hazard
 ```text
 disruptionScore = min(
   100,
-  threatLevelWeight + warningComponent + aisComponent + anomalyBonus
+  threatLevelWeight + warningComponent + anomalyBonus
 )
 ```
 
@@ -105,13 +105,12 @@ disruptionScore = min(
 
 - `threatLevelWeight` 是下文分类中的地缘政治基线权重。
 - `warningComponent = min(15, activeWarnings * 5)`。
-- `aisComponent = min(15, maxCongestionSeverity * 5)`，其中低/升高/高
-  AIS 拥堵严重度映射为 1/2/3。
 - `anomalyBonus = 10`，仅当通行历史显示相对于先前 30 天通行计数基线出现 50% 或更大的流量
   下降，且威胁等级为 `war_zone` 或 `critical` 时。
 
-这四项即为公式全部。AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，
-不进入评分。PortWatch 同时服务于两侧：`anomalyBonus` 通过 `supply_chain:portwatch:v1`
+这三项即为公式全部。AIS 拥堵严重度、AIS 事件计数、中继通行计数和 PortWatch 周环比变动均作为背景信息发布，
+不进入评分。AIS 拥堵严重度把海峡的船舶数与固定数值比较，会随 AIS 数据源和中继的船舶上限变化，
+而不随实际通行变化；待按同一数据源的逐月基线衡量后再计入评分。PortWatch 同时服务于两侧：`anomalyBonus` 通过 `supply_chain:portwatch:v1`
 读取其每日通行历史，而周环比数字仅用于展示。
 
 评分徽章阈值为：

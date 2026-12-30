@@ -75,7 +75,7 @@ Columns appear in this order in both JSON and CSV. The CSV adds `snapshot_date` 
 | `lat` | number | Latitude of the reference point, decimal degrees. |
 | `lon` | number | Longitude of the reference point, decimal degrees. |
 | `status` | `green`, `yellow`, `red` | Badge for `disruption_score`: green below 20, yellow 20 to 49, red 50 and above. Not an operational open or closed flag. |
-| `disruption_score` | integer 0 to 100 | WorldMonitor composite score. Inputs: an editorial threat baseline, the count of NGA navigational warnings, the highest AIS congestion severity, and a transit-collapse bonus from the IMF PortWatch series. |
+| `disruption_score` | integer 0 to 100 | WorldMonitor composite score. Inputs: an editorial threat baseline, the count of NGA navigational warnings, and a transit-collapse bonus from the IMF PortWatch series. The AIS congestion column is context and does not enter the score. |
 | `war_risk_tier` | `unspecified`, `normal`, `elevated`, `high`, `critical`, `war_zone` | WorldMonitor editorial tier, informed by Lloyd's Joint War Committee listed areas and open-source reporting. |
 | `congestion_level` | `normal`, `low`, `elevated`, `high`, or null | AIS-derived congestion. Null when the AIS snapshot was unavailable. |
 | `active_warnings` | integer | NGA navigational warnings WorldMonitor matched to the chokepoint. |
