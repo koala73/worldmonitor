@@ -4445,6 +4445,7 @@ async function writeStoryTracking(
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
     const commands: Array<Array<string | number>> = [];
     const evidenceBatchCommands: Array<Array<string | number>> = [];
+    const evidenceIndexPairs: string[] = [];
 
     for (let i = 0; i < batch.length; i++) {
       const item = batch[i]!;
@@ -4511,7 +4512,7 @@ async function writeStoryTracking(
               forecastEvidenceRecordKey(hash), evidenceMember, evidenceLink, FORECAST_EVIDENCE_TTL_S, now,
               evidenceLink ? '' : (representative.blankedLinkHost || forecastEvidenceLinkHost(representative.link)),
             ));
-            evidenceBatchCommands.push(['ZADD', FORECAST_EVIDENCE_KEY, nowStr, hash]);
+            evidenceIndexPairs.push(nowStr, hash);
             evidenceAttempted += 1;
           } else {
             // Counted, but NOT folded into evidenceWritesConfirmed: nothing was
@@ -4539,6 +4540,13 @@ async function writeStoryTracking(
         ['EXPIRE', sourcesKey, ttl],
         ['EXPIRE', peakKey, ttl],
       );
+    }
+
+    if (evidenceIndexPairs.length) {
+      // Plain ZADD lets the last transaction update both scores and records.
+      // MULTI does not roll back runtime errors: one failed ZADD can leave
+      // up to 80 records unindexed, so any command error blocks coverage.
+      evidenceBatchCommands.push(['ZADD', FORECAST_EVIDENCE_KEY, ...evidenceIndexPairs]);
     }
 
     // Tracking and evidence touch disjoint keyspaces and neither reads the
