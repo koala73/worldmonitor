@@ -5,12 +5,14 @@
 // occurred when fast-xml-parser tried to build a ~300MB object tree from a
 // 120MB XML download against Railway's 512MB container limit.
 import sax from 'sax';
+import { randomUUID } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { projectCountrySanctions } from './shared/country-sanctions-signals.mjs';
 import { aircraftRegistrationCountry } from './shared/aircraft-registration-country.mjs';
 import { countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken } from './shared/country-name-to-iso2.cjs';
 
 import { loadEnvFile, runSeed, verifySeedKey, readSeedSnapshot, readExistingSeedMetaStrict, writeExtraKeyWithMeta } from './_seed-utils.mjs';
+import { buildEnvelope } from './_seed-envelope-source.mjs';
 import { fetchOfacSourceResponse } from './_sanctions-source.mjs';
 import { buildSanctionsChanges } from './_sanctions-changes.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS, ingestCslEntries } from './_csl-sanctions.mjs';
@@ -1398,9 +1400,19 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
           ? sourceIngestErrorCode(indexFailed.find(source => !SCREENING_SOURCES.includes(source)))
           : indexFailed.some(source => CSL_SOURCES.includes(source)) ? 'CSL_INGEST_FAILED'
             : indexFailed.length ? 'URP_INGEST_FAILED' : null;
+      // Identify this exact publication, including retained and empty indexes.
+      // The separate health write can fail after the index has changed.
       const indexMetaSaved = await writeExtraKeyWithMeta(
         ENTITY_INDEX_KEY,
-        data._entityIndex,
+        buildEnvelope({
+          fetchedAt: Number(data.fetchedAt),
+          recordCount: data._entityIndex.length,
+          sourceVersion: SANCTIONS_SOURCE_VERSION,
+          schemaVersion: 1,
+          state: data._entityIndex.length ? 'OK' : 'OK_ZERO',
+          groupId: randomUUID(),
+          data: data._entityIndex,
+        }),
         CACHE_TTL,
         data._entityIndex.length,
         ENTITY_INDEX_META_KEY,

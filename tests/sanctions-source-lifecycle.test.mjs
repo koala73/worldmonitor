@@ -1,6 +1,7 @@
 import { COUNTRY_NAME_TO_ISO2, normalizeCountryToken } from '../scripts/shared/country-name-to-iso2.cjs';
 import { buildSanctionsChanges } from '../scripts/_sanctions-changes.mjs';
 import { describe, it } from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -63,7 +64,7 @@ async function publish({ ofacCountryCodes = ['RU'], successes = ['SDN', 'CONSOLI
     Date: class extends Date { static now() { return clock; } },
     SEMA_SOURCE, SEMA_TIMEOUT_MS, EU_SOURCE, EU_TIMEOUT_MS, UK_SOURCE, UK_TIMEOUT_MS, UN_SOURCE, UN_TIMEOUT_MS,
     CSL_TIMEOUT_MS, mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, projectCountrySanctions, buildSanctionsChanges,
-    assertSanctionsCountSourcesMapped,
+    assertSanctionsCountSourcesMapped, buildEnvelope, randomUUID,
     SANCTIONS_SOURCE_VERSION, SANCTIONS_MAX_CONTENT_AGE_MIN: 43200,
     readSeedSnapshot: async key => {
       if (readError) throw new Error('synthetic cache read failure');
@@ -703,7 +704,10 @@ describe('sanctions source lifecycle', () => {
       assert.equal(options.extraKeys[0].transform(data).entryIds.length, count);
       await options.afterPublish(data, {});
       const index = writes.find(([key]) => key === 'sanctions:entities:v1');
-      assert.equal(index[1].length, screened);
+      assert.equal(index[1].data.length, screened);
+      assert.equal(index[1]._seed.recordCount, screened);
+      assert.equal(index[1]._seed.state, screened ? 'OK' : 'OK_ZERO');
+      assert.ok(index[1]._seed.groupId);
       assert.equal(index[3], screened);
       // Every source outage degrades the screening index health; it is an error
       // once any source has no retained rows left.
@@ -870,7 +874,12 @@ it('publishes all-source expiry through real runSeed with empty companions and p
     assert.equal(canonical.data._state.sourceHealth.SDN.lastSuccessAt, null);
     assert.deepEqual(canonical.data.entries, []);
     assert.equal(canonical._seed.state, 'OK_ZERO', 'envelope state describes successful empty publication, not source health');
-    assert.deepEqual(JSON.parse(store.get('sanctions:entities:v1')), []);
+    const entityKey = health.BOOTSTRAP_KEYS.sanctionsEntities;
+    const empty = JSON.parse(store.get(entityKey));
+    assert.deepEqual(empty.data, []);
+    assert.equal(empty._seed.state, 'OK_ZERO');
+    assert.deepEqual(health.dataLenCommand(entityKey), ['STRLEN', entityKey]);
+    assert.equal(JSON.parse(store.get('seed-meta:sanctions:entities')).sourceState, 'error');
     assert.deepEqual(JSON.parse(store.get('sanctions:country-counts:v1')), {});
     const meta = JSON.parse(store.get('seed-meta:sanctions:pressure'));
     assert.equal(meta.sourceState, 'error');
@@ -911,6 +920,23 @@ it('persists a held retained miss through real runSeed seed-meta', async (t) => 
   });
 });
 
+it('identifies each complete index independently of timestamp and count', async () => {
+  const ids = new Set();
+  for (const country of ['RU', 'IR']) {
+    const { data, options, writes } = await publish({ ofacCountryCodes: [country] });
+    const expected = normalize(data._entityIndex);
+    await options.afterPublish(data, {});
+    const [, value] = writes.find(([key]) => key === 'sanctions:entities:v1');
+    assert.deepEqual(value.data, expected);
+    const { groupId } = value._seed;
+    assert.match(groupId, /^[0-9a-f-]{36}$/);
+    ids.add(groupId);
+    assert.deepEqual(value._seed, { fetchedAt: now, recordCount: expected.length,
+      sourceVersion: SANCTIONS_SOURCE_VERSION, schemaVersion: 1, state: 'OK', groupId });
+  }
+  assert.equal(ids.size, 2);
+});
+
 it('fails the run when the entity-index seed-meta carrying the miss counts is not saved', async () => {
   // writeSeedMeta reports a non-2xx metadata write as `false`, not a throw. If
   // the run finished anyway, the next run would read stale counts and restart
@@ -918,14 +944,20 @@ it('fails the run when the entity-index seed-meta carrying the miss counts is no
   await withLocalRedis(async ({ store }) => {
     const oldMeta = JSON.stringify({ fetchedAt: now, sourceState: 'ok', recordCount: 82 });
     store.set('seed-meta:sanctions:pressure', oldMeta);
+    store.set('seed-meta:sanctions:entities', oldMeta);
+    const redis = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const command = init?.body && JSON.parse(init.body);
+      if (command?.[0] === 'SET' && command[1] === 'seed-meta:sanctions:entities') return new Response(null, { status: 503 });
+      return redis(url, init);
+    };
     const { data, options } = await publish({ successes: ['CONSOLIDATED', SEMA_SOURCE, 'CSL', 'URP'], io: {
-      writeExtraKeyWithMeta: async (...args) => {
-        if (args[0] === 'sanctions:entities:v1') return false;
-        return writeExtraKeyWithMeta(...args);
-      },
+      writeExtraKeyWithMeta,
     } });
     await assert.rejects(runSeed('sanctions', 'pressure', 'sanctions:pressure:v1', async () => data, options),
       /seed-meta:sanctions:entities was not saved/);
+    assert.ok(JSON.parse(store.get('sanctions:entities:v1'))._seed.groupId);
+    assert.equal(store.get('seed-meta:sanctions:entities'), oldMeta);
     assert.equal(store.get('seed-meta:sanctions:pressure'), oldMeta, 'a failed count write must not claim completed freshness');
   });
 });
@@ -954,6 +986,9 @@ it('keeps the preceding canonical cohort and private baseline when the publicati
     const priorCanonical = JSON.stringify(buildEnvelope({ fetchedAt: now - 1, recordCount: 1,
       sourceVersion: SANCTIONS_SOURCE_VERSION, schemaVersion: 1, state: 'OK', data: { marker: 'prior canonical' } }));
     const priorState = JSON.stringify({ entryIds: ['SDN:1'], observedAt: String(now - 1) });
+    const priorIndex = JSON.stringify(buildEnvelope({ fetchedAt: now - 1, recordCount: 0,
+      sourceVersion: SANCTIONS_SOURCE_VERSION, schemaVersion: 1, state: 'OK_ZERO', groupId: randomUUID(), data: [] }));
+    store.set('sanctions:entities:v1', priorIndex);
     store.set('sanctions:pressure:v1', priorCanonical);
     store.set('sanctions:pressure:state:v1', priorState);
     data.datasetDate = String(now);
@@ -961,6 +996,7 @@ it('keeps the preceding canonical cohort and private baseline when the publicati
     await assert.rejects(runSeed('sanctions', 'pressure', 'sanctions:pressure:v1', async () => data, options),
       /Invalid canonical sanctions publication: Contradictory source cohort/);
     assert.equal(store.get('sanctions:pressure:v1'), priorCanonical);
+    assert.equal(store.get('sanctions:entities:v1'), priorIndex);
     assert.equal(store.get('sanctions:pressure:state:v1'), priorState);
     assert.equal(store.has('sanctions:source-snapshots:v1'), false);
     assert.equal(store.has('seed-meta:sanctions:pressure'), false);
