@@ -19,3 +19,23 @@ export const STORY_ALIAS_PUBLISH_SCRIPT = [
   'end',
   'return 1',
 ].join('\n');
+
+// Consecutive singletons only. KEYS[1] is the lease, ARGV[1] its token.
+// Each KEYS[i] has its own (possibly adopted) canonical in ARGV[i], then
+// one trailing TTL. Redis does not roll back earlier writes on Lua errors.
+export const STORY_ALIAS_SINGLETONS_SCRIPT = [
+  'local n = #KEYS',
+  "if n < 3 or n > 33 or #ARGV ~= n+1 or ARGV[1] == '' then return 0 end",
+  'local ttl = ARGV[n+1]',
+  "if #ttl > 9 or not ttl:match('^[1-9]%d*$') then return 0 end",
+  "local prefix = KEYS[1]:match('^(.*)story:alias:publish%-lock:v1$')",
+  "if not prefix or redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
+  "local base = prefix .. 'story:alias:v1:'",
+  'for i = 2, n do',
+  "  if KEYS[i]:sub(1, #base) ~= base or #KEYS[i] == #base or ARGV[i] == '' then return 0 end",
+  'end',
+  'for i = 2, n do',
+  "  redis.call('SET', KEYS[i], ARGV[i], 'EX', ttl)",
+  'end',
+  'return 1',
+].join('\n');
