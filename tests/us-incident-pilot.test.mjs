@@ -124,7 +124,7 @@ function retainedPilot(t, source, feed) {
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const { hostname } = new URL(url);
     if (hostname === 'earthquake.usgs.gov') return Response.json(source === USGS ? feed() : { type: 'FeatureCollection', features: [] });
-    if (hostname === 'www.cbsnews.com') return new Response(feed());
+    if (hostname === 'www.cbsnews.com') return new Response(feed(new URL(url).pathname));
     if (hostname !== 'redis.invalid') return new Response('<rss><channel></channel></rss>');
     return Response.json(JSON.parse(init.body).map(cmd => {
       if (cmd[0] === 'HDEL') for (const id of cmd.slice(2)) buckets.get(cmd[1]).delete(id);
@@ -157,7 +157,11 @@ test('CBS corrections remove obsolete locations without retaining new out-of-sco
     <pubDate>${new Date(time + offset).toUTCString()}</pubDate></item>`;
   const original = item('Shooting in Chicago', 0);
   let items = original + item('Shooting near Chicago', 0, 'other') + item('Shooting in Chicago', -1000, 'other');
-  const { publish, rows } = retainedPilot(t, CBS, () => `<rss><channel>${items}</channel></rss>`);
+  let miami = '';
+  const { publish, rows } = retainedPilot(t, CBS, path => {
+    const edition = path.startsWith('/chicago/') ? items : path.startsWith('/miami/') ? miami : '';
+    return `<rss><channel>${edition}</channel></rss>`;
+  });
   assert.equal((await publish()).length, 1);
   assert.equal(rows().length, 1);
   items = original + item('Shooting near Chicago', 0);
@@ -170,7 +174,23 @@ test('CBS corrections remove obsolete locations without retaining new out-of-sco
   assert.equal((await publish()).length, 0);
   items = original;
   assert.equal((await publish()).length, 0);
-  items = item('Shooting in Miami', 3000);
+  items = '';
+  miami = item('Shooting in Miami', 3000);
+  assert.equal((await publish())[0].location.label, 'Miami');
+  miami = '';
+  items = item('Shooting in Chicago', 3000);
+  assert.equal((await publish()).length, 0);
+  items = item('Shooting in Chicago', 4000) + item('Police investigate shooting in Chicago', 4000);
+  assert.equal((await publish())[0].location.label, 'Chicago');
+  items = item('Shooting in Chicago', 5000);
+  miami = item('Shooting in Miami', 5000);
+  assert.equal((await publish()).length, 0);
+  items = item('Shooting in Miami', 6000);
+  miami = item('Shooting in Chicago', 6000);
+  assert.equal((await publish()).length, 0);
+  miami = '';
+  assert.equal((await publish()).length, 0);
+  items = item('Shooting in Miami', 7000);
   assert.equal((await publish())[0].location.label, 'Miami');
 });
 

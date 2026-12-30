@@ -601,6 +601,7 @@ export async function seedEuPublicSafetyReports() {
     let newestPublishedAt = null;
 
     const candidates = [];
+    const cbsLocations = new Map();
     for (const { block, isAtom, quake, withdrawal } of blocks) {
       if (withdrawal) {
         const id = computeScheduledReportId(USGS, withdrawal.canonicalUrl);
@@ -632,8 +633,17 @@ export async function seedEuPublicSafetyReports() {
       if (!isAllowedHost(host, spec.allowedLinkHosts)) { reject('host'); continue; }
 
       const clampedPubMs = Math.min(pubMs, writeNow);
-      const outsidePilot = spec.sourceId === CBS && !usLocality(title);
-      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs, outsidePilot });
+      // All copies of one CBS version must agree, including across scheduled runs.
+      let cbsVersion;
+      if (spec.sourceId === CBS) {
+        cbsVersion = `${clampedPubMs}:${canonicalUrl}`;
+        const label = usLocality(title)?.label;
+        const stored = globalExistingById.get(computeScheduledReportId(CBS, canonicalUrl))?.report;
+        const conflict = (cbsLocations.has(cbsVersion) && cbsLocations.get(cbsVersion) !== label)
+          || (stored?.sourcePublishedAt === clampedPubMs && usLocality(stored.title)?.label !== label);
+        cbsLocations.set(cbsVersion, conflict ? null : label);
+      }
+      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs, cbsVersion });
     }
 
     if (fetched.malformed || (blocks.some(b => !b.withdrawal) && !candidates.length)) {
@@ -667,14 +677,13 @@ export async function seedEuPublicSafetyReports() {
     }
     candidates.sort((a, b) => spec.sourceId === USGS
       ? Number(b.correctionId) - Number(a.correctionId)
-      : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl)
-        // At equal timestamps, conflicting CBS sections cannot establish a location.
-        || Number(b.outsidePilot) - Number(a.outsidePilot));
+      : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
     const seen = new Set();
     const excludedCbsUrls = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
-    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId, outsidePilot } of candidates) {
+    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId, cbsVersion } of candidates) {
+      const outsidePilot = spec.sourceId === CBS && !cbsLocations.get(cbsVersion);
       const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
       const prior = globalExistingById.get(reportId);
       if (outsidePilot && !prior) excludedCbsUrls.add(canonicalUrl);
