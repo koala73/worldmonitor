@@ -27,7 +27,7 @@ function installIndex(t: test.TestContext, raw: unknown = index, fail = false) {
   process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
   const requests: string[] = [];
   const redis = {
-    raw, fail, requests,
+    raw, fail, requests, getDelayMs: 0,
     probe: async (prefix: string) => Response.json([{ result: prefix }]),
   };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -42,6 +42,7 @@ function installIndex(t: test.TestContext, raw: unknown = index, fail = false) {
     }
     requests.push(url === 'https://redis.screen.test/get/sanctions%3Aentities%3Av1' ? 'GET' : url);
     if (redis.fail) throw new Error('Redis unavailable');
+    if (redis.getDelayMs) await new Promise(resolve => setTimeout(resolve, redis.getDelayMs));
     return Response.json({ result: redis.raw == null ? null : JSON.stringify(redis.raw) });
   }) as typeof fetch;
   t.after(async () => {
@@ -144,6 +145,24 @@ async function stallProbe(t: test.TestContext, signal?: AbortSignal, fail = fals
   return { redis, active, resume: release.resolve };
 }
 
+test('a waiter verifies the new generation after a slow probe and successful fallback GET', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  t.mock.method(performance, 'now', () => Date.now() - 1000);
+  const { redis, active, resume } = await stallProbe(t, undefined, true);
+  const waiting = lookup('Unrelated Alias');
+  redis.raw = publication([{ ...index[0], id: 'SDN:7' }]);
+  redis.getDelayMs = REDIS_OP_TIMEOUT_MS - 1;
+  t.mock.timers.tick(REDIS_OP_TIMEOUT_MS);
+  resume();
+  await setImmediate();
+  assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GET']);
+  t.mock.timers.tick(redis.getDelayMs);
+  redis.getDelayMs = 0;
+  assert.equal((await active).results[0]?.id, 'SDN:7');
+  assert.equal((await waiting).results[0]?.id, 'SDN:7');
+  assert.deepEqual(redis.requests, ['GET', 'GETRANGE', 'GET', 'GETRANGE']);
+});
+
 test('cancelled and expired callers leave a stalled queue immediately without reading Redis', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
   const { redis, active, resume } = await stallProbe(t);
@@ -157,7 +176,7 @@ test('cancelled and expired callers leave a stalled queue immediately without re
     cancelled.abort();
     await setImmediate();
     assert.deepEqual(outcomes, ['unavailable', 'unavailable']);
-    t.mock.timers.tick(REDIS_OP_TIMEOUT_MS);
+    t.mock.timers.tick(2 * REDIS_OP_TIMEOUT_MS);
     await setImmediate();
     assert.deepEqual(outcomes, ['unavailable', 'unavailable', 'unavailable']);
     assert.deepEqual(redis.requests, ['GET', 'GETRANGE']);
@@ -178,7 +197,7 @@ test('an overdue caller skips its turn even when the timer has not fired, and ha
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
   const { redis, active, resume } = await stallProbe(t);
   const expired = lookup('Test Person');
-  t.mock.timers.setTime(1000 + REDIS_OP_TIMEOUT_MS);
+  t.mock.timers.setTime(1000 + 2 * REDIS_OP_TIMEOUT_MS);
   redis.raw = publication([{ ...index[0], id: 'SDN:8' }]);
   const live = lookup('Test Person');
   resume();

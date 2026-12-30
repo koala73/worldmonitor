@@ -10,6 +10,9 @@ import { sanctionsIndexRecords, screenSanctions, type SanctionsIndexRecord } fro
 import { authoritiesForSourceLists, normalizeSanctionsAuthority } from '../../../../shared/sanctions-attribution';
 
 const ENTITY_INDEX_KEY = 'sanctions:entities:v1';
+// Allow one reader's GETRANGE and fallback GET. After admission the caller
+// still needs its own proof, with separate Redis operation timeouts.
+const INDEX_QUEUE_WAIT_MS = 2 * REDIS_OP_TIMEOUT_MS;
 const GROUP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const INDEX_FIELDS = new Set(['id', 'name', 'et', 'cc', 'pr', 'al', 'ids', 'sl']);
 
@@ -83,11 +86,11 @@ async function currentIndex(signal?: AbortSignal): Promise<SanctionsIndexRecord[
   if (signal?.aborted) return [];
   let deadline: { wall: number; elapsed: number } | undefined;
   if (reading) {
-    deadline = { wall: Date.now() + REDIS_OP_TIMEOUT_MS, elapsed: performance.now() + REDIS_OP_TIMEOUT_MS };
+    deadline = { wall: Date.now() + INDEX_QUEUE_WAIT_MS, elapsed: performance.now() + INDEX_QUEUE_WAIT_MS };
     const admitted = await new Promise<boolean>(resolve => {
       const wake = () => finish(true);
       const cancel = () => finish(false);
-      const timer = setTimeout(cancel, REDIS_OP_TIMEOUT_MS);
+      const timer = setTimeout(cancel, INDEX_QUEUE_WAIT_MS);
       function finish(acquired: boolean) {
         waiters.delete(wake);
         clearTimeout(timer);
