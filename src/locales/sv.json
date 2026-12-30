@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-aviseringar",
-    "message": "Telegram-meddelanden är pausade. Bekräfta din chatt i meddelandeinställningarna.",
+    "message": "Telegram-aviseringar är pausade. Bekräfta din chatt i aviseringsinställningarna.",
     "action": "Anslut Telegram igen"
   },
   "connectivity": {
@@ -6313,8 +6313,8 @@
     }
   },
   "emailReconnect": {
-    "label": "E-postmeddelanden",
-    "message": "E-postmeddelanden är pausade. Länka e-postadressen för ditt konto i meddelandeinställningarna.",
+    "label": "E-postaviseringar",
+    "message": "E-postaviseringar är pausade. Länka e-postadressen för ditt konto i aviseringsinställningarna.",
     "action": "Återanslut e-post"
   }
 }
