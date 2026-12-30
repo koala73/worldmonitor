@@ -8,6 +8,7 @@ import { seedEuPublicSafetyReports } from '../scripts/seed-eu-public-safety-repo
 
 test('CBS requires one explicit site even when the other place is outside the pilot', () => {
   for (const title of [
+    'Flooding hits Pennsylvania and spreads across New Jersey',
     'Flooding in New Jersey and Pennsylvania', 'Flooding across New Jersey, Pennsylvania and Delaware',
     'Flooding in Pennsylvania and across New Jersey', 'Storms across South Florida into Georgia',
     'Flooding in New Jersey. Delaware also affected', 'Flooding in Boston and in Chicago',
@@ -168,6 +169,8 @@ test('CBS rules exclude court follow-ups while retaining current incidents', asy
   const titles = ['Man convicted of shooting in Chicago', 'Man sentenced to prison for shooting in Chicago',
     'Man pleads guilty to shooting in Chicago', 'Man previously convicted of robbery sentenced for shooting in Chicago',
     'Man convicted of robbery that left two killed during shooting in Chicago',
+    'Man on trial for shooting in Chicago',
+    'Bomb threat evacuates courthouse as murder trial begins in Chicago',
     'Man convicted of robbery killed during shooting in Chicago',
     'Police investigate shooting in Chicago', 'Man previously convicted of robbery arrested after shooting in Chicago'];
   const { publish, rows } = retainedPilot(t, CBS, path => path.startsWith('/chicago/')
@@ -177,8 +180,8 @@ test('CBS rules exclude court follow-ups while retaining current incidents', asy
     : '<rss><channel/></rss>');
   const incidents = await publish();
   assert.equal(rows().length, titles.length);
-  assert.equal(incidents.length, 3);
-  assert.deepEqual(incidents.flatMap(i => i.sources.map(s => s.originalTitle)).sort(), titles.slice(-3).sort());
+  assert.equal(incidents.length, 4);
+  assert.deepEqual(incidents.flatMap(i => i.sources.map(s => s.originalTitle)).sort(), titles.slice(-4).sort());
 });
 
 test('CBS corrections remove obsolete locations without retaining new out-of-scope stories', async t => {

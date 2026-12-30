@@ -60,6 +60,7 @@ export function usQuakes(text) {
   return { blocks: [...latest.values()], generated };
 }
 
+const stateInPrefix = /\b(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|District of Columbia)\b/i;
 const regions = [
   ['New Jersey', 'NJ', 160], ['Los Angeles County', 'CA', 110], ['South Florida', 'FL', 250],
 ];
@@ -79,7 +80,7 @@ export function usLocality(title) {
   if (parts.length !== 3 || /\b(?:near|from|between|toward|into)\b/i.test(parts[0])) return;
   const site = parts[2].replace(/[.!?]$/, '')
     .replace(/, (?:police|officials|authorities|firefighters) (?:say|said|report|reported)$/i, '');
-  if ([...cities, ...regions].some(([name]) => parts[0].includes(name))) return;
+  if (stateInPrefix.test(parts[0]) || [...cities, ...regions].some(([name]) => parts[0].includes(name))) return;
   const region = regions.find(([name]) => site === name);
   if (region) {
     const [label, admin1, uncertaintyRadiusKm] = region;

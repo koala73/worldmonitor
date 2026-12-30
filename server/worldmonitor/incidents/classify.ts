@@ -86,6 +86,19 @@ const BUILDING_DATE_RE = new RegExp(
 // Apply these to headlines only. Excerpts often describe a previous event.
 const ENGLISH_COURT_FOLLOWUP_RE =
   /\b(?:convicted (?:of|for|in)|sentenced (?:to|for|in)|(?:pleads?|pleaded|pled|found) (?:not )?guilty|acquitted (?:of|in)|on trial for|trial (?:begins|opens|starts) (?:for|in))\b/;
+
+function isEnglishCourtFollowup(title: string): boolean {
+  // A trial can be the setting for a new emergency. Keep any court action
+  // in the main clause, and ignore only the background trial clause.
+  const main = title.split(/\b(?:as|while|during) (?:[a-z-]+ ){0,4}trial\b/, 1)[0]!;
+  const headline = /\b(?:evacuates?|evacuated|forces? evacuation|prompts? lockdown|injures?|kills?)\b/.test(main) ? main : title;
+  // A conviction can identify the person affected by the new incident.
+  return ENGLISH_COURT_FOLLOWUP_RE.test(headline.replace(
+    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)\b)/g,
+    '',
+  ));
+}
+
 const FRENCH_FOLLOWUP_RE =
   /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
 // "Être agressé dans la rue" is advice or fear unless it just happened ("vient
@@ -646,14 +659,7 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
-    // A prior conviction can describe a suspect in a new incident. Keep
-    // other court actions in the headline eligible for the follow-up rule.
-    (localizedText.language === 'en' && ENGLISH_COURT_FOLLOWUP_RE.test(
-      title.replace(
-        /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)\b)/g,
-        '',
-      ),
-    )) ||
+    (localizedText.language === 'en' && isEnglishCourtFollowup(title)) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
     (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||
