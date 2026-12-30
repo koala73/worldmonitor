@@ -11925,6 +11925,11 @@ function processAisPosition(record, feed) {
   // a live peer feed never masks real AIS silence.
   const blindMs = sharedBlindMs(feed);
   if (blindMs) {
+    // A fix the cap evicted would have shifted forward too, so a count still
+    // held back for an eviction stays held back for the outage as well.
+    if (lastFixCapBlindUntil > now) {
+      lastFixCapBlindUntil = Math.min(lastFixCapBlindUntil + blindMs, now + LAST_FIX_RETENTION_MS + 10 * 60 * 1000);
+    }
     // cleanupAggregates evicts from the front of vesselLastFixSeen, so the map
     // must stay oldest first. Shifting one feed's fixes breaks that order, so
     // merge the shifted fixes back in among the others. Each group is already
