@@ -639,8 +639,8 @@ const SERVED_OPEN_DATA_FILES = new Set(['index.json', 'latest.json', 'latest.csv
 function isServedOpenDataDownload(pathname) {
   if (!pathname.startsWith(CHOKEPOINT_OPEN_DATA.basePath)) return false;
   const config = JSON.parse(readFileSync(join(repoRoot, 'vercel.json'), 'utf8'));
-  const rewrite = config.rewrites.find((entry) => entry.destination.startsWith('/api/open-data-chokepoints?'));
-  assert.ok(rewrite, 'vercel.json must rewrite the chokepoint open dataset to its handler');
+  const rewrite = config.rewrites.find((entry) => entry.source.startsWith(CHOKEPOINT_OPEN_DATA.basePath));
+  assert.ok(rewrite?.destination.startsWith('/api/open-data-chokepoints?'), 'vercel.json must rewrite the chokepoint open dataset to its handler');
   const [prefix, pattern] = rewrite.source.split(':file');
   assert.equal(prefix, CHOKEPOINT_OPEN_DATA.basePath, 'the open dataset rewrite must cover the advertised base path');
   const file = pathname.slice(prefix.length);
@@ -650,11 +650,11 @@ function isServedOpenDataDownload(pathname) {
 describe('open dataset download exemption', () => {
   it('covers only files the handler serves without a date lookup', () => {
     for (const file of SERVED_OPEN_DATA_FILES) {
-      assert.equal(isServedOpenDataDownload(`/data/v1/chokepoints/${file}`), true, file);
+      assert.equal(isServedOpenDataDownload(`/data/v2/chokepoints/${file}`), true, file);
     }
     const datedFile = `${new Date().toISOString().slice(0, 10)}.json`;
     for (const file of ['missing.json', datedFile, 'latest.xml', 'README.md']) {
-      assert.equal(isServedOpenDataDownload(`/data/v1/chokepoints/${file}`), false, file);
+      assert.equal(isServedOpenDataDownload(`/data/v2/chokepoints/${file}`), false, file);
     }
     assert.equal(isServedOpenDataDownload('/chokepoints/status.json'), false);
   });
@@ -4550,20 +4550,20 @@ describe('crawlable corpus generator', () => {
       assert.deepEqual(
         archiveDataset.distribution.map((item) => [item.encodingFormat, item.contentUrl]),
         [
-          ['application/json', 'https://www.worldmonitor.app/data/v1/chokepoints/latest.json'],
-          ['text/csv', 'https://www.worldmonitor.app/data/v1/chokepoints/latest.csv'],
+          ['application/json', 'https://www.worldmonitor.app/data/v2/chokepoints/latest.json'],
+          ['text/csv', 'https://www.worldmonitor.app/data/v2/chokepoints/latest.csv'],
         ],
       );
-      assert.equal(archiveDataset.url, 'https://www.worldmonitor.app/data/v1/chokepoints/README.md');
+      assert.equal(archiveDataset.url, 'https://www.worldmonitor.app/data/v2/chokepoints/README.md');
       const openDataSection = chokepointsDocument.querySelector('[data-chokepoint-open-data]');
       assert.match(openDataSection?.textContent ?? '', /CC BY 4\.0/);
       assert.equal(openDataSection.querySelector('a[rel="license"]')?.getAttribute('href'), OPEN_DATA_LICENSE.url);
       assert.deepEqual(
         [...chokepointsDocument.querySelectorAll('[data-chokepoint-open-data-files] a')].map((link) => link.getAttribute('href')),
-        ['latest.json', 'latest.csv', 'index.json', 'README.md', 'schema.json'].map((name) => `/data/v1/chokepoints/${name}`),
+        ['latest.json', 'latest.csv', 'index.json', 'README.md', 'schema.json'].map((name) => `/data/v2/chokepoints/${name}`),
       );
       for (const name of ['README.md', 'schema.json']) {
-        assert.ok(existsSync(join(repoRoot, 'public/data/v1/chokepoints', name)), `${name} is a committed static file`);
+        assert.ok(existsSync(join(repoRoot, 'public/data/v2/chokepoints', name)), `${name} is a committed static file`);
       }
       for (const [index, listEntry] of chokepointItemList.itemListElement.entries()) {
         const visibleRow = chokepointRows[index];

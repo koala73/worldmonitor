@@ -99,7 +99,7 @@ describe('open data chokepoint snapshot schema', () => {
       ROW_FIELDS.map((field) => field.name),
       ROW_NAMES,
     );
-    assert.equal(SCHEMA_VERSION, '1.0.0');
+    assert.equal(SCHEMA_VERSION, '2.0.0');
     assert.deepEqual(buildJsonSchema().properties.chokepoints.items.required, ROW_NAMES);
     assert.deepEqual(Object.keys(buildSnapshot(fixtureBody, OPTIONS)), [
       'schema_version',
@@ -132,6 +132,18 @@ describe('open data chokepoint snapshot schema', () => {
     assert.deepEqual(flowRatio.type, ['number', 'null']);
     assert.equal(flowRatio.minimum, 0);
     assert.equal(flowRatio.maximum, 1.5);
+  });
+
+  // #13158: v2 exists because disruption_score stopped counting AIS congestion.
+  it('publishes v2 under /data/v2 and says what disruption_score now counts', () => {
+    const snapshot = buildSnapshot(fixtureBody, OPTIONS);
+    assert.equal(snapshot.readme_url, 'https://www.worldmonitor.app/data/v2/chokepoints/README.md');
+    assert.equal(buildJsonSchema().$id, 'https://www.worldmonitor.app/data/v2/chokepoints/schema.json');
+    const score = buildJsonSchema().properties.chokepoints.items.properties.disruption_score.description;
+    assert.match(score, /navigational warnings/);
+    assert.match(score, /AIS congestion is not an input/);
+    assert.doesNotMatch(ATTRIBUTION, /aisstream/i);
+    assert.match(ATTRIBUTION, /Pelyr/);
   });
 
   it('grants CC BY 4.0 in every file and pins the grant and attribution in the schema', () => {
@@ -451,7 +463,7 @@ describe('open data chokepoint files', () => {
       assert.equal(dated, `${JSON.stringify(first, null, 2)}\n`);
       assert.equal(await readFile(join(dir, 'latest.csv'), 'utf8'), await readFile(join(dir, '2026-09-10.csv'), 'utf8'));
       assert.deepEqual(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')), {
-        schema_version: '1.0.0',
+        schema_version: '2.0.0',
         dataset: 'worldmonitor-chokepoint-status',
         latest: '2026-09-10',
         dates: ['2026-09-10'],
@@ -459,7 +471,7 @@ describe('open data chokepoint files', () => {
 
       await writeSnapshotFiles(dir, buildSnapshot(fixtureBody, { snapshotDate: '2026-09-11', generatedAt: '2026-09-11T07:00:00.000Z' }));
       const index = {
-        schema_version: '1.0.0',
+        schema_version: '2.0.0',
         dataset: 'worldmonitor-chokepoint-status',
         latest: '2026-09-11',
         dates: ['2026-09-10', '2026-09-11'],

@@ -7,7 +7,7 @@ description: "使用 TypeScript 或 curl 通过 CC BY 4.0 每日开放数据集�
 
 ## 1. 免密钥 TypeScript 工具（CC BY 4.0 每日开放数据集）
 
-通过每日更新的 CC BY 4.0 开放数据集，**无需 API 密钥、无需账号、支持跨域（`CORS: *`）**即可直接接入（详见 [数据集说明与 Schema](https://www.worldmonitor.app/data/v1/chokepoints/README.md)）：
+通过每日更新的 CC BY 4.0 开放数据集，**无需 API 密钥、无需账号、支持跨域（`CORS: *`）**即可直接接入（详见 [数据集说明与 Schema](https://www.worldmonitor.app/data/v2/chokepoints/README.md)）：
 
 ```ts
 export interface ChokepointRow {
@@ -25,7 +25,7 @@ export interface ChokepointRow {
 }
 
 export async function getChokepointStatusOpenData(chokepointId?: string) {
-  const res = await fetch('https://www.worldmonitor.app/data/v1/chokepoints/latest.json', {
+  const res = await fetch('https://www.worldmonitor.app/data/v2/chokepoints/latest.json', {
     headers: { 'User-Agent': 'chokepoint-agent-tool/1.0 (+https://example.com)' },
     signal: AbortSignal.timeout(10_000),
   });
@@ -48,10 +48,10 @@ export async function getChokepointStatusOpenData(chokepointId?: string) {
 
 除 `latest.json` 外，每个 UTC 日还会同步发布：
 
-- 最新 JSON：`https://www.worldmonitor.app/data/v1/chokepoints/latest.json`
-- 最新 CSV：`https://www.worldmonitor.app/data/v1/chokepoints/latest.csv`
-- 日期索引：`https://www.worldmonitor.app/data/v1/chokepoints/index.json`
-- JSON Schema：`https://www.worldmonitor.app/data/v1/chokepoints/schema.json`
+- 最新 JSON：`https://www.worldmonitor.app/data/v2/chokepoints/latest.json`
+- 最新 CSV：`https://www.worldmonitor.app/data/v2/chokepoints/latest.csv`
+- 日期索引：`https://www.worldmonitor.app/data/v2/chokepoints/index.json`
+- JSON Schema：`https://www.worldmonitor.app/data/v2/chokepoints/schema.json`
 
 ## 2. 5 分钟实时 REST API 与沙盒响应
 

@@ -24,14 +24,18 @@ import { isMainModule } from './lib/main-module.mjs';
 
 loadEnvFile(import.meta.url, { only: ['WORLDMONITOR_API_KEY', 'API_BASE', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'] });
 
-export const SCHEMA_VERSION = '1.0.0';
+// 2.0.0 (#13158): disruption_score stopped counting AIS congestion, a changed
+// meaning, so the files moved to /data/v2. /data/v1 stays served, frozen at its
+// last day, from its own Redis keys.
+export const SCHEMA_VERSION = '2.0.0';
 export const DATASET_ID = 'worldmonitor-chokepoint-status';
 export const DEFAULT_API_BASE = 'https://www.worldmonitor.app';
 export const RPC_PATH = '/api/supply-chain/v1/get-chokepoint-status';
-export const DEFAULT_OUT_DIR = 'public/data/v1/chokepoints';
+export const DATASET_PATH = '/data/v2/chokepoints';
+export const DEFAULT_OUT_DIR = `public${DATASET_PATH}`;
 export const LICENSE = Object.freeze({ spdx: 'CC-BY-4.0', url: 'https://creativecommons.org/licenses/by/4.0/' });
 export const ATTRIBUTION =
-  'WorldMonitor (https://www.worldmonitor.app). Scores and statuses are computed by WorldMonitor from IMF PortWatch, NGA Maritime Safety Information, and AIS data via aisstream.io.';
+  'WorldMonitor (https://www.worldmonitor.app). Scores and statuses are computed by WorldMonitor from IMF PortWatch, NGA Maritime Safety Information, and AIS data from Pelyr (pelyr.com).';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_USER_AGENT =
@@ -61,7 +65,8 @@ export const ROW_FIELDS = [
     nullable: false,
     minimum: 0,
     maximum: 100,
-    description: 'WorldMonitor composite disruption score, 0 (none) to 100 (severe).',
+    description:
+      'WorldMonitor composite disruption score, 0 (none) to 100 (severe): an editorial threat baseline, NGA navigational warnings, and a PortWatch transit-collapse bonus. AIS congestion is not an input.',
     from: (cp) => cp.disruptionScore,
   },
   {
@@ -170,9 +175,9 @@ export const WITHHELD_FIELDS = [
   { api_field: 'transitSummary.riskSummary', reason: 'Third-party prose. The API already blanks it.', upstream: CORRIDORRISK },
   { api_field: 'transitSummary.riskReportAction', reason: 'Third-party prose. The API already blanks it.', upstream: CORRIDORRISK },
   { api_field: 'description', reason: 'Editorial prose, not data.', upstream: 'WorldMonitor editorial' },
-  { api_field: 'affectedRoutes', reason: 'Static reference list, out of v1 scope.', upstream: 'WorldMonitor chokepoint registry' },
-  { api_field: 'directions', reason: 'Static reference list, out of v1 scope.', upstream: 'WorldMonitor chokepoint registry' },
-  { api_field: 'directionalDwt', reason: 'Deprecated per-direction tonnage, out of v1 scope.', upstream: PORTWATCH },
+  { api_field: 'affectedRoutes', reason: 'Static reference list, out of scope.', upstream: 'WorldMonitor chokepoint registry' },
+  { api_field: 'directions', reason: 'Static reference list, out of scope.', upstream: 'WorldMonitor chokepoint registry' },
+  { api_field: 'directionalDwt', reason: 'Deprecated per-direction tonnage, out of scope.', upstream: PORTWATCH },
 ];
 
 // Every API field a row reads, by dotted path. Together with WITHHELD_FIELDS it
@@ -260,7 +265,7 @@ export function buildSnapshot(apiResponse, { snapshotDate, generatedAt } = {}) {
     source_fetched_at: apiResponse.fetchedAt,
     upstream_unavailable: apiResponse.upstreamUnavailable === true,
     methodology_url: `${DEFAULT_API_BASE}/docs/methodology/chokepoints`,
-    readme_url: `${DEFAULT_API_BASE}/data/v1/chokepoints/README.md`,
+    readme_url: `${DEFAULT_API_BASE}${DATASET_PATH}/README.md`,
     license: { ...LICENSE },
     attribution: ATTRIBUTION,
     chokepoints: chokepoints.map(projectRow).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
@@ -324,7 +329,7 @@ export function buildJsonSchema() {
   };
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
-    $id: `${DEFAULT_API_BASE}/data/v1/chokepoints/schema.json`,
+    $id: `${DEFAULT_API_BASE}${DATASET_PATH}/schema.json`,
     title: 'WorldMonitor chokepoint status snapshot',
     type: 'object',
     required: Object.keys(properties),
@@ -396,17 +401,17 @@ export async function writeSnapshotFiles(outDir, snapshot) {
 }
 
 // Redis is the published store: api/open-data-chokepoints.js serves
-// /data/v1/chokepoints/* from these keys. A day key holds the exact JSON and
+// /data/v2/chokepoints/* from these keys. A day key holds the exact JSON and
 // CSV bytes for that date. The index key holds the exact index.json bytes, and
 // its dates list is the archive manifest the publisher plans against. Neither
 // carries a TTL: the archive is permanent.
 export const REDIS_KEYS = Object.freeze({
-  index: 'open-data:chokepoints:v1:index',
-  dayPrefix: 'open-data:chokepoints:v1:day:',
-  seedMeta: 'seed-meta:open-data:chokepoints',
+  index: 'open-data:chokepoints:v2:index',
+  dayPrefix: 'open-data:chokepoints:v2:day:',
+  seedMeta: 'seed-meta:open-data:chokepoints:v2',
   // Durable "has ever published" marker: /api/health reads a missing seed-meta
   // as pending only while this is absent (#10284).
-  activation: 'seed-activated:open-data:chokepoints',
+  activation: 'seed-activated:open-data:chokepoints:v2',
 });
 const SEED_META_TTL_SECONDS = 7 * 86_400;
 

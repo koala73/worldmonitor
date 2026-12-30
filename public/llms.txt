@@ -19,7 +19,7 @@ As of 2026-12-28 (weekly snapshot).
 - [Crisis trackers](https://www.worldmonitor.app/crises/): 18 trackers, each a fixed set of countries (World Monitor crisis registry; 2026-12-28)
 - [Military aircraft tracked](https://www.worldmonitor.app/tools/live-military-flights/): 27 worldwide at 04:55 UTC (adsb.lol (ODbL, [adsb.lol](https://adsb.lol/)) and Wingbits; 2026-12-28)
 
-Cite as World Monitor (https://www.worldmonitor.app) with the page and its date. The [chokepoint dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](https://www.worldmonitor.app/docs/terms). UCDP and IMF PortWatch figures remain their owners'.
+Cite as World Monitor (https://www.worldmonitor.app) with the page and its date. The [chokepoint dataset](https://www.worldmonitor.app/data/v2/chokepoints/README.md) is CC BY 4.0; other pages fall under the [Terms](https://www.worldmonitor.app/docs/terms). UCDP and IMF PortWatch figures remain their owners'.
 
 ## Common questions this site answers
 
@@ -135,7 +135,7 @@ A comparison hub plus 21 pages. Each comparison matrix starts with 11 common col
 - [Global Intelligence Glossary](https://www.worldmonitor.app/blog/glossary/): Definitions of the scoring indices (CII, CRI), detection signals (geographic convergence, focal points), maritime chokepoints, and OSINT methodology terms — one citable DefinedTerm page per concept
 - [Research Reports](https://www.worldmonitor.app/research/): Original, source-backed research built from committed data snapshots with downloadable CSV/JSON, per-figure provenance, and stable citation guidance
 - [Forecast Accuracy Scorecard](https://www.worldmonitor.app/accuracy/): The standing forecast-resolution record: the forecast track record, its current status and methodology, and a machine-readable JSON distribution
-- [Chokepoint Status Open Dataset](https://www.worldmonitor.app/data/v1/chokepoints/README.md): Daily status of every tracked maritime chokepoint as [JSON](https://www.worldmonitor.app/data/v1/chokepoints/latest.json) and [CSV](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv), with a JSON Schema and a datasheet. Free to reuse under CC BY 4.0 with attribution, no key required
+- [Chokepoint Status Open Dataset](https://www.worldmonitor.app/data/v2/chokepoints/README.md): Daily status of every tracked maritime chokepoint as [JSON](https://www.worldmonitor.app/data/v2/chokepoints/latest.json) and [CSV](https://www.worldmonitor.app/data/v2/chokepoints/latest.csv), with a JSON Schema and a datasheet. Free to reuse under CC BY 4.0 with attribution, no key required
 - [Monitor the Situation](https://www.worldmonitor.app/monitor-the-situation/): One live board of current headlines, the 18 crisis trackers grouped by region, shipping chokepoint status and internet outages, each reading stamped with the time it was taken
 
 ## Key Features

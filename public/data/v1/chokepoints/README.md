@@ -1,5 +1,7 @@
 # WorldMonitor chokepoint status, daily open dataset
 
+> **Frozen.** This is version 1.0.0. It is no longer updated: the disruption score stopped counting AIS congestion, a changed meaning, so new snapshots are published as version 2 at [`/data/v2/chokepoints/`](https://www.worldmonitor.app/data/v2/chokepoints/README.md). The files here stay online unchanged, and `index.json` lists the last date. The rest of this page describes version 1 as it was published.
+
 License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Use it, redistribute it, build on it, and credit WorldMonitor. See "License" below.
 
 One row per maritime chokepoint per UTC day. Each row holds the disruption score, the traffic-light status, the war-risk tier, and the counts and flags that WorldMonitor computes for that chokepoint. WorldMonitor computes every value in this dataset. Raw values from third-party feeds are withheld (see "Withheld fields").
@@ -75,7 +77,7 @@ Columns appear in this order in both JSON and CSV. The CSV adds `snapshot_date` 
 | `lat` | number | Latitude of the reference point, decimal degrees. |
 | `lon` | number | Longitude of the reference point, decimal degrees. |
 | `status` | `green`, `yellow`, `red` | Badge for `disruption_score`: green below 20, yellow 20 to 49, red 50 and above. Not an operational open or closed flag. |
-| `disruption_score` | integer 0 to 100 | WorldMonitor composite score. Inputs: an editorial threat baseline, the count of NGA navigational warnings, and a transit-collapse bonus from the IMF PortWatch series. The AIS congestion column is context and does not enter the score. |
+| `disruption_score` | integer 0 to 100 | WorldMonitor composite score. Inputs: an editorial threat baseline, the count of NGA navigational warnings, the highest AIS congestion severity, and a transit-collapse bonus from the IMF PortWatch series. |
 | `war_risk_tier` | `unspecified`, `normal`, `elevated`, `high`, `critical`, `war_zone` | WorldMonitor editorial tier, informed by Lloyd's Joint War Committee listed areas and open-source reporting. |
 | `congestion_level` | `normal`, `low`, `elevated`, `high`, or null | AIS-derived congestion. Null when the AIS snapshot was unavailable. |
 | `active_warnings` | integer | NGA navigational warnings WorldMonitor matched to the chokepoint. |
