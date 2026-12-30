@@ -85,6 +85,104 @@ function mockRedisPipeline(t, handler) {
   });
 }
 
+const recentFrance = { ...report, sourcePublishedAt: now, ingestedAt: now };
+function livePair(jev, gemini = jev) {
+  const calls = [];
+  return {
+    apiKey: 'fixture', now: () => now, calls,
+    async fetchFn(_, init) {
+      const input = JSON.parse(init.body);
+      calls.push(input);
+      const choice = input.model.startsWith('google/') ? gemini : jev;
+      if (choice instanceof Error) throw choice;
+      return Response.json({ answers: { incident: { choice } } });
+    },
+  };
+}
+
+test('France consensus adds missed incidents, reuses private decisions and rolls back to rules', async () => {
+  const missed = { ...recentFrance, title: 'Un homme grièvement touché à Paris' };
+  const live = livePair('security_threat');
+  const baseline = await produceIncidents(reader([missed]), now);
+  assert.equal(baseline.store.incidents.length, 0);
+  const first = await produceIncidents(reader([missed]), now, undefined, live);
+  assert.equal(first.store.incidents[0].incidentClass, 'security_threat');
+  assert.equal(first.store.incidents[0].location.countryCode, 'FR');
+  assert.equal(live.calls.length, 2);
+  assert.equal(new Set(live.calls.map(c => c.model)).size, 2);
+  assert.equal(live.calls[0].state, missed.title);
+  assert.doesNotMatch(JSON.stringify(first.store), /franceConsensusV1|fixture/);
+  const again = await produceIncidents(reader([missed], first), now, undefined, live);
+  assert.deepEqual(again, first);
+  assert.equal(live.calls.length, 2);
+  assert.deepEqual(await produceIncidents(reader([missed], again), now), baseline);
+  const revised = await produceIncidents(reader([recentFrance], first), now, undefined, livePair('none'));
+  assert.equal(revised.store.incidents.length, 0);
+  assert.deepEqual(revised.store.contentBySource, {});
+  // Tracker expiry must not resurrect suppressed reports while retention still holds them.
+  const later = now + 3 * day;
+  const retained = await produceIncidents(reader([recentFrance], revised, [], { finishedAt: later }),
+    later, undefined, { ...live, now: () => later });
+  assert.equal(retained.store.incidents.length, 0);
+  assert.equal(live.calls.length, 2);
+});
+
+test('France consensus keeps the rules on disagreement, invalid output or either provider failing', async () => {
+  const baseline = await produceIncidents(reader([recentFrance]), now);
+  assert.equal(baseline.store.incidents.length, 1);
+  for (const pair of [['none', 'unknown'], ['civil_unrest', 'security_threat'],
+    [new Error(), 'none'], ['none', new Error()], ['invalid', 'invalid']]) {
+    const live = livePair(...pair);
+    const result = await produceIncidents(reader([recentFrance]), now, undefined, live);
+    assert.equal(live.calls.length, 2);
+    assert.deepEqual(result.store, baseline.store);
+  }
+});
+
+test('France refresh gets only the remaining budget and a timeout still requires the final revocation read', async t => {
+  const live = livePair('none');
+  const clock = t.mock.method(performance, 'now', () => 0);
+  const timeouts = [];
+  live.loadRevocations = async timeoutMs => {
+    timeouts.push(timeoutMs);
+    if (timeouts.length === 1) {
+      clock.mock.mockImplementation(() => 19_800);
+      return () => false;
+    }
+    throw new Error('Redis timeout');
+  };
+  const rows = Array.from({ length: 5 }, (_, i) => ({
+    ...recentFrance, reportId: 'item-' + i, canonicalUrl: report.canonicalUrl + i,
+  }));
+  const read = reader(rows);
+  let checks = 0;
+  const result = await produceIncidents(async (...args) =>
+    args[0] === 'SMEMBERS' && ++checks === 2 ? [rows[0].canonicalUrl] : read(...args), now, undefined, live);
+  assert.deepEqual(timeouts, [2500, 200]);
+  assert.equal(live.calls.length, 8);
+  assert.equal(checks, 2);
+  assert.equal(result.store.incidents.length, 0);
+});
+
+test('France consensus bypasses official, foreign, unlocated and revoked reports', async () => {
+  const live = livePair('none');
+  for (const row of [{ ...recentFrance, sourceId: 'CERT-FR' }, { ...recentFrance, language: 'en' },
+    { ...recentFrance, title: 'Incendie à Londres' }, { ...recentFrance, title: 'Incendie dans un entrepôt' },
+    { ...recentFrance, sourceId: 'Other' }]) {
+    const read = reader([row], null, [], { sources: [row.sourceId] });
+    const expected = await produceIncidents(read, now);
+    const actual = await produceIncidents(read, now, undefined, live);
+    assert.deepEqual(actual.store, expected.store);
+    if (row.sourceId === 'CERT-FR') assert.equal(actual.store.incidents.length, 1);
+  }
+  let checks = 0;
+  const read = reader([recentFrance]);
+  const revoked = await produceIncidents(async (...args) =>
+    args[0] === 'SMEMBERS' && ++checks > 1 ? [report.canonicalUrl] : read(...args), now, undefined, live);
+  assert.equal(revoked.store.incidents.length, 0);
+  assert.equal(live.calls.length, 0);
+});
+
 test('France shadow observes included and rejected reports without changing the published snapshot', async () => {
   const trial = shadowTrial('2026-12-13T11:00:00Z');
   const recent = { ...report, ingestedAt: now, sourcePublishedAt: now };
