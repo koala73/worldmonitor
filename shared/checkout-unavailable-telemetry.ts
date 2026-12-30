@@ -63,7 +63,7 @@ export const AUTH_FORM_RECOVERED_EVENT = 'auth-form-recovered';
 export const AUTH_FORM_PERSISTENT_EVENT = 'auth-form-persistent';
 
 export interface AuthFormStatusDomDetail {
-  status: 'delayed' | 'recovered' | 'persistent';
+  status: 'delayed' | 'recovered' | 'persistent' | 'hosted-click' | 'hosted-rejected';
   action: AuthUnavailableAction;
 }
 
