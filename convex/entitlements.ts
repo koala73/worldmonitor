@@ -17,8 +17,9 @@ import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
 import { pausesRealtime } from "./digestTrials";
-import { resolveAlertCapabilities } from "../shared/alert-capabilities";
+import { resolveAlertCapabilities, type AlertCapabilityFeatures } from "../shared/alert-capabilities";
 import { findEmailSuppression, isSuppressionReasonBlocked } from "./emailSuppressions";
+import { lacksOwnershipProof } from "./lib/notificationDelivery";
 
 const FREE_TIER_DEFAULTS = {
   planKey: "free" as const,
@@ -61,19 +62,13 @@ async function getEntitlementsHandler(
   };
 }
 
-// Every delivery worker skips a channel row that lacks ownership proof, so a
-// rule naming one delivers nothing on that channel. Watch only the caller's
-// row; rules are read only for a legacy row, so pairing, linking or turning
-// the rule off clears the notice on every open tab.
+// Convex re-runs this query when any document it read changes. Read only the
+// caller's row for the channel, and rules only when that row is legacy.
 async function needsChannelReconnect(ctx: QueryCtx, userId: string, channelType: "telegram" | "email") {
   const channel = await ctx.db.query("notificationChannels")
     .withIndex("by_user_channel", q => q.eq("userId", userId).eq("channelType", channelType))
     .first();
-  if (!channel?.verified) return false;
-  if (channel.channelType === "telegram" ? channel.telegramOwnership === "verified_callback"
-    : channel.channelType !== "email" || channel.emailOwnership === "verified_account") {
-    return false;
-  }
+  if (!channel?.verified || !lacksOwnershipProof(channel)) return false;
   let named = false;
   for await (const rule of ctx.db.query("alertRules").withIndex("by_user", q => q.eq("userId", userId))) {
     if (rule.enabled && rule.channels.includes(channelType)) {
@@ -81,16 +76,19 @@ async function needsChannelReconnect(ctx: QueryCtx, userId: string, channelType:
       break;
     }
   }
-  if (!named || channel.channelType !== "email") return named;
-  // Reconnecting cannot restore mail the owner opted out of or the address blocks.
-  const user = await ctx.db.query("users").withIndex("by_userId", q => q.eq("userId", userId)).first();
-  if (user?.alertsEmailOptOut === true) return false;
-  const suppression = channel.email ? await findEmailSuppression(ctx, channel.email) : null;
-  return !isSuppressionReasonBlocked(suppression?.reason, "transactional");
+  if (!named) return false;
+  if (channel.channelType !== "email") return true;
+  return !await emailBlockedRegardlessOfOwnership(ctx, userId, channel.email);
 }
 
-/** Flags the channels the caller's plan offers whose stored row needs reconnecting. */
-async function withReconnectPrompts<T extends { features: Parameters<typeof resolveAlertCapabilities>[0] }>(
+async function emailBlockedRegardlessOfOwnership(ctx: QueryCtx, userId: string, address: string | undefined) {
+  const user = await ctx.db.query("users").withIndex("by_userId", q => q.eq("userId", userId)).first();
+  if (user?.alertsEmailOptOut === true) return true;
+  const suppression = address ? await findEmailSuppression(ctx, address) : null;
+  return isSuppressionReasonBlocked(suppression?.reason, "transactional");
+}
+
+async function withReconnectPrompts<T extends { features: AlertCapabilityFeatures }>(
   ctx: QueryCtx,
   userId: string,
   snapshot: T,

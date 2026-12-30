@@ -25,9 +25,8 @@ const COPY: Record<ReconnectChannel, { key: string; label: string; message: stri
 function pausedChannels(state: EntitlementState | null, now: number): ReconnectChannel[] {
   if (!state) return [];
   const channels: ReconnectChannel[] = [];
-  // Telegram needs a paid plan, so the flag lapses with it. Email is a free
-  // channel and the free snapshot carries no expiry.
-  if (state.telegramReconnectRequired && state.validUntil >= now) channels.push('telegram');
+  const paidPlanActive = state.validUntil >= now;
+  if (state.telegramReconnectRequired && paidPlanActive) channels.push('telegram');
   if (state.emailReconnectRequired) channels.push('email');
   return channels;
 }
@@ -80,8 +79,11 @@ export function mountChannelReconnectNotice(container: HTMLElement, openSettings
         notice = createNotice(channel);
         notices.set(channel, notice);
       }
-      if (previous) previous.after(notice);
-      else container.prepend(notice);
+      // Moving a mounted node would drop focus from its button.
+      if (!notice.isConnected) {
+        if (previous) previous.after(notice);
+        else container.prepend(notice);
+      }
       previous = notice;
     }
   }
