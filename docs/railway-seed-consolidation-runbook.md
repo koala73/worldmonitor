@@ -654,6 +654,9 @@ stream then reads only far enough to cross the frozen comparison commit's
 timestamp, which preserves newer `SKIPPED`, `FAILED`, and in-flight evidence.
 Only a service with no active running source, or one whose source changes while
 the two read-only snapshots are taken, falls back to a direct history read. If
+the fleet stream itself fails, every service is read directly. Direct reads keep
+the same `activeDeployments` baseline, because skipped pushes can fill the whole
+window, and a newer running record in the direct read still replaces it. If
 the recent stream cannot cross the comparison timestamp, the check still fails
 closed; it does not turn a capped or rate-limited read into health.
 

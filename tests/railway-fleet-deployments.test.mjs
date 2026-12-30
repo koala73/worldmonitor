@@ -862,6 +862,49 @@ describe('fleet read deadline', () => {
     assert.equal(result.get('b').error, null);
   });
 
+  describe('when the fleet query fails', () => {
+    // CLI rows carry no serviceId, unlike GraphQL nodes.
+    const cliRow = (id, status, createdAt, commitHash) => ({ id, status, createdAt, meta: { commitHash } });
+    const skippedOnly = Array.from({ length: 50 }, (_, index) => (
+      cliRow(`skip-${index}`, 'SKIPPED', new Date(HEAD_AT - index * 60_000).toISOString(), `push-${index}`)
+    ));
+    const active = { ...node('a', 'SUCCESS', '2026-08-01T10:00:00Z', 'serving'), id: 'active-a' };
+    const readFallback = async (direct, activeDeployments) => (await readDeploymentsForFleet({
+      services: [{ id: 'a' }],
+      environment: 'production',
+      environmentId: 'environment-1',
+      projectId: 'project-1',
+      window: 50,
+      accumulatorFactory: createFleetAccumulator,
+      ...(activeDeployments ? { activeDeploymentsByService: new Map([['a', activeDeployments]]) } : {}),
+      readFleet: async () => { throw new Error('railway api timed out after 60000ms'); },
+      readDirect: async () => direct,
+    })).get('a');
+
+    it('keeps the Viewer active deployment under a window of skipped pushes', async () => {
+      const { deployments, error } = await readFallback(skippedOnly, [active]);
+      assert.equal(error, null);
+      assert.equal(newestRunning(deployments)?.meta.commitHash, 'serving');
+      assert.equal(deployments.length, 51, 'the refusal evidence stays alongside the baseline');
+    });
+
+    it('lets a newer running record outrank the earlier Viewer snapshot', async () => {
+      const replacement = cliRow('replacement', 'SUCCESS', '2026-08-04T12:30:00Z', 'fresh');
+      const { deployments } = await readFallback([replacement, ...skippedOnly], [active]);
+      assert.equal(newestRunning(deployments).meta.commitHash, 'fresh');
+    });
+
+    it('does not invent a running deployment when Viewer reports none', async () => {
+      const { deployments } = await readFallback(skippedOnly, []);
+      assert.equal(newestRunning(deployments), undefined);
+    });
+
+    it('returns the direct read untouched for a caller that supplies no Viewer evidence', async () => {
+      const { deployments } = await readFallback(skippedOnly);
+      assert.equal(deployments, skippedOnly);
+    });
+  });
+
   it('direct-reads only the service missing a Viewer active baseline', async () => {
     const directReads = [];
     const active = node('a', 'SUCCESS', '2026-08-04T10:00:00Z', 'serving-a');

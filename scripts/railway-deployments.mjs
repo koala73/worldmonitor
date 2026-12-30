@@ -255,3 +255,21 @@ export function createFleetAccumulator({
     },
   };
 }
+
+/**
+ * One service's direct history read, plus the active deployments the Viewer
+ * projection already named for it.
+ *
+ * Skipped pushes can fill a whole direct read, which then says nothing about
+ * what is running. This goes through the fleet accumulator so both routes apply
+ * the same rule for when a newer record makes the Viewer snapshot stale.
+ */
+export function withActiveDeployments(deployments, activeDeployments, { serviceId, window }) {
+  const accumulator = createFleetAccumulator({
+    serviceIds: [serviceId],
+    initialDeploymentsByService: new Map([[serviceId, activeDeployments]]),
+  });
+  // `railway deployment list` rows carry no serviceId.
+  accumulator.absorb(deployments.map((deployment) => ({ ...deployment, serviceId })));
+  return limitDeploymentHistory(accumulator.result().byService.get(serviceId), window);
+}

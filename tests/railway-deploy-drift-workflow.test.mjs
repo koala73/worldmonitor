@@ -119,7 +119,7 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
     }];
   };
 
-  if (!['healthy', 'config-drift', 'deploy-drift'].includes(mode)) {
+  if (!['healthy', 'config-drift', 'deploy-drift', 'fleet-unavailable'].includes(mode)) {
     fail(`unexpected fake Viewer token ${JSON.stringify(mode)}`);
   } else if (args[0] === 'service' && args[1] === 'list') {
     if (requireProject()) {
@@ -163,6 +163,10 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
       }
     } else if (query.includes('FleetDeployments')) {
       if (queryLog) appendFileSync(queryLog, 'FleetDeployments\n');
+      if (mode === 'fleet-unavailable') {
+        fail('fleet query unavailable');
+        return;
+      }
       writeJson({
         data: {
           deployments: {
@@ -185,6 +189,17 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
       });
     } else {
       fail('unexpected Railway GraphQL document');
+    }
+  } else if (args[0] === 'deployment' && args[1] === 'list' && mode === 'fleet-unavailable') {
+    // Skipped pushes fill the whole window, so the list alone never names the
+    // serving image.
+    if (requireProject()) {
+      writeJson(Array.from({ length: 50 }, (_, index) => ({
+        id: `skipped-${argument('--service')}-${index}`,
+        status: 'SKIPPED',
+        createdAt: '2000-01-01T00:00:00.000Z',
+        meta: { commitHash: previousSha },
+      })));
     }
   } else if (args[0] === 'deployment' && args[1] === 'list') {
     fail(`unexpected per-service deployment fallback: ${JSON.stringify(args)}`);
@@ -376,6 +391,23 @@ describe('Railway Native Deploy Health workflow', () => {
       });
       assert.notEqual(deploymentDrift.status, 0);
       assert.match(deploymentDrift.stderr, /\[BUILD_FAILED\]/);
+    } finally {
+      rmSync(fixture.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('stays healthy when the fleet query fails and skipped pushes fill every direct window', () => {
+    const check = stepNamed(
+      workflow.jobs.monitor,
+      'Check Railway deployment configuration and drift',
+    );
+    const fixture = createProbeFixture();
+    try {
+      const result = executeWorkflowShell(check.run, fixture, { mode: 'fleet-unavailable' });
+      assert.match(result.stderr, /Reading service histories one at a time: .*fleet query unavailable/s);
+      assert.doesNotMatch(result.stderr, /NO_BUILD_IN_WINDOW/);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /Every service this repository deploys is running/);
     } finally {
       rmSync(fixture.directory, { recursive: true, force: true });
     }

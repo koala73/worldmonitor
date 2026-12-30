@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 
-import { limitDeploymentHistory } from './railway-deployments.mjs';
+import { limitDeploymentHistory, withActiveDeployments } from './railway-deployments.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -622,6 +622,10 @@ export async function readFleetDeployments({
  * Returns a Map of serviceId -> { deployments, error }. `error` non-null means
  * that service could not be read at all; callers must report it rather than
  * treat it as an empty history.
+ *
+ * `activeDeploymentsByService` (serviceId -> Viewer active deployments) is
+ * applied to direct reads only. The fleet route gets the same evidence through
+ * `accumulatorFactory`.
  */
 export async function readDeploymentsForFleet({
   services,
@@ -632,6 +636,7 @@ export async function readDeploymentsForFleet({
   concurrency = DEFAULT_CONCURRENCY,
   notBefore = Number.NEGATIVE_INFINITY,
   accumulatorFactory,
+  activeDeploymentsByService = new Map(),
   onRoute = () => {},
   deadlineAt = Number.POSITIVE_INFINITY,
   monotonicNow = Date.now,
@@ -696,8 +701,12 @@ export async function readDeploymentsForFleet({
       return;
     }
     try {
+      const deployments = await readDirect(service, environment, window, { projectId });
+      const active = activeDeploymentsByService.get(service.id);
       results.set(service.id, {
-        deployments: await readDirect(service, environment, window, { projectId }),
+        deployments: active
+          ? withActiveDeployments(deployments, active, { serviceId: service.id, window })
+          : deployments,
         error: null,
       });
     } catch (error) {
