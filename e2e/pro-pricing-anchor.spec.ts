@@ -281,9 +281,10 @@ test('a review visit keeps its plan and attribution through compare and sign-in'
   expect(compare.hash).toBe('#plan-pro');
 
   // The chosen period must be outlined; /pro's inline critical CSS outranks plain border utilities.
-  const outline = (name: RegExp) => page.locator('label', { has: page.getByRole('radio', { name }) })
-    .evaluate(el => getComputedStyle(el).borderTopColor);
-  expect(await outline(/Annual/)).not.toBe(await outline(/Monthly/));
+  const option = (name: RegExp) => page.locator('label', { has: page.getByRole('radio', { name }) });
+  const green = 'rgb(74, 222, 128)';
+  await expect(option(/Annual/)).toHaveCSS('border-top-color', green);
+  await expect(option(/Monthly/)).not.toHaveCSS('border-top-color', green);
 
   await page.getByRole('button', { name: 'Continue to checkout' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /Create account/ }).click();
