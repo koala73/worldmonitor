@@ -31,6 +31,7 @@ import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
   filterRevokedUrls,
+  isAcceptableDigest,
   type RevocationRead,
   type StaleReason,
 } from './_lastgood';
@@ -3563,6 +3564,7 @@ async function listWholeFeedDigest(
         120,
         {
           timeoutMs: DIGEST_RESPONSE_TIMEOUT_MS,
+          conditionalRead: variant === 'full' && lang === 'en' ? isAcceptableDigest : undefined,
           // The fetcher publishes attempt + sentinel atomically. Letting the
           // generic wrapper write its own sentinel first would detach identity.
           cacheFailures: false,
