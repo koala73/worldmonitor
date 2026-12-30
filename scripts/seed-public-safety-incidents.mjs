@@ -5,7 +5,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { franceConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
+import { CBS, USGS, isUsSource, usIncidentSources } from './shared/us-public-safety-sources.js';
+import { usLocality } from './shared/us-incident-evidence.mjs';
+import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
 import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
@@ -25,7 +27,7 @@ const HSCAN_COUNT = 500;
 const MAX_HSCAN_PAGES = 100;
 const MAX_BUCKET_FIELDS = 10_000;
 const MAX_BUCKET_BYTES = 8 * 1024 * 1024;
-const OFFICIAL = new Set(['CERT-FR', 'EU Civil Protection']);
+const OFFICIAL = new Set(['CERT-FR', 'EU Civil Protection', USGS]);
 const ACCEPTED_RETAINED_FROM = new Set(['scheduled-ingestion', 'beyond-feed-cap']);
 const { canonicalIncidentUrl: canonical } = await import('../shared/incident-url.ts');
 
@@ -139,7 +141,11 @@ async function readBucket(read, key, latest) {
 
 function eligibleReports(latest, sources, revoked, now) {
   const reports = [];
+  const enabled = new Set(usIncidentSources().map(s => s.sourceId));
   for (const row of latest.values()) {
+    if (isUsSource(row.sourceId) && !enabled.has(row.sourceId)) continue;
+    if (row.sourceId === CBS && !usLocality(row.title)) continue;
+    if (row.sourceId === USGS && row.eventLocation?.countryCode !== 'US') continue;
     const rights = row.rights;
     // A failed next run must not leave a report in Redis beyond its rights window.
     if (!sources.has(row.sourceId) || rights?.commercialRedistribution !== true || !Number.isInteger(rights.retentionDays)
@@ -165,7 +171,15 @@ function eligibleReports(latest, sources, revoked, now) {
       authority,
       title: row.title, summary, url: row.canonicalUrl,
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
-      expiresAt,
+      expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
+      ...(row.sourceId === USGS ? {
+        occurredAt: row.sourcePublishedAt,
+        providerGeometry: { ...row.eventLocation, provenance: 'official_notice' },
+        externalEventKey: canonicalUrl,
+      } : {}),
+      // CBS supplies only a headline and a coarse location. Match revisions
+      // of the same article, never separate stories by city and class alone.
+      ...(row.sourceId === CBS ? { externalEventKey: row.reportId } : {}),
       // geographicScope describes the publisher, never the event.
     });
   }
@@ -231,6 +245,7 @@ function reconcile(serialized, previousStore, previousReconcile, now) {
 }
 
 function locateReport(report) {
+  if (report.source === CBS) return usLocality(report.title);
   if (report.language !== 'fr') return geolocateReport(report);
   const title = stripNearbyCities(stripWireDateline(report.title).body);
   const summary = stripNearbyCities(stripWireDateline(report.summary).body);
@@ -299,11 +314,14 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
     };
   }
   const latest = new Map();
+  // Read the same buckets the completed run wrote, including during rollback.
+  const hasUS = [...sources].some(isUsSource);
   // Seven rolling days intersect eight UTC dates. Scan one hash at a time via
   // bounded HSCAN pages so each REST response stays within Upstash's response cap.
   for (let offset = DAYS; offset >= 0; offset--) {
     const day = new Date(now - offset * DAY).toISOString().slice(0, 10);
     await readBucket(read, PREFIX + ':day:' + day, latest);
+    if (hasUS) await readBucket(read, PREFIX + ':day:us:' + day, latest);
   }
   if (latest.size === 0 && (summary.storedCount > 0 || summary.updatedCorrectionCount > 0)) {
     throw new Error('Retained report run wrote rows but all day hashes are empty');
@@ -311,19 +329,25 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   const revoked = await read('SMEMBERS', REVOKED_URLS);
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
   let reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
-  let consensus;
+  const batches = [];
   if (live?.apiKey) {
-    consensus = await franceConsensus({
-      ...live, reports, previous: previousReconcile?.franceConsensusV1, locate: locateReport,
-      redact: redactPersonalAddress,
-      loadRevocations: live.loadRevocations ?? (() => loadRevocations(read)),
-    });
+    const markets = [];
+    if (live.france !== false) markets.push(['FR', 'franceConsensusV1']);
+    if (live.us) markets.push(['US', 'usConsensusV1']);
+    await Promise.all(markets.map(async ([country, key]) => {
+      const consensus = await incidentConsensus({
+        ...live, country, reports, previous: previousReconcile?.[key], locate: locateReport,
+        redact: redactPersonalAddress,
+        loadRevocations: live.loadRevocations ?? (() => loadRevocations(read)),
+      });
+      batches.push({ country, key, consensus });
+    }));
     const isRevoked = await loadRevocations(read);
     reports = reports.filter(r => !isRevoked(r.url));
   }
-  const tracker = new IncidentTracker(locateReport, consensus?.decisions);
+  const tracker = new IncidentTracker(locateReport, new Map(batches.flatMap(b => [...b.consensus.decisions])));
   const results = tracker.ingestBatch(reports);
-  if (consensus) {
+  for (const { country, consensus } of batches) {
     let addedByClassifier = 0;
     let removedByClassifier = 0;
     for (const [index, report] of reports.entries()) {
@@ -333,11 +357,11 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
       if (before && !after) removedByClassifier++;
       if (!before && after) addedByClassifier++;
     }
-    console.log('[incidents] France consensus', JSON.stringify({ ...consensus.stats, addedByClassifier, removedByClassifier }));
+    console.log(country === 'FR' ? '[incidents] France consensus' : '[incidents] US consensus', JSON.stringify({ ...consensus.stats, addedByClassifier, removedByClassifier }));
   }
   tracker.applyExpiry(now);
   const result = reconcile(tracker.serialize(), previousStore, previousReconcile, now);
-  if (consensus) result.reconcileState.franceConsensusV1 = consensus.cache;
+  for (const { key, consensus } of batches) result.reconcileState[key] = consensus.cache;
   // Keep only the newest eligible evidence per source. A later revocation
   // invalidates its freshness until the next rebuild selects a replacement.
   const newest = new Map();
@@ -371,14 +395,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   // Keep inputs outside the published store, reconcile state and seed metadata.
   let shadowBatch;
-  const live = process.env.FRANCE_INCIDENT_CONSENSUS === '1' ? {
+  const france = process.env.FRANCE_INCIDENT_CONSENSUS === '1';
+  const us = process.env.US_INCIDENT_CONSENSUS === '1' && usIncidentSources().some(s => s.sourceId === CBS);
+  const live = france || us ? {
+    france, us,
     apiKey,
     // Optional per-batch refreshes cannot spend the publication reader's retry budget.
     loadRevocations: timeoutMs => loadRevocations(async (...args) =>
       (await redisCommand(url, token, args, { timeoutMs })).result),
   } : undefined;
-  if (live && !apiKey) console.warn('[incidents] France consensus missing credentials, using rules');
-  const capture = !live && trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
+  if (live && !apiKey) console.warn('[incidents] Live consensus missing credentials, using rules');
+  const capture = !france && trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
     ? (reports, results) => { shadowBatch = { reports, results }; } : undefined;
   await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read, Date.now(), capture, live), {
     ttlSeconds: TTL_SECONDS, maxStaleMin: 90, extendTtlOnFailure: false,
