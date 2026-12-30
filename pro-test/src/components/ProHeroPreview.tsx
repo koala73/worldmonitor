@@ -97,9 +97,9 @@ const LENSES: LensConfig[] = [
       },
     ],
     payload: [
-      { key: 'regime', value: 'RISK-ON', tone: 'green' },
-      { key: 'us_10y', value: '4.18%', tone: 'blue' },
-      { key: 'geo_idx', value: '42/100', tone: 'amber' },
+      { key: 'headlines', value: '12', tone: 'green' },
+      { key: 'topStories', value: '9', tone: 'blue' },
+      { key: 'ageMinutes', value: '4m', tone: 'amber' },
     ],
   },
   {
@@ -111,7 +111,7 @@ const LENSES: LensConfig[] = [
     verdictLabelKey: 'heroPreview.marketsVerdictLabel',
     verdictCopyKey: 'heroPreview.marketsVerdict',
     verdictTone: 'green',
-    toolCall: 'get_market_data("SOX")',
+    toolCall: 'get_market_data()',
     activeNodes: ['nyse', 'ecb'],
     kpis: [
       {
@@ -140,9 +140,9 @@ const LENSES: LensConfig[] = [
       },
     ],
     payload: [
-      { key: 'upside', value: '+16.4%', tone: 'green' },
-      { key: 'cpi_yoy', value: '2.4%', tone: 'blue' },
-      { key: 'breadth', value: '74%', tone: 'green' },
+      { key: 'symbol', value: 'NVDA', tone: 'green' },
+      { key: 'change', value: '+4.2%', tone: 'green' },
+      { key: 'sentiment', value: '64', tone: 'blue' },
     ],
   },
   {
@@ -175,7 +175,7 @@ const LENSES: LensConfig[] = [
       },
       {
         labelKey: 'heroPreview.kpiTaiwanRisk',
-        source: 'CII · LIVE',
+        source: 'CII · INDEX',
         value: '42/100',
         tone: 'blue',
         kind: 'line',
@@ -183,9 +183,9 @@ const LENSES: LensConfig[] = [
       },
     ],
     payload: [
-      { key: 'score', value: '42/100', tone: 'amber' },
-      { key: 'transits', value: '-18%', tone: 'amber' },
-      { key: 'sources', value: '6 live', tone: 'green' },
+      { key: 'countryCode', value: 'TW', tone: 'blue' },
+      { key: 'combinedScore', value: '42', tone: 'amber' },
+      { key: 'advisoryLevel', value: 'WATCH', tone: 'amber' },
     ],
   },
   {
@@ -197,7 +197,7 @@ const LENSES: LensConfig[] = [
     verdictLabelKey: 'heroPreview.cyberVerdictLabel',
     verdictCopyKey: 'heroPreview.cyberVerdict',
     verdictTone: 'purple',
-    toolCall: 'get_cyber_threats("EU")',
+    toolCall: 'get_cyber_threats()',
     activeNodes: ['ecb', 'apac'],
     kpis: [
       {
@@ -226,9 +226,9 @@ const LENSES: LensConfig[] = [
       },
     ],
     payload: [
-      { key: 'critical', value: '2 CVEs', tone: 'purple' },
-      { key: 'cables', value: 'NOMINAL', tone: 'green' },
-      { key: 'uptime', value: '99.9%', tone: 'blue' },
+      { key: 'type', value: 'C2_SERVER', tone: 'purple' },
+      { key: 'severity', value: 'HIGH', tone: 'amber' },
+      { key: 'country', value: 'DE', tone: 'blue' },
     ],
   },
 ];
@@ -246,9 +246,11 @@ export const ProHeroPreview = () => {
   const lens = LENSES.find((item) => item.id === activeLens) ?? LENSES[0]!;
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const isRtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const step = isRtl ? -1 : 1;
     let nextIndex: number | null = null;
-    if (event.key === 'ArrowRight') nextIndex = (index + 1) % LENSES.length;
-    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + LENSES.length) % LENSES.length;
+    if (event.key === 'ArrowRight') nextIndex = (index + step + LENSES.length) % LENSES.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - step + LENSES.length) % LENSES.length;
     else if (event.key === 'Home') nextIndex = 0;
     else if (event.key === 'End') nextIndex = LENSES.length - 1;
     if (nextIndex === null) return;
@@ -342,7 +344,7 @@ export const ProHeroPreview = () => {
               <div className="p-2.5 pb-0 flex items-center justify-between relative z-10">
                 <span className="inline-flex items-center gap-1.5 rounded-md border border-wm-green/30 bg-wm-bg/90 px-2 py-0.5 font-mono text-xs font-medium text-wm-green">
                   <span className="w-1.5 h-1.5 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-                  <span>{t('heroPreview.mapBadge')} · {t('welcome.live.liveBadge')}</span>
+                  <span>{t('heroPreview.mapBadge')}</span>
                 </span>
               </div>
 
