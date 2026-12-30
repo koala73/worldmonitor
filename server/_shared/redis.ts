@@ -58,6 +58,7 @@ function prefixKey(key: string): string {
 // next read. No production caller should ever invoke this.
 export function __resetKeyPrefixCacheForTests(): void {
   cachedPrefix = undefined;
+  evalRoBackoff = undefined;
 }
 
 export type CacheReadResult = { status: 'hit'; value: unknown } | { status: 'miss' } | { status: 'error'; error: unknown };
@@ -73,8 +74,16 @@ export interface RedisReadTiming {
 // response (callers may filter or mutate it) or an unpublished fetch result.
 type RedisCopy = { url: string; key: string; body: string; fingerprint: string };
 let redisCopy: RedisCopy | undefined;
+type EvalRoBackoff = { url: string; until: number };
+let evalRoBackoff: EvalRoBackoff | undefined;
 const MAX_COPY_BYTES = 512 * 1024;
+const EVAL_RO_UNSUPPORTED_COOLDOWN_MS = 5 * 60 * 1000;
+const EVAL_RO_UNSUPPORTED_ERROR = /unknown command|command not allowed|noperm/i;
 const READ_IF_CHANGED = "local v=redis.call('GET',KEYS[1]) if v and redis.sha1hex(v)==ARGV[1] then return 1 end return v";
+
+function isEvalRoBlocked(url: string): boolean {
+  return evalRoBackoff?.url === url && Date.now() < evalRoBackoff.until;
+}
 
 async function rememberRedisCopy(url: string, key: string, body: string): Promise<void> {
   if (body.length > MAX_COPY_BYTES) return;
@@ -98,7 +107,10 @@ async function readIfChanged(copy: RedisCopy, token: string, signal: AbortSignal
       body: JSON.stringify(['EVAL_RO', READ_IF_CHANGED, '1', copy.key, copy.fingerprint]),
       signal,
     });
-    const reply = await resp.json() as { result?: unknown };
+    const reply = await resp.json() as { result?: unknown; error?: unknown };
+    if (typeof reply.error === 'string' && EVAL_RO_UNSUPPORTED_ERROR.test(reply.error)) {
+      evalRoBackoff = { url: copy.url, until: Date.now() + EVAL_RO_UNSUPPORTED_COOLDOWN_MS };
+    }
     if (resp.ok && !signal.aborted && Object.keys(reply).length === 1) {
       // A Redis string (including "1") can never be the integer marker.
       if (reply.result === 1) return copy.body;
@@ -145,7 +157,7 @@ async function readCachedJsonInternal<T = unknown>(
     const finalKey = raw ? key : prefixKey(key);
     const signal = AbortSignal.timeout(REDIS_OP_TIMEOUT_MS);
     // The self-hosted Redis proxy deliberately disallows arbitrary scripts.
-    const canKeep = process.env.VERCEL_ENV && url.startsWith('https://') && conditionalRead;
+    const canKeep = process.env.VERCEL_ENV && url.startsWith('https://') && !isEvalRoBlocked(url) && conditionalRead;
     const copy = canKeep && redisCopy?.url === url && redisCopy.key === finalKey ? redisCopy : undefined;
     let body = copy && await readIfChanged(copy, token, signal);
     if (copy && body !== copy.body && redisCopy === copy) redisCopy = undefined;
@@ -167,13 +179,21 @@ async function readCachedJsonInternal<T = unknown>(
     // of whether the writer has migrated to contract mode. Legacy shapes pass
     // through unchanged (unwrapEnvelope returns {_seed: null, data: raw}).
     const parsed = JSON.parse(body);
-    if (canKeep && body !== copy?.body && parsed !== NEG_SENTINEL) {
-      if (typeof body !== 'string' || !canKeep(parsed)) throw new Error('Invalid Redis conditional read');
+    const value = unwrapSeedEnvelope ? unwrapEnvelope(parsed).data : parsed;
+    if (
+      canKeep
+      && !isEvalRoBlocked(url)
+      && body !== copy?.body
+      && parsed !== NEG_SENTINEL
+      && value !== NEG_SENTINEL
+      && typeof body === 'string'
+      && canKeep(value as T)
+    ) {
       await rememberRedisCopy(url, finalKey, body);
     }
     return {
       status: 'hit',
-      value: unwrapSeedEnvelope ? unwrapEnvelope(parsed).data : parsed,
+      value,
     };
   } catch (error) {
     if (timing) timing.failure = isRedisReadTimeout(error) ? 'timeout' : 'error';

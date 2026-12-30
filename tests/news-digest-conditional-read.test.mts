@@ -167,3 +167,37 @@ it('cannot use a marker after timeout or start a second timeout for GET', async 
   assert.equal((await read()).source, 'fresh');
   assert.deepEqual(verbs(), ['GET', 'EVAL_RO']);
 });
+
+it('evaluates conditionalRead on unwrapped seed envelopes and declines retention without throwing on non-matching hits', async () => {
+  const enveloped = JSON.stringify({
+    _seed: { fetchedAt: 1_700_000_000_000, sourceVersion: 'test', recordCount: 2, schemaVersion: 1, state: 'OK' },
+    data: JSON.parse(fixture),
+  });
+  body = enveloped;
+  const first = await read();
+  assert.equal(first.source, 'cache');
+  assert.equal((first.data as { coverage?: { itemsServed?: number } })?.coverage?.itemsServed, 2);
+  const second = await read();
+  assert.equal(second.source, 'cache');
+  assert.deepEqual(verbs(), ['GET', 'EVAL_RO']);
+
+  // Non-matching payload still returns a cache hit without throwing a Vercel-only error, and is not retained.
+  body = JSON.stringify({ categories: {} });
+  const rejected = await read();
+  assert.equal(rejected.source, 'cache');
+  assert.deepEqual(rejected.data, { categories: {} });
+  const afterRejected = await read();
+  assert.equal(afterRejected.source, 'cache');
+  assert.deepEqual(verbs(), ['GET', 'EVAL_RO', 'EVAL_RO', 'GET']);
+});
+
+it('suppresses EVAL_RO during cooldown after a command-unsupported error instead of oscillating', async () => {
+  await read();
+  override = Response.json({ error: "ERR unknown command 'EVAL_RO'" });
+  const fallback = await read();
+  assert.equal(fallback.source, 'cache');
+  override = undefined;
+  assert.equal((await read()).source, 'cache');
+  assert.equal((await read()).source, 'cache');
+  assert.deepEqual(verbs(), ['GET', 'EVAL_RO', 'GET', 'GET', 'GET']);
+});
