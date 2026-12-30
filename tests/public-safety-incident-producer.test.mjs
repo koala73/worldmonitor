@@ -139,6 +139,31 @@ test('France consensus keeps the rules on disagreement, invalid output or either
   }
 });
 
+test('France refresh gets only the remaining budget and a timeout still requires the final revocation read', async t => {
+  const live = livePair('none');
+  const clock = t.mock.method(performance, 'now', () => 0);
+  const timeouts = [];
+  live.loadRevocations = async timeoutMs => {
+    timeouts.push(timeoutMs);
+    if (timeouts.length === 1) {
+      clock.mock.mockImplementation(() => 19_800);
+      return () => false;
+    }
+    throw new Error('Redis timeout');
+  };
+  const rows = Array.from({ length: 5 }, (_, i) => ({
+    ...recentFrance, reportId: 'item-' + i, canonicalUrl: report.canonicalUrl + i,
+  }));
+  const read = reader(rows);
+  let checks = 0;
+  const result = await produceIncidents(async (...args) =>
+    args[0] === 'SMEMBERS' && ++checks === 2 ? [rows[0].canonicalUrl] : read(...args), now, undefined, live);
+  assert.deepEqual(timeouts, [2500, 200]);
+  assert.equal(live.calls.length, 8);
+  assert.equal(checks, 2);
+  assert.equal(result.store.incidents.length, 0);
+});
+
 test('France consensus bypasses official, foreign, unlocated and revoked reports', async () => {
   const live = livePair('none');
   for (const row of [{ ...recentFrance, sourceId: 'CERT-FR' }, { ...recentFrance, language: 'en' },

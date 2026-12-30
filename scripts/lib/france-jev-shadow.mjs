@@ -142,11 +142,15 @@ export async function franceConsensus({ reports, previous, locate, redact, loadR
       queue.push({ ...input, r });
     }
   }
-  const budget = AbortSignal.timeout(20_000);
+  const budgetMs = 20_000;
+  const deadline = performance.now() + budgetMs;
+  const budget = AbortSignal.timeout(budgetMs);
   let sent = 0;
   while (queue.length && sent < MAX_RUN && !budget.aborted) {
-    const revoked = await loadRevocations().catch(() => null);
-    if (!revoked || budget.aborted) break;
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) break;
+    const revoked = await loadRevocations(Math.min(2500, remaining)).catch(() => null);
+    if (!revoked || budget.aborted || performance.now() >= deadline) break;
     const group = queue.splice(-4);
     sent += group.length;
     await Promise.all(group.map(async ({ id, state, r }) => {

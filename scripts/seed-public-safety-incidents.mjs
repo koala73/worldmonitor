@@ -315,7 +315,8 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   if (live?.apiKey) {
     consensus = await franceConsensus({
       ...live, reports, previous: previousReconcile?.franceConsensusV1, locate: locateReport,
-      redact: redactPersonalAddress, loadRevocations: () => loadRevocations(read),
+      redact: redactPersonalAddress,
+      loadRevocations: live.loadRevocations ?? (() => loadRevocations(read)),
     });
     const isRevoked = await loadRevocations(read);
     reports = reports.filter(r => !isRevoked(r.url));
@@ -370,7 +371,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   // Keep inputs outside the published store, reconcile state and seed metadata.
   let shadowBatch;
-  const live = process.env.FRANCE_INCIDENT_CONSENSUS === '1' ? { apiKey } : undefined;
+  const live = process.env.FRANCE_INCIDENT_CONSENSUS === '1' ? {
+    apiKey,
+    // Optional per-batch refreshes cannot spend the publication reader's retry budget.
+    loadRevocations: timeoutMs => loadRevocations(async (...args) =>
+      (await redisCommand(url, token, args, { timeoutMs })).result),
+  } : undefined;
   if (live && !apiKey) console.warn('[incidents] France consensus missing credentials, using rules');
   const capture = !live && trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
     ? (reports, results) => { shadowBatch = { reports, results }; } : undefined;
