@@ -1,0 +1,391 @@
+import { describe, expect, test } from "vitest";
+import { okAdapterResult } from "../readouts/adapters/index";
+import {
+  type PageShadowRow,
+  type PageShadowSnapshot,
+  fetchPageShadowSnapshot,
+  parsePageShadowCounts,
+  parsePageShadowRow,
+} from "../readouts/adapters/redisShadow";
+import { renderDailyDigestEmail } from "../readouts/renderDigest";
+import {
+  PAGE_SHADOW_QUESTION_SET,
+  criticalPageShadowSpec,
+  evaluateCriticalPageShadow,
+  groupPageShadowRows,
+  pageDecision,
+  pageVote,
+} from "../readouts/specs/criticalPageShadow";
+import { getSpecById } from "../readouts/specs/registry";
+
+const PAGE = { grave: 0.9, happened: 0.9, followup: 0.1, total: 0.1 };
+const QUIET = { grave: 0.1, happened: 0.1, followup: 0.1, total: 0.1 };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BASE_NOW = Date.parse("2027-01-05T02:00:00Z");
+
+function makeRow(overrides: Partial<PageShadowRow> & { title: string }): PageShadowRow {
+  return {
+    at: BASE_NOW - 3600_000,
+    variant: "full",
+    source: "Reuters",
+    llm: "critical",
+    guarded: false,
+    jev: PAGE,
+    gemini: PAGE,
+    q: PAGE_SHADOW_QUESTION_SET,
+    ...overrides,
+  };
+}
+
+function okSnap(snapshot: PageShadowSnapshot) {
+  return okAdapterResult(
+    "redis-shadow",
+    snapshot,
+    {
+      complete: !snapshot.truncated && snapshot.malformedRows === 0,
+      partial: snapshot.truncated || snapshot.malformedRows > 0,
+      truncated: snapshot.truncated,
+      slicesRead: 1,
+      slicesTotal: 1,
+      malformedRows: snapshot.malformedRows,
+      notes: [],
+    },
+    { asOfMs: BASE_NOW, ageMs: 0, stale: false },
+  );
+}
+
+describe("criticalPageShadow Redis adapter", () => {
+  test("parses counts and paginates LRANGE until listLength is reached", async () => {
+    const row1 = makeRow({ title: "Strike hits port", at: BASE_NOW - 2000 });
+    const row2 = makeRow({ title: "Shares dip after strike", at: BASE_NOW - 1000, jev: QUIET, gemini: null });
+    const row3 = makeRow({ title: "Tanker hit in Hormuz", at: BASE_NOW - 500 });
+
+    const seenCommands: string[][][] = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      const commands = JSON.parse(String(init?.body)) as string[][];
+      seenCommands.push(commands);
+      if (seenCommands.length === 1) {
+        return new Response(
+          JSON.stringify([
+            {
+              result: [
+                "2027-01-04:asked",
+                "20000",
+                "2027-01-04:failed",
+                "120",
+                "2027-01-04:skipped",
+                "30",
+                "2027-01-03:asked",
+                "18500",
+                "garbage:field",
+                "999",
+              ],
+            },
+            { result: 3 },
+            { result: [JSON.stringify(row1), JSON.stringify(row2)] },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify([{ result: [JSON.stringify(row3), "not-json"] }]),
+        { status: 200 },
+      );
+    };
+
+    const res = await fetchPageShadowSnapshot({
+      redisUrl: "https://redis.example",
+      redisToken: "secret",
+      pageSize: 2,
+      maxPages: 5,
+      fetchImpl,
+      now: BASE_NOW,
+    });
+
+    expect(res.error).toBeNull();
+    expect(seenCommands).toHaveLength(2);
+    expect(seenCommands[1]).toEqual([["LRANGE", "classify:page-shadow:v1", "2", "3"]]);
+    expect(res.value?.rows).toHaveLength(3);
+    expect(res.value?.malformedRows).toBe(1);
+    expect(res.value?.truncated).toBe(false);
+    expect(res.value?.days).toEqual([
+      { day: "2027-01-03", asked: 18500, failed: 0, skipped: 0 },
+      { day: "2027-01-04", asked: 20000, failed: 120, skipped: 30 },
+    ]);
+    expect(res.value?.totalAsked).toBe(38500);
+    expect(res.value?.totalFailed).toBe(120);
+    expect(res.value?.totalSkipped).toBe(30);
+  });
+
+  test("marks truncated when listLength exceeds pageSize * maxPages", async () => {
+    const row = makeRow({ title: "Story A" });
+    const fetchImpl: typeof fetch = async () =>
+      new Response(
+        JSON.stringify([
+          { result: ["2027-01-04:asked", "5000"] },
+          { result: 5 },
+          { result: [JSON.stringify(row), JSON.stringify(row)] },
+        ]),
+        { status: 200 },
+      );
+
+    const res = await fetchPageShadowSnapshot({
+      redisUrl: "https://redis.example",
+      redisToken: "secret",
+      pageSize: 2,
+      maxPages: 1,
+      fetchImpl,
+      now: BASE_NOW,
+    });
+
+    expect(res.error).toBeNull();
+    expect(res.value?.truncated).toBe(true);
+    expect(res.coverage.truncated).toBe(true);
+  });
+
+  test("parsePageShadowRow and parsePageShadowCounts handle malformed shapes safely", () => {
+    expect(parsePageShadowRow("{bad")).toBeNull();
+    expect(parsePageShadowRow({ at: "nope", title: "x", llm: "high" })).toBeNull();
+    expect(
+      parsePageShadowRow({
+        at: BASE_NOW,
+        title: "Valid cascade skip",
+        llm: "high",
+        guarded: false,
+        jev: QUIET,
+        gemini: null,
+        q: "page-v1",
+      }),
+    ).toMatchObject({ title: "Valid cascade skip", gemini: null });
+    expect(parsePageShadowCounts(["2027-01-04:asked", "-5", "bad", "10"])).toEqual([]);
+  });
+});
+
+describe("criticalPageShadow readout spec", () => {
+  test("is registered in READOUT_SPECS and uses cascade semantics", () => {
+    expect(getSpecById("critical-page-shadow")).toBe(criticalPageShadowSpec);
+    expect(pageVote(PAGE)).toBe(true);
+    expect(pageVote(QUIET)).toBe(false);
+    expect(pageVote({ error: "timeout" })).toBeNull();
+    expect(pageVote(null)).toBeNull();
+
+    expect(pageDecision({ jev: PAGE, gemini: PAGE })).toBe(true);
+    expect(pageDecision({ jev: PAGE, gemini: QUIET })).toBe(false);
+    expect(pageDecision({ jev: PAGE, gemini: null })).toBeNull();
+    expect(pageDecision({ jev: QUIET, gemini: null })).toBe(false);
+    expect(pageDecision({ jev: { error: "http_500" }, gemini: null })).toBeNull();
+  });
+
+  test("stays quiet and non-actionable before NEWS_PAGE_SHADOW_UNTIL is enabled", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [],
+        days: [],
+        totalAsked: 0,
+        totalFailed: 0,
+        totalSkipped: 0,
+        listLength: 0,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.needsAction).toBe(false);
+    expect(ev.primaryValue).toBe("not started");
+    expect(ev.guardrails.every((g) => !g.triggered)).toBe(true);
+    expect(ev.immediateAlerts).toEqual([]);
+  });
+
+  test("reports healthy mid-trial progress, disagreements, and renders in daily digest email", () => {
+    const t0 = BASE_NOW - 3.5 * DAY_MS;
+    const rows: PageShadowRow[] = [
+      makeRow({ title: "Both agree strike", at: t0, llm: "critical", guarded: false, jev: PAGE, gemini: PAGE }),
+      makeRow({ title: "Today only recap", at: t0 + DAY_MS, llm: "critical", guarded: false, jev: QUIET, gemini: null }),
+      makeRow({ title: "Models only blackout", at: t0 + 2 * DAY_MS, llm: "high", guarded: false, jev: PAGE, gemini: PAGE }),
+      makeRow({ title: "Jev only headline", at: t0 + 2.5 * DAY_MS, llm: "high", guarded: false, jev: PAGE, gemini: QUIET }),
+      makeRow({ title: "Rule lowered recap", at: t0 + 3 * DAY_MS, llm: "critical", guarded: true, jev: QUIET, gemini: null }),
+      makeRow({ title: "Old question set ignored", at: t0, q: "page-v0", jev: PAGE, gemini: PAGE }),
+      makeRow({ title: "Both agree strike", at: BASE_NOW - 1000, llm: "high", jev: QUIET, gemini: null }),
+    ];
+
+    const groups = groupPageShadowRows(rows);
+    expect(groups.bothPage.map((r) => r.title)).toEqual(["Both agree strike"]);
+    expect(groups.todayOnly.map((r) => r.title)).toEqual(["Today only recap"]);
+    expect(groups.modelsOnly.map((r) => r.title)).toEqual(["Models only blackout"]);
+    expect(groups.oneModel.map((r) => r.title)).toEqual(["Jev only headline"]);
+
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows,
+        days: [
+          { day: "2027-01-02", asked: 19000, failed: 50, skipped: 0 },
+          { day: "2027-01-03", asked: 20500, failed: 40, skipped: 10 },
+          { day: "2027-01-04", asked: 20100, failed: 30, skipped: 0 },
+        ],
+        totalAsked: 59600,
+        totalFailed: 120,
+        totalSkipped: 10,
+        listLength: rows.length,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.needsAction).toBe(false);
+    expect(ev.windowProgress).toBe("3.0/14d");
+    expect(ev.guardrails.every((g) => !g.triggered)).toBe(true);
+    expect(ev.detailSlots.some((s) => s.kind === "table")).toBe(true);
+    expect(ev.detailSlots.some((s) => s.kind === "list" && s.title.includes("only today's path"))).toBe(true);
+    expect(ev.detailSlots.some((s) => s.kind === "list" && s.title.includes("only models page"))).toBe(true);
+
+    const html = renderDailyDigestEmail({
+      date: "2027-01-05",
+      generatedAt: BASE_NOW,
+      subject: "[WM] Daily readout 2027-01-05",
+      counts: { readyToClose: 0, alerts: 0, broken: 0, active: 1 },
+      activeRows: [
+        {
+          experimentId: ev.experimentId,
+          title: criticalPageShadowSpec.title,
+          linkedIssue: criticalPageShadowSpec.linkedIssue,
+          cadence: "daily",
+          verdict: ev.verdict,
+          phase: ev.phase,
+          primaryLabel: ev.primaryLabel,
+          primaryValue: ev.primaryValue,
+          vsPassKill: ev.vsPassKill,
+          windowProgress: ev.windowProgress,
+          lastEvaluatedAt: ev.evaluatedAt,
+          period: ev.period,
+          nextDueDate: null,
+          changeSinceYesterday: "first run",
+        },
+      ],
+      needsYou: [],
+      finalReadouts: [],
+      detailSections: [
+        {
+          experimentId: ev.experimentId,
+          title: criticalPageShadowSpec.title,
+          linkedIssue: criticalPageShadowSpec.linkedIssue,
+          verdict: ev.verdict,
+          period: ev.period,
+          evaluatedAt: ev.evaluatedAt,
+          slots: ev.detailSlots,
+        },
+      ],
+    });
+    expect(html.html).toContain("Critical headline page shadow");
+    expect(html.html).toContain("Today only recap");
+    expect(html.html).toContain("Models only blackout");
+  });
+
+  test("does not flag stalled on day 0 when trial started today", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [makeRow({ title: "First story", at: BASE_NOW - 10 * 60_000 })],
+        days: [{ day: "2027-01-05", asked: 400, failed: 0, skipped: 0 }],
+        totalAsked: 400,
+        totalFailed: 0,
+        totalSkipped: 0,
+        listLength: 1,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.needsAction).toBe(false);
+    expect(ev.guardrails.find((g) => g.id === "stalled_ingestion")?.triggered).toBe(false);
+  });
+
+  test("flags stalled_ingestion when yesterday had 0 asked mid-trial", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [
+          makeRow({ title: "Day 1", at: BASE_NOW - 3 * DAY_MS }),
+          makeRow({ title: "Day 2", at: BASE_NOW - 2 * DAY_MS }),
+        ],
+        days: [
+          { day: "2027-01-02", asked: 19000, failed: 10, skipped: 0 },
+          { day: "2027-01-03", asked: 19500, failed: 10, skipped: 0 },
+        ],
+        totalAsked: 38500,
+        totalFailed: 20,
+        totalSkipped: 0,
+        listLength: 2,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.needsAction).toBe(true);
+    expect(ev.guardrails.find((g) => g.id === "stalled_ingestion")?.triggered).toBe(true);
+  });
+
+  test("marks BROKEN and raises immediate alert when loss rate exceeds 5%", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [makeRow({ title: "Some headline", at: BASE_NOW - DAY_MS })],
+        days: [{ day: "2027-01-04", asked: 10000, failed: 400, skipped: 200 }],
+        totalAsked: 10000,
+        totalFailed: 400,
+        totalSkipped: 200,
+        listLength: 1,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.verdict).toBe("BROKEN");
+    expect(ev.needsAction).toBe(true);
+    expect(ev.guardrails.find((g) => g.id === "loss_rate")?.triggered).toBe(true);
+    expect(ev.immediateAlerts).toHaveLength(1);
+    expect(ev.immediateAlerts[0]?.eventKey).toBe("critical_page_shadow_loss_over_5pct");
+  });
+
+  test("flags ready to export and score after 14 days without false stall alert", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [
+          makeRow({ title: "Start story", at: BASE_NOW - 15 * DAY_MS }),
+          makeRow({ title: "End story", at: BASE_NOW - 1 * DAY_MS, llm: "high", jev: PAGE, gemini: PAGE }),
+        ],
+        days: [{ day: "2026-12-21", asked: 280000, failed: 500, skipped: 100 }],
+        totalAsked: 280000,
+        totalFailed: 500,
+        totalSkipped: 100,
+        listLength: 2,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.needsAction).toBe(true);
+    expect(ev.nextAction).toContain("report-critical-page-shadow.mjs --export");
+    expect(ev.guardrails.find((g) => g.id === "stalled_ingestion")?.triggered).toBe(false);
+  });
+
+  test("returns BROKEN when Redis credentials are missing", async () => {
+    const ev = await criticalPageShadowSpec.evaluate({
+      period: "2027-01-05",
+      date: "2027-01-05",
+      now: BASE_NOW,
+      budgetMs: 30_000,
+      env: {},
+    });
+
+    expect(ev.verdict).toBe("BROKEN");
+    expect(ev.needsAction).toBe(true);
+    expect(ev.guardrails[0]?.id).toBe("source_error");
+  });
+});
