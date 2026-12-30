@@ -5,6 +5,7 @@ import {
   collectDisasterSignals,
   collectEconomicSignals,
   collectEscalationSignals,
+  collectMilitarySignals,
   generateDisasterTitle,
   generateEconomicTitle,
   generateEscalationTitle,
@@ -180,6 +181,17 @@ describe('seeded correlation card text', () => {
       generateMilitaryTitle(flights, undefined, { lat: 26.71, lon: -80.11 }),
       'Military flight cluster \u2014 USA near 26.7\u00b0N, 80.1\u00b0W',
     );
+  });
+
+  it('treats reconnaissance aircraft as strike-package support', () => {
+    const flight = (aircraftType) => ({ type: 'military_flight', country: 'USA', aircraftType });
+    assert.equal(generateMilitaryTitle([flight('fighter'), flight('reconnaissance')]), 'Strike packaging detected \u2014 USA');
+    assert.equal(generateMilitaryTitle([flight('fighter'), flight('tanker')]), 'Strike packaging detected \u2014 USA');
+    assert.equal(generateMilitaryTitle([flight('fighter'), flight('transport')]), 'Military flight cluster \u2014 USA');
+    const signals = collectMilitarySignals(
+      ['fighter', 'reconnaissance', 'tanker', 'transport'].map(aircraftType => ({ aircraftType, lat: 35, lon: 33, operatorCountry: 'USA' })),
+    );
+    assert.deepEqual(signals.map(s => s.severity), [80, 60, 60, 55]);
   });
 
   it('does not read the pronoun "us" as the United States in a sanctions title', () => {
