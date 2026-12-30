@@ -13,6 +13,10 @@ export const SCORE_LOG_KEY = "shadow:score-log:v5";
 export const PRECLASSIFIER_SUMMARY_PREFIX = "shadow:alert-preclassifier-audit:v2:";
 const LEGACY_SUMMARY_PREFIX = "shadow:alert-preclassifier-audit:v1:";
 export const PRECLASSIFIER_STATUS_PREFIX = "shadow:alert-preclassifier-audit-status:v1:";
+export const PAGE_SHADOW_LOG_KEY = "classify:page-shadow:v1";
+export const PAGE_SHADOW_COUNTS_KEY = "classify:page-shadow:v1:counts";
+export const PAGE_SHADOW_PAGE_SIZE = 2000;
+export const PAGE_SHADOW_MAX_PAGES = 10;
 export const DEFAULT_MAX_ROWS_PER_DAY = 5000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REDIS_UA = "worldmonitor-convex/1.0 (readout-redis-shadow)";
@@ -101,6 +105,45 @@ export interface PreclassifierWindowSnapshot {
   days: string[];
   summariesByDay: Record<string, PreclassifierSummary | null>;
   failureSentinelsByDay: Record<string, PreclassifierFailureSentinel | null>;
+}
+
+export interface PageShadowVote {
+  grave: number;
+  happened: number;
+  followup: number;
+  total: number;
+}
+
+export type PageShadowModelReply = PageShadowVote | { error: string } | null;
+
+export interface PageShadowRow {
+  at: number;
+  variant: string;
+  title: string;
+  source: string;
+  llm: string;
+  guarded: boolean;
+  jev: PageShadowModelReply;
+  gemini: PageShadowModelReply;
+  q: string;
+}
+
+export interface PageShadowDayCounts {
+  day: string;
+  asked: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface PageShadowSnapshot {
+  rows: PageShadowRow[];
+  days: PageShadowDayCounts[];
+  totalAsked: number;
+  totalFailed: number;
+  totalSkipped: number;
+  listLength: number;
+  truncated: boolean;
+  malformedRows: number;
 }
 
 interface UpstashPipelineEntry {
@@ -508,5 +551,202 @@ export async function fetchPreclassifierWindow(params: {
     return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"), {
       slicesTotal: params.days.length,
     });
+  }
+}
+
+const isProb = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+
+function parsePageShadowModelReply(raw: unknown): PageShadowModelReply | undefined {
+  if (raw === null || raw === undefined) return null;
+  if (!isPlainObj(raw)) return undefined;
+  if (typeof raw.error === "string") return { error: raw.error };
+  if (isProb(raw.grave) && isProb(raw.happened) && isProb(raw.followup) && isProb(raw.total)) {
+    return {
+      grave: raw.grave,
+      happened: raw.happened,
+      followup: raw.followup,
+      total: raw.total,
+    };
+  }
+  return undefined;
+}
+
+export function parsePageShadowRow(raw: unknown): PageShadowRow | null {
+  let obj: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!isPlainObj(obj)) return null;
+  if (!isFiniteNum(obj.at) || typeof obj.title !== "string" || typeof obj.llm !== "string") {
+    return null;
+  }
+  const jev = parsePageShadowModelReply(obj.jev);
+  const gemini = parsePageShadowModelReply(obj.gemini);
+  if (jev === undefined || gemini === undefined) return null;
+  return {
+    at: obj.at,
+    variant: typeof obj.variant === "string" ? obj.variant : "",
+    title: normalizeFeedText(obj.title),
+    source: normalizeFeedText(obj.source),
+    llm: obj.llm,
+    guarded: Boolean(obj.guarded),
+    jev,
+    gemini,
+    q: typeof obj.q === "string" ? obj.q : "",
+  };
+}
+
+export function parsePageShadowCounts(raw: unknown): PageShadowDayCounts[] {
+  const entries: Array<[string, unknown]> = [];
+  if (Array.isArray(raw)) {
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      if (typeof raw[i] === "string") entries.push([raw[i] as string, raw[i + 1]]);
+    }
+  } else if (isPlainObj(raw)) {
+    for (const [k, v] of Object.entries(raw)) entries.push([k, v]);
+  }
+  const byDay = new Map<string, PageShadowDayCounts>();
+  for (const [field, rawVal] of entries) {
+    const match = /^(\d{4}-\d{2}-\d{2}):(asked|failed|skipped)$/.exec(field);
+    if (!match) continue;
+    const [, day, metric] = match;
+    const n = Number(rawVal);
+    if (!Number.isFinite(n) || n < 0) continue;
+    const rec = byDay.get(day!) ?? { day: day!, asked: 0, failed: 0, skipped: 0 };
+    rec[metric as "asked" | "failed" | "skipped"] = n;
+    byDay.set(day!, rec);
+  }
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/**
+ * Fetches `classify:page-shadow:v1` (paginated via `LRANGE` to stay under
+ * Upstash's 10 MB reply limit) and `classify:page-shadow:v1:counts` (`HGETALL`).
+ */
+export async function fetchPageShadowSnapshot(params: {
+  logKey?: string;
+  countsKey?: string;
+  pageSize?: number;
+  maxPages?: number;
+  redisUrl?: string;
+  redisToken?: string;
+  fetchImpl?: FetchLike;
+  budgetMs?: number;
+  perRequestTimeoutMs?: number;
+  now?: number;
+} = {}): Promise<AdapterResult<PageShadowSnapshot>> {
+  const now = params.now ?? Date.now();
+  const redisUrl = params.redisUrl ?? process.env.UPSTASH_REDIS_REST_URL;
+  const redisToken = params.redisToken ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) {
+    return errorAdapterResult("redis-shadow", {
+      code: "missing_credentials",
+      message: "redis credentials missing (UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)",
+      retryable: false,
+    });
+  }
+
+  const logKey = params.logKey ?? PAGE_SHADOW_LOG_KEY;
+  const countsKey = params.countsKey ?? PAGE_SHADOW_COUNTS_KEY;
+  const pageSize = params.pageSize ?? PAGE_SHADOW_PAGE_SIZE;
+  const maxPages = params.maxPages ?? PAGE_SHADOW_MAX_PAGES;
+  const deadlineMs = Date.now() + (params.budgetMs ?? 60_000);
+  const perRequestTimeoutMs = params.perRequestTimeoutMs ?? 20_000;
+
+  try {
+    const [rawCounts, rawLen, firstPage] = await runRedisPipeline({
+      commands: [
+        ["HGETALL", countsKey],
+        ["LLEN", logKey],
+        ["LRANGE", logKey, "0", String(pageSize - 1)],
+      ],
+      label: "redis page-shadow head",
+      redisUrl,
+      redisToken,
+      fetchImpl: params.fetchImpl,
+      deadlineMs,
+      perRequestTimeoutMs,
+    });
+
+    const days = parsePageShadowCounts(rawCounts);
+    const listLength = typeof rawLen === "number" && Number.isFinite(rawLen) && rawLen >= 0 ? rawLen : 0;
+    const rawItems: unknown[] = Array.isArray(firstPage) ? [...firstPage] : [];
+    let pagesRead = 1;
+    let truncated = false;
+
+    while (rawItems.length < listLength && pagesRead < maxPages) {
+      if (Date.now() >= deadlineMs) {
+        truncated = true;
+        break;
+      }
+      const start = pagesRead * pageSize;
+      const [page] = await runRedisPipeline({
+        commands: [["LRANGE", logKey, String(start), String(start + pageSize - 1)]],
+        label: `redis page-shadow page ${pagesRead + 1}`,
+        redisUrl,
+        redisToken,
+        fetchImpl: params.fetchImpl,
+        deadlineMs,
+        perRequestTimeoutMs,
+      });
+      pagesRead++;
+      if (!Array.isArray(page) || page.length === 0) break;
+      rawItems.push(...page);
+      if (page.length < pageSize) break;
+    }
+
+    if (rawItems.length < listLength) truncated = true;
+
+    const rows: PageShadowRow[] = [];
+    let malformedRows = 0;
+    for (const item of rawItems) {
+      const parsed = parsePageShadowRow(item);
+      if (parsed) rows.push(parsed);
+      else malformedRows++;
+    }
+
+    const totalAsked = days.reduce((sum, d) => sum + d.asked, 0);
+    const totalFailed = days.reduce((sum, d) => sum + d.failed, 0);
+    const totalSkipped = days.reduce((sum, d) => sum + d.skipped, 0);
+    const latestAt = rows.length > 0 ? Math.max(...rows.map((r) => r.at)) : null;
+
+    const notes: string[] = [];
+    if (truncated) notes.push(`read ${rawItems.length} of ${listLength} list rows`);
+    if (malformedRows > 0) notes.push(`${malformedRows} malformed page-shadow row(s) skipped`);
+
+    return okAdapterResult(
+      "redis-shadow",
+      {
+        rows,
+        days,
+        totalAsked,
+        totalFailed,
+        totalSkipped,
+        listLength,
+        truncated,
+        malformedRows,
+      },
+      {
+        complete: !truncated && malformedRows === 0,
+        partial: truncated || malformedRows > 0,
+        truncated,
+        slicesRead: pagesRead,
+        slicesTotal: Math.max(1, Math.ceil(listLength / pageSize)),
+        malformedRows,
+        notes,
+      },
+      {
+        asOfMs: latestAt,
+        ageMs: latestAt !== null ? Math.max(0, now - latestAt) : null,
+        stale: false,
+      },
+    );
+  } catch (err) {
+    return errorAdapterResult("redis-shadow", toAdapterError(err, "redis-shadow"));
   }
 }

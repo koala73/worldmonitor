@@ -39,7 +39,7 @@ While `NEWS_PAGE_SHADOW_UNTIL` is in the future on `ais-relay`, each newly label
 
 Today's decision in each row is the LLM label after the hand-written rules, because that is what a replacement has to beat. The source tier, recency, score and repeat checks run after this decision and would stay.
 
-`node scripts/report-critical-page-shadow.mjs` prints the tallies and the newest disagreements. `--export <dir>` writes a blind list to label. `--score <dir> <labels-a> <labels-b>` gives the verdict.
+`node scripts/report-critical-page-shadow.mjs` prints the tallies and the newest disagreements. `--export <dir>` writes a blind list to label. `--score <dir> <labels-a> <labels-b>` gives the verdict. Daily progress, disagreement samples, and >5% loss guardrails also appear automatically in the unified daily readout digest (`critical-page-shadow` in `convex/readouts/specs/criticalPageShadow.ts`).
 
 ## Decision rule
 
