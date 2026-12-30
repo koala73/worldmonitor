@@ -11,7 +11,7 @@ WorldMonitor has four authentication modes. Which one applies depends on how you
 |------|--------|---------|------------------------------|
 | **Browser session** | `wm-session` HttpOnly cookie | Dashboard browser reads | Public endpoints that do not set `forceKey: true`. |
 | **API key** | `X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567` | Server-to-server, scripts, SDKs | User API keys cover entitled API access; operator-issued enterprise keys cover internal/partner access. |
-| **OAuth bearer** | `Authorization: Bearer <oauth-token>` | MCP clients (Claude, Cursor, Inspector) | `/api/mcp`. The handler also accepts a direct `X-WorldMonitor-Key` in lieu of an OAuth token — see [MCP](/mcp-overview#authentication). |
+| **OAuth bearer** | `Authorization: Bearer <oauth-token>` | MCP clients (Claude, Cursor, Inspector) and the `worldmonitor` CLI after [`worldmonitor login`](/cli#sign-in) | `/api/mcp`. The handler also accepts a direct `X-WorldMonitor-Key` in lieu of an OAuth token — see [MCP](/mcp-overview#authentication). |
 | **Clerk session JWT** | `Authorization: Bearer <clerk-jwt>` | Authenticated browser users | User-specific routes: `/api/latest-brief`, `/api/user-prefs`, `/api/notification-channels`, `/api/brief/share-url`, etc. |
 
 ## `forceKey: true` — which endpoints ignore browser session cookies?
@@ -22,6 +22,7 @@ Some endpoints explicitly reject anonymous browser session cookies and require a
 - `/api/widget-agent`, `/api/chat-analyst`, `/api/mcp-proxy`
 - `/api/market/v1/analyze-stock`, `/api/market/v1/backtest-stock`
 - `/api/intelligence/v1/classify-event`, `/api/intelligence/v1/search-intel-history`
+- `/api/intelligence/v1/get-country-intel-brief`, `/api/intelligence/v1/get-country-coverage` — country reads whose cost is live outbound fetches, unlike the cheap cached `get-country-risk`
 - `/api/scenario/v1/run-scenario`, `/api/supply-chain/v1/get-route-impact`
 - `/api/aviation/v1/get-flight-status`, `/api/trade/v1/list-comtrade-flows`
 - Vendor / partner endpoints
@@ -44,9 +45,22 @@ See [CORS](/cors) for the origin patterns.
 
 ## API key mode
 
+REST gateway authentication failures return `401` with an API-key discovery challenge:
+
+```http
+WWW-Authenticate: ApiKey realm="worldmonitor", header="X-WorldMonitor-Key", resource_metadata="https://api.worldmonitor.app/.well-known/oauth-protected-resource/api"
+```
+
+Follow `resource_metadata` for the REST resource identifier and API-key instructions.
+The `ApiKey` scheme and `api_key_header` / `api_key_registration_uri` fields are WorldMonitor extensions:
+send your key using the named header and create it at the linked dashboard.
+The document advertises no OAuth authorization server or scopes. MCP-issued OAuth
+tokens authenticate MCP, not REST gateway calls. Existing browser sessions continue
+to work on the routes that support them.
+
 ### Generate a key
 
-API-tier subscribers get a key automatically on subscription. To rotate, contact support.
+API Starter and API Business subscribers create their own `wm_` keys from **Settings → API Keys**. See [Find or replace your API key](/api-keys).
 
 ### Use it
 
@@ -58,7 +72,7 @@ User-issued keys are exactly `wm_` followed by 40 lowercase hex characters. Ente
 
 `X-WorldMonitor-Key` is the canonical header. API-key-authenticated endpoints also accept `X-Api-Key` as an alias for compatibility with generic API clients, including standalone edge functions that use `validateApiKey()` and gateway-backed routes. Do not send user API keys as bearer tokens or query-string parameters unless an endpoint explicitly documents that form.
 
-For `/api/bootstrap`, server-side callers should use `https://api.worldmonitor.app/api/bootstrap` with one of these API-key headers. There is no separate gateway host, token-exchange step, activation step, or IP allow-list requirement for standard server-to-server access. The endpoint's anonymous weather path (`?keys=weatherAlerts`) is public **only when no key header is sent** — once you attach `X-WorldMonitor-Key`/`X-Api-Key`, the request is validated even for weather, so a key without current API access returns `403` rather than falling back to anonymous data. That URL is served `no-store` precisely so this holds: it is uncached, so an invalid key always reaches the origin. If you want the CDN-cached weather read instead, use the explicitly public `?keys=weatherAlerts&public=1`, which returns the same shared payload to every caller and ignores credentials by design. Note that anonymous calls still pass the edge **bot gate**: a generic script `User-Agent` (`curl/`, `python-requests`, …) without a `wm_…` key gets `403 Forbidden` before the handler runs — send a browser-like `User-Agent` or a key (see [Errors → The edge bot gate](/usage-errors#the-edge-bot-gate-403-errorforbidden)).
+For `/api/bootstrap`, server-side callers should use `https://api.worldmonitor.app/api/bootstrap` with one of these API-key headers. There is no separate gateway host, token-exchange step, activation step, or IP allow-list requirement for standard server-to-server access. If your server code runs on Cloudflare Workers, every `/api/*` call must carry the key header, or Cloudflare refuses it before it reaches World Monitor (see [Errors → Calls from Cloudflare Workers](/usage-errors#calls-from-cloudflare-workers-need-an-api-key)). The endpoint's anonymous weather path (`?keys=weatherAlerts`) is public **only when no key header is sent** — once you attach `X-WorldMonitor-Key`/`X-Api-Key`, the request is validated even for weather, so a key without current API access returns `403` rather than falling back to anonymous data. That URL is served `no-store` precisely so this holds: it is uncached, so an invalid key always reaches the origin. If you want the CDN-cached weather read instead, use the explicitly public `?keys=weatherAlerts&public=1`, which returns the same shared payload to every caller and ignores credentials by design. Note that anonymous calls still pass the edge **bot gate**: a generic script `User-Agent` (`curl/`, `python-requests`, …) without a `wm_…` key gets `403 Forbidden` before the handler runs — send a browser-like `User-Agent` or a key (see [Errors → The edge bot gate](/usage-errors#the-edge-bot-gate-403-errorforbidden)).
 
 ### Server-side validation
 
@@ -100,5 +114,6 @@ From the browser, `premiumFetch()` (`src/services/premium-fetch.ts`) handles thi
 | Anonymous | Public reads only (conflicts, natural disasters, markets basics) |
 | Signed-in free | Same as anonymous + user preferences |
 | PRO | All endpoints, MCP, AI Brief, Shipping v2, Scenarios |
+| API Starter / API Business (`wm_` key) | Every Pro-gated REST route and MCP tool, within the plan's daily request allowance. API plans are entitlement tier 2, above the tier-1 gate these routes use. No dashboard seat on API Starter. |
 
 Tier is resolved from Convex on each call, so a subscription change takes effect on the next request (after cache invalidation).

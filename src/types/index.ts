@@ -79,7 +79,9 @@ export interface Feed {
   propagandaRisk?: PropagandaRisk;
   stateAffiliated?: string;  // e.g., "Russia", "China", "Iran"
   lang?: string;             // ISO 2-letter code for filtering (locale boost)
+  fetchInAllLanguages?: boolean; // keep language metadata/locale defaults, allow selection in any UI language
   strategicDefault?: boolean; // always default-on regardless of UI language
+  digestLang?: string;        // only this digest language carries it (server is stricter than the browser)
 }
 
 export type ThreatLevel = 'critical' | 'high' | 'medium' | 'low' | 'info';
@@ -105,6 +107,29 @@ export interface StoryMeta {
   phase: StoryPhase;
 }
 
+
+export interface NewsLocationMarker {
+  lat: number;
+  lon: number;
+  title: string;
+  threatLevel: string;
+  timestamp?: Date;
+  firstSeen?: Date;
+  /** Original loaded article identity; marker titles may include inferred locations. */
+  article?: Pick<NewsItem, 'link' | 'title' | 'source'>;
+  /**
+   * #9213: the cluster's verdict from assessCorroboration, as the News panel
+   * shows it. Describes coverage, not accuracy.
+   */
+  corroboration?: NewsCorroboration;
+}
+
+/** Structural copy of Corroboration in server/_shared/corroboration.ts; corroboration-flag.ts checks they match. */
+export type NewsCorroboration =
+  | { readonly state: 'corroborated'; readonly publishers: number }
+  | { readonly state: 'single-publisher'; readonly publishers: 1 }
+  | { readonly state: 'tier4-only'; readonly publishers: number }
+  | { readonly state: 'unknown' };
 
 export interface NewsItem {
   source: string;
@@ -137,6 +162,12 @@ export interface NewsItem {
    * not newsworthiness. 0 is a real low score and must not be treated as absent.
    */
   credibilityScore?: number;
+  /** True when credibilityScore rests on no reviewed tier or risk entry for the publisher. */
+  credibilityUnassessed?: boolean;
+  /** Outlet a search feed's aggregator names for this item; `source` is then the search label. */
+  publisher?: string;
+  /** Curated tier spelling of `publisher`, for provenance lookups; absent when it has no tier. */
+  originPublisher?: string;
   corroborationCount?: number;
   storyMeta?: StoryMeta;
   /**
@@ -186,6 +217,7 @@ export interface ClusteredEvent {
   lastUpdated: Date;
   isAlert: boolean;
   monitorColor?: string;
+  credibilityScore?: number;
   velocity?: VelocityMetrics;
   threat?: ThreatClassification;
   lat?: number;
@@ -213,10 +245,14 @@ export interface Sector {
   name: string;
 }
 
+/** Yahoo Finance quote currency of a contract that is not quoted in US dollars. USX is US cents. */
+export type CommodityQuoteCurrency = 'USX' | 'EUR';
+
 export interface Commodity {
   symbol: string;
   name: string;
   display: string;
+  currency?: CommodityQuoteCurrency;
 }
 
 export interface MarketSymbol {
@@ -232,6 +268,13 @@ export interface MarketData {
   price: number | null;
   change: number | null;
   sparkline?: number[];
+  priceSource?: string;
+  priceBasis?: string;
+  priceAt?: number;
+  /** Width of each sparkline bar in seconds (300 intraday, 86400 daily closes). */
+  sparklineIntervalSeconds?: number;
+  /** Start of the first sparkline bar in epoch ms; closed periods are left out after it. */
+  sparklineStartAt?: number;
 }
 
 export interface CryptoData {
@@ -276,6 +319,9 @@ export interface HistoricalContext {
   cyclicalRisk?: string;
 }
 
+/** News-activity tier the SVG map derives for a hotspot; MapPopup renders its label. */
+export type HotspotActivity = 'breaking' | 'high' | 'elevated' | 'recent' | 'monitoring';
+
 export interface Hotspot {
   id: string;
   name: string;
@@ -287,7 +333,7 @@ export interface Hotspot {
   agencies?: string[];
   level?: 'low' | 'elevated' | 'high';
   description?: string;
-  status?: string;
+  activity?: HotspotActivity;
   // Escalation indicators (Quick Win #2)
   escalationScore?: 1 | 2 | 3 | 4 | 5;
   escalationTrend?: EscalationTrend;
@@ -361,14 +407,21 @@ export interface CyberThreat {
   source: CyberThreatSource;
   indicator: string;
   indicatorType: CyberThreatIndicatorType;
-  lat: number;
-  lon: number;
+  lat?: number;
+  lon?: number;
   country?: string;
   severity: CyberThreatSeverity;
   malwareFamily?: string;
   tags: string[];
   firstSeen?: string;
   lastSeen?: string;
+}
+
+export interface ConflictFigure {
+  value: string;
+  source: string;
+  url: string;
+  asOf: string;
 }
 
 export interface ConflictZone {
@@ -378,15 +431,16 @@ export interface ConflictZone {
   center: [number, number];
   intensity?: 'high' | 'medium' | 'low';
   parties?: string[];
-  casualties?: string;
-  displaced?: string;
+  casualties?: ConflictFigure;
+  displaced?: ConflictFigure;
   keywords?: string[];
+  headlineKeywords?: string[];
+  actorKeywords?: (string | string[])[];
+  ignorePhrases?: string[];
   startDate?: string;
   location?: string;
   description?: string;
-  keyDevelopments?: string[];
   peaceAgreements?: string[];
-  totalFatalities?: string;
 }
 
 
@@ -399,6 +453,8 @@ export interface UcdpGeoEvent {
   date_end: string;
   latitude: number;
   longitude: number;
+  hasPreciseLocation?: boolean;
+  locationName?: string;
   country: string;
   side_a: string;
   side_b: string;
@@ -409,7 +465,7 @@ export interface UcdpGeoEvent {
   source_original: string;
 }
 
-// WorldPop Population Exposure
+// Population Exposure
 export interface CountryPopulation {
   code: string;
   name: string;
@@ -425,6 +481,18 @@ export interface PopulationExposure {
   lon: number;
   exposedPopulation: number;
   exposureRadiusKm: number;
+  eventCount: number;
+  locationPending?: boolean;
+}
+
+// Every feed event lands in exactly one bucket: a shown row or one of the three left-out reasons.
+export interface ExposureCoverage {
+  totalEvents: number;
+  withoutPreciseLocation: number;
+  withoutEstimate: number;
+  atOtherPlaces: number;
+  // When true, these counts cover unrest only, not the older UCDP projection.
+  ucdpPending?: boolean;
 }
 
 // Military base operator types
@@ -482,6 +550,8 @@ export interface UnderseaCable {
   id: string;
   name: string;
   points: [number, number][];
+  /** MultiLineString marine route segments so disconnected branches never bridge across land. */
+  segments?: [number, number][][];
   major?: boolean;
   // Enhanced fields for cascade analysis
   landingPoints?: CableLandingPoint[];
@@ -540,21 +610,6 @@ export interface CableHealthRecord {
 export interface CableHealthResponse {
   generatedAt: string;
   cables: Record<string, CableHealthRecord>;
-}
-
-export interface ShippingChokepoint {
-  id: string;
-  name: string;
-  lat: number;
-  lon: number;
-  desc: string;
-}
-
-export interface CyberRegion {
-  id: string;
-  group: string;
-  aka: string;
-  sponsor: string;
 }
 
 // Nuclear facility types
@@ -669,6 +724,10 @@ export interface MapLayers {
   irradiators: boolean;
   radiationWatch?: boolean;
   sanctions: boolean;
+  /** Sentinel-5P NO2 activity direction per country and industrial cluster. */
+  no2Activity?: boolean;
+  /** ICESat-2 water-surface level status of strategic reservoirs and lakes. */
+  reservoirLevels?: boolean;
   weather: boolean;
   /** Official Canada road events and conditions from Ontario, Alberta, Toronto, and British Columbia. */
   canadaRoads: boolean;
@@ -678,10 +737,14 @@ export interface MapLayers {
   waterways: boolean;
   outages: boolean;
   cyberThreats: boolean;
+  /** Organisations and countries reported attacked in the last 7 days, placed on the victim's country. */
+  cyberIncidents?: boolean;
+  /** AI campuses (Epoch AI, CNAS) plus every OpenStreetMap and 451 Research site; the general sites draw on the WebGL map only. */
   datacenters: boolean;
   protests: boolean;
   flights: boolean;
   military: boolean;
+  aircraftEmergencies?: boolean;
   natural: boolean;
   spaceports: boolean;
   minerals: boolean;
@@ -696,6 +759,7 @@ export interface MapLayers {
   accelerators: boolean;
   techHQs: boolean;
   techEvents: boolean;
+  aiLabs: boolean;
   // Finance variant layers
   stockExchanges: boolean;
   financialCenters: boolean;
@@ -738,6 +802,8 @@ export interface MapLayers {
   /** Live tanker positions (AIS ship type 80-89) inside chokepoint bboxes.
    *  Refreshed every 60s via getVesselSnapshot. Energy Atlas parity-push. */
   liveTankers?: boolean;
+  /** Fujairah bypass loading calls & Gulf of Oman STS transfers (30m AIS monitor). */
+  hormuzBypass?: boolean;
 }
 
 export interface AIDataCenter {
@@ -749,11 +815,28 @@ export interface AIDataCenter {
   lon: number;
   status: 'existing' | 'planned' | 'decommissioned';
   chipType: string;
-  chipCount: number;
+  /** Omitted when no public source states an accelerator count. */
+  chipCount?: number;
+  /** How to read chipCount: a stated lower bound, an upper bound, or a derived estimate. Omitted = reported. */
+  chipCountBasis?: 'minimum' | 'maximum' | 'estimated';
   powerMW?: number;
   h100Equivalent?: number;
   sector?: string;
   note?: string;
+  /** Optional enrichment; omit fields without verified public evidence. */
+  description?: string;
+  sourceUrl?: string;
+  sourceDate?: string;
+  metadataReviewedAt?: string;
+  firstOperationalDate?: string;
+  locationPrecision?: 'site' | 'city' | 'region' | 'country';
+  powerBasis?: 'reported' | 'estimated';
+  /** Listed in the CNAS Sovereign AI Index (government-backed or sovereign compute). */
+  sovereignAiIndex?: boolean;
+  /** Government bodies or state entities CNAS names as lead sponsors. */
+  leadSponsor?: string;
+  /** Project budget in US dollars as reported in the index; omitted when not stated for this project. */
+  budgetUsd?: number;
 }
 
 export interface InternetOutage {
@@ -820,8 +903,6 @@ export interface AppState {
   isLoading: boolean;
 }
 
-export type FeedCategory = 'politics' | 'tech' | 'finance' | 'gov' | 'intel';
-
 // Social Unrest / Protest Types
 export type ProtestSeverity = 'low' | 'medium' | 'high';
 export type ProtestSource = 'acled' | 'gdelt' | 'rss';
@@ -833,6 +914,7 @@ export interface SocialUnrestEvent {
   summary?: string;
   eventType: ProtestEventType;
   city?: string;
+  hasPreciseLocation?: boolean;
   country: string;
   region?: string;
   lat: number;
@@ -1075,6 +1157,7 @@ export interface PizzIntLocation {
   address: string;
   current_popularity: number;
   percentage_of_usual: number | null;
+  no_live_signal?: boolean;
   is_spike: boolean;
   spike_magnitude: number | null;
   data_source: string;
@@ -1107,6 +1190,16 @@ export interface GdeltTensionPair {
   trend: 'rising' | 'stable' | 'falling';
   changePercent: number;
   region: string;
+  // Non-news signals above their usual level (scripts/_tension-evidence.mjs).
+  evidence?: TensionEvidence[];
+}
+
+export interface TensionEvidence {
+  channel: string;
+  value: number;
+  baseline: number | null;
+  countries: string[];
+  airports: { name: string; status: string }[];
 }
 
 // NASA EONET Natural Events
@@ -1172,6 +1265,7 @@ export interface NaturalEvent {
   lat: number;
   lon: number;
   date: Date;
+  startedAt?: Date;
   magnitude?: number;
   magnitudeUnit?: string;
   sourceUrl?: string;
@@ -1272,7 +1366,16 @@ export interface CascadeResult {
     id: string;
     name: string;
     capacityShare: number;
+    /** False when the alternative crosses a chokepoint that a cut cable also crosses. */
+    avoidsCutZone?: boolean;
   }[];
+  /** Every disrupted node when several were cut together (multi-cable / chokepoint cut). */
+  sources?: InfrastructureNode[];
+  /** Present when the result rests on estimated rather than measured inputs. */
+  dataQuality?: {
+    estimated: boolean;
+    note: string;
+  };
 }
 
 export type PortType = 'container' | 'oil' | 'lng' | 'naval' | 'mixed' | 'bulk';
@@ -1290,7 +1393,7 @@ export interface Port {
 
 // AI Regulation Types
 export type RegulationType = 'comprehensive' | 'sectoral' | 'voluntary' | 'proposed';
-export type ComplianceStatus = 'active' | 'proposed' | 'draft' | 'superseded';
+export type ComplianceStatus = 'active' | 'proposed' | 'draft' | 'superseded' | 'revoked' | 'lapsed';
 export type RegulationStance = 'strict' | 'moderate' | 'permissive' | 'undefined';
 
 export interface AIRegulation {
@@ -1303,12 +1406,23 @@ export interface AIRegulation {
   status: ComplianceStatus;
   announcedDate: string;
   effectiveDate?: string;
-  complianceDeadline?: string;
+  deadlines?: ComplianceDeadline[];
   scope: string[];
   keyProvisions: string[];
   penalties?: string;
   link?: string;
   description?: string;
+}
+
+export interface ComplianceDeadline {
+  date: string;
+  label: string;
+  source: string;
+}
+
+export interface RegulationDeadline {
+  regulation: AIRegulation;
+  deadline: ComplianceDeadline;
 }
 
 export interface RegulatoryAction {
@@ -1321,6 +1435,7 @@ export interface RegulatoryAction {
   description: string;
   impact: 'high' | 'medium' | 'low';
   source?: string;
+  sourceUrl: string;
 }
 
 export interface CountryRegulationProfile {
@@ -1366,6 +1481,16 @@ export interface AIResearchLab {
   notableWork?: string[];
   publications?: number;
   faculty?: number;
+}
+
+/** One map pin: every AI research lab at the same coordinates. */
+export interface AIResearchLabSite {
+  id: string;
+  lat: number;
+  lon: number;
+  city?: string;
+  country: string;
+  labs: AIResearchLab[];
 }
 
 export interface StartupEcosystem {
@@ -1561,25 +1686,6 @@ export interface MapTechEventCluster {
   sampled?: boolean;
 }
 
-export interface MapDatacenterCluster {
-  id: string;
-  /** Explicit leaf/group discriminant set at Supercluster flatten time (see DeckGLMap). */
-  _kind: 'leaf' | 'group';
-  _clusterId?: number;
-  lat: number;
-  lon: number;
-  count: number;
-  items: AIDataCenter[];
-  region: string;
-  country: string;
-  totalChips: number;
-  totalPowerMW: number;
-  majorityExisting: boolean;
-  existingCount?: number;
-  plannedCount?: number;
-  sampled?: boolean;
-}
-
 export interface CountryBriefSignals {
   criticalNews: number;
   protests: number;
@@ -1591,7 +1697,10 @@ export interface CountryBriefSignals {
   aisDisruptions: number;
   satelliteFires: number;
   radiationAnomalies: number;
-  temporalAnomalies: number;
+  /** Observed country anomalies; null when the cluster snapshot is unavailable. */
+  temporalAnomalies: number | null;
+  /** Global observations, never included in country counts or severity totals. */
+  globalTemporalAnomalies?: number | null;
   cyberThreats: number;
   earthquakes: number;
   displacementOutflow: number;
@@ -1599,6 +1708,8 @@ export interface CountryBriefSignals {
   conflictEvents: number;
   activeStrikes: number;
   orefSirens: number;
+  /** Active Ukrainian oblast sirens for UA; null when UA siren feed is unavailable. */
+  ukraineSirens?: number | null;
   orefHistory24h: number;
   aviationDisruptions: number;
   travelAdvisories: number;
@@ -1609,3 +1720,5 @@ export interface CountryBriefSignals {
   sanctionsDesignations: number;
   sanctionsNewDesignations: number;
 }
+
+export type CountrySignalCounts = { [K in keyof CountryBriefSignals]: CountryBriefSignals[K] | null };

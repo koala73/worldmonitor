@@ -3,11 +3,9 @@
  * Rust dependency security floors (#5518, part of #5902).
  *
  * `src-tauri/Cargo.lock` is what actually decides which crate versions ship —
- * the manifest constraint only bounds resolution. Nothing else in CI inspects
- * it: the security-audit workflow covers npm lockfiles only, so before this
- * check a `cargo update` (or a loosened constraint) could silently drop the
- * desktop app back onto a version with a known advisory and no gate would
- * notice. That is the desktop-drift class #5902 exists to close.
+ * the manifest constraint only bounds resolution. These offline checks
+ * complement the live RustSec audit and catch regressions even when the
+ * advisory database is unavailable.
  *
  * Each floor is a recorded decision: crate, minimum patched version, and the
  * advisory that set it. A crate named here but ABSENT from the lockfile fails
@@ -43,6 +41,24 @@ export const RUST_SECURITY_FLOORS = [
     // Lower bound the manifest constraint must also honour, so the two floors
     // cannot silently diverge (asserted in tests/check-rust-security-floors.test.mjs).
     manifestFile: 'src-tauri/Cargo.toml',
+  },
+  {
+    crate: 'tao',
+    minVersion: '0.37.2',
+    advisory: 'RUSTSEC-2026-0717',
+    reason: 'On Linux and BSD, a failed XOpenDisplay could lead to a null pointer dereference.',
+    fix: 'Tauri 2.11 requires tao 0.35.x. From src-tauri, update Tauri first if still on 2.11 (cargo update -p tauri --precise 2.12.7), then run cargo update -p tao if needed and commit Cargo.lock.',
+    issue: 'tauri-apps/tao#1347',
+  },
+  {
+    crate: 'openssl',
+    minVersion: '0.10.80',
+    advisory:
+      'GHSA-ghm9-cr32-g9qj, GHSA-hppc-g8h3-xhp3, GHSA-8c75-8mhr-p7r9, GHSA-pqf5-4pqq-29f5, GHSA-xp3w-r5p5-63rr (HIGH); GHSA-xv59-967r-8726, GHSA-phqj-4mhp-q6mq (MEDIUM); GHSA-xmgf-hq76-4vx2 (LOW)',
+    reason:
+      'Eight advisories against 0.10.75, five of them HIGH and all memory-safety: digest_final() and PkeyCtxRef::derive write past caller buffers, PSK/cookie trampolines leak adjacent memory to the peer, AES key wrap asserts the wrong bound, and X509Ref::ocsp_responders is UB on non-UTF-8 OCSP URLs. This is not a dormant transitive: reqwest is a direct dependency built with default-features = false + native-tls, and on Linux native-tls IS this crate, so it is the live TLS implementation in the x86_64 and aarch64 desktop binaries build-desktop.yml ships. 0.10.80 is the first release patching the newest of the eight (GHSA-phqj-4mhp-q6mq); no manifestFile because openssl is transitive through reqwest -> native-tls and has no direct constraint to pin.',
+    // No issue was filed; the provenance is the Dependabot alert set itself.
+    issue: 'Dependabot alerts #75, #76, #77, #78, #79, #97, #101, #133',
   },
 ];
 
@@ -110,7 +126,7 @@ export function checkRustSecurityFloors(lockSource, floors = RUST_SECURITY_FLOOR
       errors.push(
         `${floor.crate} ${version} is below the security floor ${floor.minVersion} (${floor.advisory}, ${floor.issue})` +
           `${locked.length > 1 ? ` [${locked.length} versions locked: ${locked.join(', ')}]` : ''}. ` +
-          `Fix: cd src-tauri && cargo update -p ${floor.crate} --precise <patched-version> && commit Cargo.lock`,
+          'Fix: ' + (floor.fix ?? `cd src-tauri && cargo update -p ${floor.crate} --precise <patched-version> && commit Cargo.lock`),
       );
     }
   }

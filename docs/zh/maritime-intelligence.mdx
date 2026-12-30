@@ -10,7 +10,7 @@ Route Explorer 是一个键盘优先的工作流，用于规划任意两国之�
 
 ## 咽喉要道监控
 
-系统监控 13 条战略水道，这些水道的中断可能影响全球贸易，由三个数据源驱动：IMF PortWatch（每周船舶过境计数）、AISStream（实时 24 小时穿越计数器）和 CorridorRisk（风险情报）。
+系统监控 13 条战略水道，这些水道的中断可能影响全球贸易，由三个数据源驱动：IMF PortWatch（每周船舶过境计数）、中继的 AIS 数据流（生产环境为 Pelyr；实时 24 小时穿越计数器）和 CorridorRisk（风险情报）。
 
 | 咽喉要道 | 战略重要性 |
 |------------|---------------------|
@@ -55,7 +55,7 @@ Route Explorer 是一个键盘优先的工作流，用于规划任意两国之�
 
 | 访问面 | 端点 | 备注 |
 |---|---|---|
-| 船舶快照 | `GET /api/maritime/v1/get-vessel-snapshot` | 用于交通和中断上下文的民用 AIS 时间点视图。 |
+| 船舶快照 | `GET /api/maritime/v1/get-vessel-snapshot` | 用于交通和中断上下文的民用 AIS 时间点视图。单艘船舶的位置只在 World Monitor 应用中显示；API 返回船舶数量、密度和中断。使用 API 范围密钥、运营方密钥或 MCP 时，`include_candidates=true` 或 `include_tankers=true` 不返回位置报告，响应中 `positionsWithheld` 为 `true`；两者都不为 `true` 时它为 `false`。桌面应用使用的桌面范围密钥仍可获得位置报告。此限制只适用于托管服务；Docker 自托管部署会从自己的中继向其任何密钥提供位置。 |
 | 航行警告 | `GET /api/maritime/v1/list-navigational-warnings` | 咽喉要道和海底电缆感知使用的 NGA 海上安全警告。 |
 
 ## WebSocket 架构
@@ -63,8 +63,7 @@ Route Explorer 是一个键盘优先的工作流，用于规划任意两国之�
 AIS 数据通过 WebSocket relay 流式传输，实现无需轮询的实时更新：
 
 ```
-AISStream -> WebSocket Relay -> Browser
-              (ws://relay)
+已配置的 AIS 数据提供商 -> WebSocket 中继 -> 浏览器
 ```
 
 连接断开时会自动重连，退避间隔为 30 秒。当 Ships 图层被禁用时，WebSocket 会断开连接以节省资源。
@@ -82,14 +81,18 @@ Browser -> Railway Relay -> External APIs
 
 | 端点 | 用途 | 认证方式 |
 |----------|---------|----------------|
-| `/`（WebSocket） | AIS 船舶流 | AISStream API key |
+| `/`（WebSocket） | AIS 船舶流 | 中继共享密钥 |
 | `/opensky` | 军用飞机 | OAuth2 Bearer token |
 | `/rss` | 被阻止的 RSS feeds | 无（user-agent 伪装） |
 | `/health` | 状态检查 | 无 |
 
+WebSocket 客户端通过 `x-relay-key` 请求头（或 `RELAY_AUTH_HEADER` 指定的请求头）或 Bearer 令牌向中继发送 `RELAY_SHARED_SECRET` 进行认证。中继使用各提供商的 API 密钥建立上游 AIS 连接。
+
 **环境变量**（Railway）：
 
-- `AISSTREAM_API_KEY` - AIS 数据访问
+- `AIS_FEED_PROVIDER` - 船舶位置数据提供商，可选 `aisstream`（默认）、`openwaters` 或 `pelyr`。
+- `AIS_SECONDARY_FEED_PROVIDER` - 可从同一列表中选择一个与主要提供商不同的提供商，两路数据源同时运行。
+- `AISSTREAM_API_KEY` 对应 `aisstream`，`OPENWATERS_API_KEY` 对应 `openwaters`，`PELYR_API_KEY` 对应 `pelyr`。为每个已选提供商设置对应的密钥。
 - `OPENSKY_CLIENT_ID` - OAuth2 客户端 ID
 - `OPENSKY_CLIENT_SECRET` - OAuth2 客户端密钥
 

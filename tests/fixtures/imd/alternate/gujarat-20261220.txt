@@ -1,0 +1,24 @@
+India Meteorological Department/   भा रत   मौ सम   िव  ा न   िव भा ग
+CWC AHMEDABAD /   सी   . डब  ू   . सी   अहम दा बा द
+Coastal Weather Bulletin
+DAILY ONE Bulletin Valid for 12 hrs from 10 UTC of 2026-12-20 to 22 UTC of 2026-12-20
+Synoptic Situation   NIL
+North Gujrath coast
+Wind   NORTH WESTERLY/ NORTH, 15 - 20 KNOTS
+Weather   FAIR
+Visibility   GOOD
+Sea Condition   SLIGHT TO MODERATE
+Port Signal   NIL AT ALL PORTS
+Storm Surge/Tidal
+Warning   NIL
+South Gujrath coast
+Wind   NORTH/ NORTH EASTERLY, 15 - 20 KNOTS
+Weather   FAIR
+Visibility   GOOD
+Sea Condition   SLIGHT TO MODERATE
+Port Signal   NIL AT ALL PORTS
+Storm Surge/Tidal
+Warning   NIL
+Time of Issue   12:01 IST of 2026-12-20
+12/20/26, 12:01 PM   mausam.imd.gov.in/Forecast/coastal_bulletin_new.php?id=3
+https://mausam.imd.gov.in/Forecast/coastal_bulletin_new.php?id=3   1/1

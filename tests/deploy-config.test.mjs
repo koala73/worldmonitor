@@ -1,10 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync as originalReadFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { readFileSync as originalReadFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { MACHINE_READABLE_URLS } from '../scripts/build-sitemap.mjs';
+import { nonDefaultLandingLocales } from '../shared/indexable-landing-locales.ts';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 function readFileSync(path, options) {
   const content = originalReadFileSync(path, options);
   if (typeof content === 'string') {
@@ -12,14 +16,49 @@ function readFileSync(path, options) {
   }
   return content;
 }
+
+// Consecutive User-agent lines share one robots.txt group. A blank line, or a
+// User-agent line after rules, starts a new group; comments do not end a group.
+function parseRobotsGroups(source) {
+  const groups = [];
+  let current = null;
+  for (const raw of source.split('\n')) {
+    const line = raw.trim();
+    if (line === '') {
+      current = null;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    const colon = line.indexOf(':');
+    if (colon === -1) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (key === 'user-agent') {
+      if (!current || current.rules.length > 0) {
+        current = { agents: [], rules: [] };
+        groups.push(current);
+      }
+      current.agents.push(value.toLowerCase());
+    } else if (current && (key === 'allow' || key === 'disallow')) {
+      current.rules.push(`${key}: ${value}`);
+    }
+  }
+  return groups;
+}
 import { fileURLToPath } from 'node:url';
-import { guardProBuiltOutput, shouldSkipProBuiltOutput, withoutUnbuiltProPaths } from './_lib/pro-built-output.mjs';
+import {
+  guardProBuiltOutput,
+  isProBuiltOutputPath,
+  shouldSkipProBuiltOutput,
+  withoutUnbuiltProPaths,
+} from './_lib/pro-built-output.mjs';
 import { CACHE_POLICY_HEADER_NAME, isSharedCacheable } from './helpers/shared-cache-policy.mjs';
 import {
   CONTENT_CORPUS_PREFIXES,
   discoverContentCorpusPages,
 } from '../scripts/discover-content-corpus-pages.mjs';
 import { guardBuiltOutput, shouldSkipBuiltOutput } from './_lib/built-output-guard.mjs';
+import { AGENT_TEXT_FILES } from '../scripts/cloudflare-cache-rule.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const packageJson = JSON.parse(readFileSync(resolve(__dirname, '../package.json'), 'utf-8'));
@@ -34,7 +73,7 @@ const webMcpCancellationE2eSource = readFileSync(
   'utf-8',
 );
 const testWorkflowSource = readFileSync(resolve(__dirname, '../.github/workflows/test.yml'), 'utf-8');
-const sitemapSource = readFileSync(resolve(__dirname, '../public/sitemap.xml'), 'utf-8');
+const sitemapSource = readFileSync(resolve(__dirname, '../public/sitemap-main.xml'), 'utf-8');
 const robotsSource = readFileSync(resolve(__dirname, '../public/robots.www.txt'), 'utf-8');
 const mainSource = readFileSync(resolve(__dirname, '../src/main.ts'), 'utf-8');
 const zodCspSource = readFileSync(resolve(__dirname, '../src/bootstrap/zod-csp.ts'), 'utf-8');
@@ -46,7 +85,7 @@ const frontendDockerfileSource = readFileSync(resolve(__dirname, '../docker/Dock
 const dockerignoreSource = readFileSync(resolve(__dirname, '../.dockerignore'), 'utf-8');
 const vercelIgnoreSource = readFileSync(resolve(__dirname, '../scripts/vercel-ignore.sh'), 'utf-8');
 const variantDashboardSource = readFileSync(resolve(__dirname, '../src/config/variant-dashboard-html.ts'), 'utf-8');
-const SPA_HTML_CACHE_SOURCE = '/((?!api|mcp|a2a|ask|oauth|assets|blog|docs|countries|chokepoints|crises|tools|research|reference|changelog|sources|use-cases|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|schemamap\\.xml|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|.*\\.md$).*)';
+const SPA_HTML_CACHE_SOURCE = '/((?!api|mcp|a2a|ask|oauth|assets|plugin/assets|blog|docs|country-instability-index|countries|chokepoints|compare|crises|tools|research|reference|changelog|sources|use-cases|accuracy|monitor-the-situation|src|tmp|server|embed|embed\\.html|favico|map-styles|data|textures|pro|sw\\.js|workbox-[a-f0-9]+\\.js|manifest\\.webmanifest|offline\\.html|robots\\.txt|robots\\.www\\.txt|robots\\.variant\\.txt|robots\\.api\\.txt|sitemap\\.xml|sitemap-main\\.xml|schemamap\\.xml|schema-feed\\.jsonl|sandbox|llms\\.txt|llms-full\\.txt|llms\\*\\.txt|openapi\\.yaml|openapi\\.json|plugin\\.json|auth\\.md|pricing\\.md|support\\.md|ai-search\\.md|agents\\.md|developers\\.md|developers/llms\\.txt|mcp-server\\.md|openapi\\.md|sdks\\.md|world-monitor\\.md|api-versioning\\.md|agent\\.txt|\\.well-known|wm-widget-sandbox\\.html|mcp-grant\\.html|mcp-grant|mcp-upgrade\\.html|mcp-upgrade|desktop-sign-in\\.html|desktop-sign-in|.*\\.md$).*)';
 const GLOBAL_SECURITY_HEADER_SOURCE = '/((?!docs|embed|embed\\.html|wm-widget-sandbox\\.html).*)';
 const APP_ROOT_HOST_PATTERN = '^(?:(?:www|tech|finance|commodity|happy|energy)\\.)?worldmonitor\\.app$';
 const WEBMCP_PRODUCTION_HOST_PATTERN = '^(?:www|tech|finance|commodity|happy|energy)\\.worldmonitor\\.app$';
@@ -58,21 +97,23 @@ const WEBMCP_PRODUCTION_HOSTS = [
   'happy.worldmonitor.app',
   'energy.worldmonitor.app',
 ];
-const WEBMCP_TRIAL_EXPIRY = 1_794_873_600;
+const WEBMCP_TRIAL_EXPIRY = 1_806_364_800;
 const WEBMCP_TOKEN_RENEWAL_BUFFER_SECONDS = 14 * 24 * 60 * 60;
 const WEBMCP_TOKEN_SHA256_BY_HOST = {
-  'www.worldmonitor.app': '97b1029dd642731a33c2c6696f21358afe3f1e3bebf87079be26ba5891d950ce',
-  'tech.worldmonitor.app': 'd230e2454012d19baebd987709beeefbd985b0e0f62aa080b220da80a6e6b31d',
-  'finance.worldmonitor.app': 'e1f3483bd6cfae1ace66dc041c9f8584233c45e9e0c335394f6cf9bdfe9af489',
-  'commodity.worldmonitor.app': '0e0bde1d1b87976889126b2f3ddcfd06df78cc3c13598e80e0a3a45701d2c0b6',
-  'happy.worldmonitor.app': '72c2026ac2266553d9007ef0615ab46c0ca080002b86b11fc1e71cadb37f23f8',
-  'energy.worldmonitor.app': '0f2fec8b51e7f29db5f12bcaaeb859d1f1d1c71156648d57d28e1bc86954d0d4',
+  'www.worldmonitor.app': '552d58ed3da1968f39f1576e7d94402079869f7f344d81b78c6bb883129acbc4',
+  'tech.worldmonitor.app': '675f2fadcf1999b06566207fd29b71c40300dcb95de2393f369e9671592cda2a',
+  'finance.worldmonitor.app': '0c87a1ec606efb59910f4744204c6ee8fff2eb42a418a68cc29f3c1ea801c449',
+  'commodity.worldmonitor.app': 'c6ae7f7c91dc7cda5c7143e10ac1fe95ab61c528be8c73c389df0288feaad924',
+  'happy.worldmonitor.app': '9c3337b1b80f2050f473ed64943f0d6d135d9c9ca0126b2631cef01fdf97b0da',
+  'energy.worldmonitor.app': '49eb184a6eb92c01c868c97620168f8a2881b0106416955b4309512decd7b71f',
 };
 const GLOBAL_CSP_INLINE_SCRIPT_HTML_FILES = [
   'index.html',
   'settings.html',
   'live-channels.html',
   'mcp-grant.html',
+  'desktop-sign-in.html',
+  'verify.html',
   'public/offline.html',
   'public/pro/index.html',
   'public/pro/welcome.html',
@@ -82,6 +123,8 @@ const GLOBAL_CSP_EXTERNAL_SCRIPT_HTML_FILES = [
   'settings.html',
   'live-channels.html',
   'mcp-grant.html',
+  'desktop-sign-in.html',
+  'verify.html',
   'public/pro/index.html',
   'public/pro/welcome.html',
 ];
@@ -100,33 +143,44 @@ function probePlaywrightWebMcpEnvironment(overrides = {}) {
   for (const key of WEBMCP_PLAYWRIGHT_ENV_KEYS) delete env[key];
   Object.assign(env, overrides);
 
-  const probe = spawnSync(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--input-type=module',
-      '-e',
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(
+      process.execPath,
       [
-        "const { default: config } = await import('./playwright.config.ts');",
-        "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
-        'console.log(JSON.stringify({',
-        '  baseURL: config.use?.baseURL ?? null,',
-        '  hasWebServer: Boolean(config.webServer),',
-        '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
-        '  testMatch: config.testMatch ?? null,',
-        '}));',
-      ].join('\n'),
-    ],
-    {
-      cwd: resolve(__dirname, '..'),
-      encoding: 'utf8',
-      env,
-    },
-  );
-  assert.ifError(probe.error);
-  return probe;
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        [
+          "const { default: config } = await import('./playwright.config.ts');",
+          "const chromium = config.projects?.find(({ name }) => name === 'chromium');",
+          'console.log(JSON.stringify({',
+          '  baseURL: config.use?.baseURL ?? null,',
+          '  hasWebServer: Boolean(config.webServer),',
+          '  launchArgs: chromium?.use?.launchOptions?.args ?? [],',
+          '  testMatch: config.testMatch ?? null,',
+          '}));',
+        ].join('\n'),
+      ],
+      {
+        cwd: resolve(__dirname, '..'),
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => {
+      resolvePromise({ status: status ?? 1, stdout, stderr });
+    });
+  });
 }
+
+const HTML_ENTRY_BROWSER_CACHE = 'public, max-age=0, must-revalidate';
+const HTML_ENTRY_EDGE_CACHE = 'public, s-maxage=600, stale-while-revalidate=60';
 
 const getCacheHeaderValue = (sourcePath) => {
   let value = null;
@@ -181,13 +235,33 @@ const sourceToRegExp = (source) => {
         out += source.slice(j, k + 1);
         i = k;
       } else if (source[j] === '*') {
+        // Vercel compiles `source` with path-to-regexp in STRICT mode: a `*`
+        // param is a run of NON-EMPTY segments and no optional trailing slash
+        // is appended. So `/countries/:path*` matches `/countries` and
+        // `/countries/japan`, but neither `/countries/` nor `/countries/japan/`
+        // — and every crawlable-corpus URL canonicalises to the trailing-slash
+        // form. This modelled `(?:/.*)?` until #7530, which matched both forms
+        // and kept the corpus cache assertions green while production served
+        // Vercel's static default on all 250 corpus routes (see the strict-mode
+        // cases in 'vercel.json source matching'). Raw `(.*)` groups are
+        // unaffected — they are copied through verbatim above.
         out = out.replace(/\/$/, '');
-        out += '(?:/.*)?';
+        out += '(?:/[^/]+)*';
         i = j;
       } else {
         out += '[^/]+';
         i = j - 1;
       }
+    } else if (ch === '\\' && i + 1 < source.length) {
+      // A backslash already in the source is the author escaping the NEXT
+      // character (`(.*)\.json`). Copy both through verbatim. Without this the
+      // helper escaped the backslash itself, producing `\\.` — a literal
+      // backslash followed by any char — so such a source modelled as matching
+      // nothing and every `assert.equal(effectiveHeader(p, k), null)` against it
+      // passed vacuously. No source in vercel.json needs it today; the branch
+      // exists so the first one that does is not silently green.
+      out += source[i] + source[i + 1];
+      i += 1;
     } else {
       out += /[.*+?^${}|[\]\\]/.test(ch) ? `\\${ch}` : ch;
     }
@@ -251,6 +325,43 @@ const effectiveCacheControl = (path) => {
   return value;
 };
 
+const effectiveHeader = (path, key) => {
+  let value = null;
+  for (const entry of vercelConfig.headers) {
+    if (!sourceToRegExp(entry.source).test(path)) continue;
+    const header = entry.headers?.find((h) => h.key.toLowerCase() === key.toLowerCase());
+    if (header) value = header.value;
+  }
+  return value;
+};
+
+const assertPublicHtmlEntryCache = (route) => {
+  assert.equal(
+    effectiveCacheControl(route),
+    HTML_ENTRY_BROWSER_CACHE,
+    `${route} must keep a browser-only revalidation policy after all matching rules apply`,
+  );
+  assert.ok(
+    !effectiveCacheControl(route).includes('no-store'),
+    'HTML must not set no-store — it disables bfcache',
+  );
+  assert.doesNotMatch(
+    effectiveCacheControl(route),
+    /\bs-maxage\b/,
+    `${route} Cache-Control must not carry s-maxage; Vercel consumes it and forwards max-age=0 to Cloudflare`,
+  );
+  assert.equal(
+    effectiveHeader(route, 'CDN-Cache-Control'),
+    HTML_ENTRY_EDGE_CACHE,
+    `${route} must advertise the 600s Cloudflare TTL on CDN-Cache-Control`,
+  );
+  assert.equal(
+    effectiveHeader(route, 'Vercel-CDN-Cache-Control'),
+    HTML_ENTRY_EDGE_CACHE,
+    `${route} must advertise the 600s Vercel TTL on Vercel-CDN-Cache-Control`,
+  );
+};
+
 const getHeaderValueForSource = (sourcePath, key) => {
   const headers = getHeadersForSource(sourcePath);
   const header = headers.find((h) => h.key.toLowerCase() === key.toLowerCase());
@@ -287,12 +398,16 @@ const getCspDirectiveTokens = (csp, directive) => {
 // scheme-wide source is flagged while the known ones stay quiet.
 const KNOWN_FRAME_WILDCARDS = [
   'https://*.clerk.accounts.dev',
-  'https://*.vercel.app',
   'https://*.dodopayments.com',
   'https://*.hs.dodopayments.com',
   'https://*.custom.hs.dodopayments.com',
 ];
 const OPEN_CSP_SOURCES = ['*', 'https:', 'http:', 'data:', 'blob:'];
+const findOpenDesktopScriptSources = (tokens) => tokens.filter((token) =>
+  token === "'unsafe-inline'" || token === "'unsafe-eval'" ||
+  OPEN_CSP_SOURCES.includes(token) ||
+  (token.includes('*') && token !== 'https://*.clerk.accounts.dev')
+);
 // Exported-by-hoisting so the guard's own negative test can drive it directly
 // rather than asserting through the real config, which cannot show a widening.
 const findOpenFrameSources = (tokens) => tokens.filter((token) => {
@@ -340,6 +455,130 @@ const getVariantUrls = () => {
 };
 
 
+// `sourceToRegExp` is this suite's model of how Vercel compiles a `source`.
+// Pin its strict-mode semantics directly: while the model was more permissive
+// than Vercel's compiler, every assertion built on it reported a match that
+// production did not make, and ~22 dead corpus cache rules shipped unnoticed
+// (#7530). Each case below was verified against production before being pinned.
+describe('vercel.json source matching', () => {
+  it('models a :param* catch-all as non-empty segments with no trailing slash', () => {
+    const matches = (path) => sourceToRegExp('/countries/:path*').test(path);
+    assert.equal(matches('/countries'), true);
+    assert.equal(matches('/countries/japan'), true);
+    assert.equal(matches('/countries/japan/kanto'), true);
+    // The forms the corpus actually canonicalises to — Vercel does not match
+    // these, which is the whole defect.
+    assert.equal(matches('/countries/'), false);
+    assert.equal(matches('/countries/japan/'), false);
+  });
+
+  it('models a raw regex group as matching the empty string and trailing slashes', () => {
+    const matches = (path) => sourceToRegExp('/countries/(.*)').test(path);
+    // Verified in production against the equivalently shaped `/assets/(.*)`
+    // rule: `/assets/` returns the configured immutable cache header, so the
+    // group does match empty.
+    assert.equal(matches('/countries/'), true);
+    assert.equal(matches('/countries/japan/'), true);
+    assert.equal(matches('/countries/japan'), true);
+    assert.equal(matches('/countries'), false, 'the literal /countries rule covers the bare form');
+  });
+
+  // The load-bearing form for the shared-content 308s: a named param with an
+  // explicit `.*` pattern behaves like the raw group but keeps the `:match`
+  // destination interpolation every other redirect in this file already uses,
+  // so no rule depends on `$1` support we have no in-repo evidence for.
+  it('models a :name(regex) custom matcher like the equivalent raw group', () => {
+    const named = (path) => sourceToRegExp('/countries/:match(.*)').test(path);
+    const raw = (path) => sourceToRegExp('/countries/(.*)').test(path);
+    for (const path of ['/countries/', '/countries/japan', '/countries/japan/', '/countries']) {
+      assert.equal(named(path), raw(path), `${path} must match both forms identically`);
+    }
+    assert.equal(named('/countries/'), true);
+    assert.equal(named('/countries/japan/'), true);
+    assert.equal(named('/countries'), false);
+  });
+
+  it('models a literal source as exact, with no optional trailing slash', () => {
+    assert.equal(sourceToRegExp('/countries').test('/countries'), true);
+    assert.equal(sourceToRegExp('/countries').test('/countries/'), false);
+    assert.equal(sourceToRegExp('/offline.html').test('/offline.html'), true);
+  });
+});
+
+// v1 is frozen at its last day; v2 publishes daily (#13158). Both stay served.
+for (const version of ['v1', 'v2']) describe(`open data under /data/${version}`, () => {
+  it('revalidates versioned open data hourly instead of caching it as immutable', () => {
+    assert.equal(effectiveCacheControl(`/data/${version}/chokepoints/latest.json`), 'public, max-age=3600');
+  });
+
+  it('keeps open data readable cross-origin', () => {
+    assert.equal(effectiveHeader(`/data/${version}/chokepoints/latest.csv`, 'Access-Control-Allow-Origin'), '*');
+  });
+
+  it('lets the CDN serve stale open data briefly while it revalidates', () => {
+    assert.equal(
+      effectiveHeader(`/data/${version}/chokepoints/latest.json`, 'CDN-Cache-Control'),
+      'public, s-maxage=3600, stale-while-revalidate=600',
+    );
+  });
+
+  it('leaves unversioned /data assets immutable', () => {
+    assert.equal(effectiveCacheControl('/data/countries-50m.json'), 'public, max-age=31536000, immutable');
+  });
+
+  it('sends the bare dataset path to the committed datasheet instead of a 404', () => {
+    const datasheet = `/data/${version}/chokepoints/README.md`;
+    for (const source of [`/data/${version}/chokepoints`, `/data/${version}/chokepoints/`]) {
+      const redirect = vercelConfig.redirects.find((entry) => entry.source === source);
+      assert.deepEqual(redirect, { source, destination: datasheet, permanent: false }, `${source} must redirect to the datasheet`);
+    }
+    assert.ok(readFileSync(resolve(__dirname, `../public${datasheet}`), 'utf-8').length > 0);
+    const rewrite = vercelConfig.rewrites.find((entry) => entry.source.startsWith(`/data/${version}/chokepoints/`));
+    assert.equal(rewrite.destination, `/api/open-data-chokepoints?version=${version.slice(1)}&file=:file`);
+    const [prefix, pattern] = rewrite.source.split(':file');
+    assert.equal(
+      new RegExp(`^${pattern}$`).test(datasheet.slice(prefix.length)),
+      false,
+      'the datasheet must stay a static file, not a Redis read',
+    );
+  });
+
+  const nginxLocation = (prefix) => {
+    const match = dockerNginxSource.match(new RegExp(`^ {4}location ${prefix.replace(/\//g, '\\/')} \\{\\n([\\s\\S]*?)^ {4}\\}`, 'm'));
+    assert.ok(match, `docker/nginx.conf must declare location ${prefix}`);
+    return match[1];
+  };
+
+  it(`gives the self-hosted image the same hourly, cross-origin rule for /data/${version}/`, () => {
+    const block = nginxLocation(`/data/${version}/`);
+    assert.match(block, /add_header Cache-Control "public, max-age=3600";/);
+    assert.match(block, /add_header Access-Control-Allow-Origin "\*" always;/);
+    assert.match(nginxLocation('/data/'), /add_header Cache-Control "public, max-age=31536000, immutable";/);
+  });
+});
+
+describe('self-host installer at /install.sh', () => {
+  const INSTALLER_SOURCE = 'https://raw.githubusercontent.com/koala73/worldmonitor/main/scripts/install.sh';
+
+  it('serves the repo installer from www.worldmonitor.app without a redirect', () => {
+    assert.equal(firstRedirectFor({ host: 'www.worldmonitor.app', path: '/install.sh' }), null);
+    assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/install.sh' })?.destination, INSTALLER_SOURCE);
+  });
+
+  it('proxies a script that exists, with no public/ copy shadowing the rewrite', () => {
+    assert.equal(existsSync(resolve(__dirname, '..', 'scripts/install.sh')), true);
+    assert.equal(existsSync(resolve(__dirname, '..', 'public/install.sh')), false);
+  });
+
+  it('documents the worldmonitor.app URL wherever the one-liner appears', () => {
+    for (const file of ['README.md', 'SELF_HOSTING.md', 'scripts/install.sh']) {
+      const text = readFileSync(resolve(__dirname, '..', file), 'utf8');
+      assert.match(text, /curl -fsSL https:\/\/www\.worldmonitor\.app\/install\.sh \| bash/, file);
+      assert.doesNotMatch(text, /raw\.githubusercontent\.com\/koala73\/worldmonitor\/main\/scripts\/install\.sh/, file);
+    }
+  });
+});
+
 describe('crawlable content corpus deployment contracts', () => {
   const staticCorpusPaths = [
     '/countries/ukraine/',
@@ -383,10 +622,12 @@ describe('crawlable content corpus deployment contracts', () => {
       'vercel.json must pin buildCommand so the deploy contract lives in the repo, not the dashboard',
     );
 
-    const scriptName = buildCommand.match(/^npm run ([\w:-]+)$/)?.[1];
+    const scriptName = buildCommand.match(
+      /^node scripts\/check-crawlable-live-pulse\.mjs && node scripts\/github-stars-snapshot\.mjs && npm run ([\w:-]+)$/,
+    )?.[1];
     assert.ok(
       scriptName,
-      `vercel.json buildCommand must be a plain "npm run <script>" this test can resolve, got: ${buildCommand}`,
+      `vercel.json buildCommand must check live-pulse and star-snapshot freshness before running a package script, got: ${buildCommand}`,
     );
 
     const script = packageJson.scripts[scriptName];
@@ -402,13 +643,20 @@ describe('crawlable content corpus deployment contracts', () => {
   });
 
   it('runs content corpus sitemap integration after generated blog pages but before Vite builds', () => {
-    assert.equal(
+    // #8604 prepends the country slug generator. api/story.js canonicalises
+    // every share stub against api/_country-corpus-slugs.generated.js, which is
+    // derived from the same resilience snapshot this builder reads, so the map
+    // has to be regenerated in the same step that republishes the pages -- a
+    // map that lags the corpus emits a canonical to a slug that 404s. The
+    // corpus builder stays the tail of the command, so the ordering assertions
+    // below still describe where the pages are produced.
+    assert.match(
       packageJson.scripts['build:crawlable-corpus'],
-      'node --import tsx scripts/build-crawlable-corpus.mjs'
+      /^npm run corpus:country-slugs && node --import tsx scripts\/build-crawlable-corpus\.mjs$/
     );
     assert.equal(
       packageJson.scripts['build:sitemap'],
-      'node scripts/build-sitemap.mjs'
+      'node --import tsx scripts/build-sitemap.mjs'
     );
 
     for (const scriptName of ['build', 'build:full']) {
@@ -426,7 +674,7 @@ describe('crawlable content corpus deployment contracts', () => {
       );
       assert.ok(
         script.indexOf('npm run build:sitemap') < script.indexOf('vite build'),
-        scriptName + ' must update public/sitemap.xml before Vite copies public/ into dist/'
+        scriptName + ' must update the public sitemap index and urlset before Vite copies public/ into dist/'
       );
       // public/pro/ is a BUILD PRODUCT, not committed bytes (#6898). Vercel's
       // build command is `npm run build:full`, so if that chain stops running
@@ -463,7 +711,7 @@ describe('crawlable content corpus deployment contracts', () => {
       );
       assert.ok(
         source.indexOf('npm run build:sitemap') < source.indexOf('npx vite build'),
-        name + ' must update public/sitemap.xml before Vite copies public/ into dist/'
+        name + ' must update the public sitemap index and urlset before Vite copies public/ into dist/'
       );
       // Unlike /blog (deliberately skipped in the images), docker/nginx.conf.template
       // routes `location ^~ /pro` and `/pro/assets/`, so a self-hosted image that
@@ -480,13 +728,33 @@ describe('crawlable content corpus deployment contracts', () => {
         source.indexOf('node scripts/generate-inventory-facts.mjs') < source.indexOf('npx vite build'),
         name + ' must generate ignored inventory assets in a clean build context before Vite runs',
       );
+      // generate-inventory-facts and build-handlers write untracked .js into
+      // SOURCE_ROOTS. The corpus step runs the attribution drift gate against
+      // those same roots, so it must see the pristine tree (#7435).
+      assert.ok(
+        source.indexOf('npm run build:crawlable-corpus') < source.indexOf('node scripts/generate-inventory-facts.mjs'),
+        name + ' must run the attribution gate before inventory-facts writes untracked JS into api/',
+      );
     }
     assert.ok(
       dockerfileSource.indexOf('node scripts/generate-inventory-facts.mjs') < dockerfileSource.indexOf('node docker/build-handlers.mjs'),
       'the self-host image must generate the Edge inventory module before handler bundling',
     );
+    assert.ok(
+      dockerfileSource.indexOf('npm run build:crawlable-corpus') < dockerfileSource.indexOf('node docker/build-handlers.mjs'),
+      'the self-host image must run the attribution gate before build-handlers writes compiled .js into api/',
+    );
     assert.match(frontendDockerfileSource, /RUN test -s dist\/product-facts\.json/);
     assert.ok(!packageJson.scripts['build:full'].includes('npm run build:blog &&'), 'build:full must not regenerate inventory facts inside build:blog');
+  });
+
+  it('builds frontend assets on the host platform and keeps nginx on the target platform', () => {
+    const stages = frontendDockerfileSource.match(/^FROM .+$/gm);
+    assert.equal(stages.length, 2);
+    assert.match(stages[0], /^FROM --platform=\$BUILDPLATFORM node:.+ AS builder$/);
+    assert.match(stages[1], /^FROM nginx:.+ AS runtime$/);
+    assert.match(frontendDockerfileSource, /^COPY --from=builder \/app\/dist\/ \.\/$/m);
+    assert.doesNotMatch(frontendDockerfileSource, /^COPY --from=builder .*node_modules/m);
   });
 
   it('builds Vercel when corpus source files change', () => {
@@ -494,13 +762,38 @@ describe('crawlable content corpus deployment contracts', () => {
     assert.ok(vercelIgnoreSource.includes("'docs/snapshots/'"));
     for (const path of [
       'docs/docs.json',
+      'scripts/shared/',
+      ':(exclude)scripts/shared/data-test-durations.json',
+      'scripts/build-comparison-pages.mjs',
+      'scripts/comparison-page-narratives.mjs',
+      'scripts/comparison-shortlist.mjs',
+      'scripts/unranked-country-inventory.mjs',
       'scripts/build-use-cases.mjs',
+      'scripts/data/use-case-workflows.mjs',
+      'scripts/build-accuracy-page.mjs',
+      'scripts/build-situation-page.mjs',
+      'scripts/situation-page/',
+      'scripts/slugify.mjs',
       'scripts/crawlable-sources-page.mjs',
       'scripts/source-origin.mjs',
       'scripts/source-origin.d.mts',
       'scripts/generate-inventory-facts.mjs',
       'scripts/docs-stats.mjs',
       'scripts/source-attribution.mjs',
+      'scripts/country-related-links.mjs',
+      'scripts/data/country-centroids.json',
+      'scripts/related-reading.mjs',
+      'scripts/data/related-reading.json',
+      'scripts/chokepoint-page-content.mjs',
+      'scripts/live-pages/',
+      'scripts/build-live-topic-pages.mjs',
+      'scripts/data/crisis-editorial.json',
+      'scripts/data/search-links/',
+      'scripts/search-links.mjs',
+      'scripts/lib/search-links.mjs',
+      'scripts/lib/main-module.mjs',
+      'scripts/check-crawlable-live-pulse.mjs',
+      'scripts/github-stars-snapshot.mjs',
     ]) {
       assert.equal(vercelIgnoreSource.split(`'${path}'`).length - 1, 2, `${path} must trigger main and preview builds`);
     }
@@ -524,13 +817,34 @@ describe('crawlable content corpus deployment contracts', () => {
 
       for (const path of [
         'docs/docs.json',
+        'scripts/build-comparison-pages.mjs',
+      'scripts/comparison-page-narratives.mjs',
+      'scripts/comparison-shortlist.mjs',
+        'scripts/unranked-country-inventory.mjs',
         'scripts/build-use-cases.mjs',
+        'scripts/data/use-case-workflows.mjs',
+        'scripts/build-accuracy-page.mjs',
+        'scripts/build-situation-page.mjs',
+        'scripts/situation-page/sections.mjs',
+        'scripts/slugify.mjs',
         'scripts/crawlable-sources-page.mjs',
         'scripts/source-origin.mjs',
         'scripts/source-origin.d.mts',
         'scripts/generate-inventory-facts.mjs',
         'scripts/docs-stats.mjs',
         'scripts/source-attribution.mjs',
+        'scripts/country-related-links.mjs',
+        'scripts/data/country-centroids.json',
+        'scripts/related-reading.mjs',
+        'scripts/data/related-reading.json',
+        'scripts/chokepoint-page-content.mjs',
+        'scripts/live-pages/related-links.mjs',
+        'scripts/build-live-topic-pages.mjs',
+        'scripts/data/crisis-editorial.json',
+        'scripts/data/search-links/countries.json',
+        'scripts/search-links.mjs',
+        'scripts/lib/search-links.mjs',
+        'scripts/lib/main-module.mjs',
       ]) {
         const previous = git('rev-parse', 'HEAD').trim();
         mkdirSync(dirname(join(fixture, path)), { recursive: true });
@@ -560,6 +874,134 @@ describe('crawlable content corpus deployment contracts', () => {
     }
   });
 
+  it('builds the prediction policy merge on main and preview while skipping unrelated scripts and tests', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'wm-vercel-policy-'));
+    try {
+      const fixtureEnv = { ...process.env };
+      for (const key of ['GIT_COMMON_DIR', 'GIT_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_WORK_TREE']) {
+        delete fixtureEnv[key];
+      }
+      const git = (...args) => execFileSync('git', args, { cwd: fixture, env: fixtureEnv, encoding: 'utf8' });
+      git('init', '-q');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      writeFileSync(join(fixture, 'README.md'), 'base\n');
+      git('add', 'README.md');
+      git('commit', '-qm', 'base');
+      const actual = [];
+      const expected = [];
+      for (const { paths, status } of [
+        { paths: ['scripts/shared/prediction-country-language.json', 'tests/prediction-country-index.test.mjs', 'tests/prediction-country-markets-pools.test.mts'], status: 1 },
+        { paths: ['scripts/shared/news-catalog.json'], status: 1 },
+        { paths: ['scripts/shared/story-identity.js'], status: 1 },
+        { paths: ['scripts/shared/orbital/pass-geometry.js'], status: 1 },
+        { paths: ['scripts/shared/data-test-durations.json'], status: 0 },
+        { paths: ['scripts/seed-unrelated.mjs'], status: 0 },
+        { paths: ['tests/unrelated.test.mjs'], status: 0 },
+      ]) {
+        const previous = git('rev-parse', 'HEAD').trim();
+        for (const path of paths) {
+          mkdirSync(dirname(join(fixture, path)), { recursive: true });
+          writeFileSync(join(fixture, path), `${path}\n`);
+        }
+        git('add', '.');
+        git('commit', '-qm', paths.join(', '));
+        git('update-ref', 'refs/remotes/origin/main', previous);
+        for (const ref of ['main', 'feature/prediction-policy']) {
+          const result = spawnSync('/bin/bash', [resolve(__dirname, '../scripts/vercel-ignore.sh')], {
+            cwd: fixture,
+            env: { ...fixtureEnv, VERCEL_GIT_COMMIT_REF: ref, VERCEL_GIT_PREVIOUS_SHA: previous },
+            encoding: 'utf8',
+          });
+          assert.ifError(result.error);
+          actual.push({ paths, ref, status: result.status });
+          expected.push({ paths, ref, status });
+        }
+      }
+      assert.deepEqual(actual, expected);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it('builds a deliberate same-commit redeploy on main so rotated env vars reach production (#8216)', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'wm-vercel-redeploy-'));
+    try {
+      const fixtureEnv = { ...process.env };
+      for (const key of ['GIT_COMMON_DIR', 'GIT_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_WORK_TREE']) {
+        delete fixtureEnv[key];
+      }
+      const git = (...args) => execFileSync('git', args, { cwd: fixture, env: fixtureEnv, encoding: 'utf8' });
+      git('init', '-q');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      writeFileSync(join(fixture, 'README.md'), 'base\n');
+      git('add', 'README.md');
+      git('commit', '-qm', 'base');
+      const deployed = git('rev-parse', 'HEAD').trim();
+      const run = (previous) => spawnSync('/bin/bash', [resolve(__dirname, '../scripts/vercel-ignore.sh')], {
+        cwd: fixture,
+        env: { ...fixtureEnv, VERCEL_GIT_COMMIT_REF: 'main', VERCEL_GIT_PREVIOUS_SHA: previous },
+        encoding: 'utf8',
+      });
+
+      // Vercel sets VERCEL_GIT_PREVIOUS_SHA to the last successful deployment, so it
+      // equals HEAD only when that same commit is redeployed after an env change.
+      const redeploy = run(deployed);
+      assert.ifError(redeploy.error);
+      assert.equal(redeploy.status, 1, 'a same-commit redeploy must build');
+
+      mkdirSync(join(fixture, 'scripts'), { recursive: true });
+      writeFileSync(join(fixture, 'scripts/seed-unrelated.mjs'), 'seed\n');
+      git('add', '.');
+      git('commit', '-qm', 'seed only');
+      const push = run(deployed);
+      assert.ifError(push.error);
+      assert.equal(push.status, 0, 'a new commit with no web changes must still skip');
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it('builds a same-commit preview redeploy when the shallow clone has no origin/main', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'wm-vercel-preview-redeploy-'));
+    try {
+      const fixtureEnv = { ...process.env };
+      for (const key of ['GIT_COMMON_DIR', 'GIT_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_WORK_TREE']) {
+        delete fixtureEnv[key];
+      }
+      const git = (...args) => execFileSync('git', args, { cwd: fixture, env: fixtureEnv, encoding: 'utf8' });
+      git('init', '-q');
+      git('config', 'user.email', 'test@example.com');
+      git('config', 'user.name', 'Test');
+      writeFileSync(join(fixture, 'README.md'), 'base\n');
+      git('add', 'README.md');
+      git('commit', '-qm', 'base');
+      const deployed = git('rev-parse', 'HEAD').trim();
+      const run = (previous) => spawnSync('/bin/bash', [resolve(__dirname, '../scripts/vercel-ignore.sh')], {
+        cwd: fixture,
+        env: { ...fixtureEnv, VERCEL_GIT_COMMIT_REF: 'feat/env-flag', VERCEL_GIT_PREVIOUS_SHA: previous },
+        encoding: 'utf8',
+      });
+
+      // Vercel's preview clone has no origin/main, so the script falls back to
+      // PREVIOUS_SHA. A redeploy to pick up a preview env var sets it to HEAD.
+      const redeploy = run(deployed);
+      assert.ifError(redeploy.error);
+      assert.equal(redeploy.status, 1, 'a same-commit preview redeploy must build');
+
+      mkdirSync(join(fixture, 'scripts'), { recursive: true });
+      writeFileSync(join(fixture, 'scripts/seed-unrelated.mjs'), 'seed\n');
+      git('add', '.');
+      git('commit', '-qm', 'seed only');
+      const push = run(deployed);
+      assert.ifError(push.error);
+      assert.equal(push.status, 0, 'a new preview commit with no web changes must still skip');
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
   it('keeps corpus inputs available in Docker build contexts', () => {
     const markdownIgnore = dockerignoreSource.indexOf('*.md');
     const changelogInclude = dockerignoreSource.indexOf('!CHANGELOG.md');
@@ -577,6 +1019,112 @@ describe('crawlable content corpus deployment contracts', () => {
 
     for (const path of ['docker-compose.override.yml', 'secrets/']) {
       assert.ok(ignoreRules.has(path), `${path} must never enter Docker build contexts or caches`);
+    }
+  });
+
+  it('marks stock workspaces and their markdown twins noindex without breaking deep links (#7905)', () => {
+    for (const path of ['/stocks', '/stocks/', '/stocks.md', '/stocks/AAPL', '/stocks/ZZZZFAKE',
+      '/stocks/aapl/', '/stocks/BRK.B', '/stocks/7203.T', '/stocks/AAPL.md', '/stocks/ZZZZFAKE.md']) {
+      assert.equal(effectiveHeader(path, 'X-Robots-Tag'), 'noindex, follow', path);
+    }
+    for (const path of ['/dashboard', '/stocksmith', '/countries/united-states']) {
+      assert.equal(effectiveHeader(path, 'X-Robots-Tag'), null, path);
+    }
+    for (const symbol of ['AAPL', 'ZZZZFAKE', 'BRK.B', '7203.T']) {
+      assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: `/stocks/${symbol}` })?.destination, DASHBOARD_HTML_DESTINATION);
+    }
+  });
+
+  // #8608: the corpus dataset downloads, the OpenAPI/plugin descriptors and the
+  // .well-known JSON descriptors are machine-readable files, not pages. They
+  // answered 200 with no robots directive, which made them the largest
+  // actionable slice of the 2026-09-24 "Crawled - currently not indexed" export
+  // (178 of 1,000 sampled rows, 103 of them /countries/<slug>/resilience.json).
+  // `noindex, follow` keeps them fetchable, which a robots.txt Disallow would
+  // not: every corpus page carries a schema.org DataDownload `contentUrl`
+  // pointing at these files, and a disallowed URL is a claim Google is
+  // forbidden to verify (#7660).
+  it('marks the machine-readable data surface noindex without touching corpus HTML or the AI-citation surface (#8608)', () => {
+    const dataHeaderRules = vercelConfig.headers
+      .filter(({ source }) => /\.(?:json|ya?ml)$/i.test(source))
+      .filter(({ source }) => !source.replaceAll('\\', '').startsWith('/.well-known/'));
+    for (const { source, headers } of dataHeaderRules) {
+      const robotsTag = headers.find(({ key }) => key.toLowerCase() === 'x-robots-tag');
+      assert.equal(robotsTag?.value ?? null, 'noindex, follow', source);
+    }
+
+    const dataFiles = [
+      // Corpus dataset downloads - scripts/build-crawlable-corpus.mjs.
+      '/country-instability-index/cii-ranking.json',
+      '/countries/resilience-ranking.json',
+      '/countries/iran/resilience.json',
+      '/countries/iran/cii.json',
+      '/chokepoints/status.json',
+      '/chokepoints/strait-of-hormuz/reference.json',
+      '/crises/sudan/tracker.json',
+      '/accuracy/scorecard.json',
+      '/sources/search-index.json',
+      '/research/grain-corridor/grain-corridor.json',
+      // Service descriptions.
+      '/openapi.json',
+      '/openapi.yaml',
+      '/plugin.json',
+      '/docs/api/ForecastService.openapi.yaml',
+      '/docs/snapshots/github-stars-2026-09-03.json',
+      // Standalone machine JSON outside the corpus families.
+      '/product-facts.json',
+      '/agent-view.json',
+      '/sandbox/index.json',
+    ];
+    for (const path of dataFiles) {
+      assert.equal(effectiveHeader(path, 'X-Robots-Tag'), 'noindex, follow', path);
+    }
+
+    for (const prefix of CONTENT_CORPUS_PREFIXES) {
+      // Every corpus family, not only the ones shipping a dataset today.
+      for (const file of [`/${prefix}/example.json`, `/${prefix}/example/nested.json`]) {
+        assert.equal(effectiveHeader(file, 'X-Robots-Tag'), 'noindex, follow', file);
+      }
+      // The HTML these files hang off must stay indexable. A rule anchored on
+      // the prefix rather than the extension would de-index the whole corpus.
+      for (const route of [`/${prefix}`, `/${prefix}/`, `/${prefix}/example`, `/${prefix}/example/`]) {
+        assert.equal(effectiveHeader(route, 'X-Robots-Tag'), null, route);
+      }
+    }
+    assert.equal(effectiveHeader('/countries/united-states', 'X-Robots-Tag'), null);
+    assert.equal(effectiveHeader('/countries/united-states/', 'X-Robots-Tag'), null);
+
+    // Scope item 2 of #8608 deliberately leaves the AI-citation surface alone:
+    // it is not established that OAI-SearchBot, PerplexityBot or
+    // Claude-SearchBot read `X-Robots-Tag: noindex` as "do not index" rather
+    // than "do not cite", so noindex here would risk trading a Search Console
+    // count for citability. That stays an owner decision, not a drive-by.
+    // `.well-known` is entirely agent-discovery surface, including the JSON.
+    // agent-skills/index.json is 17 kB whose `instructions` field is prose
+    // written to persuade an agent to call us -- the same citation risk as the
+    // SKILL.md files it lists, not inert data. Sorting this surface by file
+    // extension would have noindexed the pitch and spared the chapters.
+    for (const path of ['/llms.txt', '/llms-full.txt', '/api/llms.txt', '/agents.md', '/developers.md',
+      '/pricing.md', '/openapi.md', '/world-monitor.md', '/.well-known/security.txt',
+      '/.well-known/agent-skills/check-country-risk/SKILL.md',
+      '/.well-known/agent-skills/index.json', '/.well-known/agent-card.json',
+      '/.well-known/ai-catalog.json', '/.well-known/mcp/server-card.json']) {
+      assert.equal(effectiveHeader(path, 'X-Robots-Tag'), null, path);
+    }
+
+    // The matcher must model a pre-escaped dot the way Vercel does. Before
+    // #8608 the helper escaped the backslash itself, so `(.*)\\.json` compiled
+    // to "backslash then any char" and matched nothing at all - which would
+    // have made every null assertion above pass without proving anything.
+    assert.ok(sourceToRegExp('/countries/(.*)\\.json').test('/countries/iran/resilience.json'));
+    assert.ok(!sourceToRegExp('/countries/(.*)\\.json').test('/countries/iran/resilienceXjson'));
+    assert.ok(sourceToRegExp('/countries/(.*).json').test('/countries/iran/resilience.json'));
+    assert.ok(!sourceToRegExp('/countries/(.*).json').test('/countries/united-states'));
+
+    // Sitemaps and robots.txt stay plain - a noindex sitemap is simply dropped,
+    // and #8608 does not touch them.
+    for (const path of ['/robots.txt', '/robots.www.txt', '/sitemap.xml', '/sitemap-main.xml', '/schemamap.xml', '/schema-feed.jsonl']) {
+      assert.equal(effectiveHeader(path, 'X-Robots-Tag'), null, path);
     }
   });
 
@@ -615,8 +1163,157 @@ describe('crawlable content corpus deployment contracts', () => {
     for (const prefix of CONTENT_CORPUS_PREFIXES) {
       const expected = 'public, max-age=3600, must-revalidate';
       assert.equal(getCacheHeaderValue('/' + prefix), expected, '/' + prefix + ' must have a cache policy');
-      assert.equal(getCacheHeaderValue('/' + prefix + '/:path*'), expected, '/' + prefix + '/:path* must have a cache policy');
+      assert.equal(getCacheHeaderValue('/' + prefix + '/(.*)'), expected, '/' + prefix + '/(.*) must have a cache policy');
+      // Both canonical forms. The corpus canonicalises to a trailing slash, so
+      // the second is the only one crawlers ever request (#7530).
+      assert.equal(effectiveCacheControl('/' + prefix + '/example'), expected, '/' + prefix + '/example must not inherit SPA HTML cache headers');
       assert.equal(effectiveCacheControl('/' + prefix + '/example/'), expected, '/' + prefix + '/example/ must not inherit SPA HTML cache headers');
+      assert.equal(effectiveCacheControl('/' + prefix + '/'), expected, '/' + prefix + '/ must not inherit SPA HTML cache headers');
+    }
+  });
+
+  // A `:path*` source cannot match a trailing-slash URL under Vercel's strict
+  // path-to-regexp compilation, so no corpus source may use one: that is the
+  // exact shape that left every corpus cache rule inert in production while
+  // this suite stayed green (#7530). Production evidence at the time:
+  // `/countries/japan/` and `/chokepoints/` both served Vercel's static default
+  // `public, max-age=0, must-revalidate`, never the configured max-age=3600,
+  // while `/assets/(.*)` — a raw regex group — applied correctly.
+  // Scoped to CONTENT_CORPUS_PREFIXES on its first pass, this could not see the
+  // same shape surviving on /pro and /docs — `/pro/` was measured in production
+  // serving 200 with `public, max-age=0, must-revalidate` where the rule intends
+  // `private, no-cache` on an authenticated surface. Sweep EVERY header rule
+  // instead, with an explicit allowlist for the sources where the shape is
+  // correct because those URLs never carry a trailing slash.
+  it('never guards a route with a trailing-slash-blind :param* header source', () => {
+    // Mintlify serves /docs/<page> with no trailing slash, so its proxy rewrite
+    // is the one place the shape is right. It is a rewrite, not a header rule,
+    // and is asserted separately — nothing here should need an exemption.
+    const EXEMPT = new Set();
+    const blind = vercelConfig.headers
+      .map((entry) => entry.source)
+      .filter((source) => /:[A-Za-z0-9_]+\*/.test(source) && !EXEMPT.has(source));
+    assert.deepEqual(
+      blind,
+      [],
+      'these header sources use a :param* catch-all, which Vercel compiles in strict mode'
+        + ' and which therefore never matches the trailing-slash form of the URL',
+    );
+
+    // Positive control: the sweep must actually be looking at rules.
+    assert.ok(vercelConfig.headers.length > 50, 'expected the header rule set to be non-trivial');
+    assert.ok(
+      CONTENT_CORPUS_PREFIXES.every((prefix) => vercelConfig.headers.some(
+        (entry) => entry.source === `/${prefix}` || entry.source.startsWith(`/${prefix}/`),
+      )),
+      'every corpus family must still have its own header rule',
+    );
+  });
+
+  it('applies the /pro and /docs header rules to their trailing-slash forms', () => {
+    assert.equal(
+      effectiveCacheControl('/pro/'),
+      'private, no-cache, must-revalidate',
+      '/pro/ is an authenticated surface; a shared cache must not be allowed to store it',
+    );
+    assert.equal(effectiveCacheControl('/pro/welcome/'), 'private, no-cache, must-revalidate');
+    assert.equal(effectiveHeader('/docs/', 'X-Content-Type-Options'), 'nosniff');
+    assert.equal(effectiveHeader('/docs/zh/about/', 'X-Content-Type-Options'), 'nosniff');
+  });
+
+  it('advertises the edge cache and the RFC 8288 service linkset on every corpus route', () => {
+    const linkset = effectiveHeader('/', 'Link');
+    assert.match(linkset, /rel="api-catalog"/, 'the homepage linkset is the reference value');
+    for (const prefix of CONTENT_CORPUS_PREFIXES) {
+      for (const route of [`/${prefix}`, `/${prefix}/`, `/${prefix}/example/`]) {
+        assert.equal(
+          effectiveHeader(route, 'CDN-Cache-Control'),
+          HTML_ENTRY_EDGE_CACHE,
+          // Necessary but not sufficient — and this suite has now been the green
+          // half of that pair twice in two days, one layer apart:
+          //   #7590 (2026-09-03): the `:param*` source never matched the corpus's
+          //     trailing-slash URLs, so all ~22 rules were inert at Vercel while
+          //     the model here matched both forms and stayed green.
+          //   #7659 (2026-09-04): the header was finally reaching production and
+          //     Cloudflare still answered DYNAMIC, because a zone cache rule had
+          //     already declared the response ineligible — origin headers get no
+          //     vote once that happens.
+          // The lesson both times: no assertion over vercel.json can see whether a
+          // layer downstream honoured it. The live counterpart is the corpus probe
+          // in tests/live-api-cache-auth-regression.test.mjs, and the rule itself is
+          // scripts/cloudflare-cache-rule.mjs (tests/cloudflare-cache-rule.test.mjs).
+          `${route} must advertise the 600s Cloudflare TTL; without it the zone cache rule has no TTL to honour`,
+        );
+        assert.equal(
+          effectiveHeader(route, 'Vercel-CDN-Cache-Control'),
+          HTML_ENTRY_EDGE_CACHE,
+          `${route} must advertise the 600s Vercel TTL`,
+        );
+        assert.equal(
+          effectiveHeader(route, 'Link'),
+          linkset,
+          `${route} must carry the same service linkset as the homepage`,
+        );
+      }
+    }
+  });
+
+  it('advertises the edge cache on the blog, the proxied docs and the root agent text files (#7747)', () => {
+    // The vercel.json half of the pair. The Cloudflare half is
+    // scripts/cloudflare-cache-rule.mjs, and tests/cloudflare-cache-rule.test.mjs
+    // fails when the two halves cover different surfaces.
+    for (const route of ['/blog', '/blog/', '/blog/glossary/ais/', '/blog/rss.xml', '/blog/llms.txt', '/blog/sitemap-index.xml']) {
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE, `${route} must advertise the 600s Cloudflare TTL`);
+      assert.equal(effectiveHeader(route, 'Vercel-CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE, `${route} must advertise the 600s Vercel TTL`);
+    }
+    // Blog assets keep their own policies: immutable hashed bundles, and the
+    // zone's month-long "Blog" rule for OG and post images. A shared 600s TTL
+    // would shorten Vercel's cache of the bundles and make the document rule the
+    // last writer of edge_ttl for the images.
+    for (const route of ['/blog/_astro/index.abc123.js', '/blog/og/post.png', '/blog/images/post.png']) {
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), null, `${route} must not inherit the document TTL`);
+      assert.equal(effectiveHeader(route, 'Vercel-CDN-Cache-Control'), null, `${route} must not inherit the document TTL`);
+    }
+    assert.equal(effectiveCacheControl('/blog/_astro/index.abc123.js'), 'public, max-age=31536000, immutable');
+
+    // /docs is a proxy to Mintlify, which negotiates markdown on Accept without
+    // a matching Vary and serves RSC flights at the document URL. Cloudflare gets
+    // the TTL and keys the negotiating requests out in the zone rule; Vercel's
+    // own cache must not store these at all, because it would key HTML and
+    // markdown under one URL. Vercel strips Vercel-CDN-Cache-Control before the
+    // response leaves, so the browser never sees the no-store.
+    for (const route of ['/docs/documentation', '/docs/mcp-overview', '/docs/zh/about/', '/docs/documentation.md', '/docs/sitemap.xml']) {
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE, `${route} must advertise the 600s Cloudflare TTL`);
+      assert.equal(effectiveHeader(route, 'Vercel-CDN-Cache-Control'), 'no-store', `${route} must keep Vercel's cache out of the Mintlify proxy`);
+      assert.equal(effectiveHeader(route, 'X-Content-Type-Options'), 'nosniff', `${route} must still carry the docs security headers`);
+    }
+    for (const route of ['/docs/mcp', '/docs/mcp/', '/docs/mcp/session', '/docs/_next/static/chunks/a.js', '/docs/_mintlify/favicons/a.png']) {
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), null, `${route} is not a document and must not advertise the TTL`);
+      assert.equal(effectiveHeader(route, 'Vercel-CDN-Cache-Control'), null, `${route} is not a document and must not carry a Vercel cache policy`);
+    }
+
+    // The sitemaps joined AGENT_TEXT_FILES in #7869 and keep the stricter
+    // browser policy they have always had — the crawler that re-fetches a
+    // sitemap wants a revalidation, and the shared edge TTL is unaffected.
+    const SITEMAPS = new Set(['sitemap.xml', 'sitemap-main.xml']);
+    for (const file of AGENT_TEXT_FILES) {
+      const route = `/${file}`;
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE, `${route} must advertise the 600s Cloudflare TTL`);
+      assert.equal(effectiveHeader(route, 'Vercel-CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE, `${route} must advertise the 600s Vercel TTL`);
+      assert.equal(
+        effectiveCacheControl(route),
+        SITEMAPS.has(file) ? 'public, max-age=3600, must-revalidate' : 'public, max-age=3600',
+        `${route} must keep its browser policy`,
+      );
+      assert.ok(existsSync(resolve(__dirname, '../public', file)), `${route} must be a static file in public/`);
+    }
+    // /index.md reaches the origin under its own name and is rewritten to
+    // /home.md there; robots.txt is left to the zone bypass on purpose (it is
+    // re-fetched rarely and cheap to serve); the nested llms.txt twins are not
+    // root files. /schemamap.xml is not in the sitemap index and no crawler is
+    // pointed at it.
+    for (const route of ['/index.md', '/robots.txt', '/schemamap.xml', '/schema-feed.jsonl', '/api/download.md', '/developers/llms.txt']) {
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), null, `${route} must not advertise the document TTL`);
     }
   });
 
@@ -624,6 +1321,20 @@ describe('crawlable content corpus deployment contracts', () => {
     assert.match(robotsSource, /^Sitemap: https:\/\/www\.worldmonitor\.app\/sitemap\.xml$/m);
     assert.match(robotsSource, /^Sitemap: https:\/\/www\.worldmonitor\.app\/blog\/sitemap-index\.xml$/m);
     assert.match(robotsSource, /^Sitemap: https:\/\/www\.worldmonitor\.app\/docs\/sitemap\.xml$/m);
+  });
+
+  // #7749 gave the sitemaps the Vercel half of the pair and deliberately left
+  // the Cloudflare bypass alone. Round 7 then measured both still DYNAMIC under
+  // a GET while every other corpus route hit, which is what the half-pair
+  // predicts: the bypass rule names /sitemap.xml and .xml is outside
+  // Cloudflare's default-cacheable extensions. #7869 completes the pair — the
+  // claim lives in scripts/cloudflare-cache-rule.mjs (AGENT_TEXT_FILES).
+  it('caches root sitemaps at both shared caches (#7869, supersedes #7749)', () => {
+    for (const route of ['/sitemap.xml', '/sitemap-main.xml']) {
+      assert.equal(effectiveCacheControl(route), 'public, max-age=3600, must-revalidate');
+      assert.equal(effectiveHeader(route, 'Vercel-CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE);
+      assert.equal(effectiveHeader(route, 'CDN-Cache-Control'), HTML_ENTRY_EDGE_CACHE);
+    }
   });
 
   it('keeps the root sitemap generated while delegating blog and docs inventories', () => {
@@ -660,34 +1371,61 @@ describe('crawlable content corpus deployment contracts', () => {
       );
       writeFixturePage(
         publicDir,
-        'reference/changelog/page/1/index.html',
-        '<link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/page/1/" /><link rel="next" href="https://www.worldmonitor.app/reference/changelog/page/2/" />'
+        'reference/changelog/index.html',
+        '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" /><link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/" /><link rel="next" href="https://www.worldmonitor.app/reference/changelog/page/2/" />'
       );
       writeFixturePage(
         publicDir,
         'reference/changelog/page/2/index.html',
-        '<link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/page/2/" /><link rel="prev" href="https://www.worldmonitor.app/reference/changelog/page/1/" />'
+        '<meta name="robots" content="noindex, follow" /><link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/page/2/" /><link rel="prev" href="https://www.worldmonitor.app/reference/changelog/" />'
       );
 
       const pages = discoverContentCorpusPages({ publicDir });
       const locations = pages.map((page) => page.loc).sort();
       assert.deepEqual(locations, [
-        'https://www.worldmonitor.app/reference/changelog/page/1/',
-        'https://www.worldmonitor.app/reference/changelog/page/2/',
+        'https://www.worldmonitor.app/reference/changelog/',
         'https://www.worldmonitor.app/chokepoints/suez-canal/',
         'https://www.worldmonitor.app/crises/ukraine-war/',
         'https://www.worldmonitor.app/countries/ukraine/',
         'https://www.worldmonitor.app/tools/natural-hazard-pulse/',
       ].sort());
+      assert.ok(
+        !locations.some((loc) => loc.includes('/changelog/page/')),
+        'paginated changelog URLs must be omitted from the sitemap inventory',
+      );
 
       writeFixturePage(
         publicDir,
         'reference/changelog/page/3/index.html',
-        '<link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/page/3/" />'
+        '<meta name="robots" content="noindex, follow" /><link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/page/3/" />'
       );
       assert.throws(
         () => discoverContentCorpusPages({ publicDir }),
         /missing rel="(?:prev|next)" pagination link/
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects noindex changelog pagination whose canonical path does not match the file', () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), 'wm-content-corpus-'));
+    const publicDir = join(tempRoot, 'public');
+    try {
+      writeFixturePage(
+        publicDir,
+        'reference/changelog/index.html',
+        '<meta name="robots" content="index, follow" /><link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/" /><link rel="next" href="https://www.worldmonitor.app/reference/changelog/page/2/" />'
+      );
+      writeFixturePage(
+        publicDir,
+        'reference/changelog/page/2/index.html',
+        '<meta name="robots" content="noindex, follow" /><link rel="canonical" href="https://www.worldmonitor.app/reference/changelog/page/3/" /><link rel="prev" href="https://www.worldmonitor.app/reference/changelog/" />'
+      );
+
+      assert.throws(
+        () => discoverContentCorpusPages({ publicDir }),
+        /canonical \/reference\/changelog\/page\/3\/ does not match raw static path \/reference\/changelog\/page\/2\//
       );
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
@@ -706,16 +1444,17 @@ describe('deploy/cache configuration guardrails', () => {
     // path-to-regexp source-pattern parser rejects `(?:...)` in `source` fields
     // (deploy-fail PR #3646 round-2 review).
     //
-    // The header uses `private, no-cache, must-revalidate` rather than the
-    // previous `no-cache, no-store, must-revalidate` (PR #4004 / issue #3993).
-    // `no-store` fully disabled Chrome's bfcache (Lighthouse flagged 7 failure
-    // reasons rooted in this header). `no-cache` without `no-store` still
-    // revalidates on every navigation but lets bfcache restore on back/forward.
-    // `private` keeps shared caches (CDN, corporate proxies) from holding
-    // personalized HTML.
+    // Stacked-CDN HTML entries keep browser `Cache-Control` at max-age=0
+    // (must-revalidate, never no-store — #3993/#4004) and put the 600s TTL on
+    // CDN-Cache-Control + Vercel-CDN-Cache-Control. A combined Cache-Control
+    // value lets Vercel consume s-maxage and forward max-age=0 to Cloudflare,
+    // which then refuses to cache HTML.
     const spaNoCache = getCacheHeaderValue(SPA_HTML_CACHE_SOURCE);
     assert.equal(spaNoCache, 'private, no-cache, must-revalidate');
     assert.ok(!spaNoCache.includes('no-store'), 'HTML must not set no-store — it disables bfcache');
+    for (const route of ['/', '/dashboard', '/dashboard.html']) {
+      assertPublicHtmlEntryCache(route);
+    }
   });
 
   it('disables caching for the apex /mcp-grant Pro-MCP consent page (both URL forms)', () => {
@@ -763,44 +1502,130 @@ describe('deploy/cache configuration guardrails', () => {
     );
   });
 
+  it('serves hashed MCP App plugin chunks immutable while the plugin documents revalidate', () => {
+    // A cold MCP App load fetched every plugin chunk again because the HTML
+    // catch-all marked /plugin/assets/* private no-cache, so the edge bypassed.
+    for (const path of ['/plugin/assets/plugin-abc123.js', '/plugin/assets/plugin-abc123.css', '/plugin/assets/boot-2/plugin-abc123.js']) {
+      assert.equal(sourceToRegExp(SPA_HTML_CACHE_SOURCE).test(path), false, `${path} must be excluded from the HTML no-cache catch-all`);
+      assert.equal(effectiveCacheControl(path), 'public, max-age=31536000, immutable', path);
+      assert.equal(effectiveHeader(path, 'Access-Control-Allow-Origin'), '*', path);
+      assert.equal(effectiveHeader(path, 'X-Robots-Tag'), 'noindex', path);
+    }
+    // The loader fetches these with no-store to pick up each deployment.
+    for (const path of ['/plugin/plugin.html', '/plugin/country.html', '/plugin/market.html']) {
+      assert.equal(effectiveCacheControl(path), 'private, no-cache, must-revalidate', path);
+    }
+  });
+
   it('keeps PWA precache glob free of HTML files', () => {
+    assert.match(viteConfigSource, /includeManifestIcons:\s*false/);
     assert.match(
       viteConfigSource,
-      /globPatterns:\s*\['\*\*\/\*\.\{js,css,ico,png,svg,woff2\}'\]/
+      /globPatterns:\s*\['assets\/\*\*\/\*\.\{js,css\}'\]/
     );
-    assert.doesNotMatch(viteConfigSource, /globPatterns:\s*\['\*\*\/\*\.\{js,css,html/);
+    assert.match(viteConfigSource, /manifestTransforms:\s*\[dashboardPrecache\.manifestTransform\]/);
   });
 
-  it('keeps off-page public assets out of the PWA precache', () => {
-    const assertGlobIgnore = (pattern) => {
-      assert.match(
-        viteConfigSource,
-        new RegExp(`globIgnores:\\s*\\[[\\s\\S]*'${escapeRegExp(pattern)}'[\\s\\S]*\\]`)
-      );
-    };
-
-    assert.match(viteConfigSource, /includeManifestIcons:\s*false/);
-    assert.doesNotMatch(
-      viteConfigSource,
-      /globIgnores:[\s\S]*'assets\/\*\*'/
-    );
-    assertGlobIgnore('pro/**');
-    assertGlobIgnore('favico/**');
-    assertGlobIgnore('textures/**');
-    assertGlobIgnore('**/*.woff2');
-    // #4891: blog OG covers exist only in prod builds (blog generated at
-    // deploy), so a local dist/sw.js never exposes the regression — guard the
-    // config directly. Without this ignore, every first dashboard visit
-    // precached ~40 blog PNGs (~700KB) through the service worker.
-    assertGlobIgnore('blog/**');
+  it('routes sourcemap output through the policy that keeps production maps Sentry-only (#7382)', () => {
+    assert.match(viteConfigSource, /const emitPublicSourceMaps = shouldEmitPublicSourceMaps\(process\.env\)/);
+    assert.match(viteConfigSource, /sourcemap:\s*viteSourcemapSetting\(process\.env\)/);
+    assert.match(viteConfigSource, /emitPublicSourceMaps \? \[\] : \[stripPrivateSourceMapsPlugin\(\)\]/);
   });
 
-  it('keeps the lazy Clerk SDK out of the PWA precache', () => {
-    assert.match(viteConfigSource, /globIgnores:\s*\[[^\]]*'\*\*\/clerk-\*\.js'[^\]]*\]/s);
+
+  it('assigns a stable chunk name to the Clerk SDK', () => {
     assert.match(
       viteConfigSource,
       /if\s*\(\s*id\.includes\('\/@clerk\/clerk-js\/'\)\s*\)\s*\{[^{}]*\breturn 'clerk';\s*\}/
     );
+  });
+
+  const swPath = resolve(__dirname, '../dist/sw.js');
+  guardBuiltOutput(swPath);
+  function readPwaWorker() {
+    let manifest;
+    let appChunkCache;
+    function workboxStub() {} // Used as both a constructor and an ordinary helper.
+    const workbox = new Proxy({
+      precacheAndRoute(entries) { manifest = entries; },
+      ExpirationPlugin: class {
+        constructor(options) { Object.assign(this, options); }
+      },
+      StaleWhileRevalidate: class {
+        constructor(options) {
+          if (options.cacheName === 'app-chunks') appChunkCache = options;
+        }
+      },
+    }, { get: (target, name) => target[name] ?? workboxStub });
+    const define = (_dependencies, factory) => factory(workbox);
+    runInNewContext(readFileSync(swPath, 'utf8'), {
+      define,
+      self: { define, skipWaiting() {}, addEventListener() {} },
+      importScripts() {},
+    }, { timeout: 5_000 });
+    assert.ok(Array.isArray(manifest) && manifest.length > 0, 'generated SW must register a precache');
+    return { manifest, appChunkCache };
+  }
+
+  function assertPwaPrecache(manifest) {
+    // Skew-protected builds precache shell assets as `assets/<file>?dpl=<id>`.
+    const urls = Array.from(manifest, ({ url }) => url.replace(/\?dpl=[A-Za-z0-9_-]+$/, ''));
+    assert.ok(urls.length <= 32, `PWA precache has ${urls.length} entries; budget is 32`);
+    let totalBytes = 0;
+    const dist = dirname(swPath);
+    for (const url of urls) {
+      const path = resolve(dist, url);
+      assert.ok(path.startsWith(`${dist}${sep}`), `precache URL escapes dist: ${url}`);
+      totalBytes += statSync(path).size;
+      assert.doesNotMatch(url, /^(?:pro|blog|textures|trust|research-assets)\//);
+      if (!url.startsWith('favico/')) assert.doesNotMatch(url, /\.(?:woff2?|png|svg)$/i);
+      assert.doesNotMatch(url, /(?:^|\/)(?:App-|MapContainer-|GlobeMap-|maplibre-|protomaps-|deck-stack-|h3-js-|UnifiedSettings-|settings-window-|checkout-|rpc-client-|panel-support-|panels-(?:economy|markets|risk|energy|defense|news|intel)-)/, `Optional chunk must stay out of precache: ${url}`);
+      if (/\.html$/.test(url)) assert.equal(url, 'offline.html');
+    }
+    assert.ok(totalBytes <= 2 * 1024 * 1024, `PWA precache is ${totalBytes} bytes; budget is 2 MiB`);
+    for (const url of ['offline.html', 'manifest.webmanifest', 'favico/favicon.ico', 'favico/apple-touch-icon.png', 'favico/favicon-32x32.png']) {
+      assert.ok(urls.includes(url), `missing required precache file: ${url}`);
+    }
+    assert.ok(urls.some((url) => /^assets\/main-.*\.js$/.test(url)), 'dashboard entry is missing');
+  }
+
+  it('bounds the generated PWA precache and excludes optional/off-page assets (#5373)', {
+    skip: shouldSkipBuiltOutput(swPath),
+  }, () => {
+    assertPwaPrecache(readPwaWorker().manifest);
+  });
+
+  it('keeps enough runtime-cache capacity for the emitted JS/CSS build (#5373)', {
+    skip: shouldSkipBuiltOutput(swPath),
+  }, () => {
+    const { appChunkCache } = readPwaWorker();
+    assert.ok(appChunkCache, 'generated SW must register the app chunk runtime cache');
+    const expiration = appChunkCache.plugins.find((plugin) => Number.isFinite(plugin.maxEntries));
+    assert.ok(expiration, 'app chunk runtime cache must have bounded capacity');
+    // Counting every chunk is conservative: shell and locale routes own some of them.
+    const assets = readdirSync(resolve(dirname(swPath), 'assets')).filter((name) => /\.(?:js|css)$/i.test(name));
+    assert.ok(expiration.maxEntries >= assets.length,
+      `Runtime cache holds ${expiration.maxEntries} entries but the build emits ${assets.length} JS/CSS files; normal use can evict the app entry`);
+  });
+
+  it('rejects forbidden map and panel chunks even when they fit the precache budgets (#5373)', {
+    skip: shouldSkipBuiltOutput(swPath),
+  }, () => {
+    const { manifest } = readPwaWorker();
+    const dist = dirname(swPath);
+    const assets = readdirSync(resolve(dist, 'assets'));
+    for (const prefix of [
+      'protomaps-', 'h3-js-', 'UnifiedSettings-', 'settings-window-', 'checkout-',
+      'panel-support-', 'panels-news-', 'panels-intel-',
+    ]) {
+      const asset = assets.find((name) => name.startsWith(prefix) && name.endsWith('.js'));
+      assert.ok(asset, `missing built chunk for negative test: ${prefix}`);
+      const polluted = [...manifest, { url: `assets/${asset}`, revision: null }];
+      assert.ok(polluted.length <= 32, 'negative test must stay within the entry budget');
+      const bytes = polluted.reduce((sum, { url }) => sum + statSync(resolve(dist, url.split('?', 1)[0])).size, 0);
+      assert.ok(bytes <= 2 * 1024 * 1024, 'negative test must stay within the byte budget');
+      assert.throws(() => assertPwaPrecache(polluted), /Optional chunk must stay out of precache/);
+    }
   });
 
   it('explicitly disables navigateFallback when HTML is not precached', () => {
@@ -854,9 +1679,25 @@ const DASHBOARD_HTML_DESTINATION = '/dashboard.html';
 // src/services/referral-capture.ts — a CTA spelled with either one is captured
 // as an affiliate code and forwarded to Dodo.
 const AFFILIATE_PARAM_IN_URL = /[?&](?:ref|wm_referral)=/;
-// Dashboard-bound CTA queries, in the two shapes the welcome sections use: the
-// DASHBOARD_PATH template literal and an absolute variant-host URL.
-const DASHBOARD_CTA_QUERY = /(?:\$\{DASHBOARD_PATH\}|worldmonitor\.app\/dashboard)\?([^`'"\s]*)/g;
+// Dashboard-bound CTAs, in the shapes the welcome sections use: the
+// DASHBOARD_PATH constant (bare or interpolated) and an absolute variant-host
+// URL. The capture is the tail AFTER the path, so an untagged CTA matches with
+// an empty capture and a tagged one exposes its query — matching only on `?`
+// would make the scan silently skip every CTA the moment tagging stops.
+// The tail includes a quoted concatenation (`DASHBOARD_PATH + '?utm_source=…'`).
+// Stopping at the space left that tail empty, so the CTA still counted as clean.
+const DASHBOARD_CTA = /href[=:]\s*[{`'"]*(?:\$\{DASHBOARD_PATH\}|DASHBOARD_PATH|https:\/\/[a-z]+\.worldmonitor\.app\/dashboard)((?:[^`'"\s,}]|\s*\+\s*['"][^'"]*['"])*)/g;
+const INDEX_NOISE_IN_HREF = /href\s*[:=]\s*["'`][^"'`]*[?&](?:utm_[a-z0-9_]+|ref|wm_referral)=/i;
+
+// The strip prerenders news links exactly as each publisher's feed supplies
+// them, and some carry utm_* or ref. Neither our middleware nor the affiliate
+// capture reads another site's URL, so only same-site URLs are held to those
+// bans. Only a URL that opens a quoted value is dropped, so one nested in a
+// same-site query stays in the scan, as does one with an interpolated host.
+function withoutExternalUrls(source) {
+  return source.replace(/(?<=["'`])https?:\/\/([a-z0-9.-]+)[/?#][^\s"'`<>\\]*/gi, (url, host) =>
+    /(^|\.)worldmonitor\.app\.?$/i.test(host) ? url : '');
+}
 
 function readWelcomeSources() {
   const welcomeDir = resolve(__dirname, '../pro-test/src/welcome');
@@ -906,7 +1747,7 @@ describe('welcome landing page routing', () => {
   // #4825: public/index.md became Vercel's DIRECTORY INDEX for `/` — filesystem
   // resolution beats the `/` → /pro/welcome.html rewrite, so the apex homepage
   // served raw text/markdown to browsers. No `index.*` file may exist in public/;
-  // the markdown homepage twin lives at public/home.md and keeps its scored URL
+  // the markdown homepage twin is built at public/pro/home.md and keeps its scored URL
   // through the /index.md rewrite below.
   it('keeps public/ free of index.* files so filesystem resolution cannot hijack the / rewrite', () => {
     const publicDir = resolve(__dirname, '../public');
@@ -914,11 +1755,13 @@ describe('welcome landing page routing', () => {
     assert.deepEqual(offenders, [], `public/${offenders[0] ?? ''} would shadow the / welcome rewrite as a directory index`);
   });
 
-  it('serves the markdown homepage twin at /index.md via rewrite to the non-index home.md', () => {
-    assert.ok(existsSync(resolve(__dirname, '../public/home.md')), 'expected public/home.md (markdown homepage twin)');
+  it('serves the complete built markdown homepage at /index.md', () => {
+    if (!shouldSkipProBuiltOutput()) {
+      assert.ok(existsSync(resolve(__dirname, '../public/pro/home.md')), 'expected built public/pro/home.md');
+    }
     const rewrite = vercelConfig.rewrites.find((r) => r.source === '/index.md');
     assert.ok(rewrite, 'expected a rewrite for /index.md');
-    assert.equal(rewrite.destination, '/home.md');
+    assert.equal(rewrite.destination, '/pro/home.md');
     // #6575: the SPA catch-all this ordering guarded is gone; /index.md only
     // needs its own explicit rewrite to win over filesystem resolution.
     assert.equal(vercelConfig.rewrites.filter((r) => r.source === '/index.md').length, 1);
@@ -938,6 +1781,27 @@ describe('welcome landing page routing', () => {
     }
   });
 
+  it('opens deployment and branch preview roots through the dashboard route', () => {
+    for (const host of [
+      'worldmonitor-h0zk88n4l-eliewm.vercel.app',
+      'worldmonitor-git-perf-defer-dashboard-app-eliewm.vercel.app',
+    ]) {
+      const redirect = firstRedirectFor({ host, path: '/' });
+      assert.equal(redirect?.destination, '/dashboard');
+      assert.equal(redirect.permanent, false);
+      assert.equal(firstRewriteFor({ host, path: redirect.destination })?.destination, DASHBOARD_HTML_DESTINATION);
+      assert.equal(firstRedirectFor({ host, path: '/', query: { mode: 'agent' } }), null);
+      assert.equal(firstRewriteFor({ host, path: '/', query: { mode: 'agent' } })?.destination, '/agent-view.json');
+    }
+  });
+
+  it('keeps preview root routing off production homepages, unknown pages, and lookalike hosts', () => {
+    for (const host of ['worldmonitor.app', 'www.worldmonitor.app', 'example.com', 'preview.vercel.app.evil.example']) {
+      assert.equal(firstRedirectFor({ host, path: '/' }), null);
+    }
+    assert.equal(firstRedirectFor({ host: 'preview.vercel.app', path: '/missing-page' }), null);
+  });
+
   it('keeps variant canonicals aligned with the /dashboard routing strategy', () => {
     const variantUrls = getVariantUrls();
     assert.equal(variantUrls.full, 'https://www.worldmonitor.app/dashboard');
@@ -953,52 +1817,10 @@ describe('welcome landing page routing', () => {
     }
   });
 
-  it('keeps variant crawler-stub canonicals aligned with variant metadata', () => {
-    const variantUrls = getVariantUrls();
-    const nonFullUrls = Object.entries(variantUrls).filter(([variant]) => variant !== 'full');
-
-    for (const [variant, url] of nonFullUrls) {
-      assert.match(
-        middlewareSource,
-        new RegExp(`\\b${variant}:\\s*\\{[\\s\\S]*?url:\\s*'${escapeRegExp(url)}'`),
-        `${variant} crawler-stub OG/canonical URL must match variant-meta.ts`
-      );
-    }
-
-    assert.ok(
-      middlewareSource.includes(`href="${variantUrls.full}"`),
-      'AI crawler body must link the full dashboard canonical',
-    );
-    assert.match(
-      middlewareSource,
-      /const AI_CRAWLER_VARIANT_LINKS = Object\.values\(VARIANT_HOST_MAP\)/,
-      'AI crawler body links must be derived from the canonical variant host map',
-    );
-    assert.match(
-      middlewareSource,
-      /const og = VARIANT_OG\[variant\]/,
-      'AI crawler body link labels and URLs must come from variant metadata',
-    );
-    assert.match(
-      middlewareSource,
-      /escHtml\(og\.url\)/,
-      'AI crawler body link URLs must stay HTML-escaped',
-    );
-    assert.match(
-      middlewareSource,
-      /escHtml\(og\.name\)/,
-      'AI crawler body link labels must stay HTML-escaped',
-    );
-    assert.ok(
-      middlewareSource.includes('${AI_CRAWLER_VARIANT_LINKS}'),
-      'AI crawler body must render the generated variant links',
-    );
-  });
-
   it('redirects legacy root map-state deep links to /dashboard before welcome routing', () => {
     assert.match(
       middlewareSource,
-      /LEGACY_DASHBOARD_ROOT_QUERY_KEYS = \['lat', 'lon', 'zoom', 'view', 'timeRange', 'layers'\]/,
+      /LEGACY_DASHBOARD_ROOT_QUERY_KEYS = \['lat', 'lon', 'zoom', 'view', 'timeRange', 'layers', 'c', 'country', 'chokepoint'\]/,
       'middleware must list dashboard URL-state params that bypass the root welcome page',
     );
     assert.match(
@@ -1011,10 +1833,25 @@ describe('welcome landing page routing', () => {
       /dashboardUrl\.pathname = '\/dashboard'/,
       'middleware must move legacy dashboard-state root links to /dashboard',
     );
+    // Hand-built rather than Response.redirect() so the response can carry
+    // Vary (#7660). The same URL now yields two different Locations depending
+    // on the User-Agent, and a 308 is cacheable by default (RFC 9110
+    // §15.4.9) — an unkeyed cache would replay one branch's Location to the
+    // other's client.
     assert.match(
       middlewareSource,
+      /headers: uaConditionedRedirectHeaders\(dashboardUrl\)/,
+      'the legacy root redirect must preserve the query string AND declare the User-Agent cache key',
+    );
+    assert.match(
+      middlewareSource,
+      /'CDN-Cache-Control': 'no-store',\n\s*'Vercel-CDN-Cache-Control': 'no-store',/,
+      'Cache-Control alone loses to the CDN directives on the / route',
+    );
+    assert.doesNotMatch(
+      middlewareSource,
       /Response\.redirect\(dashboardUrl\.toString\(\), 308\)/,
-      'middleware must redirect, preserving the original query string',
+      'Response.redirect() cannot set Vary, so it cannot be used for a UA-conditioned redirect',
     );
   });
 
@@ -1071,6 +1908,16 @@ describe('welcome landing page routing', () => {
     assert.equal(redirect.permanent, true);
   });
 
+  it('sends a followed Clerk virtual-router href back to the dashboard instead of a 404', () => {
+    const redirect = firstRedirectFor({
+      host: 'www.worldmonitor.app',
+      path: '/CLERK-ROUTER/VIRTUAL/sign-in/factor-one',
+    });
+    assert.ok(redirect, 'expected a redirect for /CLERK-ROUTER/*');
+    assert.equal(redirect.destination, '/dashboard');
+    assert.equal(redirect.permanent, false);
+  });
+
   it('redirects direct /index.html requests to / permanently', () => {
     const redirect = vercelConfig.redirects.find((r) => r.source === '/index.html');
     assert.ok(redirect, 'expected a redirect for /index.html');
@@ -1101,34 +1948,118 @@ describe('welcome landing page routing', () => {
     );
   });
 
+  it('redirects blog and /pro URLs onto the form their canonical declares', () => {
+    const www = 'www.worldmonitor.app';
+    const cases = [
+      ['/blog', '/blog/'],
+      ['/blog/posts', '/blog/'],
+      ['/blog/posts/osint-for-everyone-open-source-intelligence-democratized', '/blog/posts/:slug/'],
+      ['/blog/glossary/country-instability-index', '/blog/glossary/:slug/'],
+      ['/blog/vs/example-tool', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/vs/example-tool/', '/compare/worldmonitor-vs-:slug/'],
+      ['/blog/alternatives/example-tool', '/compare/:slug-alternatives/'],
+      ['/blog/alternatives/example-tool/', '/compare/:slug-alternatives/'],
+      ['/blog/best/intelligence-apis-for-developers', '/blog/best/:slug/'],
+      ['/pro/', '/pro'],
+    ];
+    for (const [path, destination] of cases) {
+      const redirect = firstRedirectFor({ host: www, path });
+      assert.equal(redirect?.destination, destination, `${path} must 308 to ${destination}`);
+      assert.equal(redirect.permanent, true, `${path} redirect must be permanent`);
+    }
+    for (const path of [
+      '/blog/',
+      '/blog/posts/osint-for-everyone-open-source-intelligence-democratized/',
+      '/blog/posts/osint-for-everyone-open-source-intelligence-democratized.md',
+      '/blog/glossary/',
+      '/blog/glossary/country-instability-index/',
+      '/blog/best/intelligence-apis-for-developers/',
+      '/blog/authors/elie-habib/',
+      '/blog/rss.xml',
+      '/blog/og/post.png',
+      '/pro',
+    ]) {
+      assert.equal(firstRedirectFor({ host: www, path }), null, `${path} is final and must not redirect`);
+    }
+    const variant = firstRedirectFor({ host: 'tech.worldmonitor.app', path: '/blog' });
+    assert.equal(variant?.destination, 'https://www.worldmonitor.app/blog/', 'variant hosts still leave for www first');
+  });
+
   it('redirects bare corpus roots to canonical generated pages', () => {
-    const changelog = vercelConfig.redirects.find((r) => r.source === '/changelog');
-    assert.ok(changelog, 'expected a redirect for /changelog');
+    const changelog = vercelConfig.redirects.find((r) => r.source === '/changelog' && !r.has);
+    assert.ok(changelog, 'expected a host-agnostic redirect for /changelog');
     assert.equal(changelog.destination, '/reference/changelog/');
     assert.equal(changelog.permanent, true);
 
-    const reference = vercelConfig.redirects.find((r) => r.source === '/reference');
-    assert.ok(reference, 'expected a redirect for /reference');
+    const reference = vercelConfig.redirects.find((r) => r.source === '/reference' && !r.has);
+    assert.ok(reference, 'expected a host-agnostic redirect for /reference');
     assert.equal(reference.destination, '/reference/changelog/');
     assert.equal(reference.permanent, false);
   });
 
   it('requires revalidation for /dashboard HTML without disabling bfcache', () => {
-    const dashboardCache = getCacheHeaderValue('/dashboard');
-    assert.equal(dashboardCache, 'private, no-cache, must-revalidate');
-    assert.ok(!dashboardCache.includes('no-store'), 'HTML must not set no-store — it disables bfcache');
+    assertPublicHtmlEntryCache('/dashboard');
   });
 
   it('requires revalidation for root welcome HTML without disabling bfcache', () => {
-    const welcomeCache = getCacheHeaderValue('/');
-    assert.equal(welcomeCache, 'private, no-cache, must-revalidate');
-    assert.ok(!welcomeCache.includes('no-store'), 'HTML must not set no-store — it disables bfcache');
+    assertPublicHtmlEntryCache('/');
+  });
+
+  it('gives indexable locale landings the same public HTML cache as the English homepage', () => {
+    // Last matching header wins. Without an explicit later rule, /es/ inherits
+    // the SPA catch-all `private, no-cache` instead of the homepage CDN policy.
+    // Two-letter locale ids stay out of that catch-all's prefix lookahead so
+    // `/debug` or `/archive` cannot be excluded by `de` / `ar`.
+    const homepageLink = effectiveHeader('/', 'Link');
+    for (const locale of nonDefaultLandingLocales()) {
+      assertPublicHtmlEntryCache(`/${locale.pathSegment}`);
+      assertPublicHtmlEntryCache(locale.canonicalPath);
+      assert.equal(effectiveHeader(locale.canonicalPath, 'Link'), homepageLink);
+      assert.equal(
+        effectiveCacheControl(`/${locale.pathSegment}/not-a-landing`),
+        'private, no-cache, must-revalidate',
+        `/${locale.pathSegment}/not-a-landing must stay on the SPA HTML cache policy`,
+      );
+    }
   });
 
   it('requires revalidation for direct dashboard.html without disabling bfcache', () => {
-    const dashboardCache = getCacheHeaderValue('/dashboard.html');
-    assert.equal(dashboardCache, 'private, no-cache, must-revalidate');
-    assert.ok(!dashboardCache.includes('no-store'), 'HTML must not set no-store — it disables bfcache');
+    assertPublicHtmlEntryCache('/dashboard.html');
+  });
+
+  it('redirects bare /api to the docs API reference hub (#7382)', () => {
+    for (const source of ['/api', '/api/']) {
+      const apiRedirect = vercelConfig.redirects.find((r) => r.source === source);
+      assert.ok(apiRedirect, `expected a redirect for ${source}`);
+      assert.equal(apiRedirect.destination, '/docs/api-reference');
+      assert.equal(apiRedirect.permanent, false);
+    }
+  });
+
+  for (const [shortcut, listing] of [
+    ['/chatgpt', 'https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba'],
+    ['/claude', 'https://claude.ai/customize/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory?via=directory'],
+  ]) {
+    it(`sends ${shortcut} to the plugin listing with a temporary redirect`, () => {
+      for (const host of ['www.worldmonitor.app', 'worldmonitor.app']) {
+        for (const path of [shortcut, `${shortcut}/`]) {
+          const redirect = firstRedirectFor({ host, path });
+          assert.ok(redirect, `expected a redirect for ${host}${path}`);
+          assert.equal(redirect.destination, listing);
+          // A cached 308 would outlive a change to the directory listing ID.
+          assert.equal(redirect.permanent, false);
+        }
+      }
+    });
+  }
+
+  it('redirects bare /docs to the docs home permanently, with or without a trailing slash', () => {
+    for (const source of ['/docs', '/docs/']) {
+      const docsRedirect = vercelConfig.redirects.find((r) => r.source === source);
+      assert.ok(docsRedirect, `expected a redirect for ${source}`);
+      assert.equal(docsRedirect.destination, '/docs/documentation');
+      assert.equal(docsRedirect.permanent, true);
+    }
   });
 
   it('starts installed PWAs on /dashboard, not the public welcome page', () => {
@@ -1136,20 +2067,20 @@ describe('welcome landing page routing', () => {
   });
 
   it('sitemap lists dashboard routes and does not list legacy /welcome', () => {
-    const sitemap = readFileSync(resolve(__dirname, '../public/sitemap.xml'), 'utf-8');
+    const sitemap = readFileSync(resolve(__dirname, '../public/sitemap-main.xml'), 'utf-8');
     assert.ok(
       sitemap.includes('<loc>https://www.worldmonitor.app/dashboard</loc>'),
-      'public/sitemap.xml must list https://www.worldmonitor.app/dashboard'
+      'public/sitemap-main.xml must list https://www.worldmonitor.app/dashboard'
     );
     for (const host of ['tech', 'finance', 'commodity', 'happy', 'energy']) {
       assert.ok(
         sitemap.includes(`<loc>https://${host}.worldmonitor.app/dashboard</loc>`),
-        `public/sitemap.xml must list https://${host}.worldmonitor.app/dashboard`
+        `public/sitemap-main.xml must list https://${host}.worldmonitor.app/dashboard`
       );
     }
     assert.ok(
       !sitemap.includes('<loc>https://www.worldmonitor.app/welcome</loc>'),
-      'public/sitemap.xml must not list legacy https://www.worldmonitor.app/welcome'
+      'public/sitemap-main.xml must not list legacy https://www.worldmonitor.app/welcome'
     );
   });
 
@@ -1252,51 +2183,104 @@ describe('welcome landing page routing', () => {
     );
   });
 
-  it('tags welcome dashboard CTAs with utm params, never an affiliate referral param', { skip: shouldSkipProBuiltOutput() }, () => {
+  it('leaves welcome dashboard CTAs untagged, and never uses an affiliate referral param', { skip: shouldSkipProBuiltOutput() }, () => {
     // `ref=` and `wm_referral=` on a dashboard URL are read by
     // src/services/referral-capture.ts as an AFFILIATE code: persisted for 7
     // days and forwarded to Dodo as `affonso_referral`. Internal welcome CTAs
-    // tagged that way credit "welcome-nav" for organic purchases (#6493), so
-    // the source tag must be a utm_* param — which Umami reports natively and
-    // referral-capture ignores. Both param names are banned: wm_referral is
-    // read FIRST, so a CTA spelled that way is the identical bug.
+    // tagged that way credit "welcome-nav" for organic purchases (#6493).
+    // Both param names are banned: wm_referral is read FIRST, so a CTA spelled
+    // that way is the identical bug.
+    //
+    // The utm_* replacement these CTAs used to carry is banned too (#8603):
+    // middleware strips every INDEX_NOISE_QUERY_KEY with a 308, so a tagged
+    // internal link sent Googlebot through a redirect on every welcome CTA.
+    // Attribution rides data-umami-event-target, which Umami reports natively
+    // and which costs no redirect hop.
     const welcomeSources = readWelcomeSources();
 
-    let taggedCtas = 0;
+    let scannedCtas = 0;
     for (const [file, source] of welcomeSources) {
       assert.doesNotMatch(
         source,
         AFFILIATE_PARAM_IN_URL,
         `${file}: welcome CTAs must never use an affiliate referral param (see REFERRAL_PARAM_NAMES in referral-capture.ts)`
       );
-      for (const [, query] of source.matchAll(DASHBOARD_CTA_QUERY)) {
-        assert.match(
-          query,
-          /(?:^|&)utm_source=welcome(?:&|$)/,
-          `${file}: dashboard CTA "?${query}" must carry utm_source=welcome`
+      for (const [, tail] of source.matchAll(DASHBOARD_CTA)) {
+        assert.equal(
+          tail,
+          '',
+          `${file}: dashboard CTA carries "${tail}" — middleware 308s index-noise query keys away`
         );
-        taggedCtas += 1;
+        scannedCtas += 1;
       }
     }
     // Exact, not a floor: a floor with slack lets a CTA drop out of the scan
     // (moved behind a helper, or re-pointed off /dashboard) while still
     // reading as covered. Bump this deliberately when a CTA is added.
-    assert.equal(taggedCtas, 12, `expected all 12 welcome dashboard CTAs to be scanned, saw ${taggedCtas}`);
+    assert.equal(scannedCtas, 12, `expected all 12 welcome dashboard CTAs to be scanned, saw ${scannedCtas}`);
 
-    const generatedWelcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    const welcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    const generatedWelcomeJs = withoutExternalUrls(readGeneratedWelcomeAsset(welcomeHtml));
+    // React serializes `&` as `&amp;` in attribute values, so a second-position
+    // param reads `&amp;ref=` in the prerendered HTML and would slip past a
+    // bare `[?&]` character class.
+    const generatedWelcomeHtml = withoutExternalUrls(welcomeHtml.replace(/&amp;/g, '&'));
     assert.doesNotMatch(
-      readGeneratedWelcomeAsset(generatedWelcomeHtml),
+      generatedWelcomeJs,
       AFFILIATE_PARAM_IN_URL,
       'generated welcome JS still ships affiliate referral CTAs — rebuild pro-test (npm run build:pro)'
     );
     assert.doesNotMatch(
-      // React serializes `&` as `&amp;` in attribute values, so a second-position
-      // param reads `&amp;ref=` in the prerendered HTML and would slip past a
-      // bare `[?&]` character class.
-      generatedWelcomeHtml.replace(/&amp;/g, '&'),
+      generatedWelcomeHtml,
       AFFILIATE_PARAM_IN_URL,
       'prerendered welcome HTML still ships affiliate referral CTAs — rebuild pro-test (npm run build:pro)'
     );
+    assert.doesNotMatch(
+      generatedWelcomeJs,
+      INDEX_NOISE_IN_HREF,
+      'generated welcome JS still ships an index-noise query on an href — middleware 308s utm_*, ref, and wm_referral'
+    );
+    assert.doesNotMatch(
+      generatedWelcomeHtml,
+      INDEX_NOISE_IN_HREF,
+      'prerendered welcome HTML still ships an index-noise query on an href'
+    );
+  });
+
+  it('holds same-site links, and not publisher links, to the tracking-param bans', () => {
+    for (const publisher of [
+      'href="https://rt-english.com/news/1/?utm_source=rss&utm_medium=rss"',
+      'href="https://publisher.example/story?ref=rss"',
+      'href="https://worldmonitor.app.publisher.example/story?ref=rss"',
+    ]) {
+      assert.doesNotMatch(withoutExternalUrls(publisher), INDEX_NOISE_IN_HREF, publisher);
+      assert.doesNotMatch(withoutExternalUrls(publisher), AFFILIATE_PARAM_IN_URL, publisher);
+    }
+    for (const sameSite of [
+      'href="/dashboard?ref=welcome-nav"',
+      'href="https://worldmonitor.app/dashboard?ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app/dashboard?a=1&ref=welcome-nav"',
+      'href="https://tech.worldmonitor.app./dashboard?ref=welcome-nav"',
+      'href:`https://${host}/dashboard?ref=welcome-nav`',
+      'href="/dashboard?returnTo=https://publisher.example/story&ref=welcome-nav"',
+    ]) {
+      assert.match(withoutExternalUrls(sameSite), INDEX_NOISE_IN_HREF, sameSite);
+      assert.match(withoutExternalUrls(sameSite), AFFILIATE_PARAM_IN_URL, sameSite);
+    }
+  });
+
+  it('treats a concatenated dashboard query as part of the CTA', () => {
+    const tagged = [..."href={DASHBOARD_PATH + '?utm_source=welcome'}".matchAll(DASHBOARD_CTA)].map((match) => match[1]);
+    assert.deepEqual(tagged, [" + '?utm_source=welcome'"]);
+    assert.notEqual(tagged[0], '');
+    for (const clean of [
+      'href={DASHBOARD_PATH}',
+      'href={`${DASHBOARD_PATH}`}',
+      'href="https://tech.worldmonitor.app/dashboard"',
+    ]) {
+      const tails = [...clean.matchAll(DASHBOARD_CTA)].map((match) => match[1]);
+      assert.deepEqual(tails, [''], clean);
+    }
   });
 
   it('keeps every critical-CSS anchor rule bound to an anchor the prerender actually emits', { skip: shouldSkipProBuiltOutput() }, () => {
@@ -1308,18 +2292,31 @@ describe('welcome landing page routing', () => {
       // Comments in this file discuss selectors (including ones that no longer
       // exist); scanning them would fail the guard over prose.
       .replace(/^[ \t]*\/\/.*$/gm, '');
-    const generatedWelcomeHtml = readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8');
+    // Every landing the prerender writes ships this same critical CSS, and
+    // the localized ones translate attribute text such as aria-label, so a
+    // rule must bind on each of them, not only on the English page.
+    const generatedWelcomePages = [
+      ['public/pro/welcome.html', readFileSync(resolve(__dirname, '../public/pro/welcome.html'), 'utf-8')],
+      ...nonDefaultLandingLocales().map((locale) => {
+        const rel = `public/${locale.pathSegment}/index.html`;
+        return [rel, readFileSync(resolve(__dirname, '..', rel), 'utf-8')];
+      }),
+    ];
 
     // Region-scoped: a `main a[...]` rule is dead if only a <nav> anchor
     // matches it, so each selector is checked against anchors from its own
     // region rather than the whole document.
-    const anchorsByRegion = new Map(['main', 'nav'].map((region) => {
-      const markup = generatedWelcomeHtml.match(new RegExp(`<${region}\\b[\\s\\S]*?</${region}>`))?.[0] ?? '';
-      return [region, markup.match(/<a\b[^>]*>/g) ?? []];
-    }));
-    for (const [region, anchors] of anchorsByRegion) {
-      assert.ok(anchors.length > 0, `prerendered welcome HTML must contain <${region}> anchors`);
-    }
+    const anchorsByRegionFor = (html, page) => {
+      const byRegion = new Map(['main', 'nav'].map((region) => {
+        const markup = html.match(new RegExp(`<${region}\\b[\\s\\S]*?</${region}>`))?.[0] ?? '';
+        return [region, markup.match(/<a\b[^>]*>/g) ?? []];
+      }));
+      for (const [region, anchors] of byRegion) {
+        assert.ok(anchors.length > 0, `${page} must contain <${region}> anchors`);
+      }
+      return byRegion;
+    };
+    const pageAnchors = generatedWelcomePages.map(([page, html]) => [page, anchorsByRegionFor(html, page)]);
 
     // `[~|^$*]?` covers every CSS attribute operator, so a rule rewritten with
     // one we do not model fails loudly below instead of dropping out of the
@@ -1332,8 +2329,14 @@ describe('welcome landing page routing', () => {
     // when the rule it exists to protect is deleted outright.
     for (const required of [
       'main a[data-umami-event-target="welcome-hero"]',
-      'main a[href*="moments"]',
-      'nav[data-wm-nav] a[aria-label*="Launch"]',
+      // The Pro-price hero CTA, by marker: since #7608 `main` also carries
+      // headline anchors whose href is a third-party article URL, so an href
+      // substring rule could paint a story link as a hero CTA.
+      'main a[data-umami-event-target="welcome-hero-pro"]',
+      // The analytics marker, not the aria-label: localized landings
+      // translate the label ("Dashboard starten"), so an `aria-label*="Launch"`
+      // rule left their Launch button unstyled until the stylesheet landed.
+      'nav[data-wm-nav] a[data-umami-event-target="welcome-nav"]',
     ]) {
       assert.ok(scanned.has(required), `critical CSS must still style the welcome CTA via ${required}`);
     }
@@ -1348,19 +2351,21 @@ describe('welcome landing page routing', () => {
       // rather than defaulted: an unknown region silently reports every rule in
       // it as dead, which reads as a broken CTA instead of a broken guard.
       const anchorRegion = region.startsWith('nav') ? 'nav' : region;
-      assert.ok(
-        anchorsByRegion.has(anchorRegion),
-        `critical CSS region "${region}" has no anchor pool — teach this guard the region or it stops checking every rule inside it`
-      );
-      const matched = anchorsByRegion.get(anchorRegion).some((tag) => {
-        const actual = tag.match(new RegExp(`\\b${attribute}="([^"]*)"`))?.[1];
-        if (actual === undefined) return false;
-        return operator === '*' ? actual.includes(value) : actual === value;
-      });
-      assert.ok(
-        matched,
-        `critical CSS selector ${region} a[${attribute}${operator}="${value}"] matches no prerendered <${region}> anchor — the rule is dead and its CTA paints unstyled`
-      );
+      for (const [page, anchorsByRegion] of pageAnchors) {
+        assert.ok(
+          anchorsByRegion.has(anchorRegion),
+          `critical CSS region "${region}" has no anchor pool — teach this guard the region or it stops checking every rule inside it`
+        );
+        const matched = anchorsByRegion.get(anchorRegion).some((tag) => {
+          const actual = tag.match(new RegExp(`\\b${attribute}="([^"]*)"`))?.[1];
+          if (actual === undefined) return false;
+          return operator === '*' ? actual.includes(value) : actual === value;
+        });
+        assert.ok(
+          matched,
+          `critical CSS selector ${region} a[${attribute}${operator}="${value}"] matches no prerendered <${region}> anchor in ${page} — the rule is dead there and its CTA paints unstyled`
+        );
+      }
     }
   });
 
@@ -1451,7 +2456,8 @@ describe('welcome landing page routing', () => {
     // the redirect is decided from the live __session JWT alone.
     assert.ok(!welcomeApp.includes("import('./services/clerk')"));
     assert.ok(!welcomeApp.includes("import('./services/checkout')"));
-    assert.ok(welcomeApp.includes('maybeRedirectWelcomeVisitor(document.cookie, window.location)'));
+    assert.ok(welcomeApp.includes('maybeRedirectWelcomeVisitor(readDocumentCookie(), window.location)'));
+    assert.ok(welcomeApp.includes("import { readDocumentCookie } from './services/clerk-session'"));
   });
 });
 
@@ -1484,9 +2490,9 @@ describe('docker runtime dependency guardrails', () => {
   it('installs runtime node_modules from a minimal dependency stage', () => {
     assert.match(dockerfileSource, /^FROM\s+node:\d+-alpine@sha256:[a-f0-9]{64}\s+AS\s+runtime-deps$/m);
     assert.match(dockerfileSource, /npm ci --omit=dev --omit=optional --ignore-scripts/);
-    assert.match(dockerfileSource, /COPY --from=runtime-deps \/app\/node_modules \.\/node_modules/);
+    assert.match(dockerfileSource, /COPY --from=runtime-deps (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
     assert.doesNotMatch(dockerfileSource, /npm prune --omit=dev/);
-    assert.doesNotMatch(dockerfileSource, /COPY --from=builder \/app\/node_modules \.\/node_modules/);
+    assert.doesNotMatch(dockerfileSource, /COPY (?:--\S+ )*--from=builder (?:--\S+ )*\/app\/node_modules \.\/node_modules/);
   });
 
   it('keeps raw JS handler packages without copying the full app dependency graph', () => {
@@ -1540,9 +2546,6 @@ describe('security header guardrails', () => {
       'X-Content-Type-Options',
       'Strict-Transport-Security',
       'Referrer-Policy',
-      'Reporting-Endpoints',
-      'Cross-Origin-Opener-Policy-Report-Only',
-      'Cross-Origin-Embedder-Policy-Report-Only',
       'Permissions-Policy',
       'Content-Security-Policy',
     ];
@@ -1552,45 +2555,31 @@ describe('security header guardrails', () => {
     }
   });
 
-  it('keeps COOP/COEP in report-only mode during rollout', () => {
-    // Relative URL so the apex + every variant subdomain (tech/finance/
-    // commodity/happy, all on the same Vercel deployment) reports
-    // same-origin. An absolute apex URL would force cross-origin POSTs
-    // on subdomain hosts with stripped credentials and inconsistent
-    // browser sampling.
-    assert.equal(
-      getHeaderValue('Reporting-Endpoints'),
-      'wm-coop-coep="/api/security/report"',
-    );
-    assert.equal(
-      getHeaderValue('Cross-Origin-Opener-Policy-Report-Only'),
-      'same-origin; report-to="wm-coop-coep"',
-    );
-    assert.equal(
-      getHeaderValue('Cross-Origin-Embedder-Policy-Report-Only'),
-      'require-corp; report-to="wm-coop-coep"',
-    );
-    assert.equal(getHeaderValue('Cross-Origin-Opener-Policy'), null);
-    assert.equal(getHeaderValue('Cross-Origin-Embedder-Policy'), null);
+  it('sends no COOP/COEP report-only headers on any route', () => {
+    // The report-only rollout (#3912) ran from 2026-05 without enforcement and
+    // cost about 3,200 Vercel invocations per 25 minutes to /api/security/report
+    // (2026-12-24 sample). Re-adding it should be a decision, not a default.
+    const prohibited = new Set([
+      'reporting-endpoints',
+      'cross-origin-opener-policy-report-only',
+      'cross-origin-embedder-policy-report-only',
+      'cross-origin-opener-policy',
+      'cross-origin-embedder-policy',
+    ]);
+    assert.ok(vercelConfig.headers.length > 1);
+    for (const rule of vercelConfig.headers) {
+      for (const { key } of rule.headers ?? []) {
+        assert.ok(!prohibited.has(key.toLowerCase()), `${rule.source} sets ${key}`);
+      }
+    }
   });
 
-  it('keeps self-hosted nginx security headers aligned for COOP/COEP reporting', () => {
+  it('keeps self-hosted nginx security headers aligned: no COOP/COEP reporting', () => {
     const nginxHeaders = readFileSync(
       resolve(__dirname, '../docker/nginx-security-headers.conf'),
       'utf-8',
     );
-    assert.match(
-      nginxHeaders,
-      /add_header Reporting-Endpoints "wm-coop-coep=\\"\/api\/security\/report\\"" always;/,
-    );
-    assert.match(
-      nginxHeaders,
-      /add_header Cross-Origin-Opener-Policy-Report-Only "same-origin; report-to=\\"wm-coop-coep\\"" always;/,
-    );
-    assert.match(
-      nginxHeaders,
-      /add_header Cross-Origin-Embedder-Policy-Report-Only "require-corp; report-to=\\"wm-coop-coep\\"" always;/,
-    );
+    assert.doesNotMatch(nginxHeaders, /Reporting-Endpoints|Cross-Origin-(Opener|Embedder)-Policy/);
   });
 
   it('Permissions-Policy disables all expected browser APIs', () => {
@@ -1675,7 +2664,7 @@ describe('security header guardrails', () => {
     );
   });
 
-  it('keeps local suites local unless the complete production-smoke environment is present', () => {
+  it('keeps local suites local unless the complete production-smoke environment is present', async () => {
     const deployedSha = 'a'.repeat(40);
     const matrix = [
       {
@@ -1728,8 +2717,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.equal(
         probe.status,
         0,
@@ -1740,14 +2732,14 @@ describe('security header guardrails', () => {
       assert.equal(resolved.hasWebServer, entry.expected.hasWebServer, `${entry.name} webServer`);
       assert.equal(resolved.testMatch, entry.expected.testMatch, `${entry.name} testMatch`);
       assert.equal(
-        resolved.launchArgs.includes('--enable-features=WebMCPTesting'),
+        resolved.launchArgs.includes('--enable-features=WebMCPTesting,WebMCP'),
         entry.expected.testingFlag,
         `${entry.name} testing flag`,
       );
     }
   });
 
-  it('rejects every incomplete or inconsistent WebMCP evidence environment', () => {
+  it('rejects every incomplete or inconsistent WebMCP evidence environment', async () => {
     const deployedSha = 'b'.repeat(40);
     const matrix = [
       {
@@ -1841,8 +2833,11 @@ describe('security header guardrails', () => {
       },
     ];
 
-    for (const entry of matrix) {
-      const probe = probePlaywrightWebMcpEnvironment(entry.env);
+    const results = await Promise.all(matrix.map(async (entry) => ({
+      entry,
+      probe: await probePlaywrightWebMcpEnvironment(entry.env),
+    })));
+    for (const { entry, probe } of results) {
       assert.notEqual(probe.status, 0, `${entry.name} must fail closed`);
       assert.match(`${probe.stdout}\n${probe.stderr}`, entry.error, entry.name);
     }
@@ -1852,7 +2847,7 @@ describe('security header guardrails', () => {
     const script = packageJson.scripts?.['test:e2e:webmcp'] ?? '';
     const productionScript = packageJson.scripts?.['test:e2e:webmcp:production'] ?? '';
     const variantSmokeJob = testWorkflowSource.match(
-      /\n  variant-smoke-full:\n[\s\S]*?(?=\n  [a-z][a-z0-9-]+:\n|$)/,
+      /\n {2}variant-smoke-pro-webmcp:\n[\s\S]*?(?=\n {2}[a-z][a-z0-9-]+:\n|$)/,
     )?.[0] ?? '';
     assert.match(script, /WM_REQUIRE_WEBMCP=1/);
     assert.match(script, /e2e\/webmcp\.spec\.ts/);
@@ -1872,7 +2867,9 @@ describe('security header guardrails', () => {
     assert.match(playwrightConfigSource, /process\.env\.WM_WEBMCP_CHROME_EXECUTABLE_PATH/);
     assert.match(playwrightConfigSource, /channel: webMcpChromeChannel/);
     assert.match(playwrightConfigSource, /executablePath: webMcpChromeExecutablePath/);
-    assert.match(playwrightConfigSource, /--enable-features=WebMCPTesting/);
+    // Chrome 157 dropped the WebMCPTesting name for document.modelContext; 156 still
+    // needs it. Both must stay or one runner-image major loses the native provider.
+    assert.match(playwrightConfigSource, /--enable-features=WebMCPTesting,WebMCP'/);
     assert.match(playwrightConfigSource, /requireWebMcp && !webMcpProduction/);
     assert.match(playwrightConfigSource, /https:\/\/www\.worldmonitor\.app/);
     assert.match(playwrightConfigSource, /WM_WEBMCP_DEPLOYED_SHA/);
@@ -1884,6 +2881,21 @@ describe('security header guardrails', () => {
     assert.match(webMcpCancellationE2eSource, /window\.addEventListener\('unhandledrejection'/);
     assert.match(webMcpCancellationE2eSource, /lateLeakWindowMs/);
     assert.match(webMcpE2eSource, /headers\['origin-trial'\]/);
+    assert.match(
+      webMcpE2eSource,
+      /const unconfiguredLocalFixture =\s*!productionSmoke && accessSnapshot\.clerk === 'unavailable'/,
+      'clerk_unavailable is only valid on the local unconfigured Clerk fixture',
+    );
+    assert.match(
+      webMcpE2eSource,
+      /production smoke must open the real Clerk sign-in modal/,
+      'production WebMCP smoke must require the real Clerk modal',
+    );
+    assert.match(
+      webMcpE2eSource,
+      /signIn: \{ tool: 'open_sign_in'/,
+      'production smoke must attach open_sign_in modal evidence',
+    );
     assert.match(webMcpE2eSource, /testInfo\.outputPath\(name\)/);
     assert.match(webMcpE2eSource, /writeFile\(path/);
     assert.match(webMcpE2eSource, /testInfo\.attach\(name, \{ path/);
@@ -1935,9 +2947,40 @@ describe('security header guardrails', () => {
       const location = locationBlock.match(/^ {4}location ([^{]+)\{/)?.[1].trim() ?? '<unknown>';
       assert.match(
         locationBlock,
-        /include \/etc\/nginx\/(?:embed_)?security_headers\.conf;/,
+        /include \/etc\/nginx\/(?:embed_|oauth_authorize_|youtube_embed_)?security_headers\.conf;/,
         `docker/nginx.conf.template ${location} must include an origin-keying header set`,
       );
+    }
+  });
+
+  it('keeps every self-hosted image route out of search indexes', () => {
+    // Self-hosted pages keep www.worldmonitor.app canonicals, so an indexed copy can
+    // only compete with the official page (wm.tanukihitokiri.ru, 2026-11).
+    const noindex = /add_header X-Robots-Tag "noindex, follow" always;/;
+
+    const sidecarLocationBlocks = [...dockerNginxSource.matchAll(/^ {4}location [^{]+\{\n([\s\S]*?)^ {4}\}/gm)];
+    assert.ok(sidecarLocationBlocks.length > 0, 'docker/nginx.conf must define route locations');
+    for (const [locationBlock] of sidecarLocationBlocks) {
+      const location = locationBlock.match(/^ {4}location ([^{]+)\{/)?.[1].trim() ?? '<unknown>';
+      assert.match(locationBlock, noindex, `docker/nginx.conf ${location} must send X-Robots-Tag noindex`);
+    }
+
+    const includedHeaderFiles = {
+      'security_headers.conf': 'docker/nginx-security-headers.conf',
+      'embed_security_headers.conf': 'docker/nginx-embed-security-headers.conf',
+      'oauth_authorize_security_headers.conf': 'docker/nginx-oauth-authorize-security-headers.conf',
+      'youtube_embed_security_headers.conf': 'docker/nginx-youtube-embed-security-headers.conf',
+    };
+    const nginxTemplate = readFileSync(resolve(__dirname, '../docker/nginx.conf.template'), 'utf-8');
+    const frontendLocationBlocks = [...nginxTemplate.matchAll(/^ {4}location [^{]+\{\n([\s\S]*?)^ {4}\}/gm)];
+    assert.ok(frontendLocationBlocks.length > 0, 'docker/nginx.conf.template must define route locations');
+    for (const [locationBlock] of frontendLocationBlocks) {
+      const location = locationBlock.match(/^ {4}location ([^{]+)\{/)?.[1].trim() ?? '<unknown>';
+      const included = locationBlock.match(/include \/etc\/nginx\/(\S+\.conf);/)?.[1];
+      const source = included
+        ? readFileSync(resolve(__dirname, `../${includedHeaderFiles[included]}`), 'utf-8')
+        : locationBlock;
+      assert.match(source, noindex, `docker/nginx.conf.template ${location} must send X-Robots-Tag noindex`);
     }
   });
 
@@ -1945,7 +2988,7 @@ describe('security header guardrails', () => {
     const rules = vercelConfig.headers.filter((entry) =>
       entry.headers?.some((header) => header.key.toLowerCase() === 'origin-trial')
     );
-    assert.equal(rules.length, 3 + (WEBMCP_PRODUCTION_HOSTS.length - 1) * 2);
+    assert.equal(rules.length, 4 + (WEBMCP_PRODUCTION_HOSTS.length - 1) * 2);
 
     for (const host of WEBMCP_PRODUCTION_HOSTS) {
       const hostPattern = '^' + host.replaceAll('.', '\\.') + '$';
@@ -1953,11 +2996,11 @@ describe('security header guardrails', () => {
         rule.has?.some((condition) => condition.type === 'host' && condition.value === hostPattern)
       );
       const expectedSources = host === 'www.worldmonitor.app'
-        ? ['/', '/dashboard', '/dashboard.html']
+        ? ['/', '/(es|pt|ru|fr|de|ar|id|ja)/', '/dashboard', '/dashboard.html']
         : ['/dashboard', '/dashboard.html'];
       assert.deepEqual(
         hostRules.map((rule) => rule.source).sort(),
-        expectedSources,
+        expectedSources.slice().sort(),
         host + ' must enroll only documents that directly return WebMCP HTML',
       );
       if (host === 'www.worldmonitor.app') {
@@ -1975,6 +3018,20 @@ describe('security header guardrails', () => {
           false,
           host + ' must not attach an Origin-Trial token to /?mode=agent',
         );
+        const landingRule = hostRules.find((rule) => rule.source === '/(es|pt|ru|fr|de|ar|id|ja)/');
+        assert.ok(landingRule, host + ' must enroll prerendered locale landings');
+        assert.deepEqual(
+          landingRule.missing,
+          [{ type: 'query', key: 'mode', value: 'agent' }],
+          host + ' must exclude locale-landing ?mode=agent from enrollment',
+        );
+        for (const locale of nonDefaultLandingLocales()) {
+          assert.equal(headerRuleMatchesRequest(landingRule, { path: locale.canonicalPath, host }), true);
+          assert.equal(
+            headerRuleMatchesRequest(landingRule, { path: locale.canonicalPath, host, query: { mode: 'agent' } }),
+            false,
+          );
+        }
       }
       assert.equal(
         hostRules.some((rule) => headerRuleMatchesRequest(rule, { path: '/dashboard', host })),
@@ -2100,6 +3157,72 @@ describe('security header guardrails', () => {
     assert.ok(headerMediaSrc.split(/\s+/).includes('https:'), 'header media-src must keep https: for live media and CSP filtering');
   });
 
+  it('desktop (Tauri) CSP lets the sidecar YouTube embed frame and HLS media load', () => {
+    // Desktop Live News plays YouTube through the sidecar's /api/youtube-embed page on
+    // 127.0.0.1/localhost, and HLS streams directly from https CDNs.
+    const tauriConfig = JSON.parse(readFileSync(resolve(__dirname, '../src-tauri/tauri.conf.json'), 'utf-8'));
+    const tauriCsp = tauriConfig.app.security.csp;
+    const sidecarOrigins = ['http://127.0.0.1:*', 'http://localhost:*'];
+    const frameSrc = getCspDirectiveTokens(tauriCsp, 'frame-src');
+    const mediaSrc = getCspDirectiveTokens(tauriCsp, 'media-src');
+    for (const origin of sidecarOrigins) {
+      assert.ok(frameSrc.includes(origin), `Tauri CSP frame-src must allow ${origin} for the sidecar embed iframe`);
+      assert.ok(mediaSrc.includes(origin), `Tauri CSP media-src must allow ${origin} for sidecar media`);
+    }
+    assert.ok(mediaSrc.includes('https:'), 'Tauri CSP media-src must allow https: for direct HLS CDN streams');
+  });
+
+  it('desktop (Tauri) CSP limits cleartext WebSockets to loopback dev servers', () => {
+    const tauriConfig = JSON.parse(readFileSync(resolve(__dirname, '../src-tauri/tauri.conf.json'), 'utf-8'));
+    const connectSrc = getCspDirectiveTokens(tauriConfig.app.security.csp, 'connect-src');
+    const cleartextWebSockets = connectSrc.filter((token) => token === 'ws:' || token.startsWith('ws://')).sort();
+    assert.deepEqual(cleartextWebSockets, ['ws://127.0.0.1:*', 'ws://localhost:*'], 'only Vite HMR on loopback may use a cleartext WebSocket under tauri dev');
+    assert.ok(connectSrc.includes('wss:'), 'Tauri CSP connect-src must keep wss: for the relay');
+  });
+
+  it('desktop (Tauri) CSP admits the production Clerk Frontend API and Turnstile (#9134)', () => {
+    // loadClerkUmd() derives the script host from the publishable key, so a
+    // pk_live build loads clerk.browser.js and ui.browser.js from
+    // clerk.worldmonitor.app, not *.clerk.accounts.dev. Sign-up then loads
+    // Turnstile from challenges.cloudflare.com as a script and a frame.
+    const tauriConfig = JSON.parse(readFileSync(resolve(__dirname, '../src-tauri/tauri.conf.json'), 'utf-8'));
+    const tauriCsp = tauriConfig.app.security.csp;
+    const scriptSrc = getCspDirectiveTokens(tauriCsp, 'script-src');
+    const frameSrc = getCspDirectiveTokens(tauriCsp, 'frame-src');
+    for (const origin of ['https://clerk.worldmonitor.app', 'https://challenges.cloudflare.com']) {
+      assert.ok(scriptSrc.includes(origin), `Tauri CSP script-src must allow ${origin}`);
+      assert.ok(frameSrc.includes(origin), `Tauri CSP frame-src must allow ${origin}`);
+    }
+    assert.deepEqual(findOpenDesktopScriptSources(scriptSrc), [],
+      'Tauri CSP script-src must stay an exact-origin allowlist except for the known Clerk dev wildcard');
+  });
+
+  it('the desktop script-src guard rejects unsafe keywords and unapproved open sources', () => {
+    for (const widened of [
+      "'unsafe-inline'",
+      "'unsafe-eval'",
+      'https://*.example.com',
+      'http://*.example.com',
+      'https://*',
+      '*.example.com',
+      '*',
+      'https:',
+      'http:',
+      'data:',
+      'blob:',
+    ]) {
+      assert.deepEqual(findOpenDesktopScriptSources([widened]), [widened],
+        `guard must reject ${widened} in desktop script-src`);
+    }
+    assert.deepEqual(findOpenDesktopScriptSources([
+      "'self'",
+      "'wasm-unsafe-eval'",
+      'https://*.clerk.accounts.dev',
+      'https://clerk.worldmonitor.app',
+      'https://challenges.cloudflare.com',
+    ]), []);
+  });
+
   it('CSP connect-src does not contain localhost in production', () => {
     const csp = getHeaderValue('Content-Security-Policy');
     const connectSrc = csp.match(/connect-src\s+([^;]+)/)?.[1] ?? '';
@@ -2184,7 +3307,7 @@ describe('security header guardrails', () => {
     const scriptHashTokens = getCspDirectiveTokens(csp, 'script-src')
       .filter((token) => token.startsWith("'sha256-"));
     const committedFiles = GLOBAL_CSP_INLINE_SCRIPT_HTML_FILES
-      .filter((file) => !file.startsWith('public/pro/'));
+      .filter((file) => !isProBuiltOutputPath(file));
     assert.ok(
       committedFiles.length > 0,
       'committed-HTML population is empty — this guard would pass vacuously',
@@ -2260,6 +3383,24 @@ describe('security header guardrails', () => {
       /import '\.\/bootstrap\/zod-csp';/,
       'main.ts must apply the Zod CSP bootstrap before the app graph'
     );
+    // Zod v4 runs its `new Function` probe when a z.object() is constructed,
+    // so any script module evaluated before zod-csp could trip the CSP.
+    // Spans lines so `import {\n  a,\n} from 'x';` counts as an import of 'x'.
+    const scriptImportsOf = (source) =>
+      [...source.matchAll(/^import\s(?:[^'";]*?\sfrom\s)?['"]([^'"]+)['"]/gm)]
+        .map((match) => match[1])
+        .filter((specifier) => !specifier.endsWith('.css'));
+    assert.deepEqual(
+      scriptImportsOf("import './a.css';\nimport {\n  one,\n  two,\n} from './early';\nimport type { T } from './t';\nimport './bootstrap/zod-csp';\n"),
+      ['./early', './t', './bootstrap/zod-csp'],
+      'the import scan must see multiline and type-only declarations'
+    );
+    const scriptImports = scriptImportsOf(mainSource);
+    assert.equal(
+      scriptImports[0],
+      './bootstrap/zod-csp',
+      'zod-csp must be the first script import in main.ts so no module graph evaluates before it'
+    );
     assert.match(
       zodCspSource,
       /configureZod\(\{\s*jitless:\s*true\s*\}\)/,
@@ -2315,6 +3456,17 @@ describe('security header guardrails', () => {
     }
   });
 
+  it('CSP framing rejects unrelated Vercel projects while preserving same-origin previews and the toolbar', () => {
+    const csp = getHeaderValue('Content-Security-Policy');
+    for (const directive of ['frame-src', 'frame-ancestors']) {
+      const tokens = getCspDirectiveTokens(csp, directive);
+      assert.ok(tokens.includes("'self'"), `${directive} must allow same-origin preview frames`);
+      assert.ok(tokens.some((token) => token === 'https://vercel.live'), `${directive} must allow the Vercel toolbar`);
+      assert.ok(!tokens.includes('https://*.vercel.app'), `${directive} must not trust every Vercel team`);
+    }
+    assert.deepEqual(findOpenFrameSources(getCspDirectiveTokens(csp, 'frame-ancestors')), []);
+  });
+
   // Per-file assertions, so the built /pro pages drop out of the population
   // rather than taking the five committed files down with them (#6898).
   it('HTML entry script tags carry the nonce trusted by the header CSP', () => {
@@ -2327,12 +3479,12 @@ describe('security header guardrails', () => {
     );
     assert.match(
       viteConfigSource,
-      new RegExp(`cspNonce:\\s*STATIC_SCRIPT_NONCE`),
+      /cspNonce:\s*STATIC_SCRIPT_NONCE/,
       'Vite must stamp emitted HTML entry scripts with the nonce trusted by the header CSP'
     );
     assert.match(
       proViteConfigSource,
-      new RegExp(`cspNonce:\\s*STATIC_SCRIPT_NONCE`),
+      /cspNonce:\s*STATIC_SCRIPT_NONCE/,
       'Pro Vite builds must stamp emitted HTML entry scripts with the nonce trusted by the header CSP'
     );
 
@@ -2427,6 +3579,7 @@ describe('security header guardrails', () => {
     // (`https://*.vercel.app`). It therefore passed while dead. Drive the
     // predicate directly against widenings written the way they'd really appear.
     for (const widened of [
+      'https://*.vercel.app', // arbitrary projects on other Vercel teams
       'https://*.evil.com',   // a new vendor wildcard
       'https://*',            // scheme-wide with a wildcard host
       'http://*.evil.com',
@@ -2448,6 +3601,21 @@ describe('security header guardrails', () => {
     const secTxt = readFileSync(resolve(__dirname, '../public/.well-known/security.txt'), 'utf-8');
     assert.match(secTxt, /^Contact:/m, 'security.txt must have a Contact field');
     assert.match(secTxt, /^Expires:/m, 'security.txt must have an Expires field');
+  });
+
+  it('security.txt points GitHub disclosures at the repository SECURITY.md names', () => {
+    const secTxt = readFileSync(resolve(__dirname, '../public/.well-known/security.txt'), 'utf-8');
+    const securityMd = readFileSync(resolve(__dirname, '../SECURITY.md'), 'utf-8');
+    const policyRepo = securityMd.match(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/security\/advisories\/new/)?.[1];
+    assert.ok(policyRepo, 'SECURITY.md must link the private vulnerability reporting form');
+
+    const githubUrls = [...secTxt.matchAll(/https:\/\/github\.com\/[^\s]+/g)].map(([url]) => url);
+    assert.ok(githubUrls.length > 0, 'security.txt must offer a GitHub disclosure channel');
+    for (const url of githubUrls) {
+      assert.ok(url.startsWith(`https://github.com/${policyRepo}/`), `${url} must name ${policyRepo}`);
+    }
+    assert.match(secTxt, new RegExp(`^Contact: https://github\\.com/${policyRepo}/security/advisories/new$`, 'm'));
+    assert.match(secTxt, new RegExp(`^Policy: https://github\\.com/${policyRepo}/security/policy$`, 'm'));
   });
 });
 
@@ -2614,7 +3782,7 @@ describe('embeddable map route guardrails', () => {
     assert.match(nginxTemplate, /location = \/embed\.js \{[\s\S]*?Access-Control-Allow-Origin "\*"/);
     assert.match(dockerNginxSource, /location = \/embed\.js \{[\s\S]*?Access-Control-Allow-Origin "\*"/);
     assert.doesNotMatch(
-      dockerNginxSource.match(/location = \/embed\.js \{[\s\S]*?\n    \}/)?.[0] ?? '',
+      dockerNginxSource.match(/location = \/embed\.js \{[\s\S]*?\n {4}\}/)?.[0] ?? '',
       /frame-ancestors/,
     );
   });
@@ -2654,9 +3822,28 @@ describe('self-hosted docker nginx SPA entry', () => {
     //   docker/Dockerfile -> docker/nginx.conf.template (published ghcr image)
     for (const conf of ['docker/nginx.conf', 'docker/nginx.conf.template']) {
       const src = readFileSync(resolve(__dirname, `../${conf}`), 'utf-8');
-      assert.match(src, /^\s*index dashboard\.html;/m, `${conf}: index directive must be dashboard.html`);
-      assert.match(src, /try_files \$uri \$uri\/ \/dashboard\.html;/, `${conf}: SPA fallback must serve /dashboard.html`);
+      assert.match(src, /^\s*index dashboard\.html index\.html;/m, `${conf}: index directive must prefer dashboard.html then serve corpus index.html`);
+      assert.match(src, /try_files \$uri \$uri\/ \$uri\/index\.html \/dashboard\.html;/, `${conf}: SPA fallback must serve corpus index.html before /dashboard.html`);
       assert.doesNotMatch(src, /try_files \$uri \$uri\/ \/index\.html;/, `${conf}: must not keep the broken /index.html SPA fallback`);
+    }
+  });
+
+  it('serves the branded 500 page on document routes only, never on /api/', () => {
+    // A server-level error_page is inherited by every location. On /api/ it
+    // swapped nginx's 502 for the HTML page and dropped the CORS header the
+    // template's /api/ sets with `always` (reproduced in nginx:alpine on #10290).
+    for (const conf of ['docker/nginx.conf', 'docker/nginx.conf.template']) {
+      const src = readFileSync(resolve(__dirname, `../${conf}`), 'utf-8');
+      const blocks = [...src.matchAll(/^ {4}location ([^{]+)\{\n([\s\S]*?)^ {4}\}/gm)]
+        .map(([, location, body]) => ({ location: location.trim(), body }));
+      const outsideLocations = src.replace(/^ {4}location [^{]+\{\n[\s\S]*?^ {4}\}/gm, '');
+      assert.doesNotMatch(outsideLocations, /\berror_page\b/, `${conf}: error_page must not sit at server level, where /api/ inherits it`);
+      const root = blocks.find((b) => b.location === '/');
+      assert.ok(root, `${conf}: must define location /`);
+      assert.match(root.body, /^\s*error_page 500 502 503 504 \/500\.html;/m, `${conf}: location / must serve the branded 500 page`);
+      for (const { location, body } of blocks.filter((b) => b.location.includes('/api'))) {
+        assert.doesNotMatch(body, /\berror_page\b/, `${conf}: ${location} must keep upstream and nginx error bodies`);
+      }
     }
   });
 });
@@ -2701,6 +3888,14 @@ describe('brief magazine CSP override', () => {
       connectSrc.includes('https://cloudflareinsights.com'),
       'brief CSP connect-src must allow cloudflareinsights.com so the CF beacon can POST to /cdn-cgi/rum',
     );
+  });
+
+  it('loads fonts only from the site itself (self-hosted brief fonts, no Google Fonts)', () => {
+    const csp = getBriefCspValue();
+    const styleSrc = csp.match(/style-src\s+([^;]+)/)?.[1] ?? '';
+    const fontSrc = csp.match(/font-src\s+([^;]+)/)?.[1] ?? '';
+    assert.equal(fontSrc.trim(), "'self' data:");
+    assert.doesNotMatch(styleSrc, /googleapis|gstatic/);
   });
 
   it('keeps tight defaults for non-script directives', () => {
@@ -2800,7 +3995,41 @@ describe('agent readiness: api-catalog + openapi build', () => {
       !JSON.stringify({ url: card.url, serverUrl: card.serverUrl }).includes('mintlify.dev'),
       'docs card endpoint fields must not point at the dead mintlify.dev host'
     );
-    assert.ok(Array.isArray(card.tools) && card.tools.length >= 1, 'docs card must list at least one tool');
+    assert.deepEqual(card.remotes, [{ type: 'streamable-http', url: WORKING }], 'docs card remotes[].url must name the facade');
+    // Under the v1 $schema the live tools/list is authoritative; the docs
+    // server is anonymous, so a copied tools[] only goes stale.
+    assert.equal(card.tools, undefined, 'docs card must not carry tools[]');
+  });
+
+  it('publishes the docs server card where card-following scanners look', () => {
+    // orank resolves a card per MCP server from ai-catalog.json entries or
+    // <server URL>/server-card, matched on remotes[].url. The Link header
+    // alone left the docs server without a card.
+    const catalog = JSON.parse(readFileSync(resolve(__dirname, '../public/.well-known/ai-catalog.json'), 'utf-8'));
+    const docsEntry = catalog.entries.find((e) => e.url === 'https://www.worldmonitor.app/.well-known/mcp/docs-server-card.json');
+    assert.ok(docsEntry, 'ai-catalog must list the docs MCP server card');
+    assert.equal(docsEntry.type, 'application/mcp-server-card+json');
+
+    const rewrites = vercelConfig.rewrites;
+    const cardIdx = rewrites.findIndex((r) => r.source === '/docs/mcp/server-card');
+    assert.ok(cardIdx >= 0, 'missing /docs/mcp/server-card rewrite');
+    assert.equal(rewrites[cardIdx].destination, '/.well-known/mcp/docs-server-card.json');
+    assert.equal(getHeaderValueForSource('/docs/mcp/server-card', 'Content-Type'), 'application/json; charset=utf-8');
+    assert.equal(getHeaderValueForSource('/docs/mcp/server-card', 'Access-Control-Allow-Origin'), '*');
+  });
+
+  it('publishes the product server card at <server URL>/server-card', () => {
+    // The server-card extension's per-server location. Scanners that reach the
+    // transport on www (orank probes the scanned origin's /mcp) look here, and
+    // the card they find names the canonical apex transport.
+    const rewrite = vercelConfig.rewrites.find((r) => r.source === '/mcp/server-card');
+    assert.ok(rewrite, 'missing /mcp/server-card rewrite');
+    assert.equal(rewrite.destination, '/.well-known/mcp/server-card.json');
+    assert.equal(getHeaderValueForSource('/mcp/server-card', 'Content-Type'), 'application/json; charset=utf-8');
+    assert.equal(getHeaderValueForSource('/mcp/server-card', 'Access-Control-Allow-Origin'), '*');
+    assert.equal(getHeaderValueForSource('/mcp/server-card', 'Cache-Control'), 'public, max-age=3600');
+    const card = JSON.parse(readFileSync(resolve(__dirname, '../public/.well-known/mcp/server-card.json'), 'utf-8'));
+    assert.deepEqual(card.remotes.map((r) => r.url), ['https://worldmonitor.app/mcp']);
   });
 
   it('the api host root has its own context object', () => {
@@ -2851,13 +4080,18 @@ describe('agent readiness: api-catalog + openapi build', () => {
     const meta = apiEntry['service-meta'];
     assert.ok(Array.isArray(meta) && meta.length > 0, 'api context must carry service-meta entries');
     const hrefs = meta.map((entry) => entry.href);
-    assert.ok(hrefs.includes('https://worldmonitor.app/pricing.md'), 'service-meta must advertise pricing.md');
+    // www, not apex: neither path is on the Cloudflare apex-exemption list, so
+    // the apex form is a 301 an agent pays for before reaching the file (#7660).
+    assert.ok(hrefs.includes('https://www.worldmonitor.app/pricing.md'), 'service-meta must advertise pricing.md');
     assert.ok(
       hrefs.includes('https://www.worldmonitor.app/api/product-catalog'),
       'service-meta must advertise the live product-catalog JSON endpoint'
     );
-    assert.ok(hrefs.includes('https://worldmonitor.app/support.md'), 'service-meta must advertise support.md');
-    assert.ok(hrefs.includes('https://worldmonitor.app/agents.md'), 'service-meta must advertise agents.md (#4952)');
+    assert.ok(hrefs.includes('https://www.worldmonitor.app/support.md'), 'service-meta must advertise support.md');
+    assert.ok(hrefs.includes('https://www.worldmonitor.app/agents.md'), 'service-meta must advertise agents.md (#4952)');
+    assert.ok(hrefs.includes('https://www.worldmonitor.app/world-monitor.md'), 'service-meta must advertise world-monitor.md');
+    assert.ok(hrefs.includes('https://www.worldmonitor.app/api-versioning.md'), 'service-meta must advertise api-versioning.md');
+    assert.ok(hrefs.includes('https://www.worldmonitor.app/plugin.json'), 'service-meta must advertise /plugin.json');
     // The Commerce spec lives outside the root openapi bundle (size budget,
     // #4853) — without this link no advertised descriptor reaches it
     // (post-#4867 review finding); Mintlify serves the raw YAML at this URL.
@@ -2943,14 +4177,29 @@ describe('agent readiness: api-catalog + openapi build', () => {
     );
   });
 
+  it('no dashboard-serving rewrite can shadow the static /plugin.json Agent Plugin manifest', () => {
+    const shadow = vercelConfig.rewrites.find((r) =>
+      r.destination === DASHBOARD_HTML_DESTINATION && sourceToRegExp(r.source).test('/plugin.json')
+    );
+    assert.equal(shadow, undefined, '/plugin.json must serve the static manifest, not the app shell');
+    assert.ok(
+      SPA_HTML_CACHE_SOURCE.includes('plugin\\.json'),
+      'HTML cache catch-all must keep excluding plugin.json'
+    );
+    assert.equal(getHeaderValueForSource('/plugin.json', 'Content-Type'), 'application/json; charset=utf-8');
+    assert.equal(getHeaderValueForSource('/plugin.json', 'Access-Control-Allow-Origin'), '*');
+    assert.equal(effectiveCacheControl('/plugin.json'), 'public, max-age=3600');
+  });
+
+  const declaredVariants = variantDashboardSource
+    .match(/WEB_DASHBOARD_VARIANTS\s*=\s*\[([^\]]+)\]/)?.[1]
+    .match(/'[^']+'/g)
+    ?.map((value) => value.slice(1, -1)) ?? [];
+
   it('every web-variant build regenerates inventory facts and OpenAPI', () => {
     // build:desktop and build:pro are intentionally excluded — Tauri
     // sidecar builds and the standalone pro-test workspace don't ship
     // the OpenAPI spec.
-    const declaredVariants = variantDashboardSource
-      .match(/WEB_DASHBOARD_VARIANTS\s*=\s*\[([^\]]+)\]/)?.[1]
-      .match(/'[^']+'/g)
-      ?.map((value) => value.slice(1, -1));
     assert.ok(declaredVariants?.length, 'WEB_DASHBOARD_VARIANTS extraction must not be empty');
 
     for (const variant of ['full', ...declaredVariants]) {
@@ -2962,11 +4211,31 @@ describe('agent readiness: api-catalog + openapi build', () => {
         script.includes('npm run build:openapi'),
         `scripts["${buildName}"] must chain "npm run build:openapi" so the web bundle ships the spec; got: ${script}`
       );
-      assert.equal(
-        pkg.scripts[prebuildName],
-        'npm run product:facts',
+      assert.ok(
+        pkg.scripts[prebuildName]?.split(' && ').includes('npm run product:facts'),
         `scripts["${prebuildName}"] must regenerate ignored inventory facts before ${buildName}`,
       );
+    }
+  });
+
+  it('checks browser and worker types before bundling the dashboard', () => {
+    const { scripts } = pkg;
+    assert.equal(scripts['typecheck:frontend'], 'npm run typecheck && npm run typecheck:workers');
+    assert.match(scripts['typecheck:workers'], /\btsc\b.+\btsconfig\.workers\.json\b/);
+
+    const dashboardBuilds = ['build', 'build:desktop', 'build:full', ...declaredVariants.map((variant) => `build:${variant}`)];
+    const otherBuilds = [
+      'build:agent-skills', 'build:ai-search', 'build:ai-search:check', 'build:blog', 'build:blog:raw',
+      'build:crawlable-corpus', 'build:llms-full', 'build:llms-full:check', 'build:openapi',
+      'build:plugin', 'build:pro', 'build:sitemap', 'build:sitemap:check',
+    ];
+    assert.deepEqual(Object.keys(scripts).filter((name) => /^build(?::|$)/.test(name)).sort(),
+      [...dashboardBuilds, ...otherBuilds].sort(), 'Classify every build command');
+    for (const name of dashboardBuilds) {
+      assert.match(scripts[name], / && npm run typecheck:frontend && (?:cross-env VITE_VARIANT=\w+ )?vite build\b/, name);
+    }
+    for (const [file, recipe] of [['Dockerfile', dockerfileSource], ['docker/Dockerfile', frontendDockerfileSource]]) {
+      assert.match(recipe, /^RUN npm run typecheck:frontend && npx vite build$/m, file);
     }
   });
 
@@ -3055,7 +4324,7 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.resource, `https://${host}`, `resource matches ${host}`);
       assert.deepEqual(json.authorization_servers, [`https://${host}`], `auth_servers match ${host}`);
       assert.deepEqual(json.bearer_methods_supported, ['header']);
-      assert.deepEqual(json.scopes_supported, ['mcp']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write']);
     }
   });
 
@@ -3075,12 +4344,15 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
     // After the structural split (refactor PR), the host-derivation
     // (`requestHost = req.headers.get('host') ?? ...`) lives in
     // api/mcp/handler.ts and the template-literal that emits
-    // `resource_metadata="${url}"` lives in api/mcp/auth.ts (the
-    // `wwwAuthHeader` helper). Concatenate both so the three sub-greps
+    // `resource_metadata="${url}"` lives in api/_www-authenticate.ts (the
+    // `wwwAuthHeader` helper, re-exported by api/mcp/auth.ts since #4840 so
+    // the gateway's API-key challenge lives alongside it). Concatenate all three so the sub-greps
     // below still see the same byte surface they did pre-split.
     const source = readFileSync(resolve(__dirname, '../api/mcp/handler.ts'), 'utf-8')
       + '\n'
-      + readFileSync(resolve(__dirname, '../api/mcp/auth.ts'), 'utf-8');
+      + readFileSync(resolve(__dirname, '../api/mcp/auth.ts'), 'utf-8')
+      + '\n'
+      + readFileSync(resolve(__dirname, '../api/_www-authenticate.ts'), 'utf-8');
     // Must NOT contain a hardcoded apex or api URL for resource_metadata —
     // that regressed once (PR #3351 review: apex pointer emitted from
     // api.worldmonitor.app/mcp 401s) and the grep-only test didn't catch it.
@@ -3094,11 +4366,14 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       /resource_metadata="\$\{[A-Za-z_][A-Za-z0-9_]*\}"|`[^`]*resource_metadata="\$\{[^}]+\}"/,
       'api/mcp.ts must construct resource_metadata from a host-derived variable'
     );
-    // Must actually read the request host header somewhere in the file.
+    // Must derive the origin from the request, through the shared resolver that
+    // validates Host against the allowlist (api/_agent-metadata.ts). Reading the
+    // raw header directly would reflect a spoofed Host into the discovery
+    // pointer, and could name a host whose metadata document we never serve.
     assert.match(
       source,
-      /request\.headers\.get\(['"]host['"]\)|req\.headers\.get\(['"]host['"]\)/i,
-      'api/mcp.ts should read the request host header'
+      /resolveMetadataOrigin\(req(?:uest)?\)/,
+      'api/mcp.ts must derive the resource_metadata origin via resolveMetadataOrigin'
     );
   });
 
@@ -3139,13 +4414,22 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
       assert.equal(json.registration_endpoint, `https://${host}/oauth/register`);
       assert.deepEqual(json.code_challenge_methods_supported, ['S256']);
       assert.deepEqual(json.token_endpoint_auth_methods_supported, ['none']);
-      assert.deepEqual(json.scopes_supported, ['mcp']);
+      assert.deepEqual(json.scopes_supported, ['mcp', 'mcp:write', 'ema_issuer:manage']);
+      // Enterprise Managed Auth: Claude exchanges an identity assertion here.
+      assert.ok(json.grant_types_supported.includes('urn:ietf:params:oauth:grant-type:jwt-bearer'));
 
       // WorkOS auth.md agent_auth discovery block (only `anonymous` is honest —
-      // WM has no ID-JAG identity endpoint, so identity_assertion is not advertised).
+      // WM has no auth.md identity endpoint, so identity_assertion is not advertised).
       assert.ok(json.agent_auth, `agent_auth block present for ${host}`);
-      assert.equal(json.agent_auth.skill, `https://${host}/auth.md`, `skill round-trips to /auth.md for ${host}`);
+      // ora.ai compares skill with the /auth.md published on the scanned domain,
+      // so every host names the apex copy. The apex serves it because /auth.md
+      // is exempt from the Cloudflare apex→www 301 (ARCHITECTURE.md §2).
+      assert.equal(json.agent_auth.skill, 'https://worldmonitor.app/auth.md', `skill is the apex /auth.md for ${host}`);
       assert.equal(json.agent_auth.register_uri, `https://${host}/oauth/register`);
+      // auth.md v0.2's identity_endpoint takes {"type":"anonymous"} and returns
+      // an identity_assertion; /oauth/register is RFC 7591 DCR, so it must not
+      // be advertised under that key.
+      assert.equal(json.agent_auth.identity_endpoint, undefined);
       assert.deepEqual(json.agent_auth.identity_types_supported, ['anonymous']);
       // Only `access_token` — an api_key is user-minted (carries a user
       // identity), so it is not an anonymous-registration credential.
@@ -3234,6 +4518,15 @@ describe('agent readiness: MCP/OAuth origin alignment', () => {
 // learn the registration flow, cross-linked from the AS metadata agent_auth.skill.
 describe('agent readiness: auth.md walkthrough', () => {
   const authMd = readFileSync(resolve(__dirname, '../public/auth.md'), 'utf-8');
+
+  it('opens with its title and describes API key and OAuth authentication', () => {
+    assert.match(
+      authMd,
+      /^# WorldMonitor — Agent Authentication \(auth\.md\)\n/,
+      'auth.md must open directly with its H1 for scanner compatibility'
+    );
+    assert.match(authMd, /API keys?.*OAuth|OAuth.*API keys?/i);
+  });
 
   it('publishes /auth.md with the WorkOS-prescribed sections', () => {
     for (const heading of ['Discover', 'Pick a method', 'Register', 'Claim', 'Use the credential', 'Errors', 'Revocation']) {
@@ -3332,8 +4625,7 @@ describe('agent readiness: /api/download.md URL twin', () => {
 
 // orank "Markdown URL fallback" is site-wide (`/docs/auth` → `/docs/auth.md`),
 // not a single sampled URL. Static public/*.md files still win (afterFiles).
-// /docs/:match* stays first so Mintlify keeps /docs/*.md. /index.md stays
-// ahead of the generic fallback. /api/*.md is excluded from this rewrite so
+// Docs Markdown is served by middleware. /index.md stays ahead of the generic fallback. /api/*.md is excluded from this rewrite so
 // the filesystem catch-all (api/[...notfound].ts) can emit markdown without
 // reintroducing a shadowing /api/:path* rewrite (#4724).
 describe('agent readiness: generic markdown URL-fallback rewrite', () => {
@@ -3352,8 +4644,7 @@ describe('agent readiness: generic markdown URL-fallback rewrite', () => {
       'PCRE named groups are not Vercel :params; destination :mdPath would fail deploy (invalid-route-destination-segment)',
     );
     const mdIdx = vercelConfig.rewrites.indexOf(mdTwinRewrite);
-    assert.ok(mdIdx > rewriteIndex('/docs/:match*'), '/docs/:match* must stay ahead of the generic .md fallback');
-    assert.ok(mdIdx > rewriteIndex('/index.md'), '/index.md → /home.md must stay ahead of the generic .md fallback');
+    assert.ok(mdIdx > rewriteIndex('/index.md'), '/index.md → /pro/home.md must stay ahead of the generic .md fallback');
   });
 
   it('does not reintroduce a shadowing /api/:path* → /api/not-found rewrite', () => {
@@ -3366,8 +4657,7 @@ describe('agent readiness: generic markdown URL-fallback rewrite', () => {
   it('sends content-page .md twins to the generator, not the dashboard shell', () => {
     assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/dashboard.md' })?.destination, '/api/md-twin?path=:mdPath');
     assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/stocks/AAPL.md' })?.destination, '/api/md-twin?path=:mdPath');
-    assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/docs/auth.md' })?.destination, 'https://worldmonitor.mintlify.dev/docs/:match*');
-    assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/index.md' })?.destination, '/home.md');
+    assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/index.md' })?.destination, '/pro/home.md');
     assert.equal(firstRewriteFor({ host: 'www.worldmonitor.app', path: '/api/health.md' }), null);
   });
 
@@ -3375,6 +4665,30 @@ describe('agent readiness: generic markdown URL-fallback rewrite', () => {
     assert.ok(SPA_HTML_CACHE_SOURCE.includes('|.*\\.md$'), 'HTML cache catch-all must exclude every *.md path');
     assert.equal(sourceToRegExp(SPA_HTML_CACHE_SOURCE).test('/dashboard.md'), false);
     assert.equal(sourceToRegExp(SPA_HTML_CACHE_SOURCE).test('/dashboard'), true);
+  });
+
+  it('never declares a static canonical over the unbounded generated .md space', () => {
+    // The curated twins (pricing.md, developers.md, …) are standalone documents
+    // with no HTML sibling, so their literal self-canonical header rules are
+    // correct. The generated space is unbounded — /countries/iran.md and an
+    // invented /countries/does-not-exist-xyz.md both land on /api/md-twin — so a
+    // canonical rule that reached them would mint a self-canonical soft-404 that
+    // no handler change can retract (#7860). Only the handler may set a
+    // canonical there, and it points at the sibling HTML page.
+    const generatedTwins = ['/countries/iran.md', '/countries/does-not-exist-xyz.md', '/stocks/AAPL.md'];
+    for (const rule of vercelConfig.headers ?? []) {
+      const declaresCanonical = (rule.headers ?? []).some(
+        (h) => h.key?.toLowerCase() === 'link' && /rel="?canonical"?/.test(h.value ?? ''),
+      );
+      if (!declaresCanonical) continue;
+      for (const path of generatedTwins) {
+        assert.equal(
+          sourceToRegExp(rule.source).test(path),
+          false,
+          `header rule "${rule.source}" declares a canonical over generated twin ${path}`,
+        );
+      }
+    }
   });
 });
 
@@ -3388,7 +4702,7 @@ describe('agent readiness: remaining markdown twins', () => {
   // joined the set with its canonical Link header (#4999): it is
   // sitemap-listed, and without the catch-all exclusion the SPA cache-header
   // catch-all (later in the headers array) overrides its max-age rule.
-  for (const mdPath of ['/pricing.md', '/support.md', '/agents.md', '/ai-search.md']) {
+  for (const mdPath of ['/pricing.md', '/support.md', '/agents.md', '/ai-search.md', '/world-monitor.md', '/api-versioning.md']) {
     it(`serves ${mdPath} as markdown, never the app shell`, () => {
       assert.equal(getHeaderValueForSource(mdPath, 'Content-Type'), 'text/markdown; charset=utf-8');
       assert.equal(getHeaderValueForSource(mdPath, 'Access-Control-Allow-Origin'), '*');
@@ -3456,19 +4770,22 @@ describe('vercel.json functions config (none expected after carousel moved to ed
 // header advertising every well-known resource. Each rel is either
 // an IANA-registered token (api-catalog, service-desc, service-doc,
 // status) or the full IANA URI form (RFC 9728 OAuth rels). The MCP
-// card rel carries anchor="/mcp" because the server card describes
-// the /mcp endpoint, not the document URL being fetched.
-describe('agent readiness: homepage Link headers', () => {
+// card rel carries an absolute apex anchor because the server card
+// describes the apex /mcp endpoint, not the document URL being fetched; a
+// relative anchor resolves against the www page and names the 410 alias (#9722).
+describe('agent readiness: public document Link headers', () => {
   const vercel = JSON.parse(readFileSync(resolve(__dirname, '../vercel.json'), 'utf-8'));
 
-  for (const source of ['/', '/dashboard', '/dashboard.html']) {
+  it('keeps discovery headers off blog and pro asset routes', () => {
+    for (const path of ['/blog/_astro/main.js', '/blog/og/post.png', '/blog/images/post.jpg', '/pro/assets/main.js']) {
+      assert.equal(effectiveHeader(path, 'Link'), null, path);
+    }
+  });
+
+  for (const source of ['/', '/dashboard', '/dashboard.html', '/blog', '/blog/', '/blog/glossary/ais/', '/blog/example/', '/pro', '/pro/']) {
     it(`${source} emits a Link header`, () => {
-      const entry = vercel.headers.find((h) =>
-        h.source === source && h.headers.some((header) => header.key === 'Link')
-      );
-      assert.ok(entry, `expected a headers entry for ${source}`);
-      const linkHeader = entry.headers.find((h) => h.key === 'Link');
-      assert.ok(linkHeader, `expected a Link header on ${source}`);
+      const linkHeader = { value: effectiveHeader(source, 'Link') };
+      assert.ok(linkHeader.value, `expected a Link header on ${source}`);
 
       // Must advertise each required rel at least once
       const requiredRels = [
@@ -3480,6 +4797,7 @@ describe('agent readiness: homepage Link headers', () => {
         'rel="http://www.iana.org/assignments/relation/oauth-authorization-server"',
         'rel="mcp-server-card"',
         'rel="agent-skills-index"',
+        'rel="deprecation"',
       ];
       for (const rel of requiredRels) {
         assert.ok(
@@ -3488,11 +4806,10 @@ describe('agent readiness: homepage Link headers', () => {
         );
       }
 
-      // MCP card rel must carry anchor="/mcp" (server card describes /mcp, not homepage)
       assert.match(
         linkHeader.value,
-        /<\/\.well-known\/mcp\/server-card\.json>[^,]*anchor="\/mcp"/,
-        'mcp-server-card rel must carry anchor="/mcp"'
+        /<\/\.well-known\/mcp\/server-card\.json>[^,]*anchor="https:\/\/worldmonitor\.app\/mcp"/,
+        'mcp-server-card rel must carry the absolute canonical anchor; anchor="/mcp" resolves to www/mcp, which answers 410'
       );
 
       // The docs MCP server (#4958) is advertised in the Link header directly —
@@ -3523,6 +4840,11 @@ describe('agent readiness: homepage Link headers', () => {
         linkHeader.value,
         /<\/openapi\.yaml>; rel="service-desc"; type="application\/vnd\.oai\.openapi"/,
         'Link header must still advertise /openapi.yaml as the OpenAPI service-desc'
+      );
+      assert.match(
+        linkHeader.value,
+        /<\/api-versioning\.md>; rel="deprecation"; type="text\/markdown"/,
+        'Link header must advertise the static REST deprecation policy'
       );
 
       // Target URIs must be root-relative (start with /, not http://).
@@ -3583,7 +4905,10 @@ describe('agent readiness: Content-Signal declarations', () => {
   it('vercel.json serves an origin-wide Content-Signal header', () => {
     const value = headerValue();
     assert.ok(value, 'vercel.json must carry a Content-Signal response header');
-    assert.match(value, /ai-train=(yes|no)/);
+    // Owner decision: training by assistant vendors is welcome (brand recall in
+    // future models). The training crawlers are allowed in robots.txt, so the
+    // signal must say yes — a `no` here contradicts the crawl rules.
+    assert.match(value, /ai-train=yes/);
     assert.match(value, /search=(yes|no)/);
     assert.match(value, /ai-input=(yes|no)/);
   });
@@ -3652,71 +4977,53 @@ describe('agent readiness: Content-Signal declarations', () => {
   });
 });
 
-// #4952 — three-tier AI crawler policy. A named `User-agent` group REPLACES
-// the `*` group for that crawler (robots.txt groups do not inherit), so the
-// AI search/assistant allow-group must restate the full `*` rule set or those
-// crawlers would lose the /api/ protections. The training-only group must
-// stay a hard `Disallow: /`.
+// #4952 — a named `User-agent` group replaces the `*` group for that crawler.
+// Autonomous search crawlers restate the full `*` rule set. User-triggered
+// fetchers keep the bounded path protections but can open shared map links.
+// Autonomous AI crawlers (search indexers AND training crawlers of vendors
+// whose assistants cite us) share one group. The bulk-scraper group stays a
+// hard `Disallow: /`.
 describe('agent readiness: robots.txt AI crawler policy', () => {
   const robotsSource = readFileSync(resolve(__dirname, '../public/robots.www.txt'), 'utf-8');
 
-  // Minimal robots.txt group parser: consecutive User-agent lines share one
-  // group; a blank line or a User-agent line following rules starts a new one;
-  // comments never end a group.
-  const parseGroups = (source) => {
-    const groups = [];
-    let current = null;
-    for (const raw of source.split('\n')) {
-      const line = raw.trim();
-      if (line === '') {
-        current = null;
-        continue;
-      }
-      if (line.startsWith('#')) continue;
-      const colon = line.indexOf(':');
-      if (colon === -1) continue;
-      const key = line.slice(0, colon).trim().toLowerCase();
-      const value = line.slice(colon + 1).trim();
-      if (key === 'user-agent') {
-        if (!current || current.rules.length > 0) {
-          current = { agents: [], rules: [] };
-          groups.push(current);
-        }
-        current.agents.push(value.toLowerCase());
-      } else if (current && (key === 'allow' || key === 'disallow')) {
-        current.rules.push(`${key}: ${value}`);
-      }
-    }
-    return groups;
-  };
-
-  const groups = parseGroups(robotsSource);
+  const groups = parseRobotsGroups(robotsSource);
   const starGroup = groups.find((g) => g.agents.includes('*'));
   const aiAllowGroup = groups.find((g) => g.agents.includes('gptbot'));
+  const userFetchGroup = groups.find((g) => g.agents.includes('chatgpt-user'));
   const trainingBlockGroup = groups.find((g) => g.agents.includes('ccbot'));
 
-  // The agents AEO scanners score by name (search/assistant tier).
   const REQUIRED_AI_SEARCH_AGENTS = [
+    'oai-searchbot',
+    'claude-searchbot',
+    'perplexitybot',
+    'duckassistbot',
+  ];
+  // Training crawlers / training-control tokens. Allowed because ai-train=yes.
+  const REQUIRED_AI_TRAINING_AGENTS = [
     'gptbot',
     'claudebot',
-    'chatgpt-user',
-    'perplexitybot',
     'google-extended',
     'applebot-extended',
   ];
-  const BLOCKED_TRAINING_AGENTS = ['ccbot', 'bytespider', 'anthropic-ai'];
+  const REQUIRED_USER_FETCH_AGENTS = [
+    'chatgpt-user',
+    'claude-user',
+    'perplexity-user',
+    'mistralai-user',
+  ];
+  const BLOCKED_TRAINING_AGENTS = ['ccbot', 'bytespider'];
 
-  it('explicitly allows the AI search/assistant agents in one named group', () => {
-    assert.ok(aiAllowGroup, 'robots.txt must have a named AI search/assistant group (GPTBot et al.)');
-    for (const agent of REQUIRED_AI_SEARCH_AGENTS) {
+  it('explicitly allows the AI search and training crawlers in one named group', () => {
+    assert.ok(aiAllowGroup, 'robots.txt must have a named AI crawler group (GPTBot et al.)');
+    for (const agent of [...REQUIRED_AI_SEARCH_AGENTS, ...REQUIRED_AI_TRAINING_AGENTS]) {
       assert.ok(
         aiAllowGroup.agents.includes(agent),
-        `AI search/assistant group must include User-agent: ${agent}`
+        `AI crawler group must include User-agent: ${agent}`
       );
     }
     assert.ok(
       aiAllowGroup.rules.includes('allow: /'),
-      'AI search/assistant group must Allow: /'
+      'AI search group must Allow: /'
     );
   });
 
@@ -3727,6 +5034,15 @@ describe('agent readiness: robots.txt AI crawler policy', () => {
       [...starGroup.rules].sort(),
       'the AI allow-group must restate the exact `*` rule set — named groups do not inherit, so a drift here silently opens /api/ (or blocks paths) for AI crawlers'
     );
+  });
+
+  it('keeps user-triggered fetchers in their own crawl-permitting group', () => {
+    assert.ok(userFetchGroup, 'robots.txt must have a user-triggered assistant group');
+    for (const agent of REQUIRED_USER_FETCH_AGENTS) {
+      assert.ok(userFetchGroup.agents.includes(agent), `user fetch group must include User-agent: ${agent}`);
+      assert.ok(!aiAllowGroup.agents.includes(agent), `${agent} must not inherit autonomous crawl limits`);
+    }
+    assert.ok(userFetchGroup.rules.includes('allow: /'), 'user fetch group must Allow: /');
   });
 
   it('disallows the bulk training-only scrapers entirely', () => {
@@ -3745,7 +5061,11 @@ describe('agent readiness: robots.txt AI crawler policy', () => {
   });
 
   it('never lists an allowed AI agent in the blocked group (and vice versa)', () => {
-    for (const agent of REQUIRED_AI_SEARCH_AGENTS) {
+    for (const agent of [
+      ...REQUIRED_AI_SEARCH_AGENTS,
+      ...REQUIRED_AI_TRAINING_AGENTS,
+      ...REQUIRED_USER_FETCH_AGENTS,
+    ]) {
       assert.ok(
         !trainingBlockGroup.agents.includes(agent),
         `${agent} drives citations and must not be in the blocked group`
@@ -3768,6 +5088,418 @@ describe('agent readiness: robots.txt AI crawler policy', () => {
         );
       }
     }
+  });
+});
+
+// #7660: autonomous crawl groups block unbounded coordinate state and /tmp/
+// paths. User-triggered fetchers can follow shared map links.
+describe('agent readiness: crawl-budget disallows (#7660)', () => {
+  const CRAWL_BUDGET_DISALLOWS = [
+    'disallow: /tmp/',
+    'disallow: /*?*lat=',
+    'disallow: /*?*lon=',
+    'disallow: /*?*zoom=',
+  ];
+
+  // The inverse half of the contract, and the more important one. robots.txt is
+  // a crawl control, not a canonicalization tool: a disallowed URL is never
+  // fetched, so Google reads neither its rel=canonical nor its redirect. These
+  // families already consolidate — middleware 308s a crawler off ref/
+  // wm_referral/utm_* (a 308 passes the link equity that affiliates' pasted
+  // /pro?ref=… URLs carry), and wm_content_* answers 200 with a canonical.
+  // Blocking them would replace a working mechanism with a worse one.
+  const MUST_STAY_CRAWLABLE = [
+    'disallow: /*?*ref=',
+    'disallow: /*?*wm_referral=',
+    'disallow: /*?*wm_content_',
+    'disallow: /*?*utm_',
+    // `layers` looks like map state but is not what makes the space unbounded.
+    // src/utils/urlState.ts sets `zoom` unconditionally on every share URL, so
+    // `/*?*zoom=` already catches the whole family; `layers` added no coverage
+    // and disallowed the bounded dashboard CTAs build-use-cases.mjs publishes
+    // with layers and no coordinates (PR #7689 review).
+    'disallow: /*?*layers=',
+  ];
+
+  for (const file of ['robots.www.txt', 'robots.variant.txt']) {
+    it(`${file} lets user-triggered assistant fetchers open shared map links`, () => {
+      const groups = parseRobotsGroups(readFileSync(resolve(__dirname, `../public/${file}`), 'utf-8'));
+      const starGroup = groups.find((group) => group.agents.includes('*'));
+      const userFetchGroup = groups.find((group) => group.agents.includes('chatgpt-user'));
+      assert.ok(starGroup, `${file} must have a default group`);
+      assert.ok(userFetchGroup, `${file} must have a user-triggered assistant group`);
+      for (const agent of ['chatgpt-user', 'claude-user', 'perplexity-user', 'mistralai-user']) {
+        assert.ok(userFetchGroup.agents.includes(agent), `${file} must include ${agent}`);
+      }
+      const coordinateRules = new Set(CRAWL_BUDGET_DISALLOWS.slice(1));
+      const expectedRules = starGroup.rules.filter((rule) => !coordinateRules.has(rule));
+      assert.deepStrictEqual(
+        [...userFetchGroup.rules].sort(),
+        [...expectedRules].sort(),
+        `${file} user-triggered fetchers must omit only the coordinate rules`
+      );
+    });
+
+    it(`${file} carries every crawl-budget disallow in every autonomous crawl group`, () => {
+      const groups = parseRobotsGroups(readFileSync(resolve(__dirname, `../public/${file}`), 'utf-8'));
+      const crawling = groups.filter((g) => g.rules.includes('allow: /'));
+      const autonomous = crawling.filter((g) => !g.agents.includes('chatgpt-user'));
+      assert.ok(autonomous.length >= 2, `${file} must have a * group and a named AI group that crawl`);
+      for (const group of autonomous) {
+        for (const rule of CRAWL_BUDGET_DISALLOWS) {
+          assert.ok(
+            group.rules.includes(rule),
+            `${file} group [${group.agents.join(', ')}] is missing \`${rule.replace('disallow:', 'Disallow:')}\` — ` +
+              'robots groups do not inherit, so this crawler still burns budget on the space the others no longer crawl'
+          );
+        }
+      }
+      for (const group of crawling) {
+        for (const rule of MUST_STAY_CRAWLABLE) {
+          assert.ok(
+            !group.rules.includes(rule),
+            `${file} group [${group.agents.join(', ')}] added \`${rule.replace('disallow:', 'Disallow:')}\` — ` +
+              'that family already consolidates via a 308 or a rel=canonical, and a disallowed URL is never ' +
+              'fetched, so blocking it strands the signal instead of folding it'
+          );
+        }
+      }
+    });
+  }
+
+  it('leaves the canonical param-free documents crawlable', () => {
+    // The disallows are query-scoped on purpose: `/dashboard` and `/pro` are
+    // the consolidation targets the canonicals point at, so blocking the bare
+    // paths would delete the pages this change exists to protect.
+    for (const file of ['robots.www.txt', 'robots.variant.txt']) {
+      const body = readFileSync(resolve(__dirname, `../public/${file}`), 'utf-8');
+      assert.doesNotMatch(body, /^Disallow: \/dashboard$/m, `${file} must keep /dashboard crawlable`);
+      assert.doesNotMatch(body, /^Disallow: \/docs$/m, `${file} must keep /docs crawlable`);
+      for (const line of body.split('\n')) {
+        const match = /^Disallow: (\/\*.*)$/.exec(line.trim());
+        if (!match) continue;
+        assert.match(
+          match[1],
+          /^\/\*\?\*/,
+          `${line.trim()} must be query-scoped (\`/*?*\`) — a bare wildcard would block the canonical document too`
+        );
+      }
+    }
+  });
+
+  // Rule presence is not the contract — what the rules MATCH is. This resolves
+  // real request paths against the `*` group using Google's documented
+  // semantics (`*` = any sequence, `$` = end of URL, longest match wins,
+  // Allow beats an equal-length Disallow) so a future edit that quietly
+  // narrows or widens a pattern fails here rather than in Search Console.
+  describe('resolved against the paths Search Console actually reported', () => {
+    const escapeRe = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Google's robots.txt path matching: `*` is any sequence, a trailing `$`
+    // anchors the end of the URL (query string included), everything else is
+    // a literal prefix match.
+    const pathMatches = (pattern, path) => {
+      const source = pattern.endsWith('$')
+        ? `^${pattern.slice(0, -1).split('*').map(escapeRe).join('.*')}$`
+        : `^${pattern.split('*').map(escapeRe).join('.*')}`;
+      return new RegExp(source).test(path);
+    };
+
+    const ruleCache = new Map();
+    const starGroupRules = (file) => {
+      if (!ruleCache.has(file)) {
+        const groups = parseRobotsGroups(readFileSync(resolve(__dirname, `../public/${file}`), 'utf-8'));
+        const star = groups.find((g) => g.agents.includes('*'));
+        assert.ok(star, `${file} must have a * group`);
+        ruleCache.set(
+          file,
+          star.rules.map((rule) => {
+            const [key, ...rest] = rule.split(': ');
+            return { allow: key === 'allow', pattern: rest.join(': ') };
+          })
+        );
+      }
+      return ruleCache.get(file);
+    };
+
+    const isCrawlable = (file, path) => {
+      let best = null;
+      for (const rule of starGroupRules(file)) {
+        if (!pathMatches(rule.pattern, path)) continue;
+        if (!best || rule.pattern.length > best.pattern.length) best = rule;
+        else if (rule.pattern.length === best.pattern.length && rule.allow) best = rule;
+      }
+      return best ? best.allow : true;
+    };
+
+    // Verbatim shapes from the 2026-09-04 GSC "Page with redirect" and
+    // "Not found (404)" exports.
+    const BLOCKED = [
+      '/?lat=20.0000&lon=0.0000&zoom=1.00&view=global&timeRange=7d&layers=conflicts,bases',
+      '/index?lat=NaN&lon=NaN&zoom=2.50&view=america&timeRange=7d&layers=conflicts',
+      '/dashboard?lat=20.0000&lon=0.0000&zoom=1.00',
+      '/tmp/gem-pipelines.json',
+    ];
+    const CRAWLABLE = [
+      '/',
+      '/dashboard',
+      '/pro',
+      '/countries/iran/',
+      '/compare/iran-vs-israel/',
+      '/docs/mcp-overview',
+      // #7660 proposed Disallow: /docs/_next/ for the 139 stale hashed chunks
+      // that 404 after every Mintlify redeploy. Measured instead: a live
+      // /docs/* page pulls 76 assets from that prefix, JS and CSS both, and
+      // the current deploy's assets carry the same `?dpl=` pin as the stale
+      // ones — no pattern separates them. Blocking it would hide every render
+      // resource from Googlebot on the pages already stuck in "crawled -
+      // currently not indexed", which costs more than a cheap 404.
+      '/docs/_next/static/chunks/462bacc63bed9960.css?dpl=dpl_6TpKozpvfbf2eKSzPrrzWSvEC9fx',
+      // docs/embed-live-map.mdx documents this exact iframe src. The map-param
+      // rules would otherwise stop Googlebot fetching our widget while it
+      // renders a partner's page.
+      '/embed?layers=conflicts,earthquakes,weather&center=20,0&zoom=1&theme=dark&variant=full',
+      '/embed?panel=fear-greed&theme=dark',
+      // Bounded, already-consolidating families: the middleware 308 and the
+      // rel=canonical only work if the crawler is allowed to fetch them.
+      '/pro?ref=affiliate',
+      '/pro?wm_referral=abc123',
+      '/pro?wm_content_source=use-cases&wm_content_medium=internal',
+      '/countries/iran/?utm_source=newsletter',
+      '/blog/',
+      '/api/llms.txt',
+    ];
+
+    for (const file of ['robots.www.txt', 'robots.variant.txt']) {
+      it(`${file} blocks the reported crawl-waste URLs`, () => {
+        for (const path of BLOCKED) {
+          assert.equal(isCrawlable(file, path), false, `${file} must block ${path}`);
+        }
+      });
+
+      it(`${file} still allows the canonical corpus`, () => {
+        for (const path of CRAWLABLE) {
+          // /pro and its query forms are deliberately Disallowed on variant
+          // hosts (#6835) — /pro/welcome.html stays 200 there.
+          if (file === 'robots.variant.txt' && path.startsWith('/pro')) continue;
+          assert.equal(isCrawlable(file, path), true, `${file} must keep ${path} crawlable`);
+        }
+      });
+    }
+
+    // Probed against production 2026-09-04: Vercel applies vercel.json
+    // `redirects` BEFORE middleware. On a variant host, `/?ref=x` answers
+    // 308 -> `/dashboard?ref=x` with the param intact, while the same request
+    // on www answers 308 -> `/` with it stripped — so the middleware never
+    // runs for `/` there, and crawlerCanonicalUrl() cannot collapse variant
+    // map-state URLs.
+    //
+    // That makes the variant robots rules load-bearing rather than
+    // belt-and-braces: they are the ONLY thing keeping a compliant crawler off
+    // the variant hosts' share of the space (415 of the 1,000 exported
+    // redirect URLs). If the `/` -> `/dashboard` host redirect is ever
+    // removed, middleware takes over and this coupling changes — so assert the
+    // pair together rather than leaving the dependency unwritten.
+    it('keeps the variant map-state rules load-bearing while the / host redirect exists', () => {
+      const variantRootRedirect = vercelConfig.redirects.find(
+        (r) =>
+          r.source === '/' &&
+          Array.isArray(r.has) &&
+          r.has.some((h) => h.type === 'host' && /tech|finance|commodity|happy|energy/.test(h.value))
+      );
+      if (!variantRootRedirect) return;
+      assert.equal(variantRootRedirect.destination, '/dashboard');
+      for (const path of [
+        '/?lat=20.0000&lon=0.0000&zoom=1.00',
+        '/dashboard?lat=20.0000&lon=0.0000&zoom=1.00',
+      ]) {
+        assert.equal(
+          isCrawlable('robots.variant.txt', path),
+          false,
+          `robots.variant.txt must block ${path} itself — the middleware collapse never runs on a variant host`
+        );
+      }
+    });
+
+    // The sitemap covers the documents we declare. This covers the links those
+    // documents CONTAIN — a different failure, and the one a crawl-budget rule
+    // is most likely to cause: publishing a link on ~240 generated pages while
+    // telling Google it may not follow it. Blocking a link you keep emitting is
+    // the worst of both, and it moves the volume into "Blocked by robots.txt"
+    // rather than removing it.
+    //
+    // Shapes are the ones the corpus builders actually emit: the parameterised
+    // dashboard deep links in scripts/build-crawlable-corpus.mjs and
+    // scripts/build-research-reports.mjs, plus the wm_content_* attribution in
+    // scripts/build-use-cases.mjs. The utm_source wrapper that used to sit on
+    // top of those was deleted in #8603.
+    // `/*?*lat=` is a substring match over the whole query, not a parameter-NAME
+    // match: it also catches any param ending in the token (`?colon=` matches
+    // `/*?*lon=`) and value-side text (`?q=flat=earth` matches `/*?*lat=`).
+    //
+    // That cannot be fixed in robots.txt. Name-anchoring needs `/*&lat=` for a
+    // non-first parameter, and a literal `&` in a rule path never matches —
+    // verified against Protego, which implements Google's spec: `/*&lat=` does
+    // not match `/d?view=g&lat=1` while `/*?*lat=` does. Anchoring would have
+    // silently stopped blocking every map URL whose lat is not the first param.
+    //
+    // So the exposure is real and permanent, and the guard is on the other
+    // side: no parameter this application actually reads may end in one of the
+    // blocked tokens. 96 params read via searchParams today, zero collisions —
+    // this fails the day someone adds `?colon=`, `?salon=`, `?pylon=` or
+    // `?flat=`, which is when it matters.
+    it('has no live collision between a blocked token and a real parameter', () => {
+      const BLOCKED_TOKENS = ['lat', 'lon', 'zoom', 'layers'];
+      const SOURCE_DIRS = ['src', 'server', 'api', 'scripts', 'shared'];
+      // Both spellings: `url.searchParams.get('x')` and the bare
+      // `params.get('x')` / `params.set('x', …)` used once a URLSearchParams is
+      // in a local (src/utils/urlState.ts reads zoom and layers that way).
+      const PARAM_RE = /(?:searchParams|params)\.(?:get|has|set)\(\s*['"]([A-Za-z0-9_]+)['"]/g;
+
+      const collectParams = (dir, acc) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+          const full = join(dir, entry.name);
+          if (entry.isDirectory()) {
+            collectParams(full, acc);
+            continue;
+          }
+          if (!/\.(ts|tsx|mts|mjs|js|cjs)$/.test(entry.name)) continue;
+          for (const m of readFileSync(full, 'utf-8').matchAll(PARAM_RE)) acc.add(m[1]);
+        }
+        return acc;
+      };
+
+      const params = new Set();
+      for (const dir of SOURCE_DIRS) collectParams(resolve(__dirname, '..', dir), params);
+      assert.ok(params.size > 50, `expected to find the app's query params, got ${params.size}`);
+      for (const token of BLOCKED_TOKENS) assert.ok(params.has(token), `${token} must be a real param`);
+
+      // The bounding-box params collide on the token but never on a crawlable
+      // URL: they exist only on `/api/*` RPC routes, which `Disallow: /api/`
+      // has covered since long before these rules. Allowlisted explicitly, and
+      // re-proved below, so a NEW collision on a crawlable surface still fails.
+      const API_ONLY_COLLISIONS = ['sw_lat', 'sw_lon', 'ne_lat', 'ne_lon'];
+
+      const collisions = [...params].filter(
+        (name) => !BLOCKED_TOKENS.includes(name) && BLOCKED_TOKENS.some((t) => name.endsWith(t))
+      );
+      assert.deepEqual(
+        collisions.filter((name) => !API_ONLY_COLLISIONS.includes(name)).sort(),
+        [],
+        'these parameters end in a blocked token, so `/*?*<token>=` would disallow every URL ' +
+          `carrying them: ${collisions.join(', ')}. Rename the param, or drop the rule.`
+      );
+
+      // The allowlist cannot rot: every file that names one of these must also
+      // name an /api/ path, so the day one is used on a crawlable URL this
+      // fails instead of quietly widening the exemption.
+      const filesNaming = (needle, dir, acc = []) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+          const full = join(dir, entry.name);
+          if (entry.isDirectory()) {
+            filesNaming(needle, full, acc);
+            continue;
+          }
+          if (!/\.(ts|tsx|mts|mjs|js|cjs)$/.test(entry.name)) continue;
+          const body = readFileSync(full, 'utf-8');
+          // As a query KEY only — quoted, or written into a query string. A
+          // bare prose mention (`// [sw_lat, sw_lon, …]` documenting an array
+          // order) is not a parameter and must not trip this.
+          const asQueryKey = new RegExp(`['"\`]${needle}['"\`]|[?&]${needle}=`);
+          // MCP tool arguments travel in JSON-RPC POST bodies, never in a URL.
+          const mcpArgument = relative(resolve(__dirname, '..'), full).startsWith(join('api', 'mcp') + sep);
+          if (asQueryKey.test(body)) acc.push({ path: full, apiScoped: body.includes('/api/') || mcpArgument });
+        }
+        return acc;
+      };
+      for (const name of API_ONLY_COLLISIONS) {
+        for (const dir of SOURCE_DIRS) {
+          for (const hit of filesNaming(name, resolve(__dirname, '..', dir))) {
+            assert.ok(
+              hit.apiScoped,
+              `${name} is allowlisted as /api/-only, but ${relative(resolve(__dirname, '..'), hit.path)} ` +
+                'names it without any /api/ path — if it now reaches a crawlable URL, `/*?*lat=` disallows that URL'
+            );
+          }
+        }
+      }
+    });
+
+    it('never blocks a link shape our own build emits', () => {
+      // Read the hrefs out of the builders rather than sampling them by hand.
+      // The hand-written sample was the bug: it listed twelve shapes and missed
+      // the two `layers=` dashboard CTAs in build-use-cases.mjs, so the rules
+      // shipped blocking links the site publishes (PR #7689 review).
+      const BUILDERS = [
+        'scripts/build-crawlable-corpus.mjs',
+        'scripts/build-use-cases.mjs',
+        'scripts/crawlable-sources-page.mjs',
+        'scripts/build-research-reports.mjs',
+      ];
+      // A quoted or backticked literal that starts with `/` and has a query.
+      const HREF_RE = /['"`](\/[A-Za-z0-9._\-/${}]*\?[^'"`]*)['"`]/g;
+
+      const emitted = new Map();
+      for (const builder of BUILDERS) {
+        const src = readFileSync(resolve(__dirname, '..', builder), 'utf-8');
+        src.split('\n').forEach((line, index) => {
+          for (const match of line.matchAll(HREF_RE)) {
+            const raw = match[1];
+            if (raw.includes('://')) continue;
+            // Template interpolation stands in as a concrete value; the rules
+            // key on parameter names, so the substituted value is irrelevant.
+            emitted.set(raw.replace(/\$\{[^}]*\}/g, 'X'), `${builder}:${index + 1}`);
+          }
+        });
+      }
+
+      // Six: the parameterised dashboard deep links, including both `layers=`
+      // use-case CTAs this test was written to catch. It was eight until #8603
+      // deleted the two `?utm_source=` literals, which were redirect hops.
+      assert.ok(
+        emitted.size >= 6,
+        `expected to read the corpus builders' query-bearing hrefs, found ${emitted.size} — ` +
+          'the extraction regex probably stopped matching, which would make this test vacuous'
+      );
+
+      // The attribution wrapper build-use-cases.mjs applies on top of those
+      // literals. wm_content_* only: utm_* keys were removed in #8603 because
+      // middleware 308s them away.
+      const TAGGED = (href) =>
+        `${href}${href.includes('?') ? '&' : '?'}wm_content_source=worldmonitor-use-cases`;
+
+      const blocked = [];
+      for (const [href, where] of emitted) {
+        for (const candidate of [href, TAGGED(href)]) {
+          if (!isCrawlable('robots.www.txt', candidate)) blocked.push(`  ${where}  ${candidate}`);
+        }
+      }
+      assert.deepEqual(
+        blocked,
+        [],
+        'robots.www.txt blocks links the build emits on generated pages. Blocking a link you keep ' +
+          'publishing does not remove the crawl volume, it relabels it "Blocked by robots.txt" and ' +
+          `tells Google not to follow your own internal graph:\n${blocked.join('\n')}`
+      );
+    });
+
+    it('blocks nothing we declare in the sitemap', () => {
+      // The failure mode worth guarding: a crawl-budget rule that also deletes
+      // part of the 845-URL declared inventory it exists to protect. Resolved
+      // against every <loc> rather than a sample.
+      const sitemap = readFileSync(resolve(__dirname, '../public/sitemap-main.xml'), 'utf-8');
+      const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+      assert.ok(locs.length > 100, `expected a populated sitemap, got ${locs.length} entries`);
+      for (const loc of locs) {
+        const { pathname, search } = new URL(loc);
+        assert.equal(
+          isCrawlable('robots.www.txt', `${pathname}${search}`),
+          true,
+          `robots.www.txt blocks a sitemap-declared URL: ${loc}`
+        );
+      }
+    });
   });
 });
 
@@ -3891,10 +5623,6 @@ describe('agent readiness: registry branding + ARD catalog', () => {
 });
 
 describe('variant subdomain dashboard SEO (#4996)', () => {
-  // No hardcoded variant list: every set is extracted from its real source
-  // and compared BIDIRECTIONALLY, so adding a variant to any one surface
-  // (middleware host map, generator, vercel.json rewrites) without the
-  // others fails here instead of shipping a subdomain with full-brand meta.
   const dashboardRewrites = vercelConfig.rewrites.filter((r) => r.source === '/dashboard');
 
   const rewriteVariants = dashboardRewrites
@@ -3905,10 +5633,6 @@ describe('variant subdomain dashboard SEO (#4996)', () => {
     })
     .sort();
 
-  const middlewareVariants = [...middlewareSource.matchAll(/'([a-z]+)\.worldmonitor\.app': '([a-z]+)'/g)]
-    .map((m) => m[2])
-    .sort();
-
   const variantHtmlSource = readFileSync(resolve(__dirname, '../src/config/variant-dashboard-html.ts'), 'utf-8');
   const generatorArrayMatch = variantHtmlSource.match(/WEB_DASHBOARD_VARIANTS = \[([^\]]+)\]/);
   const generatorVariants = (generatorArrayMatch?.[1] ?? '')
@@ -3917,14 +5641,12 @@ describe('variant subdomain dashboard SEO (#4996)', () => {
     .filter(Boolean)
     .sort();
 
-  it('extracted all three variant sets (extraction regressions fail loudly)', () => {
+  it('extracts both the rewrite and generator variant sets', () => {
     assert.ok(rewriteVariants.length > 0, 'no host-conditioned /dashboard rewrites found in vercel.json');
-    assert.ok(middlewareVariants.length > 0, 'VARIANT_HOST_MAP extraction from middleware.ts found nothing');
     assert.ok(generatorVariants.length > 0, 'WEB_DASHBOARD_VARIANTS extraction from variant-dashboard-html.ts found nothing');
   });
 
-  it('vercel.json rewrites, middleware host map, and the generator cover the SAME variant set (bidirectional)', () => {
-    assert.deepEqual(rewriteVariants, middlewareVariants, 'vercel.json /dashboard host rewrites vs middleware VARIANT_HOST_MAP diverged');
+  it('vercel.json rewrites and the generator cover the same variant set', () => {
     assert.deepEqual(rewriteVariants, generatorVariants, 'vercel.json /dashboard host rewrites vs WEB_DASHBOARD_VARIANTS diverged');
   });
 
@@ -3969,15 +5691,15 @@ describe('docs host scoping — Mintlify proxy is www-only (#5345)', () => {
   // proxy. The host list is derived from the /dashboard variant rewrites so a
   // new variant subdomain cannot ship outside the docs redirect.
   const docsHostRedirect = vercelConfig.redirects.find(
-    (r) => r.source === '/docs/:match*' && r.has
+    (r) => r.source === '/docs/:match(.*)' && r.has
   );
   const variantHosts = vercelConfig.rewrites
     .filter((r) => r.source === '/dashboard' && r.has)
     .map((r) => (r.has ?? []).find((h) => h.type === 'host')?.value ?? '');
 
   it('redirects subdomain /docs/* to www permanently', () => {
-    assert.ok(docsHostRedirect, 'expected a host-conditioned redirect for /docs/:match*');
-    assert.equal(docsHostRedirect.destination, 'https://www.worldmonitor.app/docs/:match*');
+    assert.ok(docsHostRedirect, 'expected a host-conditioned redirect for /docs/:match(.*)');
+    assert.equal(docsHostRedirect.destination, 'https://www.worldmonitor.app/docs/:match');
     assert.equal(docsHostRedirect.permanent, true);
   });
 
@@ -4003,10 +5725,40 @@ describe('docs host scoping — Mintlify proxy is www-only (#5345)', () => {
     assert.equal(redirect.has, undefined, 'must apply on every host, www included');
   });
 
-  it('the www docs proxy rewrite itself is untouched', () => {
-    const proxy = vercelConfig.rewrites.find((r) => r.source === '/docs/:match*');
-    assert.ok(proxy, 'expected the /docs/:match* rewrite');
-    assert.equal(proxy.destination, 'https://worldmonitor.mintlify.dev/docs/:match*');
+  it('routes docs assets to middleware with no direct Mintlify rewrite', () => {
+    const middleware = readFileSync(resolve(__dirname, '../middleware.ts'), 'utf-8');
+    assert.ok(middleware.includes("'/docs/:path*'"), 'dotted docs assets must match middleware');
+    assert.ok(!vercelConfig.rewrites.some((r) => String(r.destination).includes('mintlify.dev')));
+  });
+
+  it('frames docs only same-origin and denies powerful features there', () => {
+    assert.equal(getHeaderValueForSource('/docs/(.*)', 'X-Frame-Options'), 'SAMEORIGIN');
+    const permissions = getHeaderValueForSource('/docs/(.*)', 'Permissions-Policy') ?? '';
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb', 'serial', 'bluetooth']) {
+      assert.match(permissions, new RegExp(`(?:^|, )${feature}=\\(\\)`), `${feature} must be denied on /docs`);
+    }
+  });
+});
+
+describe('OAuth callback and widget sandbox headers', () => {
+  it('Slack, Discord and Notion callbacks cannot be framed and allow no base, form or object targets', () => {
+    for (const source of ['/api/slack/oauth/callback', '/api/discord/oauth/callback', '/api/notion/oauth/callback']) {
+      const csp = getHeaderValueForSource(source, 'Content-Security-Policy') ?? '';
+      for (const directive of ["frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'", "object-src 'none'"]) {
+        assert.ok(csp.includes(directive), `${source} CSP must include ${directive}`);
+      }
+    }
+  });
+
+  it('the widget sandbox sends no referrer and only the app may frame it', () => {
+    const source = '/wm-widget-sandbox.html';
+    assert.equal(getHeaderValueForSource(source, 'Referrer-Policy'), 'no-referrer');
+    assert.equal(getHeaderValueForSource(source, 'X-Content-Type-Options'), 'nosniff');
+    assert.match(getHeaderValueForSource(source, 'Strict-Transport-Security') ?? '', /max-age=\d+/);
+    assert.match(
+      getHeaderValueForSource(source, 'Content-Security-Policy') ?? '',
+      /frame-ancestors 'self' https:\/\/\*\.worldmonitor\.app https:\/\/worldmonitor\.app;/,
+    );
   });
 });
 
@@ -4015,7 +5767,7 @@ describe('markdown canonical Link headers (#4999)', () => {
   // agents, so they cannot carry a <link rel="canonical">. RFC 6596 allows the
   // HTTP Link header form; without it these are the only indexable URLs with
   // no canonical signal at all.
-  const MD_PAGES = ['/pricing.md', '/support.md', '/ai-search.md', '/developers.md', '/mcp-server.md', '/openapi.md', '/sdks.md', '/auth.md', '/agents.md', '/home.md'];
+  const MD_PAGES = ['/pricing.md', '/support.md', '/ai-search.md', '/developers.md', '/mcp-server.md', '/openapi.md', '/sdks.md', '/auth.md', '/agents.md', '/home.md', '/world-monitor.md', '/api-versioning.md'];
 
   for (const page of MD_PAGES) {
     it(`${page} declares a self-referencing canonical Link header`, () => {
@@ -4031,7 +5783,7 @@ describe('markdown canonical Link headers (#4999)', () => {
     });
   }
 
-  const CORPUS_PAGES = ['/llms.txt', '/llms-full.txt', '/agent.txt', '/openapi.yaml', '/openapi.json', '/schemamap.xml'];
+  const CORPUS_PAGES = ['/llms.txt', '/llms-full.txt', '/agent.txt', '/openapi.yaml', '/openapi.json', '/plugin.json', '/schemamap.xml', '/schema-feed.jsonl'];
 
   for (const page of CORPUS_PAGES) {
     it(`${page} declares a www canonical Link header`, () => {
@@ -4043,12 +5795,16 @@ describe('markdown canonical Link headers (#4999)', () => {
     });
   }
 
-  it('every sitemap-listed .md URL has the canonical Link header rule', () => {
-    const sitemap = readFileSync(resolve(__dirname, '../public/sitemap.xml'), 'utf-8');
-    const mdUrls = [...sitemap.matchAll(/<loc>https:\/\/www\.worldmonitor\.app(\/[^<]+\.md)<\/loc>/g)].map((m) => m[1]);
-    assert.ok(mdUrls.length > 0, 'expected .md entries in sitemap.xml');
+  it('every announced .md URL has the canonical Link header rule', () => {
+    // The markdown twins left the sitemap (#8608); MACHINE_READABLE_URLS is
+    // now the list IndexNow announces, so the canonical-header sweep reads it.
+    const mdUrls = MACHINE_READABLE_URLS
+      .map((url) => new URL(url))
+      .filter((url) => url.hostname === 'www.worldmonitor.app' && url.pathname.endsWith('.md'))
+      .map((url) => url.pathname);
+    assert.ok(mdUrls.length > 0, 'expected .md entries in MACHINE_READABLE_URLS');
     for (const path of mdUrls) {
-      assert.ok(MD_PAGES.includes(path), `${path} is in sitemap.xml but has no canonical Link header rule — add it to vercel.json and this test`);
+      assert.ok(MD_PAGES.includes(path), `${path} is announced but has no canonical Link header rule — add it to vercel.json and this test`);
     }
   });
 });
@@ -4071,7 +5827,8 @@ describe('agent readiness: named developer-resource pages (#4953)', () => {
   for (const page of DEV_PAGES) {
     it(`public/${page.file} opens with the brand-named H1 "${page.h1}"`, () => {
       const body = readFileSync(resolve(__dirname, `../public/${page.file}`), 'utf-8');
-      assert.ok(body.startsWith(`${page.h1}\n`), `public/${page.file} must open with "${page.h1}"`);
+      const content = body.replace(/^---\n[\s\S]*?\n---\n+/, '');
+      assert.ok(content.startsWith(`${page.h1}\n`), `public/${page.file} must open with "${page.h1}" after metadata`);
     });
 
     it(`${page.path} serves the static page, never the app shell`, () => {
@@ -4101,41 +5858,41 @@ describe('agent readiness: named developer-resource pages (#4953)', () => {
       f,
       readFileSync(resolve(__dirname, `../public/${f}`), 'utf-8'),
     ]);
-    // The sitemap and the indexed "Build on World Monitor" blog post are the two
-    // web-search discovery surfaces (candidate fixes #1/#3 of the issue) — assert
-    // them directly so a dropped sitemap entry or blog cross-link is caught here,
-    // not only via the reverse #4999 sitemap->MD_PAGES sweep.
-    const sitemap = readFileSync(resolve(__dirname, '../public/sitemap.xml'), 'utf-8');
+    // IndexNow and the indexed "Build on World Monitor" blog post are the two
+    // web-search discovery surfaces (candidate fixes #1/#3 of the issue). The
+    // pages left the sitemap in #8608 because they are files, not pages; the
+    // IndexNow list replaced it here.
+    const sitemap = readFileSync(resolve(__dirname, '../public/sitemap-main.xml'), 'utf-8');
     const blogPost = readFileSync(
       resolve(__dirname, '../blog-site/src/content/blog/build-on-worldmonitor-developer-api-open-source.md'),
       'utf-8'
     );
     for (const page of DEV_PAGES) {
-      const url = `https://worldmonitor.app${page.path}`;
+      // www, not apex (#7660): the developer-resource pages 301 off the apex.
+      const url = `https://www.worldmonitor.app${page.path}`;
       assert.ok(catalogHrefs.includes(url), `api-catalog must advertise ${url}`);
       for (const [name, content] of surfaces) {
         assert.ok(content.includes(page.path), `public/${name} must link ${page.path}`);
       }
-      assert.ok(
-        sitemap.includes(`https://www.worldmonitor.app${page.path}`),
-        `sitemap.xml must register ${page.path} on the www host`
-      );
+      assert.ok(MACHINE_READABLE_URLS.includes(url), `IndexNow must announce ${url}`);
+      assert.ok(!sitemap.includes(`<loc>${url}</loc>`), `sitemap-main.xml must not declare the file ${page.path}`);
       assert.ok(blogPost.includes(page.path), `the developer blog post must cross-link ${page.path}`);
     }
   });
 });
 
-// NLWeb schemamap (orank "NLWeb Schema Feeds"): keep the file published and
-// discoverable without advertising it through robots.txt. Lighthouse rejects
-// the emerging `Schemamap:` directive as unknown, dropping SEO 100 -> 92 on
-// every route; #4835 tracks the upstream safelist unblock. Every <loc> must
-// still resolve to a tracked file or a live route — a schemamap pointing at a
-// 404 is worse than none (same dead-pointer class as the deleted Wikidata QID
-// incident).
+// Schema Feeds v0.1 (/schemamap.xml + /schema-feed.jsonl): keep the Schema Map
+// published in the SCHEMA_SPEC.md <urlset> format without advertising it
+// through robots.txt. Lighthouse rejects the emerging `Schemamap:` directive as
+// unknown, dropping SEO 100 -> 92 on every route; #4835 tracks the upstream
+// safelist unblock. Every <loc> must still resolve to a tracked file or a live
+// route — a schemamap pointing at a 404 is worse than none (same dead-pointer
+// class as the deleted Wikidata QID incident).
 describe('NLWeb schemamap (/schemamap.xml)', () => {
   const schemamapSource = readFileSync(resolve(__dirname, '../public/schemamap.xml'), 'utf-8');
+  const schemaFeedSource = readFileSync(resolve(__dirname, '../public/schema-feed.jsonl'), 'utf-8');
 
-  it('keeps the file published without an unsupported robots.txt directive', () => {
+  it('keeps the file published in Schema Feeds <urlset> format without an unsupported robots.txt directive', () => {
     assert.doesNotMatch(
       robotsSource,
       /^Schemamap:/mi,
@@ -4143,62 +5900,85 @@ describe('NLWeb schemamap (/schemamap.xml)', () => {
     );
     assert.match(schemamapSource, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
     assert.ok(
-      schemamapSource.includes('<schemamap xmlns="http://www.nlweb.ai/schemas/schemamap/0.1">'),
-      'schemamap must declare the NLWeb schemamap namespace'
+      schemamapSource.includes('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'),
+      'schemamap must declare the sitemaps namespace'
     );
+    assert.ok(
+      schemamapSource.includes('xmlns:sf="http://schema.org/schemas/schemafeed/0.1"'),
+      'schemamap must declare the Schema Feeds sf namespace'
+    );
+    assert.match(schemamapSource, /<urlset\b[\s\S]*<\/urlset>/);
   });
 
-  it('every advertised <loc> resolves to a tracked file or a live route', () => {
+  it('every advertised <loc> resolves to a tracked file or a live route with a valid sf:contentType', () => {
     const locs = [...schemamapSource.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    assert.ok(locs.length >= 3, 'schemamap must index at least the homepage, blog, and RSS feed');
+    assert.ok(locs.length >= 2, 'schemamap must index at least the schema.org JSONL feed and RSS feed');
     const resolvable = {
-      'https://www.worldmonitor.app/': () =>
-        vercelConfig.rewrites.some((r) => r.source === '/' && r.destination === '/pro/welcome.html'),
-      'https://www.worldmonitor.app/blog/': () =>
-        existsSync(resolve(__dirname, '../blog-site/src/pages/index.astro')),
+      'https://www.worldmonitor.app/schema-feed.jsonl': () =>
+        existsSync(resolve(__dirname, '../public/schema-feed.jsonl')),
       'https://www.worldmonitor.app/blog/rss.xml': () =>
         existsSync(resolve(__dirname, '../blog-site/src/pages/rss.xml.ts')),
-      'https://www.worldmonitor.app/blog/glossary/': () =>
-        existsSync(resolve(__dirname, '../blog-site/src/pages/glossary/index.astro')),
     };
     for (const loc of locs) {
       const probe = resolvable[loc];
       assert.ok(probe, `schemamap <loc> ${loc} has no resolvability probe — add one when adding entries`);
       assert.ok(probe(), `schemamap <loc> ${loc} does not resolve to a tracked file or live route`);
     }
-    // Each entry must pair the loc with a schema.org type. Line-anchored so
-    // the explanatory XML comment (which names the tags) doesn't count.
     const entries = schemamapSource.match(/^ {2}<url>$/gm) || [];
-    const schemas = schemamapSource.match(/<schema>https:\/\/schema\.org\/[A-Za-z]+<\/schema>/g) || [];
+    const contentTypes = [...schemamapSource.matchAll(/<sf:contentType>([^<]+)<\/sf:contentType>/g)].map((m) => m[1]);
     assert.equal(entries.length, locs.length);
-    assert.equal(schemas.length, locs.length, 'every schemamap entry needs a schema.org type');
+    assert.equal(contentTypes.length, locs.length, 'every schemamap entry needs an <sf:contentType>');
+    for (const ct of contentTypes) {
+      assert.ok(
+        ct === 'structuredData/schema.org' || ct === 'structuredData/rss',
+        `unsupported sf:contentType: ${ct}`
+      );
+    }
   });
 
-  it('the schemamap.xml headers rule serves XML with CORS', () => {
-    const rule = vercelConfig.headers.find((h) => h.source === '/schemamap.xml');
-    assert.ok(rule, 'vercel.json must carry a /schemamap.xml headers rule');
-    const keys = Object.fromEntries(rule.headers.map((h) => [h.key, h.value]));
-    assert.match(keys['Content-Type'], /application\/xml/);
-    assert.equal(keys['Access-Control-Allow-Origin'], '*');
+  it('publishes valid schema.org JSON-LD lines in /schema-feed.jsonl', () => {
+    const lines = schemaFeedSource.trim().split('\n');
+    assert.ok(lines.length >= 3, 'schema-feed.jsonl must publish core entity records');
+    const types = new Set();
+    for (const [idx, line] of lines.entries()) {
+      const obj = JSON.parse(line);
+      assert.equal(obj['@context'], 'https://schema.org', `line ${idx + 1} must set @context to https://schema.org`);
+      assert.equal(typeof obj['@type'], 'string', `line ${idx + 1} must declare @type`);
+      assert.ok(obj['@id'] || obj.url, `line ${idx + 1} must declare @id or url`);
+      if (typeof obj.url === 'string') {
+        assert.equal(new URL(obj.url).origin, 'https://www.worldmonitor.app', `line ${idx + 1} url must use canonical www host`);
+      }
+      types.add(obj['@type']);
+    }
+    assert.ok(types.has('Organization'), 'schema-feed.jsonl must include Organization');
+    assert.ok(types.has('WebSite'), 'schema-feed.jsonl must include WebSite');
+    assert.ok(types.has('SoftwareApplication'), 'schema-feed.jsonl must include SoftwareApplication');
+  });
+
+  it('the schemamap.xml and schema-feed.jsonl headers rules serve XML/NDJSON with CORS', () => {
+    const xmlRule = vercelConfig.headers.find((h) => h.source === '/schemamap.xml');
+    assert.ok(xmlRule, 'vercel.json must carry a /schemamap.xml headers rule');
+    const xmlKeys = Object.fromEntries(xmlRule.headers.map((h) => [h.key, h.value]));
+    assert.match(xmlKeys['Content-Type'], /application\/xml/);
+    assert.equal(xmlKeys['Access-Control-Allow-Origin'], '*');
+
+    const jsonlRule = vercelConfig.headers.find((h) => h.source === '/schema-feed.jsonl');
+    assert.ok(jsonlRule, 'vercel.json must carry a /schema-feed.jsonl headers rule');
+    const jsonlKeys = Object.fromEntries(jsonlRule.headers.map((h) => [h.key, h.value]));
+    assert.match(jsonlKeys['Content-Type'], /application\/x-ndjson/);
+    assert.equal(jsonlKeys['Access-Control-Allow-Origin'], '*');
   });
 });
 
 // Docs MCP facade: /docs/mcp must hit api/docs-mcp.ts (which lifts the
-// upstream's protocol-level tool-call failures into real JSON-RPC errors)
-// BEFORE the catch-all /docs/:match* Mintlify rewrite — rewrites are
-// first-match-wins, so ordering is load-bearing.
+// upstream's protocol-level tool-call failures into real JSON-RPC errors).
 describe('docs MCP facade (/docs/mcp)', () => {
-  it('rewrites /docs/mcp to /api/docs-mcp ahead of the Mintlify catch-all', () => {
+  it('rewrites /docs/mcp to /api/docs-mcp', () => {
     const rewrites = vercelConfig.rewrites;
     const facadeIdx = rewrites.findIndex(
       (r) => r.source === '/docs/mcp' && r.destination === '/api/docs-mcp'
     );
-    const mintlifyIdx = rewrites.findIndex(
-      (r) => r.source === '/docs/:match*' && String(r.destination).includes('mintlify.dev')
-    );
     assert.ok(facadeIdx >= 0, 'missing /docs/mcp → /api/docs-mcp rewrite');
-    assert.ok(mintlifyIdx >= 0, 'Mintlify /docs rewrite missing');
-    assert.ok(facadeIdx < mintlifyIdx, '/docs/mcp rewrite must precede the /docs/:match* Mintlify rewrite');
     assert.ok(existsSync(resolve(__dirname, '../api/docs-mcp.ts')), 'api/docs-mcp.ts must exist');
   });
 
@@ -4224,9 +6004,9 @@ describe('section-scoped llms.txt files', () => {
   it('the site-wide llms.txt cross-links every section file and the sandbox', () => {
     const llms = readFileSync(resolve(__dirname, '../public/llms.txt'), 'utf-8');
     for (const url of [
-      'https://worldmonitor.app/api/llms.txt',
+      'https://www.worldmonitor.app/api/llms.txt',
       'https://www.worldmonitor.app/docs/llms.txt',
-      'https://worldmonitor.app/developers/llms.txt',
+      'https://www.worldmonitor.app/developers/llms.txt',
       'https://www.worldmonitor.app/blog/llms.txt',
       'https://www.worldmonitor.app/sandbox/index.json',
       'https://www.worldmonitor.app/schemamap.xml',
@@ -4266,7 +6046,7 @@ describe('skeleton brand text extraction (#5541)', () => {
 // alternates (or, for RSS, duplicates with no user-selected canonical).
 describe('variant-host canonicalization (#6833–#6836)', () => {
   const docsHostRedirect = vercelConfig.redirects.find(
-    (r) => r.source === '/docs/:match*' && r.has
+    (r) => r.source === '/docs/:match(.*)' && r.has
   );
   const sharedHostValue = (docsHostRedirect?.has ?? []).find((h) => h.type === 'host')?.value ?? '';
   const sharedHostRe = new RegExp(sharedHostValue);
@@ -4284,14 +6064,19 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
 
   const SHARED_WWW_PREFIXES = [
     'blog',
+    'country-instability-index',
     'countries',
     'chokepoints',
+    'compare',
     'research',
     'tools',
     'crises',
     'use-cases',
     'reference',
     'sources',
+    'accuracy',
+    'monitor-the-situation',
+    'changelog',
   ];
 
   it('keeps the docs host regex as the single shared-content host list', () => {
@@ -4304,19 +6089,116 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
   });
 
   for (const prefix of SHARED_WWW_PREFIXES) {
+    const canonicalPrefix = prefix === 'changelog' ? 'reference/changelog' : prefix;
     it(`308s variant/api /${prefix}/* to www (#6833)`, () => {
-      const redirect = hostRedirect(`/${prefix}/:match*`, 'tech');
-      assert.ok(redirect, `expected a host-conditioned 308 for /${prefix}/:match*`);
-      assert.equal(redirect.destination, `https://www.worldmonitor.app/${prefix}/:match*`);
+      const redirect = hostRedirect(`/${prefix}/:match(.*)`, 'tech');
+      assert.ok(redirect, `expected a host-conditioned 308 for /${prefix}/:match(.*)`);
+      assert.equal(redirect.destination, `https://www.worldmonitor.app/${canonicalPrefix}/:match`);
       assert.equal(redirect.permanent, true);
       const hostValue = (redirect.has ?? []).find((h) => h.type === 'host')?.value;
       assert.equal(
         hostValue,
         sharedHostValue,
-        `/${prefix}/:match* must reuse the /docs host regex so a new variant cannot ship uncovered`
+        `/${prefix}/:match(.*) must reuse the /docs host regex so a new variant cannot ship uncovered`
       );
     });
   }
+
+  // The shared corpus canonicalises to a trailing slash, so the trailing-slash
+  // form is the ONLY one a crawler requests. `/${prefix}/:match*` matched
+  // neither `/countries/` nor `/countries/japan/` under Vercel's strict
+  // path-to-regexp, so until #7530 every variant subdomain served the whole
+  // shared corpus as a 200 instead of 308-ing it to www — ~1,250 duplicate
+  // crawlable URLs across five subdomains, held together only by the canonical
+  // tag the pages happen to carry. Assert the canonical form explicitly.
+  for (const prefix of SHARED_WWW_PREFIXES) {
+    const canonicalPrefix = prefix === 'changelog' ? 'reference/changelog' : prefix;
+    it(`308s the trailing-slash form of /${prefix}/ off variant hosts (#7530)`, () => {
+      // Bare `/reference/` is claimed earlier by the host-agnostic hop to
+      // /reference/changelog/, which the shared-content 308 then hands to www.
+      const paths = prefix === 'reference'
+        ? [`/${prefix}/example/`, `/${prefix}/example`]
+        : [`/${prefix}/`, `/${prefix}/example/`, `/${prefix}/example`];
+      for (const path of paths) {
+        const redirect = firstRedirectFor({ host: 'tech.worldmonitor.app', path });
+        assert.ok(redirect, `${path} must 308 off tech.worldmonitor.app, not serve a duplicate 200`);
+        assert.equal(
+          redirect.destination,
+          `https://www.worldmonitor.app/${canonicalPrefix}/:match`,
+          `${path} must land on the www canonical`,
+        );
+      }
+
+      if (prefix !== 'reference') {
+        const bareRedirect = firstRedirectFor({ host: 'tech.worldmonitor.app', path: `/${prefix}` });
+        assert.ok(bareRedirect, `/${prefix} must 308 directly off tech.worldmonitor.app`);
+        assert.equal(
+          bareRedirect.destination,
+          `https://www.worldmonitor.app/${canonicalPrefix}/`,
+          `/${prefix} must reach the www canonical in a single 308 hop`,
+        );
+        assert.equal(bareRedirect.permanent, true);
+      }
+
+      // The BARE form is the gap this guard missed on its first pass. Because
+      // `:match(.*)` no longer matches `/tools`, that path now escapes the
+      // variant host only via the host-agnostic `/tools` -> `/tools/` hop, and
+      // deleting that hop left the whole suite green while the tracer reported
+      // the page served as a 200 duplicate. Follow the chain to its terminus
+      // instead of asserting a single rule, so whichever rule carries the bare
+      // form, it must still end on www.
+      let path = `/${prefix}`;
+      let landed = null;
+      for (let hop = 0; hop < 4; hop += 1) {
+        const redirect = firstRedirectFor({ host: 'tech.worldmonitor.app', path });
+        assert.ok(
+          redirect,
+          `/${prefix} must not be served as a 200 duplicate on tech.worldmonitor.app`
+            + ` (chain stalled at ${path} after ${hop} hop(s))`,
+        );
+        const destination = String(redirect.destination);
+        if (destination.startsWith('https://www.worldmonitor.app')) {
+          landed = destination;
+          break;
+        }
+        assert.ok(
+          destination.startsWith('/'),
+          `/${prefix} hopped to ${destination}, which is neither www nor a same-host path`,
+        );
+        assert.notEqual(destination, path, `/${prefix} redirect loop at ${path}`);
+        path = destination;
+      }
+      assert.ok(landed, `/${prefix} must reach www.worldmonitor.app within 4 hops`);
+    });
+  }
+
+  it('308s variant/api /agent and /trust exactly without shadowing subpaths', () => {
+    for (const [slug, untouchedSubpaths] of [
+      ['agent', ['/agent/auth', '/agent/agent.js']],
+      ['trust', ['/trust/trust.css', '/trust/trust.js']],
+    ]) {
+      for (const source of [`/${slug}`, `/${slug}/`]) {
+        const redirect = hostRedirect(source, 'tech');
+        assert.ok(redirect, `expected a host-conditioned 308 for ${source}`);
+        assert.equal(redirect.destination, `https://www.worldmonitor.app/${slug}/`);
+        assert.equal(redirect.permanent, true);
+        assert.equal((redirect.has ?? []).find((h) => h.type === 'host')?.value, sharedHostValue);
+        for (const host of ['tech.worldmonitor.app', 'api.worldmonitor.app']) {
+          const hit = firstRedirectFor({ host, path: source });
+          assert.equal(hit?.destination, `https://www.worldmonitor.app/${slug}/`, `${host}${source} must 308 to www`);
+        }
+      }
+      for (const subpath of untouchedSubpaths) {
+        for (const host of ['tech.worldmonitor.app', 'api.worldmonitor.app']) {
+          assert.equal(
+            firstRedirectFor({ host, path: subpath }),
+            null,
+            `${host}${subpath} must not be shadowed by /${slug} variant redirects`,
+          );
+        }
+      }
+    }
+  });
 
   it('308s variant/api /pro exactly, never /pro/assets (#6833)', () => {
     const redirect = hostRedirect('/pro', 'tech');
@@ -4374,7 +6256,7 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     assert.equal(firstRedirectFor({ host: 'api.worldmonitor.app', path: '/' })?.destination, 'https://www.worldmonitor.app/');
     assert.equal(
       firstRedirectFor({ host: tech, path: '/blog/rss.xml' })?.destination,
-      'https://www.worldmonitor.app/blog/:match*'
+      'https://www.worldmonitor.app/blog/:match'
     );
     assert.equal(firstRedirectFor({ host: tech, path: '/pro' })?.destination, 'https://www.worldmonitor.app/pro');
     assert.equal(firstRedirectFor({ host: tech, path: '/pro/' })?.destination, 'https://www.worldmonitor.app/pro');
@@ -4395,9 +6277,9 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
   });
 
   it('places shared-content 308s before host-agnostic trailing-slash redirects (#6833)', () => {
-    const blogIdx = vercelConfig.redirects.findIndex((r) => r.source === '/blog/:match*' && r.has);
+    const blogIdx = vercelConfig.redirects.findIndex((r) => r.source === '/blog/:match(.*)' && r.has);
     const slashIdx = vercelConfig.redirects.findIndex((r) => r.source === '/countries' && !r.has);
-    assert.ok(blogIdx >= 0, 'missing /blog/:match* host 308');
+    assert.ok(blogIdx >= 0, 'missing /blog/:match(.*) host 308');
     assert.ok(slashIdx >= 0, 'missing /countries trailing-slash redirect');
     assert.ok(blogIdx < slashIdx, 'host 308s must run before same-host slash normalization');
   });
@@ -4455,8 +6337,14 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     for (const path of ['/pro', '/api/', '/tests/']) {
       assert.match(body, new RegExp(`^Disallow: ${path.replace('/', '\\/')}$`, 'm'), `variant robots must Disallow ${path}`);
     }
-    assert.match(body, /^Allow: \/dashboard$/m);
-    assert.doesNotMatch(body, /^Disallow: \/dashboard$/m);
+    // End-anchored since #7660. Unanchored, `/dashboard` is 10 characters and
+    // out-ranks the 8-9 character `/*?*lat=`, `/*?*lon=`, `/*?*zoom=`,
+    // `/*?*ref=` and `/*?*utm_` rules, so any map URL omitting `layers` slipped
+    // straight through on the one path that generates the space. `$` keeps the
+    // bare document explicitly crawlable without covering its query forms.
+    assert.match(body, /^Allow: \/dashboard\$$/m);
+    assert.doesNotMatch(body, /^Allow: \/dashboard$/m);
+    assert.doesNotMatch(body, /^Disallow: \/dashboard\$?$/m);
     assert.match(body, /^Sitemap: https:\/\/www\.worldmonitor\.app\/sitemap\.xml$/m);
   });
 
@@ -4481,9 +6369,15 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
       firstRedirectFor({ host: 'tech.worldmonitor.app', path: '/reference/' })?.destination,
       '/reference/changelog/',
     );
+    // Bare `/reference` is normalised on the variant host first, then handed to
+    // www by the shared-content 308 — two hops, same destination.
     assert.equal(
       firstRedirectFor({ host: 'tech.worldmonitor.app', path: '/reference' })?.destination,
-      'https://www.worldmonitor.app/reference/:match*',
+      '/reference/changelog/',
+    );
+    assert.equal(
+      firstRedirectFor({ host: 'tech.worldmonitor.app', path: '/reference/changelog/' })?.destination,
+      'https://www.worldmonitor.app/reference/:match',
     );
   });
 
@@ -4494,42 +6388,17 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     const catchAllHeader = vercelConfig.headers.find((r) => r.source === SPA_HTML_CACHE_SOURCE);
     assert.ok(catchAllHeader, 'expected the pinned SPA cache-header rule');
     assert.equal(getCacheHeaderValue(SPA_HTML_CACHE_SOURCE), 'private, no-cache, must-revalidate');
-    // The enumerated SPA entry routes keep the no-cache policy.
-    for (const path of ['/dashboard', '/stocks', '/stocks/AAPL', '/story']) {
+    // Explicit /dashboard entry uses the stacked public HTML policy; other SPA
+    // pretty-URLs still inherit the catch-all private policy.
+    assertPublicHtmlEntryCache('/dashboard');
+    for (const path of ['/stocks', '/stocks/AAPL', '/story']) {
       assert.equal(effectiveCacheControl(path), 'private, no-cache, must-revalidate', path + ' must stay no-cache');
     }
   });
 
   it('variant and api robots keep AI-group rule parity with their own * group (#6835)', () => {
-    const parseGroups = (source) => {
-      const groups = [];
-      let current = null;
-      for (const raw of source.split('\n')) {
-        const line = raw.trim();
-        if (line === '') {
-          current = null;
-          continue;
-        }
-        if (line.startsWith('#')) continue;
-        const colon = line.indexOf(':');
-        if (colon === -1) continue;
-        const key = line.slice(0, colon).trim().toLowerCase();
-        const value = line.slice(colon + 1).trim();
-        if (key === 'user-agent') {
-          if (!current || current.rules.length > 0) {
-            current = { agents: [], rules: [] };
-            groups.push(current);
-          }
-          current.agents.push(value.toLowerCase());
-        } else if (current && (key === 'allow' || key === 'disallow')) {
-          current.rules.push(`${key}: ${value}`);
-        }
-      }
-      return groups;
-    };
-
     for (const file of ['robots.variant.txt', 'robots.api.txt']) {
-      const groups = parseGroups(readFileSync(resolve(__dirname, `../public/${file}`), 'utf-8'));
+      const groups = parseRobotsGroups(readFileSync(resolve(__dirname, `../public/${file}`), 'utf-8'));
       const star = groups.find((g) => g.agents.includes('*'));
       const ai = groups.find((g) => g.agents.includes('gptbot'));
       const training = groups.find((g) => g.agents.includes('ccbot'));
@@ -4565,5 +6434,130 @@ describe('variant-host canonicalization (#6833–#6836)', () => {
     assert.ok(SPA_HTML_CACHE_SOURCE.includes('|src|'), 'HTML cache catch-all must exclude /src');
     assert.ok(SPA_HTML_CACHE_SOURCE.includes('|tmp|'), 'HTML cache catch-all must exclude /tmp');
     assert.ok(SPA_HTML_CACHE_SOURCE.includes('|server|'), 'HTML cache catch-all must exclude /server');
+  });
+});
+
+describe('cold-load metric evidence reaches the CI artifact (#7837)', () => {
+  const mapBudgetE2eSource = readFileSync(
+    resolve(__dirname, '../e2e/map-overlay-marker-budget.spec.ts'),
+    'utf-8',
+  );
+
+  // The failure this pins is SILENT. `testInfo.attach({ body })` keeps the
+  // bytes in memory for a reporter to persist, and the `list` reporter this
+  // project runs persists nothing — so the spec passed while its cold-load
+  // metrics never reached the uploaded artifact (shard-1 of run 34144452921
+  // contained zero files for this spec). Nothing goes red when that regresses;
+  // the evidence simply stops existing, which is how #7837's own acceptance
+  // criteria became unanswerable.
+  it('attaches the cold-load metrics by path, never by body', () => {
+    assert.match(mapBudgetE2eSource, /testInfo\.outputPath\('cold-dashboard-metrics\.json'\)/);
+    assert.match(mapBudgetE2eSource, /await writeFile\(path, payload, 'utf8'\)/);
+    assert.match(
+      mapBudgetE2eSource,
+      /testInfo\.attach\('cold-dashboard-metrics\.json', \{ path, contentType: 'application\/json' \}\)/,
+    );
+    assert.doesNotMatch(
+      mapBudgetE2eSource,
+      /attach\('cold-dashboard-metrics\.json', \{[\s\S]{0,80}?body:/,
+      'a body attachment is dropped by the list reporter and never reaches test-results/',
+    );
+    // A path attachment only survives a PASSING test because output is kept.
+    assert.match(playwrightConfigSource, /preserveOutput:\s*'always'/);
+    // ...and test-results/ is what the smoke job uploads.
+    assert.match(testWorkflowSource, /path: test-results\//);
+  });
+
+  // #7867 gives the first-paint sample its own CI-derived budget. The settled
+  // diagnostic remains optional because hydration readiness is incomplete on CI.
+  it('asserts the first-paint budgets against the first-paint sample only', () => {
+    assert.match(
+      mapBudgetE2eSource,
+      /assertDashboardMetricBudgets\(samples\.map\(\(sample\) => sample\.firstPaint\.postGc\), FIRST_PAINT_METRIC_BUDGETS\)/,
+    );
+    assert.doesNotMatch(
+      mapBudgetE2eSource,
+      /assertDashboardMetricBudgets\(samples\.map\(\(sample\) => sample\.quiescence/,
+      'the settled sample is recorded, never asserted (#7837)',
+    );
+  });
+});
+
+// Google Connected Console fetches this file to verify domain ownership and
+// rejects any redirect (https://developers.google.com/connected-apps/gpc/perform-the-steps).
+// The file's own shape is pinned in tests/google-connected-apps-verification.test.mjs.
+describe('Google Connected Apps verification route', () => {
+  const path = '/.well-known/google-connected-apps';
+
+  it('is served directly as JSON on every host Google may fetch', () => {
+    for (const host of ['worldmonitor.app', 'www.worldmonitor.app']) {
+      assert.equal(firstRedirectFor({ host, path }), null, `${host}${path} must not redirect`);
+      assert.equal(firstRewriteFor({ host, path }), null, `${host}${path} must serve the static file`);
+    }
+    assert.equal(effectiveHeader(path, 'content-type'), 'application/json; charset=utf-8');
+  });
+
+  it('would catch a wildcard rule that does not name the file', () => {
+    for (const source of ['/.well-known/(.*)', '/.well-known/:path*', '/:path*']) {
+      assert.equal(sourceToRegExp(source).test(path), true, `${source} must be modelled as matching ${path}`);
+    }
+  });
+});
+
+// Muse (Meta) verifies control of the MCP host by fetching
+// https://worldmonitor.app/.well-known/muse-challenge/<token> over HTTPS. It
+// needs HTTP 200 with no redirect or sign-in, and a plain-text body holding
+// only `muse-challenge=<token>`. The connector portal issues the token.
+describe('Muse connector verification route', () => {
+  const dir = resolve(__dirname, '../public/.well-known/muse-challenge');
+  const tokens = readdirSync(dir).filter((name) => !name.startsWith('.'));
+
+  it('holds one plain-text file per token, containing only that token', () => {
+    assert.ok(tokens.length > 0, 'at least one challenge file is published');
+    for (const token of tokens) {
+      assert.match(token, /^[0-9a-f]{64}$/, `${token} is a portal-issued token`);
+      assert.equal(readFileSync(join(dir, token), 'utf-8').trim(), `muse-challenge=${token}`);
+    }
+  });
+
+  it('is served directly as plain text on the MCP host', () => {
+    for (const token of tokens) {
+      const path = `/.well-known/muse-challenge/${token}`;
+      for (const host of ['worldmonitor.app', 'www.worldmonitor.app']) {
+        assert.equal(firstRedirectFor({ host, path }), null, `${host}${path} must not redirect`);
+        assert.equal(firstRewriteFor({ host, path }), null, `${host}${path} must serve the static file`);
+      }
+      assert.equal(effectiveHeader(path, 'content-type'), 'text/plain; charset=utf-8');
+    }
+  });
+});
+
+// @vercel/node compiles each TypeScript function with the nearest tsconfig.json.
+// api/tsconfig.json keeps that build off the root browser config (which
+// type-checks all of src/ per function) without changing emitted code.
+describe('Vercel function TypeScript config', () => {
+  const rawCompilerOptions = (path) => {
+    const { config, error } = ts.readConfigFile(path, ts.sys.readFile);
+    assert.equal(error, undefined, `${path} must parse`);
+    return config;
+  };
+
+  it('compiles functions without type checking or the browser program', () => {
+    const config = rawCompilerOptions('api/tsconfig.json');
+    assert.equal(config.extends, '../tsconfig.json');
+    assert.equal(config.compilerOptions.noCheck, true);
+    assert.deepEqual(config.files, []);
+    assert.deepEqual(config.include, []);
+  });
+
+  it('pins the emit options the builder would otherwise default', () => {
+    // The builder reads these before resolving `extends`; a missing one becomes
+    // ES2021 or NodeNext and changes the deployed function code.
+    const api = rawCompilerOptions('api/tsconfig.json').compilerOptions;
+    const root = rawCompilerOptions('tsconfig.json').compilerOptions;
+    for (const option of ['target', 'module', 'esModuleInterop']) {
+      assert.notEqual(api[option], undefined, `api/tsconfig.json must set ${option}`);
+      assert.equal(api[option], root[option], `api/tsconfig.json ${option} must match tsconfig.json`);
+    }
   });
 });

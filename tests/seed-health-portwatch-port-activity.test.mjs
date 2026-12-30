@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import sovereignStatus from '../scripts/shared/sovereign-status.json' with { type: 'json' };
+import { CII_RISK_SCORES_META_KEY, healthyCiiInputs } from './helpers/health-pipeline-fixture.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = {
@@ -24,10 +25,12 @@ const PORTWATCH_CONTENT_BUDGET_MINUTES = 10 * 24 * 60;
 const TEST_NOW = Date.parse('2026-08-03T14:42:58.000Z');
 const DECISION_META_KEY = 'seed-meta:intelligence:china-decision-signals';
 const PREDICTION_META_KEY = 'seed-meta:prediction:markets';
-const RESILIENCE_INTERVAL_PROBE_KEY = 'resilience:intervals:v11:US';
+const RESILIENCE_INTERVAL_PROBE_KEY = 'resilience:intervals:v13:US';
 const RESILIENCE_INTERVAL_METHODOLOGY = 'weight-perturbation-sensitivity-v3';
 const EDUCATION_META_KEY = 'seed-meta:resilience:education-attainment';
 const EDUCATION_DATA_KEY = 'resilience:education-attainment:v1';
+const PHYSICAL_DIVERGENCE_META_KEY = 'seed-meta:market:physical-divergence';
+const PHYSICAL_DIVERGENCE_ACTIVATION_KEY = 'seed-activated:market:physical-divergence';
 
 function educationPayload() {
   return {
@@ -60,6 +63,7 @@ function installSeedHealthPipelineMock(
     missingPortwatchMeta = false,
     portwatchContentFreshness,
     chinaDecisionMeta,
+    physicalDivergenceMeta,
     now = TEST_NOW,
   } = {},
 ) {
@@ -70,6 +74,9 @@ function installSeedHealthPipelineMock(
       // #4927: activation-gated entries add EXISTS probes on their
       // seed-activated:* markers; absent in this harness.
       if (op === 'EXISTS') {
+        if (key === PHYSICAL_DIVERGENCE_ACTIVATION_KEY && physicalDivergenceMeta) {
+          return { result: 1 };
+        }
         // military:bases is the one activation key outside the seed-activated:*
         // namespace: it gates on its active-version pointer (#6845).
         assert.match(
@@ -90,8 +97,32 @@ function installSeedHealthPipelineMock(
           }),
         };
       }
-      if (key === DECISION_META_KEY && chinaDecisionMeta) {
-        return { result: JSON.stringify(chinaDecisionMeta) };
+      if (key === DECISION_META_KEY) {
+        return { result: JSON.stringify(chinaDecisionMeta ?? {
+          fetchedAt: now,
+          recordCount: 6,
+          groupStates: Object.fromEntries([
+            'macro',
+            'policy-enforcement',
+            'cross-strait-activity',
+            'corporate-disclosures',
+            'corridor-conditions',
+            'activity-nowcast',
+          ].map((id) => [id, 'available'])),
+          groupCounts: {
+            populated: 6,
+            partial: 0,
+            stale: 0,
+            unavailable: 0,
+            healthyQuiet: 0,
+            operationallyCovered: 6,
+          },
+          unavailableCauses: {},
+          lastDecisionCoverageSuccessAt: now,
+        }) };
+      }
+      if (key === PHYSICAL_DIVERGENCE_META_KEY && physicalDivergenceMeta) {
+        return { result: JSON.stringify(physicalDivergenceMeta) };
       }
       if (key === PREDICTION_META_KEY) {
         return {
@@ -132,7 +163,13 @@ function installSeedHealthPipelineMock(
         // generic fresh-and-healthy default does not clear.
         return { result: JSON.stringify({ fetchedAt: now, recordCount: 125_380 }) };
       }
-      return { result: JSON.stringify({ fetchedAt: now, recordCount: 10_000 }) };
+      return { result: JSON.stringify({
+        fetchedAt: now,
+        recordCount: 10_000,
+        rankableRecordCount: 10_000,
+        redistributionPolicyVersion: 1,
+        ...(key === CII_RISK_SCORES_META_KEY ? { inputs: healthyCiiInputs() } : {}),
+      }) };
     });
     return new Response(JSON.stringify(results), {
       status: 200,
@@ -206,6 +243,47 @@ test('seed-health keeps PortWatch port activity OK at the 174-country recovery f
   assert.equal(entry.minRecordCount, 174);
 });
 
+test('seed-health enforces the physical-divergence input deadline after activation', async () => {
+  for (const [inputFreshUntil, expectedStatus] of [
+    [TEST_NOW - 1, 'error'],
+    [undefined, 'error'],
+    [TEST_NOW + 60_000, 'ok'],
+  ]) {
+    installSeedHealthPipelineMock(174, {
+      physicalDivergenceMeta: {
+        fetchedAt: TEST_NOW,
+        recordCount: 2,
+        sourceState: 'ok',
+        ...(inputFreshUntil === undefined ? {} : { inputFreshUntil }),
+      },
+    });
+
+    const { body } = await readSeedHealth();
+    const entry = body.seeds['market:physical-divergence'];
+    assert.equal(entry.status, expectedStatus);
+    assert.equal(entry.stale, expectedStatus !== 'ok');
+  }
+});
+
+test('seed-health flags physical-divergence history regression while inputs stay fresh', async () => {
+  installSeedHealthPipelineMock(174, {
+    physicalDivergenceMeta: {
+      fetchedAt: TEST_NOW,
+      recordCount: 2,
+      sourceState: 'degraded',
+      sourceReason: 'history_points_regressed:min=5:max=80',
+      minHistoryPoints: 5,
+      maxHistoryPointsSeen: 80,
+      inputFreshUntil: TEST_NOW + 60_000,
+    },
+  });
+
+  const { body } = await readSeedHealth();
+  const entry = body.seeds['market:physical-divergence'];
+  assert.equal(entry.status, 'error');
+  assert.equal(entry.stale, true);
+});
+
 test('seed-health flags stale decision-critical PortWatch content separately from heartbeat', async () => {
   const now = TEST_NOW;
   installSeedHealthPipelineMock(174, {
@@ -248,11 +326,11 @@ test('seed-health publishes partial and stale China decision groups like /api/he
         'activity-nowcast': 'unavailable',
       },
       groupCounts: {
-        populated: 1,
+        populated: 3,
         partial: 1,
         stale: 1,
         unavailable: 3,
-        healthyQuiet: 0,
+        healthyQuiet: 1,
         operationallyCovered: 3,
       },
       unavailableCauses: {
@@ -260,13 +338,66 @@ test('seed-health publishes partial and stale China decision groups like /api/he
         'corridor-conditions': 'insufficient_data',
         'activity-nowcast': 'upstream_unavailable',
       },
+      lastDecisionCoverageSuccessAt: TEST_NOW - 30 * 60_000,
     },
   });
 
   const { body } = await readSeedHealth();
   const entry = body.seeds['intelligence:china-decision-signals'];
 
+  assert.equal(body.overall, 'warning');
+  assert.equal(entry.status, 'coverage_partial');
   assert.deepEqual(entry.partialGroups, ['macro']);
   assert.deepEqual(entry.staleGroups, ['policy-enforcement']);
   assert.deepEqual(entry.quietGroups, ['corporate-disclosures']);
+  assert.equal(entry.coverageLastSuccessAt, TEST_NOW - 30 * 60_000);
+});
+
+test('seed-health warns when China decision diagnostics or failure evidence are invalid', async () => {
+  const coveredStates = Object.fromEntries([
+    'macro',
+    'policy-enforcement',
+    'cross-strait-activity',
+    'corporate-disclosures',
+    'corridor-conditions',
+    'activity-nowcast',
+  ].map((id) => [id, 'available']));
+  const validCounts = {
+    populated: 6,
+    partial: 0,
+    stale: 0,
+    unavailable: 0,
+    healthyQuiet: 0,
+    operationallyCovered: 6,
+  };
+  const cases = [
+    {
+      name: 'group diagnostics',
+      meta: { fetchedAt: TEST_NOW, recordCount: 6 },
+      expectedReason: 'GROUP_DIAGNOSTICS_INVALID',
+    },
+    {
+      name: 'failure evidence',
+      meta: {
+        fetchedAt: TEST_NOW,
+        recordCount: 6,
+        groupStates: coveredStates,
+        groupCounts: validCounts,
+        unavailableCauses: {},
+        lastDecisionCoverageSuccessAt: TEST_NOW + 5 * 60_000,
+      },
+      expectedReason: 'LAST_SUCCESS_INVALID',
+    },
+  ];
+
+  for (const testCase of cases) {
+    installSeedHealthPipelineMock(174, { chinaDecisionMeta: testCase.meta });
+    const { res, body } = await readSeedHealth();
+    const entry = body.seeds['intelligence:china-decision-signals'];
+
+    assert.equal(res.status, 200, testCase.name);
+    assert.equal(body.overall, 'warning', testCase.name);
+    assert.equal(entry.status, 'coverage_partial', testCase.name);
+    assert.equal(entry.coverageFailureInvalidReason, testCase.expectedReason, testCase.name);
+  }
 });

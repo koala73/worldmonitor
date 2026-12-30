@@ -12,6 +12,8 @@ import {
   makeProDeps,
   proReq,
 } from './helpers/mcp-pro-deps.mjs';
+import { describedPublicTool, documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { PUBLISHER_FAMILIES } from '../shared/publisher-families.js';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -199,7 +201,7 @@ describe('#5697 NLP MCP tools', () => {
     }
   }
 
-  it('lists all four tools with their caps in tools/list', async () => {
+  it('lists all four operations and their caps', async () => {
     const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
@@ -208,43 +210,25 @@ describe('#5697 NLP MCP tools', () => {
     const byName = new Map(tools.map((t) => [t.name, t]));
     assert.equal(byName.get('classify_event')?.inputSchema.properties.text.maxLength, 500);
     assert.deepEqual(byName.get('classify_event')?.inputSchema.required, ['text']);
-    assert.equal(byName.get('extract_entities')?.inputSchema.properties.text.maxLength, 2048);
-    assert.equal(byName.get('extract_entities')?.inputSchema.properties.category.type, 'string');
-    assert.ok(
-      byName.get('extract_entities')?.inputSchema.properties.category.enum?.includes('commodities'),
-      'extract_entities category enum must include commodities',
-    );
-    assert.ok(
-      byName.get('extract_entities')?.inputSchema.properties.category.enum?.includes('intel'),
-      'extract_entities category enum must include intel',
-    );
-    assert.deepEqual(
-      byName.get('extract_entities')?.inputSchema.properties.variant.enum,
-      ['full', 'tech'],
-    );
-    assert.ok(
-      byName.get('extract_entities')?.inputSchema.properties.category.enum?.includes('vcblogs'),
-      'extract_entities category enum must include Tech-only buckets',
-    );
-    assert.equal(byName.get('get_news_clusters')?.inputSchema.properties.limit.maximum, 25);
-    assert.equal(byName.get('get_news_clusters')?.inputSchema.properties.category.type, 'string');
-    assert.ok(
-      byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('commodities'),
-      'get_news_clusters category enum must include commodities',
-    );
-    assert.ok(
-      byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('intel'),
-      'get_news_clusters category enum must include intel',
-    );
-    assert.deepEqual(
-      byName.get('get_news_clusters')?.inputSchema.properties.variant.enum,
-      ['full', 'tech'],
-    );
-    assert.ok(
-      byName.get('get_news_clusters')?.inputSchema.properties.category.enum?.includes('accelerators'),
-      'get_news_clusters category enum must include Tech-only buckets',
-    );
-    const clusterSchema = byName.get('get_news_clusters')?.outputSchema.properties.clusters.items;
+    const news = byName.get('get_news_clusters');
+    const fields = news.inputSchema.properties;
+    assert.deepEqual(fields.operation.enum, ['clusters', 'entities']);
+    assert.equal(fields.limit.maximum, 50);
+    assert.equal(fields.text.maxLength, 2048);
+    assert.equal(fields.category.type, 'string');
+    assert.deepEqual(fields.variant.enum, ['full', 'tech']);
+    for (const category of ['commodities', 'intel', 'vcblogs', 'accelerators']) {
+      assert.ok(fields.category.enum.includes(category), category);
+    }
+    const branches = describedPublicTool(news.name).inputSchema.oneOf;
+    assert.deepEqual(branches.map(b => b.properties.limit.maximum), [25, 50]);
+    for (const { properties } of branches) {
+      assert.deepEqual(properties.category.enum, fields.category.enum);
+      assert.deepEqual(properties.variant.enum, fields.variant.enum);
+    }
+    // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); describe_tool carries it.
+    assert.equal(byName.get('get_news_clusters')?.outputSchema, undefined);
+    const clusterSchema = documentedOutputSchema(describedPublicTool('get_news_clusters')).properties.clusters.items;
     assert.ok(clusterSchema.required.includes('primarySourceProvenance'));
     assert.ok(clusterSchema.required.includes('sourceProvenance'));
     assert.ok(clusterSchema.required.includes('credibilityScore'));
@@ -254,6 +238,16 @@ describe('#5697 NLP MCP tools', () => {
     assert.equal(clusterSchema.properties.sourceProvenance.items.properties.source.type, 'string');
     assert.equal(clusterSchema.properties.sourceProvenance.items.properties.risk.type, 'string');
     assert.equal(clusterSchema.properties.sourceProvenance.items.properties.stateAffiliated.type, 'string');
+    assert.ok(clusterSchema.properties.sourceProvenance.items.required.includes('knownBiases'));
+    assert.ok(clusterSchema.properties.sourceProvenance.items.required.includes('summary'));
+    assert.deepEqual(clusterSchema.properties.primarySourceProvenance.properties.knownBiases.items, { type: 'string' });
+    assert.ok(clusterSchema.properties.sourceProvenance.items.required.includes('tier'));
+    assert.deepEqual(clusterSchema.properties.sourceProvenance.items.properties.tier.enum, [1, 2, 3, 4, null]);
+    assert.ok(clusterSchema.required.includes('publishers'));
+    assert.ok(clusterSchema.required.includes('publishersUnlisted'));
+    assert.deepEqual(clusterSchema.properties.publishers.items.required, ['name', 'tier', 'labels', 'labelsUnlisted']);
+    assert.deepEqual(clusterSchema.properties.publishers.items.properties.tier.enum, [1, 2, 3, 4, null]);
+    assert.equal(clusterSchema.properties.publishersUnlisted.type, 'integer');
     const digestCoverageFields = [
       'state',
       'servedItems',
@@ -268,7 +262,7 @@ describe('#5697 NLP MCP tools', () => {
       'staleReason',
     ];
     for (const toolName of ['extract_entities', 'get_news_clusters']) {
-      const coverageSchema = byName.get(toolName)?.outputSchema.properties.digestCoverage;
+      const coverageSchema = documentedOutputSchema(describedPublicTool(toolName)).properties.digestCoverage;
       assert.equal(coverageSchema?.type, 'object', `${toolName} must advertise digestCoverage`);
       assert.equal(coverageSchema?.additionalProperties, false);
       assert.deepEqual(coverageSchema?.required, digestCoverageFields);
@@ -286,7 +280,7 @@ describe('#5697 NLP MCP tools', () => {
       assert.equal(coverageSchema?.properties.staleReason.type, 'string');
     }
     assert.equal(byName.get('get_keyword_spikes')?.inputSchema.properties.window_hours.maximum, 12);
-    const classifyOutput = byName.get('classify_event')?.outputSchema;
+    const classifyOutput = documentedOutputSchema(describedPublicTool('classify_event'));
     assert.deepEqual(classifyOutput.properties.classification.required,
       ['category', 'level', 'severity', 'confidence']);
     assert.deepEqual(classifyOutput.properties.classification.properties.category.enum,
@@ -296,7 +290,7 @@ describe('#5697 NLP MCP tools', () => {
       ['critical', 'high', 'medium', 'low', 'info']);
     assert.deepEqual(classifyOutput.properties.classification.properties.severity.enum,
       ['SEVERITY_LEVEL_HIGH', 'SEVERITY_LEVEL_MEDIUM', 'SEVERITY_LEVEL_LOW']);
-    const spikeOutput = byName.get('get_keyword_spikes')?.outputSchema;
+    const spikeOutput = documentedOutputSchema(describedPublicTool('get_keyword_spikes'));
     assert.ok(
       spikeOutput.required.includes('sample_truncated'),
       'sample_truncated must be required on every get_keyword_spikes response',
@@ -312,23 +306,23 @@ describe('#5697 NLP MCP tools', () => {
     assert.match(
       described?.description ?? '',
       /sourceNames/,
-      'uncompressed description must mention the attributed sourceNames field',
+      'describe_tool description must mention the attributed sourceNames field',
     );
     assert.match(
       described?.description ?? '',
       /title, source, link/,
-      'uncompressed description must describe the attributed sample headline shape',
+      'describe_tool description must describe the attributed sample headline shape',
     );
     const listedSpike = byName.get('get_keyword_spikes');
     assert.match(
       listedSpike?.description ?? '',
       /sourceNames/,
-      'tools/list compressed description must still name sourceNames',
+      'tools/list description must name sourceNames',
     );
     assert.match(
       listedSpike?.description ?? '',
       /title, source, link/,
-      'tools/list compressed description must still name the sample shape',
+      'tools/list description must name the sample shape',
     );
   });
 
@@ -472,6 +466,66 @@ describe('#5697 NLP MCP tools', () => {
     );
   });
 
+  // Virtual clock for the digest's latency: each AbortSignal.timeout records
+  // the budget it was created with, and the mocked digest answers only when
+  // its simulated latency fits that budget. Otherwise it rejects the way an
+  // expired AbortSignal.timeout does, with no real waiting.
+  async function withDigestLatency(latencyMs, run) {
+    const originalTimeout = AbortSignal.timeout;
+    const budgets = new WeakMap();
+    AbortSignal.timeout = (ms) => {
+      const signal = originalTimeout.call(AbortSignal, ms);
+      budgets.set(signal, ms);
+      return signal;
+    };
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init = {}) => {
+      const url = String(input);
+      if (url.includes('/api/news/v1/list-feed-digest') || url.includes('/api/news/v1/list-news-pool')) {
+        requests.push({ url, init });
+        const budget = budgets.get(init.signal);
+        if (budget !== undefined && latencyMs < budget) return Response.json(digestResponse);
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      return previousFetch(input, init);
+    };
+    try {
+      return await run();
+    } finally {
+      globalThis.fetch = previousFetch;
+      AbortSignal.timeout = originalTimeout;
+    }
+  }
+
+  it('waits out a cold digest build that answers after 15 s', async () => {
+    // Production: a cold list-feed-digest served its stale fallback ~15 s
+    // after the request started (14 s fetcher timeout plus assembly).
+    await withDigestLatency(15_000, async () => {
+      for (const toolName of ['extract_entities', 'get_news_clusters']) {
+        const { body, result } = await callTool(toolName, {});
+        assert.equal(body.error, undefined, `${toolName}: ${JSON.stringify(body.error)}`);
+        assert.equal(result.headlineCount, 3, `${toolName} read the digest`);
+      }
+    });
+  });
+
+  it('reports a digest that never answers as a retryable source outage', async () => {
+    await withDigestLatency(Number.POSITIVE_INFINITY, async () => {
+      for (const toolName of ['extract_entities', 'get_news_clusters']) {
+        const { body, result } = await callTool(toolName, { variant: 'tech' });
+        assert.equal(result, null);
+        assert.equal(body.error?.code, -32003, `${toolName}: ${JSON.stringify(body.error)}`);
+        assert.equal(body.error?.data?.retryable, true);
+        assert.deepEqual(body.error?.data?.failed_inputs, ['news:digest:v1:tech:en']);
+      }
+      const { body, result } = await callTool('get_news_clusters', { languages: ['fr'] });
+      assert.equal(result, null);
+      assert.equal(body.error?.code, -32003, `pool: ${JSON.stringify(body.error)}`);
+      assert.equal(body.error?.data?.retryable, true);
+      assert.deepEqual(body.error?.data?.failed_inputs, ['list-news-pool']);
+    });
+  });
+
   it('keeps empty malformed coverage on the retryable source-outage path', async () => {
     await withDigestCategories(
       {},
@@ -505,11 +559,11 @@ describe('#5697 NLP MCP tools', () => {
 
     it('rejects missing and oversized text without reaching the route', async () => {
       const missing = await callTool('classify_event', {});
-      assert.match(missing.result.error, /text is required/);
-      assert.equal(missing.result.classification, null, 'error envelopes keep the required member present');
+      assert.equal(missing.body.error?.code, -32602);
+      assert.equal(missing.pipe.count, 0);
       const oversized = await callTool('classify_event', { text: 'x'.repeat(501) });
-      assert.match(oversized.result.error, /500-character limit/);
-      assert.equal(oversized.result.classification, null);
+      assert.equal(oversized.body.error?.code, -32602);
+      assert.equal(oversized.pipe.count, 0);
       assert.equal(requests.length, 0, 'validation failures must not fetch');
     });
 
@@ -590,13 +644,9 @@ describe('#5697 NLP MCP tools', () => {
 
     it('rejects oversized text and non-string text while honoring its own outputSchema', async () => {
       for (const args of [{ text: 'y'.repeat(2049) }, { text: 42 }]) {
-        const { result } = await callTool('extract_entities', args);
-        assert.ok(result.error, `expected a validation error for ${JSON.stringify(args)}`);
-        // outputSchema declares mode/entities/patternEntities required — a bare
-        // {error} envelope breaks schema-validating agent clients.
-        assert.equal(result.mode, 'text');
-        assert.deepEqual(result.entities, []);
-        assert.deepEqual(result.patternEntities, []);
+        const { body, pipe } = await callTool('extract_entities', args);
+        assert.equal(body.error?.code, -32602);
+        assert.equal(pipe.count, 0);
       }
       assert.equal(requests.length, 0);
     });
@@ -684,10 +734,9 @@ describe('#5697 NLP MCP tools', () => {
 
     it('rejects an unknown digest variant without fetching', async () => {
       const requestCount = requests.length;
-      const { result } = await callTool('extract_entities', { variant: 'finance' });
-      assert.equal(result.mode, 'headlines');
-      assert.equal(result.headlineCount, 0);
-      assert.match(result.error, /variant must be one of: full, tech/);
+      const { body, pipe } = await callTool('extract_entities', { variant: 'finance' });
+      assert.equal(body.error?.code, -32602);
+      assert.equal(pipe.count, 0);
       assert.equal(requests.length, requestCount);
     });
 
@@ -767,7 +816,7 @@ describe('#5697 NLP MCP tools', () => {
       }, {});
     });
 
-    it('returns a corrective note when category is unknown', async () => {
+    it('rejects an unknown category before charging', async () => {
       await withDigestCategories({
         politics: {
           items: [
@@ -780,14 +829,10 @@ describe('#5697 NLP MCP tools', () => {
           ],
         },
       }, async () => {
-        const { result } = await callTool('extract_entities', { category: 'commodity' });
-        assert.equal(result.mode, 'headlines');
-        assert.equal(result.headlineCount, 0);
-        assert.equal(result.category, 'commodity');
-        assert.match(result.note, /Unknown digest category "commodity"/);
-        assert.match(result.note, /commodities/);
-        assert.match(result.note, /politics/);
-        assert.deepEqual(result.entities, []);
+        const { body, pipe } = await callTool('extract_entities', { category: 'commodity' });
+        assert.equal(body.error?.code, -32602);
+        assert.equal(body.error.data.violations[0].field, 'category');
+        assert.equal(pipe.count, 0);
       });
     });
   });
@@ -833,17 +878,50 @@ describe('#5697 NLP MCP tools', () => {
         );
         assert.equal(provenanceBySource.get('The Astana Times').stateAffiliated, 'Kazakhstan');
         assert.equal(provenanceBySource.get('The Astana Times').riskReviewed, true);
+        assert.deepEqual(provenanceBySource.get('The Astana Times').knownBiases, []);
+        assert.match(provenanceBySource.get('The Astana Times').summary, /State-affiliated: Kazakhstan\. Perspective: none recorded\./);
         assert.equal(provenanceBySource.get('Unreviewed Local Desk').risk, 'unknown');
         assert.equal(provenanceBySource.get('Unreviewed Local Desk').riskReviewed, false);
         assert.equal(provenanceBySource.get('Unreviewed Local Desk').typeReviewed, false);
       });
     });
 
+    it('counts same copy under two mastheads once, matching the digest (#9095)', async () => {
+      const title = 'Zaporizhzhia airstrikes kill 17 as Russia intensifies attacks across Ukraine';
+      const snippet = 'Zaporizhzhia was hit by deadly Russian airstrikes on Saturday, 10 October, killing at least 17 people, including three children, Ukrainian officials said. Rescuers searched rubble for survivors as the city faced renewed strikes on residential areas.';
+      await withDigestCategories({
+        europe: {
+          items: [
+            { source: 'EuroNews', title, snippet, link: 'https://n/euronews', publishedAt: 1785405600000, corroborationCount: 1 },
+            { source: 'Africanews', title, snippet, link: 'https://n/africanews', publishedAt: 1785405700000, corroborationCount: 1 },
+          ],
+        },
+      }, async () => {
+        const { result } = await callTool('get_news_clusters', { category: 'europe' });
+        const [cluster] = result.clusters;
+        assert.equal(cluster.memberCount, 2);
+        assert.equal(cluster.distinctSourceCount, 1);
+        assert.equal(cluster.corroboration.publishers, 1);
+        assert.equal(cluster.publishers.length, 1);
+      });
+    });
+
     it('stays inside the dispatcher budget at the maximum provenance-rich shape', async () => {
-      const sources = Array.from(
-        { length: 8 },
-        (_, sourceIndex) => `source${sourceIndex}-${'s'.repeat(5_000)}`,
-      );
+      // 25 clusters x 40 members fills MAX_CLUSTER_NEWS_ITEMS. Eight publisher
+      // families per cluster: Reuters with twelve curated labels, past the
+      // wire's label cap, and seven uncurated families at the cap, whose
+      // labels differ only in case and so fold into one family each. Twelve,
+      // not every label: a new Reuters desk would push the fixture past the
+      // 1000-item cap and stop it being the maximum shape.
+      const caseVariant = (base, variant) => [...base]
+        .map((char, index) => (index < 6 && (variant >> index) & 1 ? char.toUpperCase() : char)).join('');
+      const sources = [
+        ...PUBLISHER_FAMILIES.reuters.labels.slice(0, 12),
+        ...Array.from({ length: 7 }, (_, family) => Array.from(
+          { length: 4 },
+          (_, variant) => caseVariant(`source${family}-${'s'.repeat(5_000)}`, variant),
+        )).flat(),
+      ];
       const items = Array.from({ length: 25 }, (_, clusterIndex) => (
         sources.map((source, sourceIndex) => ({
           source,
@@ -865,6 +943,17 @@ describe('#5697 NLP MCP tools', () => {
           result.clusters.every((cluster) => cluster.sourceProvenance.length === 8),
           'the fixture must actually exercise all eight provenance slots',
         );
+        assert.ok(
+          result.clusters.every((cluster) => cluster.publishers.length === 8),
+          'the fixture must actually exercise all eight roster slots',
+        );
+        for (const cluster of result.clusters) {
+          assert.deepEqual(
+            cluster.publishers.map((publisher) => [publisher.labels.length, publisher.labelsUnlisted]),
+            [[4, 8], ...Array.from({ length: 7 }, () => [4, 0])],
+            'every family lists its first four labels and counts the rest',
+          );
+        }
         for (const cluster of result.clusters) {
           assert.ok(Buffer.byteLength(cluster.title, 'utf8') <= 512);
           assert.ok(Buffer.byteLength(cluster.link, 'utf8') <= 2_048);
@@ -968,10 +1057,9 @@ describe('#5697 NLP MCP tools', () => {
 
     it('rejects an unknown clustering variant without fetching', async () => {
       const requestCount = requests.length;
-      const { result } = await callTool('get_news_clusters', { variant: 'finance' });
-      assert.deepEqual(result.clusters, []);
-      assert.equal(result.headlineCount, 0);
-      assert.match(result.error, /variant must be one of: full, tech/);
+      const { body, pipe } = await callTool('get_news_clusters', { variant: 'finance' });
+      assert.equal(body.error?.code, -32602);
+      assert.equal(pipe.count, 0);
       assert.equal(requests.length, requestCount);
     });
 
@@ -1020,7 +1108,7 @@ describe('#5697 NLP MCP tools', () => {
       });
     });
 
-    it('returns a corrective note when category is unknown', async () => {
+    it('rejects an unknown category before charging', async () => {
       await withDigestCategories({
         finance: {
           items: [
@@ -1028,13 +1116,11 @@ describe('#5697 NLP MCP tools', () => {
           ],
         },
       }, async () => {
-        const { result } = await callTool('get_news_clusters', { category: 'markets' });
-        assert.equal(result.headlineCount, 0);
-        assert.equal(result.totalClusters, 0);
-        assert.equal(result.category, 'markets');
-        assert.deepEqual(result.clusters, []);
-        assert.match(result.note, /Unknown digest category "markets"/);
-        assert.match(result.note, /finance/);
+        // markets is a finance category, so the enum takes it; sports is in no edition.
+        const { body, pipe } = await callTool('get_news_clusters', { category: 'sports' });
+        assert.equal(body.error?.code, -32602);
+        assert.equal(body.error.data.violations[0].field, 'category');
+        assert.equal(pipe.count, 0);
       });
     });
 
@@ -1138,6 +1224,108 @@ describe('#5697 NLP MCP tools', () => {
       } finally {
         globalThis.fetch = originalFetchImpl;
       }
+    });
+
+    it('reports corroboration per cluster and picks the primary by real source tier (#6419)', async () => {
+      const originalFetchImpl = globalThis.fetch;
+      const serve = (items) => {
+        globalThis.fetch = async (input, init = {}) => {
+          const url = String(input);
+          if (url.includes('/api/news/v1/list-feed-digest')) {
+            requests.push({ url, init });
+            return Response.json({
+              generatedAt: '2026-09-20T12:00:00.000Z',
+              categories: {
+                politics: {
+                  items: items.map(([source, corroborationCount], i) => ({
+                    source,
+                    title: `Sanctions package advances through committee ${'vote '.repeat(i)}`.trim(),
+                    link: `https://s/${i}`,
+                    // The tier-4 outlet is the newest, so a recency-only primary would pick it.
+                    publishedAt: 1785405600000 - i * 1000,
+                    isAlert: false,
+                    ...(corroborationCount ? { corroborationCount } : {}),
+                  })),
+                },
+              },
+            });
+          }
+          return originalFetchImpl(input, init);
+        };
+      };
+      const corroborationOf = async (items) => {
+        serve(items);
+        const { result } = await callTool('get_news_clusters', {});
+        assert.equal(result.totalClusters, 1, 'fixture must cluster into one story');
+        return result.clusters[0];
+      };
+
+      try {
+        assert.deepEqual((await corroborationOf([['Reuters World'], ['Reuters US']])).corroboration,
+          { state: 'single-publisher', publishers: 1 });
+        assert.deepEqual((await corroborationOf([['The Verge'], ['Hacker News']])).corroboration,
+          { state: 'tier4-only', publishers: 2 });
+        const aboveSeen = await corroborationOf([['The Verge', 3], ['Hacker News', 3]]);
+        assert.deepEqual(aboveSeen.corroboration, { state: 'corroborated', publishers: 3 },
+          'a digest count above the seen families means unseen publishers of unknown tier');
+        assert.equal(aboveSeen.distinctSourceCount, 2, 'distinctSourceCount stays the member-family count min_sources filters on');
+        assert.equal(aboveSeen.publishers.length, 2);
+        assert.equal(aboveSeen.publishersUnlisted, 1, 'the roster names 2 of the 3 publishers the verdict counts');
+
+        const mixed = await corroborationOf([['The Verge'], ['Reuters World']]);
+        assert.deepEqual(mixed.corroboration, { state: 'corroborated', publishers: 2 });
+        assert.equal(mixed.primarySource, 'Reuters World', 'tier 1 outranks a newer tier-4 member');
+      } finally {
+        globalThis.fetch = originalFetchImpl;
+      }
+    });
+
+    it('declares each source tier and lists the publisher roster, never defaulting an undeclared tier to 4 (#6419 step 3)', async () => {
+      const labels = ['The Verge', 'Reuters World', 'Reuters US', 'The Vergecast', 'Unreviewed Local Desk'];
+      await withDigestCategories({
+        politics: {
+          items: labels.map((source, i) => ({
+            source,
+            title: 'Sanctions package advances through committee vote',
+            link: `https://n/roster/${i}`,
+            publishedAt: 1785405600000 - i * 1000,
+          })),
+        },
+      }, async () => {
+        const { result } = await callTool('get_news_clusters', {});
+        assert.equal(result.totalClusters, 1, 'fixture must cluster into one story');
+        const [cluster] = result.clusters;
+        assert.deepEqual(
+          Object.fromEntries(cluster.sourceProvenance.map((entry) => [entry.source, entry.tier])),
+          { 'The Verge': 4, 'Reuters World': 1, 'Reuters US': 1, 'The Vergecast': 3, 'Unreviewed Local Desk': null },
+        );
+        assert.deepEqual(cluster.publishers, [
+          { name: 'Reuters', tier: 1, labels: ['Reuters World', 'Reuters US'], labelsUnlisted: 0 },
+          { name: 'The Verge', tier: 3, labels: ['The Verge', 'The Vergecast'], labelsUnlisted: 0 },
+          { name: 'Unreviewed Local Desk', tier: null, labels: ['Unreviewed Local Desk'], labelsUnlisted: 0 },
+        ]);
+        assert.equal(cluster.publishersUnlisted, 0);
+        assert.equal(cluster.publishers.length, cluster.distinctSourceCount, 'roster and count read the same members');
+      });
+    });
+
+    it('caps the roster at eight publishers and counts the rest', async () => {
+      await withDigestCategories({
+        politics: {
+          items: Array.from({ length: 11 }, (_, i) => ({
+            source: `Unreviewed Desk ${i}`,
+            title: 'Sanctions package advances through committee vote',
+            link: `https://n/cap/${i}`,
+            publishedAt: 1785405600000 - i * 1000,
+          })),
+        },
+      }, async () => {
+        const { result } = await callTool('get_news_clusters', {});
+        const [cluster] = result.clusters;
+        assert.equal(cluster.distinctSourceCount, 11);
+        assert.equal(cluster.publishers.length, 8);
+        assert.equal(cluster.publishersUnlisted, 3);
+      });
     });
   });
 
@@ -1248,15 +1436,12 @@ describe('#5697 NLP MCP tools', () => {
       assert.match(result.note, /accumulator unavailable or empty/);
     });
 
-    it('clamps malformed window/min_count/limit params to defaults', async () => {
+    it('rejects malformed window/min_count/limit params before charging', async () => {
       seedAccumulator();
-      const { result } = await callTool('get_keyword_spikes', { window_hours: 99.5, min_count: -3, limit: 'many' });
-      assert.equal(result.window_hours, 2, 'non-integer window falls back to the default');
-      // The cache key embeds the clamped minCount, so it proves the clamp
-      // applied rather than the raw -3 reaching the spike math.
-      assert.deepEqual([...upstashState.storedPayloads.keys()], ['intelligence:keyword-spikes:mcp:v3:2h:2'],
-        'out-of-range integer min_count clamps to the schema minimum (2); the raw -3 must never reach the spike math');
-      assert.ok(result.spikes.length <= 10, 'non-integer limit falls back to the default 10');
+      const { body, pipe } = await callTool('get_keyword_spikes', { window_hours: 99.5, min_count: -3, limit: 'many' });
+      assert.equal(body.error?.code, -32602);
+      assert.equal(pipe.count, 0);
+      assert.deepEqual([...upstashState.storedPayloads.keys()], []);
     });
 
     it('fetches a separately bounded baseline cohort when the newest 800 rows are all recent', async () => {
@@ -1433,10 +1618,13 @@ describe('#5697 spike-tool Redis key drift', () => {
     // Read the whole registry dir: pinning one filename is how a static guard
     // silently loses reach when the code it guards moves to a sibling module.
     const registryDir = new URL('../api/mcp/registry/', import.meta.url);
-    const src = readdirSync(registryDir)
-      .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
-      .map((f) => readFileSync(new URL(f, registryDir), 'utf8'))
-      .join('\n');
+    const src = [
+      ...readdirSync(registryDir)
+        .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
+        .map((f) => readFileSync(new URL(f, registryDir), 'utf8')),
+      // The spike computation moved here so WM Analyst can share it (#12114).
+      readFileSync(new URL('../server/_shared/keyword-spikes.ts', import.meta.url), 'utf8'),
+    ].join('\n');
     assert.ok(
       src.includes(`'${DIGEST_ACCUMULATOR_KEY('full', 'en')}'`),
       `the MCP registry must read the canonical accumulator key ${DIGEST_ACCUMULATOR_KEY('full', 'en')}`,

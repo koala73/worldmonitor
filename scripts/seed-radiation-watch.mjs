@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { pathToFileURL } from 'node:url';
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
 
 loadEnvFile(import.meta.url);
@@ -15,6 +16,8 @@ const SAFECAST_MIN_SAMPLES = 24;
 const SAFECAST_DISTANCE_KM = 120;
 const SAFECAST_LOOKBACK_DAYS = 400;
 const SAFECAST_CPM_PER_USV_H = 350;
+const LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 10 * 60 * 1000;
 
 const EPA_SITES = [
   { anchorId: 'us-anchorage', state: 'AK', slug: 'ANCHORAGE', name: 'Anchorage', country: 'United States', lat: 61.2181, lon: -149.9003 },
@@ -56,15 +59,15 @@ function parseRadNetTimestamp(raw) {
 
 function classifyFreshness(observedAt) {
   const ageMs = Date.now() - observedAt;
-  if (ageMs <= 6 * 60 * 60 * 1000) return 'RADIATION_FRESHNESS_LIVE';
+  if (ageMs <= LIVE_WINDOW_MS) return 'RADIATION_FRESHNESS_LIVE';
   if (ageMs <= 14 * 24 * 60 * 60 * 1000) return 'RADIATION_FRESHNESS_RECENT';
   return 'RADIATION_FRESHNESS_HISTORICAL';
 }
 
 function classifySeverity(delta, zScore, freshness) {
   if (freshness === 'RADIATION_FRESHNESS_HISTORICAL') return 'RADIATION_SEVERITY_NORMAL';
-  if (delta >= 15 || zScore >= 3) return 'RADIATION_SEVERITY_SPIKE';
-  if (delta >= 8 || zScore >= 2) return 'RADIATION_SEVERITY_ELEVATED';
+  if (delta >= 15 || (zScore ?? 0) >= 3) return 'RADIATION_SEVERITY_SPIKE';
+  if (delta >= 8 || (zScore ?? 0) >= 2) return 'RADIATION_SEVERITY_ELEVATED';
   return 'RADIATION_SEVERITY_NORMAL';
 }
 
@@ -150,6 +153,13 @@ function parseApprovedReadings(csv) {
   return readings.sort((a, b) => a.observedAt - b.observedAt);
 }
 
+// A reading dated in the future would become the anchor of a site's merge
+// window and push out every current reading from the other network.
+function pastReadings(readings) {
+  const limit = Date.now() + CLOCK_SKEW_MS;
+  return readings.filter((reading) => reading.observedAt <= limit);
+}
+
 function buildBaseObservation({
   id,
   anchorId,
@@ -186,7 +196,8 @@ function buildBaseObservation({
     freshness,
     baselineValue: round(baselineValue, 1),
     delta: round(delta, 1),
-    zScore: round(zScore, 2),
+    zScore: zScore === null ? 0 : round(zScore, 2),
+    zScoreAvailable: zScore !== null,
     severity,
     contributingSources: [source],
     confidence: 'RADIATION_CONFIDENCE_LOW',
@@ -199,7 +210,8 @@ function buildBaseObservation({
   };
 }
 
-function toEpaObservation(site, readings) {
+export function toEpaObservation(site, allReadings) {
+  const readings = pastReadings(allReadings);
   if (readings.length < 2) return null;
 
   const latest = readings[readings.length - 1];
@@ -209,7 +221,7 @@ function toEpaObservation(site, readings) {
   const baselineValue = baselineValues.length > 0 ? average(baselineValues) : latest.value;
   const sigma = baselineValues.length >= BASELINE_MIN_SAMPLES ? stdDev(baselineValues, baselineValue) : 0;
   const delta = latest.value - baselineValue;
-  const zScore = sigma > 0 ? delta / sigma : 0;
+  const zScore = sigma > 0 ? delta / sigma : null;
   const severity = classifySeverity(delta, zScore, freshness);
 
   return buildBaseObservation({
@@ -234,7 +246,8 @@ function toEpaObservation(site, readings) {
   });
 }
 
-function toSafecastObservation(site, measurements) {
+export function toSafecastObservation(site, allMeasurements) {
+  const measurements = pastReadings(allMeasurements);
   if (measurements.length < 2) return null;
 
   const latest = measurements[measurements.length - 1];
@@ -244,7 +257,7 @@ function toSafecastObservation(site, measurements) {
   const baselineValue = baselineValues.length > 0 ? average(baselineValues) : latest.value;
   const sigma = baselineValues.length >= SAFECAST_MIN_SAMPLES ? stdDev(baselineValues, baselineValue) : 0;
   const delta = latest.value - baselineValue;
-  const zScore = sigma > 0 ? delta / sigma : 0;
+  const zScore = sigma > 0 ? delta / sigma : null;
   const severity = classifySeverity(delta, zScore, freshness);
 
   return buildBaseObservation({
@@ -308,8 +321,13 @@ function materiallyConflicts(primary, secondary) {
   return oppositeDirection || Math.abs(primary.delta - secondary.delta) > 30;
 }
 
-function finalizeObservationGroup(group) {
-  const sorted = [...group].sort((a, b) => {
+// A site's readings describe one moment only when taken close together: Safecast
+// readings come from a 400-day lookback, and an old one must not confirm,
+// contradict or outrank a current reading from another network (#12402).
+export function finalizeObservationGroup(group) {
+  const newestAt = Math.max(...group.map((observation) => observation.observedAt));
+  const current = group.filter((observation) => newestAt - observation.observedAt <= LIVE_WINDOW_MS);
+  const sorted = current.sort((a, b) => {
     const priorityDelta = observationPriority(b) - observationPriority(a);
     if (priorityDelta !== 0) return priorityDelta;
     return b.observedAt - a.observedAt;
@@ -324,7 +342,7 @@ function finalizeObservationGroup(group) {
   const conflictingSources = alternateSources.some((observation) => materiallyConflicts(primary, observation));
 
   let confidence = baseConfidence(primary);
-  if (corroborated && distinctSources.length >= 2) confidence = 'RADIATION_CONFIDENCE_HIGH';
+  if (corroborated && primary.freshness !== 'RADIATION_FRESHNESS_HISTORICAL') confidence = 'RADIATION_CONFIDENCE_HIGH';
   if (conflictingSources) confidence = downgradeConfidence(confidence);
 
   return {
@@ -340,6 +358,7 @@ function finalizeObservationGroup(group) {
     baselineValue: primary.baselineValue,
     delta: primary.delta,
     zScore: primary.zScore,
+    zScoreAvailable: primary.zScoreAvailable,
     severity: primary.severity,
     contributingSources: distinctSources,
     confidence,
@@ -466,16 +485,18 @@ export function declareRecords(data) {
   return Array.isArray(data?.observations) ? data.observations.length : 0;
 }
 
-runSeed('radiation', 'observations', CANONICAL_KEY, fetchRadiationWatch, {
-  validateFn: validate,
-  ttlSeconds: CACHE_TTL,
-  sourceVersion: 'epa-radnet-safecast-merge-v1',
-  recordCount: (data) => data?.observations?.length ?? 0,
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runSeed('radiation', 'observations', CANONICAL_KEY, fetchRadiationWatch, {
+    validateFn: validate,
+    ttlSeconds: CACHE_TTL,
+    sourceVersion: 'epa-radnet-safecast-merge-v1',
+    recordCount: (data) => data?.observations?.length ?? 0,
 
-  declareRecords,
-  schemaVersion: 1,
-  maxStaleMin: 30,
-}).catch((err) => {
-  console.error('FATAL:', err.message || err);
-  process.exit(1);
-});
+    declareRecords,
+    schemaVersion: 1,
+    maxStaleMin: 45,
+  }).catch((err) => {
+    console.error('FATAL:', err.message || err);
+    process.exit(1);
+  });
+}

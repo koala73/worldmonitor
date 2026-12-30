@@ -4,13 +4,7 @@
  * Returns an SVG image (1200x630) — rich intelligence card for social previews.
  */
 
-const COUNTRY_NAMES = {
-  UA: 'Ukraine', RU: 'Russia', CN: 'China', US: 'United States',
-  IR: 'Iran', IL: 'Israel', TW: 'Taiwan', KP: 'North Korea',
-  SA: 'Saudi Arabia', TR: 'Turkey', PL: 'Poland', DE: 'Germany',
-  FR: 'France', GB: 'United Kingdom', IN: 'India', PK: 'Pakistan',
-  SY: 'Syria', YE: 'Yemen', MM: 'Myanmar', VE: 'Venezuela',
-};
+import { COUNTRY_CORPUS_NAMES } from './_country-corpus-slugs.generated.js';
 
 const LEVEL_COLORS = {
   critical: '#ef4444', high: '#f97316', elevated: '#eab308',
@@ -37,7 +31,10 @@ export default function handler(req, res) {
   const score = url.searchParams.get('s');
   const level = normalizeLevel(url.searchParams.get('l'));
 
-  const countryName = COUNTRY_NAMES[countryCode] || countryCode || 'Global';
+  const countryName = COUNTRY_CORPUS_NAMES[countryCode] || countryCode || 'Global';
+  // The headline shares its row with the code badge at x=1060, so names past
+  // ~16 characters shrink to fit; 1360 budgets 0.72em per uppercase glyph.
+  const countryFontSize = Math.min(82, Math.floor(1360 / countryName.length));
   const levelColor = LEVEL_COLORS[level] || '#eab308';
   const levelLabel = LEVEL_LABELS[level] || 'MONITORING';
   const parsedScore = score ? Number.parseInt(score, 10) : Number.NaN;
@@ -53,7 +50,6 @@ export default function handler(req, res) {
   const scoreAngle = scoreNum !== null ? (scoreNum / 100) * Math.PI : 0;
   const arcEndX = arcCx - arcRadius * Math.cos(scoreAngle);
   const arcEndY = arcCy - arcRadius * Math.sin(scoreAngle);
-  const largeArc = scoreNum > 50 ? 1 : 0;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
@@ -99,7 +95,7 @@ export default function handler(req, res) {
   <line x1="60" y1="76" x2="1140" y2="76" stroke="#222" stroke-width="1"/>
 
   <!-- Country name (large) -->
-  <text x="60" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="82" font-weight="800" fill="#ffffff" letter-spacing="-1"
+  <text x="60" y="160" font-family="system-ui, -apple-system, sans-serif" font-size="${countryFontSize}" font-weight="800" fill="#ffffff" letter-spacing="-1"
     >${escapeXml(countryName.toUpperCase())}</text>
 
   <!-- Country code badge -->
@@ -140,7 +136,7 @@ export default function handler(req, res) {
   <path d="M ${arcCx - arcRadius},${arcCy} A ${arcRadius} ${arcRadius} 0 1 1 ${arcCx + arcRadius},${arcCy}"
     fill="none" stroke="#1a1a2e" stroke-width="16" stroke-linecap="round"/>
   <!-- Arc fill -->
-  ${scoreNum > 0 ? `<path d="M ${arcCx + arcRadius},${arcCy} A ${arcRadius} ${arcRadius} 0 ${largeArc} 0 ${arcEndX.toFixed(1)},${arcEndY.toFixed(1)}"
+  ${scoreNum > 0 ? `<path d="M ${arcCx - arcRadius},${arcCy} A ${arcRadius} ${arcRadius} 0 0 1 ${arcEndX.toFixed(1)},${arcEndY.toFixed(1)}"
     fill="none" stroke="${levelColor}" stroke-width="16" stroke-linecap="round"/>` : ''}
   <!-- Score in center of arc -->
   <text x="${arcCx}" y="${arcCy - 20}" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="800" fill="${levelColor}" text-anchor="middle"

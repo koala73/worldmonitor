@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import capturedChanges from './fixtures/prediction-polymarket-embedded-changes.json' with { type: 'json' };
+import capturedLiquidity from './fixtures/prediction-liquidity-upstream.json' with { type: 'json' };
 
 import {
   isExcluded,
   isMemeCandidate,
   tagRegions,
   parseYesPrice,
+  selectPricedPolymarketMarket,
   parseKalshiYesPrice,
+  parsePolymarketChange,
+  parseKalshiChange24h,
+  parsePredictionMarketVolume,
+  parsePolymarketLiquidity,
+  kalshiMarketUrl,
   selectPricedKalshiMarket,
   shouldInclude,
   scoreMarket,
@@ -17,9 +25,44 @@ import {
   REGION_PATTERNS,
 } from '../scripts/_prediction-scoring.mjs';
 
+describe('upstream probability moves', () => {
+  it('parses embedded market fields captured from Railway without a separate history request', () => {
+    assert.deepEqual(capturedChanges.markets.map(m => parsePolymarketChange(m, 'oneDayPriceChange')), [-0.1, -5.5, 0.4]);
+    assert.deepEqual(capturedChanges.markets.map(m => parsePolymarketChange(m, 'oneWeekPriceChange')), [-0.5, -4, 0.4]);
+  });
+  it('scales signed Polymarket changes without rounding away small moves', () => {
+    for (const [raw, expected] of [['-0.007', -0.7], [0.004, 0.4], ['0', 0], [-1, -100], [1, 100]]) {
+      assert.equal(parsePolymarketChange({ oneDayPriceChange: raw }, 'oneDayPriceChange'), expected);
+    }
+    assert.equal(parsePolymarketChange({ oneWeekPriceChange: '-0.04' }, 'oneWeekPriceChange'), -4);
+  });
+  it('leaves missing, malformed and out-of-range changes unknown', () => {
+    for (const raw of [undefined, null, '', ' ', '0.62oops', 'NaN', Infinity, 1.01, -1.01, true, [], {}]) {
+      assert.equal(parsePolymarketChange({ oneDayPriceChange: raw }, 'oneDayPriceChange'), null, String(raw));
+      assert.equal(parseKalshiChange24h({ last_price_dollars: '0.69', previous_price_dollars: raw }), null, String(raw));
+    }
+  });
+  it('computes Kalshi daily moves from the same contract and preserves zero', () => {
+    assert.equal(parseKalshiChange24h({ last_price_dollars: '0.69', previous_price_dollars: '0.68' }), 1);
+    assert.equal(parseKalshiChange24h({ last_price_dollars: '0.50', previous_price_dollars: '0.62' }), -12);
+    assert.equal(parseKalshiChange24h({ last_price_dollars: 0, previous_price_dollars: 0 }), 0);
+    assert.equal(parseKalshiChange24h({ last_price_dollars: '0.69' }), null);
+    assert.equal(parseKalshiChange24h({ last_price_dollars: '0.62oops', previous_price_dollars: '0.68' }), null);
+    assert.equal(parseKalshiChange24h({ last_price_dollars: '1.1', previous_price_dollars: '0.68' }), null);
+  });
+});
+
 function market(title, yesPrice, volume, opts = {}) {
   return { title, yesPrice, volume, ...opts };
 }
+
+describe('Kalshi series website landing', () => {
+  it('matches the official KXHIGHNY guide example from explicit provenance', () => {
+    assert.equal(kalshiMarketUrl('KXHIGHNY'), 'https://kalshi.com/markets/kxhighny');
+    assert.equal(kalshiMarketUrl(' KXPUTINDJTLOCATION '), 'https://kalshi.com/markets/kxputindjtlocation');
+    for (const value of [undefined, '', '../other', 'KXHIGHNY?market=other']) assert.equal(kalshiMarketUrl(value), '');
+  });
+});
 
 describe('parseKalshiYesPrice', () => {
   it('converts 0-1 dollar scale to 0-100', () => {
@@ -83,44 +126,133 @@ describe('selectPricedKalshiMarket', () => {
 });
 
 describe('parseYesPrice', () => {
-  it('converts 0-1 scale to 0-100', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["0.73","0.27"]' }), 73);
+  const YES_NO = '["Yes","No"]';
+
+  it('converts 0-1 scale to 0-100 for explicit Yes/No markets', () => {
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["0.73","0.27"]' }), 73);
+  });
+
+  it('reads the Yes index when outcomes are reversed (["No","Yes"])', () => {
+    assert.equal(parseYesPrice({ outcomes: '["No","Yes"]', outcomePrices: '["0.27","0.73"]' }), 73);
+  });
+
+  it('matches Yes/No case-insensitively with surrounding whitespace and pre-parsed arrays', () => {
+    assert.equal(parseYesPrice({ outcomes: '[" YES ", " no "]', outcomePrices: '["0.64","0.36"]' }), 64);
+    assert.equal(parseYesPrice({ outcomes: ['No', 'Yes'], outcomePrices: ['0.18', '0.82'] }), 82);
+  });
+
+  it('returns null for non-Yes binary markets (e.g. SpaceX vs OpenAI)', () => {
+    assert.equal(parseYesPrice({ outcomes: '["SpaceX","OpenAI"]', outcomePrices: '["0.822","0.178"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: '["Over","Under"]', outcomePrices: '["0.55","0.45"]' }), null);
+  });
+
+  it('returns null for missing or malformed outcomes', () => {
+    assert.equal(parseYesPrice({ outcomePrices: '["0.73","0.27"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: 'not json', outcomePrices: '["0.73","0.27"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: '[]', outcomePrices: '["0.73","0.27"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: '["Yes"]', outcomePrices: '["0.73"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: '["Yes","No","Maybe"]', outcomePrices: '["0.5","0.3","0.2"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: '["Yes","Yes"]', outcomePrices: '["0.5","0.5"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["0.73"]' }), null);
   });
 
   it('returns null for missing outcomePrices', () => {
     assert.equal(parseYesPrice({}), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO }), null);
   });
 
   it('returns null for empty array', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '[]' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '[]' }), null);
   });
 
   it('returns null for invalid JSON', () => {
-    assert.equal(parseYesPrice({ outcomePrices: 'not json' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: 'not json' }), null);
   });
 
-  it('returns null for NaN values', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["abc"]' }), null);
+  it('returns null for NaN or malformed numeric values', () => {
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["abc","0.5"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["0.73oops","0.27"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["","0.27"]' }), null);
   });
 
   it('returns null for out-of-range price > 1', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["1.5"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["1.5","0"]' }), null);
   });
 
   it('returns null for negative price', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["-0.1"]' }), null);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["-0.1","1.1"]' }), null);
   });
 
   it('handles boundary: 0.0 returns 0', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["0.0"]' }), 0);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["0.0","1.0"]' }), 0);
   });
 
   it('handles boundary: 1.0 returns 100', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["1.0"]' }), 100);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["1.0","0.0"]' }), 100);
   });
 
   it('rounds to one decimal place', () => {
-    assert.equal(parseYesPrice({ outcomePrices: '["0.333"]' }), 33.3);
+    assert.equal(parseYesPrice({ outcomes: YES_NO, outcomePrices: '["0.333","0.667"]' }), 33.3);
+  });
+});
+
+describe('selectPricedPolymarketMarket', () => {
+  it('skips higher-volume siblings with non-Yes outcomes or malformed prices', () => {
+    const result = selectPricedPolymarketMarket([
+      { question: 'SpaceX or OpenAI higher IPO Market Cap?', volumeNum: 500_000, outcomes: '["SpaceX","OpenAI"]', outcomePrices: '["0.822","0.178"]' },
+      { question: 'Will both companies IPO in 2026?', volumeNum: 100_000, outcomes: '["Yes","No"]', outcomePrices: '["0.73",null]' },
+      { question: 'Will SpaceX IPO in 2026?', volumeNum: 80_000, outcomes: '["No","Yes"]', outcomePrices: '["0.35","0.65"]' },
+      { question: 'Will OpenAI IPO in 2026?', volumeNum: 40_000, outcomes: '["Yes","No"]', outcomePrices: '["0.40","0.60"]' },
+    ]);
+    assert.equal(result.market.question, 'Will SpaceX IPO in 2026?');
+    assert.equal(result.yesPrice, 65);
+  });
+
+  it('returns null when every market is non-Yes or unpriced', () => {
+    assert.equal(selectPricedPolymarketMarket([
+      { question: 'SpaceX or OpenAI?', volumeNum: 500_000, outcomes: '["SpaceX","OpenAI"]', outcomePrices: '["0.822","0.178"]' },
+      { question: 'Missing outcomes?', volumeNum: 100_000, outcomePrices: '["0.5","0.5"]' },
+    ]), null);
+    assert.equal(selectPricedPolymarketMarket([]), null);
+  });
+});
+
+describe('parsePredictionMarketVolume', () => {
+  it('prefers contract volumeNum over the alternate volume field', () => {
+    assert.equal(parsePredictionMarketVolume({ volumeNum: 12_345, volume: '99999' }), 12_345);
+  });
+
+  it('parses contract volume strings and rejects missing or invalid values', () => {
+    assert.equal(parsePredictionMarketVolume({ volume: '6789.5' }), 6789.5);
+    assert.equal(parsePredictionMarketVolume({}), 0);
+    assert.equal(parsePredictionMarketVolume({ volumeNum: Number.NaN }), 0);
+  });
+});
+
+describe('parsePolymarketLiquidity', () => {
+  it('reads event-level and market-level liquidity from captured Gamma responses', () => {
+    const event = capturedLiquidity.polymarketEvent;
+    assert.equal(parsePolymarketLiquidity(event), 2494419.31546);
+    assert.equal(parsePolymarketLiquidity(event.markets[0]), 140268.51998);
+    assert.equal(parsePolymarketLiquidity({ liquidity: '140268.51998' }), 140268.51998);
+  });
+
+  it('returns null instead of a fabricated value when liquidity is absent or unreadable', () => {
+    assert.equal(parsePolymarketLiquidity(capturedLiquidity.polymarketMarketWithoutLiquidity), null);
+    assert.equal(parsePolymarketLiquidity({}), null);
+    assert.equal(parsePolymarketLiquidity({ liquidity: '' }), null);
+    assert.equal(parsePolymarketLiquidity({ liquidity: null }), null);
+    assert.equal(parsePolymarketLiquidity({ liquidity: 'n/a' }), null);
+    assert.equal(parsePolymarketLiquidity({ liquidity: true }), null);
+    assert.equal(parsePolymarketLiquidity({ liquidityNum: [] }), null);
+    assert.equal(parsePolymarketLiquidity({ liquidityNum: -5 }), null);
+    assert.equal(parsePolymarketLiquidity({ liquidityNum: Number.NaN, liquidity: '12' }), 12);
+  });
+
+  it('confirms the Kalshi market payload carries no liquidity field, so depth comes from order books', () => {
+    const kalshiFields = Object.keys(capturedLiquidity.kalshiMarket);
+    assert.ok(kalshiFields.includes('open_interest_fp'));
+    assert.deepEqual(kalshiFields.filter((field) => /liquid/i.test(field)), []);
   });
 });
 

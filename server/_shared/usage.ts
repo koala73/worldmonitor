@@ -6,7 +6,7 @@
  * - emitUsageEvents fires via ctx.waitUntil so the Edge isolate cannot tear down
  *   the unflushed POST. Direct fetch, 1.5s timeout, no retry.
  * - Circuit breaker (5% failure / 5min sliding window) trips when delivery is broken.
- * - Tripping logs once via console.error; drops thereafter are 1%-sampled console.warn.
+ * - After a five-minute cooldown one new batch probes recovery. No batch is replayed.
  * - Telemetry failure must not affect API availability or latency.
  *
  * Scoped to USAGE attribution. Sentry-edge already covers exceptions — do NOT
@@ -17,7 +17,8 @@ import type { AuthKind } from './usage-identity';
 // client-ip (NOT rate-limit): this module is in the Railway seeders' static
 // import closure via redis.ts, and rate-limit.ts pulls @upstash/* packages
 // that seeder containers do not install (#5231).
-import { getClientIp, hasCloudflareTransitProof, UNKNOWN_CLIENT_IP } from './client-ip';
+import { getClientIp, hasCloudflareTransitProof, UNKNOWN_CLIENT_IP } from './client-ip.js';
+import { buildRedisByteEvents, installRedisByteMeter } from '../../scripts/lib/redis-byte-meter.cjs';
 
 const AXIOM_DATASET = 'wm_api_usage';
 // US region endpoint. EU workspaces would use api.eu.axiom.co.
@@ -91,8 +92,29 @@ export type RequestReason =
   // deploy/config incident out of caller-auth dashboards. Distinct from
   // auth_401, which still covers malformed or invalid signatures.
   | 'hmac_secret_unconfigured'
+  // Internal-MCP signature rejections, split out of auth_401 the same way
+  // replay_cache_unavailable and hmac_secret_unconfigured were. The caller
+  // still gets one indistinguishable 401 — only the telemetry separates
+  // these, because collapsed they describe a rare failure nobody can
+  // reproduce: clock skew, a real forgery, and a replayed nonce all looked
+  // identical. Split, a week of rows names the cause.
+  | 'internal_mcp_no_user'
+  | 'internal_mcp_malformed_sig'
+  | 'internal_mcp_bad_nonce'
+  | 'internal_mcp_ts_window'
+  | 'internal_mcp_bad_request'
+  | 'internal_mcp_sig_mismatch'
+  | 'internal_mcp_replay'
   | 'unknown_route'
   | 'method_not_allowed'
+  // MCP-Protocol-Version names a version /mcp does not serve. Split from
+  // malformed_request, where it hid 17% of weekly /mcp POSTs (2026-10-23).
+  | 'unsupported_protocol_version'
+  // MCP 2026-07-28 per-request validation: a required header missing or
+  // disagreeing with the body (-32020), or a malformed per-request _meta (-32602).
+  | 'header_mismatch'
+  | 'invalid_request_meta'
+  | 'canonical_endpoint_required'
   | 'cors_error'
   // #3199 per-account API rate limit. `_429` = enforced reject; `_shadow` =
   // would-have-rejected but served (shadow mode), threaded onto the single
@@ -112,7 +134,32 @@ export type RequestReason =
   // entitlement resolution on /mcp: the caller was told 503 + Retry-After.
   // Distinct from auth_401 so a backend outage never reads as a wave of
   // invalid credentials.
-  | 'auth_unavailable';
+  | 'auth_unavailable'
+  // MCP refusal reasons emitted on HTTP 200 isError:true refusals so funnel
+  // drop-off is never misclassified as reason:'ok'.
+  | 'mcp_refusal_upgrade_required'
+  | 'mcp_refusal_allowance_exhausted'
+  | 'mcp_refusal_payment_failed'
+  | 'mcp_refusal_quota_exceeded'
+  | 'mcp_refusal_lapsed_subscription'
+  // First-party /mcp-upgrade context verdicts (api/internal/mcp-upgrade-context.ts).
+  | 'mcp_upgrade_eligible'
+  | 'mcp_upgrade_already_active'
+  | 'mcp_upgrade_payment_failed'
+  | 'mcp_upgrade_ineligible_chatgpt'
+  | 'mcp_upgrade_ineligible_no_mcp'
+  | 'mcp_upgrade_ineligible_billing'
+  | 'mcp_upgrade_service_unavailable'
+  // First-party /mcp-upgrade checkout outcomes (api/internal/mcp-upgrade-checkout.ts).
+  | 'mcp_upgrade_checkout_created'
+  | 'mcp_upgrade_checkout_blocked'
+  | 'mcp_upgrade_checkout_ineligible'
+  | 'mcp_upgrade_checkout_rate_limited'
+  | 'mcp_upgrade_checkout_unavailable'
+  // First-party /mcp-grant consent impressions (api/internal/mcp-grant-context.ts).
+  | 'mcp_grant_free_offer'
+  | 'mcp_grant_free_inform_only'
+  | 'mcp_grant_paid';
 
 export interface RequestEvent {
   _time: string;
@@ -124,7 +171,10 @@ export interface RequestEvent {
   status: number;
   duration_ms: number;
   req_bytes: number;
-  res_bytes: number;
+  // null when size is genuinely unknown (e.g. chunked/SSE with no
+  // Content-Length). Never coerce a missing header to 0 — that made empty
+  // and unknown responses indistinguishable (#8403).
+  res_bytes: number | null;
   customer_id: string | null;
   principal_id: string | null;
   auth_kind: AuthKind;
@@ -149,6 +199,44 @@ export interface RequestEvent {
   host: string | null;
   sentry_trace_id: string | null;
   reason: RequestReason;
+  // #8403 — MCP JSON-RPC attribution. HTTP `method` stays the transport verb;
+  // these fields name the JSON-RPC method and (for tools/call) the registered
+  // tool. null on non-MCP routes and on MCP requests that never parsed a body.
+  rpc_method: string | null;
+  tool_name: string | null;
+  // #9431 — MCP demand and outcome attribution. All null on REST rows.
+  // requested_tool: a name the caller asked for that this server does not
+  // serve (tools/call miss or describe_tool miss), sanitized to
+  // [a-z0-9_.-]{1,64} or the '<invalid>' bucket, and only written for
+  // authenticated callers. The tool_* fields mirror the mcp.toolcall line:
+  // null when no tool ran.
+  requested_tool: string | null;
+  tool_error_kind: string | null;
+  tool_result_bytes: number | null;
+  tool_jmespath: boolean | null;
+  // MCP-Protocol-Version the client sent, bounded to published revisions or
+  // 'other'; null when absent and on REST rows.
+  mcp_protocol_version: string | null;
+  // 'modern' when /mcp served the request on the 2026-07-28 per-request path,
+  // 'legacy' otherwise; null on REST rows.
+  mcp_era: string | null;
+  // clientInfo.name the MCP request declared (bounded token), authenticated callers only; null on REST rows.
+  mcp_client_name: string | null;
+  // Enterprise contract account whose pooled daily allowance this request
+  // was counted on; null for everyone else.
+  account_id: string | null;
+  // Pooled requests only: true when the request was served past the contract
+  // allowance and bills as overage. Null when not counted on an account pool.
+  overage: boolean | null;
+  // Bounded MCP denial/refusal reason token (e.g. 'upgrade-required',
+  // 'allowance-exhausted'); null on REST and non-refusal rows.
+  denial_reason: string | null;
+  // Bounded upgrade plan offered on a non-ChatGPT MCP refusal (e.g.
+  // 'pro_monthly_mcp'); null on REST, non-refusal, and inform-only ChatGPT rows.
+  offer_plan: string | null;
+  // Bounded upgrade entry surface (e.g. 'refusal', 'allowance', 'mcp-grant',
+  // 'direct') on /api/internal/mcp-upgrade-context rows; null elsewhere.
+  upgrade_surface: string | null;
 }
 
 export interface UpstreamEvent {
@@ -188,11 +276,29 @@ export interface LlmCallEvent {
   max_tokens: number;
   /** 0 = first provider attempted; 1+ = fallbacks (each re-sends the full prompt). */
   fallback_index: number;
-  /** '' on success; 'http_<status>' | 'timeout' | 'fetch_error' | 'empty' | 'stripped_empty' | 'validate_reject'. */
+  /** '' on success; 'http_<status>' | 'timeout' | 'fetch_error' | 'empty' | 'stripped_empty' | 'validate_reject' | 'length' | 'truncated' | 'refusal'. */
   reason: string;
+  /** Request mode within a stage, e.g. summarize-article 'brief' | 'analysis' | 'translate'. Absent when the stage has one mode. */
+  mode?: string;
 }
 
-export type UsageEvent = RequestEvent | UpstreamEvent | LlmCallEvent;
+// Upstash bandwidth attribution: bytes this function instance exchanged with
+// Redis per command and key family since its last report. Instance totals,
+// not per request: concurrent requests share one meter.
+export interface RedisBytesEvent {
+  _time: string;
+  event_type: 'redis_bytes';
+  execution_plane: 'vercel';
+  deployment_env: string;
+  redis_command: string;
+  key_family: string;
+  calls: number;
+  commands: number;
+  redis_req_bytes: number;
+  redis_res_bytes: number;
+}
+
+export type UsageEvent = RequestEvent | UpstreamEvent | LlmCallEvent | RedisBytesEvent;
 
 // ---------- Builders (allowlisted primitives only) ----------
 
@@ -209,6 +315,7 @@ export function buildLlmCallEvent(p: {
   maxTokens: number;
   fallbackIndex: number;
   reason?: string;
+  mode?: string;
 }): LlmCallEvent {
   return {
     _time: new Date().toISOString(),
@@ -225,6 +332,7 @@ export function buildLlmCallEvent(p: {
     max_tokens: p.maxTokens,
     fallback_index: p.fallbackIndex,
     reason: p.reason ?? '',
+    ...(p.mode ? { mode: p.mode } : {}),
   };
 }
 
@@ -236,7 +344,7 @@ export function buildRequestEvent(p: {
   status: number;
   durationMs: number;
   reqBytes: number;
-  resBytes: number;
+  resBytes: number | null;
   customerId: string | null;
   principalId: string | null;
   authKind: AuthKind;
@@ -257,6 +365,34 @@ export function buildRequestEvent(p: {
   host: string | null;
   sentryTraceId: string | null;
   reason: RequestReason;
+  /** JSON-RPC method on MCP surfaces; null elsewhere (#8403). */
+  rpcMethod?: string | null;
+  /** Registry-bounded tools/call name; null when unknown/non-call (#8403). */
+  toolName?: string | null;
+  /** Sanitized name of a tool this server does not serve (#9431). */
+  requestedTool?: string | null;
+  /** mcp.toolcall error_kind; null on success or when no tool ran (#9431). */
+  toolErrorKind?: string | null;
+  /** mcp.toolcall bytes_pre_jmespath (-1 = unmeasured); null when no tool ran (#9431). */
+  toolResultBytes?: number | null;
+  /** Whether a JMESPath projection was requested; null when no tool ran (#9431). */
+  toolJmespath?: boolean | null;
+  /** MCP-Protocol-Version header, bounded to known revisions or 'other'; null when absent. */
+  mcpProtocolVersion?: string | null;
+  /** MCP protocol era of the request ('modern' | 'legacy'); null on REST. */
+  mcpEra?: string | null;
+  /** clientInfo.name an authenticated MCP request declared; null otherwise. */
+  mcpClientName?: string | null;
+  /** Enterprise contract account the request was pooled on; null otherwise. */
+  accountId?: string | null;
+  /** Served past the contract allowance (pooled requests only); null otherwise. */
+  overage?: boolean | null;
+  /** Bounded MCP denial/refusal reason token; null on REST and non-refusal rows. */
+  denialReason?: string | null;
+  /** Bounded upgrade plan offered on a non-ChatGPT MCP refusal; null otherwise. */
+  offerPlan?: string | null;
+  /** Bounded upgrade entry surface on /api/internal/mcp-upgrade-context; null otherwise. */
+  upgradeSurface?: string | null;
 }): RequestEvent {
   return {
     _time: new Date().toISOString(),
@@ -289,6 +425,20 @@ export function buildRequestEvent(p: {
     host: p.host,
     sentry_trace_id: p.sentryTraceId,
     reason: p.reason,
+    rpc_method: p.rpcMethod ?? null,
+    tool_name: p.toolName ?? null,
+    requested_tool: p.requestedTool ?? null,
+    tool_error_kind: p.toolErrorKind ?? null,
+    tool_result_bytes: p.toolResultBytes ?? null,
+    tool_jmespath: p.toolJmespath ?? null,
+    mcp_protocol_version: p.mcpProtocolVersion ?? null,
+    mcp_era: p.mcpEra ?? null,
+    mcp_client_name: p.mcpClientName ?? null,
+    account_id: p.accountId ?? null,
+    overage: p.overage ?? null,
+    denial_reason: p.denialReason ?? null,
+    offer_plan: p.offerPlan ?? null,
+    upgrade_surface: p.upgradeSurface ?? null,
   };
 }
 
@@ -364,6 +514,7 @@ export function deriveIpCity(req: Request): string | null {
   const raw = req.headers.get('x-vercel-ip-city');
   if (!raw) return null;
   // Vercel URL-encodes city names with spaces ("New%20York").
+  if (!raw.includes('%')) return raw;
   try {
     return decodeURIComponent(raw);
   } catch {
@@ -419,7 +570,7 @@ export function deriveReqBytes(req: Request): number {
 }
 
 export function deriveSentryTraceId(req: Request): string | null {
-  return req.headers.get('sentry-trace') ?? null;
+  return capHeaderValue(req.headers.get('sentry-trace'));
 }
 
 // ua_hash: SHA-256(UA + monthly-rotated pepper). Pepper key: USAGE_UA_PEPPER.
@@ -453,48 +604,92 @@ export function deriveOriginKind(req: Request): OriginKind | null {
 
 // ---------- Circuit breaker ----------
 
-interface BreakerSample {
-  ts: number;
-  ok: boolean;
+type DeliveryFailure = 'timeout' | 'fetch-error' | `http-${number}`;
+
+interface BreakerBucket {
+  sec: number;
+  lastTs: number;
+  total: number;
+  failed: number;
+  reasons: Record<string, number>;
 }
 
-const breakerSamples: BreakerSample[] = [];
-let breakerTripped = false;
-let breakerLastNotifyTs = 0;
+// 1-second buckets bound memory to <= ~301 entries across the 5-minute window
+// while preserving the exact numerator and denominator at any delivery volume.
+let breakerBuckets: BreakerBucket[] = [];
+let breakerHead = 0;
+let breakerTotalCount = 0;
+let breakerFailureCount = 0;
+let recovery: { retryAt: number; probing: boolean } | null = null;
 
-function pruneOldSamples(now: number): void {
-  while (breakerSamples.length > 0 && now - breakerSamples[0]!.ts > CB_WINDOW_MS) {
-    breakerSamples.shift();
+function pruneOldBuckets(now: number): void {
+  while (breakerHead < breakerBuckets.length && now - breakerBuckets[breakerHead]!.lastTs > CB_WINDOW_MS) {
+    const expired = breakerBuckets[breakerHead]!;
+    breakerTotalCount -= expired.total;
+    breakerFailureCount -= expired.failed;
+    breakerHead++;
+  }
+  if (breakerHead >= 64 && breakerHead * 2 >= breakerBuckets.length) {
+    breakerBuckets = breakerBuckets.slice(breakerHead);
+    breakerHead = 0;
   }
 }
 
-function recordSample(ok: boolean): void {
+function recordDelivery(failure: DeliveryFailure | null, probe: boolean): void {
   const now = Date.now();
-  pruneOldSamples(now);
-  breakerSamples.push({ ts: now, ok });
-
-  if (breakerSamples.length < CB_MIN_SAMPLES) {
-    breakerTripped = false;
+  if (probe) {
+    recovery = failure ? { retryAt: now + CB_WINDOW_MS, probing: false } : null;
     return;
   }
-  let failures = 0;
-  for (const s of breakerSamples) if (!s.ok) failures++;
-  const ratio = failures / breakerSamples.length;
-  const wasTripped = breakerTripped;
-  breakerTripped = ratio > CB_TRIP_FAILURE_RATIO;
+  // A normal delivery started before the trip cannot decide recovery.
+  if (recovery) return;
+  pruneOldBuckets(now);
 
-  if (breakerTripped && !wasTripped && now - breakerLastNotifyTs > CB_WINDOW_MS) {
-    breakerLastNotifyTs = now;
+  const sec = Math.floor(now / 1000);
+  const last = breakerHead < breakerBuckets.length ? breakerBuckets[breakerBuckets.length - 1] : undefined;
+  let bucket: BreakerBucket;
+  if (last && last.sec === sec) {
+    bucket = last;
+    bucket.lastTs = now;
+  } else {
+    bucket = { sec, lastTs: now, total: 0, failed: 0, reasons: {} };
+    breakerBuckets.push(bucket);
+  }
+  bucket.total++;
+  breakerTotalCount++;
+  if (failure) {
+    bucket.failed++;
+    breakerFailureCount++;
+    bucket.reasons[failure] = (bucket.reasons[failure] ?? 0) + 1;
+  }
+
+  if (breakerTotalCount < CB_MIN_SAMPLES) return;
+  const ratio = breakerFailureCount / breakerTotalCount;
+  if (ratio > CB_TRIP_FAILURE_RATIO) {
+    recovery = { retryAt: now + CB_WINDOW_MS, probing: false };
+    // The triggering delivery can itself be successful. Record only bounded
+    // failure categories, never upstream response bodies or exception text.
+    const reasons: Record<string, number> = {};
+    for (let i = breakerHead; i < breakerBuckets.length; i++) {
+      for (const [k, count] of Object.entries(breakerBuckets[i]!.reasons)) {
+        reasons[k] = (reasons[k] ?? 0) + count;
+      }
+    }
     console.error('[usage-telemetry] circuit breaker tripped', {
       ratio: ratio.toFixed(3),
-      samples: breakerSamples.length,
+      samples: breakerTotalCount,
+      reasons,
     });
+    breakerBuckets = [];
+    breakerHead = 0;
+    breakerTotalCount = 0;
+    breakerFailureCount = 0;
   }
 }
 
 export function getTelemetryHealth(): 'ok' | 'degraded' | 'off' {
   if (!isUsageEnabled()) return 'off';
-  return breakerTripped ? 'degraded' : 'ok';
+  return recovery ? 'degraded' : 'ok';
 }
 
 export function maybeAttachDevHealthHeader(headers: Headers): void {
@@ -528,16 +723,20 @@ type ALSLike<T> = {
 };
 
 let scopeStore: ALSLike<UsageScope> | null = null;
+// Cache the promise, not the store: requests that arrive together on a cold
+// worker must share one store, or the earlier ones run inside a store that
+// getUsageScope() no longer reads.
+let scopeStorePromise: Promise<ALSLike<UsageScope> | null> | null = null;
 
-async function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
-  if (scopeStore) return scopeStore;
-  try {
-    const mod = await import('node:async_hooks');
-    scopeStore = new mod.AsyncLocalStorage<UsageScope>();
-    return scopeStore;
-  } catch {
-    return null;
-  }
+function getScopeStore(): Promise<ALSLike<UsageScope> | null> {
+  scopeStorePromise ??= import('node:async_hooks').then(
+    (mod) => {
+      scopeStore = new mod.AsyncLocalStorage<UsageScope>();
+      return scopeStore;
+    },
+    () => null,
+  );
+  return scopeStorePromise;
 }
 
 export async function runWithUsageScope<R>(scope: UsageScope, fn: () => R | Promise<R>): Promise<R> {
@@ -562,42 +761,76 @@ export async function sendToAxiom(events: UsageEvent[]): Promise<void> {
     }
     return;
   }
-  if (breakerTripped) {
+  const probe = recovery;
+  if (probe && (probe.probing || Date.now() < probe.retryAt)) {
     if (Math.random() < SAMPLED_DROP_LOG_RATE) {
       console.warn('[usage-telemetry] drop', { reason: 'breaker-open' });
     }
     return;
   }
 
+  if (probe) probe.probing = true;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TELEMETRY_TIMEOUT_MS);
+  let timer!: ReturnType<typeof setTimeout>;
+  // Settle even if the transport ignores abort. A stalled probe must not
+  // monopolize the only recovery slot for the lifetime of the worker.
+  const timeout = new Promise<null>(resolve => {
+    timer = setTimeout(() => {
+      resolve(null);
+      controller.abort();
+    }, TELEMETRY_TIMEOUT_MS);
+  });
+  let failure: DeliveryFailure | null = null;
   try {
-    const resp = await fetch(AXIOM_INGEST_URL, {
+    // Only drain the meter for a batch that will actually be sent.
+    const batch = [...events, ...takeRedisBytesEvents()];
+    const request = fetch(AXIOM_INGEST_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-server/1.0 (usage)',
       },
-      body: JSON.stringify(events),
+      body: JSON.stringify(batch),
       signal: controller.signal,
     });
-    if (!resp.ok) {
-      recordSample(false);
-      if (Math.random() < SAMPLED_DROP_LOG_RATE) {
-        console.warn('[usage-telemetry] drop', { reason: `http-${resp.status}` });
-      }
-      return;
+    request.catch(() => {});
+    const resp = await Promise.race([request, timeout]);
+    if (!resp) failure = 'timeout';
+    else {
+      if (!resp.ok) failure = `http-${resp.status}`;
+      void resp.body?.cancel().catch(() => {});
     }
-    recordSample(true);
   } catch (err) {
-    recordSample(false);
-    if (Math.random() < SAMPLED_DROP_LOG_RATE) {
-      const reason = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'fetch-error';
-      console.warn('[usage-telemetry] drop', { reason });
-    }
+    failure = err instanceof Error && err.name === 'AbortError' ? 'timeout' : 'fetch-error';
   } finally {
     clearTimeout(timer);
   }
+  recordDelivery(failure, Boolean(probe));
+  if (failure && Math.random() < SAMPLED_DROP_LOG_RATE) {
+    console.warn('[usage-telemetry] drop', { reason: failure });
+  }
+}
+
+// ---------- Redis bandwidth ----------
+
+const REDIS_BYTES_REPORT_INTERVAL_MS = 5 * 60_000;
+const redisByteMeter = isUsageEnabled() ? installRedisByteMeter() : null;
+let lastRedisBytesReportMs = Date.now();
+
+/**
+ * The instance's Redis byte totals, at most once every five minutes; empty
+ * otherwise. sendToAxiom adds them to whatever delivery is already going out.
+ * Bytes an instance exchanges after its last report are lost when it is
+ * recycled, so the totals are a lower bound.
+ */
+export function takeRedisBytesEvents(nowMs = Date.now()): RedisBytesEvent[] {
+  if (!redisByteMeter || nowMs - lastRedisBytesReportMs < REDIS_BYTES_REPORT_INTERVAL_MS) return [];
+  lastRedisBytesReportMs = nowMs;
+  return buildRedisByteEvents(redisByteMeter.drain(), {
+    execution_plane: 'vercel' as const,
+    deployment_env: process.env.VERCEL_ENV || 'unknown',
+  });
 }
 
 export interface WaitUntilCtx {

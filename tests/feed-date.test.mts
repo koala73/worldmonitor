@@ -62,6 +62,20 @@ describe('parseFeedDate', () => {
     assert.equal(result.missing, true);
   });
 
+  it('clamps an in-tolerance future date to now', () => {
+    const before = Date.now();
+    const result = parseFeedDate(new Date(before + 30 * 60 * 1000).toISOString());
+    const after = Date.now();
+    assert.equal(result.missing, false);
+    assert.ok(result.date.getTime() >= before && result.date.getTime() <= after);
+  });
+
+  it('flags a far-future date (> 1h ahead) as missing', () => {
+    const farFuture = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const result = parseFeedDate(farFuture);
+    assert.equal(result.missing, true);
+  });
+
   it('legacy parseFeedDateOrNow still returns a Date (back-compat)', () => {
     assert.ok(parseFeedDateOrNow('garbage') instanceof Date);
     assert.ok(parseFeedDateOrNow(null) instanceof Date);

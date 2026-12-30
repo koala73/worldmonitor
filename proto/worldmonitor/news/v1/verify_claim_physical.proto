@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package worldmonitor.news.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+
+// VerifyClaimPhysicalRequest supplies a claim to corroborate against live WorldMonitor physical sensors and media provenance.
+message VerifyClaimPhysicalRequest {
+  // Claim text or headline to verify, up to 300 characters.
+  string claim = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 300
+  ];
+  // Optional explicit target latitude in decimal degrees [-90, 90].
+  optional double lat = 2 [(buf.validate.field).double.gte = -90, (buf.validate.field).double.lte = 90];
+  // Optional explicit target longitude in decimal degrees [-180, 180].
+  optional double lon = 3 [(buf.validate.field).double.gte = -180, (buf.validate.field).double.lte = 180];
+  // Optional claimed event timestamp in Unix epoch milliseconds (accepted range: 2000-01-01T00:00:00Z through now + 24h).
+  optional int64 claimed_at_ms = 4 [
+    (sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER,
+    (buf.validate.field).int64.gte = 946684800000,
+    (sebuf.http.field_examples) = { values: ["1775000000000"] }
+  ];
+  // Optional media URLs attached to the claim (at most 5 HTTPS URLs, max 2048 chars each) for provenance collapse and cross-window reuse checks.
+  repeated string media_urls = 5 [
+    (buf.validate.field).repeated.max_items = 5,
+    (buf.validate.field).repeated.items.string.max_len = 2048,
+    (buf.validate.field).repeated.items.string.pattern = "^https://\\S+$"
+  ];
+}
+
+// PhysicalSpacetime describes the resolved spatial footprint and time window queried across physical sensors.
+message PhysicalSpacetime {
+  // Center latitude in decimal degrees.
+  double lat = 1;
+  // Center longitude in decimal degrees.
+  double lon = 2;
+  // Query search radius in kilometers.
+  double radius_km = 3;
+  // Query window start in Unix epoch milliseconds.
+  int64 window_start_ms = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Query window end in Unix epoch milliseconds.
+  int64 window_end_ms = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // How the coordinates were resolved: explicit | cluster | geocoder | abstained.
+  string source = 6;
+  // Estimated location confidence in [0, 1]; values below the unseen-uploader floor abstain from spatial claims.
+  double location_confidence = 7;
+  // Human-readable matched place or watched-site label, empty when unnamed.
+  string place_label = 8;
+}
+
+// PhysicalSensorObservation records the three-way Read Outcome of one physical sensor modality for the claimed spacetime.
+message PhysicalSensorObservation {
+  // Physical sensor modality: orbital | thermal | maritime | aviation | outage | seismic.
+  string modality = 1;
+  // Three-way Read Outcome: corroborated | quiet | blind | unavailable.
+  string state = 2;
+  // Concise factual summary of what this sensor observed or why it was blind or unavailable.
+  string summary = 3;
+  // Observation timestamp in Unix epoch milliseconds when observed.
+  optional int64 observed_at_ms = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Great-circle distance in kilometers from the resolved target coordinates to the matched reading.
+  optional double distance_km = 5;
+  // Cloud cover percentage [0, 100] when reported by optical orbital imagery.
+  optional double cloud_cover_pct = 6;
+  // Underlying WorldMonitor cache key or upstream feed identifier.
+  string source_key = 7;
+  // Grounding evidence identifiers emitted by this modality.
+  repeated string evidence_ids = 8;
+  // Machine-readable Read Outcome reason code.
+  string reason_code = 9;
+}
+
+// PhysicalMediaOrigin summarizes one deduplicated media origin group and any cross-window reuse detection.
+message PhysicalMediaOrigin {
+  // Deterministic media origin identifier derived from canonical URL or perceptual dHash.
+  string origin_id = 1;
+  // Canonical HTTPS media URL when available.
+  string canonical_url = 2;
+  // Earliest observed appearance timestamp in ISO 8601 format.
+  string first_seen_at = 3;
+  // Uploader or outlet credited with the earliest sighting.
+  string first_seen_uploader = 4;
+  // Number of submitted media items collapsed into this origin group.
+  int32 item_count = 5;
+  // Number of reposts collapsed past the earliest item in this origin group.
+  int32 repost_count = 6;
+  // True when a matching historical or prior-window sighting predates the claim gap.
+  bool recycled_across_windows = 7;
+  // Earliest prior sighting timestamp in ISO 8601 format when recycled across windows.
+  string prior_seen_at = 8;
+  // Title or label of the earliest prior sighting when available.
+  string prior_title = 9;
+}
+
+// PhysicalVerdictOverride records a deterministic rule override applied during corroboration synthesis.
+message PhysicalVerdictOverride {
+  // Identifier of the rule that overrode the initial sensor state.
+  string rule_id = 1;
+  // State prior to applying the override.
+  string from_state = 2;
+  // State after applying the override.
+  string to_state = 3;
+  // Explanation for the state transition.
+  string reason = 4;
+}
+
+// PhysicalVerdictTrace provides a replayable audit trail of spacetime resolution, queried sensors, rules, and overrides.
+message PhysicalVerdictTrace {
+  // Trimmed claim string evaluated.
+  string claim = 1;
+  // Classified physical claim category: kinetic_strike | fire_industrial | maritime_incident | airspace_closure | infra_outage | general.
+  string claim_category = 2;
+  // Resolved spacetime envelope when coordinates were extracted; omitted when unresolved.
+  optional PhysicalSpacetime resolved_spacetime = 3;
+  // True when location confidence was absent, ambiguous, or below the unseen-uploader floor.
+  bool location_abstained = 4;
+  // Sensor modalities queried in deterministic order.
+  repeated string sensors_queried = 5;
+  // Sorted union of evidence identifiers returned by queried sensors.
+  repeated string evidence_ids = 6;
+  // Ordered rule identifiers evaluated during verdict aggregation.
+  repeated string rules_evaluated = 7;
+  // Overrides that changed the provisional state (such as location abstention or recycled media).
+  repeated PhysicalVerdictOverride overrides = 8;
+  // Final physical corroboration state matching physical_state.
+  string final_state = 9;
+}
+
+// VerifyClaimPhysicalResponse contains the aggregated physical verification verdict, per-modality sensor reads, media provenance, and verdict trace.
+message VerifyClaimPhysicalResponse {
+  // Aggregate physical state: sensor-corroborated | media-only-unconfirmed | contested-or-recycled | observed-quiet | sensors-blind | unavailable.
+  string physical_state = 1;
+  // Individual three-way Read Outcome observations returned by queried sensor modalities.
+  repeated PhysicalSensorObservation observations = 2;
+  // Collapsed media provenance groups evaluated from submitted media URLs.
+  repeated PhysicalMediaOrigin media_origins = 3;
+  // Deterministic verdict trace auditing spacetime, rules, and overrides.
+  PhysicalVerdictTrace verdict_trace = 4;
+  // True when one or more queried sensors or provenance stores were unavailable; response must not be CDN-cached when true.
+  bool degraded = 5;
+  // Fixed epistemic caveat reminding callers that verdicts reflect sensor observability rather than truth rulings.
+  string caveat = 6;
+  // Evaluation timestamp in Unix epoch milliseconds.
+  int64 generated_at_ms = 7 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}

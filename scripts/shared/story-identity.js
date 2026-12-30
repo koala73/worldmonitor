@@ -1,3 +1,7 @@
+import { hmac } from '@noble/hashes/hmac';
+import { bytesToHex } from '@noble/hashes/utils';
+import { sha256 } from '@noble/hashes/sha256';
+
 /**
  * story-identity — the ONE similarity definition for "are these the same
  * news story?" (#4919, Bet 1 of the 2026-07-05 strategic review).
@@ -10,7 +14,7 @@
  * corroboration). All three now delegate here.
  *
  * ── Method ──────────────────────────────────────────────────────────────
- * DUAL-VIEW feature-hashed lexical vectors; similarity = min of the two
+ * DUAL-VIEW lexical vectors; similarity = min of the two exact-feature
  * views' cosines (see lexicalStoryVector for why two views). Features:
  *   - word tokens            (weight 2.0)  — core lexical identity
  *   - word bigrams           (weight 1.5)  — order/direction ("ukraine
@@ -20,8 +24,9 @@
  *     (iran/iranian, sanction/sanctions)
  *   - char bigrams for non-ASCII tokens — CJK and other unsegmented
  *     scripts get no whitespace tokens, so bigrams carry the signal
- * hashed (signed FNV-1a) into 512 dims and L2-normalized. Deterministic,
- * dependency-free, script-agnostic, ~µs per title.
+ * retained as sparse feature weights for collision-free identity scoring.
+ * A 512-dimension projection uses HMAC-SHA256 when a deploy salt is set,
+ * and historical FNV-1a otherwise. Projection noise never decides identity.
  *
  * This is an EDIT-TOLERANT identity, not a semantic one: it merges the
  * real-world corroboration killers (source suffixes, truncations,
@@ -33,9 +38,10 @@
  * token ("12th sanctions package" vs "13th sanctions package") are not
  * separable by similarity alone; the 96h ingest window bounds the damage.
  *
- * Mirrored byte-for-byte to scripts/shared/story-identity.js (enforced by
- * tests/scripts-shared-mirror.test.mjs — Railway seed bundles deploy with
- * rootDirectory=scripts and cannot see repo-root shared/).
+ * This file is the canonical copy: Railway seed bundles deploy with
+ * rootDirectory=scripts and cannot see repo-root shared/, so
+ * shared/story-identity.js stays a one-line re-export of it (enforced by
+ * tests/edge-functions.test.mjs).
  */
 
 const DIM = 512;
@@ -44,7 +50,7 @@ const DIM = 512;
 // (edit-variant positives vs same-topic-different-event negatives). The
 // test asserts full separation with margin on both sides; retune there
 // if the vectorizer changes.
-export const STORY_SIMILARITY_THRESHOLD = 0.615;
+export const STORY_SIMILARITY_THRESHOLD = 0.604;
 
 const WEIGHT_TOKEN = 2.0;
 const WEIGHT_BIGRAM = 1.5;
@@ -72,6 +78,34 @@ function fnv1a(str, seed) {
   return h >>> 0;
 }
 
+// Projection uses the full secret. The numeric fingerprint is diagnostic only.
+const SIGN_SEED = 0x9e3779b9;
+const encoder = new TextEncoder();
+
+/** @param {unknown} value @returns {number} fingerprint, 0 when unset */
+export function deriveFeatureHashSalt(value) {
+  if (typeof value !== 'string' || !value.trim()) return 0;
+  const digest = sha256(encoder.encode(value.trim()));
+  return new DataView(digest.buffer, digest.byteOffset).getUint32(0);
+}
+
+let featureHashSalt;
+let featureHashKey = null;
+
+/** @param {string | null | undefined} value */
+export function setFeatureHashSalt(value) {
+  const salt = typeof value === 'string' ? value.trim() : '';
+  featureHashKey = salt ? encoder.encode(salt) : null;
+  featureHashSalt = deriveFeatureHashSalt(salt);
+  return featureHashSalt;
+}
+
+/** Capture after worker loadEnvFile(), then keep the process setting stable. */
+export function activeFeatureHashSalt() {
+  if (featureHashSalt === undefined) setFeatureHashSalt(globalThis.process?.env?.STORY_FEATURE_HASH_SALT);
+  return featureHashSalt;
+}
+
 /**
  * Generic story-text normalization: lowercase, strip everything that is
  * not a Unicode letter/number, collapse whitespace. Callers that know
@@ -82,6 +116,7 @@ function fnv1a(str, seed) {
  */
 export function normalizeStoryText(text) {
   return (text || '')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -96,17 +131,39 @@ function isNonAscii(token) {
   return false;
 }
 
+// Connector words that survive the 3-char floor but carry no story
+// identity (#4925 item 4). They are INDEX keys only: every headline shares
+// "the"/"and"/"after", so their buckets hold the whole batch and either hit
+// MAX_CANDIDATE_BUCKET (no pairs scored through them) or, below the cap,
+// score every pair in the batch, which is the O(n²) scan the inverted index
+// exists to avoid. The vector still sees these tokens; only candidate
+// generation ignores them. Keyless headlines retain their original candidate
+// tokens; the existing bucket cap still bounds pair scoring.
+export const CANDIDATE_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over',
+  'after', 'amid', 'amidst', 'about', 'than', 'then', 'what', 'when', 'where',
+  'while', 'who', 'why', 'how', 'its', 'his', 'her', 'their', 'our', 'your',
+  'are', 'was', 'were', 'been', 'being', 'has', 'have', 'had', 'will', 'would',
+  'could', 'should', 'can', 'may', 'might', 'must', 'does', 'did', 'not',
+  'but', 'out', 'off', 'onto', 'via', 'per', 'says', 'said', 'say', 'new',
+  'more', 'most', 'some', 'any', 'all', 'one', 'two', 'also', 'just', 'now',
+  'here', 'there', 'they', 'them', 'you', 'she', 'him', 'these', 'those',
+  'live', 'update', 'updates', 'latest', 'news', 'report', 'reports',
+]);
+
 /**
  * Tokens used for inverted-index candidate generation by clustering
  * callers (cheap pre-filter: only pairs sharing ≥1 token are scored).
- * ASCII tokens shorter than 3 chars are dropped (stopword-weight noise);
- * non-ASCII tokens are kept whole AND as char bigrams so unsegmented
- * scripts still produce index keys.
+ * ASCII tokens shorter than 3 chars and the CANDIDATE_STOPWORDS connector
+ * words are dropped (stopword-weight noise); non-ASCII tokens are kept
+ * whole AND as char bigrams so unsegmented scripts still produce index
+ * keys. If none remain, retain the original keys under the same bucket cap.
  * @param {string} text
- * @returns {Set<string>}
+ * @returns {{ primary: Set<string>; fallback: Set<string> }}
  */
-export function candidateTokens(text) {
+function candidateTokenSets(text) {
   const out = new Set();
+  const fallback = new Set();
   const clamped = stripAttributionSuffix(text).slice(0, MAX_IDENTITY_CHARS);
   for (const tok of normalizeStoryText(clamped).split(' ')) {
     if (!tok) continue;
@@ -114,10 +171,19 @@ export function candidateTokens(text) {
       out.add(tok);
       for (let i = 0; i + 2 <= tok.length; i++) out.add(tok.slice(i, i + 2));
     } else if (tok.length >= 3) {
-      out.add(tok);
+      fallback.add(tok);
+      if (!CANDIDATE_STOPWORDS.has(tok)) {
+        out.add(tok);
+        if (tok.length > 4 && tok.endsWith('s')) out.add(tok.slice(0, -1));
+      }
     }
   }
-  return out;
+  return { primary: out, fallback };
+}
+
+export function candidateTokens(text) {
+  const { primary, fallback } = candidateTokenSets(text);
+  return primary.size ? primary : fallback;
 }
 
 // Trailing source-attribution suffixes ("… - Reuters", "… - example.com")
@@ -126,19 +192,104 @@ export function candidateTokens(text) {
 // adds shared mass across DISTINCT same-publisher stories and pulls them
 // toward a false merge (cross-model review finding, PR #4924). Mirrors
 // list-feed-digest's normalizeTitle suffix rules, but case-preserving.
-const ATTRIBUTION_SUFFIX_RES = [
-  /\s*[-\u2013\u2014|]\s*[\w\s.]+\.(?:com|org|net|co\.uk)\s*$/i,
-  /\s*[-\u2013\u2014|]\s*(?:reuters|ap news|bbc|cnn|al jazeera|france 24|dw news|pbs newshour|cbs news|nbc|abc|associated press|the guardian|nos nieuws|tagesschau|cnbc|the national)\s*$/i,
+const ATTRIBUTION_PUBLISHERS = [
+  'reuters',
+  'ap news',
+  'bbc',
+  'cnn',
+  'al jazeera',
+  'france 24',
+  'dw news',
+  'pbs newshour',
+  'cbs news',
+  'nbc',
+  'abc',
+  'associated press',
+  'the guardian',
+  'nos nieuws',
+  'tagesschau',
+  'cnbc',
+  'the national',
 ];
+const ATTRIBUTION_PUBLISHER_SET = new Set(ATTRIBUTION_PUBLISHERS);
+const MAX_PUBLISHER_LABEL = Math.max(...ATTRIBUTION_PUBLISHERS.map((name) => name.length));
+const MAX_DOMAIN_LABEL = 160;
+
+function isAttributionSpace(code) {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11
+    || code === 0xa0 || code === 0x1680 || code === 0x2028 || code === 0x2029
+    || code === 0x202f || code === 0x205f || code === 0x3000 || code === 0xfeff
+    || (code >= 0x2000 && code <= 0x200a);
+}
+
+function isDomainLabelChar(code) {
+  return (code >= 48 && code <= 57)
+    || (code >= 65 && code <= 90)
+    || (code >= 97 && code <= 122)
+    || code === 95
+    || code === 46
+    || isAttributionSpace(code);
+}
+
+function trimAttributionSpace(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && isAttributionSpace(text.charCodeAt(start))) start += 1;
+  while (end > start && isAttributionSpace(text.charCodeAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+}
+
+function isDomainAttribution(label) {
+  if (label.length === 0 || label.length > MAX_DOMAIN_LABEL) return false;
+  const lower = label.toLowerCase();
+  const tld = lower.endsWith('.co.uk') ? '.co.uk'
+    : lower.endsWith('.com') ? '.com'
+    : lower.endsWith('.org') ? '.org'
+    : lower.endsWith('.net') ? '.net'
+    : '';
+  if (!tld) return false;
+  const name = label.slice(0, label.length - tld.length);
+  if (name.length === 0) return false;
+  for (let i = 0; i < name.length; i += 1) {
+    if (!isDomainLabelChar(name.charCodeAt(i))) return false;
+  }
+  return true;
+}
+
+function isPublisherAttribution(label) {
+  return label.length > 0
+    && label.length <= MAX_PUBLISHER_LABEL
+    && ATTRIBUTION_PUBLISHER_SET.has(label.toLowerCase());
+}
+
+function stripOneAttribution(text, kind, allowPipe) {
+  let sep = -1;
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    const c = text[i];
+    if (c === '-' || c === '\u2013' || c === '\u2014' || c === '|') {
+      sep = i;
+      break;
+    }
+  }
+  if (sep < 0) return text;
+  if (text[sep] === '|' && !allowPipe) return text;
+  const label = trimAttributionSpace(text.slice(sep + 1));
+  const matched = kind === 'domain' ? isDomainAttribution(label) : isPublisherAttribution(label);
+  if (!matched) return text;
+  let cut = sep;
+  while (cut > 0 && isAttributionSpace(text.charCodeAt(cut - 1))) cut -= 1;
+  return text.slice(0, cut);
+}
 
 // Unbounded feed titles feed char-4gram loops inside a 25s serverless
 // budget; clamp AFTER suffix stripping. 300 chars ≈ 3× a long headline.
 const MAX_IDENTITY_CHARS = 300;
 
-/** @param {string} text @returns {string} */
-export function stripAttributionSuffix(text) {
+export function stripAttributionSuffix(text, options) {
+  const allowPipe = !options || options.allowPipe !== false;
   let out = text || '';
-  for (const re of ATTRIBUTION_SUFFIX_RES) out = out.replace(re, '');
+  out = stripOneAttribution(out, 'domain', allowPipe);
+  out = stripOneAttribution(out, 'publisher', allowPipe);
   return out;
 }
 
@@ -147,7 +298,7 @@ export function stripAttributionSuffix(text) {
  * (pre-lowercase) text. Callers should pass raw titles — lowercasing
  * upstream destroys the entity signal (harmless, but the boost is lost).
  * @param {string} text
- * @returns {Array<{ tok: string; boost: number }>}
+ * @returns {Array<{ tok: string; boost: number; entity: boolean }>}
  */
 function contentTokens(text) {
   const kept = [];
@@ -162,16 +313,35 @@ function contentTokens(text) {
     const capitalized = /^\p{Lu}/u.test(clean);
     const hasDigit = /\p{N}/u.test(clean);
     const boost = hasDigit ? BOOST_NUMBER : capitalized ? BOOST_ENTITY : 1;
-    kept.push({ tok, boost });
+    kept.push({ tok, boost, entity: capitalized && !hasDigit && !CANDIDATE_STOPWORDS.has(tok) });
   }
   return kept;
 }
 
-/** @param {Float64Array} vec @param {string} feature @param {number} weight */
-function addFeature(vec, feature, weight) {
-  const idx = fnv1a(feature, 0) % DIM;
-  const sign = (fnv1a(feature, 0x9e3779b9) & 1) === 1 ? 1 : -1;
+/** @param {Float64Array | null} vec @param {Map<string, number>} features @param {string} feature @param {number} weight */
+function addFeature(vec, features, feature, weight) {
+  features.set(feature, (features.get(feature) || 0) + weight);
+  if (!vec) return;
+  let idx;
+  let sign;
+  if (featureHashKey) {
+    const digest = hmac(sha256, featureHashKey, encoder.encode(feature));
+    idx = ((digest[0] << 8) | digest[1]) % DIM;
+    sign = (digest[2] & 1) === 1 ? 1 : -1;
+  } else {
+    idx = fnv1a(feature, 0) % DIM;
+    sign = (fnv1a(feature, SIGN_SEED) & 1) === 1 ? 1 : -1;
+  }
   vec[idx] += sign * weight;
+}
+
+/** @param {Map<string, number>} features */
+function normalizeFeatures(features) {
+  let norm = 0;
+  for (const value of features.values()) norm += value * value;
+  norm = Math.sqrt(norm);
+  for (const [key, value] of features) features.set(key, value / norm);
+  return features;
 }
 
 /** @param {Float64Array} vec */
@@ -179,14 +349,14 @@ function l2normalize(vec) {
   let norm = 0;
   for (let i = 0; i < DIM; i++) norm += vec[i] * vec[i];
   norm = Math.sqrt(norm);
-  if (norm === 0) return null;
+  if (norm === 0) return vec;
   for (let i = 0; i < DIM; i++) vec[i] /= norm;
   return vec;
 }
 
 /**
- * The default lexical vectorizer — DUAL VIEW. Returns two L2-normalized
- * 512-dim views of the same text:
+ * The default lexical vectorizer builds two L2-normalized feature maps
+ * and optionally projects each into 512 dimensions.
  *   - `u` (uniform): every token feature at flat weight. Sensitive to
  *     action/verb substitutions ("seizes tanker" vs "threatens to
  *     close") that entity weighting would wash out.
@@ -197,55 +367,61 @@ function l2normalize(vec) {
  * A pair is the same story only when BOTH views agree (similarity =
  * min of the two cosines) — each view catches the failure mode the
  * other is blind to. Tuned on the labeled pair set in
- * tests/story-identity.test.mjs: min positive 0.634, max negative
- * 0.595 with THRESHOLD 0.615 between them.
+ * tests/story-identity.test.mjs: min positive 0.619, max negative
+ * 0.589 with THRESHOLD 0.604 between them.
  *
  * Returns null for texts with no usable tokens (callers treat null as
  * "cannot match" — never same-story).
  * @param {string} text
- * @returns {{ u: Float64Array; b: Float64Array } | null}
+ * @param {boolean} [includeProjection] Include dense projections for public vector consumers.
  */
-function lexicalStoryVector(text) {
+function lexicalStoryVector(text, includeProjection = true) {
   const tokens = contentTokens(text);
   if (tokens.length === 0) return null;
-  const u = new Float64Array(DIM);
-  const b = new Float64Array(DIM);
+  activeFeatureHashSalt();
+  const fu = new Map();
+  const fb = new Map();
+  const u = includeProjection ? new Float64Array(DIM) : null;
+  const b = includeProjection ? new Float64Array(DIM) : null;
   for (let i = 0; i < tokens.length; i++) {
     const { tok, boost } = tokens[i];
-    addFeature(u, `w:${tok}`, WEIGHT_TOKEN);
-    addFeature(b, `w:${tok}`, WEIGHT_TOKEN * boost);
+    addFeature(u, fu, `w:${tok}`, WEIGHT_TOKEN);
+    addFeature(b, fb, `w:${tok}`, WEIGHT_TOKEN * boost);
     if (i + 1 < tokens.length) {
       const bigram = `b:${tok} ${tokens[i + 1].tok}`;
-      addFeature(u, bigram, WEIGHT_BIGRAM);
-      addFeature(b, bigram, WEIGHT_BIGRAM);
+      addFeature(u, fu, bigram, WEIGHT_BIGRAM);
+      addFeature(b, fb, bigram, WEIGHT_BIGRAM);
     }
     if (isNonAscii(tok)) {
       // Unsegmented-script fallback: char bigrams of the raw token.
       for (let j = 0; j + 2 <= tok.length; j++) {
         const g = `c2:${tok.slice(j, j + 2)}`;
-        addFeature(u, g, WEIGHT_CHARGRAM);
-        addFeature(b, g, WEIGHT_CHARGRAM);
+        addFeature(u, fu, g, WEIGHT_CHARGRAM);
+        addFeature(b, fb, g, WEIGHT_CHARGRAM);
       }
     }
     if (tok.length >= 4) {
       const padded = `<${tok}>`;
       for (let j = 0; j + 4 <= padded.length; j++) {
         const g = `c4:${padded.slice(j, j + 4)}`;
-        addFeature(u, g, WEIGHT_CHARGRAM);
-        addFeature(b, g, WEIGHT_CHARGRAM);
+        addFeature(u, fu, g, WEIGHT_CHARGRAM);
+        addFeature(b, fb, g, WEIGHT_CHARGRAM);
       }
     }
   }
-  const un = l2normalize(u);
-  const bn = l2normalize(b);
-  if (!un || !bn) return null;
+  if (u && b) {
+    l2normalize(u);
+    l2normalize(b);
+  }
   // Token set rides along for the containment rescue in
   // cosineSimilarity — severe RSS truncation (a headline cut to ~40% of
   // its tokens) drops the cosine below threshold even though the short
   // form is a strict subset of the long form. The old word-overlap
   // dedup metric (|∩|/min) handled exactly this class; keep that
   // guarantee via token containment.
-  return { u: un, b: bn, t: new Set(tokens.map((entry) => entry.tok)) };
+  return { u, b, t: new Set(tokens.map((entry) => entry.tok)),
+    e: foldEntityVariants(tokens.filter((entry) => entry.entity).map((entry) => entry.tok)),
+    f: { u: normalizeFeatures(fu), b: normalizeFeatures(fb) } };
 }
 
 /** Active vectorizer — swappable for a semantic embedding provider. */
@@ -281,6 +457,14 @@ function dot(a, b) {
   return d;
 }
 
+/** @param {Map<string, number>} a @param {Map<string, number>} b */
+function featureDot(a, b) {
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  let sum = 0;
+  for (const [key, value] of small) sum += value * (large.get(key) || 0);
+  return sum;
+}
+
 /**
  * Similarity of two dual-view story vectors: the MIN of the uniform-view
  * and boosted-view cosines — a pair is the same story only when both
@@ -297,9 +481,78 @@ const CONTAINMENT_RESCUE_MIN_TOKENS = 4;
 const CONTAINMENT_RESCUE_RATIO = 0.9;
 const CONTAINMENT_RESCUE_SCORE = 0.9;
 
+// Same-parties rescue: reworded wire reports of one event ("Australia,
+// Solomon Islands sign security pact in blow to China" vs "Solomon
+// Islands ends controversial security pact with China for Australian
+// treaty") share few words but name the same parties. When one title's
+// ≥4 entity tokens all appear in the other, they share ≥2 non-entity
+// topic words, and the cosine is already moderate, they are the same
+// story. Entity tokens match by prefix, so "Australian" and "Australia’s"
+// match "Australia".
+const SAME_PARTIES_MIN_ENTITIES = 4;
+const SAME_PARTIES_SCORE_FLOOR = 0.43;
+const SAME_PARTIES_MIN_TOPIC_TOKENS = 2;
+
+/** @param {string} x @param {string} y */
+function isEntityVariant(x, y) {
+  return x === y || (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x)));
+}
+
+/**
+ * One token per party, so "Iran" and "Iranian" in one title count once.
+ * @param {string[]} toks
+ */
+function foldEntityVariants(toks) {
+  const kept = [];
+  for (const tok of [...new Set(toks)].sort((x, y) => x.length - y.length)) {
+    if (!kept.some((other) => isEntityVariant(tok, other))) kept.push(tok);
+  }
+  return new Set(kept);
+}
+
+/** @param {Set<string>} from @param {Set<string>} to */
+function entitiesCovered(from, to) {
+  for (const tok of from) {
+    if (![...to].some((other) => isEntityVariant(tok, other))) return false;
+  }
+  return true;
+}
+
+/** @param {{ t: Set<string>; e: Set<string> }} a @param {{ t: Set<string>; e: Set<string> }} b */
+function sameParties(a, b) {
+  if (Math.min(a.e.size, b.e.size) < SAME_PARTIES_MIN_ENTITIES) return false;
+  const aCovered = a.e.size <= b.e.size && entitiesCovered(a.e, b.e);
+  if (!aCovered && !(b.e.size <= a.e.size && entitiesCovered(b.e, a.e))) return false;
+  let sharedTopicTokens = 0;
+  for (const tok of a.t) {
+    if (!b.t.has(tok) || CANDIDATE_STOPWORDS.has(tok) || /\p{N}/u.test(tok)) continue;
+    if (![...a.e, ...b.e].some((party) => isEntityVariant(tok, party))) sharedTopicTokens++;
+  }
+  return sharedTopicTokens >= SAME_PARTIES_MIN_TOPIC_TOKENS;
+}
+
 export function cosineSimilarity(a, b) {
+  return scorePair(a, b, -Infinity);
+}
+
+// Only clustering needs a threshold decision. Public callers need the exact
+// score, even for pairs well below the threshold.
+function scorePair(a, b, threshold) {
   if (!a || !b) return 0;
-  const score = Math.min(dot(a.u, b.u), dot(a.b, b.b));
+  // Exact lexical features prevent hash collisions and salt changes from
+  // changing identity. External embedding providers keep dense cosine.
+  let score;
+  if (a.f && b.f) {
+    const uniform = featureDot(a.f.u, b.f.u);
+    // The minimum cannot exceed the uniform score. Skip the boosted scan
+    // only below both the requested threshold and the same-parties floor.
+    // Containment can still rescue a pair at any score, so keep checking it.
+    score = uniform < threshold && uniform < SAME_PARTIES_SCORE_FLOOR
+      ? uniform
+      : Math.min(uniform, featureDot(a.f.b, b.f.b));
+  } else {
+    score = Math.min(dot(a.u, b.u), dot(a.b, b.b));
+  }
   // Rescue only applies to lexical vectors carrying token sets — a
   // semantic provider's vectors skip it (semantic cosine already
   // handles truncation).
@@ -314,6 +567,9 @@ export function cosineSimilarity(a, b) {
         return CONTAINMENT_RESCUE_SCORE;
       }
     }
+  }
+  if (score < STORY_SIMILARITY_THRESHOLD && score >= SAME_PARTIES_SCORE_FLOOR && a.e && b.e && sameParties(a, b)) {
+    return STORY_SIMILARITY_THRESHOLD;
   }
   return score;
 }
@@ -363,9 +619,42 @@ const MAX_CANDIDATE_BUCKET = 250;
  *   smallest member index; members ascending
  */
 export function clusterTexts(texts, opts = {}) {
+  const steps = clusterSteps(texts, opts);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+// A full digest can occupy the worker for seconds. Give other requests'
+// fetch timers a turn during vectorization and scoring. Keep one index and
+// union-find across batches so titles can still match across any boundary.
+export async function clusterTextsAsync(texts, opts = {}) {
+  const steps = clusterSteps(texts, opts);
+  let step = steps.next();
+  while (!step.done) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+const CLUSTER_BATCH_SIZE = 256;
+
+function* clusterSteps(texts, opts) {
   const threshold = typeof opts.threshold === 'number' ? opts.threshold : STORY_SIMILARITY_THRESHOLD;
-  const vectors = texts.map((t) => storyVector(t));
-  const tokenSets = texts.map((t) => candidateTokens(t));
+  // Lexical pairs use exact feature maps in cosineSimilarity. Skipping both
+  // unused projections saves 8 KiB per headline across a full digest.
+  const vectorize = activeVectorizer;
+  const vectors = [];
+  const tokenViews = [];
+  for (let i = 0; i < texts.length; i++) {
+    if (i > 0 && i % CLUSTER_BATCH_SIZE === 0) yield;
+    const text = texts[i];
+    vectors.push(vectorize === lexicalStoryVector ? lexicalStoryVector(text, false) : vectorize(text));
+    tokenViews.push(candidateTokenSets(text));
+  }
+  const tokenSets = tokenViews.map(({ primary, fallback }) => primary.size ? primary : fallback);
+  const needsFallback = tokenViews.some(({ primary }) => primary.size === 0);
 
   // Exact-duplicate pre-union (#4924 external review): identical
   // normalized texts union unconditionally BEFORE the candidate scan.
@@ -376,11 +665,19 @@ export function clusterTexts(texts, opts = {}) {
   const byExactText = new Map();
 
   const invertedIndex = new Map();
+  const fallbackIndex = new Map();
   for (let i = 0; i < texts.length; i++) {
     for (const token of tokenSets[i]) {
       const bucket = invertedIndex.get(token);
       if (bucket) bucket.push(i);
       else invertedIndex.set(token, [i]);
+    }
+    if (needsFallback) {
+      for (const token of tokenViews[i].fallback) {
+        const bucket = fallbackIndex.get(token);
+        if (bucket) bucket.push(i);
+        else fallbackIndex.set(token, [i]);
+      }
     }
   }
 
@@ -415,6 +712,7 @@ export function clusterTexts(texts, opts = {}) {
   }
 
   for (let i = 0; i < texts.length; i++) {
+    if (i > 0 && i % CLUSTER_BATCH_SIZE === 0) yield;
     if (!vectors[i]) continue;
     const candidates = new Set();
     for (const token of tokenSets[i]) {
@@ -424,9 +722,18 @@ export function clusterTexts(texts, opts = {}) {
         if (idx > i) candidates.add(idx);
       }
     }
+    if (tokenViews[i].primary.size === 0) {
+      for (const token of tokenViews[i].fallback) {
+        const bucket = fallbackIndex.get(token);
+        if (!bucket || bucket.length > MAX_CANDIDATE_BUCKET) continue;
+        for (const idx of bucket) {
+          if (idx !== i) candidates.add(idx);
+        }
+      }
+    }
     for (const j of candidates) {
       if (find(i) === find(j)) continue;
-      if (cosineSimilarity(vectors[i], vectors[j]) >= threshold) union(i, j);
+      if (scorePair(vectors[i], vectors[j], threshold) >= threshold) union(i, j);
     }
   }
 
@@ -440,4 +747,113 @@ export function clusterTexts(texts, opts = {}) {
   return Array.from(byRoot.entries())
     .sort((a, b) => a[0] - b[0])
     .map(([, members]) => members);
+}
+
+// Delivery and cross-build coverage must agree on punctuation and attribution.
+const NORMALIZED_TITLE_SCAN = 2_000;
+// Question marks across scripts, Greek ';' (U+037E) included. A false match
+// only gives a headline its own label; a miss merges a question into the report.
+const CLASSIFY_QUESTION_RE = /[\u003F\u003B\u037E\u055E\u061F\u0705\u1367\u203D\u2047\u2048\u2049\u2753\u2E2E\uA60F\uFE16\uFE56\uFF1F][^\p{L}\p{N}]*(?:[-–—|][^?\u061F\uFF1F]*)?$/u;
+// U.S. and U.K. are one word, as US and UK are. No pattern here may use
+// lookbehind: the dashboard imports this module, and Safari before 16.4 rejects
+// it. Each one captures the character it would have looked behind at instead.
+const DOTTED_ABBREVIATION_RE = /(^|[^\p{L}\p{N}])((?:\p{L}\.){2,})/gu;
+// Anything between letters that is not a letter, number, space or apostrophe
+// is a word break (re-sign, re\u00adsign, re/sign are not resign). Enumerating
+// separators always misses one; an apostrophe stays inside its word (UAE's).
+const IN_WORD_HYPHEN_RE = /([\p{L}\p{N}])[^\p{L}\p{N}\s'\u2018\u2019\u02BC]+(?=[\p{L}\p{N}])/gu;
+// A credit is a bare outlet host: name.tld, www.name.tld, or name under a
+// country second level (bbc.co.uk). Any other dotted or underscored run
+// (mines.confirmed.com) is headline text.
+const BARE_HOST_RE = /^(?:www\.)?[\p{L}\p{N}-]+\.(?:(?:co|com|net|org|gov|ac|edu)\.[a-z]{2}|[\p{L}\p{N}-]+)$/u;
+
+/**
+ * The title without its outlet credits, or null when a stripped credit is not
+ * a bare host (a clause ending in a domain) or the chain is too long to check.
+ * Credits come off one at a time, as normalizeNewsStoryTitle strips them.
+ * @param {string} lower
+ */
+function stripOutletCredits(lower) {
+  let rest = lower;
+  for (let i = 0; ; i += 1) {
+    const domainless = stripOneAttribution(rest, 'domain', false);
+    const credit = rest.slice(domainless.length).trim().replace(/^[-–—|]\s*/, '');
+    if (credit && !BARE_HOST_RE.test(credit)) return null;
+    const next = stripOneAttribution(domainless, 'publisher', false);
+    if (next === rest) return rest;
+    if (i === 8) return null;
+    rest = next;
+  }
+}
+
+/**
+ * The identity the AI classify cache keys a headline on (#10976): its story,
+ * so outlet suffixes, case and punctuation share one label. The exact title
+ * is kept when sharing could hand one headline's label to different text:
+ * under four words (no story key), or a stripped credit that is not a bare
+ * host (several words, or clause words joined by dots or underscores). A
+ * question in any script keeps its own label, anything but an apostrophe
+ * between letters splits words (re-sign, resign), and a headline that still
+ * carries combining marks keeps its exact title.
+ * @param {string} title
+ */
+export function classifyCacheIdentity(title) {
+  if (typeof title !== 'string') return '';
+  // NFC first: a decomposed accent is the precomposed letter. Marks that
+  // remain are vowels or meaning in Arabic, Hebrew and Indic scripts, which
+  // the story normalizer deletes, so such a headline keeps its exact title.
+  const lower = title.normalize('NFC').toLowerCase();
+  if (/\p{M}/u.test(lower)) return lower;
+  const rest = stripOutletCredits(lower);
+  if (rest === null) return lower;
+  // Past the story scan the key is a prefix and the question test reads the
+  // tail, so a padded question would take the report's label: keep the title.
+  if (rest.length > NORMALIZED_TITLE_SCAN) return lower;
+  // Split in-word dashes after the credits are gone, so "Hormuz—Reuters" still strips.
+  const words = rest.replace(DOTTED_ABBREVIATION_RE, (_, before, run) => before + run.replaceAll('.', ''));
+  const story = normalizeNewsStoryTitle(words.replace(IN_WORD_HYPHEN_RE, '$1 '));
+  if (story.split(' ').length < 4) return lower;
+  // The question test reads the same credit-stripped text the key does, bounded
+  // above, so stripped whitespace cannot move the '?' out of its window.
+  return story + (CLASSIFY_QUESTION_RE.test(rest) ? ' ?' : '');
+}
+
+export function normalizeNewsStoryTitle(title) {
+  if (typeof title !== 'string') return '';
+  const stripped = stripAttributionSuffix(title.normalize('NFKC').toLowerCase(), { allowPipe: false });
+  const bounded = stripped.length > NORMALIZED_TITLE_SCAN ? stripped.slice(0, NORMALIZED_TITLE_SCAN) : stripped;
+  return bounded
+    // Story tracking drops all punctuation, which makes "1.5 million" and
+    // "15 million" one headline. Held for a day, that would silence the
+    // second, so punctuation inside a number becomes a space instead.
+    .replace(/(\p{N})[^\p{L}\p{N}\s]+(?=\p{N})/gu, '$1 ')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export const NEWS_PUBLISHER_COVERAGE_PREFIX = 'news:publisher-coverage:v2:';
+
+// One key per headline across editions (#10977): a publisher family carrying
+// the story in any edition corroborates it in every edition.
+export function newsPublisherCoverageKey(title) {
+  if (typeof title !== 'string' || !title) return '';
+  const normalized = normalizeNewsStoryTitle(title);
+  // Short or unsegmented headlines use the literal identity, like the relay,
+  // and so does one whose stripped credit is a clause, not an outlet: that
+  // wording must not take another headline's publisher count.
+  const identity = normalized.split(' ').length >= 4 && stripOutletCredits(title.toLowerCase()) !== null ? normalized : title;
+  return `${NEWS_PUBLISHER_COVERAGE_PREFIX}${bytesToHex(sha256(encoder.encode(identity)))}`;
+}
+
+export const NEWS_PUBLISHER_REPRINTS_PREFIX = 'news:publisher-reprints:v1:';
+
+// The families a wire-aware build folded into a wire on one coverage key
+// (#11434). Coverage is shared by every edition, so an edition without the
+// wire copy writes the reprint back; readers drop the families this records.
+// A separate key, so a reader that does not know it counts as before.
+export function newsPublisherReprintsKey(coverageKey) {
+  if (typeof coverageKey !== 'string' || !coverageKey.startsWith(NEWS_PUBLISHER_COVERAGE_PREFIX)) return '';
+  const id = coverageKey.slice(NEWS_PUBLISHER_COVERAGE_PREFIX.length);
+  return id ? `${NEWS_PUBLISHER_REPRINTS_PREFIX}${id}` : '';
 }

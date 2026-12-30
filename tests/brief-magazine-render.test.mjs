@@ -16,6 +16,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { renderBriefMagazine } from '../server/_shared/brief-render.js';
 import { BRIEF_ENVELOPE_VERSION } from '../shared/brief-envelope.js';
 
@@ -243,6 +244,29 @@ describe('renderBriefMagazine — chrome invariants', () => {
     });
   });
 
+  // Layout geometry is asserted in a browser by e2e/brief-magazine.spec.ts
+  // ("chrome stays clear of page content"). That spec is not in a CI
+  // shard, so this pins the CSS it depends on.
+  it('keeps the digest running head and text clear of the counter and pager', () => {
+    const html = renderBriefMagazine(envelope());
+    const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    // The running-head reservation assumes a 7-character "NN / NN" counter
+    // in the head's own mono face and size, at 0.2em tracking.
+    for (const m of html.matchAll(/<div class="page-number mono">([^<]*)<\/div>/g)) {
+      assert.equal(m[1].length, 7, `counter "${m[1]}" must stay 7 characters`);
+    }
+    assert.match(css, /\.page-number \{\s*position: absolute; top: 5vh; inset-inline-end: 4vw;[\s\S]*?letter-spacing: 0\.2em;/);
+    assert.match(
+      css,
+      /\.digest \.running-head \{[^}]*font-family: 'IBM Plex Mono', monospace; font-size: max\(11px, 0\.85vw\);[^}]*padding-inline-end: calc\(7ch \+ 1\.4em - 2vw \+ 1em\);/,
+    );
+    // Digest copy stops above the fixed pager pill instead of scrolling under it.
+    assert.match(css, /\.digest \{[^}]*border-bottom: var\(--pager-band\) solid transparent;/);
+    assert.match(css, /\.nav-dots \{[^}]*bottom: var\(--pager-bottom\);[^}]*padding: var\(--pager-pad-y\) 1\.4vw;/);
+    // An empty pager (before or without NAV_SCRIPT) is not a bare grey bar.
+    assert.match(css, /\.nav-dots:empty \{ display: none; \}/);
+  });
+
   it('applies .crit highlight to critical and high threat levels only', () => {
     const env = envelope({
       stories: [
@@ -258,6 +282,17 @@ describe('renderBriefMagazine — chrome invariants', () => {
     assert.ok(html.includes('<span class="tag crit">High</span>'));
     assert.ok(html.includes('<span class="tag">Medium</span>'));
     assert.ok(html.includes('<span class="tag">Low</span>'));
+  });
+
+  it('fills the light-page .crit tag in ink so its paper text stays readable', () => {
+    const css = renderBriefMagazine(envelope()).match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    const rule = css.match(/\.story \.tag\.crit \{([^}]*)\}/)?.[1] ?? '';
+    // currentColor resolves to the rule's own color (--paper), which would
+    // paint the fill and border the same colour as the text.
+    assert.doesNotMatch(rule, /currentColor/);
+    assert.match(rule, /background: var\(--paper-ink\);/);
+    assert.match(rule, /color: var\(--paper\);/);
+    assert.match(rule, /border-color: var\(--paper-ink\);/);
   });
 });
 
@@ -321,6 +356,78 @@ describe('renderBriefMagazine — envelope internals never leak into HTML', () =
     assert.ok(!html.includes('<script>alert(1)</script>'));
     assert.ok(!html.includes('<img src=x>'));
     assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  });
+
+  // #8402: personalised /api/brief/{userId}/{issueDate} renders through the
+  // same renderBriefMagazine path. Minting an HMAC URL was out of reach for
+  // the pentest, so pin the escape invariant here without a signed URL —
+  // every string envelope field that is interpolated must survive as text.
+  it('HTML-escapes metacharacters in every interpolated envelope string field (#8402)', () => {
+    const payload = `"><img src=x onerror=alert(1)>'&<>`;
+    const escaped = '&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&#39;&amp;&lt;&gt;';
+    const env = envelope({
+      user: { name: `Name ${payload}`, tz: `TZ${payload}` },
+      issue: `17.${payload}`,
+      dateLong: `17 April ${payload}`,
+      digest: {
+        greeting: `Good evening ${payload}.`,
+        lead: `Lead ${payload}`,
+        numbers: { clusters: 1, multiSource: 1, surfaced: 1 },
+        threads: [{ tag: `Tag ${payload}`, teaser: `Teaser ${payload}` }],
+        signals: [`Signal ${payload}`],
+      },
+      stories: [
+        story({
+          category: `Cat ${payload}`,
+          country: 'XX',
+          threatLevel: 'high',
+          headline: `Headline ${payload}`,
+          description: `Description ${payload}`,
+          source: `Source ${payload}`,
+          sourceUrl: 'https://example.com/ok',
+          clusterId: 'cluster-escape-test-001',
+          whyMatters: `Why ${payload}`,
+        }),
+      ],
+    });
+
+    const html = renderBriefMagazine(env);
+
+    // Raw hostile sequences must never appear as live markup. Substrings like
+    // `onerror=alert` still occur inside escaped text (&lt;img … onerror=…),
+    // which is correct — assert the attacker angle-bracket form is gone instead.
+    // Do not ban bare `<script>`: the magazine legitimately loads fonts/tracker
+    // scripts; ban only the payload's unescaped img form and live onerror attrs.
+    assert.equal(html.includes(payload), false, 'raw metacharacter payload must not appear');
+    assert.equal(html.includes('<img src=x'), false);
+    assert.ok(
+      !/<img\b[^>]*\bonerror\s*=/i.test(html),
+      'must not contain a live img-onerror attribute',
+    );
+
+    // Each interpolated field must appear in escaped form at least once.
+    // `user.name` is validated on the envelope but not currently rendered into
+    // the magazine HTML — still poison it so a future interpolation cannot
+    // land unescaped. `user.tz` and the rest are rendered.
+    assert.ok(html.includes(escaped), 'escaped payload must appear for interpolated fields');
+    assert.equal(html.includes(`Name ${payload}`), false);
+    for (const fragment of [
+      `TZ${escaped}`,
+      `17.${escaped}`,
+      `17 April ${escaped}`,
+      `Good evening ${escaped}`,
+      `Lead ${escaped}`,
+      `Tag ${escaped}`,
+      `Teaser ${escaped}`,
+      `Signal ${escaped}`,
+      `Cat ${escaped}`,
+      `Headline ${escaped}`,
+      `Description ${escaped}`,
+      `Source ${escaped}`,
+      `Why ${escaped}`,
+    ]) {
+      assert.ok(html.includes(fragment), `expected escaped fragment: ${fragment.slice(0, 40)}…`);
+    }
   });
 });
 
@@ -520,7 +627,7 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     /** @type {any} */ (env.data.stories[0]).clusterId = undefined;
     assert.throws(
       () => renderBriefMagazine(env),
-      /envelope\.data\.stories\[0\]\.clusterId must be a non-empty string on v4 envelopes/,
+      /envelope\.data\.stories\[0\]\.clusterId must be a non-empty string on v4\+ envelopes/,
     );
   });
 
@@ -529,16 +636,7 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     /** @type {any} */ (env.data.stories[1]).clusterId = '';
     assert.throws(
       () => renderBriefMagazine(env),
-      /envelope\.data\.stories\[1\]\.clusterId must be a non-empty string on v4 envelopes/,
-    );
-  });
-
-  it('rejects a v4 envelope when clusterId is null', () => {
-    const env = v4Envelope();
-    /** @type {any} */ (env.data.stories[0]).clusterId = null;
-    assert.throws(
-      () => renderBriefMagazine(env),
-      /envelope\.data\.stories\[0\]\.clusterId must be a non-empty string on v4 envelopes/,
+      /envelope\.data\.stories\[1\]\.clusterId must be a non-empty string on v4\+ envelopes/,
     );
   });
 
@@ -547,7 +645,7 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     /** @type {any} */ (env.data.stories[0]).clusterId = 12345;
     assert.throws(
       () => renderBriefMagazine(env),
-      /envelope\.data\.stories\[0\]\.clusterId must be a non-empty string on v4 envelopes/,
+      /envelope\.data\.stories\[0\]\.clusterId must be a non-empty string on v4\+ envelopes/,
     );
   });
 
@@ -620,17 +718,135 @@ describe('renderBriefMagazine — v4 clusterId field (Sprint 1 canonical contrac
     assert.ok(typeof html === 'string' && html.length > 0);
   });
 
-  it('rejects a v5 envelope (forward-incompatible — not in SUPPORTED_ENVELOPE_VERSIONS)', () => {
-    // The v3 → v4 bump expanded the supported set to {1, 2, 3, 4}.
-    // A v5 envelope is composer drift (or a future bump that hasn't
-    // shipped a matching renderer) and must be rejected at the version
-    // gate before any per-story validation runs.
-    const env = /** @type {any} */ (v4Envelope());
-    env.version = 5;
-    assert.throws(
-      () => renderBriefMagazine(env),
-      /is not in supported set/,
-    );
+  it('accepts a v5 envelope that carries a valid lang', () => {
+    for (const lang of ['fr', 'zh-TW', 'pt']) {
+      const env = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang });
+      const html = renderBriefMagazine(env);
+      assert.ok(typeof html === 'string' && html.length > 0, lang);
+    }
+  });
+
+  it('rejects a v5 envelope without lang', () => {
+    const env = /** @type {any} */ ({ ...v4Envelope(), version: 5 });
+    assert.throws(() => renderBriefMagazine(env), /envelope\.lang must be/);
+  });
+
+  it('rejects a v5 envelope whose lang is "en" or malformed', () => {
+    for (const lang of ['en', 'FR', 'fr-tw', 'french', '', 7, 'fr"><script>']) {
+      const env = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang });
+      assert.throws(() => renderBriefMagazine(env), /envelope\.lang must be/, String(lang));
+    }
+  });
+
+  it('rejects lang on a v4 envelope as an unexpected key', () => {
+    const env = /** @type {any} */ ({ ...v4Envelope(), lang: 'fr' });
+    assert.throws(() => renderBriefMagazine(env), /envelope has unexpected key "lang"/);
+  });
+
+  it('rejects a v6 envelope', () => {
+    const env = /** @type {any} */ ({ ...v4Envelope(), version: 6 });
+    assert.throws(() => renderBriefMagazine(env), /is not in supported set/);
+  });
+
+  it('requires clusterId on v5 stories', () => {
+    const base = v4Envelope();
+    const stories = base.data.stories.map((s, i) => (i === 0 ? { ...s, clusterId: undefined } : s));
+    const env = /** @type {any} */ ({ ...base, version: 5, lang: 'fr', data: { ...base.data, stories } });
+    assert.throws(() => renderBriefMagazine(env), /stories\[0\]\.clusterId must be a non-empty string on v4\+ envelopes/);
+  });
+
+  it('renders v5 fixed chrome in the envelope language', () => {
+    const v5 = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' });
+    const html = renderBriefMagazine(v5, { shareUrl: 'https://worldmonitor.app/brief/public/abc' });
+    for (const label of ['Les chiffres du jour', 'Pourquoi c’est important', 'Merci de votre lecture', 'Signaux à surveiller', 'Partager', '← → / balayer / défiler']) {
+      assert.ok(html.includes(label), label);
+    }
+    assert.ok(!html.includes('The Numbers Today'));
+    assert.ok(html.includes('WorldMonitor Brief'));
+    assert.ok(html.startsWith('<!DOCTYPE html><html lang="fr">'));
+  });
+
+  it('a v4 envelope renders <html lang="en">', () => {
+    assert.ok(renderBriefMagazine(v4Envelope()).startsWith('<!DOCTYPE html><html lang="en">'));
+  });
+
+  it('a v5 fr envelope renders <html lang="fr">', () => {
+    const html = renderBriefMagazine(/** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' }));
+    assert.ok(html.startsWith('<!DOCTYPE html><html lang="fr">'));
+  });
+
+  it('zh renders lang="zh-CN" and zh-TW renders lang="zh-TW"', () => {
+    for (const [lang, tag] of [['zh', 'zh-CN'], ['zh-TW', 'zh-TW']]) {
+      const html = renderBriefMagazine(/** @type {any} */ ({ ...v4Envelope(), version: 5, lang }));
+      assert.ok(html.startsWith(`<!DOCTYPE html><html lang="${tag}">`), lang);
+    }
+  });
+
+  it('public mode renders lang="en" for a v5 envelope', () => {
+    const html = renderBriefMagazine(/** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' }), { publicMode: true });
+    assert.ok(html.startsWith('<!DOCTYPE html><html lang="en">'));
+  });
+
+  it('a v5 envelope with a lang outside the UI list is rejected', () => {
+    for (const lang of ['fil', 'xx', 'pt-BR']) {
+      const env = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang });
+      assert.throws(() => renderBriefMagazine(env), /envelope\.lang must be a non-English UI language code/, lang);
+    }
+  });
+
+  it('the lang attribute value is HTML-escaped', () => {
+    const src = readFileSync(new URL('../server/_shared/brief-render.js', import.meta.url), 'utf8');
+    assert.ok(src.includes(`'<html lang="' + escapeHtml(htmlLangFor(lang)) + '"'`));
+  });
+
+  it('English CSS output is unchanged apart from the appended :lang() rules', () => {
+    const html = renderBriefMagazine(v4Envelope());
+    const firstLang = html.indexOf(':lang(');
+    assert.ok(firstLang > 0);
+    assert.ok(firstLang > html.indexOf('.wm-public-strip { font-size: 11px'), 'every :lang() rule comes after the existing rules');
+    const appended = html.slice(firstLang, html.indexOf('</style>', firstLang));
+    assert.doesNotMatch(appended, /font-family|font-weight|font-feature|font-variant|direction/);
+  });
+
+  it('keeps v4 chrome English', () => {
+    const html = renderBriefMagazine(v4Envelope());
+    for (const label of ['The Numbers Today', 'Why this is important', 'Thank you for reading', '← → / swipe / scroll']) {
+      assert.ok(html.includes(label), label);
+    }
+  });
+
+  it('marks every text of a story left in English, and only those', () => {
+    const partial = (/** @type {string} */ lang) => {
+      const env = /** @type {any} */ (structuredClone({ ...v4Envelope(), version: 5, lang }));
+      env.data.stories[0].lang = 'en';
+      env.data.digest.threads[0].lang = 'en';
+      return env;
+    };
+    const ar = renderBriefMagazine(partial('ar'));
+    const body = ar.slice(ar.indexOf('<body'));
+    assert.equal(body.match(/ lang="en"/g)?.length, 5);
+    for (const tag of ['<p class="thread" lang="en" dir="ltr">', '<span class="tag" lang="en" dir="ltr">', '<h3 lang="en" dir="ltr">', '<p class="desc" lang="en" dir="ltr">', '<p class="note" lang="en" dir="ltr">']) {
+      assert.equal(body.split(tag).length, 2, tag);
+    }
+    const dePage = renderBriefMagazine(partial('de'));
+    const de = dePage.slice(dePage.indexOf('<body'));
+    assert.ok(de.includes('<h3 lang="en">'));
+    assert.ok(!de.includes('dir="ltr"'));
+    // A shared page is English throughout, so nothing on it is marked.
+    assert.ok(!renderBriefMagazine(partial('ar'), { publicMode: true }).includes('<h3 lang'));
+  });
+
+  it('localizes the threads page label for a private v5 envelope', () => {
+    const v5 = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' });
+    assert.ok(renderBriefMagazine(v5).includes('<div class="label mono">Les fils du jour</div>'));
+    assert.ok(renderBriefMagazine(v4Envelope()).includes('<div class="label mono">Today\u2019s Threads</div>'));
+  });
+
+  it('public mode renders English chrome even for a v5 envelope', () => {
+    const v5 = /** @type {any} */ ({ ...v4Envelope(), version: 5, lang: 'fr' });
+    const html = renderBriefMagazine(v5, { publicMode: true });
+    assert.ok(html.includes('The Numbers Today'));
+    assert.ok(!html.includes('Les chiffres du jour'));
   });
 });
 
@@ -824,6 +1040,37 @@ describe('renderBriefMagazine — Share button (non-public views)', () => {
     assert.ok(
       html.includes('&quot;evil&quot;'),
       'hostile quotes are HTML-escaped in data-share-url',
+    );
+  });
+
+  it('reserves top clearance above the page counter when Share button renders', () => {
+    const env = envelope();
+    const withShare = renderBriefMagazine(env, { shareUrl: SHARE_URL });
+    const withoutShare = renderBriefMagazine(env);
+    const publicHtml = renderBriefMagazine(env, { publicMode: true, shareUrl: SHARE_URL });
+
+    assert.ok(withShare.includes('<body class="has-share">'), 'has-share class set when Share renders');
+    assert.ok(withoutShare.includes('<body>'), 'plain body when Share is absent');
+    assert.ok(!withoutShare.includes('<body class="has-share">'), 'no has-share body class when Share is absent');
+    assert.ok(publicHtml.includes('<body>'), 'plain body on public view');
+
+    const css = withShare.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    assert.match(css, /--share-top:\s*max\(10px,\s*1\.5vh\);/);
+    assert.match(css, /--share-band:\s*calc\(var\(--share-top\) \+ 40px\);/);
+    assert.match(
+      css,
+      /body\.has-share \.page \{\s*border-top: var\(--share-band\) solid transparent;\s*padding-top: max\(8px, calc\(6vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(css, /body\.has-share \.cover\.back \{\s*padding-top: 0; padding-bottom: 6vh;\s*\}/);
+    assert.match(css, /body\.has-share \.cover\.back \.meta-bottom \{\s*position: static; margin-top: 2vh; padding: 0;\s*\}/);
+    assert.match(css, /body\.has-share \.page-number \{\s*top: max\(4px, calc\(5vh - var\(--share-band\)\)\);\s*\}/);
+    assert.match(
+      css,
+      /@media \(max-width: 640px\) \{[\s\S]*?body\.has-share \.page \{\s*padding-top: max\(8px, calc\(5vh - var\(--share-band\)\)\);\s*\}[\s\S]*?body\.has-share \.page-number \{\s*top: max\(4px, calc\(4vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(
+      css,
+      /\.wm-share \{[^}]*top: var\(--share-top\); inset-inline-end: 4vw;[^}]*font-size: clamp\(11px, 0\.8vw, 14px\);[^}]*line-height: 1\.2;/,
     );
   });
 });

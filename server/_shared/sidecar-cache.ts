@@ -21,8 +21,6 @@ const store = new Map<string, CacheEntry>();
 let totalBytes = 0;
 let sweepTimer: ReturnType<typeof setInterval> | null = null;
 
-let hitCount = 0;
-let missCount = 0;
 
 function startSweepIfNeeded(): void {
   if (sweepTimer) return;
@@ -58,39 +56,37 @@ function evictLRU(incomingSize = 0): void {
 export function sidecarCacheGet(key: string): unknown | null {
   const entry = store.get(key);
   if (!entry) {
-    missCount++;
     return null;
   }
   if (entry.expiresAt <= Date.now()) {
     totalBytes -= entry.size;
     store.delete(key);
-    missCount++;
     return null;
   }
   // Move to end for LRU (re-insert)
   store.delete(key);
   store.set(key, entry);
-  hitCount++;
   return JSON.parse(entry.value);
 }
 
 export function sidecarCacheSetIfAbsent(key: string, value: unknown, ttlSeconds: number): boolean {
   const existing = store.get(key);
   if (existing && existing.expiresAt > Date.now()) return false;
-  sidecarCacheSet(key, value, ttlSeconds);
-  return true;
+  return sidecarCacheSet(key, value, ttlSeconds);
 }
 
-export function sidecarCacheSet(key: string, value: unknown, ttlSeconds: number): void {
+export function sidecarCacheSet(key: string, value: unknown, ttlSeconds: number): boolean {
+  if (!Number.isFinite(ttlSeconds)) return false;
   const clamped = Math.max(MIN_TTL_S, Math.min(MAX_TTL_S, ttlSeconds));
   const json = JSON.stringify(value);
+  if (typeof json !== 'string') return false;
   // Rough byte estimate: JS strings are UTF-16 (2 bytes per code unit).
   // Overestimates for ASCII-heavy JSON; effective limits are ~half the stated max.
   const size = json.length * 2;
 
   if (size > MAX_SINGLE_VALUE_BYTES) {
     console.warn(`[sidecar-cache] rejecting key "${key}": ${(size / 1024 / 1024).toFixed(1)} MB exceeds 2 MB limit`);
-    return;
+    return false;
   }
 
   // Remove old entry if exists
@@ -113,8 +109,5 @@ export function sidecarCacheSet(key: string, value: unknown, ttlSeconds: number)
   totalBytes += size;
 
   startSweepIfNeeded();
-}
-
-export function sidecarCacheStats(): { entries: number; bytes: number; hits: number; misses: number } {
-  return { entries: store.size, bytes: totalBytes, hits: hitCount, misses: missCount };
+  return true;
 }

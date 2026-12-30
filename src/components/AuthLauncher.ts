@@ -5,12 +5,12 @@ import { openSignIn, openSignUp } from '@/services/clerk';
  * Replaces the custom OTP modal. Clerk handles all UI.
  */
 export class AuthLauncher {
-  public open(): void {
-    openSignIn();
+  public open(): Promise<void> {
+    return openSignIn();
   }
 
-  public openSignUp(): void {
-    openSignUp();
+  public openSignUp(): Promise<void> {
+    return openSignUp();
   }
 
   public close(): void {

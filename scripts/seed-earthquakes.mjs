@@ -7,9 +7,12 @@
 //   - startCommand: node seed-earthquakes.mjs
 //   - Cron schedule: "*/5 * * * *" (every 5min UTC)
 
-import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
+import {
+  loadEnvFile, CHROME_UA, httpRetryError, readSeedSnapshot, resolveProxyForConnect, runSeed, writeExtraKey,
+} from './_seed-utils.mjs';
 import {
   EARTHQUAKES_MAX_CONTENT_AGE_MIN,
+  EARTHQUAKE_PROVIDERS_KEY,
   NRCAN_ATOM_URL,
   earthquakesAfterPublish,
   earthquakesContentMeta,
@@ -18,12 +21,15 @@ import {
   fetchNrcanAtom,
   parseUsgsGeojson,
 } from './seismology/nrcan-atom.mjs';
+import { fetchEmscCatalog } from './seismology/emsc-geojson.mjs';
+import { earthquakeHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
 
 const USGS_FEED_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson';
 const CANONICAL_KEY = 'seismology:earthquakes:v1';
-const CACHE_TTL = 21600; // 6h — 6x the 1h cron interval (was 2x = survived only 1 missed run)
+const LOCK_TTL_MS = 120_000;
+const CACHE_TTL = 21600; // 6h storage; provider reuse and health remain bounded to 30 minutes.
 
 // Seismic scoring intentionally uses only high-signal nuclear-test centroids.
 // Broader registry entries such as missile ranges, exercises, or one-off low-signal
@@ -85,16 +91,37 @@ async function fetchUsgs(fetchFn) {
     headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
     signal: AbortSignal.timeout(15_000),
   });
-  if (!resp.ok) throw new Error(`USGS API error: ${resp.status}`);
+  if (!resp.ok) {
+    await resp.body?.cancel?.();
+    throw httpRetryError(resp, { remainingBudgetMs: 2_000 });
+  }
   return parseUsgsGeojson(await resp.json());
 }
 
-async function fetchEarthquakes() {
-  const cache = new Map();
+// Written only while this run still holds the seed lock, so a delayed run cannot
+// overwrite a newer run's corrections.
+function writeProviderSnapshots(snapshots, lockFence) {
+  return writeExtraKey(EARTHQUAKE_PROVIDERS_KEY, snapshots, CACHE_TTL, undefined, { lockFence });
+}
+
+async function fetchEarthquakes({ runId }) {
+  const previousSources = await readSeedSnapshot(EARTHQUAKE_PROVIDERS_KEY);
   const merged = await fetchMergedEarthquakes({
+    previousSources,
     fetchUsgs: () => fetchUsgs(globalThis.fetch),
-    fetchNrcan: () => fetchNrcanAtom({ fetchFn: globalThis.fetch, cache, url: NRCAN_ATOM_URL }),
+    fetchNrcan: () => fetchNrcanAtom({
+      fetchFn: globalThis.fetch, proxyAuth: resolveProxyForConnect(), url: NRCAN_ATOM_URL,
+    }),
+    fetchEmsc: () => fetchEmscCatalog({ fetchFn: globalThis.fetch }),
   });
+  // runSeed publishes nothing when no event is left, and skips beforePublish with
+  // it. Save the corrections here, or a later outage would bring a withdrawn
+  // event back.
+  if (!merged.earthquakes.length) {
+    await writeProviderSnapshots(merged._providerSnapshots, {
+      lockKey: 'seed-lock:seismology:earthquakes', runId, ttlMs: LOCK_TTL_MS,
+    });
+  }
   return {
     ...merged,
     earthquakes: merged.earthquakes.map(enrichWithTestSite),
@@ -113,14 +140,18 @@ export function declareRecords(data) {
 runSeed('seismology', 'earthquakes', CANONICAL_KEY, fetchEarthquakes, {
   validateFn: validate,
   ttlSeconds: CACHE_TTL,
-  sourceVersion: 'usgs-4.5-week-nrcan-atom-v1',
+  lockTtlMs: LOCK_TTL_MS,
+  sourceVersion: 'usgs-4.5-week-nrcan-atom-emsc-v1',
   declareRecords,
   schemaVersion: 1,
   maxStaleMin: 30,
   contentMeta: earthquakesContentMeta,
   maxContentAgeMin: EARTHQUAKES_MAX_CONTENT_AGE_MIN,
   publishTransform: earthquakesPublishTransform,
-  afterPublish: earthquakesAfterPublish,
+  // Persist recovery state before replacing the canonical payload. A failed
+  // state write must not leave a partial publication under old success metadata.
+  beforePublish: (data, { lockFence }) => writeProviderSnapshots(data._providerSnapshots, lockFence),
+  afterPublish: withHistoryAfterPublish(earthquakesAfterPublish, earthquakeHistoryAfterPublish),
 }).catch((err) => {
   const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
   process.exit(1);

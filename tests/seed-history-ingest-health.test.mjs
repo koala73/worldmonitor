@@ -23,6 +23,7 @@
 import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import sovereignStatus from '../scripts/shared/sovereign-status.json' with { type: 'json' };
+import { CII_RISK_SCORES_META_KEY, healthyCiiInputs } from './helpers/health-pipeline-fixture.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = {
@@ -41,7 +42,7 @@ process.env.WORLDMONITOR_VALID_KEYS = 'test-key';
 process.env.RESILIENCE_PILLAR_COMBINE_ENABLED = 'true';
 process.env.RESILIENCE_SCHEMA_V2_ENABLED = 'true';
 
-const RESILIENCE_INTERVAL_PROBE_KEY = 'resilience:intervals:v11:US';
+const RESILIENCE_INTERVAL_PROBE_KEY = 'resilience:intervals:v13:US';
 const RESILIENCE_INTERVAL_METHODOLOGY = 'weight-perturbation-sensitivity-v3';
 const EDUCATION_META_KEY = 'seed-meta:resilience:education-attainment';
 const EDUCATION_DATA_KEY = 'resilience:education-attainment:v1';
@@ -53,6 +54,7 @@ const {
   appendSeedHistory,
   makeSeedHistoryAfterPublish,
   HISTORY_INGEST_ALARM_AFTER_FAILURES,
+  HISTORY_INGEST_RUN_RECEIPT_TTL_SECONDS,
   HISTORY_INGEST_SOURCE_VERSION,
   HISTORY_INGEST_TTL_SECONDS,
   describeHistoryAppendOutcome,
@@ -60,6 +62,7 @@ const {
   historyIngestErrorCode,
   historyIngestHealthKey,
   historyIngestMetaKey,
+  historyIngestRunReceiptKey,
   projectHistoryIngestHealth,
   recordHistoryIngestHealth,
 } = await import('../scripts/_seed-history.mjs');
@@ -81,7 +84,17 @@ const AT = Date.UTC(2026, 6, 28, 12, 0, 0);
 const MINUTE = 60_000;
 
 /** One successful relay append. */
-const SUCCESS = { inserted: 7, skipped: 3, chunks: 1, abandoned: 0, failedChunks: 0 };
+const SUCCESS = {
+  inserted: 7,
+  skipped: 3,
+  retracted: 0,
+  chunks: 1,
+  abandoned: 0,
+  failedChunks: 0,
+  inputRecords: 10,
+  normalizedRecords: 10,
+  droppedRecords: 0,
+};
 
 function project(previous, { result = null, error = null, at = AT, runId = 'run-1' } = {}) {
   return projectHistoryIngestHealth(previous, {
@@ -112,6 +125,9 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(record.lastHealthyAt, AT);
     assert.equal(record.lastInserted, 7);
     assert.equal(record.lastDeduped, 3);
+    assert.equal(record.lastInputRecords, 10);
+    assert.equal(record.lastNormalizedRecords, 10);
+    assert.equal(record.lastDroppedRecords, 0);
     assert.equal(record.lastErrorCode, null);
 
     assert.equal(meta.fetchedAt, AT);
@@ -148,6 +164,7 @@ describe('projectHistoryIngestHealth', () => {
       'ok',
       'one failed tick is not yet the prolonged failure worth alarming on',
     );
+    assert.equal(first.meta.errorCode, undefined);
 
     const second = project(first.record, {
       result: null,
@@ -158,6 +175,7 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(second.meta.fetchedAt, AT);
     assert.equal(second.meta.sourceState, 'degraded');
     assert.equal(second.meta.lastErrorCode, 'http_401');
+    assert.equal(second.meta.errorCode, 'HTTP_401');
     assert.equal(second.record.lastErrorReason, 'intel-history relay returned HTTP 401: unauthorized');
 
     assert.equal(
@@ -199,6 +217,7 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(recovered.meta.fetchedAt, AT + 2 * MINUTE);
     assert.equal(recovered.record.lastErrorCode, 'http_401');
     assert.equal(recovered.record.lastErrorAt, AT + MINUTE);
+    assert.equal(recovered.meta.errorCode, undefined);
   });
 
   it('ignores a corrupt or non-object previous record instead of throwing', () => {
@@ -257,13 +276,10 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(meta.sourceState, 'ok');
   });
 
-  it('escalates a collector that loses chunks on every run', () => {
+  it('escalates repeated chunk losses without reporting an earlier failure code', () => {
     const lossy = { inserted: 4, skipped: 0, chunks: 1, abandoned: 0, failedChunks: 2 };
-
-    // Never a hard failure — every run reaches the relay and delivers
-    // something, so the total-failure counter alone would sit at zero forever
-    // while records are dropped on every tick.
-    let state = project(null, { result: SUCCESS }).record;
+    const previousFailure = project(null, { error: relayRejection(502), at: AT - MINUTE }).record;
+    let state = project(previousFailure, { result: SUCCESS }).record;
     let projected;
     for (let tick = 1; tick <= 2; tick++) {
       projected = project(state, { result: lossy, at: AT + tick * MINUTE });
@@ -278,6 +294,26 @@ describe('projectHistoryIngestHealth', () => {
       'the relay is reachable, so this is not staleness',
     );
     assert.equal(projected.meta.sourceState, 'degraded', 'but the loss must surface');
+    assert.equal(projected.meta.lastErrorCode, 'http_502');
+    assert.equal(projected.meta.errorCode, undefined);
+  });
+
+  it('records pre-upload drops without changing the scheduled health policy', () => {
+    const droppedBeforeUpload = {
+      ...SUCCESS,
+      inputRecords: 11,
+      normalizedRecords: 10,
+      droppedRecords: 1,
+    };
+    const first = project(null, { result: droppedBeforeUpload });
+    const second = project(first.record, {
+      result: droppedBeforeUpload,
+      at: AT + MINUTE,
+    });
+
+    assert.equal(second.record.lastDroppedRecords, 1);
+    assert.equal(second.record.consecutiveFailures, 0);
+    assert.equal(second.meta.sourceState, 'ok');
   });
 
   it('lets a clean run clear a lossy streak', () => {
@@ -316,6 +352,7 @@ describe('projectHistoryIngestHealth', () => {
       'degraded',
       'no threshold: a variable is either configured or it is not',
     );
+    assert.equal(meta.errorCode, 'CONFIG_REMOVED');
   });
 
   it('keeps a never-provisioned deployment silent', () => {
@@ -363,15 +400,24 @@ describe('historyIngestErrorCode', () => {
  * Upstash stub. `getResult` is the raw string the record GET returns (null =
  * key absent). Captures every pipeline body so key names and TTLs are testable.
  */
-function stubUpstash({ getResult = null, getStatus = 200, pipelineStatus = 200, pipelineBody } = {}) {
+function stubUpstash({
+  getResult = null,
+  getStatus = 200,
+  pipelineStatus = 200,
+  pipelineBody,
+  pipelineBodies,
+} = {}) {
   const calls = { gets: [], pipelines: [] };
   const fetchImpl = async (url, init) => {
     if (String(url).includes('/pipeline')) {
-      calls.pipelines.push(JSON.parse(init.body));
+      const commands = JSON.parse(init.body);
+      calls.pipelines.push(commands);
       return {
         ok: pipelineStatus >= 200 && pipelineStatus < 300,
         status: pipelineStatus,
-        json: async () => pipelineBody ?? [{ result: 'OK' }, { result: 'OK' }, { result: 'OK' }],
+        json: async () => pipelineBodies?.[calls.pipelines.length - 1]
+          ?? pipelineBody
+          ?? commands.map(() => ({ result: 'OK' })),
       };
     }
     calls.gets.push(String(url));
@@ -414,6 +460,7 @@ describe('recordHistoryIngestHealth', () => {
     assert.match(calls.gets[0], /intel-history%3Aingest-health%3Aconflict%3Aacled-intel%3Av1$/);
 
     assert.equal(calls.pipelines.length, 1);
+    assert.equal(calls.pipelines[0].length, 3, 'scheduled runs do not create run receipts');
     const [recordCmd, metaCmd, activationCmd] = calls.pipelines[0];
 
     assert.deepEqual(recordCmd.slice(0, 2), ['SET', historyIngestHealthKey(DOMAIN, RESOURCE)]);
@@ -436,6 +483,81 @@ describe('recordHistoryIngestHealth', () => {
       ['SET', historyIngestActivationKey(DOMAIN, RESOURCE), '1'],
       'the activation marker carries NO TTL: it must outlive the 7-day record',
     );
+  });
+
+  it('writes bounded run-scoped receipts for one-off recovery only', async () => {
+    const receipts = [];
+    for (const runId of ['run-9', 'run-10']) {
+      const { fetchImpl, calls } = stubUpstash();
+      await recordHistoryIngestHealth(
+        { domain: DOMAIN, resource: RESOURCE, runId, result: SUCCESS },
+        { env: { ...ENV, WM_ONE_OFF_HISTORY_RECEIPT: '1' }, fetchImpl, now: () => AT },
+      );
+      assert.equal(calls.pipelines.length, 2);
+      assert.equal(calls.pipelines[0].length, 3, 'shared health must land before the receipt');
+      assert.equal(calls.pipelines[1].length, 1, 'the receipt uses a separate confirmed write');
+      receipts.push(calls.pipelines[1][0]);
+    }
+
+    assert.notEqual(receipts[0][1], receipts[1][1]);
+    assert.deepEqual(receipts[0].slice(0, 2), [
+      'SET',
+      historyIngestRunReceiptKey(DOMAIN, RESOURCE, 'run-9'),
+    ]);
+    assert.equal(JSON.parse(receipts[0][2]).lastRunId, 'run-9');
+    assert.deepEqual(receipts[0].slice(3), ['EX', HISTORY_INGEST_RUN_RECEIPT_TTL_SECONDS]);
+  });
+
+  it('does not write a one-off receipt when the shared pipeline partially fails', async () => {
+    const { fetchImpl, calls } = stubUpstash({
+      pipelineBodies: [[
+        { error: 'ERR record rejected' },
+        { result: 'OK' },
+        { result: 'OK' },
+      ]],
+    });
+
+    const { value, warns } = await withCapturedWarn(() => recordHistoryIngestHealth(
+      { domain: DOMAIN, resource: RESOURCE, runId: 'run-partial', result: SUCCESS },
+      { env: { ...ENV, WM_ONE_OFF_HISTORY_RECEIPT: '1' }, fetchImpl, now: () => AT },
+    ));
+
+    assert.equal(value, null);
+    assert.equal(warns.length, 1);
+    assert.match(warns[0], /pipeline command failed/);
+    assert.equal(calls.pipelines.length, 1, 'a failed shared write must stop before the receipt request');
+    assert.equal(
+      calls.pipelines.flat().some((command) => command[1] === historyIngestRunReceiptKey(
+        DOMAIN,
+        RESOURCE,
+        'run-partial',
+      )),
+      false,
+    );
+  });
+
+  it('does not write a one-off receipt for malformed or incomplete shared results', async () => {
+    for (const pipelineBody of [
+      [],
+      {},
+      [{ result: 'OK' }],
+      [null, { result: 'OK' }, { result: 'OK' }],
+      [{ result: 'OK' }, {}, { result: 'OK' }],
+      [{ result: 'OK' }, { result: 'OK' }, { result: null }],
+      [{ result: 'QUEUED' }, { result: 'OK' }, { result: 'OK' }],
+    ]) {
+      const { fetchImpl, calls } = stubUpstash({ pipelineBody });
+
+      const { value, warns } = await withCapturedWarn(() => recordHistoryIngestHealth(
+        { domain: DOMAIN, resource: RESOURCE, runId: 'run-malformed', result: SUCCESS },
+        { env: { ...ENV, WM_ONE_OFF_HISTORY_RECEIPT: '1' }, fetchImpl, now: () => AT },
+      ));
+
+      assert.equal(value, null);
+      assert.equal(warns.length, 1);
+      assert.equal(calls.pipelines.length, 1, 'unconfirmed shared writes must stop before the receipt');
+      assert.equal(calls.pipelines[0].length, 3);
+    }
   });
 
   it('continues the failure streak from the persisted record', async () => {
@@ -770,6 +892,70 @@ const COLLECTORS = [
     collectorMetaKey: 'seed-meta:energy:intelligence',
     collectorDataKey: 'energy:intelligence:feed:v1',
   },
+  // #11245 collectors (scripts/_intel-history-collectors.mjs).
+  {
+    domain: 'conflict',
+    resource: 'ucdp-events',
+    healthName: 'intelHistoryIngestConflictUcdp',
+    seedHealthDomain: 'intel-history:conflict:ucdp-events',
+    collectorHealthName: 'ucdpEvents',
+    collectorMetaKey: 'seed-meta:conflict:ucdp-events',
+    collectorDataKey: 'conflict:ucdp-events:v1',
+  },
+  {
+    domain: 'unrest',
+    resource: 'events',
+    healthName: 'intelHistoryIngestUnrestEvents',
+    seedHealthDomain: 'intel-history:unrest:events',
+    collectorHealthName: 'unrestEvents',
+    collectorMetaKey: 'seed-meta:unrest:events',
+    collectorDataKey: 'unrest:events:v1',
+  },
+  {
+    domain: 'cyber',
+    resource: 'threats',
+    healthName: 'intelHistoryIngestCyberThreats',
+    seedHealthDomain: 'intel-history:cyber:threats',
+    collectorHealthName: 'cyberThreats',
+    collectorMetaKey: 'seed-meta:cyber:threats',
+    collectorDataKey: 'cyber:threats-bootstrap:v2',
+  },
+  {
+    domain: 'maritime',
+    resource: 'portwatch-disruptions',
+    healthName: 'intelHistoryIngestMaritimePortwatch',
+    seedHealthDomain: 'intel-history:maritime:portwatch-disruptions',
+    collectorHealthName: 'portwatchDisruptions',
+    collectorMetaKey: 'seed-meta:portwatch:disruptions',
+    collectorDataKey: 'portwatch:disruptions:active:v1',
+  },
+  {
+    domain: 'natural',
+    resource: 'earthquakes',
+    healthName: 'intelHistoryIngestNaturalEarthquakes',
+    seedHealthDomain: 'intel-history:natural:earthquakes',
+    collectorHealthName: 'earthquakes',
+    collectorMetaKey: 'seed-meta:seismology:earthquakes',
+    collectorDataKey: 'seismology:earthquakes:v1',
+  },
+  {
+    domain: 'natural',
+    resource: 'events',
+    healthName: 'intelHistoryIngestNaturalEvents',
+    seedHealthDomain: 'intel-history:natural:events',
+    collectorHealthName: 'naturalEvents',
+    collectorMetaKey: 'seed-meta:natural:events',
+    collectorDataKey: 'natural:events:v1',
+  },
+  {
+    domain: 'aviation',
+    resource: 'intl',
+    healthName: 'intelHistoryIngestAviationIntl',
+    seedHealthDomain: 'intel-history:aviation:intl',
+    collectorHealthName: 'intlDelays',
+    collectorMetaKey: 'seed-meta:aviation:intl',
+    collectorDataKey: 'aviation:delays:intl:v3',
+  },
 ];
 
 describe('registration parity', () => {
@@ -893,6 +1079,7 @@ describe('a prolonged relay rejection is visible in /api/health', () => {
       });
 
       assert.equal(ingest.status, 'SEED_ERROR', 'the store is silently receiving nothing');
+      assert.equal(ingest.errorCode, 'HTTP_401');
       assert.equal(
         canonical.status,
         'OK',
@@ -1003,6 +1190,7 @@ describe('a prolonged relay rejection is visible in /api/health', () => {
 
 describe('a prolonged relay rejection is visible in /api/seed-health', () => {
   const PREDICTION_META_KEY = 'seed-meta:prediction:markets';
+  const CHINA_DECISION_META_KEY = 'seed-meta:intelligence:china-decision-signals';
 
   /**
    * Answer every seed-meta GET with a fresh, healthy record so the assertions
@@ -1091,7 +1279,38 @@ describe('a prolonged relay rejection is visible in /api/seed-health', () => {
             }),
           };
         }
-        return { result: JSON.stringify({ fetchedAt: Date.now(), recordCount: 10_000 }) };
+        if (key === CHINA_DECISION_META_KEY) {
+          const now = Date.now();
+          return { result: JSON.stringify({
+            fetchedAt: now,
+            recordCount: 6,
+            groupStates: Object.fromEntries([
+              'macro',
+              'policy-enforcement',
+              'cross-strait-activity',
+              'corporate-disclosures',
+              'corridor-conditions',
+              'activity-nowcast',
+            ].map((id) => [id, 'available'])),
+            groupCounts: {
+              populated: 6,
+              partial: 0,
+              stale: 0,
+              unavailable: 0,
+              healthyQuiet: 0,
+              operationallyCovered: 6,
+            },
+            unavailableCauses: {},
+            lastDecisionCoverageSuccessAt: now,
+          }) };
+        }
+        return { result: JSON.stringify({
+          fetchedAt: Date.now(),
+          recordCount: 10_000,
+          rankableRecordCount: 10_000,
+          redistributionPolicyVersion: 1,
+          ...(key === CII_RISK_SCORES_META_KEY ? { inputs: healthyCiiInputs() } : {}),
+        }) };
       });
       return new Response(JSON.stringify(results), {
         status: 200,

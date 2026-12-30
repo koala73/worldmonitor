@@ -11,6 +11,10 @@
 // portwatch bundle and lets it run on an interval appropriate to the
 // ~10-day upstream dataset lag.
 //
+// Since 2026-12-15 the seeder reads the Hub's CSV exports of both layers first
+// and queries ArcGIS only for what a current export does not cover, so the
+// per-run query caps below describe the fallback path.
+//
 // Railway service settings checklist (after merge):
 //   1. Service: seed-bundle-portwatch-port-activity
 //   2. Builder: DOCKERFILE, dockerfilePath: Dockerfile.seed-bundle-portwatch-port-activity
@@ -18,9 +22,10 @@
 //      feedback_railway_dockerfile_autodetect_overrides_builder.md)
 //   4. Cron schedule: "0 */12 * * *" (twice daily, UTC). Each run caps
 //      cold refreshes at 30 countries to stay inside the ArcGIS and container
-//      budgets. A 12h trigger lets a 54-country upstream advance recover in
-//      two runs (~24h) instead of two daily runs (~48h), while the interval
-//      gate below still prevents rapid-fire manual retriggers.
+//      budgets. Publish complete rolling coverage using validated country
+//      caches below the seven-day hard expiry, without requiring every country
+//      to match today's upstream date. This lets a sweep finish in about three
+//      days without quadrupling daily activity or proxy fallback work.
 //   5. Env vars (copy from existing seed services):
 //      UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
 //      PROXY_URL (for 429 fallback)

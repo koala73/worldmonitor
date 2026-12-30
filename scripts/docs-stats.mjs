@@ -16,7 +16,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { buildSourceAttributionStats } from './source-attribution.mjs';
 import { extractAssignedObjectBlock } from './lib/js-source-structure.mjs';
 
@@ -282,7 +282,12 @@ function parseMcpAppsInventory({
   if (!registryBlockMatch) {
     throw new Error('docs-stats: could not parse UI_RESOURCE_REGISTRY');
   }
-  const registryEntries = [...registryBlockMatch[1].matchAll(
+  const registryBody = [registryBlockMatch[1], ...[...uiRegistrySource.matchAll(/UI_RESOURCE_LIST_RESPONSE\.push\(\{([\s\S]*?)\}\);/g)].map(match => match[1])].join('\n');
+  const loaderSource = read('api/mcp/ui/news-dashboard-app.ts');
+  for (const [, name, uri] of loaderSource.matchAll(/^export\s+const\s+(\w+_UI_URI)\s*=\s*'([^']+)';/gm)) {
+    if (new RegExp(`\\b${name}\\b`).test(registryBody)) uiConstToUri.set(name, uri);
+  }
+  const registryEntries = [...registryBody.matchAll(
     /uri:\s*(\w+_UI_URI),\s*\n\s*name:\s*'((?:\\'|[^'])*)',\s*\n\s*description:\s*\n\s*'((?:\\'|[^'])*)',/g,
   )].map((m) => ({
     uriConst: m[1],
@@ -299,8 +304,11 @@ function parseMcpAppsInventory({
   }
 
   const toolLinks = [];
-  for (const source of [rpcToolsSource, cacheToolsSource]) {
-    for (const block of findTopLevelObjectBlocks(source)) {
+  const compiledToolSources = [];
+  if (uiConstToUri.has('NEWS_DASHBOARD_UI_URI')) compiledToolSources.push(read('api/mcp/registry/news-dashboard.ts'));
+  if (uiConstToUri.has('COUNTRY_VIEW_UI_URI')) compiledToolSources.push(read('api/mcp/registry/country-view.ts'));
+  for (const source of [rpcToolsSource, cacheToolsSource, ...compiledToolSources]) {
+    for (const block of (compiledToolSources.includes(source) ? source.split(/(?=^ {2}name:)/m) : findTopLevelObjectBlocks(source))) {
       const name = block.match(/^\s+name:\s*'([^']+)'/m)?.[1];
       const uriConst = block.match(/^\s+_uiResourceUri:\s*(\w+_UI_URI),/m)?.[1];
       if (name && uriConst) {
@@ -525,6 +533,7 @@ function parseBootstrapKeyTiers(source = read('shared/bootstrap-tier-keys.js')) 
     ['fast', 'FAST_KEY_NAMES'],
     ['slow', 'SLOW_KEY_NAMES'],
     ['on-demand', 'ON_DEMAND_KEY_NAMES'],
+    ['on-demand', 'SLOW_SIZED_ON_DEMAND_KEY_NAMES'],
   ]) {
     const block = source.match(new RegExp(`const ${constName} = new Set\\(\\[([\\s\\S]*?)\\n\\]\\);`));
     if (!block) throw new Error(`docs-stats: could not parse ${constName} in shared/bootstrap-tier-keys.js`);
@@ -631,6 +640,12 @@ const HEALTH_REGISTRY_ACCOUNTED_MUTATIONS = [
   // -1: the iran-events sunset drops the key unless IRAN_EVENTS_ENABLED=true,
   // which defaults to false — so the documented (production) registry omits it.
   'delete BOOTSTRAP_KEYS.iranEvents;',
+  // -1: the strike-pressure tally (since CII v12) is produced by the same relay loop,
+  // so the same switch drops it from STANDALONE_KEYS.
+  'delete STANDALONE_KEYS.strikePressure;',
+  // -1: the v2 strike tally (CII v15 B3 shadow) runs in the same relay loop's
+  // shadow twin under the same switch.
+  'delete STANDALONE_KEYS.strikePressureV2;',
 ];
 
 const normalizeMutation = (line) => line.trim().replace(/\s+/g, ' ');
@@ -792,9 +807,15 @@ function parseHealthProbedKeys(rawSource = read('api/health.js')) {
   // key missed, one phantom invented) net to an identical count but not to an
   // identical set. computeStats stores only the counts: dumping 256 key names
   // into the committed stats.json would bury the claims it actually publishes.
+  for (const gated of ['strikePressure', 'strikePressureV2']) {
+    if (!standaloneKeys.includes(gated)) {
+      throw new Error(`docs-stats: STANDALONE_KEYS no longer declares ${gated}, so the sunset delete subtracts twice`);
+    }
+  }
   const effectiveBootstrap = [...bootstrapKeys, ...addedNames].filter((k) => k !== 'iranEvents');
+  const effectiveStandalone = standaloneKeys.filter((k) => k !== 'strikePressure' && k !== 'strikePressureV2');
   const bootstrap = bootstrapKeys.length + addedMarkets - 1;
-  const standalone = standaloneKeys.length;
+  const standalone = standaloneKeys.length - 2;
   if (effectiveBootstrap.length !== bootstrap) {
     throw new Error(`docs-stats: internal — bootstrap arithmetic (${bootstrap}) disagrees with its key list (${effectiveBootstrap.length})`);
   }
@@ -803,7 +824,7 @@ function parseHealthProbedKeys(rawSource = read('api/health.js')) {
     standalone,
     total: bootstrap + standalone,
     bootstrapKeys: effectiveBootstrap,
-    standaloneKeys,
+    standaloneKeys: effectiveStandalone,
   };
 }
 
@@ -932,26 +953,47 @@ function walk(rel, out = []) {
 // #6702: run a callback against a throwaway COPY of the repo tree. Probe
 // tests use this so they never mutate (or transiently create paths inside)
 // the real checkout a sibling test may be scanning concurrently.
-export async function withStatsRoot(fn) {
-  const { cpSync, mkdtempSync, rmSync } = await import('node:fs');
+export async function withStatsRoot(fn, { copyEntries = ['api', 'public'] } = {}) {
+  const { cpSync, mkdtempSync, rmSync, symlinkSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const sandbox = mkdtempSync(join(tmpdir(), 'wm-docs-stats-'));
   const previous = rootOverride;
   rootOverride = sandbox;
+  const copySet = new Set(copyEntries);
   try {
-    // Full tree minus the heavy/vendor directories: computeStats reads a
-    // wide surface (api/, docs/, src/, shared/, data/...), and a missing
-    // file throws rather than counting as zero.
+    // Symlink read-only top-level entries into the sandbox and only deep-copy
+    // the mutable entries (default: api/, public/). Keeps every computeStats
+    // surface intact while avoiding copying thousands of untouched files.
+    const SKIP_SANDBOX_DIRS = new Set([
+      'node_modules', '.git', 'target', 'tests', 'e2e', 'src-tauri',
+      'dist', 'dist-plugin', 'test-results', 'playwright-report', 'coverage',
+    ]);
     const entries = readdirSync(ROOT, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'target') {
+      if (SKIP_SANDBOX_DIRS.has(entry.name)) {
         continue;
       }
+      const srcPath = join(ROOT, entry.name);
+      const dstPath = join(sandbox, entry.name);
       try {
-        cpSync(join(ROOT, entry.name), join(sandbox, entry.name), { recursive: true });
+        if (copySet.has(entry.name)) {
+          cpSync(srcPath, dstPath, {
+            recursive: true,
+            filter: (from) => basename(from) !== 'node_modules',
+          });
+        } else {
+          try {
+            symlinkSync(srcPath, dstPath, entry.isDirectory() ? 'dir' : 'file');
+          } catch {
+            cpSync(srcPath, dstPath, {
+              recursive: true,
+              filter: (from) => basename(from) !== 'node_modules',
+            });
+          }
+        }
       } catch {
-        // A path that cannot be copied (platform link, transient state): the
-        // stat reports zero for whatever lived there, same as a repo
+        // A path that cannot be linked/copied (platform link, transient state):
+        // the stat reports zero for whatever lived there, same as a repo
         // without it.
       }
     }
@@ -975,7 +1017,7 @@ function dirHasFiles(rel) {
   return false;
 }
 
-function computeStats() {
+function computeStats({ sourceAttribution: suppliedAttribution } = {}) {
   const makefile = read('Makefile');
   const serverCard = parseJson('public/.well-known/mcp/server-card.json');
   const mcpApps = parseMcpAppsInventory();
@@ -1052,15 +1094,16 @@ function computeStats() {
   const freshnessSources = (metaBlock.match(/^\s+\w+:\s*\{\s*name:/gm) || []).length;
   const freshnessRequiredForRisk = (metaBlock.match(/requiredForRisk:\s*true/g) || []).length;
 
-  // ---- Feed definitions (src/config/feeds.ts) — floor metric ----
-  const feedDefinitions = (read('src/config/feeds.ts').match(/name:\s*'/g) || []).length;
+  // ---- Feed definitions (shared/news-catalog.json) ----
+  // One record per feed; a feed placed in several categories counts once.
+  const feedDefinitions = JSON.parse(read('scripts/shared/news-catalog.json')).feeds.length;
 
   // ---- Source attribution inventory (scripts/server/api/src URL contracts) ----
   // Keep this separate from the feed-label count: one provider can expose
   // several feed URLs, while a structured endpoint may never appear in the
   // curated-feed registry. The attribution checker owns manifest coverage;
   // docs-stats pins the public count surfaces to the same live number.
-  const sourceAttribution = buildSourceAttributionStats({ rootDir: rootOf() });
+  const sourceAttribution = suppliedAttribution ?? buildSourceAttributionStats({ rootDir: rootOf() });
 
   // ---- Operational source counts used by data-source and methodology docs ----
   const airportCount = (read('src/config/airports.ts').match(/\biata:\s*'/g) || []).length;
@@ -1300,28 +1343,66 @@ export function retainedExactContractCoverageFailures(contracts, observedContrac
     .map((contract) => `${contract.path}: retained exact count contract is missing or changed: ${contract.text}`);
 }
 
+export const AI_SEARCH_COVERAGE_HEADING = '## Data Coverage';
+export const AI_SEARCH_COVERAGE_OPEN = '<!-- generated:ai-search-coverage -->';
+export const AI_SEARCH_COVERAGE_CLOSE = '<!-- /generated:ai-search-coverage -->';
+
+/**
+ * Line span of the generated coverage block in public/ai-search.md.
+ *
+ * The scanner's rule is that *hand-authored* acquisition copy may not publish
+ * extensible inventory totals, because hand-maintained totals rot. This block
+ * is written by scripts/build-ai-search.mjs from the same registries that
+ * produce /sources/, and tests/ai-search-product-facts.test.mjs fails when the
+ * committed block drifts from the generator — so its figures are
+ * registry-derived by construction. #6736 removed the numerals instead, which
+ * made the one file written for AI citation uncitable (#6038). Every other
+ * line of the file, including the surrounding prose, stays in the scan.
+ *
+ * The span is delimited by explicit sentinels rather than inferred from the
+ * next `## ` heading: an editorial change with no relation to this gate —
+ * demoting `## Source Examples` to `###`, renaming it, moving it — would
+ * silently extend an inferred span over hand-authored prose and hand it a pass
+ * from a merge-blocking check. A self-describing span cannot drift that way,
+ * and an unbalanced or missing pair fails closed by scanning the whole file.
+ */
+function generatedCoverageLines(path, source) {
+  if (path !== 'public/ai-search.md') return null;
+  const lines = source.split('\n');
+  const start = lines.indexOf(AI_SEARCH_COVERAGE_OPEN);
+  const end = lines.indexOf(AI_SEARCH_COVERAGE_CLOSE);
+  if (start === -1 || end === -1 || end < start) return null;
+  // Only one pair may exist; a second open would mean two exempt regions.
+  if (lines.indexOf(AI_SEARCH_COVERAGE_OPEN, start + 1) !== -1) return null;
+  return { start, end };
+}
+
 export function validateVolatileInventoryClaims() {
   const retainedExactContracts = [
     { path: 'docs/signal-intelligence.mdx', text: /(?:3\+ source types|6\+ sources\/hour)/ },
     { path: 'docs/ai-intelligence.mdx', text: /8\+ feeds in 2 hours/ },
     { path: 'docs/data-sources.mdx', text: /Natural disasters from 3 sources/ },
     { path: 'docs/zh/data-sources.mdx', text: /来自 3 个数据源的自然灾害/ },
-    { path: 'docs/data-sources.mdx', text: /25 feed categories would have generated 25,000 edge invocations/ },
+    { path: 'docs/data-sources/news-and-feed-aggregation.mdx', text: /25 feed categories would have generated 25,000 edge invocations/ },
     { path: 'docs/tradingview-screener-integration.md', text: /41\/41 operations/ },
     { path: 'docs/api-versioning.mdx', text: /version 1 operation/ },
-    { path: 'docs/architecture.mdx', text: /protoc-gen-openapiv3.*OpenAPI 3\.1\.0 specs/ },
+    { path: 'docs/architecture-topics/api-contracts-and-bootstrap.mdx', text: /protoc-gen-openapiv3.*OpenAPI 3\.1\.0 specs/ },
     { path: 'docs/PRESS_KIT.md', text: /72 indicators, 21 active dimensions, 6 domains/ },
     { path: 'docs/documentation.mdx', text: /72 indicators across 21 active dimensions and 6 domains/ },
     { path: 'docs/features.mdx', text: /72 indicators across 21 active dimensions and 6 domains/ },
-    { path: 'docs/overview.mdx', text: /72 indicators across 21 active dimensions and 6 domains/ },
+    { path: 'docs/platform-evaluation.mdx', text: /72 indicators across 21 active dimensions and 6 domains/ },
     { path: 'public/llms-full.txt', text: /72 indicators across 21 active dimensions, 6 domains/ },
+    { path: 'public/llms.txt', text: /live in 190\+ countries/ },
+    { path: 'public/llms.txt', text: /structural resilience ranked for/ },
+    { path: 'index.html', text: /live in 190\+ countries/ },
+    { path: 'docs/about.mdx', text: /live in 190\+ countries/ },
     { path: 'blog-site/src/content/blog/country-instability-index-methodology-explained.md', text: /72 indicators, 21 active dimensions, and 6 domains/ },
     { path: 'blog-site/src/content/blog/country-resilience-index-methodology-explained.md', text: /72 indicators across 21 active dimensions and 6 domains/ },
     { path: 'blog-site/src/content/blog/country-resilience-index-methodology-explained.md', text: /six domains/i },
     { path: 'blog-site/src/content/blog/country-risk-monitoring-workflow-for-analysts.md', text: /72 indicators, 21 active dimensions, and 6 domains/ },
     // Fixed resilience schema. tests/resilience-doc-parity.test.mts derives
     // these values from the scorer registry and validates this exact page.
-    { path: 'docs/methodology/country-resilience-index.mdx', text: /196 countries using 72 indicators across 21 dimensions and 6 domains/ },
+    { path: 'docs/methodology/country-resilience-index.mdx', text: /\d+ of 196 countries ranked, using 72 indicators across 21 dimensions and 6 domains/ },
     { path: 'docs/methodology/country-resilience-index.mdx', text: /pillars\[\].*six domains/ },
     { path: 'docs/methodology/country-resilience-index.mdx', text: /72 indicators across 21 active dimensions and 6 domains.*3 pillars.*2 structurally-retired dimensions/ },
     { path: 'docs/methodology/country-resilience-index.mdx', text: /196-country public rankable universe.*72 indicators across 21 active dimensions and 6 domains.*2 structurally-retired dimensions/ },
@@ -1342,9 +1423,9 @@ export function validateVolatileInventoryClaims() {
     { path: 'docs/methodology/news-digest-and-briefing.mdx', text: /`high-event`.*\+5 sources/ },
     { path: 'docs/methodology/news-digest-and-briefing.mdx', text: /`sanctions-regulatory`.*\+5 sources/ },
     { path: 'docs/methodology/news-digest-and-briefing.mdx', text: /`med`.*\+5 sources/ },
-    { path: 'docs/mcp-tools-reference.mdx', text: /current four feeds, 5 is a compatibility safety threshold/ },
-    { path: 'docs/mcp-tools-reference.mdx', text: /across seven domains/ },
-    { path: 'docs/mcp-tools-reference.mdx', text: /between two airports/ },
+    { path: 'docs/mcp-tools/military-escalation.mdx', text: /current four feeds, 5 is a compatibility safety threshold/ },
+    { path: 'docs/mcp-tools/military-escalation.mdx', text: /across seven domains/ },
+    { path: 'docs/mcp-tools/movement-infrastructure.mdx', text: /between two airports/ },
     { path: 'docs/webcam-layer.mdx', text: /up to 4 webcams simultaneously/ },
     { path: 'docs/webcam-layer.mdx', text: /more than 4 webcams are pinned/ },
     { path: 'docs/webcam-layer.mdx', text: /Maximum 4 webcams can be active/ },
@@ -1353,7 +1434,7 @@ export function validateVolatileInventoryClaims() {
     // Fixed scoring universe: tests/chokepoint-scenario-doc-parity.test.mjs
     // derives the exact registry membership and validates this methodology.
     { path: 'docs/methodology/chokepoints.mdx', text: /13 monitored waterways/ },
-    { path: 'blog-site/src/content/blog/alerts-notification-channels-worldmonitor.md', text: /six channels/i },
+    { path: 'blog-site/src/content/blog/alerts-notification-channels-worldmonitor.md', text: /seven channels/i },
     { path: 'blog-site/src/content/blog/aviation-intelligence-airports-airspace-flight-prices.md', text: /between any two airports/ },
     { path: 'blog-site/src/content/blog/build-supply-chain-early-warning-system-api.md', text: /Three signals, three endpoints/ },
     { path: 'blog-site/src/content/blog/free-geopolitical-data-apis-2026.md', text: /ingest ten feeds/ },
@@ -1364,7 +1445,16 @@ export function validateVolatileInventoryClaims() {
   const failures = [];
   const observedRetainedContracts = new Set();
   const visit = (path) => {
-    for (const [index, line] of read(path).split('\n').entries()) {
+    const source = read(path);
+    // Generated llms-full corpus republishes methodology already scanned at
+    // its source paths (#7463). Keep the hand-authored brief in this scan.
+    const generatedCorpusAt = path === 'public/llms-full.txt'
+      ? source.indexOf('\n## Generated corpus\n')
+      : -1;
+    const scannable = generatedCorpusAt === -1 ? source : source.slice(0, generatedCorpusAt);
+    const generatedCoverage = generatedCoverageLines(path, scannable);
+    for (const [index, line] of scannable.split('\n').entries()) {
+      if (generatedCoverage && index >= generatedCoverage.start && index < generatedCoverage.end) continue;
       if (/\btool errors\b/i.test(line)) continue;
       if (/\bTier \d+(?:[–-]\d+)? sources\b/i.test(line)) continue;
       const retained = retainedExactContracts.filter((entry) => entry.path === path && entry.text.test(line));
@@ -1615,8 +1705,11 @@ function healthSummaryDocSources(pages = null) {
 //   - `total` equals the registry size. True of any response, whatever its status.
 //   - the buckets sum to `total`. `summary.warn` is already net of onDemandWarn
 //     (api/health.js computes `realWarnCount = counts.warn - counts.onDemandWarn`),
-//     and staleContent/rolloutPending are documented SUBSETS of warn, so the
-//     partition is exactly ok + warn + onDemandWarn + crit. This is what caught
+//     and rolloutPending is a documented SUBSET of warn, so the partition is
+//     exactly ok + warn + onDemandWarn + crit. staleContent is diagnostic: a
+//     graced entry counts in `ok`, so it is NOT a subset of warn — but every
+//     STALE_CONTENT entry still lands in exactly one of ok/warn, which keeps
+//     `staleContent <= ok + warn` a real bound worth enforcing. This is what caught
 //     the pre-#6300 api-platform.mdx body, which showed a concrete "HEALTHY"
 //     alongside 5 warns.
 function validateHealthSummaryDocs(stats, docs = null) {
@@ -1641,7 +1734,7 @@ function validateHealthSummaryDocs(stats, docs = null) {
         return m ? Number(m[1]) : null;
       };
       const counts = {};
-      for (const name of ['total', 'ok', 'warn', 'onDemandWarn', 'staleContent', 'rolloutPending', 'crit']) {
+      for (const name of ['total', 'ok', 'warn', 'containedWarn', 'onDemandWarn', 'staleContent', 'rolloutPending', 'crit']) {
         counts[name] = field(name);
         if (counts[name] === null) failures.push(`${where}: /api/health summary example is missing "${name}"`);
       }
@@ -1656,12 +1749,29 @@ function validateHealthSummaryDocs(stats, docs = null) {
           `${where}: ok + warn + onDemandWarn + crit = ${partition}, which must equal total (${counts.total})`,
         );
       }
-      for (const subset of ['staleContent', 'rolloutPending']) {
-        if (counts[subset] > counts.warn) {
-          failures.push(
-            `${where}: ${subset} (${counts[subset]}) is documented as a subset of warn (${counts.warn})`,
-          );
-        }
+      if (counts.rolloutPending > counts.warn) {
+        failures.push(
+          `${where}: rolloutPending (${counts.rolloutPending}) is documented as a subset of warn (${counts.warn})`,
+        );
+      }
+      // Same rule as rolloutPending: the pages state containedWarn is a subset
+      // of warn, not an additional bucket, so it must never exceed it. Without
+      // this the partition check above stays silent, because containedWarn is
+      // deliberately absent from that sum.
+      if (counts.containedWarn > counts.warn) {
+        failures.push(
+          `${where}: containedWarn (${counts.containedWarn}) is documented as a subset of warn (${counts.warn})`,
+        );
+      }
+      // staleContent is no longer a subset of warn (a graced entry counts in
+      // ok), but it is still bounded: STATUS_COUNTS maps STALE_CONTENT to warn
+      // and healthStatusBucket only ever overrides that to ok, so an example
+      // claiming more stale-content diagnoses than there are ok+warn keys is
+      // arithmetically impossible and must not ship.
+      if (counts.staleContent > counts.ok + counts.warn) {
+        failures.push(
+          `${where}: staleContent (${counts.staleContent}) exceeds ok + warn (${counts.ok + counts.warn}), which is impossible`,
+        );
       }
     });
   }

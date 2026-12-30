@@ -1,0 +1,121 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { classifyByKeyword } from '../server/worldmonitor/news/v1/_classifier';
+import { classifyByKeyword as classifyInBrowser } from '../shared/threat-keyword-classifier';
+
+// Headlines that reached daily briefs as "Critical" on 2026-11-28/29 through a
+// bare `invasion`, `coup` or `genocide` keyword match.
+const NOT_CRITICAL = [
+  'California family attacked during early-morning home invasion',
+  '2 home invasions in 2 days in Markham',
+  'ÉDITORIAL : Coup de sifflet final : le Sénégal consacré vainqueur',
+  '21e Foire internationale de Lomé : Badanam Patoki donne le coup d’envoi de 17 jours',
+  'Ismaël Camara condamné pour violences : « Je reconnais lui avoir donné un coup de pied »',
+  'Der Coup der Galeristen: "Die Kunst des Betrugs" auf HBO Max',
+  'Spaniens Rechtspopulist Abascal wettert gegen „Migranteninvasion“ und nimmt sich Trump zum Vorbild',
+  'Uganda Army Delegation Pays Tribute to 1994 Genocide Victims at Kigali Memorial',
+];
+
+const STILL_CRITICAL = [
+  "Russia's invasion of Ukraine enters its fourth winter",
+  'Fears of a Chinese invasion of Taiwan grow after drills',
+  'Invasions of Lebanon: Israeli troops cross the border',
+  "Coup d'état in Gabon as soldiers seize state TV",
+  'Coup de force militaire au Niger : la junte suspend la Constitution',
+  'Military coup in Niger as soldiers seize presidential palace',
+  'UN experts say genocide is under way in Darfur',
+  'ICJ rules Myanmar committed genocide against Rohingya',
+  // Current events that share words with the idioms above.
+  'Coup de l’armée au Niger : le président destitué',
+  'Genocide victims in Darfur plead for protection',
+  'Kyiv warns of a Russian reinvasion from Belarus',
+  'Der Coup in Niger: Soldaten stürzen die Regierung',
+  'Genocide victims flee ongoing extermination in Sudan',
+  'Army seizes power in Niger in a coup de main',
+  'Les rebelles prennent le pouvoir au Niger par un coup de main',
+  'Der Coup in Niger: Tchiani übernimmt die Macht',
+  'Der Coup der Generäle in Niger',
+];
+
+describe('keyword classifier: idioms that only look like invasion, coup or genocide', () => {
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: crime, sport, culture and remembrance headlines are not critical`, () => {
+      for (const title of NOT_CRITICAL) {
+        assert.notEqual(classify(title).level, 'critical', title);
+      }
+    });
+
+    it(`${name}: real invasions, coups and genocide stay critical`, () => {
+      for (const title of STILL_CRITICAL) {
+        assert.equal(classify(title).level, 'critical', title);
+      }
+    });
+  }
+
+  it('only blanks listed idioms, not every coup de/d\' phrase or glued invasion', () => {
+    for (const title of ['Coup de main des voisins', 'Un coup d’œil sur la saison', 'Massen-Touristeninvasion auf Mallorca', 'Un coup de pouce pour le pouvoir d’achat']) {
+      assert.notEqual(classifyByKeyword(title).level, 'critical', title);
+    }
+  });
+
+  it('classifies pathological 40,000-letter titles in linear time', () => {
+    const started = performance.now();
+    for (const title of ['a'.repeat(40_000), 'pren'.repeat(10_000), 'coup '.concat('pris'.repeat(10_000))]) {
+      classifyByKeyword(title);
+      classifyInBrowser(title);
+    }
+    assert.ok(performance.now() - started < 250, 'a quadratic idiom or context pattern took 350-700 ms here');
+  });
+});
+
+// Threat headlines that a substring exclusion match ("dating" in
+// "consolidating", "sports" in "transports") used to force to info.
+const NOT_LIFESTYLE = [
+  'Airstrike on Kharkiv as Russian forces keep consolidating gains',
+  'Airstrike hits military transports near Kherson',
+  'Hostage crisis: gunmen seize passports of aid workers',
+  'Missile hits base, updating death toll',
+];
+
+const STILL_LIFESTYLE = [
+  'Best protein recipes for dating couples',
+  'Video games festival opens',
+  'Company strikes deal with union',
+  // One exclusion each, beside a threat keyword, so only that exclusion (and
+  // its plural rule) keeps the headline at info.
+  'Celebrities trade war of words',
+  'Diets debated as war drags on',
+  'Movies about the war top weekend box office',
+  'Weddings postponed as war continues',
+  'Video games sales rise despite war',
+  'Concerts go ahead despite war',
+  'Festivals return after the war',
+  'Recipes from a war kitchen',
+  'Sports calendar reshuffled by war',
+  'Self-care advice for following war news',
+];
+
+describe('keyword classifier: lifestyle exclusions match whole words', () => {
+  for (const [name, classify] of [['digest', classifyByKeyword], ['browser', classifyInBrowser]] as const) {
+    it(`${name}: an exclusion term inside a longer word does not hide a threat headline`, () => {
+      for (const title of NOT_LIFESTYLE) {
+        assert.ok(['high', 'critical'].includes(classify(title).level), `${title} -> ${classify(title).level}`);
+      }
+    });
+
+    it(`${name}: lifestyle headlines, including plurals, stay excluded`, () => {
+      for (const title of STILL_LIFESTYLE) {
+        assert.deepEqual(
+          classify(title),
+          { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' },
+          title,
+        );
+      }
+    });
+  }
+
+  it('browser: "shelling", a browser-only keyword, survives "consolidating"', () => {
+    assert.equal(classifyInBrowser('Russian forces shelling Kharkiv, consolidating gains in the east').level, 'high');
+  });
+});

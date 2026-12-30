@@ -1,10 +1,13 @@
-# Financial System Exposure — construct definition
+---
+title: "Financial System Exposure"
+description: "Construct definition for the financialSystemExposure resilience dimension: indicators, scoring, sanctions-isolation anchor, and calibration."
+---
 
 **Status**: Active in production (activated 2026-08-12; added in plan 2026-04-25-004 Phase 2 — Ship 2; recalibrated in #6459 and #6461; activation protocol tracked in #6511)
 **Dimension ID**: `financialSystemExposure`
 **Domain**: `economic` (weight 0.50 within domain)
 **Type**: `stress`
-**Rollout**: `RESILIENCE_FIN_SYS_EXPOSURE_ENABLED=true` is live in Vercel production. The code default remains `false` for CI and rollback; see the [flag-flip runbook](./financial-system-exposure-flag-flip-runbook.md).
+**Rollout**: `RESILIENCE_FIN_SYS_EXPOSURE_ENABLED=true` is live in Vercel production. The code default remains `false` for CI and rollback; see the [flag-flip runbook](https://github.com/koala73/worldmonitor/blob/main/docs/methodology/financial-system-exposure-flag-flip-runbook.md).
 
 ## Question answered
 
@@ -233,14 +236,13 @@ Three of the four graded components read that severance as **strength**:
 
 ```
 FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO  (server/worldmonitor/resilience/v1/_dimension-scorers.ts)
-  RU  EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  BY  EO 14038 + EU Reg. 765/2006 as amended; SWIFT exclusion (2022–)
+  RU  EO 14024 + EU Reg. 833/2014 Art. 5a(4) (central-bank reserve transactions) + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
+  BY  EO 14038 + EU Reg. 765/2006 Art. 1ja (central-bank reserve transactions) as amended (renewed to 2027-02-28); SWIFT exclusion (2022–)
   IR  31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   KP  31 CFR 510 North Korea Sanctions Regulations (comprehensive)
-  CU  31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–)
-  MM  EO 14014 Burma blocking programme + EU Reg. 2013/184
-  VE  EO 13884 blocks all property of the Government of Venezuela
-  LY  EO 13566 blocks all property of the Government of Libya; UNSCR 1970/1973
+  CU  31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–) + 31 CFR 516 (2026)
+  MM  EO 14014 + SDN designation of state FX banks MFTB and MICB (2023); EU Decision 2013/184/CFSP, Reg. (EU) 401/2013
+  VE  EO 13884 blocks all property of the Government of Venezuela; 2026 general licences authorise dealings without unblocking
 ```
 
 **Membership criterion**: a comprehensive/territory-wide embargo, **or** a government-wide blocking programme that severs the sovereign from Western correspondent clearing. Individual-entity designations, sectoral measures and arms embargoes do **not** qualify — those are ordinary policy friction and belong in the graded components.
@@ -249,9 +251,9 @@ FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO  (server/worldmonitor/resilience/v1/_dime
 
 **Applied post-blend, so provenance is untouched.** `coverage`, `observedWeight`, `imputedWeight` and `imputationClass` continue to describe what was actually read. An operator inspecting a capped country still sees which components resolved; the cap does not disguise a construct verdict as a data outage.
 
-**This is not the rejected "transit-hub exclusion list"** ([Alternative 2](#alternative-2--transit-hub-exclusion-list)). That would have been an editorial carve-out of jurisdictions the construct scored inconveniently. This list *is* the construct's subject, and its membership is externally defined by published US OFAC and EU Council programmes rather than drawn by us.
+**This is not the rejected "transit-hub exclusion list"** ([Alternative 2](#alternative-2-%E2%80%94-transit-hub-exclusion-list)). That would have been an editorial carve-out of jurisdictions the construct scored inconveniently. This list *is* the construct's subject, and its membership is externally defined by published US OFAC and EU Council programmes rather than drawn by us.
 
-**Maintenance**: the list is static and must be reviewed when a programme is materially lifted or imposed. It was last reviewed on **2026-08-11** and has a maximum review age of **120 days**, enforced in CI. Syria was removed during that review because [OFAC revoked the comprehensive Syria sanctions program effective 2025-07-01](https://ofac.treasury.gov/recent-actions/20250630). A jurisdiction leaving the list re-enters the graded components on its own merits; tests require the runtime set, calibration cohort, and this code block to remain identical.
+**Maintenance**: the list is static and must be reviewed when a programme is materially lifted or imposed. It was last reviewed on **2026-12-09** and has a maximum review age of **120 days**, enforced in CI. Syria was removed during the 2026-08-11 review because [OFAC revoked the comprehensive Syria sanctions program effective 2025-07-01](https://ofac.treasury.gov/recent-actions/20250630). See the 2026-12-09 review below for Libya. A jurisdiction leaving the list re-enters the graded components on its own merits; tests require the runtime set, calibration cohort, and this code block to remain identical.
 
 ## Fail-closed preflight
 
@@ -277,13 +279,13 @@ When `RESILIENCE_FIN_SYS_EXPOSURE_ENABLED` is unset or false (the code default),
 
 The construct is calibrated such that countries with comprehensive financial sanctions and weak banking infrastructure score very low on this dim. The cohort sanity-check anchor:
 
-- **Russia, Iran, DPRK, Cuba, Venezuela, Belarus, Libya, Myanmar** must score < 20 on `financialSystemExposure`. If they don't, the construct is mis-calibrated and the production flag must be rolled back before further activation work.
+- **Russia, Iran, DPRK, Cuba, Venezuela, Belarus, Myanmar** must score < 20 on `financialSystemExposure`. If they don't, the construct is mis-calibrated and the production flag must be rolled back before further activation work.
 
 **This anchor is executable (#6459). It was prose for three and a half months and nothing evaluated it, which is how an unsatisfiable construct sat merged and dark.** It now runs in CI:
 
 | Gate | Where |
 |---|---|
-| Sanctions cohort < 20, all eight | `tests/resilience-financial-system-exposure-calibration.test.mts` |
+| Sanctions cohort < 20, every member | `tests/resilience-financial-system-exposure-calibration.test.mts` |
 | Cohort membership == this doc's list | same file — the cohort cannot be trimmed to make the gate pass |
 | Cohort members carry non-zero coverage | same file — a coverage-0 pass would clear `< 20` while proving nothing |
 | Dimension-level direction: LU > BY, SG > MM, CH > RU, US > CU (minGap 10) | same file, via `FIN_SYS_EXPOSURE_MATCHED_PAIRS` |
@@ -410,7 +412,7 @@ Keep `tradeSanctions` as a retired/compat dimension at coverage=0; add `tradePol
 
 ## References
 
-- Phase 1 (rename + drop OFAC): [`known-limitations.md § tradeSanctions → tradePolicy`](./known-limitations.md#tradesanctions--tradepolicy-ofac-domicile-component-dropped-ship-1-2026-04-25)
+- Phase 1 (rename + drop OFAC): [`known-limitations.md § tradeSanctions → tradePolicy`](./known-limitations.md#tradesanctions-%E2%86%92-tradepolicy-ofac-domicile-component-dropped-ship-1-2026-04-25)
 - Scorer: `server/worldmonitor/resilience/v1/_dimension-scorers.ts` (`scoreFinancialSystemExposure`)
 - Indicator registry: `server/worldmonitor/resilience/v1/_indicator-registry.ts` (4 entries with dimension `financialSystemExposure`)
 - Seeders: `scripts/seed-{wb-external-debt,bis-lbs,fatf-listing}.mjs`
@@ -418,6 +420,25 @@ Keep `tradeSanctions` as a retired/compat dimension at coverage=0; add `tradePol
 - Bundle: `scripts/seed-bundle-macro.mjs` (Option A per Codex R1 #5)
 
 ## Changelog
+
+### 2026-12-09 — embargo policy review (#12244)
+
+Every entry in the comprehensive-embargo cap was re-checked against OFAC, EU and UN sources when the 120-day review window expired.
+
+| Entry | Finding | Result |
+|---|---|---|
+| LY | OFAC unblocked the Government of Libya and the Central Bank of Libya as of 2011-12-16 ([31 CFR 570.512](https://www.ecfr.gov/current/title-31/subtitle-B/chapter-V/part-570/subpart-E/section-570.512)), and the UN Security Council committee removed the Central Bank of Libya and the Libyan Foreign Bank from its asset freeze list the same day ([SC/10493](https://press.un.org/en/2011/sc10493.doc.htm)). Neither appears on the current SDN list. Only Libyan Investment Authority funds stay blocked, which is an entity-level freeze. LY never met the membership criterion after 2011. | Removed |
+| VE | EO 13884 is unrevoked, Government of Venezuela property stays blocked, and the Banco Central de Venezuela remains on the SDN list. [GL 57](https://ofac.treasury.gov/media/935516/download?inline) (2026-04-14) authorises financial services, including U.S. dollar correspondent account services, for the BCV and three state banks, but paragraph (c) states it does not unblock any property. A revocable licence is relief, not a lifted programme, which is the removal trigger used for Syria. | Kept; the closest call in this review |
+| BY | OFAC rescinded Directive 1 and relieved the Ministry of Finance, Belinvestbank and the Development Bank on 2026-03-26. EO 14038 stays in force, the EU renewed its Belarus measures unchanged to 2027-02-28, and most Belarusian banks remain disconnected from SWIFT. | Kept |
+| RU | EO 14024 and EU measures unchanged. Relief is still a proposal in peace talks. | Kept |
+| IR | 31 CFR 560 in force. The June 2026 GL X energy relief was reversed from 2026-08-24. | Kept |
+| KP | 31 CFR 510.201 still blocks the Government of North Korea and the Workers' Party of Korea. | Kept |
+| CU | 31 CFR 515 tightened and the new 31 CFR 516 (EO 14404) took effect 2026-09-30. | Kept |
+| MM | Myanma Foreign Trade Bank and Myanma Investment and Commercial Bank, the state FX banks, remain on the SDN list under EO 14014 (SDN list of 2026-12-08). The EU citation was corrected to Decision 2013/184/CFSP and Reg. (EU) 401/2013. | Kept |
+
+No new country-wide programme appears on OFAC's active programme list since 2026-08-11, so nothing was added.
+
+LY now re-enters the graded components. On the pinned 2026-08-11 production payload it scores 46 at coverage 0.65, up from the capped 15. The score, ranking, and interval cache generations rotate with this change (score/ranking `v29`→`v30`, intervals `v12`→`v13`). History keeps its generation so other countries keep their trend window; `FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS` moves LY to a fresh history key, so its uncapped score is never compared with capped points in `change30d`. A future review that adds or removes a country adds an entry there.
 
 ### 2026-08-11 — #6459 construct recalibration (still flag-dark)
 
@@ -439,4 +460,4 @@ Measured effect on the 2026-08-11 production payloads (dimension score, before �
 | before | 68 | 48 | 52 | 0 | 100 | 45 | 59 | 54 | 54 | 54 | 80 | 89 | 30 |
 | after | 15 | 15 | 15 | 0 | 15 | 15 | 15 | 15 | 72 | 72 | 81 | 85 | 55 |
 
-The dimension is live behind `RESILIENCE_FIN_SYS_EXPOSURE_ENABLED` in production. The code default remains flag-off for CI and rollback. The cache rotation, read-only acceptance capture, and operator closeout are defined in [the activation runbook](./financial-system-exposure-flag-flip-runbook.md). #6461 is already closed by #6515, so no reprioritization mutation is required.
+The dimension is live behind `RESILIENCE_FIN_SYS_EXPOSURE_ENABLED` in production. The code default remains flag-off for CI and rollback. The cache rotation, read-only acceptance capture, and operator closeout are defined in [the activation runbook](https://github.com/koala73/worldmonitor/blob/main/docs/methodology/financial-system-exposure-flag-flip-runbook.md). #6461 is already closed by #6515, so no reprioritization mutation is required.

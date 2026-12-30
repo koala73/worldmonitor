@@ -2,6 +2,8 @@ import type { CableAdvisory, RepairShip, UnderseaCable } from '@/types';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { NavigationalWarning } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import { MaritimeServiceClient } from '@/services/generated-rpc-clients';
+import { haversineKm } from '@/utils/distance';
+import { extractCableShipName, isCableRelatedNotice, isFreshNotice } from '../../shared/nga-cable-notices';
 
 // UNDERSEA_CABLES (~130KB) lives in the lazy geo-map chunk; cable-activity is
 // reached eagerly via data-loader, so it loads the table on demand inside the
@@ -30,6 +32,7 @@ async function ensureCablesData(): Promise<void> {
 const maritimeClient = new MaritimeServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
 
 interface CableActivity {
+  dataAvailable: boolean;
   advisories: CableAdvisory[];
   repairShips: RepairShip[];
 }
@@ -45,29 +48,8 @@ interface NgaWarning {
   authority: string;
 }
 
-const CABLE_KEYWORDS = [
-  'CABLE',
-  'CABLESHIP',
-  'CABLE SHIP',
-  'CABLE LAYING',
-  'CABLE OPERATIONS',
-  'SUBMARINE CABLE',
-  'UNDERSEA CABLE',
-  'FIBER OPTIC',
-  'TELECOMMUNICATIONS CABLE',
-];
-
-const CABLESHIP_PATTERNS = [
-  /CABLESHIP\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /CABLE\s+SHIP\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /CS\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /M\/V\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /VESSEL\s+([A-Z][A-Z0-9\s\-']+)/i,
-];
-
 function isCableRelated(text: string): boolean {
-  const upper = text.toUpperCase();
-  return CABLE_KEYWORDS.some(kw => upper.includes(kw));
+  return isCableRelatedNotice(text);
 }
 
 function parseCoordinates(text: string): { lat: number; lon: number }[] {
@@ -118,30 +100,30 @@ function parseCoordinates(text: string): { lat: number; lon: number }[] {
 }
 
 function extractCableshipName(text: string): string | null {
-  for (const pattern of CABLESHIP_PATTERNS) {
-    const match = text.match(pattern);
-    if (match?.[1]) {
-      const name = match[1].trim().replace(/\s+/g, ' ');
-      // Skip if it's just a generic word
-      if (name.length > 2 && !/^(THE|AND|FOR|WITH)$/i.test(name)) {
-        return name;
-      }
-    }
-  }
-  return null;
+  return extractCableShipName(text);
 }
 
-function findNearestCable(lat: number, lon: number): UnderseaCable | null {
-  let nearest: UnderseaCable | null = null;
-  let minDist = Infinity;
+const MAX_CABLE_MATCH_DEGREES = 5;
+const MAX_CABLE_MATCH_KM = (MAX_CABLE_MATCH_DEGREES * Math.PI * 6371) / 180;
 
-  for (const cable of cablesData) {
-    for (const point of cable.points) {
-      const [cableLon, cableLat] = point;
-      const dist = Math.sqrt((lat - cableLat) ** 2 + (lon - cableLon) ** 2);
-      if (dist < minDist && dist < 5) { // Within 5 degrees
-        minDist = dist;
-        nearest = cable;
+export function findNearestCable(
+  lat: number,
+  lon: number,
+  cables: readonly UnderseaCable[] = cablesData,
+): UnderseaCable | null {
+  let nearest: UnderseaCable | null = null;
+  let minDistKm = Infinity;
+
+  for (const cable of cables) {
+    const segments = cable.segments && cable.segments.length > 0 ? cable.segments : [cable.points];
+    for (const segment of segments) {
+      for (const point of segment) {
+        const [cableLon, cableLat] = point;
+        const distKm = haversineKm(lat, lon, cableLat, cableLon);
+        if (distKm < minDistKm && distKm < MAX_CABLE_MATCH_KM) {
+          minDistKm = distKm;
+          nearest = cable;
+        }
       }
     }
   }
@@ -149,7 +131,15 @@ function findNearestCable(lat: number, lon: number): UnderseaCable | null {
   return nearest;
 }
 
-function parseIssueDate(dateStr: string): Date {
+// Averages longitudes as offsets from the first one so points either side of
+// the antimeridian (179E, 179W) average near 180 rather than 0.
+function meanLongitude(lons: number[]): number {
+  const first = lons[0] ?? 0;
+  const meanOffset = lons.reduce((sum, lon) => sum + (((lon - first + 540) % 360) - 180), 0) / lons.length;
+  return ((first + meanOffset + 540) % 360) - 180;
+}
+
+function parseIssueDate(dateStr: string): Date | null {
   // Format: "081653Z MAY 2024" or "101200Z JAN 2025"
   const match = dateStr.match(/(\d{2})(\d{4})Z\s+([A-Z]{3})\s+(\d{4})/i);
   if (match?.[1] && match[2] && match[3] && match[4]) {
@@ -169,11 +159,12 @@ function parseIssueDate(dateStr: string): Date {
 
     return new Date(Date.UTC(year, month, day, hours, minutes));
   }
-  return new Date();
+  // Undated notices used to be stamped "now", which made old standing warnings look current.
+  return null;
 }
 
 function determineSeverity(text: string): 'fault' | 'degraded' {
-  const faultKeywords = /FAULT|BREAK|CUT|DAMAGE|SEVERED|RUPTURE|OUTAGE|FAILURE/i;
+  const faultKeywords = /\b(?:FAULT|BREAK|DAMAGE|SEVERED|RUPTURE|OUTAGE|FAILURE|CUTS?\b)/i;
   return faultKeywords.test(text) ? 'fault' : 'degraded';
 }
 
@@ -190,7 +181,7 @@ function slugify(text: string): string {
     .slice(0, 40);
 }
 
-function processWarnings(warnings: NgaWarning[]): CableActivity {
+function processWarnings(warnings: NgaWarning[], nowMs: number = Date.now()): CableActivity {
   const advisories: CableAdvisory[] = [];
   const repairShips: RepairShip[] = [];
   const seenIds = new Set<string>();
@@ -198,9 +189,11 @@ function processWarnings(warnings: NgaWarning[]): CableActivity {
   const cableWarnings = warnings.filter(w => isCableRelated(w.text));
 
   for (const warning of cableWarnings) {
+    const issueDate = parseIssueDate(warning.issueDate);
+    // NGA keeps "until further notice" warnings active for years: skip stale or undated ones.
+    if (!issueDate || !isFreshNotice(issueDate.getTime(), nowMs)) continue;
     const coords = parseCoordinates(warning.text);
     const shipName = extractCableshipName(warning.text);
-    const issueDate = parseIssueDate(warning.issueDate);
 
     // Use first coordinate or try to match to a cable
     let lat = 0;
@@ -210,7 +203,7 @@ function processWarnings(warnings: NgaWarning[]): CableActivity {
     if (coords.length > 0) {
       // Use centroid of all coordinates
       lat = coords.reduce((sum, c) => sum + c.lat, 0) / coords.length;
-      lon = coords.reduce((sum, c) => sum + c.lon, 0) / coords.length;
+      lon = meanLongitude(coords.map(c => c.lon));
       matchedCable = findNearestCable(lat, lon);
     }
 
@@ -267,7 +260,7 @@ function processWarnings(warnings: NgaWarning[]): CableActivity {
     }
   }
 
-  return { advisories, repairShips };
+  return { advisories, repairShips, dataAvailable: true };
 }
 
 function protoToNgaWarning(w: NavigationalWarning): NgaWarning {
@@ -307,8 +300,14 @@ function formatNgaDate(epochMs: number): string {
 
 export async function fetchCableActivity(): Promise<CableActivity> {
   try {
-    await ensureCablesData();
-    const response = await maritimeClient.listNavigationalWarnings({ area: '', pageSize: 0, cursor: '' });
+    // The cable-geometry chunk and the NGA warning request are independent and
+    // both are needed before `processWarnings` runs, so load them together
+    // instead of paying a serialized module fetch plus a network round trip.
+    const [, response] = await Promise.all([
+      ensureCablesData(),
+      maritimeClient.listNavigationalWarnings({ area: '', pageSize: 0, cursor: '' }),
+    ]);
+    if (!response.dataAvailable) return { advisories: [], repairShips: [], dataAvailable: false };
     const warnings: NgaWarning[] = response.warnings.map(protoToNgaWarning);
 
     const activity = processWarnings(warnings);
@@ -316,6 +315,6 @@ export async function fetchCableActivity(): Promise<CableActivity> {
     return activity;
   } catch (error) {
     console.error('[CableActivity] Failed to fetch NGA warnings:', error);
-    return { advisories: [], repairShips: [] };
+    return { advisories: [], repairShips: [], dataAvailable: false };
   }
 }

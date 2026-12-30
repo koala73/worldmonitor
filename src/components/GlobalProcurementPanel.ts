@@ -11,6 +11,7 @@ import { PanelGateReason } from '@/services/panel-gating';
 import { isMobileDevice } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml, sanitizeUrl } from '@/utils/sanitize';
+import { getLocale } from '@/services/i18n';
 
 type RequestHandler = (
   filters: GlobalTenderFilters,
@@ -101,6 +102,22 @@ const SOURCES = [
   ['canada-buys', 'CanadaBuys'],
   ['gets', 'GETS'],
   ['world-bank', 'World Bank'],
+  ['colombia-secop', 'Colombia SECOP II'],
+  ['kenya-ppip', 'Kenya PPIP'],
+  ['south-africa-etenders', 'South Africa eTenders'],
+  ['chile-mercado-publico', 'Chile Mercado Público'],
+  ['brazil-pncp', 'Brazil PNCP'],
+  ['ukraine-prozorro', 'Ukraine Prozorro'],
+  ['bulgaria-eop', 'Bulgaria EOP'],
+  ['latvia-iub', 'Latvia IUB'],
+  ['poland-bzp', 'Poland BZP'],
+  ['pakistan-ppra', 'Pakistan PPRA'],
+  ['pakistan-epads', 'Pakistan EPADS'],
+  ['georgia-spa', 'Georgia SPA'],
+  ['armenia-armeps', 'Armenia ARMEPS'],
+  ['albania-app', 'Albania APP'],
+  ['dominican-republic-dgcp', 'Dominican Republic DGCP'],
+  ['malaysia-myprocurement', 'Malaysia MyProcurement'],
 ] as const;
 
 const SORTS = [
@@ -126,6 +143,7 @@ export class GlobalProcurementPanel extends Panel {
   private data: ListGlobalTendersResponse | null = null;
   private filters: GlobalTenderFilters = { ...DEFAULT_FILTERS };
   private requestHandler: RequestHandler | null = null;
+  private principalResetHandler: (() => void) | null = null;
   private loading = false;
   private pendingAgentInvocation: PendingAgentInvocation | null = null;
   private settlingAgentForm: HTMLFormElement | null = null;
@@ -142,7 +160,6 @@ export class GlobalProcurementPanel extends Panel {
     super({
       id: 'global-procurement',
       title: 'Global Procurement',
-      defaultRowSpan: 2,
       showCount: true,
       premium: 'locked',
       infoTooltip: 'Search active official procurement opportunities. Results are seed-backed and source health is reported explicitly.',
@@ -277,6 +294,14 @@ export class GlobalProcurementPanel extends Panel {
       return;
     }
     this.syncDeclarativeToolState();
+  }
+
+  /**
+   * The owner of the loader-side filter state (DataLoader) registers here so a
+   * principal change resets that state too, not just this panel's copy.
+   */
+  public setPrincipalResetHandler(handler: () => void): void {
+    this.principalResetHandler = handler;
   }
 
   public setLoading(loading: boolean, append = false): void {
@@ -441,17 +466,33 @@ export class GlobalProcurementPanel extends Panel {
     this.loading = false;
     this.setCount(0);
     if (preservesAgentForm) {
+      // The declaring form stays mounted until the browser observes
+      // respondWith(). Write the reset filters into that same node now so the
+      // previous account's query is not still visible during the gap.
+      const retainedForm = this.settlingAgentForm ?? pending?.form;
+      if (retainedForm) this.syncRenderedFilters(retainedForm, false);
       this.deferAfterAgentSettlement(() => {
         if (
           this.settlingAgentForm !== null
           || this.disposed
           || this.data !== null
         ) return;
-        this.clearSensitiveContent();
+        super.clearSensitiveContent();
       });
       return;
     }
-    this.clearSensitiveContent();
+    super.clearSensitiveContent();
+  }
+
+  /**
+   * Panel gating calls this on sign-out, downgrade, and a switch to another
+   * account. Filters and results belong to the previous principal, so reset
+   * them here and in the DataLoader, which replays its own filter copy on the
+   * next unscoped refresh.
+   */
+  public override clearSensitiveContent(): void {
+    this.clear();
+    this.principalResetHandler?.();
   }
 
   public override showGatedCta(reason: PanelGateReason, onAction: () => void): void {
@@ -644,12 +685,12 @@ export class GlobalProcurementPanel extends Panel {
     const data = this.data;
     if (!data) return '<div class="economic-empty">No procurement snapshot is available yet.</div>';
     const sourceSummary = data.sourceStatuses.map((source) => {
-      const lastSuccess = source.lastSuccessfulAt ? ` · last success ${new Date(source.lastSuccessfulAt).toLocaleString()}` : '';
+      const lastSuccess = source.lastSuccessfulAt ? ` · last success ${new Date(source.lastSuccessfulAt).toLocaleString(getLocale())}` : '';
       return `${source.source}: ${source.state} (${source.recordCount})${lastSuccess}`;
     }).join(' · ');
-    const availability = data.availability === 'partial'
-      ? '<div class="economic-warning">Partial coverage — healthy sources remain visible while one or more sources are unavailable.</div>'
-      : data.availability === 'stale'
+    // Partial availability gets no banner: healthy sources render normally and
+    // the footer already lists each source's state.
+    const availability = data.availability === 'stale'
         ? '<div class="economic-warning">Showing stale last-good opportunities while all source refreshes are failing.</div>'
         : data.availability === 'empty'
           ? '<div class="economic-empty">Official sources returned no matching open opportunities.</div>'
@@ -664,10 +705,10 @@ export class GlobalProcurementPanel extends Panel {
 
     return `
       ${availability}
-      <div class="global-procurement-summary">Showing ${visible.toLocaleString()} of ${data.total.toLocaleString()} matching opportunities</div>
+      <div class="global-procurement-summary">Showing ${visible.toLocaleString(getLocale())} of ${data.total.toLocaleString(getLocale())} matching opportunities</div>
       ${cards ? `<div class="spending-list global-procurement-list">${cards}</div>` : ''}
       ${loadMore}
-      <div class="economic-footer"><span class="economic-source">${escapeHtml(sourceSummary)}${data.fetchedAt ? ` · snapshot ${escapeHtml(new Date(data.fetchedAt).toLocaleString())}` : ''}</span></div>
+      <div class="economic-footer"><span class="economic-source">${escapeHtml(sourceSummary)}${data.fetchedAt ? ` · snapshot ${escapeHtml(new Date(data.fetchedAt).toLocaleString(getLocale()))}` : ''}</span></div>
     `;
   }
 
@@ -678,13 +719,13 @@ export class GlobalProcurementPanel extends Panel {
       : '';
     const activeClass = this.agentToolActive || this.pendingAgentInvocation ? ' webmcp-tool-active' : '';
     return `<form class="global-procurement-controls${activeClass}" data-procurement-filters aria-busy="${this.loading}"${toolAttributes}>
-      <input class="global-procurement-input" name="query" data-procurement-query type="search" maxlength="${WEBMCP_PROCUREMENT_TEXT_MAX_CHARS}" value="${escapeHtml(String(this.filters.query || ''))}" placeholder="Search title or description" aria-label="Search procurement opportunities" toolparamdescription="Words to match in opportunity titles or descriptions.">
-      <input class="global-procurement-input" name="buyer" type="search" maxlength="${WEBMCP_PROCUREMENT_TEXT_MAX_CHARS}" value="${escapeHtml(String(this.filters.buyer || ''))}" placeholder="Buyer" aria-label="Filter by buyer" toolparamdescription="Buyer or contracting authority name to match.">
-      <input class="global-procurement-input global-procurement-country" name="country" data-procurement-country type="text" minlength="${WEBMCP_PROCUREMENT_COUNTRY_CODE_CHARS}" maxlength="${WEBMCP_PROCUREMENT_COUNTRY_CODE_CHARS}" pattern="${WEBMCP_PROCUREMENT_COUNTRY_CODE_PATTERN}" value="${escapeHtml(String(this.filters.country || ''))}" placeholder="Country" aria-label="Filter by ISO country code" toolparamdescription="Optional two-letter ISO 3166-1 alpha-2 country code; normalized to uppercase.">
-      <select class="global-procurement-select" name="source" data-procurement-source aria-label="Filter by source" toolparamdescription="Official procurement source to search; select All sources to search every source.">
+      <input class="global-procurement-input panel-input" name="query" data-procurement-query type="search" maxlength="${WEBMCP_PROCUREMENT_TEXT_MAX_CHARS}" value="${escapeHtml(String(this.filters.query || ''))}" placeholder="Search title or description" aria-label="Search procurement opportunities" toolparamdescription="Words to match in opportunity titles or descriptions.">
+      <input class="global-procurement-input panel-input" name="buyer" type="search" maxlength="${WEBMCP_PROCUREMENT_TEXT_MAX_CHARS}" value="${escapeHtml(String(this.filters.buyer || ''))}" placeholder="Buyer" aria-label="Filter by buyer" toolparamdescription="Buyer or contracting authority name to match.">
+      <input class="global-procurement-input global-procurement-country panel-input" name="country" data-procurement-country type="text" minlength="${WEBMCP_PROCUREMENT_COUNTRY_CODE_CHARS}" maxlength="${WEBMCP_PROCUREMENT_COUNTRY_CODE_CHARS}" pattern="${WEBMCP_PROCUREMENT_COUNTRY_CODE_PATTERN}" value="${escapeHtml(String(this.filters.country || ''))}" placeholder="Country" aria-label="Filter by ISO country code" toolparamdescription="Optional two-letter ISO 3166-1 alpha-2 country code; normalized to uppercase.">
+      <select class="global-procurement-select panel-select" name="source" data-procurement-source aria-label="Filter by source" toolparamdescription="Official procurement source to search; select All sources to search every source.">
         ${SOURCES.map(([value, label]) => `<option value="${value}"${selected(this.filters.source, value)}>${label}</option>`).join('')}
       </select>
-      <select class="global-procurement-select" name="sort" data-procurement-sort aria-label="Sort opportunities" toolparamdescription="Ordering for matching procurement opportunities.">
+      <select class="global-procurement-select panel-select" name="sort" data-procurement-sort aria-label="Sort opportunities" toolparamdescription="Ordering for matching procurement opportunities.">
         ${SORTS.map(([value, label]) => `<option value="${value}"${selected(this.filters.sort, value)}>${label}</option>`).join('')}
       </select>
       <label class="global-procurement-toggle" title="Shows only opportunities whose title, description, or categories matched technology keywords. Keyword relevance evidence only — not an indication of bidding eligibility.">
@@ -1066,9 +1107,9 @@ export class GlobalProcurementPanel extends Panel {
     const daysUntilDeadline = deadline ? Math.ceil((deadline.getTime() - Date.now()) / 86_400_000) : null;
     const closingSoon = daysUntilDeadline !== null && daysUntilDeadline >= 0 && daysUntilDeadline <= 3;
     const amount = tender.money?.amount && tender.money.amount > 0
-      ? `${tender.money.currency || ''} ${tender.money.amount.toLocaleString()}`.trim()
+      ? `${tender.money.currency || ''} ${tender.money.amount.toLocaleString(getLocale())}`.trim()
       : '';
-    const meta = [tender.source, tender.buyer, tender.countryCode, amount, deadline ? `Closes ${deadline.toLocaleDateString()}` : '', closingSoon ? 'CLOSING SOON' : '']
+    const meta = [tender.source, tender.buyer, tender.countryCode, amount, deadline ? `Closes ${deadline.toLocaleDateString(getLocale())}` : '', closingSoon ? 'CLOSING SOON' : '']
       .filter((value): value is string => Boolean(value))
       .map((value) => escapeHtml(value))
       .join(' · ');
@@ -1079,9 +1120,76 @@ export class GlobalProcurementPanel extends Panel {
       <div class="award-header"><span class="award-amount">${escapeHtml(tender.status.toUpperCase())}</span><span class="award-icon">${closingSoon ? '⏰' : '📄'}</span></div>
       <div class="award-recipient">${escapeHtml(tender.title)}</div>
       <div class="award-agency">${meta}</div>
-      ${tender.description ? `<div class="award-desc">${escapeHtml(tender.description.slice(0, 240))}${tender.description.length > 240 ? '…' : ''}</div>` : ''}
+      ${tender.description ? `<div class="award-desc">${renderDescription(tender.description)}</div>` : ''}
       ${relevance}
       ${safeUrl ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow" class="award-agency">Official notice ↗</a>` : ''}
     </article>`;
   }
+}
+
+const DESCRIPTION_MAX_CHARS = 240;
+const DESCRIPTION_URL_RE = /https?:\/\/[^\s<>"']+/g;
+const URL_TRAILING_PUNCTUATION = '.,;:!?';
+const URL_CLOSING_BRACKETS: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+
+/** Drop trailing sentence punctuation and closing brackets the URL never opened. */
+function trimUrl(url: string): string {
+  let end = url.length;
+  while (end > 0) {
+    const last = url[end - 1]!;
+    if (URL_TRAILING_PUNCTUATION.includes(last)) {
+      end -= 1;
+      continue;
+    }
+    const opener = URL_CLOSING_BRACKETS[last];
+    if (!opener) break;
+    const head = url.slice(0, end);
+    if (head.split(opener).length >= head.split(last).length) break;
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
+
+/** Short link text for a URL: its host without "www.", plus an external-link arrow. */
+function linkLabel(url: string): string {
+  try {
+    return `${new URL(url).hostname.replace(/^www\./, '')} ↗`;
+  } catch {
+    return 'link ↗';
+  }
+}
+
+/**
+ * Escape a tender description and replace its http(s) URLs with short external
+ * links labelled by host. Text is cut at DESCRIPTION_MAX_CHARS; a link that
+ * starts before the cut is always kept.
+ */
+function renderDescription(description: string): string {
+  let html = '';
+  let used = 0;
+  let cursor = 0;
+  const appendText = (text: string): boolean => {
+    const room = Math.max(0, DESCRIPTION_MAX_CHARS - used);
+    if (text.length > room) {
+      html += `${escapeHtml(text.slice(0, room))}…`;
+      return false;
+    }
+    html += escapeHtml(text);
+    used += text.length;
+    return true;
+  };
+  for (const match of description.matchAll(DESCRIPTION_URL_RE)) {
+    if (!appendText(description.slice(cursor, match.index))) return html;
+    const url = trimUrl(match[0]);
+    cursor = match.index + url.length;
+    if (used >= DESCRIPTION_MAX_CHARS) return `${html}…`;
+    const safeUrl = sanitizeUrl(url);
+    const label = safeUrl ? linkLabel(url) : url;
+    html += safeUrl
+      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer nofollow" title="${safeUrl}">${escapeHtml(label)}</a>`
+      : escapeHtml(url);
+    used += label.length;
+  }
+  appendText(description.slice(cursor));
+  return html;
 }

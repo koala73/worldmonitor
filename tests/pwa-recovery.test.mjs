@@ -7,6 +7,12 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function browserInlineScriptHash(scriptText) {
+  const browserText = scriptText.replace(/\r\n?/g, '\n');
+  return `'sha256-${createHash('sha256').update(browserText).digest('base64')}'`;
+}
+
 const navigationSource = readFileSync(resolve(ROOT, 'public/sw-navigation.js'), 'utf8');
 
 function createNavigationHarness({ fetchImpl, offlineResponse = { offline: true }, cacheNames = [] } = {}) {
@@ -72,7 +78,7 @@ function createNavigationHarness({ fetchImpl, offlineResponse = { offline: true 
 }
 
 describe('PWA navigation recovery', () => {
-  it('returns the network response first and clears the navigation deadline', async () => {
+  it('returns the network response without arming a deadline', async () => {
     const networkResponse = { network: true };
     const harness = createNavigationHarness({ fetchImpl: async () => networkResponse });
 
@@ -83,31 +89,45 @@ describe('PWA navigation recovery', () => {
 
     assert.equal(response, networkResponse);
     assert.deepEqual([...harness.timers], []);
-    assert.deepEqual(harness.clearedTimers, [1]);
   });
 
-  it('uses the offline fallback after the five-second navigation deadline', async () => {
+  // A slow server or mobile link is not offline. The old five-second deadline
+  // aborted slow navigations and showed "You're Offline" to connected users.
+  it('waits for a slow navigation instead of showing the offline page', async () => {
+    let resolveFetch;
     let fetchOptions;
-    const offlineResponse = { offline: true };
+    const networkResponse = { network: true };
     const harness = createNavigationHarness({
       fetchImpl: (_request, options) => {
         fetchOptions = options;
-        return new Promise(() => {});
+        return new Promise((resolve) => { resolveFetch = resolve; });
       },
-      offlineResponse,
     });
 
     const responsePromise = harness.dispatchFetch({
       mode: 'navigate',
+      url: 'https://www.worldmonitor.app/dashboard',
+    });
+    for (const { callback } of [...harness.timers.values()]) callback();
+    resolveFetch(networkResponse);
+
+    assert.equal(await responsePromise, networkResponse);
+    assert.notEqual(fetchOptions?.signal?.aborted, true);
+  });
+
+  it('uses the offline fallback when the network request fails', async () => {
+    const offlineResponse = { offline: true };
+    const harness = createNavigationHarness({
+      fetchImpl: async () => { throw new TypeError('Failed to fetch'); },
+      offlineResponse,
+    });
+
+    const response = await harness.dispatchFetch({
+      mode: 'navigate',
       url: 'https://www.worldmonitor.app/briefs',
     });
-    const [{ callback, delay }] = harness.timers.values();
-    assert.equal(delay, 5_000);
-    callback();
 
-    assert.equal(await responsePromise, offlineResponse);
-    assert.equal(fetchOptions.signal.aborted, true);
-    assert.deepEqual([...harness.timers], []);
+    assert.equal(response, offlineResponse);
   });
 
   it('leaves API and cross-origin requests to their own handlers', () => {
@@ -138,7 +158,20 @@ describe('offline Retry CSP', () => {
   const offlineHtml = readFileSync(resolve(ROOT, 'public/offline.html'), 'utf8');
   const inlineScripts = [...offlineHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
   const retryButton = offlineHtml.match(/<button\b[^>]*\bid=["']t-retry["'][^>]*>/i)?.[0] ?? '';
-  const scriptHash = `'sha256-${createHash('sha256').update(inlineScripts[0]?.[1] ?? '').digest('base64')}'`;
+  const scriptHash = browserInlineScriptHash(inlineScripts[0]?.[1] ?? '');
+
+  it('hashes LF, CRLF, and CR script text the same and rejects a script edit', () => {
+    const script = inlineScripts[0][1];
+    const lf = script.replace(/\r\n?/g, '\n');
+    const crlf = lf.replace(/\n/g, '\r\n');
+    const cr = lf.replace(/\n/g, '\r');
+    const expected = browserInlineScriptHash(lf);
+    assert.equal(browserInlineScriptHash(crlf), expected);
+    assert.equal(browserInlineScriptHash(cr), expected);
+    const edited = lf.replace('location.reload()', 'location.assign("/")');
+    assert.notEqual(edited, lf);
+    assert.notEqual(browserInlineScriptHash(edited), expected);
+  });
 
   it('binds Retry from the trusted inline script instead of an inline event attribute', () => {
     assert.equal(inlineScripts.length, 1, 'offline page should contain one CSP-hashed inline script');

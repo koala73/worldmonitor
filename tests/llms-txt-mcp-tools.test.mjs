@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withOpenApiByteSize } from '../scripts/build-openapi-json.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = resolve(dirname(__filename), '..');
@@ -11,6 +12,8 @@ const LLMS_FILES = ['public/llms.txt', 'public/llms-full.txt', 'public/api/llms.
 const LLMS_TEXTS = new Map(
   LLMS_FILES.map((rel) => [rel, readFileSync(join(ROOT, rel), 'utf-8')]),
 );
+const PACKAGE_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8')).version;
+const OPENAPI_BYTES = statSync(join(ROOT, 'docs/api/worldmonitor.openapi.yaml')).size;
 
 // Every MCP tool name uses a verb prefix (get_/generate_/analyze_/search_/
 // describe_), so this picks tool citations out of the backticked prose
@@ -83,5 +86,56 @@ describe('agent readiness: llms.txt MCP tool citations', () => {
       const withoutMarkdownLinks = line.replace(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g, '');
       assert.doesNotMatch(withoutMarkdownLinks, /https?:\/\//, `list item contains a bare URL: ${line}`);
     }
+  });
+
+  it('public/llms.txt identifies its release and update date', () => {
+    assert.match(
+      LLMS_TEXTS.get('public/llms.txt'),
+      new RegExp(`^> Version: ${PACKAGE_VERSION.replaceAll('.', '\\.')} · Last updated: \\d{4}-\\d{2}-\\d{2}$`, 'm'),
+    );
+  });
+
+  it('routes unauthenticated agent examples through the key-free sandbox', () => {
+    for (const [rel, text] of LLMS_TEXTS) {
+      assert.doesNotMatch(
+        text,
+        /https:\/\/api\.worldmonitor\.app\/api\//,
+        `${rel} must not present key-required API operations as directly callable examples`,
+      );
+      assert.match(text, /https:\/\/www\.worldmonitor\.app\/sandbox\/index\.json/);
+      assert.match(text, /API key required/i);
+    }
+  });
+
+  it('annotates the oversized OpenAPI YAML link with its byte size', () => {
+    const formattedBytes = new Intl.NumberFormat('en-US').format(OPENAPI_BYTES);
+    assert.match(
+      LLMS_TEXTS.get('public/llms.txt'),
+      new RegExp(`openapi\\.yaml[^\\n]*${formattedBytes} bytes`, 'i'),
+    );
+  });
+
+  it('updates only the YAML byte annotation and rejects ambiguous publication input', () => {
+    const source = LLMS_TEXTS.get('public/llms.txt');
+    const updated = withOpenApiByteSize(source, 1_234_567);
+    assert.equal(updated, source.replace(`${OPENAPI_BYTES.toLocaleString('en-US')} bytes`, '1,234,567 bytes'));
+    assert.equal(withOpenApiByteSize(updated, 1_234_567), updated);
+    assert.throws(() => withOpenApiByteSize('no annotation', 10), /exactly one/);
+    assert.throws(() => withOpenApiByteSize(`${source}\n${source}`, 10), /exactly one/);
+  });
+
+  it('preserves committed publication facts for the unit freshness checks', () => {
+    const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts;
+    assert.doesNotMatch(scripts['pretest:data'], /build:openapi|build:ai-search|product:facts/);
+  });
+});
+
+// ora.ai grades llms.txt as a navigation index and docks it past 30,000
+// characters; long-form content belongs in llms-full.txt. The 29,000 ceiling
+// leaves room for the generated Comparisons section to grow between edits.
+describe('llms.txt stays a navigation index', () => {
+  it('is under 29,000 characters', () => {
+    const chars = [...LLMS_TEXTS.get('public/llms.txt')].length;
+    assert.ok(chars < 29_000, `public/llms.txt is ${chars} characters; move long-form sections to public/llms-full.txt`);
   });
 });

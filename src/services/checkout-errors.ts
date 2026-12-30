@@ -19,6 +19,7 @@ export type CheckoutErrorCode =
   | 'session_expired'
   | 'duplicate_subscription'
   | 'payment_in_progress'
+  | 'account_deletion_in_progress'
   | 'invalid_product'
   | 'rate_limited'
   | 'service_unavailable'
@@ -41,6 +42,7 @@ const USER_COPY: Record<CheckoutErrorCode, string> = {
   session_expired: 'Your session expired. Sign in again to continue.',
   duplicate_subscription: "You already have an active subscription. Let's open the billing portal instead.",
   payment_in_progress: 'You have a payment in progress. Finish it, or start a new checkout.',
+  account_deletion_in_progress: 'This account is scheduled for deletion and cannot start a new checkout.',
   invalid_product: "That product isn't available. Please refresh and try again.",
   rate_limited: 'Checkout is temporarily rate limited. Please wait a moment and try again.',
   service_unavailable: 'Checkout is temporarily unavailable. Please try again in a moment.',
@@ -54,6 +56,7 @@ const RETRYABLE: Record<CheckoutErrorCode, boolean> = {
   // The recovery is a dialog confirmation ("start a new checkout"), not a
   // network retry — so the generic retry affordance stays off (#4438).
   payment_in_progress: false,
+  account_deletion_in_progress: false,
   invalid_product: false,
   rate_limited: true,
   service_unavailable: true,
@@ -62,6 +65,14 @@ const RETRYABLE: Record<CheckoutErrorCode, boolean> = {
 
 const ACTIVE_SUBSCRIPTION_EXISTS = 'ACTIVE_SUBSCRIPTION_EXISTS';
 const PAYMENT_IN_PROGRESS = 'PAYMENT_IN_PROGRESS';
+const ACCOUNT_DELETION_IN_PROGRESS = 'ACCOUNT_DELETION_IN_PROGRESS';
+/**
+ * The edge idempotency guard answers 409 with this envelope when a replay
+ * arrives while the first attempt still holds the processing marker
+ * (api/_idempotency.js). It is the transport's own retry racing a slow first
+ * attempt, so it is transient — see the branch in `statusToCode`.
+ */
+const IDEMPOTENCY_CONFLICT = 'idempotency_conflict';
 export const DEFAULT_CHECKOUT_RETRY_AFTER_SECONDS = 10;
 
 /** Body shape we've observed from `/api/create-checkout` failures. */
@@ -75,7 +86,7 @@ export interface CheckoutErrorBody {
    * `PAYMENT_IN_PROGRESS` carries `pendingPayment` (#4438). Both are partial —
    * the body is parsed defensively (`parseCheckoutErrorBody`) and may be absent.
    */
-  subscription?: { planKey?: string };
+  subscription?: { planKey?: string; status?: string };
   pendingPayment?: { planKey?: string };
 }
 
@@ -104,6 +115,14 @@ function statusToCode(status: number, body: CheckoutErrorBody | undefined): Chec
   if (status === 401) return 'unauthorized';
   if (status === 409 && body?.error === ACTIVE_SUBSCRIPTION_EXISTS) return 'duplicate_subscription';
   if (status === 409 && body?.error === PAYMENT_IN_PROGRESS) return 'payment_in_progress';
+  if (status === 409 && body?.error === ACCOUNT_DELETION_IN_PROGRESS) return 'account_deletion_in_progress';
+  // Our own retry caught the first attempt mid-flight. Transient by
+  // construction: the edge is still producing the checkout session this very
+  // key will replay. Falling through to the generic 4xx arm below would render
+  // "That product isn't available" and switch the retry affordance off, which
+  // is both false and terminal — the failure mode WORLDMONITOR-Q4's retry
+  // widening would otherwise have made more common.
+  if (status === 409 && body?.error === IDEMPOTENCY_CONFLICT) return 'service_unavailable';
   // Dodo can rate-limit checkout-session creation. The relay preserves 429 so
   // the transport does not auto-retry it as a generic 502 and amplify the
   // provider cooldown. This remains a temporary, user-retryable failure.
@@ -114,6 +133,13 @@ function statusToCode(status: number, body: CheckoutErrorBody | undefined): Chec
   // the user gets accurate copy instead of the misleading "That product isn't
   // available" they'd see under the generic 4xx → invalid_product branch.
   if (status === 403) return 'service_unavailable';
+  // Edge `req.json()` failure (api/create-checkout.ts). Not a product catalog
+  // problem — the body never parsed. Mapping it through the generic 4xx arm
+  // told buyers "That product isn't available" and disabled retry
+  // (Sentry WORLDMONITOR-188). Same false-message shape as the 403 case above.
+  if (status === 400 && body?.error === 'Invalid JSON') return 'service_unavailable';
+  // Real catalog rejection from the Convex relay, preserved by the edge.
+  if (status === 400 && body?.error === 'INVALID_CHECKOUT_PRODUCT') return 'invalid_product';
   if (status >= 400 && status < 500) return 'invalid_product';
   if (status >= 500 && status < 600) return 'service_unavailable';
   return 'unknown';
@@ -131,14 +157,27 @@ export function classifyHttpCheckoutError(
   retryAfter?: string | null,
 ): CheckoutError {
   const code = statusToCode(status, body);
+  // The idempotency conflict carries `Retry-After: 2` because the edge knows
+  // how long the first attempt may still hold the processing marker. It is the
+  // only number that makes the wait actionable, and the caller needs it to set
+  // a cooldown — without it a re-click goes straight back into the same lock.
+  // No default here, unlike the 429: absent header means no wait was promised.
+  const conflictRetryAfter = status === 409 && body?.error === IDEMPOTENCY_CONFLICT
+    ? parseCheckoutRetryAfterSeconds(retryAfter)
+    : undefined;
   const retryAfterSeconds = code === 'rate_limited'
     ? parseCheckoutRetryAfterSeconds(retryAfter) ?? DEFAULT_CHECKOUT_RETRY_AFTER_SECONDS
-    : undefined;
-  const userMessage = retryAfterSeconds === undefined
-    ? pickUserMessage(code)
-    : `Checkout is temporarily rate limited. Please wait ${retryAfterSeconds} ${
+    : conflictRetryAfter;
+  // Copy keys on the CODE, never on the presence of a wait. Those were the same
+  // condition while only 429 carried one; now that the conflict does too, the
+  // old form would have told a buyer they were rate limited when they were not
+  // — the same false-message defect as the `invalid_product` branch this
+  // classifier already had to fix.
+  const userMessage = code === 'rate_limited' && retryAfterSeconds !== undefined
+    ? `Checkout is temporarily rate limited. Please wait ${retryAfterSeconds} ${
         retryAfterSeconds === 1 ? 'second' : 'seconds'
-      } and try again.`;
+      } and try again.`
+    : pickUserMessage(code);
   return {
     code,
     userMessage,
@@ -167,12 +206,12 @@ export function classifyThrownCheckoutError(caught: unknown): CheckoutError {
 }
 
 /**
- * Classify a synthetic "no Clerk session" or "no token" condition.
+ * Classify a locally detected checkout failure.
  * These don't correspond to an HTTP response, but should still flow
  * through the taxonomy so the toast copy stays consistent.
  */
 export function classifySyntheticCheckoutError(
-  kind: 'unauthorized' | 'session_expired',
+  kind: 'unauthorized' | 'session_expired' | 'invalid_product',
 ): CheckoutError {
   return {
     code: kind,

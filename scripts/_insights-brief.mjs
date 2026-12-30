@@ -6,6 +6,7 @@ import { countPublisherFamilies } from './shared/publisher-families.js';
 import {
   validateNoHallucinatedProperNouns,
   validateNoHallucinatedFacts,
+  validateNoHallucinatedStatusQualifiers,
   checkLeadGrounding,
   verifyCitationIndexes,
 } from './shared/brief-llm-core.js';
@@ -30,6 +31,18 @@ import {
 // Requiring the run to close the sentence keeps the merge citation-neutral: the
 // fragment can only ever join the citation it already owned.
 const MIDSENTENCE_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.?)+(?=\s+(?:\p{Ll}|(?:\[\d{1,3}\])+(?:[.!?]|$)))/gu;
+// A lead unit the split ended at a dotted acronym it could not prove mid-clause.
+const ENDS_WITH_DOTTED_ACRONYM = /\b[A-Z]\.(?:[A-Z]\.)+\s*$/u;
+// #13101: a connective that links back to the sentence before it. When the
+// repair drops the lead's opening sentence, the survivor that now opens the
+// brief must not start with one ("Meanwhile, the US sought…"). The comma is
+// required: without it the word may be the subject ("Meanwhile", a company) or
+// open a clause ("However the US responds, …"). Only a word may follow, so a
+// bare citation ("Meanwhile, [2].") is never left as the opener. The list holds
+// only connectives the proper-noun gate lets through (SENTENCE_START_AMBIGUOUS
+// in shared/brief-llm-core.js); any other capitalized opener such as
+// "Separately" already drops its sentence.
+const LEADING_CONNECTIVE = /^(?:meanwhile|however|moreover|additionally|furthermore|still|simultaneously|concurrently|in\s+addition|in\s+contrast|in\s+turn|in\s+the\s+meantime|at\s+the\s+same\s+time|by\s+contrast)\s*,\s+(?=[\p{L}\p{N}"'\u201c\u2018(])/iu;
 
 /**
  * #5947: why a synthesized brief was rejected, as a bounded closed vocabulary.
@@ -53,6 +66,8 @@ export const BRIEF_REJECTIONS = Object.freeze({
   LEAD_UNCITED: 'lead-uncited',
   LEAD_PROPER_NOUN: 'lead-proper-noun',
   LEAD_NUMERIC_FACT: 'lead-numeric-fact',
+  LEAD_STATUS_QUALIFIER: 'lead-status-qualifier',
+  LEAD_UNATTRIBUTED: 'lead-unattributed-low-credibility',
   LEAD_GROUNDING: 'lead-grounding',
 });
 
@@ -89,6 +104,16 @@ export const BRIEF_REJECTIONS = Object.freeze({
 // no-unbounded-payload rule applies.
 const REJECTION_FEEDBACK_MAX_DETAIL_CHARS = 80;
 
+/**
+ * The Railway log line for a lead repair. Fixed words only: the rejection
+ * detail can quote model output, so the line names the gate and what happened
+ * to the new opener, never the text.
+ */
+export function briefRepairLogLine(brief, validatorMode) {
+  const opener = brief.leadOpener ?? 'original';
+  return `  [brief_repair ${String(validatorMode).toUpperCase()}] dropped ${brief.droppedLeadSentences} lead sentence(s) (first: ${brief.droppedLeadRejection}, opener: ${opener}) — published the surviving lead`;
+}
+
 export function synthesisRejectionFeedback(rejection) {
   const code = rejection?.code;
   if (!code) return null;
@@ -102,6 +127,15 @@ export function synthesisRejectionFeedback(rejection) {
         return `Correction: your previous draft was rejected because "${detail}" does not appear in any story its sentence cited. Remove it, or move that claim into a sentence that cites the story stating it.`;
       }
       return 'Correction: your previous draft was rejected because a lead claim was not supported by the stories its sentence cited. Every name, place and number must appear in a cited story.';
+    case BRIEF_REJECTIONS.LEAD_STATUS_QUALIFIER:
+      if (detail) {
+        return `Correction: your previous draft was rejected because "${detail}" calls a person former, acting, interim or late, and no story its sentence cited says so. Use the person's title exactly as the cited story gives it.`;
+      }
+      return 'Correction: your previous draft was rejected because it called a person former, acting, interim or late without a cited story saying so. Use titles exactly as the cited story gives them.';
+    case BRIEF_REJECTIONS.LEAD_UNATTRIBUTED: {
+      const outlet = detail || '<outlet>';
+      return `Correction: your previous draft was rejected because it stated a claim from a single low-credibility source as fact. Name the outlet in that sentence: "${outlet} reported ..." or "According to ${outlet}, ...".`;
+    }
     case BRIEF_REJECTIONS.LEAD_UNCITED:
       return 'Correction: your previous draft was rejected because a lead sentence carried no citation. End every lead sentence with the bracket number(s) of the stories it draws from.';
     case BRIEF_REJECTIONS.PARSE:
@@ -155,6 +189,7 @@ Rules:
 - Use ONLY facts present in the numbered story text. Do not add names, places, dates, numbers, or context that are not explicitly there.
 - Do not invent proper nouns (people, organizations, countries) that are not in the story text.
 - Two numbered stories can describe the SAME event in different words. A lead claim may combine them, but it MUST carry the citation of EVERY story it drew from — write [3][7], not just [3]. Any name, place, or number you take from a story you did not cite counts as invented.
+- A story marked "single low-credibility source" must never be stated as fact. Every clause that uses it must name its outlet as the attribution: "<outlet> reported ..." or "According to <outlet>, ...".
 - If you name an outlet, copy its label exactly (including capitalization) and use it only as an attribution: "<outlet> reported/reports/said/says/wrote/writes ..." or "According to <outlet>, ...".
 - Write acronyms WITHOUT periods: "US", "UN", "EU", "UK" — never "U.S.", "U.N.". A trailing period there reads as the end of a sentence.
 - Refer to an actor by the name the story uses. Do not swap in a capital city, nickname, or synonym for it — write "US", not "Washington"; "Iran", not "Tehran" — unless that word is in the story text.
@@ -181,19 +216,64 @@ export function promptMemberTitles(story) {
     .slice(0, SYNTHESIS_PROMPT_MAX_MEMBER_TITLES);
 }
 
+// #6428: the model writes the published brief from this count, so it is a
+// corroboration claim reaching a reader. It counted feed LABELS, telling the
+// model that four Reuters desks were four sources. clusterItems resolves the
+// families onto the cluster; fall back to resolving them here, and to 1 — never
+// to sourceCount, which is the ARTICLE count and would overstate in exactly the
+// same direction.
+function storyPublisherCount(story) {
+  const publishers = Number.isFinite(story?.uniquePublisherCount)
+    ? story.uniquePublisherCount
+    : countPublisherFamilies(story?.sources);
+  return publishers > 0 ? publishers : 1;
+}
+
+// The low band of the InsightsPanel CRED badge.
+const LOW_CREDIBILITY_BELOW = 40;
+
+// #11274: a claim only one low-credibility publisher carries may reach the
+// brief only as that outlet's claim. The prompt asks for the attribution and
+// the composer enforces it.
+function requiresSourceAttribution(story) {
+  return Number.isFinite(story?.credibilityScore)
+    && story.credibilityScore < LOW_CREDIBILITY_BELOW
+    && storyPublisherCount(story) === 1
+    && typeof story?.primarySource === 'string'
+    && story.primarySource.trim() !== '';
+}
+
+function namesOutlet(text, story) {
+  return maskAttributedSourcesResult(text, [story.primarySource]).matches > 0;
+}
+
+export function attributeLowCredibilityClaim(story, text) {
+  return requiresSourceAttribution(story) && !namesOutlet(text, story)
+    ? `${story.primarySource.trim()} reports: ${text}`
+    : text;
+}
+
+// The credit must sit in the clause that carries the claim: text from the
+// previous citation run up to and including the citation of that story. Text
+// after the last citation credits nothing, because it can carry its own claim.
+function unattributedLowCredibilityStory(sentence, topStories) {
+  for (const clause of sentence.match(/[^[\]]*?(?:\[\d{1,3}\]\s*)+/g) ?? []) {
+    const story = [...clause.matchAll(/\[(\d{1,3})\]/g)]
+      .map((match) => topStories[Number.parseInt(match[1], 10) - 1])
+      .find((cited) => requiresSourceAttribution(cited) && !namesOutlet(clause, cited));
+    if (story) return story;
+  }
+  return null;
+}
+
 export function synthesisUserPrompt(stories, { includeMemberTitles = false } = {}) {
   const lines = stories.map((story, i) => {
-    // #6428: the model writes the published brief from these lines, so this
-    // count is a corroboration claim reaching a reader. It counted feed
-    // LABELS, telling the model that four Reuters desks were four sources.
-    // clusterItems resolves the families onto the cluster; fall back to
-    // resolving them here, and to 1 — never to sourceCount, which is the
-    // ARTICLE count and would overstate in exactly the same direction.
-    const publishers = Number.isFinite(story.uniquePublisherCount)
-      ? story.uniquePublisherCount
-      : countPublisherFamilies(story.sources);
-    const sources = publishers > 0 ? publishers : 1;
-    const head = `${i + 1}. ${story.primaryTitle} (${story.primarySource}, ${sources} source${sources === 1 ? '' : 's'})`;
+    const sources = storyPublisherCount(story);
+    const credibility = Number.isFinite(story.credibilityScore)
+      ? `, credibility ${Math.round(story.credibilityScore)}/100`
+      : '';
+    const flag = requiresSourceAttribution(story) ? ', single low-credibility source' : '';
+    const head = `${i + 1}. ${story.primaryTitle} (${story.primarySource}, ${sources} source${sources === 1 ? '' : 's'}${credibility}${flag})`;
     if (!includeMemberTitles) return head;
     // Prompt/gate symmetry (2026-08-28). The gate grounds each cited sentence
     // against primaryTitle + memberTitles (storyGroundText), but the prompt
@@ -215,8 +295,8 @@ export function synthesisUserPrompt(stories, { includeMemberTitles = false } = {
 }
 
 /**
- * Tolerant parser for the synthesis JSON. Strips code fences (groq and
- * Gemini both wrap), extracts the outermost object, validates shape.
+ * Tolerant parser for the synthesis JSON. Strips code fences (models
+ * often wrap), extracts the outermost object, validates shape.
  * Returns { lead, lines: [{ n, text }] } or null — callers fall back to
  * the single-headline path on null (the brief always ships).
  */
@@ -479,12 +559,6 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   // memberTitles is the mirror case and stays: it is in the ground text but NOT
   // in the prompt, which only makes the gate more permissive and cannot cause a
   // false rejection.
-  //
-  // How often a lead actually names its outlet, so the accept side is legible.
-  // The reject side already reports a reason; without this, the alarm going
-  // quiet cannot distinguish "stopped over-rejecting" from "started
-  // under-rejecting".
-  let sourceAttributions = 0;
 
   // Lead gates (#4928 external review — citation-SCOPED, not corpus-wide):
   // every lead sentence must carry at least one citation, and its proper
@@ -528,14 +602,22 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   // The rejection code and detail of the FIRST drop are preserved for the
   // no-survivors rejection and surfaced alongside the repaired brief, so the
   // resample-feedback path upstream can still tell the model what to fix.
-  const survivingSentences = [];
+  const leadDecisions = [];
   let droppedLeadSentences = 0;
   let firstDrop = null;
   const dropSentence = (rejection, detail = null) => {
     droppedLeadSentences += 1;
     if (!firstDrop) firstDrop = { rejection, detail };
   };
+  // The unit before this one, when the split ended it at a dotted acronym:
+  // "…as former U.S." | "President Trump welcomed…" carries one qualifier
+  // across the boundary, so the qualifier check reads the pair.
+  let acronymHead = null;
   for (const sentence of leadSentences) {
+    const decision = { text: sentence, accepted: false, attributionMatches: 0 };
+    leadDecisions.push(decision);
+    const head = acronymHead;
+    acronymHead = null;
     const cited = [...sentence.matchAll(/\[(\d{1,3})\]/g)]
       .map((match) => Number.parseInt(match[1], 10))
       .filter((n) => n >= 1 && n <= topStories.length);
@@ -559,6 +641,25 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
     // observes exactly what it observed before the reasons were split out.
     const sentenceValidation = validateNoHallucinatedProperNouns(attributed, scopedGround);
     const factValidation = validateNoHallucinatedFacts(attributed, scopedGround);
+    // #8441: the proper-noun gate reads "Former President" as a title prefix
+    // and grounds only "Trump", so the qualifier needs its own check. One
+    // ground per cited story: the qualifier and the name must share a story.
+    const qualifierGround = (ns) => ns.map((n) => storyGroundText(topStories[n - 1], groundOpts));
+    const ownQualifier = validateNoHallucinatedStatusQualifiers(attributed, qualifierGround(cited));
+    // Only a match the unit alone does not report crosses into the head;
+    // compare phrases, not counts, since the pair grounds on more stories.
+    const spanOnly = head
+      ? (validateNoHallucinatedStatusQualifiers(
+        `${head.attributed} ${attributed}`,
+        qualifierGround([...new Set([...head.cited, ...cited])]),
+      ).hallucinated ?? []).filter((phrase) => !(ownQualifier.hallucinated ?? []).includes(phrase))
+      : [];
+    const qualifierValidation = spanOnly.length > 0 ? { ok: false, hallucinated: spanOnly } : ownQualifier;
+    if (validatorMode === 'enforce' && spanOnly.length > 0) {
+      // The qualifier sits in the head, which already passed on its own.
+      head.decision.accepted = false;
+      dropSentence(BRIEF_REJECTIONS.LEAD_STATUS_QUALIFIER, qualifierValidation.hallucinated);
+    }
     if (validatorMode === 'enforce') {
       if (!sentenceValidation.ok) {
         dropSentence(BRIEF_REJECTIONS.LEAD_PROPER_NOUN, sentenceValidation.hallucinated);
@@ -568,12 +669,65 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
         dropSentence(BRIEF_REJECTIONS.LEAD_NUMERIC_FACT, factValidation.hallucinated);
         continue;
       }
+      if (!qualifierValidation.ok) {
+        dropSentence(BRIEF_REJECTIONS.LEAD_STATUS_QUALIFIER, qualifierValidation.hallucinated);
+        continue;
+      }
+      const unattributed = unattributedLowCredibilityStory(sentence, topStories);
+      if (unattributed) {
+        dropSentence(BRIEF_REJECTIONS.LEAD_UNATTRIBUTED, [unattributed.primarySource.trim()]);
+        continue;
+      }
     }
-    // Attribution is an accept-side counter; a dropped sentence's outlet naming
-    // never reached a reader, so only survivors count.
-    if (attribution.matches > 0) sourceAttributions++;
-    survivingSentences.push(sentence);
+    decision.accepted = true;
+    decision.attributionMatches = attribution.matches;
+    if (ENDS_WITH_DOTTED_ACRONYM.test(sentence)) {
+      acronymHead = { attributed, cited, decision };
+    }
   }
+  for (let i = 1; i < leadDecisions.length; i++) {
+    const previous = leadDecisions[i - 1];
+    const current = leadDecisions[i];
+    const lostAcronymContext = !previous.accepted && ENDS_WITH_DOTTED_ACRONYM.test(previous.text);
+    if (current.accepted && lostAcronymContext) {
+      current.accepted = false;
+      droppedLeadSentences++;
+    }
+  }
+  const survivors = leadDecisions.filter((decision) => decision.accepted);
+  const survivingSentences = survivors.map((decision) => decision.text);
+  // Which repair the opener got, for the repair log: null when the first
+  // sentence survived, else 'clean', 'connective-stripped' or 'connective-kept'.
+  let leadOpener = null;
+  // #13101: the opening sentence was dropped, so a connective on the new first
+  // sentence points at nothing. Only the opener: a later connective still has
+  // an accepted sentence before it.
+  if (survivingSentences.length > 0 && !leadDecisions[0].accepted) {
+    const opener = survivingSentences[0];
+    const connective = opener.match(LEADING_CONNECTIVE)?.[0].replace(/\s*,\s*$/u, '');
+    // A cited headline that uses the word as a name ("Meanwhile expands
+    // insurance sales") makes it the subject, not a connective.
+    const citedTitles = [...opener.matchAll(/\[(\d{1,3})\]/g)]
+      .map((match) => topStories[Number.parseInt(match[1], 10) - 1]?.primaryTitle ?? '');
+    // Followed by a lowercase word, so a Title Case headline ("Talks Still
+    // Stalled") does not count.
+    const asName = connective === undefined ? null : new RegExp(
+      `(?:^|[^\\p{L}\\p{N}])${connective.split(/\s+/u).join('\\s+')}\\s+\\p{Ll}`,
+      'u',
+    );
+    const namedInHeadline = asName !== null && citedTitles.some((title) => asName.test(title));
+    const stripped = namedInHeadline ? opener : opener.replace(LEADING_CONNECTIVE, '');
+    if (connective === undefined) leadOpener = 'clean';
+    else leadOpener = namedInHeadline ? 'connective-kept' : 'connective-stripped';
+    if (stripped !== opener) {
+      // Capitalize a plain lowercase word ("the"), never a mixed-case name
+      // ("eBay", "iPhone") that the proper-noun gate accepted as written.
+      survivingSentences[0] = /^\p{Ll}+(?![\p{L}\p{N}])/u.test(stripped)
+        ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
+        : stripped;
+    }
+  }
+  const sourceAttributions = survivors.filter((decision) => decision.attributionMatches > 0).length;
   if (survivingSentences.length === 0) {
     // Total failure classifies exactly as before: the first failing sentence's
     // code and detail.
@@ -612,7 +766,7 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
   let hallucinatedLines = 0;
   const lines = topStories.map((story, i) => {
     const n = i + 1;
-    const headline = sanitize(story.primaryTitle);
+    const headline = attributeLowCredibilityClaim(story, sanitize(story.primaryTitle));
     // Missing/degraded lines keep their citation so the contract
     // ("every line ends with its own [n]") holds for renderers.
     if (!lineByIndex.has(n)) return { n, text: `${headline} [${n}]` };
@@ -625,15 +779,14 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
     // Same attribution rule as the lead, scoped to THIS story's outlet: the line
     // may name it, and naming it grounds nothing else. The published text stays
     // `bare` — only the gate's view is masked.
-    const validation = validateNoHallucinatedProperNouns(
-      maskAttributedSources(bare, [story.primarySource]),
-      storyGroundText(story, groundOpts),
-    );
-    if (!validation.ok) {
+    const gateView = maskAttributedSources(bare, [story.primarySource]);
+    const ground = storyGroundText(story, groundOpts);
+    const validation = validateNoHallucinatedProperNouns(gateView, ground);
+    if (!validation.ok || !validateNoHallucinatedStatusQualifiers(gateView, ground).ok) {
       hallucinatedLines++;
       if (validatorMode === 'enforce') return { n, text: `${headline} [${n}]` };
     }
-    return { n, text: `${bare} [${n}]` };
+    return { n, text: `${attributeLowCredibilityClaim(story, bare)} [${n}]` };
   });
 
   // STRICT index lockstep: never filter — substitute.
@@ -656,6 +809,7 @@ export function composeSynthesizedBriefResult(rawText, topStories, opts = {}) {
       strippedCitations,
       sourceAttributions,
       droppedLeadSentences,
+      leadOpener,
       // What the first dropped sentence tripped on, for the repair log and the
       // resample-feedback path — null on a clean compose.
       droppedLeadRejection: firstDrop?.rejection ?? null,

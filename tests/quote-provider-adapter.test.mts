@@ -72,12 +72,40 @@ describe('FinnhubQuoteProvider', () => {
     assert.equal(out.status, 'rate_limited');
   });
 
+  it('maps HTTP 403 to forbidden and names the provider and symbol', async () => {
+    globalThis.fetch = (async () => new Response('', { status: 403 })) as typeof fetch;
+    const out = await new FinnhubQuoteProvider('k').fetchQuote('BMW.DE');
+    assert.deepEqual(out, { status: 'forbidden', message: 'finnhub HTTP 403 for BMW.DE' });
+  });
+
+  for (const status of [401, 500]) {
+    it(`keeps HTTP ${status} as an error that names the provider and symbol`, async () => {
+      globalThis.fetch = (async () => new Response('', { status })) as typeof fetch;
+      const out = await new FinnhubQuoteProvider('k').fetchQuote('AAPL');
+      assert.deepEqual(out, { status: 'error', message: `finnhub HTTP ${status} for AAPL` });
+    });
+  }
+
   it('maps all-zero Finnhub payload to not_found', async () => {
     globalThis.fetch = (async () =>
       jsonResponse({ c: 0, dp: 0, h: 0, l: 0, o: 0, pc: 0, t: 0 })) as typeof fetch;
     const out = await new FinnhubQuoteProvider('k').fetchQuote('ZZZZ');
     assert.equal(out.status, 'not_found');
   });
+
+  for (const [label, body] of [
+    ['missing price', {}],
+    ['provider error', { error: 'Temporary upstream failure' }],
+    ['null price', { c: null }],
+    ['string price', { c: '190.5' }],
+    ['negative price', { c: -1 }],
+  ] as const) {
+    it(`keeps a Finnhub ${label} as an error, not a cacheable missing ticker`, async () => {
+      globalThis.fetch = (async () => jsonResponse(body)) as typeof fetch;
+      const out = await new FinnhubQuoteProvider('k').fetchQuote('AAPL');
+      assert.equal(out.status, 'error');
+    });
+  }
 
   it('maps malformed JSON to error', async () => {
     globalThis.fetch = (async () =>
@@ -130,6 +158,21 @@ describe('AlphaVantageQuoteProvider', () => {
     assert.equal(out.status, 'not_found');
   });
 
+  for (const [label, body] of [
+    ['missing envelope', {}],
+    ['null envelope', { 'Global Quote': null }],
+    ['array envelope', { 'Global Quote': [] }],
+    ['missing price', { 'Global Quote': { '01. symbol': 'MSFT' } }],
+    ['invalid price', { 'Global Quote': { '05. price': 'not-a-price' } }],
+    ['zero price', { 'Global Quote': { '05. price': '0' } }],
+  ] as const) {
+    it(`keeps an Alpha Vantage ${label} as an error, not a cacheable missing ticker`, async () => {
+      globalThis.fetch = (async () => jsonResponse(body)) as typeof fetch;
+      const out = await new AlphaVantageQuoteProvider('k').fetchQuote('MSFT');
+      assert.equal(out.status, 'error');
+    });
+  }
+
   it('does not classify a bare invalid-call Error Message as not_found', async () => {
     globalThis.fetch = (async () =>
       jsonResponse({ 'Error Message': 'Invalid API call. Please retry or visit the documentation.' })) as typeof fetch;
@@ -147,7 +190,7 @@ describe('AlphaVantageQuoteProvider', () => {
   it('keeps HTTP credential failures as errors, not shared-quota backoff', async () => {
     globalThis.fetch = (async () => new Response('', { status: 403 })) as typeof fetch;
     const out = await new AlphaVantageQuoteProvider('bad-key').fetchQuote('AAPL');
-    assert.equal(out.status, 'error');
+    assert.deepEqual(out, { status: 'error', message: 'alphavantage HTTP 403 for AAPL' });
   });
 
   it('maps non-symbol Error Message to error (not negative-cached as missing)', async () => {
@@ -285,6 +328,48 @@ describe('CascadeQuoteProvider', () => {
       new AlphaVantageQuoteProvider('av'),
     ]).fetchQuote('NOSUCH');
     assert.equal(out.status, 'not_found');
+  });
+});
+
+describe('CascadeQuoteProvider with a provider that refuses the symbol', () => {
+  const cascade = () => new CascadeQuoteProvider([
+    new FinnhubQuoteProvider('fh'),
+    new AlphaVantageQuoteProvider('av'),
+  ]);
+  const finnhubRefusesThen = (fallback: () => Response) => {
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url.includes('finnhub.io') ? 'finnhub' : 'alphavantage');
+      return url.includes('finnhub.io') ? new Response('', { status: 403 }) : fallback();
+    }) as typeof fetch;
+    console.warn = () => {};
+    console.info = () => {};
+    return calls;
+  };
+
+  it('falls through to Alpha Vantage after a Finnhub 403', async () => {
+    const calls = finnhubRefusesThen(() => jsonResponse({
+      'Global Quote': { '01. symbol': 'BMW.DE', '05. price': '80.00', '10. change percent': '1.00%' },
+    }));
+    const out = await cascade().fetchQuote('BMW.DE');
+    assert.deepEqual(out, { status: 'ok', quote: { price: 80, change: 1, sparkline: [] } });
+    assert.deepEqual(calls, ['finnhub', 'alphavantage']);
+  });
+
+  it('returns forbidden when no other provider has the symbol either', async () => {
+    finnhubRefusesThen(() => jsonResponse({ 'Global Quote': {} }));
+    const out = await cascade().fetchQuote('BMW.DE');
+    assert.deepEqual(out, { status: 'forbidden', message: 'finnhub HTTP 403 for BMW.DE' });
+  });
+
+  it('does not treat a refusal plus a failing fallback as definitive', async () => {
+    finnhubRefusesThen(() => new Response('', { status: 503 }));
+    assert.deepEqual(await cascade().fetchQuote('BMW.DE'), {
+      status: 'error', message: 'alphavantage HTTP 503 for BMW.DE',
+    });
+    finnhubRefusesThen(() => new Response('', { status: 429 }));
+    assert.deepEqual(await cascade().fetchQuote('BMW.DE'), { status: 'rate_limited' });
   });
 });
 

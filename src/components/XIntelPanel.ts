@@ -24,7 +24,6 @@ export class XIntelPanel extends Panel {
       title: t('panels.xIntel'),
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
     });
     this.createTabs();
     this.showLoading(t('components.xIntel.loading'));

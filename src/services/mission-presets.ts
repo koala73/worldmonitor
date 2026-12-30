@@ -9,18 +9,15 @@ import {
 import { SITE_VARIANT } from '@/config/variant';
 import { isLayerExecutable, sanitizeLayersForVariant } from '@/config/map-layer-definitions';
 import type { RendererKind, MapVariant } from '@/config/map-layer-definitions';
+import { isStockResearchPath } from '@/features/stock-research/stock-research-route';
+import {
+  MISSION_PRESET_STORAGE_KEY,
+  type MissionPresetId,
+  parseMissionPresetId,
+} from '../../shared/mission-domain';
 
-export const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
+export { MISSION_PRESET_STORAGE_KEY, type MissionPresetId } from '../../shared/mission-domain';
 export const MISSION_PRESET_DISMISSED_KEY = 'worldmonitor-mission-preset-dismissed-v1';
-
-export type MissionPresetId =
-  | 'crisis-desk'
-  | 'supply-chain-risk'
-  | 'energy-security'
-  | 'osint-newsroom'
-  | 'macro-market-watch'
-  | 'tech-ai-watch'
-  | 'good-news-explorer';
 
 export type MissionMapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
 export type MissionTimeRange = '1h' | '6h' | '24h' | '48h' | '7d' | 'all';
@@ -36,6 +33,22 @@ export interface MissionPreset {
   timeRange: MissionTimeRange;
   panels: string[];
   layers: Array<keyof MapLayers>;
+  /** When set, the preset is offered and applicable only on these variants. */
+  variants?: string[];
+  /** Explicit layouts for variants where the base mission has no coherent native intersection. */
+  variantOverrides?: Partial<Record<string, Pick<MissionPreset, 'panels' | 'layers'>>>;
+  /**
+   * After the preset is applied by the user, open the focus editor so they
+   * choose the countries (and dates) it is about (#10453). Skipped for plans
+   * that cannot set a focus, and when an agent applies the preset.
+   */
+  asksForCountries?: boolean;
+  /**
+   * The preset is only for plans that may set a focus (Pro Business, API
+   * Business, Enterprise). Without the entitlement it is not applied and the
+   * focus gate is shown instead.
+   */
+  requiresFocus?: boolean;
 }
 
 export interface AppliedMissionPreset {
@@ -51,11 +64,27 @@ export interface ResetMissionPresetState {
   mapLayers: MapLayers;
 }
 
+const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
+  'ref',
+  'wm_referral',
+  'lang',
+  'fbclid',
+  'gclid',
+  'msclkid',
+  'twclid',
+  'ttclid',
+  'dclid',
+  'wbraid',
+  'gbraid',
+  'mc_cid',
+  'mc_eid',
+]);
+
 export const MISSION_PRESETS: readonly MissionPreset[] = [
   {
     id: 'crisis-desk',
-    label: 'Crisis Desk',
-    shortLabel: 'Crisis',
+    label: 'Crisis & Security',
+    shortLabel: 'Crisis & Security',
     description: 'Conflict, posture, instability, and live intelligence.',
     icon: '!',
     view: 'mena',
@@ -171,8 +200,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'osint-newsroom',
-    label: 'News Seeker',
-    shortLabel: 'News',
+    label: 'Breaking World News',
+    shortLabel: 'Breaking World News',
     description: 'Breaking news, source context, webcams, advisories, and social signal.',
     icon: 'N',
     view: 'global',
@@ -210,8 +239,8 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
   },
   {
     id: 'macro-market-watch',
-    label: 'Stock Geek',
-    shortLabel: 'Stocks',
+    label: 'Markets & Macro',
+    shortLabel: 'Markets & Macro',
     description: 'Stocks, market breadth, earnings, macro signals, and event context.',
     icon: '$',
     view: 'america',
@@ -325,12 +354,118 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
       'renewableInstallations',
     ],
   },
+  {
+    id: 'nq-day-trader',
+    label: 'NQ Day Trader',
+    shortLabel: 'NQ',
+    description: 'E-mini Nasdaq-100 context, catalysts, and curated NQ news.',
+    icon: 'N',
+    view: 'america',
+    zoom: 3.4,
+    timeRange: '24h',
+    variants: ['finance'],
+    panels: [
+      'map',
+      'nq-pulse',
+      'nq-catalysts',
+      'nq-news',
+      'live-news',
+      'heatmap',
+      'economic',
+      'fear-greed',
+      'fsi',
+      'yield-curve',
+      'markets',
+    ],
+    layers: [
+      'stockExchanges',
+      'financialCenters',
+      'centralBanks',
+      'economic',
+      'outages',
+    ],
+  },
+  {
+    id: 'country-watcher',
+    label: 'Track a Country',
+    shortLabel: 'Track a Country',
+    description: 'Track the countries you care about — instability, sanctions, displacement, and risk in one view.',
+    icon: '◉',
+    view: 'global',
+    zoom: 2.2,
+    timeRange: '48h',
+    panels: [
+      'map',
+      'live-news',
+      'cii',
+      'strategic-risk',
+      'sanctions-pressure',
+      'security-advisories',
+      'gdelt-intel',
+      'displacement',
+      'population-exposure',
+      'economic',
+    ],
+    layers: [
+      'conflicts',
+      'hotspots',
+      'protests',
+      'sanctions',
+      'ucdpEvents',
+      'ciiChoropleth',
+      'outages',
+      'natural',
+    ],
+    variantOverrides: {
+      happy: {
+        panels: ['map', 'positive-feed', 'progress', 'spotlight', 'species', 'renewable'],
+        layers: ['positiveEvents', 'happiness', 'speciesRecovery', 'renewableInstallations'],
+      },
+    },
+    asksForCountries: true,
+  },
+  {
+    id: 'protective-travel',
+    label: 'Protective Travel',
+    shortLabel: 'Travel',
+    description: 'Security, health, aviation and connectivity signals for a trip. Choose the countries and dates.',
+    icon: '✈',
+    view: 'global',
+    zoom: 2.2,
+    timeRange: '24h',
+    variants: ['full'],
+    // Unrest, weather and natural hazards have no panel of their own; they are
+    // map layers (protests, weather, natural), so they come in through `layers`.
+    panels: [
+      'map',
+      'live-news',
+      'security-advisories',
+      'airline-intel',
+      'disease-outbreaks',
+      'internet-disruptions',
+      'live-webcams',
+      'cii',
+      'monitors',
+    ],
+    layers: [
+      'protests',
+      'weather',
+      'natural',
+      'flights',
+      'outages',
+      'hotspots',
+    ],
+    asksForCountries: true,
+    requiresFocus: true,
+  },
 ];
 
 const DYNAMIC_PANEL_PREFIXES = ['cw-', 'mcp-'];
 const MIN_PRESET_PANEL_MATCHES = 2;
+const missionPresetListeners = new Set<(preset: MissionPreset | null) => void>();
+let storageDeniedMissionState: MissionPresetId | null | undefined;
 
-const isDynamicPanel = (key: string): boolean =>
+export const isDynamicPanel = (key: string): boolean =>
   key === 'runtime-config' || DYNAMIC_PANEL_PREFIXES.some((prefix) => key.startsWith(prefix));
 
 const getVariantDefaultPanels = (variant: string): string[] =>
@@ -349,9 +484,67 @@ export function getMissionPreset(id: string | null | undefined): MissionPreset |
   return MISSION_PRESETS.find((preset) => preset.id === id) ?? null;
 }
 
-export function loadStoredMissionPreset(): MissionPreset | null {
+export function resolveMissionPresetForVariant(
+  preset: MissionPreset,
+  variant: string,
+): Pick<MissionPreset, 'panels' | 'layers'> {
+  return preset.variantOverrides?.[variant] ?? preset;
+}
+
+export function isMissionPresetAvailableForVariant(
+  preset: MissionPreset,
+  variant: string,
+): boolean {
+  if (!preset.variants || preset.variants.length === 0) return true;
+  return preset.variants.includes(variant);
+}
+
+export function getMissionPresetsForVariant(variant: string = SITE_VARIANT): readonly MissionPreset[] {
+  return MISSION_PRESETS.filter((preset) => isMissionPresetAvailableForVariant(preset, variant));
+}
+
+/**
+ * Returns true when the arrival URL carries no deep-link parameters, pathname,
+ * or share fragment. Campaign, referral, ad-click, and locale params (`utm_*`,
+ * `ref`, `wm_referral`, `lang`, `fbclid`, `gclid`, etc.) are ignored so
+ * arriving from email or search links still shows the first-visit prompt, while
+ * explicit deep links (`c`, `country`, `chokepoint`, `settings`, `q`,
+ * `lat`/`lon`, `embed`, `wm_checkout`, `billing`, `checkoutProduct`, `view`,
+ * `zoom`, `layers`, `/stocks/...`, `#orbital=...`, etc.) suppress auto-opening.
+ */
+export function isMissionPromptUrlEligible(
+  search: string,
+  options?: { pathname?: string; hash?: string },
+): boolean {
+  if (options?.pathname && isStockResearchPath(options.pathname)) {
+    return false;
+  }
+  if (options?.hash && /(?:^|[#&])orbital=/i.test(options.hash)) {
+    return false;
+  }
+  const trimmed = search.trim();
+  if (!trimmed || trimmed === '?') return true;
+  const params = new URLSearchParams(trimmed);
+  for (const key of params.keys()) {
+    const normalized = key.trim().toLowerCase();
+    if (!normalized) continue;
+    if (normalized.startsWith('utm_') || IGNORABLE_MISSION_PROMPT_PARAMS.has(normalized)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+export function loadStoredMissionPreset(variant: string = SITE_VARIANT): MissionPreset | null {
+  if (storageDeniedMissionState !== undefined) {
+    const preset = storageDeniedMissionState ? getMissionPreset(storageDeniedMissionState) : null;
+    return preset && isMissionPresetAvailableForVariant(preset, variant) ? preset : null;
+  }
   try {
-    return getMissionPreset(localStorage.getItem(MISSION_PRESET_STORAGE_KEY));
+    const preset = getMissionPreset(parseMissionPresetId(localStorage.getItem(MISSION_PRESET_STORAGE_KEY)));
+    if (!preset || !isMissionPresetAvailableForVariant(preset, variant)) return null;
+    return preset;
   } catch {
     return null;
   }
@@ -361,18 +554,39 @@ export function saveMissionPreset(id: MissionPresetId): void {
   try {
     localStorage.setItem(MISSION_PRESET_STORAGE_KEY, id);
     localStorage.setItem(MISSION_PRESET_DISMISSED_KEY, '1');
+    storageDeniedMissionState = undefined;
   } catch {
-    // Storage can be unavailable in private mode; preset application still works for this session.
+    storageDeniedMissionState = id;
   }
+  notifyMissionPresetListeners(getMissionPreset(id));
 }
 
 export function clearMissionPreset(): void {
   try {
     localStorage.removeItem(MISSION_PRESET_STORAGE_KEY);
     localStorage.setItem(MISSION_PRESET_DISMISSED_KEY, '1');
+    storageDeniedMissionState = undefined;
   } catch {
-    // Ignore storage failures.
+    storageDeniedMissionState = null;
   }
+  notifyMissionPresetListeners(null);
+}
+
+function notifyMissionPresetListeners(preset: MissionPreset | null): void {
+  for (const listener of missionPresetListeners) {
+    try {
+      listener(preset);
+    } catch {
+      // A consumer cannot interrupt mission application or another consumer.
+    }
+  }
+}
+
+export function onMissionPresetChange(
+  listener: (preset: MissionPreset | null) => void,
+): () => void {
+  missionPresetListeners.add(listener);
+  return () => missionPresetListeners.delete(listener);
 }
 
 export function isMissionPresetPromptDismissed(): boolean {
@@ -399,14 +613,18 @@ export function applyMissionPresetToState(
 ): AppliedMissionPreset {
   const preset = getMissionPreset(presetId);
   if (!preset) throw new Error(`Unknown mission preset: ${presetId}`);
+  if (!isMissionPresetAvailableForVariant(preset, variant)) {
+    throw new Error(`Mission preset ${presetId} is not available on this variant`);
+  }
 
+  const resolvedPreset = resolveMissionPresetForVariant(preset, variant);
   const variantPanels = getVariantDefaultPanels(variant);
   const variantPanelSet = new Set(variantPanels);
-  const matchingPresetPanels = preset.panels.filter((key) => key !== 'map' && variantPanelSet.has(key));
+  const matchingPresetPanels = resolvedPreset.panels.filter((key) => key !== 'map' && variantPanelSet.has(key));
   const useVariantDefaultPanels = matchingPresetPanels.length < MIN_PRESET_PANEL_MATCHES;
   const selectedPanels = useVariantDefaultPanels
     ? withMapPanel(variantPanels)
-    : preset.panels.filter((key) => key === 'map' || variantPanelSet.has(key));
+    : resolvedPreset.panels.filter((key) => key === 'map' || variantPanelSet.has(key));
   const selectedPanelSet = new Set(selectedPanels);
   const nextPanelSettings: Record<string, PanelConfig> = {};
   const allKeys = new Set([
@@ -447,7 +665,7 @@ export function applyMissionPresetToState(
   for (const key of Object.keys(candidateLayers) as Array<keyof MapLayers>) {
     candidateLayers[key] = false;
   }
-  for (const key of preset.layers) {
+  for (const key of resolvedPreset.layers) {
     candidateLayers[key] = true;
   }
 

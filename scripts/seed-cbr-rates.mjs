@@ -32,6 +32,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { CHROME_UA, loadEnvFile, runSeed, withRetry } from './_seed-utils.mjs';
 import { DAY_MIN, periodTokenToMs, tokensToContentMeta } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -514,7 +515,7 @@ export function isoToCbrDateReq(iso) {
  * @returns {string|null}
  */
 export function previousIsoDate(iso) {
-  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  if (!calendarIsoDate(iso)) return null;
   const ms = Date.parse(`${iso}T00:00:00Z`);
   if (!Number.isFinite(ms)) return null;
   return new Date(ms - 86_400_000).toISOString().slice(0, 10);

@@ -1,10 +1,12 @@
 import { escapeHtml } from '@/utils/sanitize';
 import { debounce } from '@/utils';
 import { t } from '@/services/i18n';
+import { getPanelDisplayName } from '@/services/panel-display-name';
 import { trackSearchUsed } from '@/services/analytics';
 import { getAllCommands, type Command } from '@/config/commands';
 import { isMobileDevice } from '@/utils';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { renderCrosshairIconSvg, renderExpandIconSvg } from '@/utils/ui-icons';
 import { createFocusTrap, type FocusTrap } from '@/utils/focus-trap';
 import {
   ALL_CHANNEL_TIP_KEYS,
@@ -23,6 +25,7 @@ import {
 import {
   querySearchIndex,
   searchSourceItemsEqual,
+  suggestZeroResultCommands,
   type SearchIndexQueryResult,
 } from '@/components/search-engine';
 import { decorateSearchResultOptions } from '@/components/search-result-options';
@@ -40,6 +43,7 @@ export type {
   SearchResult,
   SearchResultType,
 } from '@/components/search-types';
+import { declareOverlay } from '@/utils/open-modal';
 
 const CATEGORY_KEYS: Record<string, string> = {
   navigate: 'commands.categories.navigate',
@@ -49,10 +53,6 @@ const CATEGORY_KEYS: Record<string, string> = {
   actions: 'commands.categories.actions',
   country: 'commands.categories.country',
 };
-
-function kebabToCamel(s: string): string {
-  return s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
-}
 
 function resolveCommandLabel(cmd: Command): string {
   const colonIdx = cmd.id.indexOf(':');
@@ -70,7 +70,7 @@ function resolveCommandLabel(cmd: Command): string {
       const panelId = panelCommandTargetId(cmd.id) ?? action;
       const panelName = action.includes('@')
         ? fallback
-        : t('panels.' + kebabToCamel(panelId), { defaultValue: fallback });
+        : getPanelDisplayName(panelId, fallback);
       return `${t('commands.prefixes.panel')}: ${panelName}`;
     }
     case 'country':
@@ -88,11 +88,25 @@ function resolveCategoryLabel(cmd: Command): string {
   return key ? t(key, { defaultValue: cmd.category }) : cmd.category;
 }
 
+// A headline from the server history reads as news to the user: same label,
+// no second word for the same thing. Its subtitle carries publisher and age.
+const RESULT_TYPE_LABEL_KEYS: Partial<Record<SearchResultType, string>> = {
+  headline: 'news',
+};
+
+/** Every keystroke searches all of the text on the main thread; a pasted article froze the page. */
+const SEARCH_QUERY_MAX_LENGTH = 200;
 const RECENT_SEARCHES_KEY = 'worldmonitor_recent_searches';
 const MAX_RECENT = 8;
 
+/** Sources left out of one query before ranking, so they take none of the capped result slots. */
+interface SearchQueryOptions {
+  excludeTypes?: readonly SearchResultType[];
+}
+
 interface SearchModalOptions {
   placeholder?: string;
+  scopes?: readonly [SearchScope, ...SearchScope[]];
 }
 
 // Trailing-debounce window for per-keystroke search (#4537). Long enough to
@@ -102,10 +116,15 @@ const SEARCH_DEBOUNCE_MS = 180;
 const SCOPE_ICONS: Record<SearchScope, string> = {
   all: '\u2318',
   signals: '\u25C9',
-  map: '\u2316',
+  map: renderCrosshairIconSvg('1em'),
   panels: '\u25A6',
   actions: '\u26A1',
 };
+
+function renderCommandIcon(command: Command): string {
+  if (command.id === 'view:fullscreen') return renderExpandIconSvg('1em');
+  return escapeHtml(command.icon);
+}
 
 const SCOPE_LABELS: Record<SearchScope, string> = {
   all: 'All intel',
@@ -114,6 +133,19 @@ const SCOPE_LABELS: Record<SearchScope, string> = {
   panels: 'Panels',
   actions: 'Actions',
 };
+
+// `query` stays English in every language: command keywords are English.
+const STARTER_QUICK_JUMPS: readonly { labelKey: string; defaultLabel: string; query: string }[] = [
+  { labelKey: 'modals.search.countryBrief', defaultLabel: 'Country Brief', query: 'brief' },
+  { labelKey: 'panels.markets', defaultLabel: 'Markets', query: 'markets' },
+  { labelKey: 'header.sourceRegionMiddleEast', defaultLabel: 'Middle East', query: 'middle east' },
+  { labelKey: 'modals.search.oilEnergy', defaultLabel: 'Oil & Energy', query: 'oil' },
+  { labelKey: 'panels.liveNews', defaultLabel: 'Live News', query: 'live news' },
+];
+
+function starterLabel(chip: (typeof STARTER_QUICK_JUMPS)[number]): string {
+  return t(chip.labelKey, { defaultValue: chip.defaultLabel });
+}
 
 export class SearchModal {
   private container: HTMLElement;
@@ -143,12 +175,18 @@ export class SearchModal {
   private results: SearchResult[] = [];
   private commandResults: SearchCommandMatch[] = [];
   private selectedIndex = 0;
+  private emptySuggestionIndex = -1;
   private recentSearches: string[] = [];
+  /** Newest first; searches the browser refused to store. */
+  private unsavedSearches: string[] = [];
   private onSelect?: (result: SearchResult) => void;
   private onCommand?: (command: Command) => void;
   private onHumanInteraction?: () => void;
   private onQueryChange?: (rawInput: string) => void;
   private onFlightSearch?: (callsign: string) => void;
+  /** A source is still fetching results for the visible query. */
+  private resultsPending = false;
+  private onOpen?: () => void;
   private currentFlightCallsign: string | null = null;
   private flightSearchFired = false;
   private placeholder: string;
@@ -175,11 +213,13 @@ export class SearchModal {
   /** When true, results area shows the full command list (opt-in). Sourced from getAllCommands(); no separate list to maintain. */
   private showingAllCommands = false;
   private activeScope: SearchScope = 'all';
+  private readonly scopes: readonly [SearchScope, ...SearchScope[]];
   private quickLaunchExamples: string[] = [];
 
   constructor(container: HTMLElement, options?: SearchModalOptions) {
     this.container = container;
     this.placeholder = options?.placeholder || t('modals.search.placeholder');
+    this.scopes = options?.scopes ?? SEARCH_SCOPES;
     this.isMobile = isMobileDevice();
     this.loadRecentSearches();
   }
@@ -205,7 +245,7 @@ export class SearchModal {
   }
 
   /** Search the current index without opening or mutating the modal. */
-  public search(rawInput: string, scope: SearchScope = this.activeScope): SearchIndexQueryResult {
+  public search(rawInput: string, scope: SearchScope = this.activeScope, options?: SearchQueryOptions): SearchIndexQueryResult {
     // Viewport width can change while the lazy manager stays alive. Re-read
     // the responsive mode so programmatic and visible searches use identical
     // caps/order at the current viewport. Do not mutate the current open
@@ -214,7 +254,9 @@ export class SearchModal {
     return querySearchIndex({
       rawInput,
       scope,
-      sources: this.sources,
+      sources: options?.excludeTypes?.length
+        ? this.sources.filter((source) => !options.excludeTypes?.includes(source.type))
+        : this.sources,
       commands: getAllCommands(),
       isMobile: currentViewportIsMobile,
       flightPrefixEnabled: !!this.onFlightSearch,
@@ -284,16 +326,75 @@ export class SearchModal {
     this.onHumanInteraction = callback;
   }
 
-  public setOnQueryChange(callback: (rawInput: string) => void): void {
-    this.onQueryChange = callback;
-  }
-
   public setOnFlightSearch(callback: (callsign: string) => void): void {
     this.onFlightSearch = callback;
   }
 
+  /**
+   * Called with the lowercased input each time the visible query is searched,
+   * and with '' when the query is cleared or the modal closes. A source that
+   * fetches results for the query (headline history) listens here.
+   */
+  public setOnQueryChange(callback: (rawInput: string) => void): void {
+    this.onQueryChange = callback;
+  }
+
+  /**
+   * A source is fetching results for the visible query (true) or has finished
+   * (false). While it is fetching, an empty list reads "Loading..." instead of
+   * "No results": the answer is not known yet.
+   */
+  public setResultsPending(pending: boolean): void {
+    if (this.resultsPending === pending) return;
+    this.resultsPending = pending;
+    // Turning it on happens inside the search that is about to render. Turning
+    // it off must repaint an empty list, or it would say "Loading..." forever.
+    if (pending || !this.overlay || this.totalResultCount > 0) return;
+    const query = (this.input?.value.toLowerCase() ?? '').trim();
+    if (!query || query !== this.lastSearchedQuery || this.currentFlightCallsign) return;
+    this.renderResults();
+  }
+
+  public setHistoryCoverage(coverage: 'unavailable' | number | null): void {
+    this.overlay?.querySelector('[data-search-coverage]')?.remove();
+    if (coverage === null || !this.resultsList) return;
+    const notice = document.createElement('div');
+    notice.dataset.searchCoverage = '';
+    notice.setAttribute('role', 'status');
+    notice.textContent = coverage === 'unavailable'
+      ? t('modals.search.historyUnavailable')
+      : t('modals.search.historyLimited', { hours: coverage });
+    this.resultsList.before(notice);
+  }
+
+  /** Runs each time the palette opens, so a source can refresh without a per-keystroke fetch. */
+  public setOnOpen(callback: () => void): void {
+    this.onOpen = callback;
+  }
+
   public refreshSearch(): void {
     if (this.overlay) this.handleSearch();
+  }
+
+  /**
+   * Re-render the current query after a source filled in on its own (a fetch
+   * finishing while the list is on screen). Unlike refreshSearch, the row the
+   * user has highlighted stays highlighted, the search is not counted again,
+   * and the query-change listener is not called again.
+   */
+  public refreshResultsInBackground(): void {
+    if (!this.overlay) return;
+    const rawInput = this.input?.value.toLowerCase() || '';
+    const query = rawInput.trim();
+    // A newer keystroke is still pending: its own search will read the source.
+    // A "flight <callsign>" lookup owns the list while it runs.
+    if (!query || query !== this.lastSearchedQuery || this.currentFlightCallsign) return;
+    const selectedIdentity = this.selectedRowIdentity();
+    const matches = this.search(rawInput, this.activeScope);
+    this.commandResults = matches.commandMatches;
+    this.results = matches.entityMatches.map((match) => match.result);
+    this.selectedIndex = selectedIdentity ? this.rowIndexOf(selectedIdentity) : 0;
+    this.renderResults();
   }
 
   public setActivePanels(panelIds: string[], options?: { updateVisibleMetrics?: boolean }): void {
@@ -376,7 +477,7 @@ export class SearchModal {
     this.flightSearchFired = false;
     this.selectedIndex = 0;
     this.lastSearchedQuery = '';
-    this.activeScope = 'all';
+    this.activeScope = this.scopes[0];
     this.quickLaunchExamples = [];
     this.createModal();
     if (this.overlay) {
@@ -392,6 +493,7 @@ export class SearchModal {
     } else {
       this.showRecentOrEmpty();
     }
+    this.onOpen?.();
   }
 
   public close(origin: OverlayCloseOrigin = 'control'): void {
@@ -402,6 +504,8 @@ export class SearchModal {
   private closeInternal(origin: OverlayCloseOrigin): void {
     // Drop any pending debounced search so it can't fire against a torn-down modal.
     this.debouncedSearch.cancel();
+    // The query is over: a source fetching for it stops and drops its results.
+    this.onQueryChange?.('');
     this.focusTrap?.deactivate();
     this.focusTrap = null;
     this.mobileInitialPopulationGeneration += 1;
@@ -478,10 +582,12 @@ export class SearchModal {
   }
 
   private createModal(): void {
+    const hasCommands = this.getVisibleCommandCount() > 0;
     this.overlay = document.createElement('div');
     this.overlay.setAttribute('role', 'dialog');
     this.overlay.setAttribute('aria-modal', 'true');
-    this.overlay.setAttribute('aria-label', 'World Monitor intelligence command deck');
+    declareOverlay(this.overlay, { reload: 'blocking' });
+    this.overlay.setAttribute('aria-label', hasCommands ? 'World Monitor intelligence command deck' : this.placeholder);
     this.overlay.dataset.searchScope = this.activeScope;
     // Claim human authority in capture phase, before a click can close the
     // palette or start a new selection. Keyboard-generated clicks have no
@@ -497,12 +603,11 @@ export class SearchModal {
         <div class="search-sheet">
           <div class="search-sheet-handle"></div>
           <div class="search-mobile-ident">
-            <span>WM // COMMAND DECK</span>
-            <span class="search-index-state"><i></i> LIVE</span>
+            <span>WM // ${hasCommands ? 'COMMAND DECK' : escapeHtml(this.placeholder)}</span>
           </div>
           <div class="search-sheet-header">
             <span class="search-sheet-icon" aria-hidden="true"></span>
-            <input type="text" class="search-input" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
+            <input type="text" class="search-input" maxlength="${SEARCH_QUERY_MAX_LENGTH}" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
             <button class="search-sheet-cancel" aria-label="Close">\u00D7</button>
           </div>
           ${this.renderScopeMarkup()}
@@ -539,8 +644,7 @@ export class SearchModal {
           <div class="search-command-topline">
             <div class="search-command-ident">
               <span class="search-command-mark" aria-hidden="true"><i></i></span>
-              <span>WM // INTELLIGENCE COMMAND DECK</span>
-              <span class="search-index-state"><i></i> INDEX ONLINE</span>
+              <span>WM // ${hasCommands ? 'INTELLIGENCE COMMAND DECK' : escapeHtml(this.placeholder)}</span>
             </div>
             <div class="search-command-metrics" aria-label="Search index status">
               <span><strong data-search-entity-count>${this.getIndexedEntityCount()}</strong> SIGNALS</span>
@@ -549,14 +653,13 @@ export class SearchModal {
           </div>
           <div class="search-header">
             <span class="search-icon" aria-hidden="true"></span>
-            <input type="text" class="search-input" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
+            <input type="text" class="search-input" maxlength="${SEARCH_QUERY_MAX_LENGTH}" placeholder="${this.placeholder}" aria-label="${this.placeholder}" autofocus />
             <kbd class="search-kbd">ESC</kbd>
           </div>
           ${this.renderScopeMarkup()}
           <div class="search-results"></div>
           <div class="search-results-status wm-visually-hidden"></div>
           <div class="search-footer">
-            <span class="search-footer-ready"><i></i> READY FOR TASKING</span>
             <span><kbd>\u2191\u2193</kbd> ${t('modals.search.navigate')}</span>
             <span><kbd>\u21B5</kbd> ${t('modals.search.select')}</span>
             <span><kbd>esc</kbd> ${t('modals.search.close')}</span>
@@ -604,16 +707,19 @@ export class SearchModal {
       this.debouncedSearch();
     });
     this.input?.addEventListener('keydown', (e) => this.handleKeydown(e));
+    this.overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && e.target !== this.input) this.handleKeydown(e);
+    });
     this.scopeContainer?.querySelectorAll<HTMLButtonElement>('[data-search-scope]').forEach((button) => {
       button.addEventListener('click', () => {
         const scope = button.dataset.searchScope as SearchScope | undefined;
-        if (scope && SEARCH_SCOPES.includes(scope)) this.setActiveScope(scope);
+        if (scope && this.scopes.includes(scope)) this.setActiveScope(scope);
       });
     });
   }
 
   private renderScopeMarkup(): string {
-    const buttons = SEARCH_SCOPES.map((scope) => `
+    const buttons = this.scopes.map((scope) => `
       <button
         type="button"
         class="search-scope${scope === this.activeScope ? ' active' : ''}"
@@ -625,11 +731,12 @@ export class SearchModal {
     return `<div class="search-scope-rail" role="toolbar" aria-label="Filter intelligence search">${buttons}</div>`;
   }
 
-  private setActiveScope(scope: SearchScope): void {
+  private setActiveScope(scope: SearchScope, options?: { skipSearch?: boolean }): void {
     if (this.activeScope === scope) return;
     this.activeScope = scope;
     this.showingAllCommands = false;
     this.selectedIndex = 0;
+    this.emptySuggestionIndex = -1;
     this.quickLaunchExamples = [];
     this.debouncedSearch.cancel();
     // Invalidate deferred mobile initial population so it cannot repaint the
@@ -642,6 +749,7 @@ export class SearchModal {
       button.setAttribute('aria-pressed', String(active));
     });
 
+    if (options?.skipSearch) return;
     if (this.input?.value.trim()) this.handleSearch();
     else this.showRecentOrEmpty();
     if (this.isMobile) this.renderChips(this.input?.value.trim());
@@ -678,6 +786,7 @@ export class SearchModal {
     this.lastSearchedQuery = query;
 
     if (!query) {
+      this.onQueryChange?.('');
       this.showingAllCommands = false;
       this.commandResults = [];
       // Drop flight trigger state so Enter on the idle deck cannot re-fire a
@@ -685,6 +794,7 @@ export class SearchModal {
       this.currentFlightCallsign = null;
       this.flightSearchFired = false;
       this.selectedIndex = 0;
+      this.emptySuggestionIndex = -1;
       this.showRecentOrEmpty();
       if (this.isMobile) this.renderChips();
       return;
@@ -700,9 +810,25 @@ export class SearchModal {
 
     trackSearchUsed(query.length, this.results.length + this.commandResults.length);
     this.selectedIndex = 0;
+    this.emptySuggestionIndex = -1;
     this.quickLaunchExamples = [];
     this.renderResults();
     if (this.isMobile) this.renderChips(query);
+  }
+
+  /** What the highlighted row points at, so a background refresh can keep it highlighted. */
+  private selectedRowIdentity(): string | null {
+    const command = this.commandResults[this.selectedIndex]?.command;
+    if (command) return `command:${command.id}`;
+    const result = this.results[this.selectedIndex - this.commandResults.length];
+    return result ? `${result.type}:${result.id}` : null;
+  }
+
+  private rowIndexOf(identity: string): number {
+    const commandIndex = this.commandResults.findIndex(({ command }) => `command:${command.id}` === identity);
+    if (commandIndex >= 0) return commandIndex;
+    const resultIndex = this.results.findIndex((result) => `${result.type}:${result.id}` === identity);
+    return resultIndex >= 0 ? this.commandResults.length + resultIndex : 0;
   }
 
   private showRecentOrEmpty(): void {
@@ -762,7 +888,7 @@ export class SearchModal {
     // Channel scopes keep a narrower, task-focused set.
     const hasFlight = this.sources.some((source) => source.type === 'flight');
     const tipMeta: Record<string, { icon: string }> = {
-      'commands.tips.map': { icon: '\u2316' },
+      'commands.tips.map': { icon: renderCrosshairIconSvg('1em') },
       'commands.tips.panel': { icon: '\u25A6' },
       'commands.tips.brief': { icon: '\u25C9' },
       'commands.tips.layers': { icon: '\u26A1' },
@@ -801,14 +927,21 @@ export class SearchModal {
     const tipLimit = this.activeScope === 'all'
       ? (this.isMobile ? 3 : 7)
       : (this.isMobile ? 2 : 4);
-    const tips = allTips[this.activeScope].slice(0, tipLimit);
+    const tips = this.getVisibleCommandCount() > 0 ? allTips[this.activeScope].slice(0, tipLimit) : [];
     this.quickLaunchExamples = tips.map((tip) => t(tip.exampleKey));
+
+    const showStarterChips = this.activeScope === 'all' && this.getVisibleCommandCount() > 0;
+    const starterChipsHtml = showStarterChips
+      ? `<div class="search-starter-chips" aria-label="${escapeHtml(t('modals.search.popularSearches', { defaultValue: 'Popular searches' }))}">${STARTER_QUICK_JUMPS.map((chip) => (
+          `<button type="button" class="search-starter-chip" data-starter-query="${escapeHtml(chip.query)}">${escapeHtml(starterLabel(chip))}</button>`
+        )).join('')}</div>`
+      : '';
 
     let html = `
       <div class="search-section-header search-launch-header">
-        <span>${t('modals.search.empty')}</span>
-        <span>${escapeHtml(SCOPE_LABELS[this.activeScope])} channel</span>
+        <span>${this.getVisibleCommandCount() > 0 ? t('modals.search.empty') : escapeHtml(this.placeholder)}</span>
       </div>
+      ${starterChipsHtml}
       <div class="search-launch-grid">`;
     tips.forEach((tip, i) => {
       const example = t(tip.exampleKey);
@@ -826,6 +959,13 @@ export class SearchModal {
 
     setTrustedHtml(this.resultsList, trustedHtml(html, "legacy direct innerHTML migration"));
 
+    this.resultsList.querySelectorAll<HTMLButtonElement>('.search-starter-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const query = btn.dataset.starterQuery || '';
+        if (query) this.applyProgrammaticQuery(query);
+      });
+    });
+
     this.resultsList.querySelectorAll('.tip-item').forEach((el) => {
       el.addEventListener('click', () => {
         const example = (el as HTMLElement).dataset.tipExample || '';
@@ -840,12 +980,17 @@ export class SearchModal {
   private applyProgrammaticQuery(term: string): void {
     if (!this.input) return;
     this.debouncedSearch.cancel();
-    this.input.value = term;
+    this.input.value = term.slice(0, SEARCH_QUERY_MAX_LENGTH);
     this.handleSearch();
   }
 
+  /** Seed an open session from SearchAction / `?q=` without going through keystrokes. */
+  public applyQuery(term: string): void {
+    this.applyProgrammaticQuery(term);
+  }
+
   private appendSeeAllCommandsLink(): void {
-    if (!this.resultsList) return;
+    if (!this.resultsList || this.getVisibleCommandCount() === 0) return;
     const link = document.createElement('a');
     link.href = '#';
     link.className = 'search-all-commands-link';
@@ -914,7 +1059,7 @@ export class SearchModal {
         const ariaLabel = addable ? ` aria-label="${escapeHtml(`${addLabel}: ${resolveCommandLabel(cmd)}`)}"` : '';
         html += `
           <div class="search-result-item command-item ${addable ? 'command-addable' : ''}" data-command="${escapeHtml(cmd.id)}"${ariaLabel}>
-            <span class="search-result-icon">${escapeHtml(cmd.icon)}</span>
+            <span class="search-result-icon">${renderCommandIcon(cmd)}</span>
             <div class="search-result-content">
               <div class="search-result-title">${escapeHtml(resolveCommandLabel(cmd))}</div>
             </div>
@@ -967,12 +1112,17 @@ export class SearchModal {
         }
         return;
       }
-      setTrustedHtml(this.resultsList, trustedHtml(`
-        <div class="search-empty">
-          <div class="search-empty-icon">\u2205</div>
-          <div>${t('modals.search.noResults')}</div>
-        </div>
-      `, "legacy direct innerHTML migration"));
+      if (this.resultsPending) {
+        // Not announced: there is no count to announce until the answer lands.
+        setTrustedHtml(this.resultsList, trustedHtml(`
+          <div class="search-empty" data-search-pending>
+            <div class="search-empty-icon">\u2026</div>
+            <div>${escapeHtml(t('common.loading'))}</div>
+          </div>
+        `, "legacy direct innerHTML migration"));
+        return;
+      }
+      this.renderZeroResultsFallback();
       this.announceResultCount(0);
       return;
     }
@@ -980,6 +1130,7 @@ export class SearchModal {
     const icons: Record<SearchResultType, string> = {
       country: '\u{1F3F3}\uFE0F',
       news: '\u{1F4F0}',
+      headline: '\u{1F4F0}',
       hotspot: '\u{1F4CD}',
       market: '\u{1F4C8}',
       prediction: '\u{1F3AF}',
@@ -1003,6 +1154,7 @@ export class SearchModal {
       centralbank: '\u{1F3E6}',
       commodityhub: '\u{1F4E6}',
       flight: '✈',
+      alert: '\u{1F514}',
     };
 
     let html = '';
@@ -1017,7 +1169,7 @@ export class SearchModal {
         const ariaLabel = addable ? ` aria-label="${escapeHtml(`${addLabel}: ${resolveCommandLabel(command)}`)}"` : '';
         html += `
           <div class="search-result-item command-item ${addable ? 'command-addable' : ''} ${globalIndex === this.selectedIndex ? 'selected' : ''}" data-index="${globalIndex}" data-command="${escapeHtml(command.id)}"${ariaLabel}>
-            <span class="search-result-icon">${escapeHtml(command.icon)}</span>
+            <span class="search-result-icon">${renderCommandIcon(command)}</span>
             <div class="search-result-content">
               <div class="search-result-title">${escapeHtml(resolveCommandLabel(command))}</div>
             </div>
@@ -1025,20 +1177,30 @@ export class SearchModal {
           </div>`;
         globalIndex++;
       }
-      if (this.results.length > 0) {
-        html += `<div class="search-section-header">${t('modals.search.results')}</div>`;
-      }
     }
 
+    // Alerts sent to the user get their own section; every other result keeps
+    // the "Results" heading, shown when something precedes it. Headers carry
+    // no data-index, so option indexes are unchanged.
+    let section: 'none' | 'commands' | 'alerts' | 'results' = this.commandResults.length > 0 ? 'commands' : 'none';
     for (const result of this.results) {
+      const resultSection = result.type === 'alert' ? 'alerts' : 'results';
+      if (resultSection !== section) {
+        if (resultSection === 'alerts') {
+          html += `<div class="search-section-header" data-search-section="alerts">${escapeHtml(t('modals.search.sentAlerts'))}</div>`;
+        } else if (section !== 'none') {
+          html += `<div class="search-section-header">${t('modals.search.results')}</div>`;
+        }
+        section = resultSection;
+      }
       html += `
-        <div class="search-result-item ${globalIndex === this.selectedIndex ? 'selected' : ''}" data-index="${globalIndex}">
+        <div class="search-result-item ${result.type === 'headline' ? 'search-result-headline ' : ''}${resultSection === 'alerts' ? 'search-result-alert ' : ''}${globalIndex === this.selectedIndex ? 'selected' : ''}" data-index="${globalIndex}">
           <span class="search-result-icon">${icons[result.type]}</span>
           <div class="search-result-content">
             <div class="search-result-title">${this.highlightMatch(result.title)}</div>
             ${result.subtitle ? `<div class="search-result-subtitle">${escapeHtml(result.subtitle)}</div>` : ''}
           </div>
-          <span class="search-result-type">${escapeHtml(t(`modals.search.types.${result.type}`) || result.type)}</span>
+          <span class="search-result-type">${escapeHtml(t(`modals.search.types.${RESULT_TYPE_LABEL_KEYS[result.type] ?? result.type}`) || result.type)}</span>
         </div>`;
       globalIndex++;
     }
@@ -1062,11 +1224,88 @@ export class SearchModal {
    * command list) leave the last announcement standing, which is correct —
    * those views are not search outcomes.
    */
+  private renderZeroResultsFallback(): void {
+    if (!this.resultsList) return;
+    this.emptySuggestionIndex = -1;
+    const rawInput = this.input?.value || '';
+    const fuzzyMatches = suggestZeroResultCommands({
+      rawInput,
+      scope: this.activeScope,
+      commands: getAllCommands(),
+      isPanelCommandVisible: (panelId) => this.isPanelCommandVisible(panelId),
+      isLayerCommandExecutable: (layerKey) => this.layerExecutableFn(layerKey),
+      isCommandVisible: (command) => this.commandVisibleFn(command),
+      resolveCommandLabel,
+      resolveCommandCategoryLabel: resolveCategoryLabel,
+    }, 5);
+
+    const hasCommands = this.getVisibleCommandCount() > 0;
+    const scopeResetBtn = this.activeScope !== 'all'
+      ? `<button type="button" class="search-empty-suggestion search-empty-suggestion--scope" data-reset-scope="true">${escapeHtml(t('modals.search.searchAllIntel', { defaultValue: 'Search all intel' }))}</button>`
+      : '';
+
+    let suggestionButtonsHtml = '';
+    if (fuzzyMatches.length > 0) {
+      suggestionButtonsHtml = fuzzyMatches.map(({ command, title }) => (
+        `<button type="button" class="search-empty-suggestion" data-suggest-command="${escapeHtml(command.id)}">${escapeHtml(title)}</button>`
+      )).join('');
+    } else if (hasCommands) {
+      suggestionButtonsHtml = STARTER_QUICK_JUMPS.map((chip) => (
+        `<button type="button" class="search-empty-suggestion" data-suggest-query="${escapeHtml(chip.query)}">${escapeHtml(starterLabel(chip))}</button>`
+      )).join('');
+    }
+
+    const suggestionsSection = (suggestionButtonsHtml || scopeResetBtn)
+      ? `<div class="search-empty-suggestions">
+          <div class="search-empty-suggestions-label">${escapeHtml(t('modals.search.trySearching', { defaultValue: 'Try searching' }))}</div>
+          <div class="search-empty-suggestions-list">${scopeResetBtn}${suggestionButtonsHtml}</div>
+        </div>`
+      : '';
+
+    setTrustedHtml(this.resultsList, trustedHtml(`
+      <div class="search-empty">
+        <div class="search-empty-icon">\u2205</div>
+        <div>${this.emptyResultLabel()}</div>
+        ${suggestionsSection}
+      </div>
+    `, "legacy direct innerHTML migration"));
+
+    this.resultsList.querySelector<HTMLButtonElement>('[data-reset-scope]')?.addEventListener('click', () => {
+      this.setActiveScope('all');
+    });
+
+    this.resultsList.querySelectorAll<HTMLButtonElement>('[data-suggest-command]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.suggestCommand;
+        const command = getAllCommands().find((c) => c.id === id);
+        if (command) {
+          this.saveRecentSearch(this.input?.value.trim() || '');
+          this.close();
+          this.onCommand?.(command);
+        }
+      });
+    });
+
+    this.resultsList.querySelectorAll<HTMLButtonElement>('[data-suggest-query]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const query = btn.dataset.suggestQuery || '';
+        if (!query) return;
+        if (this.activeScope !== 'all') this.setActiveScope('all', { skipSearch: true });
+        this.applyProgrammaticQuery(query);
+      });
+    });
+  }
+
+  private emptyResultLabel(): string {
+    return this.overlay?.querySelector('[data-search-coverage]')
+      ? t('modals.search.noPartialMatches') : t('modals.search.noResults');
+  }
+
   private announceResultCount(count: number): void {
     if (!this.resultsStatus) return;
     const query = this.lastSearchedQuery ?? '';
     this.resultsStatus.textContent = count === 0
-      ? `${t('modals.search.noResults')}${query ? `: ${query}` : ''}`
+      ? `${this.emptyResultLabel()}${query ? `: ${query}` : ''}`
       : t('modals.search.resultAnnouncement', { count, query });
   }
 
@@ -1106,7 +1345,7 @@ export class SearchModal {
       return;
     }
 
-    const commands = getAllCommands();
+    const commands = getAllCommands().filter(command => this.commandVisibleFn(command));
     const byId = new Map(commands.map((cmd) => [cmd.id, cmd]));
     // All Intel restores the pre-deck country-first + view/actions mix; other
     // channels stay scoped via idleChipCommandIds.
@@ -1117,7 +1356,7 @@ export class SearchModal {
       return [{ label, value: label.toLowerCase() }];
     });
 
-    setTrustedHtml(this.chipsContainer, trustedHtml(chips.map(c =>
+    setTrustedHtml(this.chipsContainer, trustedHtml(chips.slice(0, 2).map(c =>
       `<button class="search-chip" data-value="${escapeHtml(c.value)}">${escapeHtml(c.label)}</button>`
     ).join(''), "legacy direct innerHTML migration"));
 
@@ -1151,6 +1390,9 @@ export class SearchModal {
 
   private handleKeydown(e: KeyboardEvent): void {
     this.onHumanInteraction?.();
+    if (e.isComposing && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
+      return;
+    }
     // The keystroke search is debounced (180ms). Flush it before Arrow/Enter so
     // selection runs against results for the CURRENT query, not stale ones from
     // before the debounce fired (#4537 follow-up — review #4556).
@@ -1188,6 +1430,27 @@ export class SearchModal {
   }
 
   private moveSelection(delta: number): void {
+    if (this.totalResultCount === 0 && this.input?.value.trim()) {
+      const suggestions = this.resultsList?.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion');
+      if (!suggestions?.length) return;
+      const count = suggestions.length;
+      this.emptySuggestionIndex = this.emptySuggestionIndex < 0
+        ? (delta > 0 ? 0 : count - 1)
+        : (this.emptySuggestionIndex + delta + count) % count;
+      suggestions.forEach((btn, i) => {
+        btn.setAttribute('role', 'option');
+        btn.classList.toggle('selected', i === this.emptySuggestionIndex);
+        btn.setAttribute('aria-selected', String(i === this.emptySuggestionIndex));
+      });
+      const active = suggestions[this.emptySuggestionIndex];
+      if (active) {
+        if (!active.id) active.id = `search-empty-suggestion-${this.emptySuggestionIndex}`;
+        this.input?.setAttribute('aria-activedescendant', active.id);
+      }
+      active?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+
     const idleItemCount = this.activeScope === 'all' && this.recentSearches.length > 0
       ? this.recentSearches.length
       : this.quickLaunchExamples.length;
@@ -1227,6 +1490,11 @@ export class SearchModal {
   private selectResult(index: number): void {
     if (this.totalResultCount === 0) {
       const inputEmpty = !(this.input?.value.trim());
+      if (!inputEmpty && this.emptySuggestionIndex >= 0) {
+        const suggestions = this.resultsList?.querySelectorAll<HTMLButtonElement>('.search-empty-suggestion');
+        suggestions?.[this.emptySuggestionIndex]?.click();
+        return;
+      }
       const term = resolveIdleSelectionTerm(
         this.activeScope,
         this.recentSearches,
@@ -1260,15 +1528,19 @@ export class SearchModal {
   private loadRecentSearches(): void {
     try {
       const stored = localStorage.getItem(RECENT_SEARCHES_KEY);
-      this.recentSearches = stored ? JSON.parse(stored) : [];
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      this.recentSearches = Array.isArray(parsed) ? parsed.filter((term): term is string => typeof term === 'string') : [];
     } catch {
       this.recentSearches = [];
     }
+    this.recentSearches = [...new Set([...this.unsavedSearches, ...this.recentSearches])].slice(0, MAX_RECENT);
   }
 
   private saveRecentSearch(term: string): void {
     if (!term || term.length < 2) return;
 
+    // Another window may have saved one since this modal opened.
+    this.loadRecentSearches();
     this.recentSearches = [
       term,
       ...this.recentSearches.filter(t => t !== term)
@@ -1276,8 +1548,9 @@ export class SearchModal {
 
     try {
       localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(this.recentSearches));
+      this.unsavedSearches = [];
     } catch {
-      // Storage full, ignore
+      this.unsavedSearches = [term, ...this.unsavedSearches.filter(t => t !== term)].slice(0, MAX_RECENT);
     }
   }
 }

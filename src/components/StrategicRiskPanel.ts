@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { escapeHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 import { getCSSColor } from '@/utils';
 import {
   calculateStrategicRiskOverview,
@@ -10,7 +10,8 @@ import {
   type UnifiedAlert,
   type AlertPriority,
 } from '@/services/cross-module-integration';
-import { detectConvergence, type GeoConvergenceAlert } from '@/services/geo-convergence';
+import type { GeoConvergenceAlert } from '@/services/geo-convergence';
+import { detectLoadedConvergence } from '@/services/geo-convergence-lazy';
 import {
   dataFreshness,
   getStatusColor,
@@ -99,7 +100,7 @@ export class StrategicRiskPanel extends Panel {
 
   public async refresh(): Promise<boolean> {
     this.freshnessSummary = dataFreshness.getSummary();
-    this.convergenceAlerts = detectConvergence();
+    this.convergenceAlerts = detectLoadedConvergence();
 
     // Prune stale breaking alerts (>30 min)
     const BREAKING_TTL = 30 * 60 * 1000;
@@ -209,7 +210,7 @@ export class StrategicRiskPanel extends Panel {
 
     this.overview = {
       ...localOverview,
-      avgCIIDeviation: ciiScores[0]?.score ?? cached.strategicRisk.score,
+      topCIIScore: ciiScores[0]?.score ?? cached.strategicRisk.score,
       compositeScore: Math.max(0, Math.min(100, Math.round(cached.strategicRisk.score))),
       trend: this.cachedTrendToOverviewTrend(cached.strategicRisk.trend),
       topRisks: this.cachedTopRisks(cached, ciiScores),
@@ -372,21 +373,21 @@ export class StrategicRiskPanel extends Panel {
 
     return `
       <div class="risk-metrics">
-        <div class="risk-metric">
-          <span class="risk-metric-value">${this.overview.convergenceAlerts}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.convergenceMetric')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${this.overview.convergenceAlerts}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.convergenceMetric')}</span>
         </div>
-        <div class="risk-metric">
-          <span class="risk-metric-value">${this.overview.avgCIIDeviation.toFixed(1)}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.ciiDeviation')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${this.overview.topCIIScore.toFixed(1)}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.topCiiScore')}</span>
         </div>
-        <div class="risk-metric">
-          <span class="risk-metric-value">${this.overview.infrastructureIncidents}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.infraEvents')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${this.overview.infrastructureIncidents}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.infraEvents')}</span>
         </div>
-        <div class="risk-metric">
-          <span class="risk-metric-value">${alertCounts.critical + alertCounts.high}</span>
-          <span class="risk-metric-label">${t('components.strategicRisk.highAlerts')}</span>
+        <div class="risk-metric panel-stat">
+          <span class="risk-metric-value panel-stat-value">${alertCounts.critical + alertCounts.high}</span>
+          <span class="risk-metric-label panel-stat-label">${t('components.strategicRisk.highAlerts')}</span>
         </div>
       </div>
     `;
@@ -447,7 +448,7 @@ export class StrategicRiskPanel extends Panel {
         : '';
 
       return `
-              <div class="risk-alert ${clickableClass}" style="border-left: 3px solid ${this.getPriorityColor(alert.priority)}" ${locationAttrs}>
+              <div class="risk-alert ${clickableClass}" style="border-left: 2px solid ${this.getPriorityColor(alert.priority)}" ${locationAttrs}>
                 <div class="risk-alert-header">
                   <span class="risk-alert-type">${this.getTypeEmoji(alert.type)}</span>
                   <span class="risk-alert-priority">${this.getPriorityEmoji(alert.priority)}</span>
@@ -473,11 +474,11 @@ export class StrategicRiskPanel extends Panel {
     if (minutes < 1) return t('components.strategicRisk.time.justNow');
     if (minutes < 60) return t('components.strategicRisk.time.minutesAgo', { count: String(minutes) });
     if (hours < 24) return t('components.strategicRisk.time.hoursAgo', { count: String(hours) });
-    return date.toLocaleDateString();
+    return date.toLocaleDateString(getLocale());
   }
 
   private formatOverviewTimestamp(): string {
-    return this.overview?.timestamp ? this.overview.timestamp.toLocaleTimeString() : '&mdash;';
+    return this.overview?.timestamp ? this.overview.timestamp.toLocaleTimeString(getLocale()) : '&mdash;';
   }
 
   private render(): void {
@@ -574,10 +575,6 @@ export class StrategicRiskPanel extends Panel {
       this.unsubscribeFreshness();
     }
     super.destroy();
-  }
-
-  public getOverview(): StrategicRiskOverview | null {
-    return this.overview;
   }
 
   public getAlerts(): UnifiedAlert[] {

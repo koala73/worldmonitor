@@ -38,7 +38,12 @@ const breaker = createCircuitBreaker<ListNaturalEventsResponse>({ name: 'Natural
 
 const emptyFallback: ListNaturalEventsResponse = { events: [], fetchedAt: 0, dataAvailable: false };
 
-function toNaturalEvent(e: ListNaturalEventsResponse['events'][number]): NaturalEvent {
+/** Exported for the embed loader, which receives this wire shape from the
+ *  composed map-frame endpoint rather than from this module's own fetch. */
+type NaturalMapEvent = Pick<ListNaturalEventsResponse['events'][number], 'id' | 'title' | 'category' | 'categoryTitle' | 'lat' | 'lon' | 'date' | 'closed'>
+  & Partial<ListNaturalEventsResponse['events'][number]>;
+
+export function toNaturalEvent(e: NaturalMapEvent): NaturalEvent {
   return {
     id: e.id,
     title: e.title,
@@ -48,6 +53,7 @@ function toNaturalEvent(e: ListNaturalEventsResponse['events'][number]): Natural
     lat: e.lat,
     lon: e.lon,
     date: new Date(e.date),
+    startedAt: typeof e.startedAt === 'number' && Number.isFinite(e.startedAt) && e.startedAt > 0 ? new Date(e.startedAt) : undefined,
     magnitude: e.magnitude ?? undefined,
     magnitudeUnit: e.magnitudeUnit ?? undefined,
     sourceUrl: e.sourceUrl || undefined,

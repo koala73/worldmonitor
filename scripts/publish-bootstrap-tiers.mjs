@@ -13,13 +13,8 @@ import {
 import { buildBootstrapTierEnvelope } from '../shared/bootstrap-tier-envelope.js';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { evaluatePublishedBootstrapVolume } from './_bootstrap-payload-budget.mjs';
-import { compactNaturalEventsDashboardPayload } from './_natural-events-dashboard.mjs';
-import { compactWildfireDashboardPayload } from './_wildfire-dashboard.mjs';
+import { restoreWildfireBootstrapMetadata, sanitizeBootstrapValue } from './_bootstrap-public-payload.mjs';
 import { loadEnvFile } from './_seed-utils.mjs';
-import {
-  putR2JsonObject,
-  resolveR2StorageConfig,
-} from './_r2-storage.mjs';
 import {
   putKvJsonValue,
   resolveKvStorageConfig,
@@ -38,19 +33,7 @@ const PUBLISHER_LARGEST_KEY_LIMIT = 5;
 // `text` is the X post body (first-party only, via /api/x-feed); `pollState` is
 // seed-internal cursor state.
 // Kept in sync with stripXFeedRestrictedFields in api/bootstrap.js.
-export function stripXFeedRestrictedFields(value) {
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) return value;
-  const { pollState: _pollState, ...rest } = value;
-  if (!Array.isArray(rest.items)) return rest;
-  return {
-    ...rest,
-    items: rest.items.map((item) => {
-      if (item == null || typeof item !== 'object' || Array.isArray(item)) return item;
-      const { text: _text, ...itemRest } = item;
-      return itemRest;
-    }),
-  };
-}
+export { stripXFeedRestrictedFields } from './_bootstrap-public-payload.mjs';
 
 function assertTier(tier) {
   if (!Object.hasOwn(TIER_INTERVAL_MS, tier)) {
@@ -80,7 +63,7 @@ function redisCredentials(env) {
   return { url, token };
 }
 
-function parseBootstrapPipelineEntry(entry, index) {
+function parseBootstrapPipelineEntry(entry, index, key) {
   if (!entry || typeof entry !== 'object' || !Object.hasOwn(entry, 'result') || entry.error != null) {
     throw new Error(`Bootstrap Redis pipeline command failed at index ${index}`);
   }
@@ -92,7 +75,11 @@ function parseBootstrapPipelineEntry(entry, index) {
       // Presence is independent of the unwrapped value. A well-formed envelope
       // can unwrap to `data === undefined`; origin still records Map.has(key)
       // and reports that field missing instead of applying a sibling fallback.
-      return { present: true, value: unwrapEnvelope(parsed).data };
+      const { data, _seed } = unwrapEnvelope(parsed);
+      return {
+        present: true,
+        value: key === BOOTSTRAP_CACHE_KEYS.wildfires ? restoreWildfireBootstrapMetadata(data, _seed) : data,
+      };
     }
   } catch {
     // Malformed values match /api/bootstrap: omit from data and report missing.
@@ -140,14 +127,14 @@ export async function assembleBootstrapTierPayload(registry, options = {}) {
 
   const valuesByKey = new Map();
   for (let index = 0; index < readKeys.length; index += 1) {
-    const parsed = parseBootstrapPipelineEntry(results[index], index);
+    const parsed = parseBootstrapPipelineEntry(results[index], index, readKeys[index]);
     if (parsed.present) valuesByKey.set(readKeys[index], parsed.value);
   }
 
   const data = {};
   const missing = [];
   for (let index = 0; index < names.length; index += 1) {
-    let value = keys[index] === BOOTSTRAP_CACHE_KEYS.canadaAlerts
+    const value = keys[index] === BOOTSTRAP_CACHE_KEYS.canadaAlerts
       && !valuesByKey.has(BOOTSTRAP_CACHE_KEYS.canadaAlerts)
       ? canadaAlertsCutoverFallbackValue(valuesByKey)
       : valuesByKey.get(keys[index]);
@@ -157,38 +144,7 @@ export async function assembleBootstrapTierPayload(registry, options = {}) {
       continue;
     }
 
-    if (
-      names[index] === 'forecasts'
-      && value !== null
-      && typeof value === 'object'
-      && !Array.isArray(value)
-      && Object.hasOwn(value, 'enrichmentMeta')
-    ) {
-      const { enrichmentMeta: _stripped, ...rest } = value;
-      value = rest;
-    }
-    // R4 (#6654): X post bodies must never reach a published tier artifact.
-    // The slow tier is served unauthenticated at `?tier=slow&public=1` with
-    // ACAO:* and a 2h CDN shield, so anything here reaches embed/OEM and
-    // server-to-server callers — the audience R4 excludes. `xFeed` is
-    // deliberately NOT registered in BOOTSTRAP_CACHE_KEYS (same as
-    // `telegramFeed`); this strip is the regression guard if it is ever
-    // re-added. Kept in sync with stripXFeedRestrictedFields in api/bootstrap.js.
-    if (
-      names[index] === 'xFeed'
-      && value !== null
-      && typeof value === 'object'
-      && !Array.isArray(value)
-    ) {
-      value = stripXFeedRestrictedFields(value);
-    }
-    if (names[index] === 'wildfires') value = compactWildfireDashboardPayload(value);
-    // NHC forecast cones on natural:events:v1 are seasonally unbounded
-    // (~346 KB for four storms on 2026-08-28) and ride the slow tier that
-    // every client downloads. Compact at publish time; the canonical Redis
-    // value stays intact for RPC / MCP (#7288).
-    if (names[index] === 'naturalEvents') value = compactNaturalEventsDashboardPayload(value);
-    data[names[index]] = value;
+    data[names[index]] = sanitizeBootstrapValue(names[index], value);
   }
 
   return { data, missing };
@@ -246,6 +202,10 @@ export async function publishBootstrapTier(tier, options = {}) {
     throw new Error(`Bootstrap registry is unavailable for tier ${tier}`);
   }
 
+  const resolveKvStorage = options.resolveKvStorage ?? resolveKvStorageConfig;
+  const kvConfig = resolveKvStorage(env);
+  if (!kvConfig) throw new Error('Bootstrap publisher KV credentials are missing');
+
   const payload = await assembleBootstrapTierPayload(registry, {
     env,
     fetchFn: options.fetchFn,
@@ -260,24 +220,14 @@ export async function publishBootstrapTier(tier, options = {}) {
     .slice(0, PUBLISHER_LARGEST_KEY_LIMIT)
     .map(({ key, bytes }) => ({ key, bytes }));
   const volume = evaluatePublishedBootstrapVolume(tier, payloadLedger);
-  const resolveStorage = options.resolveStorage
-    ?? (storageEnv => resolveR2StorageConfig(storageEnv, { profile: 'bootstrap' }));
-  const storage = resolveStorage(env);
-  if (!storage) throw new Error('Bootstrap publisher R2 credentials are missing');
 
+  // Write the versioned envelope to Cloudflare Workers KV under the bare tier key
+  // (`fast`/`slow`) so the serving Worker reads `env.KV.get(tier)`. Errors propagate
+  // loudly so credential, network, or 25 MiB cap failures are never swallowed.
   const generatedAt = (options.now ?? Date.now)();
   const envelope = buildBootstrapTierEnvelope({ generatedAt, tier, payload });
-  const putObject = options.putObject ?? putR2JsonObject;
-  const write = await putObject(storage, `${tier}.json`, envelope, {
-    tier,
-    generatedAt: String(generatedAt),
-  });
-
-  // KV parity write (#5300 KV serving plan). The SAME envelope, keyed by bare tier name
-  // (`fast`/`slow`) so the serving Worker reads `env.KV.get(tier)`. Best-effort and gated by
-  // credential presence: a KV failure — including the 25 MiB guard tripping — must never abort
-  // the canonical R2 publish, but it is logged loudly so a chronic failure is visible.
-  const kv = await publishTierToKv(tier, envelope, { ...options, env, logger: options.logger });
+  const putKv = options.putKv ?? putKvJsonValue;
+  const write = await putKv(kvConfig, tier, envelope, { fetchFn: options.kvFetchFn });
 
   return {
     tier,
@@ -288,29 +238,7 @@ export async function publishBootstrapTier(tier, options = {}) {
     keyBytes,
     largestKeys,
     volume,
-    kv,
   };
-}
-
-/**
- * Best-effort KV write of a tier envelope. Skips silently when KV is unconfigured (so R2-only
- * deploys are unaffected); on failure, logs and returns `{ ok: false }` without throwing.
- */
-export async function publishTierToKv(tier, envelope, options = {}) {
-  const env = options.env ?? process.env;
-  const resolveKv = options.resolveKvStorage ?? resolveKvStorageConfig;
-  const config = resolveKv(env);
-  if (!config) return { skipped: true };
-
-  const putKv = options.putKv ?? putKvJsonValue;
-  const logger = options.logger ?? console;
-  try {
-    const result = await putKv(config, tier, envelope, { fetchFn: options.kvFetchFn });
-    return { ok: true, bytes: result?.bytes ?? null };
-  } catch (err) {
-    logger.error?.(`[bootstrap-kv] tier=${tier} KV write failed: ${err?.message ?? err}`);
-    return { ok: false, error: err?.message ?? String(err) };
-  }
 }
 
 function defaultSleep(ms, signal) {
@@ -354,10 +282,7 @@ export async function runPublisherLoop(options = {}) {
     const tier = due[0];
     try {
       const result = await publishTier(tier);
-      const kvStatus = result?.kv?.skipped ? 'skipped'
-        : result?.kv?.ok ? `${result.kv.bytes}b`
-        : `FAILED(${result?.kv?.error ?? 'unknown'})`;
-      logger.info?.('[bootstrap-r2] published', {
+      logger.info?.('[bootstrap-kv] published', {
         tier,
         generatedAt: result?.generatedAt ?? null,
         artifactBytes: result?.bytes ?? null,
@@ -366,7 +291,6 @@ export async function runPublisherLoop(options = {}) {
         keyBytes: result?.keyBytes ?? {},
         largestKeys: result?.largestKeys ?? [],
         volumeAlerts: result?.volume?.alerts ?? [],
-        kv: kvStatus,
       });
       if (result?.volume?.alerts?.length) {
         logger.warn?.('[bootstrap-volume] published payload exceeded frozen budget', {
@@ -377,7 +301,7 @@ export async function runPublisherLoop(options = {}) {
         });
       }
     } catch (error) {
-      logger.warn?.(`[bootstrap-r2] publish failed tier=${tier}: ${error?.message ?? String(error)}`);
+      logger.warn?.(`[bootstrap-kv] publish failed tier=${tier}: ${error?.message ?? String(error)}`);
     } finally {
       publishCount += 1;
       do {
@@ -417,7 +341,7 @@ async function main() {
 
   const controller = new AbortController();
   const stop = signal => {
-    console.info(`[bootstrap-r2] received ${signal}; stopping after the active publish`);
+    console.info(`[bootstrap-kv] received ${signal}; stopping after the active publish`);
     controller.abort();
   };
   process.once('SIGTERM', () => stop('SIGTERM'));
@@ -435,7 +359,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main()
     .then(() => console.log(`\n=== Done (${Date.now() - __runStartedAt}ms) ===`))
     .catch(error => {
-      console.error(`[bootstrap-r2] fatal: ${error?.message ?? String(error)}`);
+      console.error(`[bootstrap-kv] fatal: ${error?.message ?? String(error)}`);
       process.exitCode = 1;
     });
 }

@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package worldmonitor.incidents.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+import "worldmonitor/incidents/v1/incident.proto";
+
+// ListIncidentChangesRequest resumes incremental incident sync from a
+// sync_checkpoint bound to the exact filter set and caller access scope.
+message ListIncidentChangesRequest {
+  // Opaque checkpoint from ListIncidentsResponse.sync_checkpoint or a previous change page.
+  string checkpoint = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 8192,
+    (sebuf.http.query) = {name: "checkpoint"}
+  ];
+
+  // Restrict synced incidents to EU-27 member states; must match the checkpoint filter.
+  bool eu_only = 2 [(sebuf.http.query) = {name: "eu_only"}];
+
+  // ISO 3166-1 alpha-2 country codes to filter by; must match the checkpoint filter.
+  repeated string countries = 3 [
+    (sebuf.http.query) = {name: "countries"},
+    (buf.validate.field).repeated.max_items = 50
+  ];
+
+  // Bounding box as "minLon,minLat,maxLon,maxLat" in decimal degrees; must match the checkpoint filter.
+  string bbox = 4 [
+    (sebuf.http.query) = {name: "bbox"},
+    (buf.validate.field).string.max_len = 128
+  ];
+
+  // Center latitude in decimal degrees for radius filtering; must be paired with lon and radius_km.
+  optional double lat = 5 [(sebuf.http.query) = {name: "lat"}];
+  // Center longitude in decimal degrees for radius filtering; must be paired with lat and radius_km.
+  optional double lon = 6 [(sebuf.http.query) = {name: "lon"}];
+  // Search radius in kilometers (great-circle Haversine); must be paired with lat and lon.
+  optional double radius_km = 7 [(sebuf.http.query) = {name: "radius_km"}];
+
+  // Include approximate (region or multi_area) locations in spatial bbox/radius queries.
+  bool include_approximate = 8 [(sebuf.http.query) = {name: "include_approximate"}];
+  // Include incidents with unknown location precision when no spatial filter is active.
+  bool include_unknown_location = 9 [(sebuf.http.query) = {name: "include_unknown_location"}];
+
+  // Incident classes to include (e.g. civil_unrest, security_threat, transport_disruption).
+  repeated string categories = 10 [
+    (sebuf.http.query) = {name: "categories"},
+    (buf.validate.field).repeated.max_items = 16
+  ];
+
+  // Minimum severity threshold: low, medium, high, or critical.
+  string min_severity = 11 [
+    (sebuf.http.query) = {name: "min_severity"},
+    (buf.validate.field).string.max_len = 16
+  ];
+
+  // Lifecycle states to include (new, developing, resolved, withdrawn, unknown).
+  repeated string statuses = 12 [
+    (sebuf.http.query) = {name: "statuses"},
+    (buf.validate.field).repeated.max_items = 8
+  ];
+
+  // Minimum confidence threshold: low_unverified, single_source, corroborated, or confirmed.
+  string min_confidence = 13 [
+    (sebuf.http.query) = {name: "min_confidence"},
+    (buf.validate.field).string.max_len = 32
+  ];
+
+  // Maximum number of changes to return per page (default 50, max 200).
+  int32 page_size = 14 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200,
+    (sebuf.http.query) = {name: "page_size"}
+  ];
+}
+
+// ListIncidentChangesResponse returns ordered incident upserts, withdrawals,
+// and filter-exit removals so clients reconstruct the exact same state as a fresh snapshot.
+message ListIncidentChangesResponse {
+  repeated IncidentChange changes = 1;
+  string next_checkpoint = 2;
+  bool has_more = 3;
+  bool caught_up = 4;
+  int64 snapshot_at = 5 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  IncidentRetentionMeta retention = 6;
+  IncidentCoverageSummary coverage = 7;
+  bool upstream_unavailable = 8;
+}

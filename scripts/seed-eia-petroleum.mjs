@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 
-import { loadEnvFile, runSeed } from './_seed-utils.mjs';
+import { loadEnvFile, runSeed, EIA_USER_AGENT } from './_seed-utils.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -38,11 +38,13 @@ export function parseSeries(payload) {
     const n = Number(previousRaw);
     return Number.isFinite(n) ? n : null;
   })();
+  const sourceUnit = String(values[0]?.units ?? values[0]?.unit ?? '');
+  const units = /** @type {Record<string, string>} */ ({ MBBL: 'thousand barrels', 'MBBL/D': 'thousand barrels per day', '$/BBL': 'USD per barrel' });
   return {
     current,
     previous,
     date: String(values[0]?.period ?? ''),
-    unit: String(values[0]?.unit ?? ''),
+    unit: units[sourceUnit] ?? sourceUnit,
   };
 }
 
@@ -75,7 +77,7 @@ async function fetchOne(key, seriesId, apiKey) {
   const url = `https://api.eia.gov/v2/seriesid/${seriesId}?api_key=${apiKey}&num=2`;
   try {
     const resp = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', 'User-Agent': EIA_USER_AGENT },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!resp.ok) {

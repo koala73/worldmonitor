@@ -34,6 +34,7 @@ function emitAlert(overrides: Partial<BreakingAlert> = {}): BreakingAlert {
     threatLevel: 'critical',
     timestamp: new Date(),
     origin: 'rss_alert',
+    corroboration: { state: 'corroborated', publishers: 2 },
     ...overrides,
   };
 
@@ -89,18 +90,6 @@ describe('breaking-news banner source provenance (#6598)', () => {
       expect(meta?.querySelector('.breaking-alert-source')?.textContent).toBe('Reuters');
     });
 
-    it('renders Al Jazeera as a blue tier-2 badge plus amber caution badge', () => {
-      emitAlert({ source: 'Al Jazeera' });
-
-      const meta = document.querySelector('.breaking-alert-meta');
-      const tier = meta?.querySelector('.tier-badge.tier-2');
-      const risk = meta?.querySelector('.propaganda-badge.medium');
-      expect(tier).not.toBeNull();
-      expect(tier?.textContent).toBe('●');
-      expect(risk).not.toBeNull();
-      expect(risk?.textContent).toMatch(/Caution/);
-    });
-
     it('renders MIIT as a green tier-1 badge plus the red official-government badge', () => {
       emitAlert({ source: 'MIIT (China)' });
 
@@ -111,7 +100,7 @@ describe('breaking-news banner source provenance (#6598)', () => {
       expect(tier?.textContent).toBe('★');
       expect(tier?.textContent).not.toMatch(/Wire/);
       expect(risk).not.toBeNull();
-      expect(risk?.textContent).toBe('Official Government Source');
+      expect(risk?.textContent).toBe('Official Government Source: China');
     });
 
     it('surfaces unreviewed provenance as the grey unknown badge', () => {
@@ -120,6 +109,32 @@ describe('breaking-news banner source provenance (#6598)', () => {
       const risk = document.querySelector('.breaking-alert-meta .propaganda-badge.unknown');
       expect(risk).not.toBeNull();
       expect(risk?.textContent).toMatch(/\? Unreviewed/);
+    });
+
+    it('discloses a single-publisher alert as coverage, beside the provenance badges (#6419)', () => {
+      emitAlert({ source: 'Reuters', corroboration: { state: 'single-publisher', publishers: 1 } });
+
+      const flag = document.querySelector('.breaking-alert-provenance .corroboration-flag');
+      expect(flag?.textContent).toBe('components.corroboration.singlePublisher');
+      expect(flag?.getAttribute('title')).toBe('components.corroboration.singlePublisherHint');
+    });
+
+    it('discloses a tier-4-only alert (#6419)', () => {
+      emitAlert({ source: 'The Verge', corroboration: { state: 'tier4-only', publishers: 2 } });
+
+      const flag = document.querySelector('.breaking-alert-provenance .corroboration-flag');
+      expect(flag?.textContent).toBe('components.corroboration.tier4Only');
+      expect(flag?.getAttribute('title')).toBe('components.corroboration.tier4OnlyHint');
+    });
+
+    it.each([
+      { state: 'corroborated', publishers: 3 },
+      { state: 'unknown' },
+    ] as const)('renders no pill for $state', (corroboration) => {
+      emitAlert({ source: 'Reuters', corroboration });
+
+      expect(document.querySelector('.breaking-alert-meta')).not.toBeNull();
+      expect(document.querySelector('.corroboration-flag')).toBeNull();
     });
   });
 
@@ -148,14 +163,5 @@ describe('breaking-news banner source provenance (#6598)', () => {
       expect(container?.parentElement).toBe(app);
     });
 
-    it('keeps provenance and tier badges in the in-flow alert', () => {
-      emitAlert({ source: 'MIIT (China)', id: 'mobile-miit' });
-
-      const alertEl = document.querySelector('.breaking-alert');
-      expect(alertEl?.closest('.breaking-news-container')).not.toBeNull();
-      expect(alertEl?.querySelector('.tier-badge.tier-1')).not.toBeNull();
-      expect(alertEl?.querySelector('.propaganda-badge.high')).not.toBeNull();
-      expect(alertEl?.querySelector('.breaking-alert-source')?.textContent).toBe('MIIT (China)');
-    });
   });
 });

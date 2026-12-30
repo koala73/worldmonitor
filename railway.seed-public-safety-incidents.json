@@ -1,0 +1,31 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "Dockerfile.seeders",
+    "watchPatterns": [
+      "/railway.seed-public-safety-incidents.json",
+      "/Dockerfile.seeders",
+      "/.dockerignore",
+      "/package.json",
+      "/scripts/package*.json",
+      "/scripts/vendor/**",
+      "/scripts/seed-public-safety-incidents.mjs",
+      "/scripts/data/country-centroids.json",
+      "/scripts/shared/**",
+      "/scripts/_*.mjs",
+      "/scripts/lib/**",
+      "/shared/**",
+      "/server/worldmonitor/incidents/**",
+      "/server/worldmonitor/news/v1/_classifier.ts",
+      "/scripts/_*.cjs",
+      "/api/_seed-envelope.js",
+      "/api/_upstash-json.js"
+    ]
+  },
+  "deploy": {
+    "startCommand": "node scripts/seed-public-safety-incidents.mjs",
+    "cronSchedule": "10,40 * * * *",
+    "restartPolicyType": "NEVER"
+  }
+}

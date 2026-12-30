@@ -3,6 +3,62 @@
   "schema_version": 1,
   "exceptions": [
     {
+      "path": "api/mcp/registry/media-perspective-tool.ts",
+      "category": "external-protocol",
+      "reason": "MCP media-perspective tool definition. It forwards to the generated news RPC with the verified caller's credential and exports no HTTP route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/travel-risk-tool.ts",
+      "category": "external-protocol",
+      "reason": "MCP travel-risk-assessment tool definition. It reads cached seed keys server-side for a plan-gated caller and exports no HTTP route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/country-history-tool.ts",
+      "category": "external-protocol",
+      "reason": "MCP country-history tool definition. It forwards to the generated intelligence RPC with the verified caller's credential and exports no HTTP route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/dashboard-shell.ts",
+      "category": "non-json",
+      "reason": "Serves the built dashboard HTML page with the current World Brief added to it, so the brief is part of the first paint. middleware.ts rewrites www /dashboard here. The response is an HTML document.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/open-data-chokepoints.js",
+      "category": "non-json",
+      "reason": "Serves the CC BY 4.0 chokepoint status open dataset at /data/v1/chokepoints/ (frozen) and /data/v2/chokepoints/ as byte-exact dated JSON and CSV files from the Redis archive the daily open-data workflow publishes. The file contract is a published static-file layout, not an RPC envelope.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/miit-news.js",
+      "category": "non-json",
+      "reason": "Adapts the fixed official MIIT dated news listing to RSS/XML for the existing browser and server feed readers. Success responses use application/rss+xml; the RSS transport cannot use a JSON proto envelope.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/public-domain-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP tool definitions for gold enrichment and internet observations. Fixed existing sebuf RPCs retain source schemas and gateway access; this module exports no HTTP route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/country-view.ts",
+      "category": "external-protocol",
+      "reason": "MCP country-view tool definitions and fixed section readers. The external MCP protocol defines the tool/resource envelopes; this module exports no HTTP route and reads existing sebuf RPCs plus fixed bootstrap datasets.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/ask.ts",
       "category": "external-protocol",
       "reason": "NLWeb /ask endpoint (Microsoft NLWeb protocol) — request/response envelope (_meta {response_type, version}, SSE start/result/complete event stream) dictated by the NLWeb spec, not something we can redefine as proto. Anonymous discovery answers over the public MCP tool catalog only; per-IP limit registered in ENDPOINT_RATE_POLICIES and enforced in-handler.",
@@ -24,9 +80,23 @@
       "removal_issue": null
     },
     {
+      "path": "api/mcp-near-redis.ts",
+      "category": "external-protocol",
+      "reason": "Vercel placement only. Re-exports the api/mcp/handler.ts MCP transport pinned to iad1; vercel.json rewrites credentialed MCP requests here. Same external-protocol constraint as api/mcp.ts.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/mcp/handler.ts",
       "category": "external-protocol",
       "reason": "MCP transport handler — mcpHandler + default Vercel entry. Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/alias.ts",
+      "category": "external-protocol",
+      "reason": "MCP tool-alias table and resolve() for renamed tools/call names. Not an HTTP route. Same external-protocol constraint as the MCP dispatcher.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -41,6 +111,13 @@
       "path": "api/mcp/quota.ts",
       "category": "external-protocol",
       "reason": "MCP Pro daily-quota INCR-first reservation + F4 clamp loop. Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/panel-requests.ts",
+      "category": "internal-helper",
+      "reason": "Bounded paid country-request admission, signed reader scope, and response reuse for the MCP JSON-RPC dispatcher. Exports no HTTP route.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -68,7 +145,21 @@
     {
       "path": "api/mcp/bounded-body.ts",
       "category": "internal-helper",
-      "reason": "Bounded sibling-response body reader shared by MCP billing-denial and downstream error classification (#6559). Pure helper module for the external-protocol MCP handler family above — exports no route.",
+      "reason": "Bounded sibling-response body reader shared by MCP billing-denial and downstream error classification (#6559), plus the shared JSON-RPC request-body reader used by the MCP entry-point size cap (#7406). Pure helper module for the external-protocol MCP handler family above — exports no route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/bounded-json.ts",
+      "category": "internal-helper",
+      "reason": "MCP proxy JSON nesting guard for untrusted request bodies, streamable responses, and legacy SSE messages (#7556). Pure helper module for the external-protocol MCP proxy — exports no route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/body-limits.ts",
+      "category": "internal-helper",
+      "reason": "Leaf MCP JSON-RPC POST body-size constant (#7406). Kept outside api/mcp/constants.ts so Edge facades (docs-mcp, mcp-proxy) can import the number without the MCP upgrade/attribution module graph. Pure constant module — exports no route.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -76,6 +167,20 @@
       "path": "api/mcp/downstream.ts",
       "category": "internal-helper",
       "reason": "Canonical sibling-request routing and credential-safe downstream error classification for MCP RPC tools (#5514). Pure helper module for the external-protocol MCP handler family above — exports no route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/spoken.ts",
+      "category": "internal-helper",
+      "reason": "response_mode \"spoken\" mechanism for MCP tools (#9722): the response_mode input schema, the sentence-and-citations envelope builder and the speech helpers narrators share. Pure helper module for the external-protocol MCP handler family above — exports no route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/spoken-narrators.ts",
+      "category": "internal-helper",
+      "reason": "Per-tool spoken narrators (#9722): deterministic sentence templates over each analytical tool's documented payload, declared as _spoken on the registry entries. Pure helper module for the external-protocol MCP handler family above — exports no route.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -90,6 +195,20 @@
       "path": "api/mcp/skill-extension/generated.ts",
       "category": "external-protocol",
       "reason": "Generated skill catalog + resource metadata consumed by api/mcp/skill-extension/index.ts for skills/list and skills/get. Generated by scripts/build-agent-skills-index.mjs; same external-protocol constraint as the extension entrypoint above.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/discovery-documents.generated.ts",
+      "category": "external-protocol",
+      "reason": "Generated copies of the MCP server card (without its tools list), server guide and setup page that api/mcp/handler.ts serves on GET /mcp and /.well-known/mcp, so discovery never depends on fetching the deployment's own static files. Generated by scripts/generate-mcp-discovery-documents.mjs; exports no route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/server-card-tools.ts",
+      "category": "internal-helper",
+      "reason": "Projects the tool registry into the MCP server card's tools list. Shared by scripts/generate-public-product-facts.mjs, which writes the published card, and api/mcp/handler.ts, which rebuilds the served card from it. Pure helper; exports no route.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -111,6 +230,13 @@
       "path": "api/mcp/registry/cache-tools.ts",
       "category": "external-protocol",
       "reason": "MCP TOOL_REGISTRY cache-tool entries (no _execute). Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/news-dashboard.ts",
+      "category": "external-protocol",
+      "reason": "MCP tool definitions for the WorldMonitor news dashboard and analysis adapter. Uses existing sebuf news RPCs; tool metadata and execution envelopes follow the external MCP protocol. No HTTP handler.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -138,7 +264,7 @@
     {
       "path": "api/mcp/registry/nlp-tools.ts",
       "category": "external-protocol",
-      "reason": "MCP TOOL_REGISTRY on-demand NLP tool entries (classify_event, extract_entities, get_news_clusters, get_keyword_spikes). Extracted from rpc-tools.ts so the registry file is not also the home of digest adaptation, entity aggregation, and story-accumulator key knowledge; same external-protocol constraint as its sibling registry modules.",
+      "reason": "MCP TOOL_REGISTRY on-demand NLP tool entries (classify_event, extract_entities, get_news_clusters, get_keyword_spikes, verify_claim). Extracted from rpc-tools.ts so the registry file is not also the home of digest adaptation, entity aggregation, and story-accumulator key knowledge; same external-protocol constraint as its sibling registry modules.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -147,6 +273,48 @@
       "category": "external-protocol",
       "reason": "MCP TOOL_REGISTRY source-discovery tool entry (get_sources). Reads the committed shared/ source-attribution manifest and source-tiers registry to report coverage, licensing status, editorial tier, and provenance; exports no JSON data route and performs no network I/O. Same external-protocol constraint as its sibling registry modules.",
       "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/macro-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP TOOL_REGISTRY macro-history tool entry (get_macro_history) over the existing sebuf economic RPCs (US CPI, US interest rates, US Treasury and government yield curves, world CPI). Tool metadata and execution envelopes follow the external MCP protocol; exports no JSON data route. Same external-protocol constraint as its sibling registry modules.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/stock-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP stock-research tool definition and fixed MarketService dispatch. Exports no standalone JSON data route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/cost-shock-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP cost-shock tool definition and fixed SupplyChainService dispatch. Exports no standalone JSON data route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/tariff-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP tariff tool definitions and fixed TradeService dispatch to get-tariff-trends, get-bilateral-tariff and get-us-import-duty. Exports no standalone JSON data route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/webcam-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP webcam tool definitions and fixed WebcamService dispatch. Exports no standalone JSON data route.",
+      "owner": "@FayezBast",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/registry/feedback-tools.ts",
+      "category": "external-protocol",
+      "reason": "MCP report_issue tool definition. It adapts the shared agent feedback write path (server/_shared/agent-feedback.ts) to MCP and exports no standalone JSON data route; the REST twin is the FeedbackService sebuf RPC.",
+      "owner": "@koala73",
       "removal_issue": null
     },
     {
@@ -171,9 +339,44 @@
       "removal_issue": null
     },
     {
+      "path": "api/mcp/domains.ts",
+      "category": "internal-helper",
+      "reason": "One source for each MCP tool's category, the server card toolCategories and tags, and the domain list the discovery surfaces quote. Read at build time by scripts/generate-public-product-facts.mjs and by tests; exports no HTTP route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/mcp/upgrade.ts",
       "category": "external-protocol",
       "reason": "MCP paid-funnel (#6716) structured denial builders and upgrade-URL re-exports. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/plan-offers.ts",
+      "category": "external-protocol",
+      "reason": "Plan and MCP-only price that MCP refusals name; the user buys on the pricing page, never through a tool. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/host-policy.ts",
+      "category": "external-protocol",
+      "reason": "Per-host commerce policy for the MCP surface: ChatGPT requests get inform-only denial copy and no plans page link, per ChatGPT's app submission guidelines. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/chatgpt-copy.ts",
+      "category": "external-protocol",
+      "reason": "Rewrites MCP tool copy for ChatGPT to drop API-plan billing wording, per OpenAI's app review. Part of the streamable-HTTP MCP surface — not a JSON data API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/chatgpt-news.ts",
+      "category": "external-protocol",
+      "reason": "Reduces MCP news results for ChatGPT to headline pointers, per OpenAI's app review. Part of the streamable-HTTP MCP surface — not a JSON data API.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -222,7 +425,7 @@
     {
       "path": "api/mcp/utils.ts",
       "category": "external-protocol",
-      "reason": "MCP utf8ByteLength + compressDescription — UTF-8 byte counting and tools/list description compression. Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
+      "reason": "MCP utf8ByteLength + compressDescription — UTF-8 byte counting and the tools/list description-cap backstop. Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -231,6 +434,27 @@
       "category": "external-protocol",
       "reason": "MCP JSON-RPC 2.0 envelope helpers (rpcOk + rpcError). Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
       "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/request-id.ts",
+      "category": "external-protocol",
+      "reason": "Stamps error.data.requestId on MCP JSON-RPC error envelopes at the handler's single exit (#8721 phase 5). Pure helper for the external-protocol MCP handler family; exports no route.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/modern.ts",
+      "category": "external-protocol",
+      "reason": "MCP 2026-07-28 (modern era) envelope detection and per-request _meta/header validation for the /mcp handler. Part of the same external-protocol transport, not a JSON data API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/mcp/structured-content.ts",
+      "category": "external-protocol",
+      "reason": "MCP tools/call structuredContent builder + the anyOf outputSchema it is advertised under (#8328). Pure helper imported by the MCP dispatcher and registry, not a route; same external-protocol constraint as the parent shim.",
+      "owner": "@koala73",
       "removal_issue": null
     },
     {
@@ -318,6 +542,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/mcp/ui/news-dashboard-app.ts",
+      "category": "external-protocol",
+      "reason": "MCP Apps HTML resource loader for the compiled WorldMonitor dashboard. The ui:// resource envelope and CSP metadata follow the external MCP Apps protocol. No standalone HTTP data endpoint.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/mcp/ui/conflict-events-app.ts",
       "category": "external-protocol",
       "reason": "MCP Apps (io.modelcontextprotocol/ui) self-contained HTML app shell served verbatim as the ui://worldmonitor/conflict-events.html resource. Exports an HTML string constant (no HTTP handler); the postMessage bridge protocol is dictated by the MCP Apps spec. Same external-protocol constraint as the ui/registry.ts it backs.",
@@ -381,6 +612,20 @@
       "removal_issue": null
     },
     {
+      "path": "api/oauth/revoke.ts",
+      "category": "external-protocol",
+      "reason": "OAuth 2.0 token revocation endpoint (RFC 7009). application/x-www-form-urlencoded request body and empty HTTP 200 response; shape fixed by the spec.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/oauth/ema-trusted-issuer.ts",
+      "category": "external-protocol",
+      "reason": "Claude Enterprise Managed Auth express setup endpoint. Claude PUTs {ema_issuer} with a single-use setup bearer token and reads {aud_tenant}; request and response shapes are fixed by Claude's connector protocol.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/oauth/authorize-pro.ts",
       "category": "external-protocol",
       "reason": "OAuth 2.0 bounce-back from the apex /mcp-grant Clerk-protected consent flow (plan 2026-05-10-001 U5). GET-only edge handler that HMAC-verifies the signed grant, atomically consumes both `mcp-grant:<n>` and `oauth:nonce:<n>` Redis one-shots, issues a Convex `mcpProTokens` row, writes `oauth:code:<code>` with `{kind:'pro', userId, mcpTokenId, ...}`, and 302s to the registered redirect_uri. Response shape (HTML error pages + 302 redirect) is dictated by RFC 6749 — same external-protocol constraint as api/oauth/authorize.js.",
@@ -416,6 +661,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/channel-oauth-bind.ts",
+      "category": "external-protocol",
+      "reason": "OAuth popup form target. Sets the browser binding after a one-time secret check and returns an HTML navigation to Slack or Discord.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/discord/oauth/callback.ts",
       "category": "external-protocol",
       "reason": "Discord OAuth redirect target — response is an HTML popup-closer page, query-param shape fixed by Discord.",
@@ -443,7 +695,27 @@
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
-
+    {
+      "path": "api/notion/oauth/callback.ts",
+      "category": "external-protocol",
+      "reason": "Notion OAuth redirect target — HTML response with postMessage + window.close, query-param shape fixed by Notion.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/notion/oauth/start.ts",
+      "category": "external-protocol",
+      "reason": "Notion OAuth initiator — returns browser-bound Notion authorize URL. Not a JSON RPC API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/travel-risk-assessment.ts",
+      "category": "non-json",
+      "reason": "Serves the plan-gated travel risk assessment draft as a downloadable file: text/markdown or text/html with Content-Disposition: attachment. The body is a document, not an RPC envelope. Errors are small JSON bodies; success is never JSON.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
     {
       "path": "api/download.js",
       "category": "non-json",
@@ -474,8 +746,8 @@
     },
     {
       "path": "api/youtube/live.js",
-      "category": "non-json",
-      "reason": "Streams YouTube live metadata — chunked text response, not a typed JSON payload.",
+      "category": "upstream-proxy",
+      "reason": "Names a YouTube video through YouTube's public oEmbed endpoint for channel management; channel live detection is retired and answers 410.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
@@ -486,7 +758,6 @@
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
-
     {
       "path": "api/opensky.js",
       "category": "upstream-proxy",
@@ -543,7 +814,6 @@
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
-
     {
       "path": "api/health.js",
       "category": "ops-admin",
@@ -622,20 +892,19 @@
       "removal_issue": null
     },
     {
-      "path": "api/fwdstart.js",
-      "category": "non-json",
-      "reason": "Scrapes the fwdstart.me newsletter archive for the dashboard feed panel and serves an RSS/XML response with HTTP Content-Type application/xml, not JSON.",
-      "owner": "@SebastienMelki",
-      "removal_issue": null
-    },
-    {
       "path": "api/notify.ts",
       "category": "internal-helper",
       "reason": "Authenticated PRO event-publish endpoint that validates Clerk bearer auth, rejects relay-internal control events, and enqueues accepted events outside sebuf because it is queue plumbing rather than a typed domain RPC.",
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
-
+    {
+      "path": "api/notification-suppressions.js",
+      "category": "internal-helper",
+      "reason": "Anonymous operator incident-control read for the service worker: serves the Redis notification link-suppression set (blocked URLs/hosts) so already-delivered push payloads stop navigating on click. Kept outside sebuf because the SW consults it via a plain GET with no auth context at click time, and the shape is an unversioned incident snapshot rather than a typed domain RPC.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
     {
       "path": "api/bootstrap.js",
       "category": "internal-helper",
@@ -672,6 +941,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/internal/mcp.ts",
+      "category": "internal-helper",
+      "reason": "Owner-only read-only Streamable HTTP MCP server exposing experiment/acceptance readouts, daily digest archive, and typed admin diagnostics (entitlements, Sentry, seed health, Resend) behind dedicated INTERNAL_MCP_OWNER_TOKEN bearer auth. Intentionally isolated from the public /mcp server and never part of the versioned public API.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/internal/mcp-grant-mint.ts",
       "category": "internal-helper",
       "reason": "Apex-domain bridge endpoint for the cross-subdomain Pro MCP authorization flow (plan 2026-05-10-001 U3). POST {nonce} from the Clerk-protected /mcp-grant SPA on worldmonitor.app; returns a fixed-host redirect URL with a HMAC-signed grant token to api.worldmonitor.app/oauth/authorize-pro. Shape is an implementation detail of the bounce-via-apex consent flow — exposing it as a versioned product API would publish internal OAuth plumbing.",
@@ -686,6 +962,20 @@
       "removal_issue": null
     },
     {
+      "path": "api/internal/mcp-upgrade-context.ts",
+      "category": "internal-helper",
+      "reason": "Same-origin Clerk-authenticated eligibility and dynamic offer context for the unlisted /mcp-upgrade browser checkout bridge. Verifies uncached entitlement state and non-ChatGPT MCP proof server-side without publishing the MCP-only offer into public product APIs.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
+      "path": "api/internal/mcp-upgrade-checkout.ts",
+      "category": "internal-helper",
+      "reason": "Same-origin Clerk-authenticated checkout relay for the unlisted /mcp-upgrade browser bridge. Re-verifies free non-ChatGPT MCP eligibility and live session status server-side before creating a Dodo session via Convex /relay/create-checkout with server-hardcoded checkoutChannel and productId.",
+      "owner": "@SebastienMelki",
+      "removal_issue": null
+    },
+    {
       "path": "api/me/entitlement.ts",
       "category": "internal-helper",
       "reason": "Thin wrapper over the canonical server/_shared/premium-check.ts isCallerPremium helper — returns { isPro: boolean } for the /pro marketing bundle so it can swap upgrade CTAs for a dashboard link when the visitor is already a paying Pro user. Not a product data API: the authoritative gates live in panel-gating.ts (frontend), isCallerPremium (per-handler), and gateway.ts PREMIUM_RPC_PATHS (Bearer gate). This endpoint exists purely to let the separate pro-test bundle (no Convex client, no gateway client) ask the same question without reimplementing the two-signal check. Shape is unversioned by design — flip a boolean and ship.",
@@ -693,9 +983,37 @@
       "removal_issue": null
     },
     {
+      "path": "api/me/ensure-user.ts",
+      "category": "internal-helper",
+      "reason": "Thin authenticated relay for the /pro marketing bundle (pro-test/, which intentionally bundles no Convex client) to call Convex /api/users/ensure-record on sign-up/sign-in so /pro-only accounts receive a canonical Convex users row immediately instead of waiting for a /dashboard visit. Not a product data API: delegates identity and validation directly to api.users.ensureRecord.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/embed/entitlement.ts",
       "category": "internal-helper",
       "reason": "Auth bootstrap for the partner /embed iframe (#6599). Returns whether an embedding account's API key (X-WorldMonitor-Key) may render an allowlisted panel. Not a product data API: panel payloads stay on existing sebuf RPCs. Cookie and viewer session tokens are stripped/rejected so entitlement is keyed to the partner account, not the page visitor. Shape is unversioned by design — allowed boolean plus panel id.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/desktop-key/status.ts",
+      "category": "internal-helper",
+      "reason": "Desktop-key verdict for self-hosted installs (plan 2026-11-04-001 U2). A self-hosted sidecar sends a browser's desktop key in X-WorldMonitor-Key and gets back whether it currently grants desktop scope (active, invalid, not_desktop_key, over_cap, lapsed) or a retryable 503. Not a product data API and not premium-gated: the key being checked may be lapsed or revoked, and it must not spend the owner's desktop-key daily meter the way probing a premium RPC would. Body carries only the verdict and a coarse plan family, no owner identity; always no-store.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/embed/map-frame.ts",
+      "category": "internal-helper",
+      "reason": "The single composed read the partner /embed map frame polls, replacing four separate anonymous RPC calls. Not a product data API: it accepts one parameter (`layers`) and returns the verbatim payloads of handlers already published as sebuf RPCs — no bbox, page size, or time window, because every knob is a knob a stolen embed credential could turn. Deliberately NOT a sebuf RPC of its own: the free and keyed tiers need different Cache-Control on one path, and CACHE_TIER_BY_PATH in the domain gateway is per-path, so routing it there would let a keyless response be cached and served to a keyed caller. Shareability is decided from the URL alone, before any credential is read (a CDN hit answers before the origin sees a header — #5386): only the exact raw query `layers=<canonical free subset>&public=1` is shared-cacheable, bounding the CDN key space to the free tier's seven non-empty subsets. Every other shape, credentialed or not, is served `private, no-store`, so a near-miss degrades to correct-but-uncached rather than to a shared entry that could answer the wrong caller. Builder and validator are one module (shared/embed-map-frame.ts) so an emitted URL and a cacheable URL cannot drift.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/embed/session.ts",
+      "category": "internal-helper",
+      "reason": "Credential exchange for the partner /embed iframe: trades the account's wme_ embed key for a short-lived, panel-scoped wmg_ grant that the frame then polls with. Not a product data API — it returns only a bearer token and its expiry. Deliberately NOT a sebuf RPC: a domain gateway route accepts only wms_ sessions, wm_ keys, or PUBLIC_NO_AUTH_RPC_PATHS membership, and teaching the shared auth cascade a third credential family would widen the very blast radius this exchange exists to narrow. Response is private, no-store because the body IS a credential.",
       "owner": "@koala73",
       "removal_issue": null
     },
@@ -713,7 +1031,55 @@
       "owner": "@SebastienMelki",
       "removal_issue": null
     },
-
+    {
+      "path": "api/user-api-keys.ts",
+      "category": "internal-helper",
+      "reason": "First-party API and desktop key issuance. Requires a locally verified Clerk session, a fail-closed per-user limiter, and a live session check before the gateway-only Convex relay can create a key.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/user-embed-keys.ts",
+      "category": "internal-helper",
+      "reason": "First-party embed key issuance. Requires a locally verified Clerk session, a fail-closed per-user limiter, a live session check, and a server-side Clerk role lookup before the gateway-only Convex relay can create a key.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/desktop-auth/authorize.ts",
+      "category": "internal-helper",
+      "reason": "Desktop browser sign-in, browser half (#9396 follow-up). POST {code_challenge} from the Clerk-protected /desktop-sign-in page; returns a one-time code bound to the desktop's PKCE challenge, which the page hands to the desktop on a 127.0.0.1 loopback redirect (RFC 8252). Private plumbing of one first-party flow, not a product data API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/desktop-auth/token.ts",
+      "category": "external-protocol",
+      "reason": "Desktop browser sign-in, desktop half (#9396 follow-up). POST {code, code_verifier}: an RFC 7636 PKCE code redemption that returns a single-use, 60-second Clerk sign-in ticket. Shape follows the OAuth native-app pattern (RFC 8252) rather than the sebuf contract.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/user/passkey-offer.ts",
+      "category": "internal-helper",
+      "reason": "Passkey-offer controller reservation endpoint. Clerk-authenticated; claims one of three account slots with Redis HSETNX so concurrent or stale browsers cannot lower or bypass the lifetime prompt cap. Clerk unsafe metadata remains a migration source and browser-readable terminal mirror. The unversioned response is private UI coordination state, not a product data API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/aviation/v1/track-aircraft.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the aviation sebuf gateway for the existing track-aircraft RPC so it runs in Virginia or Ohio, near Redis and the relay. Delete this entry and the file to undo.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/news/v1/list-feed-digest.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the news sebuf gateway for the existing digest RPC. Remove with the exact route if the Virginia experiment ends.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
     {
       "path": "api/latest-brief.ts",
       "category": "deferred",
@@ -771,6 +1137,27 @@
       "removal_issue": "TBD"
     },
     {
+      "path": "api/pro-business-upgrade.ts",
+      "category": "deferred",
+      "reason": "Previews or applies the in-place Pro to Pro Business Dodo plan change for /pro. Paired with create-checkout.ts and customer-portal.ts; migrate together.",
+      "owner": "@SebastienMelki",
+      "removal_issue": "TBD"
+    },
+    {
+      "path": "api/pro-annual-switch.ts",
+      "category": "deferred",
+      "reason": "Previews or applies the in-place Pro Monthly to Pro Yearly Dodo plan change for /pro, on its own route so a deployment that predates it answers 404. Paired with pro-business-upgrade.ts, create-checkout.ts and customer-portal.ts; migrate together.",
+      "owner": "@SebastienMelki",
+      "removal_issue": "TBD"
+    },
+    {
+      "path": "api/api-starter-switch.ts",
+      "category": "deferred",
+      "reason": "Previews or applies the in-place individual Pro to API Starter Dodo plan change for /pro and MCP, on its own route so a deployment that predates it answers 404. Paired with pro-business-upgrade.ts, pro-annual-switch.ts, create-checkout.ts and customer-portal.ts; migrate together.",
+      "owner": "@SebastienMelki",
+      "removal_issue": "TBD"
+    },
+    {
       "path": "api/product-catalog.js",
       "category": "deferred",
       "reason": "Returns Dodo product catalog (pricing tiers). Migrate alongside the rest of the payments surface.",
@@ -784,7 +1171,6 @@
       "owner": "@SebastienMelki",
       "removal_issue": "TBD"
     },
-
     {
       "path": "api/scenario/v1/run.ts",
       "category": "deferred",
@@ -820,7 +1206,6 @@
       "owner": "@SebastienMelki",
       "removal_issue": "#3282"
     },
-
     {
       "path": "api/v2/shipping/webhooks/[subscriberId].ts",
       "category": "migration-pending",

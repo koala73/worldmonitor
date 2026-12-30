@@ -95,13 +95,6 @@ test('fetchBilateral: requests an explicit safely-final annual period', async ()
   assert.equal(period.split(',')[0], String(new Date().getUTCFullYear() - 2));
 });
 
-test('recentPeriod: pins y-2 and rolls forward at the UTC year boundary', () => {
-  assert.equal(recentPeriod(new Date('2026-07-02T00:00:00Z')), '2024');
-  assert.equal(recentPeriod(new Date('2026-12-31T23:59:59Z')), '2024');
-  assert.equal(recentPeriod(new Date('2027-01-01T00:00:00Z')), '2025');
-  assert.equal(recentPeriod(new Date('2027-01-01T00:00:00Z'), 3), '2024');
-});
-
 test('candidatePeriods: returns (y-2) then (y-3) for the per-reporter fallback', () => {
   assert.deepEqual(
     candidatePeriods(new Date('2026-07-02T00:00:00Z')),
@@ -142,23 +135,21 @@ test('fetchBilateral: retries twice on consecutive 503s, succeeds on third', asy
   assert.deepEqual(sleepCalls, [5_000, 15_000]);
 });
 
-test('fetchBilateral: gives up (returns []) after 3 consecutive 5xx', async () => {
+test('fetchBilateral: rejects after 3 consecutive 5xx to preserve the whole country', async () => {
   fetchResponses = [
     { status: 503, body: {} },
     { status: 502, body: {} },
     { status: 500, body: {} },
   ];
-  const result = await fetchBilateral('699', ['2709']);
+  await assert.rejects(fetchBilateral('699', ['2709']), /HTTP 500/);
   assert.equal(fetchCalls.length, 3, 'caps at 3 attempts');
-  assert.deepEqual(result, [], 'empty array after exhausting retries — caller can skip write');
   assert.deepEqual(sleepCalls, [5_000, 15_000], 'no sleep after final attempt');
 });
 
 test('fetchBilateral: does NOT retry on 4xx (non-transient)', async () => {
   fetchResponses = [{ status: 403, body: {} }];
-  const result = await fetchBilateral('699', ['2709']);
+  await assert.rejects(fetchBilateral('699', ['2709']), /HTTP 403/);
   assert.equal(fetchCalls.length, 1, 'no retry on client error');
-  assert.deepEqual(result, []);
 });
 
 test('fetchBilateral: 429 then 503 still consumes the 5xx retries (regression for PR review)', async () => {
@@ -185,9 +176,8 @@ test('fetchBilateral: 429 once → 429 again does NOT re-wait 60s (one 429 cap)'
     { status: 429, body: {} },
     { status: 429, body: {} },
   ];
-  const result = await fetchBilateral('699', ['2709']);
+  await assert.rejects(fetchBilateral('699', ['2709']), /HTTP 429/);
   assert.equal(fetchCalls.length, 2, 'cap 429 retries at one wait');
-  assert.deepEqual(result, []);
   assert.deepEqual(sleepCalls, [60_000], 'only one 60s wait, no second 429 backoff');
 });
 
@@ -258,7 +248,7 @@ test('fetchImportsForReporter: succeeds on first 200', async () => {
   const { records, status } = await fetchImportsForReporter('699', 'fake-key');
   assert.equal(fetchCalls.length, 1);
   assert.equal(status, 200);
-  assert.ok(records.length >= 0);
+  assert.deepEqual(records, [{ partnerCode: '156', primaryValue: 1_000_000 }]);
   assert.deepEqual(sleepCalls, []);
 });
 
@@ -271,7 +261,7 @@ test('fetchImportsForReporter: retries twice on 503s, succeeds on third', async 
   const { records, status } = await fetchImportsForReporter('699', 'fake-key');
   assert.equal(fetchCalls.length, 3);
   assert.equal(status, 200);
-  assert.ok(records.length >= 0);
+  assert.deepEqual(records, [{ partnerCode: '156', primaryValue: 999 }]);
   assert.deepEqual(sleepCalls, [5_000, 10_000], 'import-hhi uses 10s not 15s for second retry (tighter bundle budget)');
 });
 
@@ -290,7 +280,7 @@ test('fetchImportsForReporter: 429 + 503 share the 3-attempt retry budget (post-
   const { records, status } = await fetchImportsForReporter('699', 'fake-key');
   assert.equal(fetchCalls.length, 3, 'unified 3-attempt budget: 429 → 503 → 200 = exactly 3 fetches');
   assert.equal(status, 200);
-  assert.ok(records.length >= 0);
+  assert.deepEqual(records, [{ partnerCode: '156', primaryValue: 42 }]);
   assert.deepEqual(
     sleepCalls,
     [5_000, 10_000],
@@ -413,4 +403,55 @@ test('checkCoverage: per-reporter breakdown includes every reporter', () => {
   const res = checkCoverage(buildPerKey([]), FLOWS_REPORTERS, FLOWS_COMMODITIES);
   assert.equal(res.perReporter.length, FLOWS_REPORTERS.length);
   assert.ok(res.perReporter.every((r) => r.populated === 0 && r.total === 5));
+});
+
+test('fetchBilateral: retries once on TimeoutError and succeeds on second attempt', async () => {
+  let attempt = 0;
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(String(url));
+    attempt++;
+    if (attempt === 1) {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
+    return new Response(JSON.stringify({ data: [{ cmdCode: '2709', partnerCode: '156', primaryValue: 500, period: 2024 }] }), { status: 200 });
+  };
+
+  const result = await fetchBilateral('807', ['2709']);
+  assert.equal(fetchCalls.length, 2, 'one initial timeout + one retry');
+  assert.deepEqual(sleepCalls, [5_000], 'waits 5s before timeout retry');
+  assert.equal(result.length, 1);
+});
+
+test('fetchBilateral: propagates TimeoutError after exhausting the single retry', async () => {
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(String(url));
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+
+  await assert.rejects(
+    () => fetchBilateral('807', ['2709']),
+    (err) => err instanceof Error && err.name === 'TimeoutError',
+  );
+  assert.equal(fetchCalls.length, 2, 'one initial attempt + one retry');
+});
+
+test('fetchBilateral: retries once when resp.json() throws TimeoutError after headers arrive', async () => {
+  let attempt = 0;
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(String(url));
+    attempt++;
+    if (attempt === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => { throw new DOMException('Body read timed out', 'TimeoutError'); },
+      };
+    }
+    return new Response(JSON.stringify({ data: [{ cmdCode: '2709', partnerCode: '156', primaryValue: 500, period: 2024 }] }), { status: 200 });
+  };
+
+  const result = await fetchBilateral('807', ['2709']);
+  assert.equal(fetchCalls.length, 2, 'one body-timeout attempt + one retry');
+  assert.deepEqual(sleepCalls, [5_000], 'waits 5s before timeout retry');
+  assert.equal(result.length, 1);
 });

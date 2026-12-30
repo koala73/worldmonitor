@@ -22,6 +22,10 @@ import "worldmonitor/supply_chain/v1/list_storage_facilities.proto";
 import "worldmonitor/supply_chain/v1/list_fuel_shortages.proto";
 import "worldmonitor/supply_chain/v1/list_energy_disruptions.proto";
 import "worldmonitor/supply_chain/v1/get_china_corridor_control_towers.proto";
+import "worldmonitor/supply_chain/v1/get_country_vulnerabilities.proto";
+import "worldmonitor/supply_chain/v1/get_chokepoint_dependencies.proto";
+import "worldmonitor/supply_chain/v1/list_vulnerability_rankings.proto";
+import "worldmonitor/supply_chain/v1/get_hormuz_monitor.proto";
 
 service SupplyChainService {
   option (sebuf.http.service_config) = {base_path: "/api/supply-chain/v1"};
@@ -56,7 +60,7 @@ service SupplyChainService {
     option (sebuf.http.config) = {path: "/get-mineral-production", method: HTTP_METHOD_GET};
   }
 
-  // GetShippingStress returns carrier market data and a composite stress index.
+  // GetShippingStress returns Yahoo Finance quotes for the BDRY dry bulk ETF and four shipping carriers, plus a 0-100 stress score from their average daily move.
   rpc GetShippingStress(GetShippingStressRequest) returns (GetShippingStressResponse) {
     option (sebuf.http.config) = {path: "/get-shipping-stress", method: HTTP_METHOD_GET};
   }
@@ -66,7 +70,7 @@ service SupplyChainService {
     option (sebuf.http.config) = {path: "/get-country-chokepoint-index", method: HTTP_METHOD_GET};
   }
 
-  // GetBypassOptions returns ranked bypass corridors for a chokepoint. PRO-gated.
+  // GetBypassOptions ranks a chokepoint's bypass corridors for a cargo type and closure share by cost and waypoint risk. PRO-gated.
   rpc GetBypassOptions(GetBypassOptionsRequest) returns (GetBypassOptionsResponse) {
     option (sebuf.http.config) = {path: "/get-bypass-options", method: HTTP_METHOD_GET};
   }
@@ -161,5 +165,25 @@ service SupplyChainService {
   // explicit unavailable states; the response never emits a single risk score.
   rpc GetChinaCorridorControlTowers(GetChinaCorridorControlTowersRequest) returns (GetChinaCorridorControlTowersResponse) {
     option (sebuf.http.config) = {path: "/get-china-corridor-control-towers", method: HTTP_METHOD_GET};
+  }
+
+  // GetCountryVulnerabilities returns the full per-commodity score evidence for one country.
+  rpc GetCountryVulnerabilities(GetCountryVulnerabilitiesRequest) returns (GetCountryVulnerabilitiesResponse) {
+    option (sebuf.http.config) = {path: "/get-country-vulnerabilities", method: HTTP_METHOD_GET};
+  }
+
+  // GetChokepointDependencies returns the inverse country/commodity dependency index.
+  rpc GetChokepointDependencies(GetChokepointDependenciesRequest) returns (GetChokepointDependenciesResponse) {
+    option (sebuf.http.config) = {path: "/get-chokepoint-dependencies", method: HTTP_METHOD_GET};
+  }
+
+  // ListVulnerabilityRankings returns a bounded global ranking with optional filters.
+  rpc ListVulnerabilityRankings(ListVulnerabilityRankingsRequest) returns (ListVulnerabilityRankingsResponse) {
+    option (sebuf.http.config) = {path: "/list-vulnerability-rankings", method: HTTP_METHOD_GET};
+  }
+
+  // GetHormuzMonitor returns active Fujairah bypass calls, Gulf of Oman STS transfers, and recent Hormuz/Bab el-Mandeb crossings from the 30-minute AIS monitor seed.
+  rpc GetHormuzMonitor(GetHormuzMonitorRequest) returns (GetHormuzMonitorResponse) {
+    option (sebuf.http.config) = {path: "/get-hormuz-monitor", method: HTTP_METHOD_GET};
   }
 }

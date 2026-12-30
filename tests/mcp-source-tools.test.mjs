@@ -10,6 +10,7 @@
 //     would be inventing attribution for the other 533.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { SOURCE_TOOLS, outletRecord } from '../api/mcp/registry/source-tools.ts';
 import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
@@ -22,6 +23,24 @@ const assertOutputSchema = (result) => {
   const errors = validate(tool.outputSchema, result);
   assert.deepEqual(errors, [], `response fails outputSchema:\n  ${errors.join('\n  ')}`);
 };
+
+it('ships exactly the provider fields consumed from the canonical attribution manifest', () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const manifest = read('../shared/source-attribution-manifest.json');
+  const fields = ['host', 'provider', 'kind', 'status', 'license'];
+  const active = manifest.entries.filter((entry) => entry.observed === true
+    && entry.catalogActive !== false
+    && ['reviewed', 'terms-review'].includes(entry.status));
+  const providers = active.map((entry) => fields.map((field) => entry[field]));
+  const generated = read('../api/mcp/registry/_source-providers.generated.json');
+  // Decode the compact rows: '' provider means the host, and the license is an index.
+  const decoded = generated.providers.map(([host, provider, kind, status, licenseIndex]) => (
+    [host, provider || host, kind, status, generated.licenses[licenseIndex]]
+  ));
+  assert.deepEqual(decoded, providers);
+  assert.equal(new Set(generated.licenses).size, generated.licenses.length, 'each terms note is stored once');
+  assert.equal(generated.excludedProviderCount, manifest.entries.filter((entry) => entry.status === 'excluded').length);
+});
 
 describe('get_sources — registration', () => {
   it('is present in the merged tool registry', () => {
@@ -47,6 +66,8 @@ describe('get_sources — summary view', () => {
   it('reports excluded manifest rows as a count instead of dropping them silently', async () => {
     const { summary } = await run({});
     assert.ok(summary.excludedProviderCount > 0, 'the manifest does contain excluded rows');
+    const manifest = JSON.parse(readFileSync(new URL('../shared/source-attribution-manifest.json', import.meta.url), 'utf8'));
+    assert.equal(summary.excludedProviderCount, manifest.entries.filter((entry) => entry.status === 'excluded').length);
     assert.ok(summary.providerCount > 0);
     // The two must be disjoint: an excluded row must not also be counted active.
     assert.ok(summary.providerCount < summary.providerCount + summary.excludedProviderCount);
@@ -59,6 +80,9 @@ describe('get_sources — summary view', () => {
     assert.ok(Object.keys(summary.providersByKind).length > 1);
     assert.ok(Object.keys(summary.outletsByTier).length > 1);
     assert.ok(Object.keys(summary.providersByCountry).length > 1);
+    assert.ok(summary.provenanceCoverage.perspectiveLabelled > 0);
+    assert.ok(summary.provenanceCoverage.perspectiveLabelled < summary.provenanceCoverage.sources);
+    assert.match(summary.provenanceCoverage.caveat, /not assessed|has not been assessed/);
   });
 
   it('includes the summary in every view, so counts never need a second call', async () => {
@@ -267,6 +291,26 @@ describe('get_sources — input handling', () => {
     }
   });
 
+  it('fits a page at the declared maximum limit inside the output budget', async () => {
+    for (const view of ['providers', 'outlets']) {
+      const result = await run({ view, limit: 200 });
+      assert.equal(result.returned, 200);
+      const bytes = Buffer.byteLength(JSON.stringify(result));
+      assert.ok(
+        bytes < tool._outputBudgetBytes,
+        `${view} at limit 200 is ${bytes}B against a ${tool._outputBudgetBytes}B budget`,
+      );
+    }
+  });
+
+  it('keeps structured provenance facts on outlets but leaves out the prose summary', async () => {
+    const { outlets } = await run({ view: 'outlets', limit: 200 });
+    for (const outlet of outlets) {
+      assert.ok(Array.isArray(outlet.provenance.knownBiases), `${outlet.name} knownBiases`);
+      assert.equal('summary' in outlet.provenance, false, `${outlet.name} summary`);
+    }
+  });
+
   it('accepts the official CLI numeric-string limit form', async () => {
     const result = await run({ view: 'providers', limit: '5' });
     assert.equal(result.providers.length, 5);
@@ -279,5 +323,36 @@ describe('get_sources — input handling', () => {
     assert.equal(result.providers.length, 200, 'limit must be capped, not honoured verbatim');
     assert.equal(result.returned, result.providers.length);
     assertOutputSchema(result);
+  });
+});
+
+describe('get_sources — outlet profile', () => {
+  it('places BBC Persian in London writing for a diaspora, and IRNA in Iran writing for foreigners', () => {
+    const bbcPersian = outletRecord('BBC Persian').provenance;
+    assert.equal(bbcPersian.homeCountry, 'GB');
+    assert.equal(bbcPersian.audience, 'diaspora');
+    assert.equal(bbcPersian.language, 'fa');
+    const irna = outletRecord('IRNA').provenance;
+    assert.equal(irna.homeCountry, 'IR');
+    assert.equal(irna.audience, 'international');
+    assert.equal(irna.ownershipClass, 'state');
+  });
+
+  it('reports null profile fields for a name with no reviewed profile', () => {
+    const { provenance } = outletRecord('No Such Outlet');
+    assert.deepEqual(
+      [provenance.homeCountry, provenance.audience, provenance.language, provenance.ownershipClass],
+      [null, null, null, null],
+    );
+    assert.equal('summary' in provenance, false);
+  });
+
+  it('profiles every outlet the outlets view enumerates', async () => {
+    const result = await run({ view: 'outlets', limit: 200 });
+    assertOutputSchema(result);
+    assert.ok(result.outlets.length > 0);
+    for (const outlet of result.outlets) {
+      assert.notEqual(outlet.provenance.homeCountry, null, `${outlet.name} has no outlet profile`);
+    }
   });
 });

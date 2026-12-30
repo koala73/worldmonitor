@@ -8,9 +8,9 @@ import {
   createDeferredPanelShell,
   getDeferredPanelShellFootprint,
   getInitialPanelMountBudget,
-  reconcileDeferredPanelShellColSpan,
   shouldDeferInitialPanelMount,
 } from '../src/app/panel-mount-deferral';
+import { PANEL_NATURAL_FOOTPRINTS } from '../src/config/panel-footprints';
 
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
 const originalHTMLElement = Object.getOwnPropertyDescriptor(globalThis, 'HTMLElement');
@@ -43,34 +43,6 @@ function restoreDom(): void {
   else delete (globalThis as { HTMLElement?: unknown }).HTMLElement;
   if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
   else delete (globalThis as { window?: unknown }).window;
-}
-
-interface ParsedNaturalFootprint {
-  rowSpan?: number;
-  className?: string;
-}
-
-// Lightweight parse of the flat (one-entry-per-line) DEFERRED_PANEL_NATURAL_FOOTPRINTS
-// registry from panel-layout.ts source, so the e2e footprint test runs against the
-// real registry without importing panel-layout.ts (which needs the app bundler).
-function parseNaturalFootprintRegistry(src: string): Map<string, ParsedNaturalFootprint> {
-  const declIdx = src.indexOf('DEFERRED_PANEL_NATURAL_FOOTPRINTS');
-  const open = src.indexOf('{', src.indexOf('= {', declIdx));
-  const end = src.indexOf('\n};', open);
-  const block = src.slice(open, end === -1 ? undefined : end);
-  const map = new Map<string, ParsedNaturalFootprint>();
-  const entryRe = /(?:'([^']+)'|([A-Za-z0-9_-]+))\s*:\s*\{([^}]*)\}/g;
-  let match: RegExpExecArray | null;
-  while ((match = entryRe.exec(block))) {
-    const key = match[1] ?? match[2];
-    const body = match[3] ?? '';
-    const rowSpan = body.match(/rowSpan:\s*([2-4])/);
-    map.set(key, {
-      rowSpan: rowSpan ? Number(rowSpan[1]) : undefined,
-      className: /panel-wide/.test(body) ? 'panel-wide' : undefined,
-    });
-  }
-  return map;
 }
 
 function createFullPanel(id: string): HTMLElement {
@@ -156,19 +128,13 @@ describe('panel mount deferral', () => {
     assert.equal(tallShell.classList.contains('span-2'), true);
   });
 
-  it('clamps saved deferred-shell column spans to the rendered grid width after insertion', () => {
+  it('keeps a saved deferred-shell column span the grid cannot fit yet', () => {
+    // CSS clamps what renders to the grid's real columns (data-grid-cols), so
+    // the shell reserves the same footprint as the mounted panel and keeps the
+    // span for when the grid widens.
     const document = installDom();
     const grid = document.createElement('div');
     grid.className = 'panels-grid';
-    Object.defineProperty(grid, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({ width: 560, height: 0, top: 0, left: 0, right: 560, bottom: 0, x: 0, y: 0, toJSON: () => ({}) }),
-    });
-    (globalThis.window as unknown as { getComputedStyle: () => { gridTemplateColumns: string; columnGap: string } }).getComputedStyle = () => ({
-      gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-      columnGap: '0',
-    });
-
     const shell = createDeferredPanelShell(
       'live-webcams',
       'Live Webcams',
@@ -176,94 +142,8 @@ describe('panel mount deferral', () => {
     );
     grid.appendChild(shell);
     document.body.appendChild(grid);
-    reconcileDeferredPanelShellColSpan(shell);
 
-    assert.equal(shell.classList.contains('col-span-3'), false);
-    assert.equal(shell.classList.contains('col-span-2'), true);
-  });
-
-  it('waits for a measurable connected grid before clamping saved shell column spans', () => {
-    const document = installDom();
-    const grid = document.createElement('div');
-    grid.className = 'panels-grid';
-    let gridWidth = 0;
-    Object.defineProperty(grid, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({ width: gridWidth, height: 0, top: 0, left: 0, right: gridWidth, bottom: 0, x: 0, y: 0, toJSON: () => ({}) }),
-    });
-    (globalThis.window as unknown as { getComputedStyle: () => { gridTemplateColumns: string; columnGap: string } }).getComputedStyle = () => ({
-      gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-      columnGap: '0',
-    });
-
-    const frames: Array<() => void> = [];
-    (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => number }).requestAnimationFrame = (cb) => {
-      frames.push(cb);
-      return frames.length;
-    };
-
-    try {
-      const shell = createDeferredPanelShell(
-        'live-webcams',
-        'Live Webcams',
-        getDeferredPanelShellFootprint({ panelId: 'live-webcams', savedColSpans: { 'live-webcams': 3 } }),
-      );
-      grid.appendChild(shell);
-      document.body.appendChild(grid);
-
-      reconcileDeferredPanelShellColSpan(shell);
-      assert.equal(shell.classList.contains('col-span-3'), true);
-      assert.equal(frames.length, 1);
-
-      gridWidth = 560;
-      frames.shift()?.();
-      assert.equal(shell.classList.contains('col-span-3'), false);
-      assert.equal(shell.classList.contains('col-span-2'), true);
-    } finally {
-      delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
-    }
-  });
-
-  it('defers col-span reconciliation until the shell is connected, then clamps', () => {
-    const document = installDom();
-    const grid = document.createElement('div');
-    grid.className = 'panels-grid';
-    Object.defineProperty(grid, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({ width: 560, height: 0, top: 0, left: 0, right: 560, bottom: 0, x: 0, y: 0, toJSON: () => ({}) }),
-    });
-    (globalThis.window as unknown as { getComputedStyle: () => { gridTemplateColumns: string; columnGap: string } }).getComputedStyle = () => ({
-      gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-      columnGap: '0',
-    });
-
-    // Drive requestAnimationFrame synchronously so the retry path is observable.
-    const frames: Array<() => void> = [];
-    (globalThis as unknown as { requestAnimationFrame: (cb: () => void) => number }).requestAnimationFrame = (cb) => {
-      frames.push(cb);
-      return frames.length;
-    };
-
-    const shell = createDeferredPanelShell(
-      'live-webcams',
-      'Live Webcams',
-      getDeferredPanelShellFootprint({ panelId: 'live-webcams', savedColSpans: { 'live-webcams': 3 } }),
-    );
-    grid.appendChild(shell);
-
-    // Grid is detached: reconcile must NOT clamp against a 0-width grid; it
-    // schedules a retry instead of mis-reading the column count.
-    reconcileDeferredPanelShellColSpan(shell);
     assert.equal(shell.classList.contains('col-span-3'), true);
-    assert.equal(frames.length, 1);
-
-    // Once connected, the queued frame clamps to the real column count.
-    document.body.appendChild(grid);
-    frames.shift()?.();
-    assert.equal(shell.classList.contains('col-span-3'), false);
-    assert.equal(shell.classList.contains('col-span-2'), true);
-
-    delete (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame;
   });
 
   it('lets saved user spans override natural deferred-shell footprints', () => {
@@ -374,7 +254,6 @@ describe('panel mount deferral', () => {
   it('reserves the same footprint classes the real panel applies after hydration', async () => {
     const document = installDom();
     const panelSrc = await readFile(new URL('../src/components/Panel.ts', import.meta.url), 'utf8');
-    const layoutSrc = await readFile(new URL('../src/app/panel-layout.ts', import.meta.url), 'utf8');
 
     // Pin the real panel's footprint formulas: a tall panel gets `span-${N}`
     // (only when N > 1) and a wide panel carries the `panel-wide` class. The
@@ -382,19 +261,19 @@ describe('panel mount deferral', () => {
     // mirrored in panel-mount-deferral must break this test.
     assert.match(
       panelSrc,
-      /options\.defaultRowSpan\s*&&\s*options\.defaultRowSpan\s*>\s*1/,
+      /defaultRowSpan\s*&&\s*defaultRowSpan\s*>\s*1/,
       'Panel must only reserve a row span class when defaultRowSpan > 1',
     );
     assert.match(
       panelSrc,
-      /classList\.add\(`span-\$\{options\.defaultRowSpan\}`\)/,
+      /classList\.add\(`span-\$\{defaultRowSpan\}`\)/,
       'Panel must apply its row span as the `span-${N}` class the shell reserves',
     );
 
-    const registry = parseNaturalFootprintRegistry(layoutSrc);
-    assert.ok(registry.size > 0, 'expected DEFERRED_PANEL_NATURAL_FOOTPRINTS entries');
+    const entries = Object.entries(PANEL_NATURAL_FOOTPRINTS);
+    assert.ok(entries.length > 0, 'expected PANEL_NATURAL_FOOTPRINTS entries');
 
-    for (const [panelId, natural] of registry) {
+    for (const [panelId, natural] of entries) {
       const shell = createDeferredPanelShell(
         panelId,
         panelId,

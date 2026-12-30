@@ -1,0 +1,252 @@
+{
+  "_comment": "Hand-curated registry pipelines whose names differ from GEM's (plus GEM-imported entries whose segment name changed between releases). Maps registry id -> GEM ProjectIDs whose route records make up that pipeline. Only physically built records (operating, idled, or mothballed; no proposed/shelved/cancelled corridors). The importer rejects a mapping whose route passes further than 100 km from either registry end point; if the registry end point itself is off, fix it in pipelines-<fuel>.json, or use the object form {projects, endpointToleranceKm, reason} to record a reviewed exception. Pipelines not listed here and not name-matched keep their straight line.",
+  "oil": {
+    "cpc": [
+      "P0646"
+    ],
+    "btc": [
+      "P0644"
+    ],
+    "baku-supsa": [
+      "P0643"
+    ],
+    "taps": [
+      "P0135"
+    ],
+    "habshan-fujairah": [
+      "P0553"
+    ],
+    "kirkuk-ceyhan": [
+      "P0547"
+    ],
+    "trans-mountain": [
+      "P0032"
+    ],
+    "sumed": [
+      "P0530"
+    ],
+    "tal-trieste-ingolstadt": [
+      "P0679"
+    ],
+    "chad-cameroon-cotco": [
+      "P0528"
+    ],
+    "east-west-saudi": [
+      "P0551"
+    ],
+    "espo": [
+      "P0654",
+      "P2023"
+    ],
+    "eastern-siberia-china-oil": [
+      "P6349",
+      "P5241"
+    ],
+    "keystone": [
+      "P0024",
+      "P5136",
+      "P5156",
+      "P5157"
+    ],
+    "druzhba-north": [
+      "P0653",
+      "P5188",
+      "P5324",
+      "P5325"
+    ],
+    "druzhba-south": [
+      "P0653",
+      "P5134",
+      "P5133",
+      "P5146"
+    ]
+  },
+  "gas": {
+    "nord-stream-1": [
+      "P0753"
+    ],
+    "nord-stream-2": [
+      "P0752"
+    ],
+    "turkstream": [
+      "P0765"
+    ],
+    "yamal-europe": [
+      "P0737",
+      "P5541",
+      "P0769"
+    ],
+    "brotherhood-soyuz": [
+      "P0768"
+    ],
+    "progress-urengoy-uzhhorod": [
+      "P0774"
+    ],
+    "power-of-siberia": [
+      "P2352",
+      "P2353"
+    ],
+    "dolphin": [
+      "P0437"
+    ],
+    "medgaz": [
+      "P6647",
+      "P1836",
+      "P2055"
+    ],
+    "tap": [
+      "P0724"
+    ],
+    "tanap": [
+      "P0763"
+    ],
+    "central-asia-china": [
+      "P2299"
+    ],
+    "langeled": [
+      "P0704"
+    ],
+    "europipe-1": [
+      "P0689"
+    ],
+    "europipe-2": [
+      "P0690"
+    ],
+    "franpipe": [
+      "P0692"
+    ],
+    "zeepipe": [
+      "P1770"
+    ],
+    "interconnector-uk-be": [
+      "P0701"
+    ],
+    "bbl": [
+      "P0682"
+    ],
+    "transmed": [
+      "P6539",
+      "P6648",
+      "P6649"
+    ],
+    "greenstream": [
+      "P0439"
+    ],
+    "meg-maghreb-europe": [
+      "P0453"
+    ],
+    "igb": [
+      "P0696"
+    ],
+    "arab-gas-pipeline": [
+      "P0436",
+      "P7482",
+      "P7511",
+      "P7539",
+      "P7540",
+      "P7541"
+    ],
+    "blue-stream": [
+      "P0736"
+    ],
+    "west-east-1": [
+      "P4927"
+    ],
+    "west-east-2": [
+      "P4947"
+    ],
+    "west-east-3": [
+      "P4934"
+    ],
+    "myanmar-china-gas": [
+      "P4489"
+    ],
+    "gasbol": [
+      "P1285"
+    ],
+    "vesterled": [
+      "P0729"
+    ],
+    "cats": [
+      "P0686"
+    ],
+    "iran-turkey-gas": [
+      "P0459"
+    ],
+    "south-caucasus-scp": [
+      "P0759"
+    ],
+    "antonio-ricaurte": [
+      "P1269"
+    ],
+    "israel-egypt-arish-ashkelon": [
+      "P0462"
+    ],
+    "sakarya-black-sea-tr": [
+      "P7598"
+    ],
+    "statpipe": [
+      "P0720"
+    ],
+    "troll-a-gas-pipeline": [
+      "P3516"
+    ],
+    "asgard-transport": [
+      "P0814"
+    ],
+    "moomba-sydney": [
+      "P1170"
+    ],
+    "mozambique-rompco": [
+      "P0455"
+    ],
+    "escravos-lagos-gas": [
+      "P0438"
+    ],
+    "indonesia-singapore-west-natuna": [
+      "P0992"
+    ],
+    "indonesia-singapore-grissik-sakra": [
+      "P0969"
+    ],
+    "nel-pipeline-germany": [
+      "P0709"
+    ],
+    "opal-pipeline-germany": [
+      "P0713"
+    ],
+    "eugal-pipeline-germany": [
+      "P0688"
+    ],
+    "megal-pipeline": [
+      "P0706"
+    ],
+    "trans-austria-gas": [
+      "P0722"
+    ],
+    "ghana-gas": [
+      "P2206"
+    ],
+    "gascade-jagal": [
+      "P0703"
+    ],
+    "zeelink-germany": [
+      "P1688"
+    ],
+    "china-russia-east-pipeline-phase-i-cn": [
+      "P4484"
+    ],
+    "china-russia-east-pipeline-phase-ii-cn": [
+      "P4483"
+    ],
+    "china-russia-east-pipeline-phase-iii-cn": [
+      "P4486"
+    ],
+    "northwest-gas-pipeline-system-network-info-us": [
+      "P0230"
+    ],
+    "gulf-south-gas-pipeline-system-network-info-us": [
+      "P0197"
+    ]
+  }
+}

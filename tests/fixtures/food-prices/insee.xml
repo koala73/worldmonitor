@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<message:StructureSpecificData xmlns:ss="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/data/structurespecific" xmlns:footer="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message/footer" xmlns:ns1="urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow=FR1:IPC-PM-2015(1.0):ObsLevelDim:TIME_PERIOD" xmlns:message="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message" xmlns:common="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xml="http://www.w3.org/XML/1998/namespace">
+  <message:Header>
+    <message:ID>IPC-PM-2015_1796984264738</message:ID>
+    <message:Test>false</message:Test>
+    <message:Prepared>2026-12-11T11:17:44</message:Prepared>
+    <message:Sender id="FR1">
+      <common:Name xml:lang="fr">Institut national de la statistique et des études économiques</common:Name>
+    </message:Sender>
+    <message:Structure structureID="FR1_IPC-PM-2015_1_0" namespace="urn:sdmx:org.sdmx.infomodel.datastructure.Dataflow=FR1:IPC-PM-2015(1.0):ObsLevelDim:TIME_PERIOD" dimensionAtObservation="TIME_PERIOD">
+      <common:StructureUsage>
+        <Ref agencyID="FR1" id="IPC-PM-2015" version="1.0"/>
+      </common:StructureUsage>
+    </message:Structure>
+    <message:Source xml:lang="fr">Banque de données macro-économiques</message:Source>
+  </message:Header>
+  <message:DataSet ss:dataScope="DataStructure" xsi:type="ns1:DataSetType" ss:structureRef="FR1_IPC-PM-2015_1_0">
+    <Series REF_AREA="FM" CORRECTION="BRUT" PRIX_CONSO="1223" FREQ="A" SERIE_ARRETEE="FALSE" INDICATEUR="IPC" NATURE="PRIX_MOYEN" UNIT_MULT="0" UNIT_MEASURE="EUROS" IDBANK="000442615" TITLE_FR="Prix moyens annuels de vente au détail en métropole - Pain baguette (1 kg)" TITLE_EN="Annual average consumer prices in metropolitan France - Baguette (1 kg)" LAST_UPDATE="2026-01-15" DECIMALS="2">
+      <Obs TIME_PERIOD="2025" OBS_VALUE="4.05" OBS_STATUS="A" OBS_QUAL="DEF" OBS_TYPE="A"/>
+    </Series>
+    <Series REF_AREA="FM" CORRECTION="BRUT" PRIX_CONSO="8955" FREQ="M" SERIE_ARRETEE="FALSE" INDICATEUR="IPC" NATURE="PRIX_MOYEN" UNIT_MULT="0" UNIT_MEASURE="EUROS" IDBANK="000641429" TITLE_FR="Prix moyens mensuels de vente au détail en métropole - Tomates (1 kg)" TITLE_EN="Monthly average consumer prices in metropolitan France - Tomatoes (1 kg)" LAST_UPDATE="2026-12-11" DECIMALS="2">
+      <Obs TIME_PERIOD="2026-11" OBS_VALUE="4.24" OBS_STATUS="A" OBS_QUAL="DEF" OBS_TYPE="A"/>
+    </Series>
+    <Series REF_AREA="FM" CORRECTION="BRUT" PRIX_CONSO="3863" FREQ="M" SERIE_ARRETEE="FALSE" INDICATEUR="IPC" NATURE="PRIX_MOYEN" UNIT_MULT="0" UNIT_MEASURE="EUROS" IDBANK="000442588" TITLE_FR="Prix moyens mensuels de vente au détail en métropole - Gazole (1 litre)" TITLE_EN="Monthly average consumer prices in metropolitan France - Diesel (1 litre)" LAST_UPDATE="2026-12-11" DECIMALS="2">
+      <Obs TIME_PERIOD="2026-11" OBS_VALUE="2.15" OBS_STATUS="A" OBS_QUAL="DEF" OBS_TYPE="A"/>
+    </Series>
+    <Series REF_AREA="FM" CORRECTION="BRUT" PRIX_CONSO="1223" FREQ="M" SERIE_ARRETEE="FALSE" INDICATEUR="IPC" NATURE="PRIX_MOYEN" UNIT_MULT="0" UNIT_MEASURE="EUROS" IDBANK="000442423" TITLE_FR="Prix moyens mensuels de vente au détail en métropole - Pain baguette (1 kg)" TITLE_EN="Monthly average consumer prices in metropolitan France - Baguette (1 kg)" LAST_UPDATE="2026-12-11" DECIMALS="2">
+      <Obs TIME_PERIOD="2026-11" OBS_VALUE="4.13" OBS_STATUS="A" OBS_QUAL="DEF" OBS_TYPE="A"/>
+    </Series>
+    <Series REF_AREA="FM" CORRECTION="BRUT" PRIX_CONSO="8944" FREQ="M" SERIE_ARRETEE="FALSE" INDICATEUR="IPC" NATURE="PRIX_MOYEN" UNIT_MULT="0" UNIT_MEASURE="EUROS" IDBANK="000641367" TITLE_FR="Prix moyens mensuels de vente au détail en métropole - Pommes (1 kg)" TITLE_EN="Monthly average consumer prices in metropolitan France - Apples (1 kg)" LAST_UPDATE="2026-12-11" DECIMALS="2">
+      <Obs TIME_PERIOD="2026-11" OBS_VALUE="3.14" OBS_STATUS="A" OBS_QUAL="DEF" OBS_TYPE="A"/>
+    </Series>
+  </message:DataSet>
+</message:StructureSpecificData>

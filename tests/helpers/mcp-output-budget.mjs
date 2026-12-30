@@ -1,19 +1,15 @@
-// Shared single-source-of-truth for `tests/mcp-output-budget.test.mjs` and
-// `scripts/mcp-budget-check.mjs`. Holds the fixture→tool mapping, the
-// `KNOWN_OVER_BUDGET` exclusion map, the measurement function, and the
-// composite check used by both consumers so they cannot drift.
-//
-// Why one module: when the same gate was inlined in both files, the
-// `Map` / `Set` shapes drifted, the script's exit code skipped the
-// stale-entry + dead-entry guards the test enforces, and the
-// "Keep in sync" comments were a manual contract no one would catch
-// breaking. Single source eliminates all three.
+// Shared fixture->tool mapping, `KNOWN_OVER_BUDGET` exclusion map,
+// measurement function, and composite check for
+// `tests/mcp-output-budget.test.mjs`; `tests/mcp-default-call-budgets.test.mjs`
+// reuses `readFixture`.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { __testing__, utf8ByteLength } from '../../api/mcp.ts';
+import { utf8ByteLength } from '../../api/mcp.ts';
+import { presentDefaultMarketData } from '../../api/mcp/registry/cache-tools.ts';
+import { TOOL_ALIASES } from '../../api/mcp/registry/index.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES_DIR = path.resolve(HERE, '..', 'fixtures', 'jmespath-samples');
@@ -26,6 +22,9 @@ export const FIXTURES = [
   { file: 'fat-get-market-data.response.json', tool: 'get_market_data' },
   { file: 'medium-get-conflict-events.response.json', tool: 'get_conflict_events' },
   { file: 'thin-get-chokepoint-status.response.json', tool: 'get_chokepoint_status' },
+  { file: 'rpc-generate-forecasts.response.json', tool: 'generate_forecasts' },
+  { file: 'oversized-get-natural-disasters.response.json', tool: 'get_natural_disasters' },
+  { file: 'oversized-get-imd-cyclone-marine.response.json', tool: 'get_imd_cyclone_marine' },
 ];
 
 // Tools whose default-args envelope is currently over their declared
@@ -35,10 +34,7 @@ export const FIXTURES = [
 // fails the check; a tool listed here without a fixture in `FIXTURES` also
 // fails. Remove an entry once the underlying tool is brought back under
 // budget.
-export const KNOWN_OVER_BUDGET = new Map([
-  ['get_market_data',
-    'commodities-bootstrap ships 30 quotes per the universal default `limit` — that single key alone is ~133 KB, more than the entire 128 KB budget. Default-args calls currently return the runtime `_budget_exceeded` envelope. Delete this entry once the per-key default cap is tightened (or the per-tool budget raised with justification) so the envelope fits under budget.'],
-]);
+export const KNOWN_OVER_BUDGET = new Map();
 
 export function readFixture(file) {
   return JSON.parse(readFileSync(path.join(FIXTURES_DIR, file), 'utf8'));
@@ -48,12 +44,25 @@ export function readFixture(file) {
 // default-args identity path: no JMESPath, no `summary: true`) against a
 // captured fixture envelope and returns the byte count the runtime gate
 // would compare against `tool._outputBudgetBytes`.
+// An RPC tool's fixture is its `_execute` result, which dispatch serializes
+// as-is; a cache tool's fixture is the `{cached_at, stale, data}` envelope.
 export function measure(tool, fixture) {
-  const filtered = tool._postFilter
-    ? tool._postFilter(structuredClone(fixture.data), {})
-    : fixture.data;
-  const envelope = { cached_at: fixture.cached_at, stale: fixture.stale, data: filtered };
-  return utf8ByteLength(JSON.stringify(envelope));
+  let envelope;
+  if (tool._execute) {
+    envelope = structuredClone(fixture);
+  } else {
+    const filtered = tool._postFilter
+      ? tool._postFilter(structuredClone(fixture.data), {})
+      : fixture.data;
+    envelope = { cached_at: fixture.cached_at, stale: fixture.stale, data: filtered };
+  }
+  let presented = tool.name === 'get_market_data'
+    ? presentDefaultMarketData(envelope, tool._outputBudgetBytes)
+    : envelope;
+  if (tool._fitToBudget && utf8ByteLength(JSON.stringify(presented)) > tool._outputBudgetBytes) {
+    presented = tool._fitToBudget(presented, tool._outputBudgetBytes, {});
+  }
+  return utf8ByteLength(JSON.stringify(presented));
 }
 
 // Per-fixture outcome categories. The two consumers (test + script) map
@@ -84,7 +93,9 @@ export function classify(observed, budget, toolName, knownOverBudget = KNOWN_OVE
 export function runBudgetChecks() {
   const rows = [];
   for (const { file, tool: toolName } of FIXTURES) {
-    const tool = __testing__.TOOL_REGISTRY.find((t) => t.name === toolName);
+    // Retired tools are still callable, so their response budget still holds.
+    const resolved = TOOL_ALIASES.resolve(toolName, {});
+    const tool = resolved.kind === 'registered' || resolved.kind === 'retired' ? resolved.tool : undefined;
     if (!tool) {
       rows.push({ file, tool: toolName, status: 'missing-tool', budget: null, observed: null });
       continue;

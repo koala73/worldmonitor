@@ -1,34 +1,58 @@
-// Parity test for the per-tool spec `outputSchema` field (v1.6.0).
-//
-// Covers:
-//   1. Every tool in TOOL_REGISTRY declares a non-empty outputSchema with at
-//      least one key on outputSchema.properties. Failures name the tool so a
-//      future PR adding a tool without an outputSchema fails loudly.
-//   2. Every fixture in tests/fixtures/jmespath-samples/ validates against the
-//      schema declared by the tool that produced it. Drift between declared
-//      schema and the real response shape fails the test by tool name.
-//   3. The reverse direction of 2: no tool may declare a list-item field that
-//      is absent from every captured row. Schema validation alone cannot see
-//      this — `properties` without `required` admits a payload that omits a
-//      declared key, which is how get_market_data advertised `changePercent`
-//      while every seeder wrote `change`.
-//   4. tools/list emits outputSchema on every advertised tool — surfacing the
-//      field at the wire boundary in addition to the in-process registry.
-
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import Ajv2020 from 'ajv/dist/2020.js';
 
 import { validate } from './helpers/json-schema-mini.mjs';
-import { buildProducerBackedMarketFixture } from './helpers/mcp-producer-fixtures.mjs';
+import {
+  buildProducerBackedMarketFixture,
+  buildProducerBackedPhysicalComparisonFixture,
+} from './helpers/mcp-producer-fixtures.mjs';
+import {
+  extractPhysicalPremiumRegimeTransition,
+  extractRegulatoryAction,
+} from '../scripts/seed-cross-source-signals.mjs';
+import { PHYSICAL_DIVERGENCE_CONTRACT } from '../shared/physical-divergence-contract.js';
+import { jsonResponse } from '../api/_json-response.js';
+import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import { THREAT_CATEGORIES } from '../shared/jev-classify.js';
+import { mergeFuelCountry } from '../scripts/seed-fuel-prices.mjs';
 
 const VALID_KEY = 'wm_test_key_output_schema';
 const originalEnv = { ...process.env };
 
 async function freshMod() {
   return import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}`);
+}
+
+function collectInvalidToolSchemas(tools, fields = ['inputSchema', 'outputSchema']) {
+  const ajv = new Ajv2020({
+    allErrors: true,
+    allowUnionTypes: true,
+    strict: true,
+    strictRequired: false,
+    validateFormats: false,
+  });
+  const failures = [];
+
+  for (const tool of tools) {
+    for (const field of fields) {
+      const schema = tool[field];
+      if (!schema || typeof schema !== 'object') {
+        failures.push(`${tool.name}.${field}: missing or non-object schema`);
+      } else {
+        try {
+          ajv.compile(schema);
+        } catch (error) {
+          failures.push(`${tool.name}.${field}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
+  }
+
+  return failures;
 }
 
 describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
@@ -46,6 +70,25 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       if (!(k in originalEnv)) delete process.env[k];
     });
     Object.assign(process.env, originalEnv);
+  });
+
+  it('accepts old coverage headlines and full classification while constraining the new nested field', () => {
+    const tool = mod.__testing__.TOOL_REGISTRY.find(item => item.name === 'get_country_coverage');
+    const check = new Ajv2020({ strict: false }).compile(tool.outputSchema);
+    const headline = { title: 'Controlled article', source: 'Publisher', url: 'https://example.org/a', publishedAt: '2026-10-17T00:00:00Z', publishedAtMs: 1792195200000 };
+    const response = { countryCode: 'NO', countryName: 'Norway', windowHours: 168, generatedAt: '2026-10-17T00:00:00Z', headlines: [headline], events: [], sources: [], degraded: false, containment: 'bbox' };
+    assert.equal(check(response), true, JSON.stringify(check.errors));
+    const categories = ['conflict', 'protest', 'disaster', 'diplomatic', 'economic', 'terrorism', 'cyber', 'health', 'environmental', 'military', 'crime', 'infrastructure', 'tech', 'general'];
+    assert.deepEqual(categories, THREAT_CATEGORIES);
+    const levels = ['THREAT_LEVEL_UNSPECIFIED', 'THREAT_LEVEL_LOW', 'THREAT_LEVEL_MEDIUM', 'THREAT_LEVEL_HIGH', 'THREAT_LEVEL_CRITICAL'];
+    const threat = { level: 'THREAT_LEVEL_HIGH', category: 'conflict', confidence: 0.8, source: 'keyword' };
+    const withThreat = value => ({ ...response, headlines: [{ ...headline, threat: value }] });
+    for (const category of categories) for (const level of levels) {
+      assert.equal(check(withThreat({ ...threat, category, level })), true, JSON.stringify(check.errors));
+    }
+    for (const value of [null, {}, { ...threat, level: 'FUTURE' }, { ...threat, category: 'invented' }, { ...threat, confidence: -0.1 }, { ...threat, confidence: 1.1 }, { ...threat, source: 'invented' }]) {
+      assert.equal(check(withThreat(value)), false, JSON.stringify(value));
+    }
   });
 
   // --------------------------------------------------------------------
@@ -91,6 +134,50 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     assert.deepEqual(failures, [], `tools missing outputSchema:\n  ${failures.join('\n  ')}`);
   });
 
+  it('get_food_stocks publishes the FAOSTAT domestic-supply contract on MCP and REST', () => {
+    const tool = mod.__testing__.TOOL_REGISTRY.find((entry) => entry.name === 'get_food_stocks');
+    assert.ok(tool, 'get_food_stocks tool not found in registry');
+    const mcpRecord = tool.outputSchema.properties.records.items.properties;
+    assert.match(mcpRecord.totalUseTmt.description, /FAOSTAT.*domestic-supply/is);
+    assert.match(mcpRecord.consumptionTmt.description, /FAOSTAT.*domestic-supply/is);
+    assert.match(mcpRecord.source.description, /FAOSTAT\s+Food\s+Balances.*production.*domestic-supply/is);
+
+    const specPath = path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '..',
+      'docs',
+      'api',
+      'ResilienceService.openapi.json',
+    );
+    const openApi = JSON.parse(readFileSync(specPath, 'utf8'));
+    const restRecord = openApi.components.schemas.FoodStockRecord.properties;
+    assert.match(restRecord.totalUseTmt.description, /FAOSTAT.*domestic-supply/is);
+    assert.match(restRecord.consumptionTmt.description, /FAOSTAT.*domestic-supply/is);
+    assert.match(restRecord.source.description, /FAOSTAT\s+Food\s+Balances.*production.*domestic-supply/is);
+  });
+
+  // #11877: fuel prices are per litre; both schemas must say so and match the seeded fields.
+  it('get_economic_data fuel-prices declares the seeded per-litre fields on MCP and REST', () => {
+    const tool = mod.__testing__.TOOL_REGISTRY.find((entry) => entry.name === 'get_economic_data');
+    const country = tool.outputSchema.properties.data.properties['fuel-prices'].properties.countries.items.properties;
+    const seeded = new Map();
+    mergeFuelCountry(seeded, {
+      code: 'GB', name: 'United Kingdom', currency: 'GBP', flag: '',
+      gasoline: { localPrice: 1.35, grade: 'E10', source: 'gov.uk/desnz', observedAt: '2026-11-30' }, diesel: null,
+    }, { GBP: 1.27 });
+    const row = seeded.get('GB');
+    for (const key of ['code', 'name', 'currency', 'gasoline', 'diesel']) assert.ok(country[key], `MCP schema missing ${key}`);
+    for (const key of Object.keys(row.gasoline)) {
+      if (key !== 'source') assert.ok(country.gasoline.properties[key], `MCP schema missing gasoline.${key}`);
+    }
+    assert.match(country.gasoline.properties.usdPrice.description, /US dollars per litre/);
+    assert.match(country.diesel.properties.localPrice.description, /per litre/);
+
+    const specPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'api', 'EconomicService.openapi.json');
+    const openApi = JSON.parse(readFileSync(specPath, 'utf8'));
+    assert.match(openApi.components.schemas.FuelPrice.properties.usdPrice.description, /USD\/litre/);
+  });
+
   // --------------------------------------------------------------------
   // Test 2 — every captured fixture validates against its tool's schema
   // --------------------------------------------------------------------
@@ -125,6 +212,75 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     assert.deepEqual(errors, [], `producer-backed market fixture fails schema:\n  ${errors.join('\n  ')}`);
   });
 
+  it('get_market_data schema validates every producer-backed divergence state', () => {
+    const fixtureDir = path.dirname(fileURLToPath(import.meta.url));
+    const captured = JSON.parse(readFileSync(
+      path.join(fixtureDir, 'fixtures', 'jmespath-samples', 'fat-get-market-data.response.json'),
+      'utf8',
+    ));
+    const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === 'get_market_data');
+    assert.ok(tool, 'tool get_market_data not found in registry');
+    for (const state of ['ok', 'insufficient_history', 'stale_input', 'missing_input']) {
+      const fixture = buildProducerBackedMarketFixture(captured);
+      const comparison = buildProducerBackedPhysicalComparisonFixture(state);
+      fixture.data['physical-premium'] = comparison.premium;
+      fixture.data['physical-divergence'] = comparison.divergence;
+      const errors = validate(tool.outputSchema, fixture);
+      assert.deepEqual(errors, [], `${state} producer fixture fails schema:\n  ${errors.join('\n  ')}`);
+    }
+  });
+
+  it('get_news_intelligence schema validates every newly documented transition type', () => {
+    const now = Date.now();
+    const physicalAsOf = new Date(now).toISOString().slice(0, 10);
+    const paperAsOf = new Date(now).toISOString();
+    const physical = extractPhysicalPremiumRegimeTransition({
+      'market:physical-divergence:v1': {
+        readings: ['gold', 'silver'].map((metal) => ({
+          metal,
+          state: 'ok',
+          physicalAsOf,
+          paperAsOf,
+          provenance: { fxAsOf: paperAsOf },
+        })),
+        transitions: [{
+          id: `physical-premium:gold:normal-elevated:${now}`,
+          metal: 'gold',
+          fromRegime: 'normal',
+          toRegime: 'elevated',
+          detectedAt: now,
+          methodologyVersion: 'physical-divergence-v2',
+        }],
+      },
+    });
+    const regulatory = extractRegulatoryAction({
+      'regulatory:actions:v1': {
+        actions: [{
+          id: 'regulatory-test',
+          tier: 'high',
+          agency: 'Test authority',
+          title: 'Test action',
+          publishedAt: paperAsOf,
+        }],
+      },
+    });
+    const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === 'get_news_intelligence');
+    assert.ok(tool, 'tool get_news_intelligence not found in registry');
+    const fixture = {
+      cached_at: paperAsOf,
+      stale: false,
+      data: {
+        'cross-source-signals': {
+          signals: [...physical, ...regulatory],
+          evaluatedAt: now,
+          compositeCount: 0,
+        },
+      },
+    };
+    const errors = validate(tool.outputSchema, fixture);
+    assert.deepEqual(errors, [], `producer-backed news fixture fails schema:\n  ${errors.join('\n  ')}`);
+  });
+
   it('interactive cache-tool schemas declare the authoritative fields consumed by their apps', () => {
     const dataProperties = (toolName) => {
       const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === toolName);
@@ -132,13 +288,44 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       return tool.outputSchema.properties.data.properties;
     };
 
-    const newsStory = dataProperties('get_news_intelligence').insights.properties.topStories.items.properties;
+    const newsData = dataProperties('get_news_intelligence');
+    const newsTool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === 'get_news_intelligence');
+    const newsStory = newsData.insights.properties.topStories.items.properties;
+    const crossSourceSignal = newsData['cross-source-signals'].properties.signals.items.properties;
+    assert.match(newsTool.description, /physical-premium regime transitions/);
+    assert.ok(crossSourceSignal.type.enum.includes(
+      'CROSS_SOURCE_SIGNAL_TYPE_PHYSICAL_PREMIUM_REGIME_TRANSITION',
+    ));
+    assert.ok(crossSourceSignal.type.enum.includes('CROSS_SOURCE_SIGNAL_TYPE_REGULATORY_ACTION'));
+    const divergenceSchema = dataProperties('get_market_data')['physical-divergence'].properties;
+    assert.equal(divergenceSchema.readings.items.properties.historyKey.type, 'string');
+    assert.deepEqual(
+      divergenceSchema.readings.items.properties.reason.enum,
+      PHYSICAL_DIVERGENCE_CONTRACT.readingReasonValues,
+    );
+    assert.deepEqual(
+      divergenceSchema.composite.properties.reason.enum,
+      PHYSICAL_DIVERGENCE_CONTRACT.compositeReasonValues,
+    );
+    assert.deepEqual(divergenceSchema.composite.properties.weights.items.properties.metal.enum, ['gold', 'silver']);
+    assert.equal(
+      divergenceSchema.composite.properties.weights.items.properties.methodologyVersion.type,
+      'string',
+    );
+    for (const field of [
+      'id', 'type', 'theater', 'summary', 'severity', 'severityScore', 'detectedAt',
+      'contributingTypes', 'signalCount',
+    ]) {
+      assert.ok(crossSourceSignal[field], `cross-source signal schema must declare ${field}`);
+    }
     assert.ok(newsStory.primaryTitle, 'news schema must declare primaryTitle');
     assert.ok(newsStory.primarySource, 'news schema must declare primarySource');
     assert.ok(newsStory.threatLevel, 'news schema must declare threatLevel');
     assert.deepEqual(newsStory.sourceProvenance.required, [
-      'risk', 'type', 'riskDeclared', 'typeDeclared', 'riskReviewed', 'typeReviewed',
+      'risk', 'type', 'riskDeclared', 'typeDeclared', 'riskReviewed', 'typeReviewed', 'knownBiases', 'summary',
+      'homeCountry', 'audience', 'language', 'ownershipClass',
     ]);
+    assert.deepEqual(newsStory.sourceProvenance.properties.audience.enum, ['domestic', 'international', 'diaspora', null]);
     assert.deepEqual(newsStory.sourceProvenance.properties.risk.enum, [
       'low', 'medium', 'high', 'unknown',
     ]);
@@ -146,6 +333,9 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       'wire', 'gov', 'intel', 'mainstream', 'market', 'tech', 'other', 'unknown',
     ]);
     assert.ok(newsStory.sourceProvenance.properties.stateAffiliated);
+    assert.deepEqual(newsStory.sourceProvenance.properties.knownBiases.items, { type: 'string' });
+    assert.match(newsStory.sourceProvenance.properties.knownBiases.description, /not assessed, not neutral/);
+    assert.equal(newsStory.sourceProvenance.properties.summary.type, 'string');
     assert.deepEqual(newsStory.countryCode.type, ['string', 'null']);
     assert.equal(newsStory.title, undefined, 'news schema must not advertise the drifted title field');
     assert.equal(newsStory.summary, undefined, 'news schema must not advertise the drifted summary field');
@@ -274,7 +464,7 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   // rather than silently skipped, so the count can only go down. Each is the
   // same defect class -- schema key never written by the producer:
   const KNOWN_PHANTOM_ROW_FIELDS = new Set([
-    // Serves `locationName` (+ latitude/longitude) -- scripts/seed-iran-events.mjs.
+    // Serves `locationName` (+ latitude/longitude) -- scripts/lib/middle-east-strikes.cjs (ais-relay).
     'get_conflict_events.data.iran-events.events[].country',
     'get_conflict_events.data.iran-events.events[].location',
     // Serves staticBaseline/dynamicScore/combinedScore, never a flat `score`.
@@ -343,11 +533,24 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   }
 
   // --------------------------------------------------------------------
-  // Test 3 — outputSchema is emitted on the wire for every tool in tools/list
+  // Test 3 — tools/list leaves outputSchema out; describe_tool carries it
   // --------------------------------------------------------------------
-  // Unconditional emit per decision-point-1 — we want LLM clients to see the
-  // schema on 2025-03-26 sessions too (clients ignore unknown fields per spec).
-  it('tools/list emits outputSchema on every tool, regardless of MCP_PROTOCOL_FLOOR_2025_06_18', async () => {
+  // The Claude Connectors Directory refused the listing on 2026-12-11 because
+  // tools/list was 775 KB against a 250 KB limit, 515 KB of it output schemas
+  // (constants.ts TOOL_LIST_MAX_BYTES). tools/list therefore ships none, and
+  // describe_tool returns the full schema for every tool, on every protocol
+  // floor (clients ignore unknown fields per spec, so nothing is conditional).
+  async function describeOnWire(name) {
+    const res = await mod.default(new Request('https://worldmonitor.app/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'describe_tool', arguments: { tool_name: name } } }),
+    }));
+    assert.equal(res.status, 200);
+    return JSON.parse((await res.json()).result.content[0].text);
+  }
+
+  it('tools/list omits outputSchema and describe_tool carries it for every tool, regardless of MCP_PROTOCOL_FLOOR_2025_06_18', async () => {
     const res = await mod.default(new Request('https://worldmonitor.app/mcp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
@@ -356,15 +559,113 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     const tools = body.result?.tools ?? [];
+    assert.deepEqual(tools, mod.TOOL_LIST_RESPONSE, 'tools/list must preserve the registry wire value exactly');
     assert.deepEqual(
       tools.map((tool) => tool.name).sort(),
-      mod.__testing__.TOOL_REGISTRY.map((tool) => tool.name).sort(),
-      'tools/list names must match TOOL_REGISTRY exactly',
+      mod.LISTED_TOOL_REGISTRY.map((tool) => tool.name).sort(),
+      'tools/list names must match LISTED_TOOL_REGISTRY exactly',
     );
-    const missing = tools.filter(t => !t.outputSchema || typeof t.outputSchema !== 'object'
-      || !t.outputSchema.properties || Object.keys(t.outputSchema.properties).length === 0)
-      .map(t => t.name);
-    assert.deepEqual(missing, [], `tools on the wire missing outputSchema:\n  ${missing.join('\n  ')}`);
+    const listedWithSchema = tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name);
+    assert.deepEqual(listedWithSchema, [], `tools/list must not ship outputSchema:\n  ${listedWithSchema.join('\n  ')}`);
+    const missing = [];
+    for (const { name } of tools) {
+      const described = await describeOnWire(name);
+      const outputSchema = described.outputSchema;
+      if (!outputSchema || typeof outputSchema !== 'object'
+        || !documentedOutputSchema(described).properties || Object.keys(documentedOutputSchema(described).properties).length === 0) missing.push(name);
+    }
+    assert.deepEqual(missing, [], `describe_tool missing outputSchema:\n  ${missing.join('\n  ')}`);
+  });
+
+  it('tools/list emits valid inputSchema values and describe_tool valid outputSchema values for every tool', async () => {
+    const res = await mod.default(new Request('https://worldmonitor.app/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    }));
+    assert.equal(res.status, 200);
+
+    const body = await res.json();
+    const tools = body.result?.tools;
+    assert.ok(Array.isArray(tools) && tools.length > 0, 'tools/list must emit a non-empty tools array');
+    const failures = collectInvalidToolSchemas(tools, ['inputSchema']);
+    const described = [];
+    for (const { name } of tools) described.push({ name, ...(await describeOnWire(name)) });
+    failures.push(...collectInvalidToolSchemas(described, ['inputSchema', 'outputSchema']));
+
+    assert.deepEqual(failures, [], `tools/list or describe_tool emitted invalid JSON Schemas:\n  ${failures.join('\n  ')}`);
+  });
+
+  it('jsonResponse preserves scalar-array schema types at the MCP tools/list depth limit', async () => {
+    let outputSchema = { type: ['string', 'null'] };
+    for (let depth = 0; depth < 16; depth += 1) {
+      outputSchema = { type: 'array', items: outputSchema };
+    }
+
+    const res = jsonResponse({
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        tools: [{
+          name: 'nested_scalar_array',
+          inputSchema: { type: 'object' },
+          outputSchema,
+        }],
+      },
+    }, 200);
+    const body = await res.json();
+    const failures = collectInvalidToolSchemas(body.result.tools);
+    let nestedSchema = body.result.tools[0].outputSchema;
+    for (let depth = 0; depth < 16; depth += 1) {
+      nestedSchema = nestedSchema.items;
+    }
+
+    assert.deepEqual(failures, [], `tools/list emitted invalid JSON Schemas:\n  ${failures.join('\n  ')}`);
+    assert.deepEqual(nestedSchema.type, ['string', 'null']);
+  });
+
+  it('jsonResponse preserves nested values beyond the former depth limit', async () => {
+    let value = [{ nested: true }];
+    for (let depth = 0; depth < 21; depth += 1) {
+      value = { nested: value };
+    }
+
+    assert.deepEqual(await jsonResponse(value, 200).json(), value);
+  });
+
+  it('describes mineral production records and portfolios returned by the handler', async () => {
+    const { projectMineralProduction } = await import('../server/worldmonitor/supply-chain/v1/get-mineral-production.ts');
+    const schema = mod.__testing__.TOOL_REGISTRY.find(t => t.name === 'get_mineral_production').outputSchema;
+    const check = new Ajv2020({ strict: false }).compile(schema);
+    const stage = { year: 2025, unit: 'metric tons', hhi: 2500, withheldCount: 1, countries: [
+      { iso2: 'CL', country: 'Chile', output: 10, share: 50, estimated: true },
+      { iso2: 'US', country: 'United States', withheld: true },
+    ] };
+    const seed = { fetchedAt: '2026-02-06T00:00:00Z', dataYear: 2025, commodities: {
+      copper: { id: 'copper', label: 'Copper', sources: ['usgs-mcs'], stages: { mine: stage, refinery: stage } },
+    } };
+    for (const iso2 of ['', 'CL', 'US', 'AU']) {
+      for (const filter of ['', 'mine', 'refinery']) {
+        const result = projectMineralProduction(seed, { commodity: '', iso2, stage: filter });
+        assert.equal(check(result), true, JSON.stringify(check.errors));
+      }
+    }
+    assert.equal(check(projectMineralProduction(null, { commodity: '', iso2: '', stage: '' })), true);
+    // These paths used to be prose-only arrays: prove their nested fields are advertised.
+    const record = schema.properties.commodities.items.properties;
+    const holding = schema.properties.countries.items.properties.holdings.items.properties;
+    for (const stageName of ['mine', 'refinery']) {
+      const snapshot = record[stageName].properties;
+      assert.equal(snapshot.worldTotal.type, 'number');
+      assert.equal(snapshot.countries.items.properties.output.type, 'number');
+      const result = projectMineralProduction(seed, { commodity: '', iso2: '', stage: stageName });
+      result.commodities[0][stageName].countries[0].share = '50';
+      assert.equal(check(result), false, 'country share must be numeric');
+    }
+    assert.equal(holding.output.type, 'number');
+    const portfolio = projectMineralProduction(seed, { commodity: '', iso2: 'CL', stage: '' });
+    portfolio.countries[0].holdings[0].output = '10';
+    assert.equal(check(portfolio), false, 'portfolio output must be numeric');
   });
 
   // --------------------------------------------------------------------
@@ -374,7 +675,7 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   // --------------------------------------------------------------------
   it('buildPublicTool deep-clones outputSchema', () => {
     const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === 'get_market_data');
-    const pub = mod.buildPublicTool(tool, { compressDescriptions: true });
+    const pub = mod.buildPublicTool(tool, { compressDescriptions: false });
     assert.notEqual(pub.outputSchema, tool.outputSchema, 'should not be the same object');
     // Mutate the public copy and confirm the registry value is unchanged.
     pub.outputSchema.poisoned = true;
@@ -407,18 +708,23 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   // Tools that reshape inside `_execute` are deliberately out of scope — the
   // gateway response is not what they return.
   // --------------------------------------------------------------------
-  // `generate_forecasts` is verbatim too but declares `_apiPaths: []`, so it
-  // has no OpenAPI operation to check against and cannot be listed here.
   const VERBATIM_PASSTHROUGH_TOOLS = [
+    'get_country_history',
+    'get_media_perspective',
+    'analyze_news_headlines',
     'analyze_situation',
-    'get_country_risk',
+    'get_chokepoint_dependencies',
+    'get_country_coverage',
     'get_defense_industrial_base',
+    'get_fred_series',
     'get_demographics_capability',
     'get_food_stocks',
     'get_intel_timeline',
     'get_mineral_production',
+    'get_resilience_indicators',
     'get_similar_events',
-    'search_flight_prices_by_date',
+    'get_five_factor_scorecard',
+    'get_supply_vulnerabilities',
     'search_flights',
     'search_intel_history',
   ];
@@ -429,23 +735,7 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   // different one, and stay "justified" — shipping new fiction on a tool the
   // guard nominally covers. Movement in either direction reds instead, so an
   // entry cannot rot into a blanket exemption.
-  const KNOWN_DRIFT = new Map([
-    ['analyze_situation', {
-      why: 'DeductSituationResponse is {analysis, model, provider}',
-      names: ['deduction', 'confidence', 'signals', 'framework', 'generatedAt'],
-      types: [],
-    }],
-    ['search_flights', {
-      why: 'SearchGoogleFlightsResponse carries degraded/error/flights',
-      names: ['search_metadata', 'flights[].currency', 'flights[].airline', 'flights[].total_duration', 'flights[].segments'],
-      types: [],
-    }],
-    ['search_flight_prices_by_date', {
-      why: 'SearchGoogleDatesResponse carries dates/degraded/error',
-      names: ['prices', 'search_metadata'],
-      types: [],
-    }],
-  ]);
+  const KNOWN_DRIFT = new Map([]);
 
   function loadOpenApiOperations() {
     const specsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'api');
@@ -501,6 +791,26 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       return { ...target, properties: out };
     };
     return { properties: resolve(schema, '').properties ?? {}, unresolved };
+  }
+
+  // Deep union of two resolved property maps: a field present in either
+  // response is on the wire, at any depth.
+  function unionWireProperties(left, right) {
+    const out = { ...left };
+    for (const [key, node] of Object.entries(right)) {
+      const prior = out[key];
+      if (!prior) {
+        out[key] = node;
+        continue;
+      }
+      const merged = { ...prior, ...node };
+      if (prior.properties || node.properties) merged.properties = unionWireProperties(prior.properties ?? {}, node.properties ?? {});
+      if (prior.items?.properties && node.items?.properties) {
+        merged.items = { ...prior.items, ...node.items, properties: unionWireProperties(prior.items.properties, node.items.properties) };
+      }
+      out[key] = merged;
+    }
+    return out;
   }
 
   // The two comparisons the population loop and the positive control below
@@ -580,15 +890,25 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === toolName);
       assert.ok(tool, `tool ${toolName} not found in registry`);
       assert.equal(typeof tool._execute, 'function', `${toolName} is listed as an RPC passthrough but has no _execute`);
-      assert.equal(
-        (tool._apiPaths ?? []).length, 1,
-        `${toolName} must declare exactly one _apiPaths entry to be checked against a single OpenAPI operation`,
+      assert.ok(
+        (tool._apiPaths ?? []).length >= 1,
+        `${toolName} must declare at least one _apiPaths entry to be checked against its OpenAPI operations`,
       );
 
-      const entry = loadOpenApiOperations().get(tool._apiPaths[0].replace(/\s+/g, ' ').trim());
-      assert.ok(entry, `${toolName}: no OpenAPI operation for "${tool._apiPaths[0]}"`);
-      const wire = wireResponseProperties(entry);
-      assert.ok(wire, `${toolName}: OpenAPI operation declares no resolvable 200 JSON response schema`);
+      // A tool that picks one of several operations per call (search_flights,
+      // get_five_factor_scorecard) is checked against the union of their
+      // responses: every declared field must appear in at least one of them.
+      const wires = tool._apiPaths.map((apiPath) => {
+        const entry = loadOpenApiOperations().get(apiPath.replace(/\s+/g, ' ').trim());
+        assert.ok(entry, `${toolName}: no OpenAPI operation for "${apiPath}"`);
+        const one = wireResponseProperties(entry);
+        assert.ok(one, `${toolName}: OpenAPI operation "${apiPath}" declares no resolvable 200 JSON response schema`);
+        return one;
+      });
+      const wire = {
+        properties: wires.reduce((merged, one) => unionWireProperties(merged, one.properties), {}),
+        unresolved: wires.flatMap((one) => one.unresolved),
+      };
       // An unresolvable $ref would become an untyped {} and quietly make that
       // property unverifiable — shrink coverage loudly, never silently.
       assert.deepEqual(
@@ -649,9 +969,8 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     const candidates = mod.__testing__.TOOL_REGISTRY
       .filter(t => typeof t._execute === 'function'
         && RETURNS_RESPONSE_VERBATIM.test(t._execute.toString())
-        // A tool with no single declared OpenAPI operation has no contract to
-        // check against; `generate_forecasts` declares `_apiPaths: []`.
-        && (t._apiPaths ?? []).length === 1)
+        // A tool with no declared OpenAPI operation has no contract to check against.
+        && (t._apiPaths ?? []).length >= 1)
       .map(t => t.name)
       .sort();
 
@@ -681,16 +1000,23 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   // `provider` the response never had). Guarding only the literal-return form
   // would leave the second half of that fix unprotected.
   //
-  // `adds` lists the keys `_execute` layers on top; they are legitimately
+  // `adds` lists the keys `_execute` or MCP dispatch layers on top; they are legitimately
   // absent from the wire, so they are subtracted before comparing.
   const SPREAD_PASSTHROUGH_TOOLS = new Map([
-    ['get_country_brief', { adds: ['digestCoverage', 'groundingStories'] }],
+    ['open_news_dashboard', { adds: ['requestedView', 'panelRequest', 'headlineAnalysis'] }],
+    ['get_country_brief', { adds: ['digestCoverage', 'groundingStories', 'sources[].sourceProvenance', 'panelRequest'] }],
+    ['get_country_risk', { adds: ['ciiHistory', 'panelRequest'] }],
+    // The live tariff tools add what answered and where it stops (buildCoverage).
+    ['get_bilateral_tariff', { adds: ['coverage'] }],
+    ['get_tariff_averages', { adds: ['coverage'] }],
+    ['get_us_import_duty', { adds: ['coverage'] }],
   ]);
 
   for (const [toolName, { adds }] of SPREAD_PASSTHROUGH_TOOLS) {
     it(`${toolName} declares only fields its OpenAPI response carries, plus its own additions`, () => {
       const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === toolName);
       assert.ok(tool, `tool ${toolName} not found in registry`);
+      assert.equal(typeof tool._execute, 'function', `${toolName} must be an RPC tool with an _execute to spread its response`);
       assert.equal(
         (tool._apiPaths ?? []).length, 1,
         `${toolName} must declare exactly one _apiPaths entry to be checked against a single OpenAPI operation`,
@@ -701,6 +1027,14 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       const wire = wireResponseProperties(entry);
       assert.ok(wire, `${toolName}: OpenAPI operation declares no resolvable 200 JSON response schema`);
       assert.deepEqual(wire.unresolved, [], `${toolName}: OpenAPI response has unresolvable $refs`);
+
+      // The same outage-discriminator check the verbatim loop runs: moving a
+      // tool here must not drop it.
+      assert.deepEqual(
+        undeclaredSafetyFlags(tool.outputSchema, wire.properties), [],
+        `${toolName}'s response carries a degraded-state flag its outputSchema never declares. An agent cannot ` +
+          'distinguish "no data" from "everything is fine" without it.',
+      );
 
       const drift = declaredButNotOnWire(tool.outputSchema, wire.properties)
         .filter(name => !adds.includes(name));
@@ -725,6 +1059,40 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       );
     });
   }
+
+  // The spread map is hand-written too, so deleting an entry silently drops
+  // that tool's wire-parity checks. Derive the tail-position spread form
+  // (`return { ...body, ... }` or `return { ...await response.json(), ... }`)
+  // from the same `_execute.toString()` source the verbatim derivation reads,
+  // and require each candidate to be enrolled. This is containment, not
+  // equality: get_country_brief spreads mid-function and is enrolled by hand.
+  const RETURNS_RESPONSE_SPREAD = /return\s*\{\s*\.\.\.(?:body|await\s+response\.json\(\))[\s\S]*?\}\s*;?\s*\}\s*$/;
+
+  it('SPREAD_PASSTHROUGH_TOOLS enrolls every RPC tool that returns the gateway response by spread', () => {
+    const candidates = mod.__testing__.TOOL_REGISTRY
+      .filter(t => typeof t._execute === 'function'
+        && (t._apiPaths ?? []).length === 1
+        && RETURNS_RESPONSE_SPREAD.test(t._execute.toString()))
+      .map(t => t.name)
+      .sort();
+
+    // Floor: if the regex stops matching, the set collapses and the
+    // containment check below passes vacuously.
+    for (const name of ['get_bilateral_tariff', 'get_tariff_averages', 'get_us_import_duty']) {
+      assert.ok(
+        candidates.includes(name),
+        `${name} was not derived as a spread-passthrough tool — the detection regex has stopped matching. ` +
+          `Fix the regex; derived: ${JSON.stringify(candidates)}`,
+      );
+    }
+    for (const name of candidates) {
+      assert.ok(
+        SPREAD_PASSTHROUGH_TOOLS.has(name),
+        `${name} returns its gateway response by spread but is not in SPREAD_PASSTHROUGH_TOOLS, so its declared ` +
+          'outputSchema is never checked against the OpenAPI response — enroll it with the keys _execute adds.',
+      );
+    }
+  });
 
   // Positive control: the assertion above is an "expect nothing" check over a
   // population, which stays green if the comparison itself is broken. Prove it

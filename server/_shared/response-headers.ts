@@ -52,6 +52,60 @@ export function drainRetryableResponse(req: Request): boolean {
 }
 
 /**
+ * Marks a 200 response as having served no LLM output.
+ *
+ * The gateway reserves a caller's daily direct-LLM allowance BEFORE the
+ * handler runs (server/gateway.ts, reserveDirectLlmQuota). The generated RPC
+ * envelopes report a failed or skipped LLM call inside HTTP 200 (an empty
+ * brief, provider 'error', classification undefined), so the gateway cannot
+ * tell a served answer from a degraded one by status alone. A handler that
+ * returns such an envelope calls markUnservedLlmResponse(ctx.request); the
+ * gateway drains the marker after the handler returns and releases the
+ * reservation, the same way api/chat-analyst.ts releases its own reservation
+ * when no answer content was streamed (#7217). A handler that delivered any
+ * answer content, including a cached or partial one, must not set it. A
+ * provider-accepted (billed) request stays charged even when it carries this
+ * marker; see markLlmProviderAccepted.
+ */
+const unservedLlmResponses = new WeakSet<Request>();
+
+export function markUnservedLlmResponse(req: Request): void {
+  unservedLlmResponses.add(req);
+}
+
+export function drainUnservedLlmResponse(req: Request): boolean {
+  const unserved = unservedLlmResponses.has(req);
+  if (unserved) unservedLlmResponses.delete(req);
+  return unserved;
+}
+
+/**
+ * Marks a request whose prompt a provider accepted with HTTP success, so the
+ * provider has billed it whatever the handler does with the reply next.
+ *
+ * The gateway keeps the direct-LLM reservation charged for such a request
+ * even when it is also marked unserved, retryable, or ends in an error
+ * status. Without this, a reply the handler rejected after the provider
+ * billed it (token limit, failed validation, malformed JSON) refunded the
+ * slot, and a caller who could steer replies into rejection spent provider
+ * budget past the daily cap, bounded only by the per-minute rate limit.
+ * Handlers set it from callLlm's onProviderAccepted, or right after a direct
+ * provider fetch returns 2xx; a request rejected before dispatch, or one the
+ * provider refused, never sets it and is still refunded.
+ */
+const providerAcceptedLlmRequests = new WeakSet<Request>();
+
+export function markLlmProviderAccepted(req: Request): void {
+  providerAcceptedLlmRequests.add(req);
+}
+
+export function drainLlmProviderAccepted(req: Request): boolean {
+  const accepted = providerAcceptedLlmRequests.has(req);
+  if (accepted) providerAcceptedLlmRequests.delete(req);
+  return accepted;
+}
+
+/**
  * Success-status override side-channel (same WeakMap pattern as headers above).
  *
  * The sebuf-generated servers emit `status: 200` for every successful RPC —

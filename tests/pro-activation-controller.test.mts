@@ -52,6 +52,7 @@ const stateKeys = [
   '__activationChipOptions',
   '__activationChipClick',
   '__activationChipReopenOptions',
+  '__activationDecisions',
 ] as const;
 const stateSnapshots = new Map(stateKeys.map((key) => [key, snapshotGlobal(key)]));
 
@@ -118,6 +119,11 @@ async function loadController(): Promise<typeof import('../src/app/pro-activatio
         globalThis.__activationCloseCalls = (globalThis.__activationCloseCalls ?? 0) + 1;
       }
     `],
+    ['onboarding-prompt-stub', `
+      export function reportActivationPromptDecision(decision) {
+        (globalThis.__activationDecisions ??= []).push(decision);
+      }
+    `],
     ['chip-stub', `
       export function maybeShowFinishSetupChip(options) {
         globalThis.__activationChipOptions.push(options);
@@ -137,6 +143,7 @@ async function loadController(): Promise<typeof import('../src/app/pro-activatio
     ['@/services/entitlements', 'entitlements-stub'],
     ['@/components/ProActivationInterstitial', 'interstitial-stub'],
     ['@/components/ProActivationChip', 'chip-stub'],
+    ['@/services/onboarding-prompt', 'onboarding-prompt-stub'],
   ]);
 
   const result = await build({
@@ -311,6 +318,111 @@ describe('ProActivationController auth lifecycle', () => {
   });
 });
 
+type ListenerGlobals = {
+  __activationEntitlementListeners: Set<(state: unknown) => void>;
+  __activationSubscriptionListeners: Set<(state: unknown) => void>;
+  __activationEntitlement: unknown;
+  __activationSubscription: unknown;
+  __activationDecisions?: string[];
+  __activationOpenedFor: string[];
+};
+
+function emitEntitlement(): void {
+  const g = globalThis as unknown as ListenerGlobals;
+  for (const listener of [...g.__activationEntitlementListeners]) listener(g.__activationEntitlement);
+}
+
+function emitSubscription(): void {
+  const g = globalThis as unknown as ListenerGlobals;
+  for (const listener of [...g.__activationSubscriptionListeners]) listener(g.__activationSubscription);
+}
+
+async function settle(until: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 40 && !until(); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+// A fresh sign-in resets the entitlement snapshot to null, so the controller
+// arms its retry listeners before anything has loaded. Neither service replays
+// a null snapshot on subscribe, which makes the first emission they deliver
+// the real first load. Day-0 waits on this decision for only 8 s (#12386
+// follow-up): swallowing that emission left it waiting for the next Clerk
+// token refresh, about 45 s after sign-up.
+describe('ProActivationController first snapshot after arming', () => {
+  function newController(controllerModule: Awaited<ReturnType<typeof loadController>>) {
+    const ctx = {
+      isDestroyed: false,
+      isDesktopApp: false,
+      container: { dispatchEvent() {} },
+      unifiedSettings: null,
+    };
+    const controller = new controllerModule.ProActivationController(ctx as never, {
+      reloadPending: false,
+      openAiAnalyst() {},
+    });
+    return { ctx, controller };
+  }
+
+  it('reports not-due when a free account\'s first entitlement arrives after the retry was armed', async () => {
+    installBrowserState();
+    Object.assign(globalThis, {
+      __activationAuth: {
+        user: { id: 'user-new-free', name: 'New Free', email: 'new-free@example.com', role: 'free' },
+        isPending: false,
+      },
+      __activationEntitlement: null,
+      __activationSubscription: null,
+    });
+    const { ctx, controller } = newController(await loadController());
+    const g = globalThis as unknown as ListenerGlobals;
+    try {
+      controller.init();
+      await (controller as unknown as { evaluate(): Promise<void> }).evaluate();
+      assert.deepEqual(g.__activationDecisions ?? [], [], 'nothing is decided before entitlements load');
+      assert.equal(g.__activationEntitlementListeners.size, 1, 'the retry listener is armed');
+
+      g.__activationEntitlement = {
+        planKey: 'free',
+        validUntil: 0,
+        features: { tier: 0, apiAccess: false, mcpAccess: false },
+      };
+      emitEntitlement();
+      await settle(() => (g.__activationDecisions ?? []).length > 0);
+      assert.deepEqual(g.__activationDecisions, ['not-due']);
+    } finally {
+      ctx.isDestroyed = true;
+      controller.destroy();
+    }
+  });
+
+  it('opens onboarding when a Pro account\'s first snapshots arrive after the retry was armed', async () => {
+    installBrowserState();
+    installEligibleMarkerlessAccount('user-late-snapshots');
+    const g = globalThis as unknown as ListenerGlobals;
+    const loadedEntitlement = g.__activationEntitlement;
+    const loadedSubscription = g.__activationSubscription;
+    g.__activationEntitlement = null;
+    g.__activationSubscription = null;
+    const { ctx, controller } = newController(await loadController());
+    try {
+      controller.init();
+      await (controller as unknown as { evaluate(): Promise<void> }).evaluate();
+      assert.deepEqual(g.__activationOpenedFor, []);
+
+      g.__activationEntitlement = loadedEntitlement;
+      emitEntitlement();
+      g.__activationSubscription = loadedSubscription;
+      emitSubscription();
+      await settle(() => g.__activationOpenedFor.length > 0);
+      assert.deepEqual(g.__activationOpenedFor, ['user-late-snapshots']);
+    } finally {
+      ctx.isDestroyed = true;
+      controller.destroy();
+    }
+  });
+});
+
 describe('ProActivationController markerless mount() branching', () => {
   it("openFlow returning 'not-eligible' resolves the tab and stops re-attempting", async () => {
     installBrowserState();
@@ -344,6 +456,25 @@ describe('ProActivationController markerless mount() branching', () => {
       // Resolved tabs must not re-attempt on a later evaluate() call.
       await (controller as unknown as { evaluate(): Promise<void> }).evaluate();
       assert.deepEqual(openedFor, ['user-not-eligible']);
+
+      controller.destroy();
+      const nextBoot = new ProActivationController(ctx as never, {
+        reloadPending: false,
+        openAiAnalyst() {},
+      });
+      try {
+        nextBoot.init();
+        await (nextBoot as unknown as { evaluate(): Promise<void> }).evaluate();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(openedFor, ['user-not-eligible']);
+        assert.deepEqual(
+          (globalThis as unknown as { __activationChipOptions: unknown[] }).__activationChipOptions,
+          [],
+          'an ineligible account must not get a finish-setup chip on its next boot',
+        );
+      } finally {
+        nextBoot.destroy();
+      }
     } finally {
       ctx.isDestroyed = true;
       controller.destroy();
@@ -544,19 +675,19 @@ describe('ProActivationController power-step surface wiring', () => {
     features: Record<string, unknown>,
   ): Promise<{
     options: Record<string, unknown>;
-    settingsOpens: string[];
+    settingsOpens: Array<string | undefined>;
     searchOpens: string[];
   }> {
     installBrowserState();
     installEligibleMarkerlessAccount(userId, features);
     const { ProActivationController } = await loadController();
-    const settingsOpens: string[] = [];
+    const settingsOpens: Array<string | undefined> = [];
     const searchOpens: string[] = [];
     const ctx = {
       isDestroyed: false,
       isDesktopApp: false,
       container: { dispatchEvent() {} },
-      unifiedSettings: { open: (tab: string) => settingsOpens.push(tab) },
+      unifiedSettings: { open: (section?: string) => settingsOpens.push(section) },
     };
     const controller = new ProActivationController(ctx as never, {
       reloadPending: false,
@@ -637,8 +768,8 @@ describe('ProActivationController power-step surface wiring', () => {
     (options.openMcpClients as () => void)();
     assert.deepEqual(
       settingsOpens,
-      ['settings'],
-      'a lapsed mcpAccess must land on a rendered tab, not the vanished MCP panel',
+      [undefined],
+      'a lapsed mcpAccess must open the settings home list, not deep-link to MCP',
     );
   });
 
@@ -814,6 +945,65 @@ describe('ProActivationController activation-record identity (#5621)', () => {
           (first.activationSessionStartedAt as number),
         'the retained chip must mint a strictly newer order on every click',
       );
+    } finally {
+      ctx.isDestroyed = true;
+      controller.destroy();
+    }
+  });
+});
+
+describe('ProActivationController with site storage blocked (Sentry WORLDMONITOR-1D2)', () => {
+  /**
+   * Chrome with site data blocked makes the `localStorage` getter itself throw
+   * `SecurityError`. The marker and claim helpers already catch that, but
+   * `evaluate()` read `window.localStorage` to hand the fire-once helpers a
+   * handle, outside any try, so the read rejected `evaluate()` and surfaced as
+   * an unhandled rejection.
+   */
+  function blockStorage(): void {
+    Object.defineProperty((globalThis as unknown as { window: object }).window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      },
+    });
+  }
+
+  it('still mounts onboarding for an eligible account and latches the tab', async () => {
+    installBrowserState();
+    installEligibleMarkerlessAccount('user-storage-blocked');
+    blockStorage();
+    const { ProActivationController } = await loadController();
+    const ctx = {
+      isDestroyed: false,
+      isDesktopApp: false,
+      container: { dispatchEvent() {} },
+      unifiedSettings: null,
+    };
+    const controller = new ProActivationController(ctx as never, {
+      reloadPending: false,
+      openAiAnalyst() {},
+    });
+    try {
+      controller.init();
+      await (controller as unknown as { evaluate(): Promise<void> }).evaluate();
+
+      const openedFor = (
+        globalThis as unknown as { __activationOpenedFor: string[] }
+      ).__activationOpenedFor;
+      for (let attempt = 0; attempt < 40 && openedFor.length === 0; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.deepEqual(openedFor, ['user-storage-blocked']);
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        if ((controller as unknown as { mounting: boolean }).mounting === false) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      // The terminal fire-once write cannot land, so the in-tab latch is what
+      // stops a second mount this session.
+      assert.equal((controller as unknown as { resolved: boolean }).resolved, true);
+      await (controller as unknown as { evaluate(): Promise<void> }).evaluate();
+      assert.deepEqual(openedFor, ['user-storage-blocked']);
     } finally {
       ctx.isDestroyed = true;
       controller.destroy();

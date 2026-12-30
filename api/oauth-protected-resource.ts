@@ -21,20 +21,69 @@
  */
 
 import { guardMetadataMethod, resolveMetadataOrigin } from './_agent-metadata';
+import { stripTrailingSlashes } from '../shared/strip-trailing-slashes.js';
 
 export const config = { runtime: 'edge' };
+
+// RFC 9728 §3.1: a resource identifier carrying a path publishes its metadata
+// with that path appended to the well-known URI, so `/mcp` is described at
+// `/.well-known/oauth-protected-resource/mcp` and names `https://<host>/mcp`.
+// A client that builds that URL itself — instead of following the
+// `WWW-Authenticate` pointer — used to get the SPA 404 and abandon sign-in.
+// The rewrite carries `?resource=mcp` because a rewritten request may not
+// expose the original path; the path check covers direct invocation and tests.
+// Each supported transport has its own document so clients can discover the
+// exact resource even when they construct the metadata URL themselves.
+const RESOURCE_PATHS = new Set(['mcp', 'mcp/claude', 'api/mcp', 'api']);
+
+function resolveResourcePath(req: Request): string | null {
+  const url = new URL(req.url);
+  const path = stripTrailingSlashes(url.pathname);
+  // The origin-wide well-known URL names the origin, whatever query a caller
+  // appends to it. Only the rewrite's own destination carries a resource flag.
+  if (path.endsWith('/.well-known/oauth-protected-resource')) return '';
+  const flag = url.searchParams.get('resource');
+  // A present query is the production rewrite path. Unknown values must 404
+  // rather than fall through: after rewrite the pathname is the handler, so
+  // treating a missing suffix as origin-wide would publish the root document
+  // for `/.well-known/oauth-protected-resource/not-a-resource`.
+  if (flag !== null) return RESOURCE_PATHS.has(flag) ? `/${flag}` : null;
+  // Only a suffix under the well-known URI names a specific resource. Anything
+  // else — including the rewrite destination path — is the origin-wide document.
+  const suffix = path.match(/\/oauth-protected-resource\/(.+)$/)?.[1];
+  if (suffix === undefined) return '';
+  return RESOURCE_PATHS.has(suffix) ? `/${suffix}` : null;
+}
 
 export default function handler(req: Request): Response {
   const guarded = guardMetadataMethod(req);
   if (guarded) return guarded;
 
+  const resourcePath = resolveResourcePath(req);
+  if (resourcePath === null) {
+    return new Response(JSON.stringify({ error: 'not_found' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' },
+    });
+  }
+
   const origin = resolveMetadataOrigin(req);
 
-  const body = JSON.stringify({
-    resource: origin,
+  // REST's machine credential is an API key, not a token issued by MCP OAuth.
+  // Keep origin-wide and MCP metadata unchanged for existing OAuth clients.
+  // api_key_* are WorldMonitor extensions described in usage-auth.
+  const body = JSON.stringify(resourcePath === '/api' ? {
+    resource: `${origin}/api`,
+    authorization_servers: [],
+    scopes_supported: [],
+    resource_documentation: 'https://www.worldmonitor.app/docs/usage-auth#api-key-mode',
+    api_key_header: 'X-WorldMonitor-Key',
+    api_key_registration_uri: 'https://www.worldmonitor.app/pro',
+  } : {
+    resource: `${origin}${resourcePath}`,
     authorization_servers: [origin],
     bearer_methods_supported: ['header'],
-    scopes_supported: ['mcp'],
+    scopes_supported: ['mcp', 'mcp:write'],
   });
 
   return new Response(body, {

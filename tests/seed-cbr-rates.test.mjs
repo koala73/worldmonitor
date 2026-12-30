@@ -563,7 +563,7 @@ test('previousIsoDate steps back one calendar day across month and year ends', (
   assert.equal(previousIsoDate('2026-08-01'), '2026-07-31');
   assert.equal(previousIsoDate('2026-01-01'), '2025-12-31');
   assert.equal(previousIsoDate('2024-03-01'), '2024-02-29', 'leap year');
-  for (const bad of ['05.08.2026', 'yesterday', '', null, undefined]) {
+  for (const bad of ['05.08.2026', 'yesterday', '', null, undefined, '2026-02-30', '2025-02-29', '2026-04-31']) {
     assert.equal(previousIsoDate(bad), null, `expected null for ${JSON.stringify(bad)}`);
   }
 });

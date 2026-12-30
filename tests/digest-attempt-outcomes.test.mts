@@ -145,6 +145,8 @@ describe('fetch attempt helpers (#7083)', () => {
     assert.equal(attempts.resolveTerminalFetchFailure({ directFailure: 'per-feed-timeout', relayFailure: 'relay-error', relayAttempted: true, deadlineAborted: false }), 'relay-error');
     assert.equal(attempts.resolveTerminalFetchFailure({ directFailure: 'direct-error', relayFailure: 'per-feed-timeout', relayAttempted: true, deadlineAborted: false }), 'relay-error');
     assert.equal(attempts.resolveTerminalFetchFailure({ directFailure: 'direct-error', relayFailure: 'relay-error', relayAttempted: true, deadlineAborted: true }), 'deadline-abort');
+    assert.equal(attempts.resolveTerminalFetchFailure({ directFailure: 'per-feed-timeout', relayFailure: 'deadline-abort', relayAttempted: true, deadlineAborted: true }), 'per-feed-timeout');
+    assert.equal(attempts.resolveTerminalFetchFailure({ directFailure: 'per-feed-timeout', relayFailure: null, relayAttempted: false, deadlineAborted: true }), 'per-feed-timeout');
     assert.equal(attempts.resolveTerminalFetchFailure({ directFailure: 'direct-error', relayFailure: null, relayAttempted: false, deadlineAborted: false }), 'direct-error');
   });
 
@@ -236,8 +238,11 @@ describe('runFeedAttemptBatches (#7083)', () => {
       },
       (() => { let tick = 0; return () => tick++ * 10; })(),
     );
-    await Promise.resolve();
-    assert.deepEqual(calls, ['slow:1', 'fast:1'], 'the slow first-wave entry must not prevent fast-category start');
+    await new Promise((resolveTick) => setImmediate(resolveTick));
+    // The slot fast:1 freed goes to slow:2 while slow:1 is still pending: a
+    // slow feed holds one slot, not every later feed (full:th left its last
+    // 44 feeds not-started when whole waves waited on their slowest member).
+    assert.deepEqual(calls, ['slow:1', 'fast:1', 'slow:2'], 'a slow feed must not hold back later feeds');
     releaseSlow();
     const result = await running;
     assert.deepEqual(calls, ['slow:1', 'fast:1', 'slow:2']);

@@ -1,11 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { __testing__, buildPublicTool } from '../api/mcp.ts';
+import { readToolsReference } from './helpers/mcp-tools-reference-docs.mjs';
 
-const DOC = readFileSync(new URL('../docs/mcp-tools-reference.mdx', import.meta.url), 'utf8');
-const UNIVERSAL_ARGS = new Set(['summary', 'jmespath']);
+const DOC = readToolsReference('en');
+const UNIVERSAL_ARGS = new Set(['summary', 'jmespath', 'response_mode', 'spoken_language']);
 
 function typeText(schema) {
   if (!schema || typeof schema !== 'object') return 'unknown';
@@ -46,7 +46,7 @@ function unwrapInlineCode(value) {
 function sectionForTool(toolName) {
   const heading = `### \`${toolName}\``;
   const start = DOC.indexOf(heading);
-  assert.notEqual(start, -1, `docs/mcp-tools-reference.mdx missing heading for ${toolName}`);
+  assert.notEqual(start, -1, `docs/mcp-tools reference pages missing heading for ${toolName}`);
   const next = DOC.indexOf('\n### `', start + heading.length);
   return DOC.slice(start, next === -1 ? DOC.length : next);
 }
@@ -93,6 +93,19 @@ function documentedCacheToolNames() {
   });
 }
 
+/**
+ * Every registry tool must have its own `### `<name>`` section in the public
+ * reference. The cache-tool parity check below is deliberately scoped to cache
+ * tools, so before this guard an RPC tool could ship with no reference section
+ * at all and nothing failed -- which is how `get_resilience_indicators` reached
+ * production undocumented.
+ */
+function documentedToolSectionNames() {
+  return new Set(
+    [...DOC.matchAll(/^### `([a-z0-9_]+)`/gm)].map((match) => match[1]),
+  );
+}
+
 function expectedToolSpecificParams(tool) {
   const publicTool = buildPublicTool(tool, { compressDescriptions: false });
   return Object.entries(publicTool.inputSchema.properties)
@@ -109,6 +122,25 @@ describe('MCP tools reference docs — cache tool parameter parity', () => {
     assert.match(DOC, /Universal arguments:/);
     assert.match(DOC, /Every tool accepts `jmespath`/);
     assert.match(DOC, /Every cache tool also accepts `summary`/);
+    assert.match(DOC, /accept `response_mode`/);
+    assert.match(DOC, /`spoken_language` \(`"en"` or `"ar"`\)/);
+    // The spoken roster is the registry; the reference names every member.
+    for (const tool of __testing__.TOOL_REGISTRY) {
+      if (tool._spoken) assert.match(sectionForTool(tool.name), /Spoken mode:/, `${tool.name}: documents response_mode: "spoken"`);
+    }
+  });
+
+  it('documents every registry tool, RPC tools included', () => {
+    const documented = documentedToolSectionNames();
+    const undocumented = __testing__.TOOL_REGISTRY
+      .map((tool) => tool.name)
+      .filter((name) => !documented.has(name))
+      .sort();
+    assert.deepEqual(
+      undocumented,
+      [],
+      'every TOOL_REGISTRY tool needs a section in a docs/mcp-tools/*.mdx page',
+    );
   });
 
   it('cache tool-specific parameter tables match registry inputSchema properties', () => {
@@ -116,7 +148,7 @@ describe('MCP tools reference docs — cache tool parameter parity', () => {
     assert.deepEqual(
       documentedCacheToolNames().sort(),
       cacheTools.map((tool) => tool.name).sort(),
-      'docs/mcp-tools-reference.mdx cache-tool sections must be bidirectional with TOOL_REGISTRY',
+      'docs/mcp-tools/*.mdx cache-tool sections must be bidirectional with TOOL_REGISTRY',
     );
 
     const failures = [];
@@ -159,9 +191,9 @@ describe('MCP tools reference docs — cache tool parameter parity', () => {
     return JSON.parse(doc.slice(start, end));
   }
 
-  for (const [label, path] of [['en', '../docs/mcp-tools-reference.mdx'], ['zh', '../docs/zh/mcp-tools-reference.mdx']]) {
+  for (const label of ['en', 'zh']) {
     it(`${label} worked-example outputSchema matches the live ${WORKED_EXAMPLE_TOOL} schema`, () => {
-      const doc = readFileSync(new URL(path, import.meta.url), 'utf8');
+      const doc = readToolsReference(label);
       const tool = __testing__.TOOL_REGISTRY.find((t) => t.name === WORKED_EXAMPLE_TOOL);
       assert.ok(tool, `${WORKED_EXAMPLE_TOOL} not found in TOOL_REGISTRY`);
 

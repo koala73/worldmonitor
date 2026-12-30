@@ -118,20 +118,6 @@ export function culledIndices(
   return out;
 }
 
-/** The features whose bounds intersect the padded viewport, order preserved. */
-export function cullToViewport(
-  features: readonly BoundedFeature[],
-  viewport: BBox,
-  padFraction = CULL_PAD_FRACTION,
-): Feature[] {
-  const out: Feature[] = [];
-  for (const i of culledIndices(features, viewport, padFraction)) {
-    const f = features[i];
-    if (f) out.push(f.feature);
-  }
-  return out;
-}
-
 // ── U2: low-zoom geometry simplification backstop ──────────────────────────────
 // At world/low zoom the cull can't reduce the zone count (everything is visible),
 // so the vertex-heavy country multipolygons still dominate tessellation. Below a

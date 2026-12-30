@@ -32,8 +32,10 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 
 import { ensureHydrated } from '../src/services/bootstrap.ts';
 import { bootstrapTierKeyNames } from '../shared/bootstrap-tier-keys.js';
+import { classifyPublicBootstrapUrl } from '../api/_bootstrap-public-tier.js';
 
 const ON_DEMAND = new Set(bootstrapTierKeyNames('on-demand'));
+const SLOW = new Set(bootstrapTierKeyNames('slow'));
 
 const originalFetch = globalThis.fetch;
 let requested: string[] = [];
@@ -43,9 +45,10 @@ beforeEach(() => {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     requested.push(url);
-    // Mirror production: the public URL only serves on-demand keys.
-    const key = new URL(url, 'https://api.worldmonitor.app').searchParams.get('keys') ?? '';
-    if (!ON_DEMAND.has(key)) {
+    // Mirror production: reuse the server's public single-key classifier.
+    const parsed = new URL(url, 'https://api.worldmonitor.app');
+    const key = parsed.searchParams.get('keys') ?? '';
+    if (classifyPublicBootstrapUrl(parsed)?.authKind !== 'public-on-demand') {
       return new Response(JSON.stringify({ error: 'API key required' }), { status: 401 });
     }
     return new Response(JSON.stringify({ data: { [key]: { ok: true } } }), {
@@ -103,5 +106,77 @@ describe('ensureHydrated public on-demand key guard (WORLDMONITOR-XP)', () => {
       moved,
       'each demanded dataset gets one independently cacheable request',
     );
+  });
+
+  it('serves the live video resolved map through its public key URL (#8545)', async () => {
+    assert.equal(ON_DEMAND.has('liveVideoResolved'), true, 'liveVideoResolved must be on-demand, never tier freight');
+    assert.deepEqual(await ensureHydrated('liveVideoResolved'), { ok: true });
+    assert.equal(requested.length, 1);
+    assert.match(requested[0] ?? '', /\/api\/bootstrap\?keys=liveVideoResolved&public=1$/);
+  });
+
+  it('serves UNHCR cross-border movements through its public key URL (#9023)', async () => {
+    assert.equal(ON_DEMAND.has('crossBorderArrivals'), true, 'crossBorderArrivals must be on-demand, never tier freight');
+    assert.deepEqual(await ensureHydrated('crossBorderArrivals'), { ok: true });
+    assert.equal(requested.length, 1);
+    assert.match(requested[0] ?? '', /\/api\/bootstrap\?keys=crossBorderArrivals&public=1$/);
+  });
+
+  it('serves IDMC displacement events through its public key URL (#9014)', async () => {
+    assert.equal(ON_DEMAND.has('idmcIduDisplacement'), true, 'idmcIduDisplacement must be on-demand, never tier freight');
+    assert.deepEqual(await ensureHydrated('idmcIduDisplacement'), { ok: true });
+    assert.equal(requested.length, 1);
+    assert.match(requested[0] ?? '', /\/api\/bootstrap\?keys=idmcIduDisplacement&public=1$/);
+  });
+
+  it('refreshes the slow-tier ucdpEvents projection through its public single-key URL (#12508)', async () => {
+    assert.equal(SLOW.has('ucdpEvents'), true, 'ucdpEvents must stay in the slow tier for initial boot and the CLI');
+    assert.deepEqual(await ensureHydrated('ucdpEvents'), { ok: true });
+    assert.equal(requested.length, 1);
+    assert.match(requested[0] ?? '', /\/api\/bootstrap\?keys=ucdpEvents&public=1$/);
+  });
+
+  it('aborts the in-flight on-demand fetch when its sole caller aborts, and keeps shared fetches alive for remaining waiters', async () => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    assert.equal(await ensureHydrated('ukmtoIncidents', preAborted.signal), undefined);
+    assert.equal(requested.length, 0, 'already-aborted caller must not issue a request');
+
+    // Sole caller abort cancels the underlying fetch.
+    let fetchSignal: AbortSignal | undefined;
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      fetchSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        fetchSignal?.addEventListener('abort', () => reject(fetchSignal?.reason ?? new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    }) as typeof fetch;
+
+    const sole = new AbortController();
+    const solePromise = ensureHydrated('ukmtoIncidents', sole.signal);
+    assert.ok(fetchSignal, 'fetch receives a composed AbortSignal');
+    assert.equal(fetchSignal.aborted, false);
+    sole.abort(new DOMException('Refresh lane lease expired', 'AbortError'));
+    assert.equal(fetchSignal.aborted, true, 'aborting sole waiter cancels underlying fetch');
+    assert.equal(await solePromise, undefined);
+
+    // Coalesced waiters: aborting one caller leaves the shared fetch alive for the other.
+    let sharedSignal: AbortSignal | undefined;
+    let resolveShared!: (resp: Response) => void;
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      sharedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => { resolveShared = resolve; });
+    }) as typeof fetch;
+
+    const first = new AbortController();
+    const p1 = ensureHydrated('ukmtoIncidents', first.signal);
+    const p2 = ensureHydrated('ukmtoIncidents');
+    first.abort();
+    assert.equal(await p1, undefined);
+    assert.equal(sharedSignal?.aborted, false, 'shared fetch stays alive while another waiter remains');
+    resolveShared(new Response(JSON.stringify({ data: { ukmtoIncidents: { incidents: [] } } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    assert.deepEqual(await p2, { incidents: [] });
   });
 });

@@ -36,7 +36,7 @@ The centerpiece. A WebGL-accelerated globe (deck.gl) with toggleable layers for 
 
 ### 2. AI-Powered World Brief
 
-One-click AI summary of the top global developments. Three-tier LLM provider chain: local Ollama/LM Studio (fully private, offline), Groq (fast cloud), or OpenRouter (fallback). Redis caching for instant responses on repeat queries.
+One-click AI summary of the top global developments. Tiered LLM provider chain: local Ollama/LM Studio (fully private, offline), then OpenRouter (cloud), then a browser-side T5 model. Redis caching for instant responses on repeat queries.
 
 **Show**: The summary card at the top of the news panel.
 
@@ -90,7 +90,7 @@ Generate intelligence briefs for any country and share to Twitter/X, LinkedIn, W
 
 ### 11. Local LLM Support (Ollama / LM Studio)
 
-Run AI summarization entirely on your own hardware — no API keys, no cloud, no data leaving your machine. The desktop app auto-discovers models from Ollama or LM Studio, with a three-tier fallback chain: local → Groq → OpenRouter. Settings are split into dedicated LLMs and API Keys tabs for easy configuration.
+Run AI summarization entirely on your own hardware — no API keys, no cloud, no data leaving your machine. The desktop app auto-discovers models from Ollama or LM Studio, with a fallback chain: local → OpenRouter → browser T5. Settings are split into dedicated LLMs and API Keys tabs for easy configuration.
 
 **Show**: Open Settings → LLMs tab → Ollama model dropdown auto-populated → generate a summary with the local model.
 
@@ -159,7 +159,7 @@ Run AI summarization entirely on your own hardware — no API keys, no cloud, no
 |---------|---------|
 | v2.5.1 | Batch FRED fetching, parallel UCDP, partial cache TTL, bot middleware |
 | v2.5.0 | Ollama/LM Studio local LLM support, settings split into LLMs + API Keys tabs, keychain vault consolidation |
-| v2.4.1 | Ultra-wide layout (map column beside the panels on 900px+ screens) |
+| v2.4.1 | Ultra-wide layout (map column beside the panels on 1440px+ screens) |
 | v2.4.0 | Live webcams from 19 geopolitical hotspots, 4 regions |
 | v2.3.9 | Full i18n foundation; introduced Japanese, Arabic (RTL), Chinese, and other localized interfaces |
 | v2.3.8 | Finance variant with exchange coverage, Gulf FDI investments |

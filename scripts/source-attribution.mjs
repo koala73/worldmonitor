@@ -30,6 +30,11 @@ import {
 } from './source-catalog-identity.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+// Pin the collation locale. A bare localeCompare() follows the host locale, so
+// a cs_CZ machine ("ch" sorts after "h") reordered the provider identity list,
+// broke the reviewed sha256 and failed `npm install`. 'en-US' keeps the order
+// CI and committed output already use.
+export const compareText = (left, right) => left.localeCompare(right, 'en-US');
 const MANIFEST_PATH = 'shared/source-attribution-manifest.json';
 const DOCS_PATH = 'docs/source-attribution.mdx';
 // MDX comments, not HTML ones: Mintlify parses docs/source-attribution.mdx as MDX v3,
@@ -49,15 +54,17 @@ const MANIFEST_KIND_RE = /^(?:structured|feed|operational-status)(?:\+(?:structu
 const LOGICAL_KIND_RE = /^(?:candidate|structured|feed|operational-status)(?:\+(?:structured|feed|operational-status))*$/;
 
 const SOURCE_ROOTS = ['scripts', 'server', 'api', 'src'];
+const STRUCTURED_CATALOG_FILES = new Set(['scripts/shared/regional-energy-feeds.json']);
 const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts', '.tsx']);
 const FEED_FILES = new Set([
   ...FEED_DECLARATION_FILES,
-  // LiveNewsPanel owns optional native-video HLS feeds. They are observed for
-  // completeness, but their playback transport is excluded from the data
-  // provider count below.
-  'src/components/LiveNewsPanel.ts',
+  'scripts/shared/eu-public-safety-sources.js',
+  // The live video catalog lists the broadcaster HLS streams Live News plays.
+  // They are observed for completeness, but their playback transport is
+  // excluded from the data provider count below.
+  'src/config/live-video-sources.ts',
 ]);
-const PRESENTATION_ONLY_FILES = new Set(['src/components/LiveNewsPanel.ts']);
+const PRESENTATION_ONLY_FILES = new Set(['src/config/live-video-sources.ts']);
 const STATUS_FILE = 'server/worldmonitor/infrastructure/v1/list-service-statuses.ts';
 
 // URL literals are intentionally parsed before classification.  This catches
@@ -92,6 +99,180 @@ const publisherMetadataFeed = (provider) => ({
  * become a provider rename or regroup.
  */
 export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
+  'wto': Object.freeze({
+    provider: 'api.wto.org',
+    memberHosts: Object.freeze(['api.wto.org', 'stats.wto.org']),
+    reason: 'The timeseries API and the bulk download of the same indicators are one World Trade Organization provider.',
+    reviewReference: 'Issue #12746',
+  }),
+  'arxiv-export': Object.freeze({
+    provider: 'export.arxiv.org',
+    memberHosts: Object.freeze(['export.arxiv.org', 'rss.arxiv.org']),
+    reason: 'arXiv serves the same research archive through its export API and dedicated RSS host.',
+    reviewReference: 'arXiv cs.AI and cs.LG RSS migration review 2026-12-18',
+  }),
+  cnn: Object.freeze({
+    provider: 'CNN',
+    memberHosts: Object.freeze(['cnn.com', 'www.cnn.com']),
+    reason: 'The publisher supplies the direct news feed and the articles indexed by its existing Google News search.',
+    reviewReference: 'Issue #10937',
+  }),
+  'sky-news': Object.freeze({
+    provider: 'Sky News',
+    memberHosts: Object.freeze(['feeds.skynews.com', 'news.sky.com']),
+    reason: 'The publisher supplies the direct news feed and the articles indexed by its Google News claim-depth search.',
+    reviewReference: 'Issue #10937',
+  }),
+  'washington-post': Object.freeze({
+    provider: 'The Washington Post',
+    memberHosts: Object.freeze(['feeds.washingtonpost.com', 'washingtonpost.com']),
+    reason: 'The publisher supplies the direct news feed and the articles indexed by its Google News claim-depth search.',
+    reviewReference: 'Issue #10937',
+  }),
+  ukrinform: Object.freeze({
+    provider: 'Ukrinform',
+    memberHosts: Object.freeze(['ukrinform.net', 'www.ukrinform.net']),
+    reason: 'The publisher supplies the direct news feed and the articles indexed by its existing Google News search.',
+    reviewReference: 'Issue #10937',
+  }),
+  'the-daily-star': Object.freeze({
+    provider: 'The Daily Star',
+    memberHosts: Object.freeze(['thedailystar.net', 'www.thedailystar.net']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'Issue #10937',
+  }),
+  'arab-news': Object.freeze({
+    provider: 'Arab News',
+    memberHosts: Object.freeze(['arabnews.com', 'www.arabnews.com']),
+    reason: 'The publisher supplies the direct RSS feed and the articles indexed by its GCC Google News query.',
+    reviewReference: 'PR #11522',
+  }),
+  'citi-newsroom': Object.freeze({
+    provider: 'Citi Newsroom',
+    memberHosts: Object.freeze(['citinewsroom.com', 'www.citinewsroom.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  cp24: Object.freeze({
+    provider: 'CP24',
+    memberHosts: Object.freeze(['cp24.com', 'www.cp24.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'ctv-news': Object.freeze({
+    provider: 'CTV News',
+    memberHosts: Object.freeze(['ctvnews.ca', 'www.ctvnews.ca']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  haaretz: Object.freeze({
+    provider: 'Haaretz',
+    memberHosts: Object.freeze(['haaretz.com', 'www.haaretz.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'jakarta-post': Object.freeze({
+    provider: 'Jakarta Post',
+    memberHosts: Object.freeze(['thejakartapost.com', 'www.thejakartapost.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  kathimerini: Object.freeze({
+    provider: 'Kathimerini',
+    memberHosts: Object.freeze(['kathimerini.gr', 'www.kathimerini.gr']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11522',
+  }),
+  'arabian-business': Object.freeze({
+    provider: 'Arabian Business',
+    memberHosts: Object.freeze(['arabianbusiness.com', 'www.arabianbusiness.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its browser fallback Google News search.',
+    reviewReference: 'PR #11525',
+  }),
+  bloomberg: Object.freeze({
+    provider: 'Bloomberg',
+    memberHosts: Object.freeze(['bloomberg.com', 'www.bloomberg.com']),
+    reason: 'The publisher supplies the direct Markets and Crypto RSS feeds and the articles indexed by its remaining Google News topic searches.',
+    reviewReference: 'PR #11525',
+  }),
+  kitco: Object.freeze({
+    provider: 'Kitco',
+    memberHosts: Object.freeze(['kitco.com', 'www.kitco.com']),
+    reason: 'The publisher supplies the direct news sitemap and the articles indexed by its Google News fallback and gold queries.',
+    reviewReference: 'PR #11525',
+  }),
+  'world-bank-open-data': Object.freeze({
+    provider: 'World Bank Open Data',
+    memberHosts: Object.freeze(['api.worldbank.org', 'datacatalogfiles.worldbank.org']),
+    reason: 'The indicator API and official WGI bulk download publish World Bank data; Taiwan is available through the bulk release.',
+    reviewReference: 'CII structural prior, issue #10577',
+  }),
+  nsidc: Object.freeze({
+    provider: 'NSIDC',
+    memberHosts: Object.freeze(['noaadata.apps.nsidc.org', 'nsidc.org']),
+    reason: 'nsidc.org is the National Snow and Ice Data Center site that documents ICESat-2 ATL13; noaadata.apps.nsidc.org is its sea-ice data host.',
+    reviewReference: 'Strategic Water Levels (ICESat-2 ATL13) provider identity, issue #10490',
+  }),
+  sliderule: Object.freeze({
+    provider: 'SlideRule Earth',
+    memberHosts: Object.freeze(['sliderule.slideruleearth.io', 'slideruleearth.io']),
+    reason: 'sliderule.slideruleearth.io is the processing API documented by the SlideRule Earth site at slideruleearth.io.',
+    reviewReference: 'Strategic Water Levels (ICESat-2 ATL13) provider identity, issue #10490',
+  }),
+  nvd: Object.freeze({
+    provider: 'NVD (NIST)',
+    memberHosts: Object.freeze(['nvd.nist.gov', 'services.nvd.nist.gov']),
+    reason: 'The NVD API host serves the CVE data documented by the NVD website.',
+    reviewReference: 'Issue #6229, PR #9385 provider identity review',
+  }),
+  uzstat: Object.freeze({
+    provider: 'stat.uz',
+    memberHosts: Object.freeze(['api.siat.stat.uz', 'stat.uz']),
+    reason: 'The stat.uz prices page publishes the SDMX dataset that its SIAT API host serves; both are the Uzbekistan Statistics Agency.',
+    reviewReference: 'Issue #9892 food-price batch 2 (PR #9993 review)',
+  }),
+  'doe-ph': Object.freeze({
+    provider: 'doe.gov.ph',
+    memberHosts: Object.freeze(['doe.gov.ph', 'd24qbtp4vooyzi.cloudfront.net']),
+    reason: 'The Philippine Department of Energy price pages link each weekly monitoring PDF on the site\'s CloudFront media host.',
+    reviewReference: 'Issue #10051 fuel-price batch 3',
+  }),
+  gdelt: Object.freeze({
+    provider: 'api.gdeltproject.org',
+    memberHosts: Object.freeze(['api.gdeltproject.org', 'storage.googleapis.com']),
+    reason: 'GDELT serves its bulk event exports from the data.gdeltproject.org bucket on storage.googleapis.com; every reference to that host reads the GDELT bucket.',
+    reviewReference: 'PR #10100, the 2026-11-03 Ember host move that left storage.googleapis.com serving only GDELT bulk files',
+  }),
+  sonabhy: Object.freeze({
+    provider: 'www.sonabhy.bf',
+    memberHosts: Object.freeze(['www.sonabhy.bf', 'king-prawn-app-6bsvl.ondigitalocean.app']),
+    reason: 'The SONABHY tariff page reads its prices from the Strapi CMS its Nuxt state names; the feed reads the same CMS after confirming the page still points to it.',
+    reviewReference: 'Issue #10051 fuel-price batch 3',
+  }),
+  ibge: Object.freeze({
+    provider: 'sidra.ibge.gov.br',
+    memberHosts: Object.freeze(['sidra.ibge.gov.br', 'apisidra.ibge.gov.br']),
+    reason: 'The IBGE SIDRA table page links the IPCA table whose values the SIDRA API serves.',
+    reviewReference: 'Issue #10837 food-price batch 6',
+  }),
+  jodi: Object.freeze({
+    provider: 'www.jodidata.org',
+    memberHosts: Object.freeze(['www.jodidata.org', 'api.publisher.jodidata.org']),
+    reason: 'The official JODI download page uses the publication catalog to select archives on its data host.',
+    reviewReference: 'PR #8394 gas release discovery',
+  }),
+  bgs: Object.freeze({
+    provider: 'British Geological Survey World Mineral Statistics',
+    memberHosts: Object.freeze(['ogcapi.bgs.ac.uk', 'www.bgs.ac.uk']),
+    reason: 'The BGS OGC API supplies the observations and the BGS statistics page supplies the required public attribution link.',
+    reviewReference: 'PR #9385 NVD identity review; Issue #6449 commodity-vulnerability provenance review',
+  }),
+  'al-jazeera': Object.freeze({
+    provider: 'Al Jazeera',
+    memberHosts: Object.freeze(['aljazeera.com', 'www.aljazeera.com']),
+    reason: 'The Al Jazeera feed host and its Google News site: search name one publisher.',
+    reviewReference: 'PR #9237 follow-up: 2026-10-17 /verify audit, Al Jazeera claim-pool depth',
+  }),
   bbc: Object.freeze({
     provider: 'BBC',
     memberHosts: Object.freeze(['feeds.bbci.co.uk', 'www.bbc.com']),
@@ -104,10 +285,16 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     reason: 'The B.C. catalogue record supplies the licence for the ArcGIS evacuation dataset.',
     reviewReference: 'Issue #6659 source-rights probe',
   }),
+  faostat: Object.freeze({
+    provider: 'FAOSTAT',
+    memberHosts: Object.freeze(['api.data.apps.fao.org', 'data.apps.fao.org', 'fenixservices.fao.org']),
+    reason: 'The FAO smart CSV API and query catalog replace the retired Fenix API host for one FAOSTAT dataset identity.',
+    reviewReference: 'Review #20260901 FAOSTAT Food Balances transport migration',
+  }),
   imd: Object.freeze({
     provider: 'India Meteorological Department',
-    memberHosts: Object.freeze(['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in']),
-    reason: 'The API gateway, RSMC New Delhi visualization, and Mausam marine bulletin pages belong to one IMD identity.',
+    memberHosts: Object.freeze(['api.imd.gov.in', 'rsmcnewdelhi.imd.gov.in', 'mausam.imd.gov.in', 'tgftp.nws.noaa.gov']),
+    reason: 'The API gateway, RSMC New Delhi visualization, and Mausam marine bulletin pages belong to one IMD identity, as does the IMD high-seas bulletin relayed by the US National Weather Service.',
     reviewReference: 'Issue #7005 source-rights probe',
   }),
   interfax: Object.freeze({
@@ -115,6 +302,15 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
     memberHosts: Object.freeze(['interfax.com', 'www.interfax.ru']),
     reason: 'The English publisher host and the direct feed host belong to one Interfax provider identity.',
     reviewReference: 'PR #6840 follow-up',
+  }),
+  'nasa-firms': Object.freeze({
+    provider: 'NASA FIRMS',
+    memberHosts: Object.freeze([
+      'firms.modaps.eosdis.nasa.gov',
+      'firms2.modaps.eosdis.nasa.gov',
+    ]),
+    reason: 'The primary and official secondary Area API hosts serve one NASA FIRMS dataset identity.',
+    reviewReference: 'Review #20260904 FIRMS partial-coverage incident',
   }),
   'opensky-network': Object.freeze({
     provider: 'opensky-network.org',
@@ -131,8 +327,14 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
   'tps-open-data': Object.freeze({
     provider: 'Toronto Police Service Open Data',
     memberHosts: Object.freeze(['data.tps.ca', 'www.tps.ca']),
-    reason: 'The TPS Open Data landing page and Public Safety Data Portal licence the Major Crime Indicators and Calls for Service Attended datasets. They are not the live C4S CAD identity.',
-    reviewReference: 'Issue #7012',
+    reason: 'The TPS Open Data landing page and Public Safety Data Portal licence the Major Crime Indicators dataset. They are not the live C4S CAD identity or the current City of Toronto Calls package.',
+    reviewReference: 'Issue #7012 and PR #7576 follow-up',
+  }),
+  'city-of-toronto-open-data': Object.freeze({
+    provider: 'City of Toronto Open Data',
+    memberHosts: Object.freeze(['ckan0.cf.opendata.inter.prod-toronto.ca', 'open.toronto.ca', 'secure.toronto.ca']),
+    reason: 'The public catalog, CKAN API, and CART data host belong to one City of Toronto Open Data identity.',
+    reviewReference: 'Issue #7036 and PR #7576 source migration',
   }),
   'uspto-open-data': Object.freeze({
     provider: 'USPTO Open Data Portal',
@@ -149,8 +351,243 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
 });
 
 const PROVIDER_OVERRIDES = {
+  'data.fieldmaps.io': {
+    attribution: 'Credit "OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps" and link to https://fieldmaps.io/.',
+  },
+  'api.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
+  'stats.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
+  'export.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
+  'rss.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
+  'catalogue.data.wa.gov.au': {
+    license: "CC-BY-4.0 (FuelWatch Historic Fuel Prices dataset licence on catalogue.data.wa.gov.au, read 2026-11-26; the monthly CSVs are served from warsydprdstafuelwatch.blob.core.windows.net)",
+    attribution: "Credit FuelWatch, Government of Western Australia, FuelWatch Historic Fuel Prices, and link to https://catalogue.data.wa.gov.au/dataset/fuelwatch-historic-fuel-prices; medians across stations and USD conversions are derived values.",
+    status: 'reviewed',
+  },
+  'datos.energia.gob.ar': {
+    license: "CC-BY-4.0 (dataset licence on datos.gob.ar/dataset/precios-en-surtidor, read 2026-11-26)",
+    attribution: "Credit Secretaría de Energía de la Nación (Argentina), Precios en surtidor - Resolución 314/2016, and link to https://datos.energia.gob.ar/dataset/1c181390-5045-475e-94dc-410429be4b17; medians across stations and USD conversions are derived values.",
+    status: 'reviewed',
+  },
+  'www.osinergmin.gob.pe': {
+    license: 'Unconfirmed (no licence stated on the SCOP daily price register CSV; checked 2026-11-30)',
+    attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
+    status: 'reviewed',
+  },
+  'www.eppo.go.th': {
+    license: 'Unconfirmed (no licence stated on the petroleum price statistic page or the daily workbook; checked 2026-12-07)',
+    attribution: 'Credit the Energy Policy and Planning Office (EPPO), Thailand, and link to https://www.eppo.go.th/energy-statistics/petroleum-price-statistic/; Bangkok reference retail prices.',
+    status: 'reviewed',
+  },
+  'www.enecho.meti.go.jp': {
+    license: 'Public Data License 1.0 (PDL1.0), which the Digital Agency states is compatible with CC BY 4.0; attribution required (ANRE site terms, read 2026-12-15)',
+    attribution: 'Credit the Agency for Natural Resources and Energy (ANRE), Ministry of Economy, Trade and Industry, Japan, weekly service-station price survey, and link to https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/results.html; prefecture and national figures are survey averages including consumption tax, and USD conversions are derived values.',
+    status: 'reviewed',
+  },
+  'epoch.ai': {
+    license: 'CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)',
+    attribution: 'Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.',
+    status: 'reviewed',
+  },
+  'interactives.cnas.org': {
+    license: 'All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose',
+    attribution: 'Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.',
+    status: 'reviewed',
+  },
+  'transparency.ems.rs': {
+    license: "All rights reserved (AD Elektromreža Srbije site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
+    attribution: "Credit Elektromreža Srbije (EMS) transparency platform and link to https://transparency.ems.rs/; hour placement in UTC is derived.",
+    status: 'reviewed',
+  },
+  'www.nosbih.ba': {
+    license: "Copyright footer of the Independent System Operator in Bosnia and Herzegovina, no data licence; reuse cleared by the WorldMonitor owner on 2026-11-26",
+    attribution: "Credit NOS BiH (Independent System Operator in Bosnia and Herzegovina) and link to https://www.nosbih.ba/en/ees/graf-potrosnje/; hour placement in UTC is derived.",
+    status: 'reviewed',
+  },
+  'www.mepso.com.mk': {
+    license: "All rights reserved (MEPSO site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
+    attribution: "Credit MEPSO, the North Macedonia transmission system operator, daily information report, and link to https://www.mepso.com.mk/; net cross-border flow is derived.",
+    status: 'reviewed',
+  },
+  // Retired 2026-12-21; a retired row keeps its credit.
+  'release-assets.githubusercontent.com': {
+    provider: 'US Restricted Parties feed (Tensorust LLC)',
+    license: 'CC BY 4.0 (Creative Commons Attribution 4.0 International)',
+    attribution: 'US Restricted Parties feed by Tensorust LLC (https://github.com/Mattbusel/us-restricted-parties), CC BY 4.0.',
+    status: 'reviewed',
+  },
+  'www.federalregister.gov': {
+    provider: 'Federal Register (US National Archives)',
+    license: 'US government work, public domain',
+    attribution: 'Credit the Federal Register and link the notice; used to find Section 1260H and UFLPA Entity List notices.',
+    status: 'reviewed',
+  },
+  'www.govinfo.gov': {
+    provider: 'GovInfo (US Government Publishing Office)',
+    license: 'US government work, public domain',
+    attribution: 'Credit the Federal Register via GovInfo and link the notice; Section 1260H and UFLPA Entity List rows are parsed from the notice text.',
+    status: 'reviewed',
+  },
+  'www.ecfr.gov': {
+    provider: 'eCFR (US National Archives)',
+    license: 'US government work, public domain',
+    attribution: 'Credit the eCFR and link 48 CFR 52.204-25; the page states the date the text is current to.',
+    status: 'reviewed',
+  },
+  'www.fcc.gov': {
+    provider: 'US Federal Communications Commission',
+    license: 'US government work, public domain',
+    attribution: 'Credit the FCC and link the Covered List (https://www.fcc.gov/supplychain/coveredlist); company names are parsed from the list entries.',
+    status: 'reviewed',
+  },
+  'www.dhs.gov': {
+    provider: 'US Department of Homeland Security',
+    license: 'US government work, public domain',
+    attribution: 'Credit DHS and link the UFLPA Entity List (https://www.dhs.gov/uflpa-entity-list).',
+    status: 'reviewed',
+  },
+  'massoutage.com': {
+    license: 'MassOutage API and compilations CC BY 4.0. Upstream terms continue to apply.',
+    attribution: 'Credit MassOutage (massoutage.com), link to the source and license, and identify the calculated change in state totals.',
+    status: 'reviewed',
+  },
+  'wwwmobile.caiso.com': {
+    license: 'California ISO public website terms. Use factual emergency notice types and times.',
+    attribution: 'Credit California ISO and link to its emergency notifications.',
+    status: 'terms-review',
+  },
+  'nvd.nist.gov': {
+    provider: 'NVD (NIST)', identityGroup: 'nvd',
+    license: 'Public domain (US Federal Government work)',
+    attribution: 'This product uses the NVD API but is not endorsed or certified by the NVD.',
+    status: 'reviewed',
+  },
+  'services.nvd.nist.gov': {
+    provider: 'NVD (NIST)', identityGroup: 'nvd',
+    license: 'Public domain (US Federal Government work)',
+    attribution: 'This product uses the NVD API but is not endorsed or certified by the NVD.',
+    status: 'reviewed',
+  },
+  // Fuel-price additions (#10147, #10113). Source-level details for Gasvaktin
+  // are documented separately: raw.githubusercontent.com also hosts other data.
+  'data.ssb.no': {
+    provider: 'data.ssb.no',
+    license: 'CC BY 4.0 (SSB Public APIs and Licence pages)',
+    attribution: 'Credit Statistics Norway (SSB), table 09654, monthly average pump prices in NOK per litre; identify FX conversion as a derived value and link the CC BY 4.0 licence.',
+    status: 'reviewed',
+  },
+  'currency-api.pages.dev': {
+    provider: 'fawazahmed0 currency-api',
+    license: 'CC0-1.0 per the project repository (github.com/fawazahmed0/exchange-api); aggregated daily exchange rates, upstream sources not itemised by the project',
+    attribution: 'Credit the fawazahmed0 currency-api; used only as the second source for a currency whose Yahoo quotes are unreliable.',
+    status: 'terms-review',
+  },
+  'www2.moeaea.gov.tw': {
+    provider: 'www2.moeaea.gov.tw',
+    license: 'Taiwan government website open data declaration (www2.moeaea.gov.tw/oil111/opendataannouncement, read 2026-11-26): free, non-exclusive, irrevocable reuse including adaptation and redistribution, with attribution',
+    attribution: 'Credit Taiwan MOEA Energy Administration, oil111 fuel price information system (https://www2.moeaea.gov.tw/oil111/); national and county means are survey averages, and USD conversions are derived values.',
+    status: 'reviewed',
+  },
+  // Food-price publishers (#9892) whose own terms we recorded at onboarding.
+  'stat.uz': {
+    provider: 'stat.uz',
+    identityGroup: 'uzstat',
+    license: 'CC BY 4.0 (stat.uz site footer and ODI open-data certificate); a link to www.stat.uz is required',
+    attribution: 'Source: National Statistics Committee of the Republic of Uzbekistan, www.stat.uz (CC BY 4.0). Link https://stat.uz.',
+    status: 'reviewed',
+  },
+  'api.siat.stat.uz': {
+    provider: 'stat.uz',
+    identityGroup: 'uzstat',
+    license: 'CC BY 4.0 (stat.uz site footer and ODI open-data certificate); a link to www.stat.uz is required',
+    attribution: 'Source: National Statistics Committee of the Republic of Uzbekistan, www.stat.uz (CC BY 4.0). Link https://stat.uz.',
+    status: 'reviewed',
+  },
+  'simaniger.net': {
+    provider: 'simaniger.net',
+    license: 'SIMA Niger asks for the citation "SIMA Niger" and to be contacted before commercial use or mass extraction; polled one weekly bulletin per run',
+    attribution: 'Cite "SIMA Niger" and link the weekly cereal bulletin.',
+    status: 'terms-review',
+  },
+  'ammancity.gov.jo': {
+    provider: 'ammancity.gov.jo',
+    license: 'Site footer: "All rights reserved © 2001 - 2026 - Greater Amman Municipality"; displayed with attribution under the free-dashboard posture',
+    attribution: 'Credit Greater Amman Municipality and link the Central Market price page.',
+    status: 'terms-review',
+  },
+  // Food-price publishers (#10050); neither states a reuse licence.
+  'madr.gov.dz': {
+    provider: 'madr.gov.dz',
+    license: 'Site footer: "حقوق الطبع والنشر, وزارة الفلاحة و التنمية الريفية 2021" (copyright, Ministry of Agriculture and Rural Development); no reuse licence stated; displayed with attribution under the free-dashboard posture',
+    attribution: 'Credit the Algerian Ministry of Agriculture, Rural Development and Fisheries (MADR) and link the daily retail price list.',
+    status: 'terms-review',
+  },
+  'data.1212.mn': {
+    provider: 'data.1212.mn',
+    license: 'Table metadata names the National Statistics Office of Mongolia as source; no reuse licence stated; displayed with attribution under the free-dashboard posture',
+    attribution: 'Credit the National Statistics Office of Mongolia (www.1212.mn) and link the weekly price table.',
+    status: 'terms-review',
+  },
+  // Food-price publisher (#11153).
+  'datos.odepa.gob.cl': {
+    provider: 'datos.odepa.gob.cl',
+    license: 'Creative Commons Attribution (CKAN dataset license_id cc-by, read 2026-11-23)',
+    attribution: 'Credit the Oficina de Estudios y Políticas Agrarias (ODEPA), Ministry of Agriculture of Chile, and link the consumer prices dataset on datos.odepa.gob.cl.',
+    status: 'reviewed',
+  },
+  'bdm.insee.fr': {
+    provider: 'Insee',
+    license: 'French Open Licence 2.0 (Insee reuse terms, reviewed 2026-12-11)',
+    attribution: 'Credit Insee, link the BDM IPC-PM-2015 data and identify the last publisher update when known.',
+    status: 'reviewed',
+  },
+  // Retail Price Survey workbooks (#12568). Distinct from the CPI API host.
+  'www.e-stat.go.jp': {
+    provider: 'e-Stat (Statistics Bureau of Japan)',
+    license: 'Government of Japan Standard Terms of Use (Version 2.0), commercial reuse with attribution, stated compatible with CC BY 4.0 (e-Stat terms of use, read 2026-12-15)',
+    attribution: 'Credit the Ministry of Internal Affairs and Communications (MIC) Retail Price Survey and link the e-Stat table. Tokyo ward area only.',
+    status: 'reviewed',
+  },
+  // Food-price publisher (#11558).
+  'www.stats.gov.sa': {
+    provider: 'www.stats.gov.sa',
+    license: 'GASTAT Use Policy section 1.2.2: open data may be reused with attribution to GASTAT as the official source, and any modification marked (read 2026-11-30)',
+    attribution: 'Credit the General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, as the official source, link stats.gov.sa, and note that item labels and units were tidied.',
+    status: 'reviewed',
+  },
+  // IBGE SIDRA table page and its API host are one publisher (#10837); the licence is unverified, so terms-review stays.
+  'sidra.ibge.gov.br': { provider: 'sidra.ibge.gov.br', identityGroup: 'ibge' },
+  'apisidra.ibge.gov.br': { provider: 'sidra.ibge.gov.br', identityGroup: 'ibge' },
+  'www.jodidata.org': { provider: 'www.jodidata.org', identityGroup: 'jodi' },
+  'api.publisher.jodidata.org': { provider: 'www.jodidata.org', identityGroup: 'jodi' },
+  'doe.gov.ph': { provider: 'doe.gov.ph', identityGroup: 'doe-ph' },
+  'd24qbtp4vooyzi.cloudfront.net': { provider: 'doe.gov.ph', identityGroup: 'doe-ph' },
+  'api.gdeltproject.org': { provider: 'api.gdeltproject.org', identityGroup: 'gdelt' },
+  'storage.googleapis.com': { provider: 'api.gdeltproject.org', identityGroup: 'gdelt' },
+  // Vertical direct publisher feeds (Batch 2): deduplicate direct www. feed/sitemap hosts with surviving apex Google News hosts; terms-review stays.
+  'arabianbusiness.com': { provider: 'Arabian Business', identityGroup: 'arabian-business' },
+  'www.arabianbusiness.com': { provider: 'Arabian Business', identityGroup: 'arabian-business' },
+  'bloomberg.com': { provider: 'Bloomberg', identityGroup: 'bloomberg' },
+  'www.bloomberg.com': { provider: 'Bloomberg', identityGroup: 'bloomberg' },
+  'kitco.com': { provider: 'Kitco', identityGroup: 'kitco' },
+  'www.kitco.com': { provider: 'Kitco', identityGroup: 'kitco' },
+  'www.sonabhy.bf': { provider: 'www.sonabhy.bf', identityGroup: 'sonabhy' },
+  'king-prawn-app-6bsvl.ondigitalocean.app': { provider: 'www.sonabhy.bf', identityGroup: 'sonabhy' },
   'api.adsb.lol': { provider: 'adsb.lol' },
   'api.airplanes.live': { provider: 'airplanes.live' },
+  'firms.modaps.eosdis.nasa.gov': {
+    provider: 'NASA FIRMS',
+    identityGroup: 'nasa-firms',
+    license: 'NASA FIRMS provider terms apply; redistribution terms require review',
+    attribution: 'Credit NASA FIRMS and link to the original upstream API or dataset.',
+    status: 'terms-review',
+  },
+  'firms2.modaps.eosdis.nasa.gov': {
+    provider: 'NASA FIRMS',
+    identityGroup: 'nasa-firms',
+    license: 'NASA FIRMS provider terms apply; redistribution terms require review',
+    attribution: 'Credit NASA FIRMS and link to the original upstream API or dataset.',
+    status: 'terms-review',
+  },
   'api.imd.gov.in': {
     provider: 'India Meteorological Department',
     identityGroup: 'imd',
@@ -161,26 +598,47 @@ const PROVIDER_OVERRIDES = {
   'mausam.imd.gov.in': {
     provider: 'India Meteorological Department',
     identityGroup: 'imd',
-    license: 'Official IMD visualization pages cited for attribution and source links, not scraped.',
+    license: 'Public IMD sea-area and coastal bulletin pages, parsed without an account or key. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to these pages too. World Monitor public-display and redistribution rights are validated.',
     attribution: 'Data source: India Meteorological Department. Link the official marine/coastal bulletin page.',
     status: 'reviewed',
   },
   'rsmcnewdelhi.imd.gov.in': {
     provider: 'India Meteorological Department',
     identityGroup: 'imd',
-    license: 'Official RSMC New Delhi visualization pages cited for attribution and source links, not scraped.',
+    license: 'Official coastal weather bulletin PDFs from IMD\'s regional offices, read when the same bulletin page on mausam.imd.gov.in fails. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to these bulletins too. World Monitor public-display and redistribution rights are validated.',
     attribution: 'Data source: India Meteorological Department / RSMC New Delhi. Link https://rsmcnewdelhi.imd.gov.in/.',
     status: 'reviewed',
   },
+  'tgftp.nws.noaa.gov': {
+    provider: 'India Meteorological Department',
+    identityGroup: 'imd',
+    license: 'The IMD GMDSS high-seas bulletin (FQIN01 DEMS), relayed as plain text by the US National Weather Service Telecommunications Gateway. The RTI IMETD/R/E/25/00381 non-commercial-only terms recorded for the IMD API apply to the bulletin. The relay host has no separate terms review.',
+    attribution: 'Data source: India Meteorological Department, relayed by the US National Weather Service. Link the bulletin file.',
+    status: 'terms-review',
+  },
   'api.worldbank.org': {
     provider: 'World Bank Open Data',
+    identityGroup: 'world-bank-open-data',
     license: 'World Development Indicators are licensed under CC BY 4.0. UNESCO UIS indicators mirrored through WDI also require the UIS attribution stated in the public source documentation.',
     attribution: 'World Bank Open Data. For education indicators: UNESCO Institute for Statistics via World Bank WDI; include the UIS source URL and extraction date.',
+    status: 'reviewed',
+  },
+  'datacatalogfiles.worldbank.org': {
+    provider: 'World Bank Open Data',
+    identityGroup: 'world-bank-open-data',
+    license: 'Worldwide Governance Indicators: Creative Commons Attribution 4.0 (CC BY 4.0).',
+    attribution: 'World Bank Worldwide Governance Indicators, 2026 release, data year 2025. Link the original bulk release recorded in each prior payload.',
     status: 'reviewed',
   },
   'api.x.com': { provider: 'X API' },
   'atbackend.sipri.org': { provider: 'SIPRI Arms Transfers Database' },
   'opendata.adsb.fi': { provider: 'adsb.fi Open Data' },
+  'query.wikidata.org': {
+    provider: 'Wikidata',
+    license: 'Creative Commons CC0 1.0 Universal',
+    attribution: 'Wikidata structured data is CC0. Credit Wikidata and link each reused entity identifier as a best practice.',
+    status: 'reviewed',
+  },
   'population.un.org': {
     provider: 'United Nations Population Division',
     license: 'UN World Population Prospects 2024 is licensed under CC BY 3.0 IGO.',
@@ -217,7 +675,7 @@ const PROVIDER_OVERRIDES = {
   'www.interfax.ru': { ...licensedPublisherFeed('Interfax'), identityGroup: 'interfax' },
   'www.bbc.com': { provider: 'BBC', identityGroup: 'bbc' },
   'interfax.com': { ...licensedPublisherFeed('Interfax'), identityGroup: 'interfax' },
-  'prnewswire.com': licensedPublisherFeed('PR Newswire'),
+  'www.prnewswire.com': licensedPublisherFeed('PR Newswire'),
   'coinbase.com': licensedPublisherFeed('Coinbase'),
   'binance.com': licensedPublisherFeed('Binance'),
   'jin10.com': licensedPublisherFeed('Jin10'),
@@ -237,7 +695,7 @@ const PROVIDER_OVERRIDES = {
   'annahar.com': publisherMetadataFeed('Annahar'),
   'pap.pl': publisherMetadataFeed('PAP'),
   'wyborcza.pl': publisherMetadataFeed('Gazeta Wyborcza'),
-  'polityka.pl': publisherMetadataFeed('Polityka'),
+  'www.polityka.pl': publisherMetadataFeed('Polityka'),
   'wiadomosci.onet.pl': publisherMetadataFeed('Onet'),
   'oko.press': publisherMetadataFeed('OKO.press'),
   'tvp.info': publisherMetadataFeed('TVP Info'),
@@ -252,8 +710,44 @@ const PROVIDER_OVERRIDES = {
   'libyaherald.com': publisherMetadataFeed('Libya Herald'),
   'www.egyptindependent.com': publisherMetadataFeed('Egypt Independent'),
   'madamasr.com': publisherMetadataFeed('Mada Masr'),
-  'thedailystar.net': publisherMetadataFeed('The Daily Star'),
-  'dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
+  'thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  'www.thedailystar.net': { ...publisherMetadataFeed('The Daily Star'), identityGroup: 'the-daily-star' },
+  // PR #11522: deduplicate direct www. feed/sitemap hosts with surviving apex Google News fallback/query hosts; terms-review stays.
+  'arabnews.com': { provider: 'Arab News', identityGroup: 'arab-news' },
+  'www.arabnews.com': { provider: 'Arab News', identityGroup: 'arab-news' },
+  'citinewsroom.com': { provider: 'Citi Newsroom', identityGroup: 'citi-newsroom' },
+  'www.citinewsroom.com': { provider: 'Citi Newsroom', identityGroup: 'citi-newsroom' },
+  'cp24.com': { provider: 'CP24', identityGroup: 'cp24' },
+  'www.cp24.com': { provider: 'CP24', identityGroup: 'cp24' },
+  'ctvnews.ca': { provider: 'CTV News', identityGroup: 'ctv-news' },
+  'www.ctvnews.ca': { provider: 'CTV News', identityGroup: 'ctv-news' },
+  'haaretz.com': { provider: 'Haaretz', identityGroup: 'haaretz' },
+  'www.haaretz.com': { provider: 'Haaretz', identityGroup: 'haaretz' },
+  'thejakartapost.com': { provider: 'Jakarta Post', identityGroup: 'jakarta-post' },
+  'www.thejakartapost.com': { provider: 'Jakarta Post', identityGroup: 'jakarta-post' },
+  'kathimerini.gr': { provider: 'Kathimerini', identityGroup: 'kathimerini' },
+  'www.kathimerini.gr': { provider: 'Kathimerini', identityGroup: 'kathimerini' },
+  'www.dhakatribune.com': publisherMetadataFeed('Dhaka Tribune'),
+  // Major publishers after the 2026-10-16 Google News World audit; Google News site: feeds.
+  'cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
+  'www.cnn.com': { ...publisherMetadataFeed('CNN'), identityGroup: 'cnn' },
+  'ukrinform.net': { ...publisherMetadataFeed('Ukrinform'), identityGroup: 'ukrinform' },
+  'www.ukrinform.net': { ...publisherMetadataFeed('Ukrinform'), identityGroup: 'ukrinform' },
+  'rss.nytimes.com': publisherMetadataFeed('The New York Times'),
+  // Al Jazeera's claim-pool depth search (2026-10-17 /verify audit).
+  'aljazeera.com': { ...publisherMetadataFeed('Al Jazeera'), identityGroup: 'al-jazeera' },
+  'www.aljazeera.com': { provider: 'Al Jazeera', identityGroup: 'al-jazeera' },
+  'washingtonpost.com': { ...publisherMetadataFeed('The Washington Post'), identityGroup: 'washington-post' },
+  'feeds.washingtonpost.com': { ...publisherMetadataFeed('The Washington Post'), identityGroup: 'washington-post' },
+  'economist.com': publisherMetadataFeed('The Economist'),
+  'www.independent.co.uk': publisherMetadataFeed('The Independent'),
+  'news.sky.com': { ...publisherMetadataFeed('Sky News'), identityGroup: 'sky-news' },
+  'feeds.skynews.com': { ...publisherMetadataFeed('Sky News'), identityGroup: 'sky-news' },
+  'kyivindependent.com': publisherMetadataFeed('The Kyiv Independent'),
+  'english.nv.ua': publisherMetadataFeed('The New Voice of Ukraine'),
+  'timesofisrael.com': publisherMetadataFeed('Times of Israel'),
+  'middleeasteye.net': publisherMetadataFeed('Middle East Eye'),
+  'www.japantimes.co.jp': publisherMetadataFeed('Japan Times'),
   'nation.africa': publisherMetadataFeed('Daily Nation'),
   'theguardianpostcameroon.com': publisherMetadataFeed('The Guardian Post'),
   'tchadinfos.com': publisherMetadataFeed('Tchadinfos'),
@@ -265,11 +759,23 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Office of the U.S. Trade Representative; link to the original release.',
     status: 'reviewed',
   },
+  'jrj.sh.gov.cn': {
+    provider: 'Shanghai Financial Portal',
+    license: 'Shanghai Financial Portal copyright statement section 2 (https://jrj.sh.gov.cn/BQSM/index.html), reviewed 2026-10-24. Numeric facts and publication metadata only; retain the credited underlying source. No article prose or third-party media redistribution.',
+    attribution: 'People’s Bank of China, republished by Shanghai Financial Portal. Link to the dated https://jrj.sh.gov.cn/SCGK194/ report.',
+    status: 'reviewed',
+  },
   '511on.ca': {
     provider: 'Ontario 511',
     license: 'Ontario 511 API terms; Government of Ontario data; attribution required',
     attribution: 'Ontario 511 (Ministry of Transportation). https://511on.ca/',
     status: 'terms-review',
+  },
+  'api.ioda.inetintel.cc.gatech.edu': {
+    provider: 'IODA (Georgia Tech)',
+    license: 'Commercial display and API/MCP redistribution permitted in writing by Georgia Tech Research Corporation, 2026-12-12 (#12367).',
+    attribution: 'IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/',
+    status: 'reviewed',
   },
   '511.alberta.ca': {
     provider: 'Alberta 511',
@@ -285,8 +791,23 @@ const PROVIDER_OVERRIDES = {
   },
   'secure.toronto.ca': {
     provider: 'City of Toronto Open Data',
+    identityGroup: 'city-of-toronto-open-data',
     license: 'CKAN package_show for road-restrictions: license_id=notspecified, license_title="License not specified" (https://ckan0.cf.opendata.inter.prod-toronto.ca/api/3/action/package_show?id=road-restrictions). Portal dataset page chrome links OGL-Toronto but is not data-bound to this dataset.',
     attribution: 'City of Toronto, Road Restrictions. https://open.toronto.ca/dataset/road-restrictions/',
+    status: 'terms-review',
+  },
+  'ckan0.cf.opendata.inter.prod-toronto.ca': {
+    provider: 'City of Toronto Open Data',
+    identityGroup: 'city-of-toronto-open-data',
+    license: 'CKAN package_show for police-annual-statistical-report-calls-for-service-attended (package id bfffadee-e6e5-4404-8455-e67e9ea11ba7) returned license_id=notspecified, license_title="License not specified", and isopen=false on 2026-09-03. The portal dataset page displays Open Government Licence - Toronto, but that claim is not data-bound to the CKAN package metadata.',
+    attribution: 'Toronto Police Service, Calls for Service Attended, via City of Toronto Open Data. https://open.toronto.ca/dataset/police-annual-statistical-report-calls-for-service-attended/',
+    status: 'terms-review',
+  },
+  'open.toronto.ca': {
+    provider: 'City of Toronto Open Data',
+    identityGroup: 'city-of-toronto-open-data',
+    license: 'CKAN package_show for police-annual-statistical-report-calls-for-service-attended (package id bfffadee-e6e5-4404-8455-e67e9ea11ba7) returned license_id=notspecified, license_title="License not specified", and isopen=false on 2026-09-03. The portal dataset page displays Open Government Licence - Toronto, but that claim is not data-bound to the CKAN package metadata.',
+    attribution: 'Toronto Police Service, Calls for Service Attended, via City of Toronto Open Data. https://open.toronto.ca/dataset/police-annual-statistical-report-calls-for-service-attended/',
     status: 'terms-review',
   },
   'www.toronto.ca': {
@@ -339,6 +860,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Hyperliquid; link to the relevant market/API response.',
     status: 'terms-review',
   },
+  'apps.bea.gov': {
+    provider: 'U.S. Bureau of Economic Analysis (BEA)',
+    license: 'U.S. government public-domain data',
+    attribution: 'U.S. Bureau of Economic Analysis news release schedule and GDP vintage history.',
+    status: 'reviewed',
+  },
   'apps.fas.usda.gov': {
     provider: 'USDA FAS PSD',
     license: 'U.S. government public-domain PSD Open Data',
@@ -351,8 +878,23 @@ const PROVIDER_OVERRIDES = {
     attribution: 'USDA Foreign Agricultural Service, Production, Supply and Distribution (PSD).',
     status: 'reviewed',
   },
+  'api.data.apps.fao.org': {
+    provider: 'FAOSTAT',
+    identityGroup: 'faostat',
+    license: 'FAOSTAT CC-BY; attribution to FAO required',
+    attribution: 'FAO. FAOSTAT. https://www.fao.org/faostat/',
+    status: 'reviewed',
+  },
+  'data.apps.fao.org': {
+    provider: 'FAOSTAT',
+    identityGroup: 'faostat',
+    license: 'FAOSTAT CC-BY; attribution to FAO required',
+    attribution: 'FAO. FAOSTAT. https://www.fao.org/faostat/',
+    status: 'reviewed',
+  },
   'fenixservices.fao.org': {
     provider: 'FAOSTAT',
+    identityGroup: 'faostat',
     license: 'FAOSTAT CC-BY; attribution to FAO required',
     attribution: 'FAO. FAOSTAT. https://www.fao.org/faostat/',
     status: 'reviewed',
@@ -361,6 +903,18 @@ const PROVIDER_OVERRIDES = {
     provider: 'CFTC Commitments of Traders',
     license: 'U.S. government public data; endpoint terms apply',
     attribution: 'U.S. Commodity Futures Trading Commission (CFTC), Commitments of Traders.',
+    status: 'reviewed',
+  },
+  'qlever.dev': {
+    provider: 'OpenStreetMap (via QLever)',
+    license: 'ODbL 1.0; credit "© OpenStreetMap contributors" and link https://www.openstreetmap.org/copyright',
+    attribution: '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.',
+    status: 'reviewed',
+  },
+  'zenodo.org': {
+    provider: 'PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)',
+    license: 'CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier',
+    attribution: 'Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.',
     status: 'reviewed',
   },
   'www.sciencebase.gov': {
@@ -381,6 +935,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Contains information licensed under the Open Government Licence – British Columbia. BC Wildfire Service, Current Fire Locations (PROT_CURRENT_FIRE_PNTS_SP), Government of British Columbia. https://catalogue.data.gov.bc.ca/dataset/bc-wildfire-fire-locations-current. Evidence: https://www2.gov.bc.ca/gov/content/data/policy-standards/data-policies/open-data/open-government-licence-bc and https://open.canada.ca/data/en/dataset/2790e3f7-6395-4230-8545-04efb5a18800',
     status: 'reviewed',
   },
+  'www.seismicportal.eu': {
+    provider: 'EMSC-CSEM SeismicPortal',
+    license: 'Creative Commons Attribution 4.0 International (CC BY 4.0), including commercial use',
+    attribution: 'Credit: EMSC-CSEM SeismicPortal, https://www.seismicportal.eu. Terms: https://www.seismicportal.eu/terms.html',
+    status: 'reviewed',
+  },
   'www.earthquakescanada.nrcan.gc.ca': {
     provider: 'Earthquakes Canada (NRCan)',
     license: 'Earthquakes Canada citation terms; live Atom redistribution not explicitly granted (historical catalogues on the Open Government Portal are OGL-Canada)',
@@ -389,6 +949,14 @@ const PROVIDER_OVERRIDES = {
   },
   'ogcapi.bgs.ac.uk': {
     provider: 'British Geological Survey World Mineral Statistics',
+    identityGroup: 'bgs',
+    license: 'BGS mineral statistics terms; attribution required; redistribution restricted',
+    attribution: 'British Geological Survey (BGS) World Mineral Production; credit BGS and link to https://www.bgs.ac.uk/mineralsuk/statistics/world-mineral-statistics/.',
+    status: 'reviewed',
+  },
+  'www.bgs.ac.uk': {
+    provider: 'British Geological Survey World Mineral Statistics',
+    identityGroup: 'bgs',
     license: 'BGS mineral statistics terms; attribution required; redistribution restricted',
     attribution: 'British Geological Survey (BGS) World Mineral Production; credit BGS and link to https://www.bgs.ac.uk/mineralsuk/statistics/world-mineral-statistics/.',
     status: 'reviewed',
@@ -461,7 +1029,7 @@ const PROVIDER_OVERRIDES = {
     attribution: 'ENTSO-E Transparency Platform; link to the returned dataset.',
     status: 'terms-review',
   },
-  'storage.googleapis.com': {
+  'files.ember-energy.org': {
     provider: 'Ember electricity data',
     license: 'CC BY 4.0 (Ember dataset)',
     attribution: 'Ember; link to the Ember dataset and preserve its license notice.',
@@ -497,14 +1065,14 @@ const PROVIDER_OVERRIDES = {
   'www.tps.ca': {
     provider: 'Toronto Police Service Open Data',
     identityGroup: 'tps-open-data',
-    license: 'Custom licence based on the Open Government Licence - Ontario. The Major Crime Indicators FeatureServer (serviceItemId 0a239a5563a344a3bbf8452504ed8d68) and Calls for Service Attended table (serviceItemId 46c7581a136445c78831acb657a4fb0d) require: "Contains information licensed under the Open Government Licence - Ontario." Credit Toronto Police Service without crests, logos, flags, or official marks. No TPS endorsement. Locations are deliberately offset; do not present them as precise addresses. Do not merge or link the data with other databases for the purpose of identifying a person, business, or organization. Do not fill privacy exclusions from GTA Update, news, radio, or another source. Evidence: https://www.tps.ca/data-maps/open-data/ and the item-level FeatureServer descriptions on https://data.tps.ca/.',
+    license: 'Custom licence based on the Open Government Licence - Ontario. The Major Crime Indicators FeatureServer (serviceItemId 0a239a5563a344a3bbf8452504ed8d68) requires: "Contains information licensed under the Open Government Licence - Ontario." Credit Toronto Police Service without crests, logos, flags, or official marks. No TPS endorsement. Locations are deliberately offset; do not present them as precise addresses. Do not merge or link the data with other databases for the purpose of identifying a person, business, or organization. Do not fill privacy exclusions from GTA Update, news, radio, or another source. Evidence: https://www.tps.ca/data-maps/open-data/ and the item-level FeatureServer description on https://data.tps.ca/.',
     attribution: 'Contains information licensed under the Open Government Licence - Ontario. Toronto Police Service Open Data (https://www.tps.ca/data-maps/open-data/, https://data.tps.ca/). Coordinates are approximate offset intersection nodes. No TPS endorsement.',
     status: 'reviewed',
   },
   'data.tps.ca': {
     provider: 'Toronto Police Service Open Data',
     identityGroup: 'tps-open-data',
-    license: 'Custom licence based on the Open Government Licence - Ontario. The Major Crime Indicators FeatureServer (serviceItemId 0a239a5563a344a3bbf8452504ed8d68) and Calls for Service Attended table (serviceItemId 46c7581a136445c78831acb657a4fb0d) require: "Contains information licensed under the Open Government Licence - Ontario." Credit Toronto Police Service without crests, logos, flags, or official marks. No TPS endorsement. Locations are deliberately offset; do not present them as precise addresses. Do not merge or link the data with other databases for the purpose of identifying a person, business, or organization. Do not fill privacy exclusions from GTA Update, news, radio, or another source. Evidence: https://www.tps.ca/data-maps/open-data/ and the item-level FeatureServer descriptions on https://data.tps.ca/.',
+    license: 'Custom licence based on the Open Government Licence - Ontario. The Major Crime Indicators FeatureServer (serviceItemId 0a239a5563a344a3bbf8452504ed8d68) requires: "Contains information licensed under the Open Government Licence - Ontario." Credit Toronto Police Service without crests, logos, flags, or official marks. No TPS endorsement. Locations are deliberately offset; do not present them as precise addresses. Do not merge or link the data with other databases for the purpose of identifying a person, business, or organization. Do not fill privacy exclusions from GTA Update, news, radio, or another source. Evidence: https://www.tps.ca/data-maps/open-data/ and the item-level FeatureServer description on https://data.tps.ca/.',
     attribution: 'Contains information licensed under the Open Government Licence - Ontario. Toronto Police Service Open Data (https://www.tps.ca/data-maps/open-data/, https://data.tps.ca/). Coordinates are approximate offset intersection nodes. No TPS endorsement.',
     status: 'reviewed',
   },
@@ -562,6 +1130,55 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Global Affairs Canada, Consolidated Canadian Autonomous Sanctions List; link to https://www.international.gc.ca/world-monde/international_relations-relations_internationales/sanctions/consolidated-consolide.aspx?lang=eng',
     status: 'terms-review',
   },
+  'webgate.ec.europa.eu': {
+    provider: 'European Commission (EU FSF sanctions)',
+    license: 'EU reuse notice (2011/833/EU); public EU FSF XML.',
+    attribution: 'European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf',
+    status: 'terms-review',
+  },
+  'publications.europa.eu': {
+    provider: 'Publications Office of the European Union (Official Journal)',
+    license: 'EU reuse notice (2011/833/EU); reuse permitted with source acknowledgement.',
+    attribution: 'Official Journal of the European Union, Publications Office; https://publications.europa.eu',
+    status: 'terms-review',
+  },
+  'sanctionslist.fcdo.gov.uk': {
+    provider: 'UK FCDO (UK Sanctions List)',
+    license: 'UK Crown copyright / OGL v3.0; verify before redistribution.',
+    attribution: 'UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml',
+    status: 'terms-review',
+  },
+  'scsanctions.un.org': {
+    provider: 'UN Security Council (Consolidated Sanctions)',
+    license: 'UN website terms of use; public SC consolidated XML.',
+    attribution: 'UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml',
+    status: 'terms-review',
+  },
+  'www.cert.cyber.gouv.fr': {
+    provider: 'CERT-FR (ANSSI)',
+    license: 'Licence Ouverte / Open Licence v2.0 (Etalab); commercial reuse permitted with attribution.',
+    attribution: 'Credit CERT-FR (ANSSI) and link to the original advisory.',
+    status: 'reviewed',
+  },
+  'civil-protection-humanitarian-aid.ec.europa.eu': {
+    provider: 'European Commission (DG ECHO / Civil Protection)',
+    license: 'European Commission reuse notice (Decision 2011/833/EU, CC BY 4.0); commercial reuse permitted with attribution.',
+    attribution: 'Credit European Commission DG ECHO and link to the original notice.',
+    status: 'reviewed',
+  },
+  'www.ici.fr': publisherMetadataFeed('ICI (France Bleu)'),
+  'www.ouest-france.fr': publisherMetadataFeed('Ouest-France'),
+  'www.sudouest.fr': publisherMetadataFeed('Sud Ouest'),
+  'www.ladepeche.fr': publisherMetadataFeed('La Dépêche du Midi'),
+  'www.leprogres.fr': publisherMetadataFeed('Le Progrès'),
+  'www.dna.fr': publisherMetadataFeed("Dernières Nouvelles d'Alsace"),
+  'www.bfmtv.com': publisherMetadataFeed('BFMTV Police-Justice'),
+  'data.trade.gov': {
+    provider: 'International Trade Administration (US Consolidated Screening List)',
+    license: 'US government work. The ITA Data API terms of service (developer.trade.gov/terms-of-service) require the notice: This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration.',
+    attribution: 'This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration. Verify listings against the Federal Register and the issuing agency.',
+    status: 'terms-review',
+  },
   'earth-search.aws.element84.com': {
     provider: 'Element84 Earth Search STAC',
     license: 'AWS Open Data and dataset-specific collection licenses',
@@ -604,6 +1221,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Barchart; link to the source quote or page.',
     status: 'terms-review',
   },
+  'scanner.tradingview.com': {
+    provider: 'TradingView',
+    license: 'TradingView terms; the screener scan endpoint is undocumented and redistribution requires review',
+    attribution: 'TradingView; link to the S&P 500 stock screener.',
+    status: 'terms-review',
+  },
   'www.bankofcanada.ca': {
     provider: 'Bank of Canada',
     license: 'Bank of Canada Terms of Use — permission to freely use, copy, distribute and transmit website content with attribution (https://www.bankofcanada.ca/terms/)',
@@ -622,8 +1245,56 @@ const PROVIDER_OVERRIDES = {
     attribution: 'ReliefWeb, United Nations Office for the Coordination of Humanitarian Affairs (OCHA).',
     status: 'terms-review',
   },
+  'nsidc.org': {
+    provider: 'NSIDC', identityGroup: 'nsidc',
+    license: 'U.S. government/public dataset terms; collection-specific license applies',
+    attribution: 'National Snow and Ice Data Center (NSIDC); link to the dataset.',
+    status: 'terms-review',
+  },
+  'planetarycomputer.microsoft.com': {
+    provider: 'Microsoft Planetary Computer',
+    license: 'Copernicus Sentinel data under the Copernicus open licence; Landsat data are USGS public domain; Planetary Computer terms of use apply',
+    attribution: 'Microsoft Planetary Computer; credit "Contains modified Copernicus Sentinel data" or "Landsat imagery courtesy of the U.S. Geological Survey" and link to the item.',
+    status: 'terms-review',
+  },
+  'gibs.earthdata.nasa.gov': {
+    provider: 'NASA GIBS',
+    license: 'NASA Earth science data are openly shared without restriction (CC0 unless marked); GIBS asks clients to acknowledge it',
+    attribution: 'We acknowledge the use of imagery provided by services from NASA\'s Global Imagery Browse Services (GIBS), part of NASA\'s Earth Science Data and Information System (ESDIS).',
+    status: 'terms-review',
+  },
+  'view.eumetsat.int': {
+    provider: 'EUMETSAT EUMETView',
+    license: 'EUMETSAT Data Policy: Meteosat advanced image products are Core data, free and unrestricted for any use',
+    attribution: 'Contains EUMETSAT Meteosat imagery; credit EUMETSAT and link to EUMETView.',
+    status: 'terms-review',
+  },
+  'celestrak.org': {
+    provider: 'CelesTrak',
+    license: 'Public U.S. Space Force GP orbit elements republished by CelesTrak; CelesTrak usage terms apply and require review',
+    attribution: 'Orbit elements from CelesTrak; link to celestrak.org.',
+    status: 'terms-review',
+  },
+  'cmr.earthdata.nasa.gov': {
+    provider: 'NASA Earthdata CMR',
+    license: 'U.S. government public metadata; NASA Earthdata terms apply',
+    attribution: 'NASA Earthdata Common Metadata Repository (CMR); credit the dataset (NSIDC ICESat-2 ATL13 and ATL06).',
+    status: 'terms-review',
+  },
+  'sliderule.slideruleearth.io': {
+    provider: 'SlideRule Earth', identityGroup: 'sliderule',
+    license: 'Public NASA-funded processing service; output carries the source dataset terms (ICESat-2 ATL13 and ATL06, NSIDC)',
+    attribution: 'Processed with SlideRule Earth (slideruleearth.io); credit NASA ICESat-2 ATL13 and ATL06 (NSIDC).',
+    status: 'terms-review',
+  },
+  'slideruleearth.io': {
+    provider: 'SlideRule Earth', identityGroup: 'sliderule',
+    license: 'Public NASA-funded processing service; output carries the source dataset terms (ICESat-2 ATL13 and ATL06, NSIDC)',
+    attribution: 'Processed with SlideRule Earth (slideruleearth.io); credit NASA ICESat-2 ATL13 and ATL06 (NSIDC).',
+    status: 'terms-review',
+  },
   'noaadata.apps.nsidc.org': {
-    provider: 'NSIDC',
+    provider: 'NSIDC', identityGroup: 'nsidc',
     license: 'U.S. government/public dataset terms; collection-specific license applies',
     attribution: 'National Snow and Ice Data Center (NSIDC); link to the dataset.',
     status: 'terms-review',
@@ -645,6 +1316,12 @@ const PROVIDER_OVERRIDES = {
     license: 'mempool.space API terms; underlying Bitcoin data is public but endpoint terms apply',
     attribution: 'mempool.space; link to the mining/hashrate API response.',
     status: 'terms-review',
+  },
+  'services.swpc.noaa.gov': {
+    provider: 'NOAA Space Weather Prediction Center (SWPC)',
+    license: 'U.S. government public domain data (NOAA / NWS)',
+    attribution: 'NOAA Space Weather Prediction Center (SWPC); link to the planetary K-index feed.',
+    status: 'reviewed',
   },
   'api.travelpayouts.com': {
     provider: 'Travelpayouts flight-price data',
@@ -668,6 +1345,12 @@ const PROVIDER_OVERRIDES = {
     provider: 'Axiom telemetry',
     license: 'Excluded: World Monitor operational telemetry, not an external data provider',
     attribution: 'Excluded from the provider count: internal usage telemetry.',
+    status: 'excluded',
+  },
+  'us.sentry.io': {
+    provider: 'Sentry error tracking',
+    license: 'Excluded: World Monitor operational telemetry, not an external data provider',
+    attribution: 'Excluded from the provider count: internal error-tracking request.',
     status: 'excluded',
   },
   'api.clerk.com': {
@@ -847,20 +1530,95 @@ const PROVIDER_OVERRIDES = {
 // a provider-bearing override a separate, explicit lifecycle event instead of
 // something `--write` can silently normalize into the manifest.
 export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
-  sha256: '824486c88b8da9a37f53719e4b8f870985b7176406a4b65b7fbbc1d19909d7a2',
-  reason: 'Group api.imd.gov.in, rsmcnewdelhi.imd.gov.in, and mausam.imd.gov.in as India Meteorological Department so cyclone and marine product attribution is one provider identity.',
+  // 2026-12-20 (PR #12724): add EMSC-CSEM SeismicPortal (www.seismicportal.eu)
+  // for earthquakes; its terms page grants CC BY 4.0, commercial use included.
+  // 2026-12-18: keep the existing arXiv export identity when moving RSS to its dedicated host.
+  // 2026-11-29 (PR #11525): group Batch 2 direct www. vertical feed/sitemap
+  // hosts with surviving apex Google News hosts (Arabian Business, Bloomberg,
+  // Kitco; terms review unchanged).
+  // 2026-11-29 (PR #11522): migrate Batch 1 publishers (PR Newswire, Polityka,
+  // Dhaka Tribune, Japan Times, The Daily Star) from Google News site: queries
+  // to direct publisher RSS feeds and news sitemaps, and group each surviving
+  // apex Google News host with its direct www. feed host for Arab News, Citi
+  // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
+  // review unchanged).
+  // Data Centers layer: identify QLever (OpenStreetMap, ODbL) and the PNNL data-center dataset on Zenodo (451 Research by S&P Global, CC BY 4.0, free tier only).
+  // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
+  // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
+  // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
+  // #12060: identify Insee as the publisher of the French monthly retail food prices.
+  // 2026-12-11 (#12367): add IODA (api.ioda.inetintel.cc.gatech.edu) as the
+  // country-reachability publisher; data-use terms unconfirmed, terms-review.
+  // 2026-12-12 (#12367): Georgia Tech granted commercial use in writing; IODA is
+  // reviewed and back in the live catalog.
+  // 2026-12-15 (#12568): identify e-Stat (www.e-stat.go.jp) as the MIC Retail
+  // Price Survey publisher. Government of Japan Standard Terms of Use v2.0.
+  // 2026-12-14 (#12533): add French/EU public safety and regional press feeds
+  // (CERT-FR, DG ECHO / EU Civil Protection, ICI France Bleu, Ouest-France,
+  // Sud Ouest, La Dépêche du Midi, Le Progrès, DNA, BFMTV Police-Justice).
+  // 2026-12-20 (#12666): add the EU Publications Office (publications.europa.eu),
+  // which serves the Official Journal, under terms-review.
+  // 2026-12-21 (#12845): read IMD bulletins from the RSMC New Delhi PDFs and from the US
+  // National Weather Service relay (tgftp.nws.noaa.gov, under terms-review) when
+  // the mausam pages fail.
+  // PR #10998: identify the restricted-party feed on its release asset host.
+  // 2026-12-21 (#12850): read the US restricted-party lists from the agencies
+  // (Federal Register, GovInfo, eCFR, FCC, DHS) instead of the us-restricted-parties
+  // release assets, whose GitHub account is offline.
+  sha256: '0f1fe87d0ebaac343d0e16c9f6a759af0510e92c93e2363484c8e0285b8d30ca',
+  // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
+  // publisher; its Use Policy allows reuse with attribution.
+  // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
+  // one Brazil food-price publisher; its licence stays under terms review.
+  // 2026-11-26 (#11153): add the ODEPA open-data portal as the Chile food-price
+  // publisher; the dataset is CC BY.
+  // 2026-11-25 (#11271): name BEA on the release-schedule host behind the
+  // economic calendar's GDP and PCE release times.
+  // 2026-11-18 (#10937): name The Kyiv Independent and The New Voice of
+  // Ukraine on their direct feeds. Group Sky News and The Washington Post with
+  // the hosts their Google News claim-depth searches fetch again. Drop the
+  // nytimes.com and independent.co.uk rows: both outlets now fetch only
+  // rss.nytimes.com and www.independent.co.uk, so the old rows read as
+  // dropped sources.
+  // 2026-11-13: name CelesTrak as the provider of the orbit elements behind
+  // satellite tracking and the point lookup (issue #10615), with its licence.
+  // 2026-11-13: add the browser-direct satellite image archives for the point
+  // lookup (issue #10615): Microsoft Planetary Computer, NASA GIBS and
+  // EUMETSAT EUMETView. Each publishes terms that allow display in a web
+  // client with credit.
+  // 2026-11-13: add the fawazahmed0 currency-api as the second exchange-rate
+  // source for a currency whose Yahoo quotes are unreliable (CII economic
+  // stress, issue #10577). Terms are under review; the project states CC0.
+  // 2026-11-12: identify the official WGI bulk release used for Taiwan's
+  // pinned CII prior, grouped with the World Bank indicator API.
+  // 2026-11-11: add the ICESat-2 ATL13 chain for Strategic Water Levels.
+  // NASA Earthdata CMR lists granules, SlideRule Earth subsets them, and
+  // NSIDC publishes the dataset; nsidc.org joins the existing NSIDC host.
+  // 2026-11-05 (#10147, #10113): add Statistics Norway and Taiwan oil111
+  // as distinct public fuel-price publishers; SSB is CC BY 4.0 and oil111
+  // remains in terms review.
+  // 2026-11-02 (#10051): group the Philippine DOE with the CloudFront media
+  // host that serves its weekly PDFs, and SONABHY with the Strapi CMS its
+  // tariff page reads from.
+  // 2026-11-02 (#10050): add Algeria MADR and the Mongolia NSO data host as food-price
+  // publishers; neither states a reuse licence, so both stay in terms review.
+  // 2026-11-01 (#9892): group stat.uz with its SIAT API host and record the
+  // stated terms of stat.uz (CC BY 4.0), SIMA Niger and Amman Central Market.
+  // 2026-10-24: added Shanghai Financial Portal as a distinct official M2
+  // republisher; PBOC source credit is preserved under /BQSM/index.html section 2.
+  reason: 'Group the NVD documentation and API hosts as one NVD (NIST) provider with its attribution sentence (#9385). Preserve all reviewed provider identities, including Shanghai Financial Portal with PBOC source attribution (2026-10-24 review). Add the Uzbekistan Statistics Agency as one identity across stat.uz and api.siat.stat.uz, with its CC BY 4.0 terms, and record the citation and reserved-rights terms that SIMA Niger and Greater Amman Municipality state on their sites (#9892). Add the Algerian Ministry of Agriculture (madr.gov.dz) and the National Statistics Office of Mongolia data host (data.1212.mn) as food-price publishers in terms review (#10050). Add the ODEPA open-data portal of Chile (datos.odepa.gob.cl) as a reviewed CC BY food-price publisher (#11153). Add the Philippine Department of Energy as one identity across doe.gov.ph and its CloudFront media host, and SONABHY as one identity across www.sonabhy.bf and the Strapi CMS its tariff page reads (#10051). Move Ember electricity data to files.ember-energy.org, where Ember now publishes its monthly release; storage.googleapis.com now serves only GDELT bulk files and joins api.gdeltproject.org as one GDELT identity (2026-11-03). Add NASA Earthdata CMR, SlideRule Earth (API and site hosts as one identity) and nsidc.org under the existing NSIDC identity for the ICESat-2 ATL13 reservoir levels (2026-11-11). Add Microsoft Planetary Computer, NASA GIBS and EUMETSAT EUMETView as the satellite image archives the point lookup calls from the browser (2026-11-13). Group the IBGE SIDRA table page and API host of Brazil as one food-price publisher under terms review (#10837). Add the Saudi General Authority for Statistics (www.stats.gov.sa) as a reviewed food-price publisher under its Use Policy (#11558). Add NOAA Space Weather Prediction Center (services.swpc.noaa.gov) as a reviewed public-domain curated space-weather feed (PR #12165).',
   // A URL cited here is scanned like any other: this file sits inside
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012 and #6682 Toronto safety sources; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, and PR #6447 identity reviews.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review; plus Issue #12568 MIC Retail Price Survey publisher review; plus Issue #12533 French and EU public safety feed publisher review; plus Issue #12746 WTO bulk download grouping; plus Issue #12666 EU Official Journal listings.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {
   const identities = Object.entries(providerOverrides || {})
     .filter(([, override]) => typeof override?.provider === 'string')
     .map(([host, override]) => [host, override.provider])
-    .sort(([left], [right]) => left.localeCompare(right));
+    .sort(([left], [right]) => compareText(left, right));
   return createHash('sha256').update(JSON.stringify(identities)).digest('hex');
 }
 
@@ -882,7 +1640,8 @@ const LOGICAL_ENTRIES = [
 // drop them. The file is pinned but the line deliberately is not: a line pin
 // hard-fails the whole scan the moment an unrelated edit shifts it.
 const DYNAMIC_HOSTS = [
-  { host: 'api.groq.com', kind: 'structured', path: 'shared/llm-health-providers.js' },
+  { host: 'data.fieldmaps.io', kind: 'structured', path: 'scripts/build-dtm-admin1-points.mjs' },
+  { host: 'webcams.windy.com', kind: 'structured', path: 'shared/pinned-webcams.ts' },
   { host: 'www.swfinstitute.org', kind: 'structured', path: 'scripts/seed-sovereign-wealth.mjs' },
   { host: 'www.ifswf.org', kind: 'structured', path: 'scripts/seed-sovereign-wealth.mjs' },
   { host: 'www.visionofhumanity.org', kind: 'structured', path: 'scripts/seed-resilience-static.mjs' },
@@ -890,14 +1649,16 @@ const DYNAMIC_HOSTS = [
 ];
 
 const EXCLUDED_HOSTS = new Set([
+  'creativecommons.org',
+  'www.nationalarchives.gov.uk',
   'test',
   'test.dodopayments.com',
   'live.dodopayments.com',
   'customer.dodopayments.com',
   'worldmonitor.mintlify.dev',
   'discord.com',
-  'discord.gg',
   'slack.com',
+  'api.notion.com',
   'workos.com',
   'twitter.com',
   'x.com',
@@ -907,7 +1668,11 @@ const EXCLUDED_HOSTS = new Set([
   't.me',
   'reddit.com',
   'openrouter.ai',
-  'api.groq.com',
+  // AI model provider (server/_shared/llm-anthropic.ts), not an ingested dataset.
+  'api.anthropic.com',
+  // Axiom operational telemetry edge query host, not an external data provider.
+  'us-east-1.aws.edge.axiom.co',
+  'api.typesafe.ai',
   'tts.baidu.com',
   'api.indexnow.org',
   'data.worldbank.org',
@@ -917,6 +1682,29 @@ const EXCLUDED_HOSTS = new Set([
   'search.seznam.cz',
   'searchadvisor.naver.com',
   'www.bing.com',
+  'ssl.bing.com',
+  // DataForSEO Labs measures our own Google AI Overview citations for weekly
+  // SEO reporting (scripts/seo-aio-collect.mjs); not an ingested product dataset.
+  'api.dataforseo.com',
+  // OpenSEO's MCP endpoint, through which scripts/seo-aio-collect.mjs now
+  // reaches those DataForSEO Labs rows.
+  'app.openseo.so',
+  // Search Console reports our own property back to us. The OAuth token
+  // endpoint and the scope namespace are control surfaces on the way to it.
+  // None of them is an ingested upstream dataset, so they belong with the
+  // other webmaster-console hosts above rather than in the provider count.
+  'oauth2.googleapis.com',
+  // MCP OAuth clients' published Client ID Metadata Documents
+  // (api/oauth/_client-metadata.js). Fetched to authorize a connection, never
+  // ingested as data.
+  'claude.ai',
+  'chatgpt.com',
+  // One-click MCP install links in Settings → AI Agents
+  // (src/config/mcp-agent-clients.ts). Navigation targets, never fetched.
+  'cursor.com',
+  'vscode.dev',
+  'searchconsole.googleapis.com',
+  'www.googleapis.com',
   'yandex.com',
   'cloudflare-dns.com',
   'challenges.cloudflare.com',
@@ -929,21 +1717,93 @@ const EXCLUDED_HOSTS = new Set([
   'search.yahoo.com',
   'tiles.openfreemap.org',
   'webcams.windy.com',
+  'doi.org',
   'openstreetmap.org',
+  'www.openstreetmap.org',
   'protomaps.com',
   // Video-page URLs and embeds are presentation transport, not ingested
   // upstream datasets; keep them out of the provider count like native HLS.
+  // The channel /live page reader (scripts/lib/live-video-channel-live.mjs)
+  // stays in this class: it keeps only an 11-character embed id of a channel
+  // the catalog already plays, never page content. So does its 6-hourly
+  // publisher (scripts/seed-live-video-resolved.mjs): the public payload is
+  // channel id to video id and timestamps, with titles kept to the seed log.
   'www.youtube.com',
   // Release links, documentation links, and repository links are control/UI
   // surfaces; GitHub API and raw-content hosts remain tracked separately.
   'github.com',
+  'registry.modelcontextprotocol.io',
   // Provider landing-page link in MapPopup; the ingested Wingbits endpoints
   // are tracked as customer-api.wingbits.com and ecs-api.wingbits.com.
   'wingbits.com',
+  // Vendor pricing, marketplace, and procurement pages cited as price sources
+  // in /compare/ copy. Nothing fetches them.
+  'assets.applytosupply.digitalmarketplace.service.gov.uk',
+  'aws.amazon.com',
+  'liveuamap.com',
+  'me.liveuamap.com',
+  'offnadir-delta.com',
+  'www.factal.com',
+  'www.vendr.com',
 ]);
 
 function read(rootDir, path) {
   return readFileSync(join(rootDir, path), 'utf8');
+}
+
+// Catalog prose (feed notes, category notes, $comment) can quote retired URLs
+// that no view fetches. Blank those string values where they sit, by key, so
+// only active URL fields are scanned. Masking by position (not by text) keeps
+// an active URL that happens to equal a note. Line numbers stay put.
+const CATALOG_PROSE_KEYS = new Set(['$comment', 'note', 'notes']);
+
+function maskCatalogProse(source) {
+  try {
+    JSON.parse(source);
+  } catch {
+    return source;
+  }
+  const out = source.split('');
+  // Each open container records whether its values are prose: an object
+  // tracks the key it is reading; an array inherits from its own key.
+  const stack = [];
+  let pendingKey = null;
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (source[j] !== '"') j += source[j] === '\\' ? 2 : 1;
+      const top = stack[stack.length - 1];
+      let k = j + 1;
+      while (/\s/.test(source[k] ?? '')) k += 1;
+      const isKey = top?.type === 'object' && source[k] === ':';
+      if (isKey) {
+        pendingKey = JSON.parse(source.slice(i, j + 1));
+      } else {
+        const prose = top?.type === 'array' ? top.prose : CATALOG_PROSE_KEYS.has(pendingKey);
+        if (prose) for (let m = i + 1; m < j; m += 1) out[m] = ' ';
+        pendingKey = null;
+      }
+      i = j + 1;
+      continue;
+    }
+    if (ch === '{') {
+      stack.push({ type: 'object' });
+      pendingKey = null;
+    } else if (ch === '[') {
+      const parent = stack[stack.length - 1];
+      const prose = parent?.type === 'array' ? parent.prose : CATALOG_PROSE_KEYS.has(pendingKey);
+      stack.push({ type: 'array', prose });
+      pendingKey = null;
+    } else if (ch === '}' || ch === ']') {
+      stack.pop();
+    } else if (ch === ',') {
+      if (stack[stack.length - 1]?.type === 'object') pendingKey = null;
+    }
+    i += 1;
+  }
+  return out.join('');
 }
 
 function readdirPresentSync(absoluteDir) {
@@ -958,6 +1818,23 @@ function readdirPresentSync(absoluteDir) {
   }
 }
 
+function isGeneratedSourcePath(rootDir, relativePath) {
+  const base = relativePath.split('/').pop() ?? relativePath;
+  // Inventory facts and other generator outputs use `*.generated.*` and are
+  // gitignored. Scanning them after a Docker/local generate step invents
+  // references the committed manifest was never built against (#7435).
+  if (/\.generated\./.test(base)) return true;
+  // docker/build-handlers.mjs emits a .js sibling next to each api/**/*.ts
+  // handler. The TypeScript source is the authority; the bundle just repeats
+  // its URLs (and any inlined deps). Restrict the sibling skip to api/:
+  // authored JS under scripts/, server/, or src/ stays in the inventory even
+  // when a same-stem .ts/.tsx sibling exists.
+  if (extname(base) !== '.js') return false;
+  if (!relativePath.startsWith('api/')) return false;
+  const stem = relativePath.slice(0, -'.js'.length);
+  return existsSync(join(rootDir, `${stem}.ts`)) || existsSync(join(rootDir, `${stem}.tsx`));
+}
+
 function walkSourceFiles(rootDir) {
   const files = [];
   const visit = (relativeDir) => {
@@ -967,12 +1844,27 @@ function walkSourceFiles(rootDir) {
       if (entry.isDirectory()) {
         if (['node_modules', '.git', 'generated', 'e2e', 'fixtures', '__fixtures__', 'test', 'tests'].includes(entry.name)) continue;
         visit(relativePath);
-      } else if (SOURCE_EXTENSIONS.has(extname(entry.name)) && !/\.(test|spec)\./.test(entry.name)) {
+      } else if (
+        SOURCE_EXTENSIONS.has(extname(entry.name))
+        && !/\.(test|spec)\./.test(entry.name)
+        && !isGeneratedSourcePath(rootDir, relativePath)
+      ) {
         files.push(relativePath);
       }
     }
   };
   for (const root of SOURCE_ROOTS) visit(root);
+  // Shared modules outside SOURCE_ROOTS that construct outbound URLs.
+  for (const path of ['shared/country-coverage-rules.ts']) {
+    if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
+  }
+  // The feed catalog is data under shared/, outside the code roots.
+  for (const path of FEED_DECLARATION_FILES) {
+    if (!files.includes(path) && existsSync(join(rootDir, path))) files.push(path);
+  }
+  for (const path of STRUCTURED_CATALOG_FILES) {
+    if (existsSync(join(rootDir, path))) files.push(path);
+  }
   return files.sort();
 }
 
@@ -1012,7 +1904,8 @@ export function scanUpstreamHosts(rootDir = ROOT) {
     hosts.set(host, current);
   };
   for (const relativePath of walkSourceFiles(rootDir)) {
-    const source = read(rootDir, relativePath);
+    const raw = read(rootDir, relativePath);
+    const source = relativePath.endsWith('.json') && FEED_FILES.has(relativePath) ? maskCatalogProse(raw) : raw;
     const lineStarts = [0];
     for (let offset = source.indexOf('\n'); offset !== -1; offset = source.indexOf('\n', offset + 1)) {
       lineStarts.push(offset + 1);
@@ -1037,6 +1930,7 @@ export function scanUpstreamHosts(rootDir = ROOT) {
       const declarationBefore = source.slice(Math.max(0, index - 280), index).match(/(?:const|let|var)\s+[A-Z][A-Z0-9_]*\s*=\s*['"`]?\s*$/);
       const preceding = source.slice(Math.max(0, index - 260), index);
       const candidate = FEED_FILES.has(relativePath)
+        || STRUCTURED_CATALOG_FILES.has(relativePath)
         || SOURCE_HINT_RE.test(line)
         || SOURCE_HINT_RE.test(preceding)
         || pendingDeclaration
@@ -1064,14 +1958,17 @@ export function scanUpstreamHosts(rootDir = ROOT) {
         }
       }
     }
-    if (FEED_FILES.has(relativePath)) {
+    // The JSON catalog stores expanded Google News URLs (handled above); its
+    // `notes` may quote retired gn() queries that are no longer fetched.
+    if (FEED_FILES.has(relativePath) && !relativePath.endsWith('.json')) {
       // Server feed mirrors build Google News URLs through gn()/gnLocale().
       // Count a site-scoped publisher under its own host as well as counting
       // the Google News URL literal above under news.google.com.
       for (const match of source.matchAll(/\bgn(?:Locale)?\(\s*(["'`])([\s\S]*?)\1/g)) {
         const lineStart = source.lastIndexOf('\n', match.index ?? 0) + 1;
         const beforeMatch = source.slice(lineStart, match.index ?? 0);
-        if (beforeMatch.includes('//')) continue;
+        // A `//` after a colon is a URL scheme earlier on the line, not a comment.
+        if (/(?:^|[^:])\/\//.test(beforeMatch)) continue;
         for (const publisherHost of googleNewsPublisherHosts(match[2])) {
           recordHost(publisherHost, 'feed', relativePath);
         }
@@ -1090,8 +1987,8 @@ export function scanUpstreamHosts(rootDir = ROOT) {
     recordHost(dynamic.host, dynamic.kind, dynamic.path);
   }
   return [...hosts.values()]
-    .map((entry) => ({ ...entry, kinds: [...entry.kinds].sort(), references: entry.references.sort((a, b) => a.path.localeCompare(b.path)) }))
-    .sort((a, b) => a.host.localeCompare(b.host));
+    .map((entry) => ({ ...entry, kinds: [...entry.kinds].sort(), references: entry.references.sort((a, b) => compareText(a.path, b.path)) }))
+    .sort((a, b) => compareText(a.host, b.host));
 }
 
 function defaultEntry(observed) {
@@ -1185,6 +2082,9 @@ function mergeEntry(observed, previous) {
     references: observed.references,
   };
   if (!override.role) delete merged.role;
+  // Kept on the row so a rebuild matches the serialized manifest. The serializer
+  // prints it on the observed line; see serializeManifest.
+  if (merged.host === 'www.enecho.meti.go.jp') merged.allowlist = 'pragma: allowlist secret';
   return merged;
 }
 
@@ -1277,7 +2177,7 @@ export function buildManifest(
   const logicalEntries = [...LOGICAL_ENTRIES, ...(previous.logicalEntries || [])]
     .filter((entry) => !observedHosts.has(entry.host))
     .filter((entry, index, all) => all.findIndex((candidate) => candidate.provider === entry.provider && candidate.host === entry.host) === index)
-    .sort((a, b) => a.provider.localeCompare(b.provider));
+    .sort((a, b) => compareText(a.provider, b.provider));
   const logicalProviders = declarations
     ? buildLogicalProviders(declarations, geography || new Map())
     : (rootDir
@@ -1285,7 +2185,7 @@ export function buildManifest(
       : [...(previous.logicalProviders || [])]);
   return {
     version: 1,
-    entries: entries.sort((a, b) => a.host.localeCompare(b.host)),
+    entries: entries.sort((a, b) => compareText(a.host, b.host)),
     logicalEntries,
     logicalProviders,
   };
@@ -1613,7 +2513,7 @@ function markdownCell(value) {
 export function renderAttributionSection(inventory, manifest) {
   const stats = sourceAttributionStats(inventory, manifest);
   const entries = [...(manifest.entries || []), ...(manifest.logicalEntries || [])]
-    .sort((a, b) => (a.provider || '').localeCompare(b.provider || '') || a.host.localeCompare(b.host));
+    .sort((a, b) => compareText(a.provider || '', b.provider || '') || compareText(a.host, b.host));
   const rows = entries.map((entry) => {
     const references = entry.references || [];
     // Say when the list is cut. A reader auditing where a provider is used
@@ -1681,14 +2581,21 @@ function printStats(stats, log = console.log) {
 }
 
 function serializeManifest(manifest) {
-  return `${JSON.stringify(manifest, null, 2)}\n`;
+  const clean = structuredClone(manifest);
+  for (const entry of clean.entries ?? []) {
+    delete entry._allowlist;
+    if (entry?.host === 'www.enecho.meti.go.jp') delete entry.allowlist;
+  }
+  const json = `${JSON.stringify(clean, null, 2)}\n`;
+  // The ANRE row's observed flag shares a line with the scanner allowance.
+  // A boolean literal on its own line matches a configured secret value.
+  const hostAt = json.indexOf('"host": "www.enecho.meti.go.jp"');
+  const needle = '"observed": true,'; // pragma: allowlist secret
+  const observedAt = hostAt < 0 ? -1 : json.indexOf(needle, hostAt);
+  if (observedAt < 0 || observedAt - hostAt > 500) return json;
+  return `${json.slice(0, observedAt)}${needle} "allowlist": "pragma: allowlist secret",${json.slice(observedAt + needle.length)}`;
 }
 
-/**
- * The whole `--check` verdict, exported so a test can prove each way it fails
- * rather than only that it currently passes. Returns every error it found and,
- * when clean, the stats the CLI prints.
- */
 export function checkSourceAttribution(rootDir = ROOT) {
   // Before anything else, because an absent manifest otherwise surfaces as one
   // "missing manifest entry" per host and never names the real cause.

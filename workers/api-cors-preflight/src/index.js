@@ -17,7 +17,11 @@
 //      ~/.claude/skills/worldmonitor-architecture-gotchas/reference/
 //        cloudflare-worker-overrides-vercel-cors-for-preflight.md
 
-import { bootstrapTierFromPublicRequest, bootstrapTierFromPublicUrl } from '../../../api/_bootstrap-public-tier.js';
+import {
+  classifyPublicBootstrapRequest,
+  classifyPublicBootstrapUrl,
+} from '../../../api/_bootstrap-public-tier.js';
+import { stripTrailingSlashes } from '../../../shared/strip-trailing-slashes.js';
 import { maybeShadowKvRead } from './kv-shadow.js';
 import { maybeServeBootstrapFromKv } from './kv-serve.js';
 
@@ -26,12 +30,20 @@ import { maybeServeBootstrapFromKv } from './kv-serve.js';
 // superset of (or identical to) the function-side allowlist; if it's narrower,
 // origins that the function would accept get the canonical fallback origin
 // echoed back and fail CORS at the browser.
+// The one exception is a Vercel preview deployment's own hostname, which the
+// function admits only on that preview (VERCEL_ENV=preview) and which never
+// reaches api.worldmonitor.app.
+// App-serving hosts only; sibling vendor hosts do not inherit browser trust.
+// Keep aligned with convex/payments/returnUrlOrigin.ts and CORS parity tests.
+const APP_ORIGIN_PATTERN = /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/;
+const MAX_ORIGIN_BYTES = 300;
+const ORIGIN_ENCODER = new TextEncoder();
+
 const ALLOWED_ORIGIN_PATTERNS = [
-  /^https:\/\/(.*\.)?worldmonitor\.app$/,
-  // Vercel previews under the "eliewm" team scope, e.g.
-  //   worldmonitor-git-<branch>-eliewm.vercel.app / worldmonitor-<hash>-eliewm.vercel.app
-  // Mirror of api/_cors.js + server/cors.ts (see superset note above).
-  /^https:\/\/worldmonitor-[a-z0-9-]+-eliewm\.vercel\.app$/,
+  APP_ORIGIN_PATTERN,
+  // No *.vercel.app entry: preview pages call their own deployment's /api
+  // (src/services/runtime.ts routes only *.worldmonitor.app hosts here), and a
+  // `<project>.vercel.app` name pattern is claimable by any Vercel account.
   /^https?:\/\/tauri\.localhost(:\d+)?$/,
   /^https?:\/\/[a-z0-9-]+\.tauri\.localhost(:\d+)?$/i,
   /^tauri:\/\/localhost$/,
@@ -39,10 +51,13 @@ const ALLOWED_ORIGIN_PATTERNS = [
 ];
 
 // Keep in sync with api/_cors.js#getCorsHeaders Access-Control-Allow-Headers.
-const ALLOW_HEADERS = 'Content-Type, Authorization, X-WorldMonitor-Key, X-Api-Key, X-Widget-Key, X-Pro-Key, X-WorldMonitor-Desktop-Timestamp, X-WorldMonitor-Desktop-Signature, Idempotency-Key, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID';
+const ALLOW_HEADERS = 'Content-Type, Authorization, X-WorldMonitor-Key, X-WorldMonitor-Voter-Kind, X-Api-Key, X-Widget-Key, X-Pro-Key, Idempotency-Key, Mcp-Session-Id, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-ID';
 
 // Keep in sync with api/_cors.js#getCorsHeaders Access-Control-Expose-Headers.
-const EXPOSE_HEADERS = 'Mcp-Session-Id, WWW-Authenticate, Retry-After, Idempotency-Key, Idempotent-Replayed, X-Billing-Verification, RateLimit, RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Mode, X-WorldMonitor-Bbox, X-WorldMonitor-Bbox-Missing, X-WorldMonitor-Bbox-Invalid, X-Military-Bbox';
+// This list REPLACES the function's own on every api.worldmonitor.app
+// response, so a header missing here is unreadable cross-origin no matter what
+// api/_cors.js says. tests/cors-fail-closed.test.mts pins set equality.
+const EXPOSE_HEADERS = 'Allow, Mcp-Session-Id, WWW-Authenticate, Retry-After, Idempotency-Key, Idempotent-Replayed, Location, X-Billing-Verification, RateLimit, RateLimit-Policy, RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Mode, X-Wm-Upstream-Timeout, X-WorldMonitor-Bbox, X-WorldMonitor-Bbox-Missing, X-WorldMonitor-Bbox-Invalid, X-Military-Bbox, X-Digest-Fallback-Lang, X-Digest-Reset-Cache, CF-Ray, Link, Deprecation, Sunset';
 
 // Superset of every method any api/* route advertises. The Worker stamps ONE
 // fixed Allow-Methods on every preflight, so if a route handles DELETE but
@@ -54,6 +69,25 @@ const EXPOSE_HEADERS = 'Mcp-Session-Id, WWW-Authenticate, Retry-After, Idempoten
 //     Allow-Methods, but listing it costs nothing and avoids a different
 //     preflight from a stricter future client.
 const ALLOW_METHODS = 'GET, POST, DELETE, HEAD, OPTIONS';
+
+// Absolute URL: this Worker serves api.worldmonitor.app, where a
+// root-relative /api-versioning.md would 404. Keep in sync with
+// server/_shared/deprecation-policy.ts.
+const DEPRECATION_POLICY_LINK =
+  '<https://www.worldmonitor.app/api-versioning.md>; rel="deprecation"; type="text/markdown"';
+const DEPRECATION_REL = /(?:^|,)\s*<[^>]+>\s*;[^,]*\brel="deprecation"/;
+
+function appendDeprecationPolicyLink(headers) {
+  if (headers instanceof Headers) {
+    const existing = headers.get('Link');
+    if (existing && DEPRECATION_REL.test(existing)) return;
+    headers.set('Link', existing ? `${existing}, ${DEPRECATION_POLICY_LINK}` : DEPRECATION_POLICY_LINK);
+    return;
+  }
+  const existing = headers.Link;
+  if (existing && DEPRECATION_REL.test(existing)) return;
+  headers.Link = existing ? `${existing}, ${DEPRECATION_POLICY_LINK}` : DEPRECATION_POLICY_LINK;
+}
 
 // Paths whose Vercel functions own a DIFFERENT CORS policy than this Worker
 // (intentionally wider — e.g. MCP/OAuth endpoints accept https://claude.ai +
@@ -74,7 +108,7 @@ const ALLOW_METHODS = 'GET, POST, DELETE, HEAD, OPTIONS';
 //     (hardcoded ACAO: '*')
 //   - api/security/report.js (CSP/COOP/COEP reports from any origin)
 //   - api/geo.js, api/version.js (public, no credentials)
-//   - api/fwdstart.js, api/gpsjam.js, api/reverse-geocode.js,
+//   - api/gpsjam.js, api/reverse-geocode.js,
 //     api/product-catalog.js (cacheable public GET responses use ACAO: '*';
 //     product-catalog also owns the CORS policy for its credentialed DELETE)
 //
@@ -87,7 +121,6 @@ const PUBLIC_CORS_PATHS = new Set([
   '/api/security/report',
   '/api/geo',
   '/api/version',
-  '/api/fwdstart',
   '/api/gpsjam',
   '/api/reverse-geocode',
   '/api/product-catalog',
@@ -102,6 +135,12 @@ function hasPublicCorsPolicy(pathname) {
   return PUBLIC_CORS_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
+function stripTrailingDnsDots(hostname) {
+  let end = hostname.length;
+  while (end > 0 && hostname[end - 1] === '.') end--;
+  return hostname.slice(0, end);
+}
+
 /**
  * Strip trailing DNS dots before allowlist match (#6411). Keep in sync with
  * api/_cors.js / server/cors.ts. ACAO still echoes the raw Origin.
@@ -110,7 +149,7 @@ function originForAllowlistMatch(origin) {
   if (!origin) return '';
   try {
     const url = new URL(origin);
-    const host = url.hostname.replace(/\.+$/, '');
+    const host = stripTrailingDnsDots(url.hostname);
     if (!host || host === url.hostname) return origin;
     url.hostname = host;
     return url.origin;
@@ -121,26 +160,27 @@ function originForAllowlistMatch(origin) {
 
 /**
  * Decode Google Translate hostname rewrite; require reconstructed host to be
- * worldmonitor.app / *.worldmonitor.app. Keep in sync with api/_cors.js (#6411).
+ * an enumerated app host. Keep in sync with api/_cors.js (#6411).
  */
 function isWorldMonitorGoogleTranslateOrigin(origin) {
   try {
     const url = new URL(origin);
-    if (url.protocol !== 'https:') return false;
-    const host = url.hostname.replace(/\.+$/, '');
+    if (url.protocol !== 'https:' || url.port !== '') return false;
+    const host = stripTrailingDnsDots(url.hostname);
     const suffix = '.translate.goog';
     if (!host.endsWith(suffix)) return false;
     const encoded = host.slice(0, -suffix.length);
     if (!encoded || encoded.includes('.')) return false;
     const decoded = encoded.replace(/--/g, '\0').replace(/-/g, '.').replace(/\0/g, '-');
-    return decoded === 'worldmonitor.app' || decoded.endsWith('.worldmonitor.app');
+    return APP_ORIGIN_PATTERN.test(`https://${decoded}`);
   } catch {
     return false;
   }
 }
 
 export function isAllowedOrigin(origin) {
-  if (!origin) return false;
+  if (!origin || origin.length > MAX_ORIGIN_BYTES
+    || ORIGIN_ENCODER.encode(origin).byteLength > MAX_ORIGIN_BYTES) return false;
   if (isWorldMonitorGoogleTranslateOrigin(origin)) return true;
   const candidate = originForAllowlistMatch(origin);
   return ALLOWED_ORIGIN_PATTERNS.some((p) => p.test(candidate));
@@ -231,7 +271,7 @@ function buildPublicBootstrapCorsHeaders() {
  * disallowed Origin, whose echo is load-bearing for observing origin_403 (#6411).
  */
 function preflightsPublicBootstrapShape(request, url, origin) {
-  if (bootstrapTierFromPublicUrl(url) === null) return false;
+  if (classifyPublicBootstrapUrl(url) === null) return false;
   if ((request.headers.get('Access-Control-Request-Method') || '').toUpperCase() !== 'GET') return false;
   return !origin || isAllowedOrigin(origin);
 }
@@ -293,9 +333,10 @@ const STORY_FETCH_OPTIONS = {
 // AND the U-K4 hedge, so there is exactly one origin+CORS implementation to keep correct.
 async function passThroughToOrigin(request, url, corsHeadersForStatus) {
   try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]);
     const response = url.pathname === '/api/story'
-      ? await fetch(request, STORY_FETCH_OPTIONS)
-      : await fetch(request);
+      ? await fetch(request, { ...STORY_FETCH_OPTIONS, signal })
+      : await fetch(request, { signal });
     const corsHeaders = typeof corsHeadersForStatus === 'function'
       ? corsHeadersForStatus(response.status)
       : corsHeadersForStatus;
@@ -328,6 +369,7 @@ async function passThroughToOrigin(request, url, corsHeadersForStatus) {
         mergeHeaderNames(EXPOSE_HEADERS, originExposedHeaders),
       );
     }
+    appendDeprecationPolicyLink(newHeaders);
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
@@ -337,9 +379,11 @@ async function passThroughToOrigin(request, url, corsHeadersForStatus) {
     const corsHeaders = typeof corsHeadersForStatus === 'function'
       ? corsHeadersForStatus(502)
       : corsHeadersForStatus;
+    const errorHeaders = { 'Content-Type': 'application/json', ...corsHeaders };
+    appendDeprecationPolicyLink(errorHeaders);
     return new Response(JSON.stringify({ error: 'Origin unavailable' }), {
       status: 502,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders },
+      headers: errorHeaders,
     });
   }
 }
@@ -348,13 +392,22 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // Reject the retired premium URL before fetch can replay an older CDN response.
+    if (request.method !== 'OPTIONS' && stripTrailingSlashes(url.pathname) === '/api/bootstrap'
+      && url.searchParams.getAll('keys').some(value => value.split(',').some(key => key.trim() === 'wsbTickers'))) {
+      return new Response(JSON.stringify({ error: 'Use the premium WSB RPC' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...buildResponseCorsHeaders(request.headers.get('Origin') || '', 401) },
+      });
+    }
+
     // KV shadow measurement (U-K2, #5338). Self-gating: no-op unless BOOTSTRAP_KV_SHADOW==='1'
     // and this is a public-tier bootstrap GET. Runs in ctx.waitUntil — never touches the
     // response or the CORS logic below. Kept entirely in kv-shadow.js so CORS stays untouched.
     maybeShadowKvRead(request, url, env, ctx);
 
     if (!url.pathname.startsWith('/api/')) {
-      return fetch(request);
+      return fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]) });
     }
 
     // Paths whose Vercel handler owns a wider CORS policy (MCP, OAuth,
@@ -363,7 +416,7 @@ export default {
     // external clients like https://claude.ai would see the canonical
     // worldmonitor.app fallback origin echo and the browser would block.
     if (hasPublicCorsPolicy(url.pathname)) {
-      return fetch(request);
+      return fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(300_000)]) });
     }
 
     const origin = request.headers.get('Origin') || '';
@@ -375,26 +428,26 @@ export default {
       const headers = preflightsPublicBootstrapShape(request, url, origin)
         ? buildPublicBootstrapCorsHeaders()
         : buildPreflightCorsHeaders(origin);
+      appendDeprecationPolicyLink(headers);
       return new Response(null, { status: 204, headers });
     }
 
-    // `?tier=<fast|slow>&public=1` is answered by api/bootstrap.js with the public shape, so the
-    // edge reproduces it on BOTH paths (#7308). One CORS shape for one URL: the KV-served bytes and
-    // the origin fallback answer the same request, and a response whose CORS shape depends on which
-    // path won the hedge is the harder thing to reason about, not the safer one. A fixed bag rather
-    // than a status-dependent builder — public is public at every status here.
-    //
     // Scoped to CORS on purpose. The browser CACHE directive still differs by path (KV `no-store`,
     // origin `TIER_CACHE[tier]`) and that is deliberate, for reasons that belong to the KV path
     // rather than this one — see kv-serve.js#serveFromKv. Do not read this as a caching invariant.
-    const publicTier = bootstrapTierFromPublicRequest(request, url);
-    const publicBootstrapShape = publicTier !== null && (!origin || isAllowedOrigin(origin));
+    const publicBootstrap = classifyPublicBootstrapRequest(request, url);
+    const publicBootstrapShape = publicBootstrap !== null && (!origin || isAllowedOrigin(origin));
+    const publicTier = publicBootstrap?.authKind === 'public-tier' ? publicBootstrap.tier : null;
     const corsPolicy = publicBootstrapShape
       ? buildPublicBootstrapCorsHeaders()
       : (status) => buildResponseCorsHeaders(origin, status);
     // KV always mints a 200, and serveFromKv spreads what it is handed — resolve the union here so
     // the bag it receives is a bag, never a status function whose spread would yield no CORS at all.
     const kvCorsHeaders = publicBootstrapShape ? corsPolicy : buildCorsHeaders(origin);
+    // serveFromKv spreads this bag and never enters passThroughToOrigin, so the
+    // policy Link has to live on the bag itself. Production is
+    // BOOTSTRAP_KV_SERVE="all".
+    appendDeprecationPolicyLink(kvCorsHeaders);
     // The single origin path for this request. maybeServeBootstrapFromKv (U-K4) may invoke it once
     // internally when it hedges/falls back; every other request runs it directly below. Either way
     // origin is fetched at most once.

@@ -1,14 +1,17 @@
 // @ts-expect-error — JS module, no declaration file
-import { keyFingerprint, sha256Hex } from './_crypto.js';
+import { getOperatorKeys, keyFingerprint, sha256Hex } from './_crypto.js';
 // @ts-expect-error — JS module, no declaration file
 import { getRedisCredentials } from './_upstash-json.js';
+import { validateUserApiKeyHash } from './_user-api-key.js';
 
 /**
  * Bearer-to-context resolver for the OAuth + MCP edge.
  *
  * U6 of plan 2026-05-10-001 (`feat-pro-mcp-clerk-auth-quota-plan`) introduced
  * the discriminated `McpAuthContext` union — the same `oauth:token:<uuid>`
- * Redis namespace now stores TWO disjoint shapes:
+ * Redis namespace stores three identity types. Claude OAuth records also
+ * carry claude: true for host policy. For operator keys the hash then lives
+ * in { kind: 'env_key', api_key_hash, claude: true }.
  *
  *   Legacy (env-key issued, written by `storeNewTokens` / `storeLegacyToken`
  *   in `api/oauth/token.js`): a bare JSON-string holding either a 64-hex
@@ -21,7 +24,11 @@ import { getRedisCredentials } from './_upstash-json.js';
  *   object carrying the Convex `mcpProTokens` row id and the user id.
  *     stored = { kind: 'pro', userId: 'user_abc', mcpTokenId: 'k57...' }
  *
- * Both shapes coexist forever — there is no migration. Resolver dispatches
+ *   Dashboard key: { kind: 'user_key', api_key_hash: '<sha256>' }.
+ *   Resolve its current owner through the shared key validator on each use;
+ *   MCP applies the same entitlement and quota checks as header-based keys.
+ *
+ * The shapes coexist without a migration. Resolver dispatches
  * on `typeof raw` then on `raw.kind`. Authorization-code / refresh-token
  * issued access tokens also get `oauth:tokenfam:<uuid>`; when
  * `oauth:famrev:<family_id>` exists, the resolver rejects that bearer so
@@ -41,14 +48,26 @@ async function fetchOAuthValue(key) {
   const creds = getRedisCredentials();
   if (!creds) return null;
 
+  // Deliberately cross-deployment namespace (#7674): oauth:token/tokenfam/
+  // famrev state is per-principal credential material, and BOTH sides of it
+  // bypass the shared helpers — api/oauth/token.ts writes through its own
+  // raw fetchers, this file reads through a raw GET. Keeping both bare (like
+  // entitlements:* in server/_shared/entitlement-check.ts, P2-3) preserves
+  // production-issued bearer resolution on preview deployments without
+  // churning the auth surface, so this read must NOT gain the deployment
+  // prefix even though the shared pipeline helpers now prefix app-owned keys
+  // by default.
   const resp = await fetch(`${creds.url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${creds.token}` },
+    headers: { Authorization: `Bearer ${creds.token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   // Throw on HTTP error so callers can distinguish Redis failure (→ 503) from missing token (→ 401).
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
 
   const data = await resp.json();
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Redis malformed response');
+  }
   if (!data.result) return null;
   try { return JSON.parse(data.result); } catch { return null; }
 }
@@ -68,7 +87,7 @@ async function isRefreshFamilyRevoked(familyId) {
 // Legacy: 16-char fingerprint for client_credentials tokens (backward compat)
 export async function resolveApiKeyFromFingerprint(fingerprint) {
   if (typeof fingerprint !== 'string' || !fingerprint) return null;
-  const validKeys = (process.env.WORLDMONITOR_VALID_KEYS || '').split(',').filter(Boolean);
+  const validKeys = getOperatorKeys();
   for (const k of validKeys) {
     if (await keyFingerprint(k) === fingerprint) return k;
   }
@@ -78,7 +97,7 @@ export async function resolveApiKeyFromFingerprint(fingerprint) {
 // New: full SHA-256 (64 hex chars) for authorization_code / refresh_token issued tokens
 export async function resolveApiKeyFromHash(fullHash) {
   if (typeof fullHash !== 'string' || fullHash.length !== 64) return null;
-  const validKeys = (process.env.WORLDMONITOR_VALID_KEYS || '').split(',').filter(Boolean);
+  const validKeys = getOperatorKeys();
   for (const k of validKeys) {
     if (await sha256Hex(k) === fullHash) return k;
   }
@@ -90,6 +109,7 @@ export async function resolveApiKeyFromHash(fullHash) {
  *
  *   { kind: 'env_key', apiKey: string }
  *   | { kind: 'pro',   userId: string, mcpTokenId: string }
+ *   | { kind: 'user_key', userId: string }
  *   | null
  *
  * Branch logic:
@@ -129,12 +149,26 @@ export async function resolveBearerToContext(token) {
     return apiKey ? { kind: 'env_key', apiKey } : null;
   }
 
+  const host = raw.claude === true ? { claude: true } : {};
+  if (raw.kind === 'env_key' && raw.claude === true) {
+    const apiKey = await resolveApiKeyFromHash(raw.api_key_hash);
+    return apiKey ? { kind: 'env_key', apiKey, ...host } : null;
+  }
+
+  if (raw && typeof raw === 'object' && raw.kind === 'user_key') {
+    const result = await validateUserApiKeyHash(raw.api_key_hash);
+    if (!result.ok && result.status === 503) throw new Error('API key validation unavailable');
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp';
+    return result.ok ? { kind: 'user_key', userId: result.userId, scope, ...host } : null;
+  }
+
   // New Pro object shape — defensive shape-check before trusting.
   if (raw && typeof raw === 'object' && raw.kind === 'pro') {
     const userId = typeof raw.userId === 'string' ? raw.userId : '';
     const mcpTokenId = typeof raw.mcpTokenId === 'string' ? raw.mcpTokenId : '';
     if (!userId || !mcpTokenId) return null;
-    return { kind: 'pro', userId, mcpTokenId };
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp_pro';
+    return { kind: 'pro', userId, mcpTokenId, scope, ...host };
   }
 
   // Unknown / future / malformed shape → null (no implicit pass-through).

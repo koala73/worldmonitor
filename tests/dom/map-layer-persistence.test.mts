@@ -1,11 +1,13 @@
 /**
- * The persistence proof behind the WebMCP cancellation gate (#7186).
+ * The persistence proof behind the WebMCP cancellation gate (#7186, #7320).
  *
  * `WEBMCP_TOOL_CANCELLATION_POLICY` classifies `set_map_layers` as
  * 'cancellation-required', so it is refused outright when the browser cannot
- * deliver a target-side AbortSignal. That justification rests on
- * one concrete claim: applying a map-layer change writes STORAGE_KEYS.mapLayers
- * to local storage, so a phantom completion outlives the session.
+ * deliver a target-side AbortSignal. `open_search_result` is result-dependent:
+ * a persistent layer result is refused for the same reason, while a view-state
+ * result is not. That justification rests on one concrete claim: applying a
+ * map-layer change writes STORAGE_KEYS.mapLayers to local storage, so a
+ * phantom completion outlives the session.
  *
  * `tests/webmcp*.test.mjs` stub the final action, so they prove the gate's
  * plumbing and never reach the write. The first tests run the real
@@ -23,6 +25,12 @@ import type { SearchMatch } from '@/components/search-types';
 import { STORAGE_KEYS } from '@/config';
 import { COMMANDS } from '@/config/commands';
 import { saveToStorage } from '@/utils';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+
+vi.mock('@/bootstrap/sentry-defer', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bootstrap/sentry-defer')>(),
+  enqueueSentryCall: vi.fn(),
+}));
 
 function createManager(mapLayers: Record<string, boolean>) {
   const container = document.createElement('div');
@@ -43,6 +51,45 @@ describe('applyMapLayerChange persists map layers', () => {
   beforeEach(() => {
     document.body.replaceChildren();
     localStorage.clear();
+  });
+
+  it.each(['QuotaExceededError', 'SecurityError', 'ignored'])('warns on a %s write and keeps the current view', (failure) => {
+    const layers = { hotspots: false };
+    const manager = createManager(layers);
+    saveToStorage(STORAGE_KEYS.mapLayers, layers);
+    const storage = localStorage;
+    const report = vi.fn();
+    vi.mocked(enqueueSentryCall).mockImplementation(callback => callback({ captureMessage: report } as never));
+    let blocked = true;
+    vi.stubGlobal('localStorage', {
+      getItem: storage.getItem.bind(storage),
+      setItem(key: string, value: string) {
+        if (!blocked || key !== STORAGE_KEYS.mapLayers) return storage.setItem(key, value);
+        if (failure !== 'ignored') throw new DOMException('blocked', failure);
+      },
+    });
+    try {
+      manager.applyMapLayerChange('hotspots', true, 'user');
+      expect(layers.hotspots).toBe(true);
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.mapLayers)!)).toEqual({ hotspots: false });
+      expect(document.querySelector('.toast-notification[role="status"]')).not.toBeNull();
+      document.querySelector('.toast-notification')?.remove();
+      manager.applyMapLayerChange('hotspots', true, 'user');
+      expect(document.querySelector('.toast-notification')).toBeNull();
+      expect(report).toHaveBeenCalledExactlyOnceWith('Map layer preference not saved', {
+        level: 'warning', tags: { stage: failure === 'ignored' ? 'readback' : 'write' },
+      });
+      blocked = false;
+      manager.applyMapLayerChange('hotspots', false, failure === 'ignored' ? 'programmatic' : 'user');
+      blocked = true;
+      manager.applyMapLayerChange('hotspots', true, 'user');
+      expect(document.querySelector('.toast-notification')).not.toBeNull();
+      expect(report).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.mocked(enqueueSentryCall).mockReset();
+      vi.unstubAllGlobals();
+      manager.destroy();
+    }
   });
 
   it('writes the updated layer set to STORAGE_KEYS.mapLayers', () => {
@@ -123,8 +170,10 @@ describe('open_search_result persists an executable layer result', () => {
       runWithAgentAnalyticsSuppressed: (callback) => callback(),
       suppressNextAgentPanelView: vi.fn(),
       resolveExecutableNewsPanel: vi.fn(() => null),
+      openArticle: vi.fn(() => true),
       saveToStorage,
       setTheme: vi.fn(),
+      openExternalLink: vi.fn(),
       setTimeout: (callback, delay) => setTimeout(callback, delay),
       clearTimeout: (timer) => clearTimeout(timer),
     });
@@ -138,6 +187,7 @@ describe('open_search_result persists an executable layer result', () => {
       getAuthContext: () => 'anonymous:settled:free',
       getVariant: () => 'full',
       isMatchExecutable: () => true,
+      isPanelCurrentlyEnabled: () => false,
       selectMatch: (candidate, signal) => dispatcher.selectProgrammaticMatch(
         candidate,
         () => candidate,
@@ -151,12 +201,14 @@ describe('open_search_result persists an executable layer result', () => {
       cancelPendingSelection: () => dispatcher.cancelPendingProgrammaticSelection(),
     });
 
-    const response = await controller.search('conflicts', 'all', 10);
+    const host = new AbortController();
+    const response = await controller.search('conflicts', 'all', 10, host.signal);
     const issued = response.results[0];
     if (!issued) throw new Error('Expected an issued conflicts search result');
+    expect(issued.executable).toBe(true);
     expect(localStorage.getItem(STORAGE_KEYS.mapLayers)).toBeNull();
 
-    await expect(controller.open(issued.key, async () => {})).resolves.toStrictEqual({
+    await expect(controller.open(issued.key, async () => {}, host.signal)).resolves.toStrictEqual({
       ok: true,
       status: 'opened',
       type: 'command',

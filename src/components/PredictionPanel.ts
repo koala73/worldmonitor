@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import type { PredictionMarket } from '@/services/prediction';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
-import { t } from '@/services/i18n';
+import { getLocale, t } from '@/services/i18n';
 
 export class PredictionPanel extends Panel {
   constructor() {
@@ -37,7 +37,7 @@ export class PredictionPanel extends Panel {
         const noPercent = 100 - yesPercent;
         const volumeStr = this.formatVolume(p.volume);
 
-        const safeUrl = sanitizeUrl(p.url || '');
+        const safeUrl = sanitizeUrl((p.source === 'kalshi' ? p.displayUrl ?? p.url : p.url) || '');
         const titleHtml = safeUrl
           ? `<a href="${safeUrl}" target="_blank" rel="noopener" class="prediction-question prediction-link">${escapeHtml(p.title)}</a>`
           : `<div class="prediction-question">${escapeHtml(p.title)}</div>`;
@@ -46,7 +46,7 @@ export class PredictionPanel extends Panel {
         if (p.endDate) {
           const d = new Date(p.endDate);
           if (Number.isFinite(d.getTime())) {
-            expiryStr = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+            expiryStr = d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
           }
         }
 

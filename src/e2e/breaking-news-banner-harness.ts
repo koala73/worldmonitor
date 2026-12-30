@@ -21,6 +21,7 @@ const SAMPLE_ALERTS: BreakingAlert[] = [
     timestamp: new Date(),
     origin: 'rss_alert',
     link: 'https://example.com/reuters',
+    corroboration: { state: 'corroborated', publishers: 3 },
   },
   {
     id: 'harness-aljazeera',
@@ -30,6 +31,7 @@ const SAMPLE_ALERTS: BreakingAlert[] = [
     timestamp: new Date(),
     origin: 'rss_alert',
     link: 'https://example.com/aljazeera',
+    corroboration: { state: 'corroborated', publishers: 2 },
   },
   {
     id: 'harness-miit',
@@ -39,6 +41,7 @@ const SAMPLE_ALERTS: BreakingAlert[] = [
     timestamp: new Date(),
     origin: 'rss_alert',
     link: 'https://example.com/miit',
+    corroboration: { state: 'unknown' },
   },
 ];
 
@@ -47,7 +50,7 @@ window.__breakingNewsBannerHarness = { ready: false, layout: 'overlay' };
 const englishResourcesReady = new Promise<void>((resolve) => {
   window.addEventListener(I18N_RESOURCES_LOADED_EVENT, () => resolve(), { once: true });
 });
-await initI18n();
+await initI18n({ waitForFullTranslation: true });
 if (t('components.intelligenceFindings.time.justNow').startsWith('components.')) {
   await englishResourcesReady;
 }

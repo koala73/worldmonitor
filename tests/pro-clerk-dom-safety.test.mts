@@ -114,14 +114,6 @@ async function loadClerkServiceWithFailedLoad(): Promise<{
   ensureClerk(): Promise<unknown>;
 }> {
   const stubSources: Record<string, string> = {
-    '@clerk/clerk-js': `
-      export class Clerk {
-        async load() {
-          globalThis.__proClerkLoadHarness.loadCalls += 1;
-          throw new Error('simulated Clerk load failure');
-        }
-      }
-    `,
     './clerk-dom-safety': `
       export function protectClerkDomFromTranslators() {
         globalThis.__proClerkLoadHarness.protectionStarts += 1;
@@ -305,9 +297,25 @@ describe('Clerk translator isolation', () => {
       protectionStops: 0,
     };
     const { ensureClerk } = await loadClerkServiceWithFailedLoad();
-
-    await assert.rejects(ensureClerk(), /simulated Clerk load failure/);
-    await assert.rejects(ensureClerk(), /simulated Clerk load failure/);
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const failingClerk = {
+      async load() {
+        globalThis.__proClerkLoadHarness.loadCalls += 1;
+        throw new Error('simulated Clerk load failure');
+      },
+    };
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: { localStorage: {}, Clerk: failingClerk, __internal_ClerkUICtor: function FakeUi() {} },
+    });
+    try {
+      await assert.rejects(ensureClerk(), /simulated Clerk load failure/);
+      await assert.rejects(ensureClerk(), /simulated Clerk load failure/);
+    } finally {
+      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+      else Reflect.deleteProperty(globalThis, 'window');
+    }
     assert.deepEqual(globalThis.__proClerkLoadHarness, {
       loadCalls: 2,
       protectionStarts: 2,

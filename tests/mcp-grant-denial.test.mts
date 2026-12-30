@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 
 import {
   classifyGrantDenial,
+  grantClientDisplay,
+  grantArrivalOpensSignUp,
   describeGrantDelay,
   grantErrorMessage,
   grantErrorTitle,
@@ -326,7 +328,7 @@ describe('mcp-grant page routes denials through the shared classifier', () => {
 
     const html = readFileSync(resolve(root, 'mcp-grant.html'), 'utf8');
     assert.match(html, /<main class="card" id="card">/);
-    assert.match(html, /<h1 class="client-name"><span id="clientName"><\/span> wants access<\/h1>/);
+    assert.match(html, /<h1 class="client-name"><span id="clientName"><\/span><span id="consentAction"> wants access<\/span><\/h1>/);
     assert.match(html, /<h1 class="client-name" id="errorTitle"/);
     assert.match(html, /id="mintError" role="alert"/);
     assert.match(html, /id="errorTitle"/);
@@ -435,5 +437,45 @@ describe('inline-wait budget (#5622 review)', () => {
 
   it('the page routes the too-long case to the manual retry instead of sleeping', () => {
     assert.match(pageSource, /if \(!shouldWaitInline\(waitMs\)\)/);
+  });
+});
+
+// #9244 — a CIMD client's consent card adds the host that published its
+// metadata document. A DCR context carries no `client_host` and must render
+// without the publisher line.
+describe('grantClientDisplay', () => {
+  it('shows the client_id host for a CIMD loopback flow', () => {
+    assert.deepEqual(
+      grantClientDisplay({ client_name: 'Claude Code', redirect_host: 'localhost', client_host: 'claude.ai' }),
+      { clientIdHost: 'claude.ai' },
+    );
+  });
+
+  it('shows the client_id host for a hosted CIMD callback', () => {
+    assert.deepEqual(
+      grantClientDisplay({ client_name: 'Linear', redirect_host: 'linear.app', client_host: 'linear.app' }),
+      { clientIdHost: 'linear.app' },
+    );
+  });
+
+  it('returns null for a DCR context or malformed fields', () => {
+    assert.deepEqual(grantClientDisplay({ client_name: 'Claude', redirect_host: 'claude.ai' }), { clientIdHost: null });
+    assert.deepEqual(
+      grantClientDisplay({ client_name: 'x', redirect_host: 'y', client_host: '' }),
+      { clientIdHost: null },
+    );
+  });
+});
+
+describe('grantArrivalOpensSignUp — OpenID Connect prompt=create', () => {
+  it('opens sign-up when /oauth/authorize forwarded prompt=create', () => {
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1&prompt=create'), true);
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1&surface=chatgpt&prompt=create'), true);
+  });
+
+  it('opens sign-in otherwise', () => {
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1'), false);
+    assert.equal(grantArrivalOpensSignUp('?nonce=n1&prompt=login'), false);
+    assert.equal(grantArrivalOpensSignUp(''), false);
   });
 });

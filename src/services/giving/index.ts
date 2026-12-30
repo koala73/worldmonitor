@@ -1,7 +1,7 @@
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import type { GetGivingSummaryResponse as ProtoResponse } from '@/generated/client/worldmonitor/giving/v1/service_client';
 import { createCircuitBreaker } from '@/utils';
-import { getBootstrapHydrationState, getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { GivingServiceClient } from '@/services/generated-rpc-clients';
 import {
   EMPTY_PROTO_RESPONSE,
@@ -9,7 +9,6 @@ import {
   GIVING_STALE_CEILING_MS,
   classifyGivingResponse,
   isCacheableGivingResponse,
-  resolveGivingHydration,
   resolveGivingRefresh,
 } from './model';
 import type {
@@ -36,25 +35,20 @@ let lastRefreshFailure: GivingRefreshFailure | null = null;
 let fetchPromise: Promise<GivingFetchResult> | null = null;
 
 export async function fetchGivingSummary(): Promise<GivingFetchResult> {
-  const now = Date.now();
-  const hydrated = getHydratedData('giving') as ProtoResponse | undefined;
-  if (hydrated) {
-    const hydration = resolveGivingHydration(
-      hydrated,
-      getBootstrapHydrationState().tiers.slow.source,
-      now,
-    );
-    if (hydration.lastGood) lastGoodSnapshot = hydration.lastGood;
-    lastRefreshFailure = hydration.refreshFailure;
-    if (hydration.immediateResult) return hydration.immediateResult;
-  }
-
   if (fetchPromise) return fetchPromise;
 
   fetchPromise = (async (): Promise<GivingFetchResult> => {
     let nonV2Refresh: ProtoResponse | null = null;
     const response = await breaker.execute(async () => {
       let responseFailure: GivingRefreshFailure | null = null;
+      // giving is an on-demand key: its public per-key URL serves the current
+      // seed through the CDN. A v2 snapshot from it is a successful refresh;
+      // anything else falls through to the RPC, which classifies the failure.
+      const published = (await ensureHydrated('giving')) as ProtoResponse | undefined;
+      if (published && classifyGivingResponse(published).kind === 'v2') {
+        lastRefreshFailure = null;
+        return published;
+      }
       try {
         const fresh = await client.getGivingSummary({
           platformLimit: 0,

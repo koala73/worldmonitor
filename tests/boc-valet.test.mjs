@@ -45,6 +45,12 @@ test('policy-rate history keeps the current overnight target and does not invent
   assert.equal(policy.observationCount, 5);
 });
 
+test('Valet rows dated on a day that does not exist are skipped', () => {
+  const badDay = (doc) => ({ ...doc, observations: doc.observations.map((row) => ({ ...row, d: '2026-02-30' })) });
+  assert.deepEqual(parseValetObservations(badDay(fxDoc)).series, []);
+  assert.equal(parsePolicyRateHistory(badDay(policyDoc)), null);
+});
+
 test('buildBocPayload publishes CAD-per-unit FX, overnight target, and benchmark yields', () => {
   const payload = buildBocPayload({ fxDoc, policyDoc, yieldsDoc, seededAtMs: Date.parse('2026-08-13T21:00:00Z') });
   assert.equal(payload.quoteCurrency, 'CAD');
