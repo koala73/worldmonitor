@@ -645,14 +645,11 @@ describe('CIMD — rejected documents and client_ids', () => {
     }
   });
 
-  // Every case above drives the CIMD branch. The DCR branch is the one
-  // api/oauth/authorize.js reaches for a dynamically registered client, and
-  // until now it was a bare `redirect_uris.includes(...)`: whatever
-  // registration accepted at the time, the authorization endpoint honoured
-  // forever. A client registered before registration learned to refuse a
-  // fragment still has one stored, and the consent POST would have delivered
-  // the code to it (authorize.js builds the redirect with searchParams.set,
-  // which keeps the fragment).
+  // Every case above drives the CIMD branch. The DCR branch used to be a bare
+  // `redirect_uris.includes(...)`, leaving any direct caller of
+  // clientAllowsRedirectUri to honour whatever registration happened to store.
+  // Re-checking fragments and credentials here provides defense-in-depth
+  // alongside the authorization/grant endpoints' isAllowedRedirectUri check.
   describe('dynamically registered clients (no CIMD document)', () => {
     const dcrClient = (...redirect_uris) => ({ client_id: 'dcr-client', redirect_uris });
 

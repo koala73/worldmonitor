@@ -410,12 +410,11 @@ export function clientAllowsRedirectUri(client, redirectUri) {
   const uris = Array.isArray(client.redirect_uris) ? client.redirect_uris : [];
   if (!client.cimd) {
     if (!uris.includes(redirectUri)) return false;
-    // Registration refuses a fragment or credentials (isAllowedRedirectUri in
-    // ./_redirect-uri.js), but a client registered before it did still has one
-    // stored, and api/oauth/authorize.js reaches this branch with nothing else
-    // between it and the redirect. Re-check the same three components the CIMD
-    // branch below refuses, so the authorization endpoint fails closed rather
-    // than relying on what registration happened to accept at the time.
+    // Registration and the authorization/grant endpoints enforce
+    // isAllowedRedirectUri (./_redirect-uri.js), which refuses fragments and
+    // credentials. Re-check the same three components here as defense-in-depth
+    // so any direct caller of clientAllowsRedirectUri also fails closed on a
+    // stored redirect_uri rather than relying on what registration accepted.
     // RFC 6749 §3.1.2: a redirection endpoint URI MUST NOT carry a fragment.
     // Look for the '#' itself: URL.hash is empty for a bare trailing one.
     // Every registered value is parseable — the hosted allowlist entries are
