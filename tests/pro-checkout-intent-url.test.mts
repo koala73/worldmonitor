@@ -192,6 +192,12 @@ describe('stripCheckoutIntentFromSearch', () => {
 });
 
 describe('buildCheckoutReturnUrl', () => {
+  it('leaves the display-only review page after the buyer chooses checkout', () => {
+    const url = new URL(buildCheckoutReturnUrl('https://www.worldmonitor.app/pro?billing=annual&review=pro', 'picked'));
+    assert.equal(url.searchParams.has('review'), false);
+    assert.equal(parseCheckoutIntentFromSearch(url.search)?.productId, 'picked');
+  });
+
   it('appends checkout params to a clean current URL', () => {
     const returnUrl = buildCheckoutReturnUrl('https://worldmonitor.app/pro', 'pro_monthly');
     const url = new URL(returnUrl);

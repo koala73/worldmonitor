@@ -104,7 +104,7 @@ test('pricing chat keeps the selected plan across a general billing question', a
     await input.press('Enter');
   }
   await expect(chat.getByRole('log')).toContainText('Cancel anytime');
-  await expect(chat.getByRole('link').last()).toHaveAttribute('href', '/pro?billing=annual#plan-proBusiness');
+  await expect(chat.getByRole('link').last()).toHaveAttribute('href', '/pro?billing=annual&review=proBusiness');
 });
 
 test('pricing chat leaves the rightmost checkout button clickable on a small laptop', async ({ page }) => {
@@ -143,7 +143,7 @@ for (const [path, width] of [['/', 390], ['/pro#pricing', 1440]] as const) {
     await input.press('Enter');
     await expect(chat.getByRole('log')).toContainText('$359.99');
     const annual = chat.getByRole('link', { name: 'Review Pro annually' }).last();
-    await expect(annual).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
+    await expect(annual).toHaveAttribute('href', '/pro?billing=annual&review=pro');
     await expect(annual).toBeInViewport();
     expect(await chat.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.keyboard.press('Escape');
@@ -151,9 +151,9 @@ for (const [path, width] of [['/', 390], ['/pro#pricing', 1440]] as const) {
     expect(requests).toEqual([]);
     await launcher.click();
     await annual.click();
-    await expect(page).toHaveURL(ORIGIN + '/pro?billing=annual#plan-pro');
+    await expect(page).toHaveURL(ORIGIN + '/pro?billing=annual&review=pro');
     await expect(chat).toBeHidden();
-    await expect(page.locator('#plan-pro')).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Review your plan' })).toBeInViewport();
   });
 }
 
@@ -180,22 +180,42 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.locator('#pricing').getByRole('button', { name: /^Annual/ }).click();
     const card = page.locator('#plan-pro');
     const link = card.getByRole('link', { name: 'Copy plan link · Pro', exact: true });
-    await expect(link).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
+    await expect(link).toHaveAttribute('href', '/pro?billing=annual&review=pro');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await link.click();
     await expect(link).toHaveText('Link copied');
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toBe(ORIGIN + '/pro?billing=annual#plan-pro');
+    expect(copied).toBe(ORIGIN + '/pro?billing=annual&review=pro');
     await page.goto(copied);
-    await expect(card.getByRole('heading')).toBeInViewport();
-    await expect(card).toHaveAttribute('aria-current', 'true');
-    await expect(card.locator('[data-price-amount]')).toHaveText('$359.99');
+    const order = page.getByRole('main');
+    await expect(order.getByRole('heading', { name: 'Review your plan' })).toBeVisible();
+    await expect(page.locator('#pricing')).toHaveCount(0);
+    await expect(order).toContainText('Personal license');
+    await expect(order).toContainText('$359.99');
+    await expect(order.locator('[data-checkout-consent] a')).toHaveCount(2);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await card.getByRole('button', { name: 'Get Started' }).click();
+    await expect(order.getByRole('button', { name: 'Continue to checkout' })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await order.getByRole('button', { name: 'Continue to checkout' }).click();
     const review = page.getByRole('dialog', { name: 'Continue to checkout' });
     await expect(review).toContainText('Pro · $359.99/yr USD');
     await review.getByRole('button', { name: 'Cancel' }).click();
     await expect(review).toHaveCount(0);
+
+    await order.getByRole('radio', { name: /Monthly/ }).check();
+    await expect(page).toHaveURL(ORIGIN + '/pro?billing=monthly&review=pro');
+    await order.getByRole('button', { name: 'Continue to checkout' }).click();
+    await expect(review).toContainText('Pro · $39.99/mo USD');
+    await review.getByRole('button', { name: /Create account/ }).click();
+    const catalog = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
+    const pro = catalog.find((tier: { localeKey: string }) => tier.localeKey === 'pro');
+    await expect(page.locator('body')).toHaveAttribute('data-signup-product', pro.monthlyProductId);
+    await page.goto(copied);
+    await page.getByRole('link', { name: 'Compare plans' }).click();
+    await expect(page).toHaveURL(ORIGIN + '/pro?billing=annual#plan-pro');
+    await expect(card.getByRole('heading')).toBeInViewport();
+    await expect(card).toHaveAttribute('aria-current', 'true');
+    await expect(card.locator('[data-price-amount]')).toHaveText('$359.99');
 
     // Only the fragment changes. A manual choice on Pro must not override
     // the annual API Starter link opened in the same document.
@@ -209,12 +229,58 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await api.getByRole('button', { name: 'Get Started' }).click();
     await expect(review).toContainText('API Starter · $899.99/yr USD');
     await review.getByRole('button', { name: /Create account/ }).click();
-    const tiers = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
-    const apiTier = tiers.find((tier: { localeKey: string }) => tier.localeKey === 'api');
+    const apiTier = catalog.find((tier: { localeKey: string }) => tier.localeKey === 'api');
     await expect(page.locator('body')).toHaveAttribute('data-signup-product', apiTier.annualProductId);
     expect(checkoutRequests).toEqual([]);
   });
 }
+
+test('review keeps the live catalog and locale when billing changes', async ({ page }) => {
+  await serveBuiltPro(page);
+  const tiers = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));
+  const tier = tiers.find((item: { localeKey: string }) => item.localeKey === 'proBusiness');
+  let loads = 0;
+  await page.route('**/product-catalog', route => {
+    loads++;
+    return route.fulfill({ json: { tiers: [{ ...tier, monthlyPrice: 52, annualPrice: 512 }] } });
+  });
+  await page.goto(ORIGIN + '/pro?billing=annual&review=proBusiness&lang=fr');
+  await expect(page.getByRole('heading', { name: 'Vérifiez votre forfait' })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('$512');
+  const initialLoads = loads;
+  await page.getByRole('radio', { name: /52/ }).check();
+  await expect(page).toHaveURL(ORIGIN + '/pro?billing=monthly&review=proBusiness&lang=fr');
+  expect(loads).toBe(initialLoads);
+  await page.route('**/product-catalog', route => route.fulfill({ json: { tiers: [{ ...tier, annualProductId: null }] } }));
+  await page.goto(ORIGIN + '/pro?billing=annual&review=proBusiness');
+  await expect(page.getByRole('link', { name: 'Compare plans' })).toHaveAttribute('href', '/pro#pricing');
+  await expect(page.getByRole('button')).toHaveCount(0);
+  await page.route('**/product-catalog', route => route.fulfill({ json: { tiers: [] } }));
+  await page.goto(ORIGIN + '/pro?billing=monthly&review=pro');
+  await expect(page.getByRole('link', { name: 'Compare plans' })).toHaveAttribute('href', '/pro#pricing');
+  await expect(page.getByRole('button')).toHaveCount(0);
+});
+
+test('review rejects ambiguous or unavailable plans and never resumes a pasted checkout', async ({ page }) => {
+  await serveBuiltPro(page);
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      Clerk: { user: null, load: async () => { document.body.dataset.auth = 'started'; } },
+      __internal_ClerkUICtor: class {},
+    });
+  });
+  for (const query of ['review=free&billing=monthly', 'review=enterprise&billing=annual',
+    'review=pro&review=api&billing=annual', 'review=pro&billing=monthly&billing=annual',
+    'review=api', 'review=unknown&billing=annual']) {
+    await page.goto(ORIGIN + '/pro?' + query);
+    await expect(page.getByRole('link', { name: 'Compare plans' })).toHaveAttribute('href', '/pro#pricing');
+    await expect(page.getByRole('button', { name: 'Continue to checkout' })).toHaveCount(0);
+  }
+  await page.goto(ORIGIN + '/pro?billing=annual&review=api&price=1&wm_checkout_product=other');
+  await expect(page.getByRole('main')).toContainText('API Starter');
+  await expect(page.getByRole('main')).toContainText('$899.99');
+  await expect(page.locator('body')).not.toHaveAttribute('data-auth', 'started');
+});
 
 test.describe('/pro#pricing lands on the pricing section', () => {
   test.use({ viewport: { width: 1280, height: 800 } });

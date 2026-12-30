@@ -124,6 +124,8 @@ export function buildCheckoutReturnUrl(
   },
 ): string {
   const url = new URL(currentHref);
+  // Only a buyer-initiated auth return should enter the normal resume flow.
+  url.searchParams.delete('review');
   url.searchParams.delete(CHECKOUT_CANCEL_PARAM);
   url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
   url.searchParams.delete(CHECKOUT_ATTEMPT_PARAM);

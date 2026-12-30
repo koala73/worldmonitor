@@ -240,6 +240,16 @@
     "ogDescription": "Pytaj, subskrybuj, buduj na bazie. WM Analyst chat — podsumowanie AI według Twojego harmonogramu (codziennie, dwa razy dziennie lub tygodniowo), konstruktor custom widgetów i MCP dla Claude/GPT — na wszystkich live usługach w jednym koncie."
   },
   "pricing": {
+    "review": {
+      "title": "Sprawdź swój plan",
+      "compare": "Porównaj plany",
+      "unavailable": "Ten plan lub okres rozliczeniowy jest niedostępny. Wybierz plan, aby kontynuować.",
+      "billing": "Okres rozliczeniowy",
+      "included": "Co obejmuje plan",
+      "continue": "Przejdź do płatności",
+      "total": "Przed zapłatą sprawdź podatki, rabaty i kwotę końcową.",
+      "renewal": "Subskrypcja odnawia się automatycznie."
+    },
     "suffixForever": "na zawsze",
     "suffixTailored": "dostosowany do Ciebie",
     "suffixPerMonth": "/mies.",

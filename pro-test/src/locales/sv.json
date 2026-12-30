@@ -240,6 +240,16 @@
     "ogDescription": "Fråga den, prenumerera på den, bygg på den. WM Analyst chat, en AI-sammandrag enligt ditt schema (dagligen, två gånger dagligen eller veckovis), anpassad widgetbyggare och MCP för Claude/GPT — över live-tjänster i ett enda konto."
   },
   "pricing": {
+    "review": {
+      "title": "Granska ditt abonnemang",
+      "compare": "Jämför abonnemang",
+      "unavailable": "Det här abonnemanget eller faktureringsintervallet är inte tillgängligt. Välj ett abonnemang för att fortsätta.",
+      "billing": "Faktureringsintervall",
+      "included": "Det här ingår",
+      "continue": "Gå till betalning",
+      "total": "Kontrollera skatter, rabatter och totalbelopp innan du betalar.",
+      "renewal": "Abonnemanget förnyas automatiskt."
+    },
     "suffixForever": "för alltid",
     "suffixTailored": "anpassad för dig",
     "suffixPerMonth": "/mån",
