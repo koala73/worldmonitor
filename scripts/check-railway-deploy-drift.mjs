@@ -44,7 +44,6 @@ import {
   resolveEnvironmentId,
   resolveRunDeadlineAt,
   runGit,
-  runRailwayApiAsync,
   selectExpectedRepositoryServices,
 } from './railway-cli.mjs';
 import { TRANSIENT_ERROR } from './read-railway-volumes.mjs';
@@ -467,13 +466,7 @@ function isTransientReadFailure(error) {
     || TRANSIENT_ERROR.test(error?.stderr ?? '');
 }
 
-/**
- * Run one read-only inventory call, repeating it once after a transient failure.
- *
- * Five scheduled runs in December 2026 failed before checking any service
- * because one such call timed out or returned an unreadable body. Both attempts
- * share the run deadline, and the last failure is thrown.
- */
+/** Run one read-only inventory call, repeating it once after a transient failure. */
 export async function retryInventoryRead(read, {
   operation,
   timeoutMs,
@@ -1095,7 +1088,6 @@ async function main() {
     services,
     readDeep: (service) => readAllDeployments(service, environmentId, {
       maxRecords: DEEP_DEPLOYMENT_WINDOW,
-      api: runRailwayApiAsync,
       deadline: deepPassDeadlineAt,
     }),
     reclassify: classifyFrom,

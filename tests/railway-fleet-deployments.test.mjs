@@ -91,6 +91,13 @@ describe('Railway CLI child capability boundary', () => {
     assert.deepEqual(httpTimeouts, ['180', '5', String(RAILWAY_CALL_TIMEOUT_MS / 1000)]);
   });
 
+  it('marks a timed-out call so a caller can retry it', () => {
+    assert.throws(
+      () => runRailway(['status'], { env: sourceEnv }, () => ({ status: null, signal: 'SIGTERM' })),
+      { code: 'ETIMEDOUT' },
+    );
+  });
+
   it('applies the allowlist to sync and async Railway children', async () => {
     const childEnvironments = [];
     const deploymentArgs = [];

@@ -138,7 +138,6 @@ export function runRailway(args, options = {}, spawnImpl = spawnSync) {
       RAILWAY_HTTP_TIMEOUT: String(Math.ceil(timeout / 1000)),
     },
   });
-  // `code` and `stderr` let a caller tell a transport failure from an answer.
   if (result.signal) {
     throw Object.assign(
       new Error(`railway ${args.join(' ')} timed out after ${timeout}ms`),
@@ -494,7 +493,7 @@ export async function readAllDeployments(service, environmentId, {
   maxPages = 200,
   maxRecords = Number.POSITIVE_INFINITY,
   excludeStatuses = [],
-  api = runRailwayApi,
+  api = runRailwayApiAsync,
   deadline = Number.POSITIVE_INFINITY,
   now = () => performance.now(),
 } = {}) {

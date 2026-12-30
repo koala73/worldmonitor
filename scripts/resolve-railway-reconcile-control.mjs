@@ -18,7 +18,6 @@ import {
   readDeployments,
   readRepositoryServices,
   resolveEnvironmentId,
-  runRailwayApiAsync,
 } from './railway-cli.mjs';
 import {
   FAILED_STATUSES,
@@ -968,7 +967,6 @@ export async function verifyNoActiveRailwayDeployments({
     try {
       const unsettled = await readAllDeploymentsImpl(service, environmentId, {
         excludeStatuses: SETTLED_STATUSES,
-        api: runRailwayApiAsync,
         deadline: proofDeadline,
         now: monotonicNow,
       });
