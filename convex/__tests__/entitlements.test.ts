@@ -122,6 +122,14 @@ describe("entitlement query", () => {
     expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
     await t.run(ctx => ctx.db.patch(suppression, { reason: "unsubscribe" }));
     expect(await snapshot()).toHaveProperty("emailReconnectRequired", true);
+    // Reconnecting links the account email, so only a block on that address hides the prompt.
+    await t.run(async ctx => {
+      await ctx.db.patch(suppression, { reason: "bounce" });
+      await ctx.db.patch(user, { email: "New@example.com" });
+    });
+    expect(await snapshot()).toHaveProperty("emailReconnectRequired", true);
+    await t.run(ctx => ctx.db.patch(suppression, { normalizedEmail: "new@example.com" }));
+    expect(await snapshot()).not.toHaveProperty("emailReconnectRequired");
     await t.run(ctx => ctx.db.delete(suppression));
     await t.mutation(internal.notificationChannels.setChannelForUser, {
       userId, channelType: "email", email: "owner@example.com", verifiedAccountEmail: "owner@example.com",

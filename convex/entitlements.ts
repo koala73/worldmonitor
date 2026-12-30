@@ -78,12 +78,14 @@ async function needsChannelReconnect(ctx: QueryCtx, userId: string, channelType:
   }
   if (!named) return false;
   if (channel.channelType !== "email") return true;
-  return !await emailBlockedRegardlessOfOwnership(ctx, userId, channel.email);
+  return !await emailBlockedAfterRelink(ctx, userId, channel.email);
 }
 
-async function emailBlockedRegardlessOfOwnership(ctx: QueryCtx, userId: string, address: string | undefined) {
+async function emailBlockedAfterRelink(ctx: QueryCtx, userId: string, legacyAddress: string | undefined) {
   const user = await ctx.db.query("users").withIndex("by_userId", q => q.eq("userId", userId)).first();
   if (user?.alertsEmailOptOut === true) return true;
+  // Relinking stores the account email, which may differ from the legacy address.
+  const address = user?.email?.trim() || legacyAddress;
   const suppression = address ? await findEmailSuppression(ctx, address) : null;
   return isSuppressionReasonBlocked(suppression?.reason, "transactional");
 }
