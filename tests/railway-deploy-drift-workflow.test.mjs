@@ -50,7 +50,7 @@ function gitRevision(revision) {
 }
 
 function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog }) {
-  const { appendFileSync, readFileSync: readFixture } = require('node:fs');
+  const { appendFileSync, existsSync, readFileSync: readFixture } = require('node:fs');
 
   const repository = 'koala73/worldmonitor';
   const manifest = JSON.parse(readFixture(`${fixtureRoot}/scripts/railway-native-autodeploy-fleet.json`, 'utf8'));
@@ -92,6 +92,7 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
     };
   };
   const deployments = (service) => {
+    if (mode === 'deep-history' && service.id === targetServiceId) return [];
     if (mode === 'deploy-drift' && service.id === targetServiceId) {
       return [
         {
@@ -119,16 +120,34 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
     }];
   };
 
-  if (!['healthy', 'config-drift', 'deploy-drift', 'fleet-unavailable'].includes(mode)) {
+  // Log one inventory call and say whether it is the first of its kind.
+  const isFirstCall = (name) => {
+    const seen = existsSync(queryLog) && readFixture(queryLog, 'utf8').split('\n').includes(name);
+    appendFileSync(queryLog, `${name}\n`);
+    return !seen;
+  };
+
+  if (![
+    'healthy', 'config-drift', 'deploy-drift', 'fleet-unavailable', 'flaky-inventory', 'unauthorized', 'deep-history',
+  ].includes(mode)) {
     fail(`unexpected fake Viewer token ${JSON.stringify(mode)}`);
   } else if (args[0] === 'service' && args[1] === 'list') {
-    if (requireProject()) {
+    const first = isFirstCall('service list');
+    if (mode === 'unauthorized') {
+      fail('Unauthorized. Please check that your RAILWAY_API_TOKEN is valid and has access to the resource you\'re trying to use.');
+    } else if (mode === 'flaky-inventory' && first) {
+      fail('error decoding response body');
+    } else if (requireProject()) {
       writeJson(manifest.services.map((service) => ({
         ...service,
         source: { repo: repository, image: null },
       })));
     }
   } else if (args[0] === 'status') {
+    if (isFirstCall('status') && mode === 'flaky-inventory') {
+      process.stdout.write('{"environments":{"edges":[');
+      return;
+    }
     writeJson({
       environments: { edges: [{ node: { id: 'environment-1', name: 'production' } }] },
     });
@@ -167,6 +186,32 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
         fail('fleet query unavailable');
         return;
       }
+      if (variables.input.serviceId) {
+        // Railway answers with at most 100 rows whatever `first` asks for. The
+        // failed build that explains the drift sits on the second page.
+        const page = variables.after === 'deep-page-2' ? 2 : 1;
+        const row = (id, status, createdAt, commitHash) => ({
+          node: {
+            id, serviceId: variables.input.serviceId, status, createdAt, meta: commitHash ? { commitHash } : {},
+          },
+        });
+        writeJson({
+          data: {
+            deployments: {
+              pageInfo: { hasNextPage: page === 1, endCursor: page === 1 ? 'deep-page-2' : null },
+              edges: page === 1
+                ? Array.from({ length: 100 }, (_, index) => (
+                  row(`skipped-${index}`, 'SKIPPED', '2029-12-31T00:00:00.000Z')
+                ))
+                : [
+                  row('failed-head', 'FAILED', '2029-12-30T00:00:00.000Z', headSha),
+                  row('running-previous', 'SUCCESS', '2029-12-29T00:00:00.000Z', previousSha),
+                ],
+            },
+          },
+        });
+        return;
+      }
       writeJson({
         data: {
           deployments: {
@@ -190,11 +235,12 @@ function fakeRailwayCli({ repoRoot: fixtureRoot, headSha, previousSha, queryLog 
     } else {
       fail('unexpected Railway GraphQL document');
     }
-  } else if (args[0] === 'deployment' && args[1] === 'list' && mode === 'fleet-unavailable') {
+  } else if (args[0] === 'deployment' && args[1] === 'list'
+    && (mode === 'fleet-unavailable' || mode === 'deep-history')) {
     // Skipped pushes fill the whole window, so the list alone never names the
-    // serving image.
+    // serving image. Railway caps the list at 100 rows whatever --limit asks.
     if (requireProject()) {
-      writeJson(Array.from({ length: 50 }, (_, index) => ({
+      writeJson(Array.from({ length: Math.min(100, Number(argument('--limit'))) }, (_, index) => ({
         id: `skipped-${argument('--service')}-${index}`,
         status: 'SKIPPED',
         createdAt: '2000-01-01T00:00:00.000Z',
@@ -408,6 +454,56 @@ describe('Railway Native Deploy Health workflow', () => {
       assert.doesNotMatch(result.stderr, /NO_BUILD_IN_WINDOW/);
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /Every service this repository deploys is running/);
+    } finally {
+      rmSync(fixture.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('retries an inventory read that failed once and still reports a healthy fleet', () => {
+    const check = stepNamed(
+      workflow.jobs.monitor,
+      'Check Railway deployment configuration and drift',
+    );
+    const fixture = createProbeFixture();
+    try {
+      const result = executeWorkflowShell(check.run, fixture, { mode: 'flaky-inventory' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /Every service this repository deploys is running/);
+      const calls = readFileSync(fixture.queryLog, 'utf8').trim().split('\n');
+      assert.equal(calls.filter((call) => call === 'service list').length, 2);
+      assert.equal(calls.filter((call) => call === 'status').length, 2);
+    } finally {
+      rmSync(fixture.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('fails on the first unauthorized inventory read without a retry', () => {
+    const check = stepNamed(
+      workflow.jobs.monitor,
+      'Check Railway deployment configuration and drift',
+    );
+    const fixture = createProbeFixture();
+    try {
+      const result = executeWorkflowShell(check.run, fixture, { mode: 'unauthorized' });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Unauthorized/);
+      assert.equal(readFileSync(fixture.queryLog, 'utf8'), 'service list\n');
+    } finally {
+      rmSync(fixture.directory, { recursive: true, force: true });
+    }
+  });
+
+  it('pages the deep read past the 100 rows Railway returns per request', () => {
+    const check = stepNamed(
+      workflow.jobs.monitor,
+      'Check Railway deployment configuration and drift',
+    );
+    const fixture = createProbeFixture();
+    try {
+      const result = executeWorkflowShell(check.run, fixture, { mode: 'deep-history' });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /\[BUILD_FAILED\]/, 'the failed build is on the second page');
+      assert.match(result.stderr, /Deepened 1 service.*1 reclassified, 0 failed/);
     } finally {
       rmSync(fixture.directory, { recursive: true, force: true });
     }

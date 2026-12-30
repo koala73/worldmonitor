@@ -27,6 +27,7 @@ import {
   readRepeatedArguments,
   resolveComparisonHead,
   resolveOriginMainRelation,
+  retryInventoryRead,
   summarizeDeployDrift,
   summarizeStrictDeployDrift,
 } from '../scripts/check-railway-deploy-drift.mjs';
@@ -1441,5 +1442,71 @@ describe('unknown-source rejections', () => {
     });
     assert.equal(result.verdict, 'REJECTED_PUSH');
     assert.equal(result.runningSha, PREVIOUS);
+  });
+});
+
+describe('Railway inventory read retry', () => {
+  const railwayFailure = (stderr) => Object.assign(new Error(`railway status failed (1): ${stderr}`), { stderr });
+  const timeout = () => Object.assign(new Error('railway status timed out after 60000ms'), { code: 'ETIMEDOUT' });
+  const run = (read, { deadlineAt = 780_000 } = {}) => {
+    const clock = { now: 0 };
+    const pauses = [];
+    const promise = retryInventoryRead((options) => read(options, clock), {
+      operation: 'reading the inventory',
+      timeoutMs: 60_000,
+      deadlineAt,
+      monotonicNow: () => clock.now,
+      sleep: async (ms) => { pauses.push(ms); clock.now += ms; },
+    });
+    return { promise, pauses };
+  };
+
+  it('retries a timeout once, bounded by the time left in the run', async () => {
+    const timeouts = [];
+    const { promise, pauses } = run(({ timeoutMs }, clock) => {
+      timeouts.push(timeoutMs);
+      if (timeouts.length > 1) return 'environment-1';
+      clock.now += timeoutMs;
+      throw timeout();
+    }, { deadlineAt: 80_000 });
+    assert.equal(await promise, 'environment-1');
+    assert.deepEqual(timeouts, [60_000, 80_000 - 60_000 - pauses[0]]);
+  });
+
+  it('fails with the second error when both attempts fail', async () => {
+    let calls = 0;
+    const { promise } = run(() => {
+      calls += 1;
+      throw railwayFailure(`error decoding response body (${calls})`);
+    });
+    await assert.rejects(promise, /error decoding response body \(2\)/);
+    assert.equal(calls, 2);
+  });
+
+  it('does not start a second attempt after the run deadline', async () => {
+    let calls = 0;
+    const { promise } = run(({ timeoutMs }, clock) => {
+      calls += 1;
+      clock.now += timeoutMs;
+      throw timeout();
+    }, { deadlineAt: 62_000 });
+    await assert.rejects(promise, /timed out after 60000ms/);
+    assert.equal(calls, 1);
+  });
+
+  it('does not retry an answer that a second read cannot change', async () => {
+    for (const error of [
+      railwayFailure('Unauthorized. Please login with `railway login`'),
+      railwayFailure('You do not have access to this resource.'),
+      new Error('no environment named production in this Railway project (saw none)'),
+    ]) {
+      let calls = 0;
+      const { promise } = run(() => {
+        calls += 1;
+        throw error;
+      });
+      await assert.rejects(promise, error);
+      assert.equal(calls, 1, error.message);
+    }
   });
 });

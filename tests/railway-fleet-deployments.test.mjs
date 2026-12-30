@@ -693,6 +693,56 @@ describe('fleet paging', () => {
     assert.deepEqual(result.unresolved, ['a', 'b'], 'the caller has to read every partial history directly');
   });
 
+  it('reads the same number of records when Railway returns 100 per request', async () => {
+    // Railway returned 100 rows for `first: 500` on 2026-12-30. The one service
+    // still missing appears at record 2,501.
+    let served = 0;
+    const api = (_query, { first }) => {
+      const start = served;
+      served += Math.min(first, 100);
+      return {
+        deployments: {
+          edges: Array.from({ length: served - start }, (_, index) => ({
+            node: {
+              id: `d-${start + index}`,
+              ...node(start + index < 2500 ? 'a' : 'b', 'SUCCESS', '2026-08-04T10:00:00Z', 'aaa'),
+            },
+          })),
+          pageInfo: { hasNextPage: true, endCursor: `cursor-${served}` },
+        },
+      };
+    };
+    const result = await readFleetDeployments({
+      projectId: 'p', environmentId: 'e', serviceIds: ['a', 'b'], notBefore: HEAD_AT,
+      api, accumulatorFactory: createFleetAccumulator,
+    });
+    assert.deepEqual(result.unresolved, []);
+    assert.equal(result.records, 2600);
+  });
+
+  it('stops at the record budget whatever the page size is', async () => {
+    for (const rowsPerPage of [100, 500]) {
+      let pages = 0;
+      const api = () => {
+        pages += 1;
+        return {
+          deployments: {
+            edges: Array.from({ length: rowsPerPage }, (_, index) => ({
+              node: { id: `d-${pages}-${index}`, ...node('a', 'SUCCESS', '2026-08-04T10:00:00Z', 'aaa') },
+            })),
+            pageInfo: { hasNextPage: true, endCursor: `cursor-${pages}` },
+          },
+        };
+      };
+      const result = await readFleetDeployments({
+        projectId: 'p', environmentId: 'e', serviceIds: ['a', 'b'], notBefore: HEAD_AT,
+        api, accumulatorFactory: createFleetAccumulator,
+      });
+      assert.equal(result.records, 5000, `${rowsPerPage} rows per page`);
+      assert.deepEqual(result.unresolved, ['a', 'b']);
+    }
+  });
+
   it('treats a capped but non-exhausted stream as unresolved even when every service appeared', async () => {
     const api = pager([
       page([
@@ -1160,6 +1210,42 @@ describe('fleet read deadline', () => {
       [DEPLOYMENT_READ_DEADLINE_ERROR, DEPLOYMENT_READ_DEADLINE_ERROR],
     );
   });
+
+  it('leaves time for direct reads when the fleet stream is slow', async () => {
+    let clock = 0;
+    let page = 0;
+    const services = [{ id: 'a', name: 'svc-a' }, { id: 'b', name: 'svc-b' }];
+    const result = await readDeploymentsForFleet({
+      services,
+      environment: 'production',
+      environmentId: 'e',
+      projectId: 'p',
+      window: 50,
+      concurrency: 1,
+      notBefore: HEAD_AT,
+      accumulatorFactory: createFleetAccumulator,
+      deadlineAt: 780_000,
+      monotonicNow: () => clock,
+      readFleet: (args) => readFleetDeployments({
+        ...args,
+        api: () => {
+          clock += 20_000;
+          page += 1;
+          return {
+            deployments: {
+              edges: [{ node: { id: `d-${page}`, ...node('a', 'SUCCESS', '2026-08-04T10:00:00Z', 'aaa') } }],
+              pageInfo: { hasNextPage: true, endCursor: `cursor-${page}` },
+            },
+          };
+        },
+      }),
+      readDirect: async (service) => {
+        clock += 20_000;
+        return [node(service.id, 'SUCCESS', '2026-08-04T11:00:00Z', 'aaa')];
+      },
+    });
+    assert.deepEqual(services.map(({ id }) => result.get(id).error), [null, null]);
+  });
 });
 
 describe('complete per-service history paging', () => {
@@ -1284,5 +1370,48 @@ describe('complete per-service history paging', () => {
       ),
       /malformed deployment history record/,
     );
+  });
+
+  it('stops at a requested record count across capped pages', async () => {
+    const requests = [];
+    const deployments = await readAllDeployments(
+      { id: 'service-1', name: 'seed-one' },
+      'environment-1',
+      {
+        maxRecords: 250,
+        api: async (_query, variables) => {
+          requests.push(variables.after ?? null);
+          return {
+            deployments: {
+              edges: Array.from({ length: 100 }, (_, index) => ({
+                node: {
+                  id: `d-${requests.length}-${index}`,
+                  ...node('service-1', 'SKIPPED', '2026-08-04T11:00:00Z', 'aaa'),
+                },
+              })),
+              pageInfo: { hasNextPage: true, endCursor: `cursor-${requests.length}` },
+            },
+          };
+        },
+      },
+    );
+    assert.equal(deployments.length, 250);
+    assert.deepEqual(requests, [null, 'cursor-1', 'cursor-2']);
+  });
+
+  it('asks Railway to leave out the statuses a caller excludes', async () => {
+    let input;
+    await readAllDeployments({ id: 'service-1', name: 'seed-one' }, 'environment-1', {
+      excludeStatuses: ['SUCCESS', 'SKIPPED'],
+      api: async (_query, variables) => {
+        input = variables.input;
+        return { deployments: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } };
+      },
+    });
+    assert.deepEqual(input, {
+      serviceId: 'service-1',
+      environmentId: 'environment-1',
+      status: { notIn: ['SUCCESS', 'SKIPPED'] },
+    });
   });
 });
