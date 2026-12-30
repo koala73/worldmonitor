@@ -1941,7 +1941,7 @@ export function scanUpstreamHosts(rootDir = ROOT) {
       if (!host) continue;
       const kind = relativePath === STATUS_FILE
         ? 'operational-status'
-        : FEED_FILES.has(relativePath)
+        : FEED_FILES.has(relativePath) || (relativePath === 'scripts/shared/us-public-safety-sources.js' && host === 'www.cbsnews.com')
           ? 'feed'
           : 'structured';
       recordHost(host, kind, relativePath);

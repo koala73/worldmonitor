@@ -13,6 +13,8 @@ import {
   MAX_RETRY_AFTER_MS,
 } from './_seed-utils.mjs';
 import proxyUtils from './_proxy-utils.cjs';
+import { usIncidentSources, USGS, CBS } from './shared/us-public-safety-sources.js';
+import { usQuakes, usLocality } from './shared/us-incident-evidence.mjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
 import {
   SOURCE_BYTES,
@@ -305,20 +307,20 @@ async function readRevokedSet() {
   return normalized;
 }
 
-async function readCheckpoints() {
+async function readCheckpoints(specs) {
   const map = new Map();
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
     return map;
   }
-  const commands = EU_PUBLIC_SAFETY_SOURCES.map((spec) => ['GET', checkpointKey(spec.sourceId)]);
+  const commands = specs.map((spec) => ['GET', checkpointKey(spec.sourceId)]);
   const res = await upstashPipeline(commands);
-  for (let i = 0; i < EU_PUBLIC_SAFETY_SOURCES.length; i++) {
+  for (let i = 0; i < specs.length; i++) {
     const raw = res[i]?.result;
     if (typeof raw !== 'string') continue;
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.sourceId === 'string') {
-        map.set(EU_PUBLIC_SAFETY_SOURCES[i].sourceId, parsed);
+        map.set(specs[i].sourceId, parsed);
       }
     } catch { /* ignore malformed checkpoint */ }
   }
@@ -337,7 +339,7 @@ function budgetKey(day, field) {
   return day + ':' + field.split(':', 1)[0];
 }
 
-async function preloadActiveBuckets(nowMs) {
+async function preloadActiveBuckets(nowMs, includeUS) {
   const globalExistingById = new Map();
   const sourceBytes = new Map();
   const allBucketRows = [];
@@ -345,7 +347,10 @@ async function preloadActiveBuckets(nowMs) {
     return { globalExistingById, sourceBytes, allBucketRows };
   }
   // Keep each REST response within one day budget. No report outlives seven days.
-  for (const day of listRetentionDays(nowMs, DEFAULT_MAX_AGE_MS / DAY_MS)) {
+  // Isolate the pilot from the existing daily Redis limit and EU source quotas.
+  const days = listRetentionDays(nowMs, DEFAULT_MAX_AGE_MS / DAY_MS);
+  const buckets = includeUS ? days.flatMap(day => [day, 'us:' + day]) : days;
+  for (const day of buckets) {
     const [result] = await upstashPipeline([readReportsCommand(`${KEY_PREFIX}:day:${day}`)]);
     const raw = result?.result;
     const entries = Array.isArray(raw)
@@ -387,7 +392,8 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       : null;
     const headers = {
       'User-Agent': CHROME_UA,
-      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+      Accept: currentUrl.pathname.endsWith('.geojson') ? 'application/geo+json, application/json'
+        : 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
     };
     let resp = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -460,7 +466,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
 // checkpoint. Keep each XML document separate so a truncated one cannot hide
 // a malformed boundary or invalidate a successful sibling.
 async function fetchPublisher(spec) {
-  const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl];
+  const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl, ...(spec.sections ?? [])];
   const feeds = await Promise.all(urls.map(url =>
     fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts)));
   let malformedItems = 0;
@@ -468,6 +474,14 @@ async function fetchPublisher(spec) {
   const blocks = [];
   for (const [i, feed] of feeds.entries()) {
     const xml = feed.ok ? feed.xml.trim() : '';
+    if (spec.sourceId === USGS && feed.ok) {
+      try {
+        blocks.push(...usQuakes(xml));
+      } catch {
+        failedFeeds.push({ url: urls[i], errorCode: 'MALFORMED_FEED' });
+      }
+      continue;
+    }
     const head = asciiLower(xml.slice(0, 4096));
     const tail = asciiLower(xml.slice(-4096));
     const rss = (head.includes('<rss') && tail.includes('</rss>'))
@@ -486,13 +500,14 @@ async function fetchPublisher(spec) {
 
 export async function seedEuPublicSafetyReports() {
   const startedAt = Date.now();
-  const checkpoints = await readCheckpoints();
+  const specs = [...EU_PUBLIC_SAFETY_SOURCES, ...usIncidentSources()];
+  const checkpoints = await readCheckpoints(specs);
 
   // Fetch all due upstream RSS feeds concurrently with bounded per-feed timeouts
   // so the fetch phase finishes well inside the 90s bundle section deadline, and
   // BEFORE snapshotting Redis buckets for writes.
   const fetchedFeeds = await Promise.all(
-    EU_PUBLIC_SAFETY_SOURCES.map(async (spec) => {
+    specs.map(async (spec) => {
       if (spec.rights?.commercialRedistribution !== true) {
         return { spec, prev: null, skipped: true, rightsIneligible: true, fetched: null };
       }
@@ -507,7 +522,7 @@ export async function seedEuPublicSafetyReports() {
 
   const writeNow = Date.now();
   const revokedUrls = await readRevokedSet();
-  const { globalExistingById, sourceBytes, allBucketRows } = await preloadActiveBuckets(writeNow);
+  const { globalExistingById, sourceBytes, allBucketRows } = await preloadActiveBuckets(writeNow, specs.some(s => s.country === 'US'));
 
   // Repair interrupted cross-day moves even if the feed no longer includes the item.
   if (allBucketRows.length > 0) {
@@ -584,7 +599,12 @@ export async function seedEuPublicSafetyReports() {
     let newestPublishedAt = null;
 
     const candidates = [];
-    for (const { block, isAtom } of blocks) {
+    for (const { block, isAtom, quake } of blocks) {
+      if (quake) {
+        if (quake.clampedPubMs > writeNow) reject('future');
+        else candidates.push(quake);
+        continue;
+      }
       const title = normalizeText(extractXmlTag(block, 'title'), MAX_TITLE_CHARS);
       const rawLink = isAtom ? extractAtomLink(block) : extractXmlTag(block, 'link');
       const canonicalUrl = canonicalizeUrl(rawLink);
@@ -624,29 +644,34 @@ export async function seedEuPublicSafetyReports() {
     const seen = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
-    for (const { block, isAtom, title, canonicalUrl, clampedPubMs } of candidates) {
+    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId } of candidates) {
+      if (spec.sourceId === CBS && (!/^https:\/\/www\.cbsnews\.com\/(?:[a-z]+\/)?news\//.test(canonicalUrl) || !usLocality(title))) {
+        reject('outsidePilot');
+        continue;
+      }
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
       if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || seen.size >= MAX_BACKFILL_ITEMS) {
         reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
         continue;
       }
-      const day = utcDay(clampedPubMs);
+      const day = (spec.country === 'US' ? 'us:' : '') + utcDay(clampedPubMs);
       const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
       if (seen.has(reportId)) { duplicateCount++; continue; }
       seen.add(reportId);
-      const description = isAtom
+      const description = !spec.rights.snippetAllowed ? '' : isAtom
         ? extractXmlTag(block, 'summary') || extractXmlTag(block, 'content')
         : extractXmlTag(block, 'description') || extractXmlTag(block, 'content:encoded');
       const permittedSnippet = spec.rights.snippetAllowed
         ? normalizeText(description, spec.rights.maxSnippetChars)
         : '';
-      const correctionId = normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
+      const correctionId = revisionId || normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
 
       const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
       let isPromotion = false;
       if (existing) {
         if (existing.sourceId !== spec.sourceId) { reject('sourceMismatch'); continue; }
+        if (revisionId && Number(existing.correctionId) > Number(revisionId)) { duplicateCount++; continue; }
         if (clampedPubMs < existing.sourcePublishedAt) { duplicateCount++; continue; }
         const sameContent =
           existing.title === title &&
@@ -676,7 +701,7 @@ export async function seedEuPublicSafetyReports() {
         correctionId,
         revision: existing ? (isPromotion ? (existing.revision ?? 1) : (existing.revision ?? 1) + 1) : 1,
         geographicScope: spec.geographicScope,
-        eventLocation: null,
+        eventLocation: eventLocation ?? null,
         rights: spec.rights,
         retainedFrom: 'scheduled-ingestion',
       };

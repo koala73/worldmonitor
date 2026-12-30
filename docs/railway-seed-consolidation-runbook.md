@@ -1685,6 +1685,29 @@ Keep both workers on the production Upstash REST URL and token. On the dispatche
 
 Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, follow the France trial rollback precautions below before restoring the previous successful worker image, then verify the next scheduled execution.
 
+##### US incident pilot
+
+The pilot defaults off. Set `US_INCIDENT_PILOT=1` on `seed-bundle-derived-signals` and
+`seed-public-safety-incidents`. After a scheduled ingestion and rebuild, check the USGS
+checkpoint, incident IDs and event times. Enable the same flag on the incident API
+and any participating webhook dispatcher. Test `countries=US` on list, changes and
+coverage and confirm `eu_only=true` excludes US records. Healthy US inputs still
+yield partial coverage. Disable readers first for rollback, then both workers.
+Retained reports expire within seven days.
+
+USGS covers magnitude 2.5+ earthquakes inside the bundled US land boundary.
+Small islands and coastal events can be missed. Events expire after 24 hours.
+Only set `US_INCIDENT_CBS_RIGHTS=1` on participating services after confirming
+headline redistribution and external model processing rights. The Chicago,
+New York, Los Angeles and Miami RSS editions share a single source budget.
+Only headlines with explicit supported locations qualify. Coverage is sparse.
+
+To enable paid decisions for these headlines, set `US_INCIDENT_CONSENSUS=1` and
+`OPENROUTER_API_KEY` on the incident producer. Check `US consensus` counts,
+disagreements and errors separately from France. Each country has its own
+48-report limit and concurrent 20-second budget. Clear the US consensus flag
+to use rules alone. USGS never goes to models.
+
 ##### Live France incident decisions
 
 Set `FRANCE_INCIDENT_CONSENSUS=1` only on `seed-public-safety-incidents` with

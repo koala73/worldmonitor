@@ -6,6 +6,7 @@ import type {
   IncidentSourceHealth,
   IncidentTimeInterval,
 } from '../../../../src/generated/server/worldmonitor/incidents/v1/service_server';
+import { US_INCIDENT_SOURCES } from '../../../../shared/eu-public-safety-sources';
 import type { IncidentClass } from '../schema';
 import { EU27_COUNTRY_CODES, EU27_COUNTRY_SET } from './filters';
 
@@ -97,6 +98,16 @@ export const EXPECTED_INCIDENT_SOURCES: readonly ExpectedIncidentSource[] = Obje
     checkBudgetMs: CONTINUOUS_CHECK_BUDGET_MS,
     contentFreshnessBudgetMs: CONTINUOUS_CONTENT_BUDGET_MS,
   },
+  ...US_INCIDENT_SOURCES.map(({ sourceId, country, sourceClass }): ExpectedIncidentSource => {
+    const official = sourceClass === 'official-civil-protection';
+    return {
+      sourceId, country, sourceClass,
+      classes: official ? ['hazard_weather'] : ['civil_unrest', 'security_threat', 'transport_disruption', 'infrastructure_outage', 'hazard_weather', 'industrial_accident', 'public_health', 'unknown'],
+      infrequentNoticeSource: official,
+      checkBudgetMs: official ? OFFICIAL_CHECK_BUDGET_MS : CONTINUOUS_CHECK_BUDGET_MS,
+      contentFreshnessBudgetMs: official ? OFFICIAL_CONTENT_BUDGET_MS : CONTINUOUS_CONTENT_BUDGET_MS,
+    };
+  }),
 ]);
 
 export function expectedSourcesForCountry(
@@ -309,7 +320,7 @@ export function evaluateCountryCoverage(
       };
     });
 
-  if (hasUnsupportedRequestedClass && state === 'healthy') {
+  if ((code === 'US' || hasUnsupportedRequestedClass) && state === 'healthy') {
     state = 'partial';
   }
 
@@ -344,8 +355,8 @@ export function buildCoverageBreakdown(
 ): { summary: IncidentCoverageSummary; countries: CountryIncidentCoverage[]; upstreamUnavailable: boolean } {
   const targetCountries = requestedCountries !== null
     ? requestedCountries
-    : euOnly
-      ? EU27_COUNTRY_CODES
+    : !euOnly && catalog.some(s => s.country === 'US')
+      ? [...EU27_COUNTRY_CODES, 'US']
       : EU27_COUNTRY_CODES;
 
   const countries = targetCountries.map((code) =>
@@ -406,6 +417,7 @@ export function buildCoverageBreakdown(
     c.classCoverage.some((cc) => cc.state === 'unsupported'),
   );
 
+  const usPilot = countries.some(c => c.countryCode === 'US' && c.supported);
   let state: 'healthy' | 'partial' | 'stale' | 'outage' | 'unsupported';
   let detail = '';
   if (supported.length === 0) {
@@ -424,9 +436,11 @@ export function buildCoverageBreakdown(
     || staleSourceCount > 0
     || unsupportedCountries.length > 0
     || hasUnsupportedRequestedClass
+    || usPilot
   ) {
     state = 'partial';
     const parts: string[] = [];
+    if (usPilot) parts.push('limited US pilot');
     if (activeOutageCount > 0) parts.push(`${activeOutageCount} source outage(s)`);
     if (staleSourceCount > 0) parts.push(`${staleSourceCount} stale source(s)`);
     if (unsupportedCountries.length > 0) parts.push(`unsupported: ${unsupportedCountries.join(', ')}`);

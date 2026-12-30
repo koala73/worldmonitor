@@ -30,6 +30,7 @@ RUN npm ci --prefix scripts --omit=dev --ignore-scripts
 # Every seed-*.mjs that run-seeders.sh picks up, and its helpers.
 # .dockerignore keeps any host scripts/node_modules out of this copy.
 COPY scripts/ ./scripts/
+COPY public/data/countries.geojson ./public/data/countries.geojson
 # Read by the seeders' import graph outside scripts/
 # (tests/dockerfile-seeders-imports.test.mjs keeps this list complete).
 COPY shared/ ./shared/

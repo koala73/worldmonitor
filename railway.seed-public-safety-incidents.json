@@ -12,6 +12,7 @@
       "/scripts/vendor/**",
       "/scripts/seed-public-safety-incidents.mjs",
       "/scripts/data/country-centroids.json",
+      "/public/data/countries.geojson",
       "/scripts/shared/**",
       "/scripts/_*.mjs",
       "/scripts/lib/**",

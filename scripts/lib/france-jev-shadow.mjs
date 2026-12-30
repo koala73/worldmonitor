@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EU_PUBLIC_SAFETY_SOURCES } from '../shared/eu-public-safety-sources.js';
+import { CBS } from '../shared/us-public-safety-sources.js';
 
 const FRANCE = new Set(EU_PUBLIC_SAFETY_SOURCES.filter(s => s.country === 'FR').map(s => s.sourceId));
 const DAY = 86_400_000;
@@ -81,11 +82,15 @@ if redis.call('HGET', KEYS[1], ARGV[1]) ~= 'pending' then return 0 end
 redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
 return 1`;
 
-async function decide(model, state, apiKey, fetchFn, signal) {
+async function decide(model, state, apiKey, fetchFn, signal, country) {
+  const prompt = model === GEMINI ? geminiQuestions : questions;
+  const localized = country === 'US' ? { incident: {
+    ...prompt.incident, instructions: prompt.incident.instructions.replace('French news item', 'US news item'),
+  } } : prompt;
   const response = await fetchFn('https://openrouter.ai/api/v1/decisions', {
     method: 'POST', redirect: 'error', signal,
     headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'User-Agent': 'WorldMonitor-France-Shadow/1.0' },
-    body: JSON.stringify({ model, state, questions: model === GEMINI ? geminiQuestions : questions }),
+    body: JSON.stringify({ model, state, questions: localized }),
   });
   if (!response.ok) return { error: 'http_' + response.status };
   const body = await response.json();
@@ -96,10 +101,10 @@ async function decide(model, state, apiKey, fetchFn, signal) {
   return { choice: answer.choice, confidence: Number.isFinite(answer.confidence) ? answer.confidence : null, costUsd };
 }
 
-async function measure(model, state, apiKey, fetchFn, budget) {
+async function measure(model, state, apiKey, fetchFn, budget, country) {
   const started = performance.now();
   const signal = AbortSignal.any([budget, AbortSignal.timeout(4000)]);
-  const decision = await decide(model, state, apiKey, fetchFn, signal)
+  const decision = await decide(model, state, apiKey, fetchFn, signal, country)
     .catch(() => ({ error: signal.aborted ? 'timeout' : 'request' }));
   return { ...decision, ms: Math.round(performance.now() - started) };
 }
@@ -115,7 +120,7 @@ function decisionInput(r, redact) {
 
 // The private reconcile snapshot carries only decisions for still-eligible inputs.
 // A changed input cannot inherit the old decision, even with the same report ID.
-export async function franceConsensus({ reports, previous, locate, redact, loadRevocations,
+export async function incidentConsensus({ country = 'FR', reports, previous, locate, redact, loadRevocations,
   apiKey, fetchFn = fetch, now = Date.now }) {
   const decisions = new Map();
   const cache = {};
@@ -123,7 +128,8 @@ export async function franceConsensus({ reports, previous, locate, redact, loadR
   const at = now();
   const stats = { reused: 0, accepted: 0, rejected: 0, disagreement: 0, failed: 0, deferred: 0 };
   for (const r of reports) {
-    if (r.authority !== 'local_media' || r.language !== 'fr' || !FRANCE.has(r.source) || r.ingestedAt > at) continue;
+    if (r.authority !== 'local_media' || r.ingestedAt > at) continue;
+    if (country === 'US' ? r.language !== 'en' || r.source !== CBS : r.language !== 'fr' || !FRANCE.has(r.source)) continue;
     const canSend = r.ingestedAt >= at - 2 * 3600_000 && (r.expiresAt == null || r.expiresAt > at);
     if (!canSend && !previous) continue;
     const input = decisionInput(r, redact);
@@ -132,8 +138,8 @@ export async function franceConsensus({ reports, previous, locate, redact, loadR
     if (!canSend && !prior) continue;
     const location = locate(r);
     if (location.precision === 'multi_area'
-      ? location.countryCodes.length !== 1 || location.countryCodes[0] !== 'FR'
-      : location.countryCode !== 'FR' || location.provenance === 'conflicting_evidence') continue;
+      ? location.countryCodes.length !== 1 || location.countryCodes[0] !== country
+      : location.countryCode !== country || location.provenance === 'conflicting_evidence') continue;
     if (prior === 'rules' || (typeof prior === 'string' && Object.hasOwn(criteria, prior))) {
       cache[input.id] = prior;
       if (prior !== 'rules') decisions.set(r.reportId, prior);
@@ -155,7 +161,7 @@ export async function franceConsensus({ reports, previous, locate, redact, loadR
     sent += group.length;
     await Promise.all(group.map(async ({ id, state, r }) => {
       if (revoked(r.url) || (r.expiresAt != null && r.expiresAt <= now())) return;
-      const [jev, gemini] = await Promise.all([JEV, GEMINI].map(model => measure(model, state, apiKey, fetchFn, budget)));
+      const [jev, gemini] = await Promise.all([JEV, GEMINI].map(model => measure(model, state, apiKey, fetchFn, budget, country)));
       if (jev.error || gemini.error) {
         stats.failed++;
       } else if (jev.choice !== gemini.choice) {
