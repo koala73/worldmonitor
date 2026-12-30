@@ -4,6 +4,8 @@ import { planReviewPath } from '../../../shared/plan-review';
 import { startCheckout, subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
 import { createTimeoutSignal } from '../services/timeout-signal';
 import { CheckoutConsent } from './CheckoutConsent';
+import { PricingAssistant } from './PricingAssistant';
+import type { PricingTier } from './pricing-answers';
 import { t, tArray, currentLanguageBase } from '../i18n';
 import type { CheckoutAttribution } from '../../../shared/checkout-attribution';
 import type { DesktopCheckoutHandoff } from '../../../shared/desktop-checkout-handoff';
@@ -16,9 +18,7 @@ import { parseCheckoutIntentFromSearch } from '../services/checkout-intent-url';
 import { promoPricingForTier, type PromoPricing } from './pricing-promo';
 import { currentVisitorLocale, isMainlandChinaVisitor, weChatPassProductId } from './pricing-wechat-pass';
 
-interface Tier {
-  name: string;
-  localeKey?: string;
+interface Tier extends PricingTier {
   description: string;
   features: string[];
   /** License/commercial-use callouts, rendered green + distinct from features. */
@@ -26,12 +26,8 @@ interface Tier {
   highlighted?: boolean;
   price?: number | null;
   period?: string;
-  monthlyPrice?: number;
-  annualPrice?: number | null;
   cta?: string;
   href?: string;
-  monthlyProductId?: string;
-  annualProductId?: string;
 }
 
 import {
@@ -549,6 +545,7 @@ export function PricingSection({
 
   return (
     <section id="pricing" className="pt-20 pb-24 px-4 sm:px-6 border-t border-wm-border bg-wm-bg">
+      <PricingAssistant tiers={TIERS} />
       <div className="max-w-7xl mx-auto">
         {/* Header. The promotion strip (md and up) sits under it with a
             tighter gap, so the checkout buttons stay in a 1440x900 first

@@ -11,6 +11,7 @@ import { FirstFive } from './welcome/FirstFive';
 import { Depth } from './welcome/Depth';
 import { Agents } from './welcome/Agents';
 import { PricingTeaser } from './welcome/PricingTeaser';
+import { PricingAssistant } from './components/PricingAssistant';
 import { FAQ } from './welcome/FAQ';
 import { FinalCta } from './welcome/FinalCta';
 import { Footer } from './components/Footer';
@@ -53,6 +54,7 @@ export default function WelcomeApp() {
         <Depth />
         <Agents />
         <PricingTeaser />
+        <PricingAssistant />
         <FAQ />
         <FinalCta />
       </main>

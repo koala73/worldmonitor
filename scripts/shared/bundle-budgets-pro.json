@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 2155353
+    "raw": 2164157
   },
   "chunks": {
     "LiveBriefCard": {
@@ -15,7 +15,11 @@
       "files": 1
     },
     "PlanComparisonTable": {
-      "raw": 5882,
+      "raw": 5893,
+      "files": 1
+    },
+    "PricingConversation": {
+      "raw": 5977,
       "files": 1
     },
     "ar": {
@@ -67,7 +71,7 @@
       "files": 1
     },
     "index": {
-      "raw": 443603,
+      "raw": 440615,
       "files": 2
     },
     "it": {
@@ -88,6 +92,10 @@
     },
     "pl": {
       "raw": 46702,
+      "files": 1
+    },
+    "plan-review": {
+      "raw": 5865,
       "files": 1
     },
     "pt": {
@@ -143,7 +151,7 @@
       "files": 1
     },
     "welcome": {
-      "raw": 50631,
+      "raw": 50570,
       "files": 1
     },
     "zh": {

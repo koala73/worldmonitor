@@ -1,0 +1,90 @@
+import { planReviewPath } from '../../../shared/plan-review';
+import { DASHBOARD_PATH } from '../routes';
+import en from '../locales/en.json' with { type: 'json' };
+
+export interface PricingTier {
+  name: string;
+  localeKey?: string;
+  monthlyPrice?: number;
+  annualPrice?: number | null;
+  monthlyProductId?: string;
+  annualProductId?: string;
+}
+
+const uses = {
+  pro: 'Pro is for personal research by one person. It includes WM Analyst, alerts and scheduled digests.',
+  proBusiness: 'Pro Business covers one person doing client or employer work. It adds a commercial license and report exports.',
+  api: 'REST API keys, SDKs and API-managed webhook subscriptions start with API Starter for internal tools. Pro and Pro Business do not include REST keys.',
+  apiBusiness: 'API Business covers customer-facing products, subject to redistribution limits. Check the license terms for your data sources.',
+};
+type Plan = keyof typeof uses;
+
+export interface PricingAnswer {
+  text: string;
+  label: string;
+  href: string;
+  plan?: Plan;
+}
+
+function compare(text: string): PricingAnswer {
+  return { text, label: 'Compare plans', href: '/pro#pricing' };
+}
+
+function listPrice(tier: PricingTier, annual: boolean): string | undefined {
+  const { monthlyPrice: monthly, annualPrice: yearly } = tier;
+  if (!tier.monthlyProductId || !monthly || !Number.isFinite(monthly) || monthly < 0) return;
+  const base = `${tier.name} costs $${monthly.toFixed(2)}/month`;
+  if (!tier.annualProductId || !yearly || !Number.isFinite(yearly) || yearly < 0) {
+    return annual ? undefined : `${base} (USD).`;
+  }
+  const savings = Math.round((1 - yearly / (monthly * 12)) * 100);
+  const discount = savings > 0 ? ` Save ${savings}% with annual billing.` : '';
+  return `${base} or $${yearly.toFixed(2)}/year (USD).${discount}`;
+}
+
+// Match only published buying topics. The question never becomes a URL, a
+// request to WM Analyst or a checkout intent.
+export function answerPricingQuestion(question: string, tiers: PricingTier[], previous?: Plan): PricingAnswer {
+  const q = question.toLowerCase();
+  if (/\b(enterprise|on[- ]premises?|sso|scim)\b/.test(q)) {
+    return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact' };
+  }
+  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime);
+  if (/\b(free|trial|try|demo)\b/.test(q)) {
+    return { text: 'The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate Pro trial. WM Analyst is a paid feature.', label: 'Open free dashboard', href: DASHBOARD_PATH };
+  }
+  const price = /\b(prices?|pricing|costs?|monthly|month|billing|how much)\b/.test(q);
+  if (!price && /\b(checkout|sign ?up|sign ?in|buy|purchase|subscribe|account|payment)\b/.test(q)) {
+    return compare('Choose a plan and billing period, then select Get Started. Sign in or create an account and review taxes, discounts and the final total before paying. No sales call is required.');
+  }
+
+  const annual = /\b(annual(?:ly)?|year(?:ly)?|discounts?|sav(?:e|ings))\b/.test(q);
+  const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
+  const api = /\b(api|apis|rest|sdks?|python|programmatic)\b/.test(q);
+  const work = /\b(pro business|commercial|clients?|employer|company|at work|for work|work use|exports?)\b/.test(q);
+  const personal = /\b(pro|personal|individual|solo|wm analyst)\b/.test(q);
+  if (/\b(compare|which plan|what plan|difference|vs|versus)\b/.test(q) && !api && !integration) {
+    return compare('The free dashboard needs no account. Choose Pro for personal research, Pro Business for client work, API Starter for internal REST or SDK access, and API Business for customer-facing applications.');
+  }
+
+  let plan: Plan;
+  if (/\b(api business|redistribution|customer-facing)\b/.test(q)) plan = 'apiBusiness';
+  else if (api) plan = 'api';
+  else if (work) plan = 'proBusiness';
+  else if (personal) plan = 'pro';
+  else if (annual || integration || price || /\bplans?\b/.test(q)) plan = previous ?? 'pro';
+  else return compare('I can help with pricing, annual billing, personal or business use, the free dashboard and integrations. Try “What does Pro cost?”');
+
+  const tier = tiers.find(t => t.localeKey === plan);
+  const prices = tier && listPrice(tier, annual);
+  if (!prices) return compare('I can’t confirm that price. Check the plan cards for available billing periods.');
+  const details = integration && (plan === 'pro' || plan === 'proBusiness')
+    ? 'Pro and Pro Business support Slack, Teams, Discord, Telegram, email and webhooks for alerts and digests. Connect Claude or ChatGPT via OAuth MCP. REST keys and API-managed webhooks require an API plan.'
+    : uses[plan];
+  return {
+    plan,
+    text: `${prices} ${details}`,
+    label: `Review ${tier.name} ${annual ? 'annually' : 'monthly'}`,
+    href: planReviewPath(plan, annual ? 'annual' : 'monthly'),
+  };
+}
