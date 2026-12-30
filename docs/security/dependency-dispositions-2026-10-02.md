@@ -26,10 +26,19 @@ The `http-cache-semantics` row above no longer applies. The blog now installs up
 - GHSA-ch52-4w7c-c8xp is withdrawn.
 - [GHSA-f27v-pv5m-c5g6](https://github.com/advisories/GHSA-f27v-pv5m-c5g6) covers reuse of `Vary: *` responses in versions below 4.3.0. The backport already rejected that reuse. Dependabot matched its version number.
 
-Upstream 4.3.0 is less strict than the backport in three ways:
+The cache-policy tests described under Verification above were removed with the backport.
+
+Upstream 4.3.0 is less strict than the backport:
 
 - A request with `max-stale` can reuse stored private, `no-store`, `no-cache` and cookie responses.
-- `timeToLive()` includes the `stale-if-error` and `stale-while-revalidate` windows for those responses and for `Vary: *`.
 - Long runs of whitespace in a `Vary` header take quadratic time to match against a request.
+- `timeToLive()` can be longer. The backport returned 0 for every response in this table:
 
-Astro is the only consumer. It calls `storable()` and `timeToLive()` when it fetches remote images during a build, so only the second difference can reach it. It could then keep a `no-cache`, cookie or `Vary: *` image in the build cache for the length of the stale window. The blog has no remote images. Review this again before adding any.
+| Storable response | `timeToLive()` in 4.3.0 |
+| --- | --- |
+| `Vary: accept, *` | `max-age`, plus any `stale-if-error` or `stale-while-revalidate` window |
+| `Vary: *`, `no-cache`, `proxy-revalidate`, or a cookie | The `stale-if-error` or `stale-while-revalidate` window; 0 without one |
+
+Astro is the only consumer. It calls only `storable()` and `timeToLive()`, when it fetches remote images during a build, so only the table can affect it. It could keep such an image in the build cache for that time.
+
+Astro fetches remote images only from hosts allowed by `image.domains` or `image.remotePatterns`, and the blog sets neither. `tests/dependency-security-regression.test.mjs` fails if either is added, so this decision is reviewed first.
