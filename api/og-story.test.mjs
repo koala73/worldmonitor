@@ -55,6 +55,42 @@ test('escapes hostile country text in both SVG text fields', () => {
   assert.doesNotMatch(response.body, /<script/i);
 });
 
+function countryHeadline(query) {
+  const response = renderOgStory(query);
+  const match = response.body.match(/font-size="(\d+)" font-weight="800" fill="#ffffff" letter-spacing="-1"\s+>([^<]*)<\/text>/);
+  assert.ok(match, 'country headline should render');
+  return { fontSize: Number(match[1]), text: match[2], body: response.body };
+}
+
+test('names every corpus country the way the share page titles it', () => {
+  const sudan = countryHeadline('c=SD&s=70&l=high');
+  assert.equal(sudan.text, 'SUDAN');
+  assert.equal(sudan.fontSize, 82);
+  assert.match(sudan.body, />SD<\/text>/);
+});
+
+test('falls back to the raw code for a country outside the corpus', () => {
+  const unknown = countryHeadline('c=ZZ&s=70&l=high');
+  assert.equal(unknown.text, 'ZZ');
+  assert.equal(countryHeadline('c=constructor').text, 'CONSTRUCTOR');
+  assert.equal(countryHeadline('').text, 'GLOBAL');
+});
+
+test('steps the headline size down so long country names stay left of the code badge', () => {
+  const badgeLeft = 1060;
+  const widestGlyphEm = 0.72;
+
+  for (const code of ['VC', 'CF', 'BA', 'CG', 'AE']) {
+    const headline = countryHeadline(`c=${code}&s=70&l=high`);
+    assert.ok(headline.text.length > 16, `${code} should resolve to a long name, got ${headline.text}`);
+    assert.ok(headline.fontSize < 82, `${code} headline should shrink, got ${headline.fontSize}px`);
+    const estimatedRight = 60 + headline.text.length * headline.fontSize * widestGlyphEm;
+    assert.ok(estimatedRight <= badgeLeft, `${code} headline reaches x=${estimatedRight.toFixed(0)}`);
+  }
+
+  assert.equal(countryHeadline('c=GB').fontSize, 82);
+});
+
 test('retains known country names and finite score geometry for hostile inputs', () => {
   for (const score of ['<script/>', '9'.repeat(400), '-50', '150']) {
     const response = renderOgStory(new URLSearchParams({ c: 'us', s: score, l: '__proto__' }).toString());
