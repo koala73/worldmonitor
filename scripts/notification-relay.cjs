@@ -813,54 +813,76 @@ const HELD_DRAIN_RENEW_MS = 30_000;
 const HELD_DRAIN_CLAIM_RETRY_MS = 500;
 // A settings flush waits this long for a running drain before it goes back to the queue.
 const HELD_DRAIN_FLUSH_WAIT_MS = 5000;
-const RENEW_HELD_DRAIN_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('EXPIRE', KEYS[1], ARGV[2]) else return 0 end";
+// Same bytes as SEED_LOCK_RENEW_SCRIPT (scripts/_seed-utils.mjs): the self-hosted
+// redis-rest proxy runs only the scripts it pins.
+const RENEW_HELD_DRAIN_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if current ~= ARGV[1] then',
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "return {1, ''}",
+].join('\n');
 
-async function runHeldDrainScript(script, claimKey, ...args) {
+async function runHeldDrainScript(action, script, claimKey, ...args) {
   try {
-    await fetch(UPSTASH_URL, {
+    const res = await fetch(UPSTASH_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
       body: JSON.stringify(['EVAL', script, '1', claimKey, ...args]),
       signal: AbortSignal.timeout(3000),
     });
-  } catch { /* the claim expires on its own */ }
+    if (!res.ok) console.warn(`[relay] Held drain claim ${action} failed: ${res.status}`);
+  } catch (err) {
+    console.warn(`[relay] Held drain claim ${action} failed:`, err.message);
+  }
 }
 
-// Returns false when another drain still holds the claim after `waitMs`; nothing was sent then.
+// False when `waitMs` ran out before this drain could claim the list; nothing was sent then.
+// Throws when Redis does.
 async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats = null, { waitMs = 0 } = {}) {
-  const len = await upstashRest('LLEN', `digest:quiet-held:${userId}:${variant}`);
-  if (!len || len === 0) return true;
-
+  const key = `digest:quiet-held:${userId}:${variant}`;
   const claimKey = `digest:quiet-held-drain:${userId}:${variant}`;
   const token = randomUUID();
   const giveUpAt = Date.now() + waitMs;
-  while ((await upstashRest('SET', claimKey, token, 'NX', 'EX', String(HELD_DRAIN_CLAIM_SECONDS))) !== 'OK') {
-    if (shuttingDown || Date.now() >= giveUpAt) return false;
-    await new Promise(r => setTimeout(r, HELD_DRAIN_CLAIM_RETRY_MS));
-  }
-  // A long 429 wait must not let the claim expire under a live drain.
-  const renewal = setInterval(() => {
-    void runHeldDrainScript(RENEW_HELD_DRAIN_SCRIPT, claimKey, token, String(HELD_DRAIN_CLAIM_SECONDS));
-  }, HELD_DRAIN_RENEW_MS);
-  renewal.unref();
+  // A stalled request must not outlast the wait: a settings flush blocks the event queue.
+  const ask = (...args) => upstashRequest(args, waitMs ? { signal: AbortSignal.timeout(Math.max(1000, giveUpAt - Date.now())) } : {});
+  let claimSent = false;
+  let renewal;
   try {
-    await deliverHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats);
+    for (;;) {
+      const len = await ask('LLEN', key);
+      if (len === 0) return true;
+      // null is a failed read, not an empty list.
+      if (len !== null) {
+        claimSent = true;
+        if ((await ask('SET', claimKey, token, 'NX', 'EX', String(HELD_DRAIN_CLAIM_SECONDS))) === 'OK') break;
+      }
+      if (shuttingDown || Date.now() >= giveUpAt) return false;
+      await new Promise(r => setTimeout(r, HELD_DRAIN_CLAIM_RETRY_MS));
+    }
+    // A long 429 wait must not let the claim expire under a live drain.
+    renewal = setInterval(() => {
+      void runHeldDrainScript('renewal', RENEW_HELD_DRAIN_SCRIPT, claimKey, token, String(HELD_DRAIN_CLAIM_SECONDS * 1000));
+    }, HELD_DRAIN_RENEW_MS);
+    renewal.unref();
+    const items = await upstashRest('LRANGE', key, String(-QUIET_HELD_MAX), '-1');
+    if (!Array.isArray(items)) throw new Error('held alerts could not be read');
+    if (items.length > 0) await deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats);
+    return true;
   } finally {
     clearInterval(renewal);
-    await runHeldDrainScript(COMPARE_AND_DELETE_SCRIPT, claimKey, token);
+    // Also after a claim request that failed here but may have reached Redis.
+    if (claimSent) await runHeldDrainScript('release', COMPARE_AND_DELETE_SCRIPT, claimKey, token);
   }
-  return true;
 }
 
 // Delivers (or discards) the held queue for a single user+variant.
 // Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change), through drainHeldForUser.
 // allowedChannelTypes: which channels to attempt delivery on; null = use rule's channels.
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
-async function deliverHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats) {
+async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats) {
   const key = `digest:quiet-held:${userId}:${variant}`;
-  const items = await upstashRest('LRANGE', key, String(-QUIET_HELD_MAX), '-1');
-  if (!Array.isArray(items) || items.length === 0) return;
-
   const parsedEvents = [];
   const itemIndex = new Map(); // parsed event -> its position in `items`
   items.forEach((raw, index) => {
@@ -1091,6 +1113,22 @@ async function drainBatchOnWakeDelivery() {
   }
 }
 
+// Settings flushes that neither finished nor went back on the queue. Once
+// batch_on_wake is off no timer drains that user, so these must not be dropped.
+const pendingFlushes = new Map();
+const PENDING_FLUSH_RETRY_MS = 30_000;
+
+async function requeueFlush(event, timeoutMs = 10_000) {
+  return (await upstashRequest(['LPUSH', EVENT_QUEUE_KEY, JSON.stringify(event)], { signal: AbortSignal.timeout(timeoutMs) })) !== null;
+}
+
+async function requeuePendingFlushes(timeoutMs) {
+  await Promise.all([...pendingFlushes].map(async ([key, event]) => {
+    if (await requeueFlush(event, timeoutMs).catch(() => false)) pendingFlushes.delete(key);
+  }));
+  if (pendingFlushes.size) console.warn(`[relay] ${pendingFlushes.size} flush_quiet_held still waiting to be re-queued`);
+}
+
 // Triggered when a user changes quiet hours settings away from batch_on_wake,
 // so held events are delivered rather than expiring silently.
 async function processFlushQuietHeld(event) {
@@ -1123,10 +1161,16 @@ async function processFlushQuietHeld(event) {
     console.log(`[relay] flush_quiet_held: no active rule with channels for ${userId} (${variant}) — held alerts preserved`);
     return;
   }
-  if (await drainHeldForUser(userId, variant, allowedChannels, ruleCountries, ruleFollowedBeats, { waitMs: HELD_DRAIN_FLUSH_WAIT_MS })) return;
-  // No later timer drains this user once batch_on_wake is off, so the flush must not be dropped.
-  const requeued = await upstashRest('LPUSH', EVENT_QUEUE_KEY, JSON.stringify(event));
-  console.log(`[relay] flush_quiet_held: another drain is running for ${userId} (${variant}); ${requeued === null ? 're-queue failed' : 're-queued'}`);
+  try {
+    if (await drainHeldForUser(userId, variant, allowedChannels, ruleCountries, ruleFollowedBeats, { waitMs: HELD_DRAIN_FLUSH_WAIT_MS })) return;
+    if (await requeueFlush(event)) {
+      console.log(`[relay] flush_quiet_held: held alerts of ${userId} (${variant}) could not be claimed; re-queued`);
+      return;
+    }
+  } catch (err) {
+    console.warn(`[relay] flush_quiet_held failed for ${userId} (${variant}):`, err.message);
+  }
+  pendingFlushes.set(`${userId}:${variant}`, event);
 }
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
@@ -3842,7 +3886,8 @@ async function shutDown() {
       console.warn('[relay] Exiting with a delivery still in progress');
     }
   }
-  if (!(await drainShadowLog(SHUTDOWN_LOG_WAIT_MS))) console.warn('[relay] Exiting with score-log writes still in flight');
+  const [logged] = await Promise.all([drainShadowLog(SHUTDOWN_LOG_WAIT_MS), requeuePendingFlushes(SHUTDOWN_LOG_WAIT_MS)]);
+  if (!logged) console.warn('[relay] Exiting with score-log writes still in flight');
   process.exit(0);
 }
 
@@ -3870,6 +3915,7 @@ async function subscribe() {
   console.log('[relay] TELEGRAM_BOT_TOKEN set:', !!TELEGRAM_BOT_TOKEN, '| RESEND_API_KEY set:', !!RESEND_API_KEY);
   let idleCount = 0;
   let lastDrainMs = 0;
+  let lastFlushRetryMs = 0;
   let pollNumber = 0;
   const DRAIN_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
   while (!shuttingDown) {
@@ -3883,6 +3929,11 @@ async function subscribe() {
           quietDrainInProgress,
           drainBatchOnWake().catch(err => console.warn('[relay] drainBatchOnWake error:', err.message)),
         ]).then(() => {});
+      }
+
+      if (pendingFlushes.size && nowMs - lastFlushRetryMs >= PENDING_FLUSH_RETRY_MS) {
+        lastFlushRetryMs = nowMs;
+        await requeuePendingFlushes();
       }
 
       eventInProgress = deliverNextEvent(pollNumber++);
@@ -3927,6 +3978,7 @@ if (require.main === module) {
 module.exports = {
   fetchEnabledRules,
   drainBatchOnWake,
+  requeuePendingFlushes,
   processEvent,
   // Exported so the AI routing policy suite drives the real impact path.
   generateEventImpact,

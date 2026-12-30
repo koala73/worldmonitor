@@ -9,6 +9,7 @@ import Module, { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evalCommand } from './helpers/redis-lua.mjs';
+import { SEED_LOCK_RENEW_SCRIPT } from '../scripts/_seed-utils.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -504,11 +505,13 @@ describe('one drain per user and edition at a time (#12997)', () => {
   const flush = { eventType: 'flush_quiet_held', userId: 'user-1', variant: 'full' };
 
   // A Redis that keeps claims and runs the relay's real Lua, and a Telegram whose first send waits for `release`.
-  function world({ firstSendFails = false } = {}) {
+  // `fault(command)` answers 'http' (non-OK) or 'throw' (the request rejects).
+  function world({ firstSendFails = false, fault = () => null } = {}) {
     const held = asHeld(heldEvents(2));
     const keys = new Map();
     const queue = [];
     const sent = [];
+    const renewals = [];
     let release;
     const released = new Promise((done) => { release = done; });
     let started;
@@ -520,7 +523,7 @@ describe('one drain per user and edition at a time (#12997)', () => {
         case 'LPUSH': return key === 'wm:events:queue' ? queue.unshift(args[0]) : 1;
         case 'GET': return keys.get(key) ?? null;
         case 'DEL': return keys.delete(key) ? 1 : 0;
-        case 'EXPIRE': return keys.has(key) ? 1 : 0;
+        case 'PEXPIRE': renewals.push([key, ...args]); return 1;
         case 'SET':
           if (args.includes('NX') && keys.has(key)) return null;
           keys.set(key, args[0]);
@@ -553,10 +556,13 @@ describe('one drain per user and edition at a time (#12997)', () => {
       if (pathname === '/relay/entitlement') return Response.json({ tier: 1 });
       if (hostname !== new URL(process.env.UPSTASH_REDIS_REST_URL).hostname) return Response.json({ ok: true });
       const command = init?.body ? JSON.parse(init.body) : pathname.slice(1).split('/').map(decodeURIComponent);
+      const broken = fault(command);
+      if (broken === 'throw') throw new TypeError('fetch failed');
+      if (broken === 'http') return new Response('down', { status: 503 });
       if (Array.isArray(command[0])) return Response.json(command.map((one) => ({ result: redis(one) })));
       return Response.json({ result: redis(command) });
     };
-    return { held, keys, queue, sent, sending, release };
+    return { held, keys, queue, sent, renewals, sending, release };
   }
 
   const quietly = async (run) => {
@@ -610,5 +616,54 @@ describe('one drain per user and edition at a time (#12997)', () => {
     assert.equal(held.length, 2);
     assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
     assert.equal(keys.get(CLAIM), 'other-relay');
+  }));
+
+  it('renews the claim during a long send, with a script the self-hosted Redis proxy pins', (t) => quietly(async () => {
+    const scripts = [];
+    const { renewals, sending, release } = world({ fault: (command) => { if (command[0] === 'EVAL') scripts.push(command[1]); return null; } });
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    t.mock.timers.tick(30_000);
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(renewals, [[CLAIM, '120000']]);
+    assert.deepEqual(scripts, [SEED_LOCK_RENEW_SCRIPT]);
+    release();
+    await wake;
+  }));
+
+  for (const [name, verb, how] of [
+    ['a held-list length that cannot be read', 'LLEN', 'http'],
+    ['a claim request that times out', 'SET', 'throw'],
+    ['a held list that cannot be read', 'LRANGE', 'http'],
+  ]) {
+    it(`${name} does not lose the flush`, () => quietly(async () => {
+      let down = true;
+      const { held, keys, queue, sent, release } = world({ fault: (command) => (down && command[0] === verb && String(command[1]).startsWith('digest:quiet-held') ? how : null) });
+      release();
+      await relay.processEvent(flush);
+      assert.deepEqual(sent, []);
+      assert.equal(held.length, 2);
+      assert.ok(!keys.has(CLAIM));
+      down = false;
+      await relay.requeuePendingFlushes();
+      assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
+      await relay.processEvent(JSON.parse(queue.pop()));
+      assert.equal(sent.length, 1);
+      assert.deepEqual(held, []);
+    }));
+  }
+
+  it('a flush whose re-queue fails is kept until the queue takes it, then only once', () => quietly(async () => {
+    let down = true;
+    const { keys, queue } = world({ fault: (command) => (down && command[0] === 'LPUSH' ? 'http' : null) });
+    keys.set(CLAIM, 'other-relay');
+    await relay.processEvent(flush);
+    await relay.requeuePendingFlushes();
+    assert.deepEqual(queue, []);
+    down = false;
+    await relay.requeuePendingFlushes();
+    await relay.requeuePendingFlushes();
+    assert.deepEqual(queue.map((raw) => JSON.parse(raw)), [flush]);
   }));
 });

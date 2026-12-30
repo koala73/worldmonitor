@@ -135,6 +135,17 @@ test('a quiet-hours batch being sent is taken off the held list, and no other ba
   assert.deepEqual(Object.values(left).map((items) => items.length), [0, 1]);
 });
 
+test('a settings flush that could not be re-queued goes back on the queue at SIGTERM', async () => {
+  const flush = JSON.stringify({ eventType: 'flush_quiet_held', userId: 'u0', variant: 'full' });
+  const world = {
+    rules: [rule('u0')], queue: [flush], held: { 'digest:quiet-held:u0:full': [event('held')] },
+    claimed: { 'digest:quiet-held-drain:u0:full': 'other-relay' }, failedPushes: 1,
+  };
+  const { sent, queue } = await runRelay(world, once('popped'));
+  assert.deepEqual(sent, []);
+  assert.deepEqual(queue, [flush]);
+});
+
 test('Railway runs node directly', () => {
   // Under `npm run`, npm signals its shell, which dies without passing SIGTERM to node.
   const services = JSON.parse(readFileSync(file('../scripts/railway-services.json'), 'utf8'));
