@@ -1,8 +1,8 @@
 import { classifyEphemeralLiveCoverage } from './ephemeral-live-classifier.js';
 
 /**
- * Headlines that wrap non-breaking formats — recaps, roundups, video clips,
- * raw URL-slug archive pages, opinion/analysis labels, ephemeral live
+ * Headlines that wrap non-breaking formats — recaps, roundups, coverage indexes,
+ * video clips, raw URL-slug archive pages, opinion/analysis labels, ephemeral live
  * programming, historical retrospectives, or a toll update under ten — are not
  * new breaking events,
  * so they never page realtime subscribers as critical.
@@ -24,6 +24,17 @@ const RECAP_OR_BRIEF_PREFIX_RE =
 // Ukraine as NATO meets | Morning News Bulletin 3 December 2026 - SBS").
 const RECAP_OR_BRIEF_SUFFIX_RE =
   /(?:\||\s+[\u2013\u2014-])\s*(?:(?:morning|afternoon|evening|midday|daily|weekly|weekend|nightly)[\s_\-\u2013\u2014]+(?:news[\s_\-\u2013\u2014]+)?(?:recap|brief(?:ing)?|roundup|digest|wrap(?:-?up)?|bulletin)|news[\s_\-\u2013\u2014]+(?:recap|roundup|bulletin|digest))\b/i;
+
+// An index or summary of coverage already published ("Catch up on the AP's
+// coverage of the US airstrikes on Cuba", "What we know so far about US strikes
+// on Cuba", "... - as it happened"). Only the wrapper forms are matched: an
+// event with a trailing label ("US launches strike on Cuba: What we know") can
+// be the first report, so it stays with the classifier.
+const COVERAGE_INDEX_RE = [
+  /^\s*catch up (?:on|with)\b/i,
+  /^\s*(?:here['’]s\s+)?(?:everything|what)\s+(?:we|to|you need to)\s+know\s+(?:so far\s+)?(?:about|on)\b/i,
+  /\s[\u2013\u2014-]\s*as it happened\b/i,
+];
 
 const VIDEO_WRAPPER_RE = [
   /^\s*(?:watch|video)\s*[:|\u2013\u2014-]/i,
@@ -255,6 +266,7 @@ export function isNonEventAlertHeadline(title, link, publisher) {
   if (RECAP_OR_BRIEF_PREFIX_RE.test(text)) return true;
   if (RECAP_OR_BRIEF_SUFFIX_RE.test(text)) return true;
   if (VIDEO_WRAPPER_RE.some((re) => re.test(text))) return true;
+  if (COVERAGE_INDEX_RE.some((re) => re.test(text))) return true;
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
   if (isQuestionHeadline(text, publisher)) return true;
