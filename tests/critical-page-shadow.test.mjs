@@ -28,7 +28,7 @@ function harness({ env = ENV, answer = () => reply(QUIET), total = (n) => n, ran
       return answer(body);
     },
     evalCommand: async (_script, keys, args) => {
-      writes.push({ keys, asked: Number(args[3]), failed: Number(args[4]), rows: args.slice(5).map((row) => JSON.parse(row)) });
+      writes.push({ keys, asked: Number(args[3]), failed: Number(args[4]), skipped: Number(args[5]), rows: args.slice(6).map((row) => JSON.parse(row)) });
       asked += Number(args[3]);
       return total(asked);
     },
@@ -77,7 +77,7 @@ describe('the practice set behind the trial', () => {
     assert.deepEqual(tally('live', pageDecision), { missed: 4, pages: 101, wrong: 1, others: 151 });
   });
 
-  it('gets the past fixes right without their rules', () => {
+  it('sends no wrong page on the past fixes without their rules, and misses fewer events', () => {
     assert.deepEqual(tally('past-fix', pagesToday), { missed: 17, pages: 139, wrong: 0, others: 148 });
     assert.deepEqual(tally('past-fix', pageDecision), { missed: 10, pages: 139, wrong: 0, others: 148 });
   });
@@ -124,18 +124,18 @@ describe('the shadow observer', () => {
 
   it('counts every headline but keeps a quiet one only when sampled', async () => {
     const quiet = harness();
-    quiet.shadow.observe('full', [entry('Shares rise'), entry('Label says critical', 'critical')]);
+    quiet.shadow.observe('full', [entry('Shares rise'), entry('Label says critical', 'critical'), entry('A rule lowered it', 'critical', true)]);
     await quiet.shadow.idle();
-    assert.equal(quiet.writes[0].asked, 2);
-    assert.deepEqual(quiet.writes[0].rows.map((row) => row.title), ['Label says critical']);
-    const sampled = harness({ random: () => 0.01 });
+    assert.equal(quiet.writes[0].asked, 3);
+    assert.deepEqual(quiet.writes[0].rows.map((row) => row.title), ['Label says critical', 'A rule lowered it']);
+    const sampled = harness({ random: () => 0.005 });
     sampled.shadow.observe('full', [entry('Shares rise')]);
     await sampled.shadow.idle();
     assert.equal(sampled.writes[0].rows.length, 1);
   });
 
   it('stops for the day at the budget Redis reports, so a restart does not renew it', async () => {
-    const { shadow, calls, clock } = harness({ total: () => 10_000 });
+    const { shadow, calls, clock } = harness({ total: () => 40_000 });
     shadow.observe('full', [entry('One')]);
     await shadow.idle();
     shadow.observe('full', [entry('Two')]);
@@ -147,22 +147,45 @@ describe('the shadow observer', () => {
     assert.equal(calls.length, 4);
   });
 
-  it('pauses after a batch with no answers, longer when the key is refused', async () => {
-    for (const [status, resumesAfterMin] of [[500, 10], [402, 360]]) {
+  it('pauses in an outage, at once when the key is refused, and counts what it skips', async () => {
+    for (const [status, rows, resumesAfterMin] of [[500, 10, 10], [402, 1, 360]]) {
       const { shadow, calls, writes, warnings, clock } = harness({ answer: () => new Response('no', { status }) });
-      shadow.observe('full', [entry('One')]);
+      shadow.observe('full', Array.from({ length: rows }, (_, i) => entry(`Outage ${i}`)));
       await shadow.idle();
-      assert.equal(writes[0].failed, 1);
+      assert.equal(writes[0].failed, rows);
       assert.match(warnings.at(-1), new RegExp(`http_${status}.*pausing ${resumesAfterMin} min`));
+      const before = calls.length;
       clock.now += (resumesAfterMin - 1) * 60_000;
-      shadow.observe('full', [entry('Two')]);
+      shadow.observe('full', [entry('Two'), entry('Three')]);
       await shadow.idle();
-      assert.equal(calls.length, 2);
+      assert.equal(calls.length, before);
+      assert.deepEqual([writes[1].asked, writes[1].skipped], [0, 2]);
       clock.now += 60_000;
-      shadow.observe('full', [entry('Three')]);
+      shadow.observe('full', [entry('Four')]);
       await shadow.idle();
-      assert.equal(calls.length, 4);
+      assert.ok(calls.length > before);
     }
+  });
+
+  it('retries one failed call and does not pause for one lost headline', async () => {
+    let first = true;
+    const flaky = harness({ answer: () => { if (!first) return reply(PAGE); first = false; return new Response('no', { status: 503 }); } });
+    flaky.shadow.observe('full', [entry('One')]);
+    await flaky.shadow.idle();
+    assert.equal(flaky.writes[0].failed, 0);
+    const lost = harness({ answer: (body) => (body.state.headline === 'One' ? new Response('no', { status: 503 }) : reply(PAGE)) });
+    lost.shadow.observe('full', [entry('One')]);
+    await lost.shadow.idle();
+    lost.shadow.observe('full', [entry('Two')]);
+    await lost.shadow.idle();
+    assert.deepEqual(lost.writes.map((write) => write.failed), [1, 0]);
+  });
+
+  it('prefers the key kept for shadows', async () => {
+    const { shadow, calls } = harness({ env: { ...ENV, JEV_SHADOW_OPENROUTER_API_KEY: 'shadow-key' } });
+    shadow.observe('full', [entry('One')]);
+    await shadow.idle();
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer shadow-key');
   });
 
   it('survives a thrown request, a malformed answer and a failed write', async () => {
@@ -224,8 +247,14 @@ describe('the trial report', () => {
   });
 
   it('only holds pages back when that is all the models get right', () => {
-    assert.equal(trial([['bothPage', 120, 'P'], ['todayOnly', 19, 'N'], ['todayOnly', 1, 'P'], ['modelsOnly', 30, 'N']]).verdict, 'hold-back-only');
+    assert.equal(trial([['bothPage', 120, 'P'], ['todayOnly', 28, 'N'], ['todayOnly', 2, 'P'], ['modelsOnly', 30, 'N']]).verdict, 'hold-back-only');
+    assert.equal(trial([['bothPage', 120, 'P'], ['todayOnly', 28, 'N'], ['todayOnly', 1, 'P'], ['modelsOnly', 30, 'N']]).verdict, 'keep-today');
     assert.equal(trial([['bothPage', 120, 'P'], ['todayOnly', 5, 'N'], ['todayOnly', 5, 'P']]).verdict, 'keep-today');
+  });
+
+  it('lets the clear labels stand in for the unclear ones in their group', () => {
+    const result = trial([...won, ['todayOnly', 20, 'N?']]);
+    assert.deepEqual([result.clear, result.today.wrong], [143, 40]);
   });
 
   it('gives no verdict on a short, thin or failing trial', () => {

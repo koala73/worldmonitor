@@ -21,10 +21,13 @@ import { getRedisCredentials, loadEnvFile, redisCommand } from './_seed-utils.mj
 const { COUNTS_KEY, LOG_KEY, QUESTION_SET, pageDecision, pageVote, pagesToday } = createRequire(import.meta.url)('./lib/critical-page-shadow.cjs');
 
 const DAY_MS = 86_400_000;
+/** Upstash refuses a reply over 10 MB, and the full log is close to that. */
+const PAGE_ROWS = 2_000;
 const MIN_DAYS = 7;
 const MIN_PAGES = 100;
 const MAX_FAILED = 0.05;
 const GATE_PRECISION = 0.9;
+const MIN_HELD = 30;
 /** Labelled headlines per group. Every group is weighted back to its full size. */
 const SAMPLE = { bothPage: 150, todayOnly: 250, modelsOnly: 250, oneModel: 150, nobody: 100 };
 
@@ -112,14 +115,18 @@ function differenceInterval(rows, rounds = 2_000) {
 
 /**
  * The verdict. Only headlines both labellers marked the same way, without `?`,
- * count. `nobody` rows are a 1 in 50 sample that neither decision pages, so they
+ * count. `nobody` rows are a 1 in 100 sample that neither decision pages, so they
  * cannot separate the two; the events in them are reported on their own.
  */
 export function scoreTrial(key, labelsA, labelsB) {
   const { sample, days, failedShare } = key;
   const labelled = sample.map((row, i) => ({ ...row, a: labelsA[i], b: labelsB[i], page: labelsA[i] === 'P' }));
   const clear = labelled.filter((row) => row.a === row.b && !row.a.includes('?'));
-  const scored = clear.filter((row) => row.group !== 'nobody');
+  // A headline without a clear label leaves the count, so the clear ones in its
+  // group stand in for it. Otherwise a group with more doubt would count for less.
+  const inGroup = (rows, group) => rows.filter((row) => row.group === group).length;
+  const scored = clear.filter((row) => row.group !== 'nobody')
+    .map((row) => ({ ...row, weight: row.weight * inGroup(labelled, row.group) / inGroup(clear, row.group) }));
   const today = errors(scored, 'today');
   const models = errors(scored, 'models');
   const interval = differenceInterval(scored);
@@ -135,9 +142,9 @@ export function scoreTrial(key, labelsA, labelsB) {
   let verdict = 'keep-today';
   if (short.length) verdict = 'not-enough-evidence';
   else if (models.missed <= today.missed && models.wrong <= today.wrong && interval[1] < 0) verdict = 'replace';
-  else if (heldRight !== null && heldRight >= GATE_PRECISION) verdict = 'hold-back-only';
+  else if (held.length >= MIN_HELD && heldRight >= GATE_PRECISION) verdict = 'hold-back-only';
   return {
-    verdict, short, labelled: labelled.length, clear: clear.length, pages, today, models, interval, heldRight,
+    verdict, short, labelled: labelled.length, clear: clear.length, pages, today, models, interval, held: held.length, heldRight,
     missedByAll: clear.filter((row) => row.group === 'nobody' && row.page).length,
   };
 }
@@ -161,7 +168,11 @@ async function main([mode, dir, ...labelFiles]) {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
   const read = async (...command) => (await redisCommand(url, token, command, { timeoutMs: 30_000 })).result;
-  const rows = parseRows(await read('LRANGE', LOG_KEY, '0', '-1') ?? []);
+  const rows = [];
+  for (let at = 0, page; at === 0 || page.length === PAGE_ROWS; at += PAGE_ROWS) {
+    page = await read('LRANGE', LOG_KEY, String(at), String(at + PAGE_ROWS - 1)) ?? [];
+    rows.push(...parseRows(page));
+  }
   if (rows.length === 0) { console.log('No page-shadow rows yet.'); return; }
   const counts = {};
   const flat = await read('HGETALL', COUNTS_KEY) ?? [];
@@ -170,14 +181,19 @@ async function main([mode, dir, ...labelFiles]) {
   const groups = groupRows(rows);
   const from = Math.min(...rows.map((row) => row.at));
   const days = (Math.max(...rows.map((row) => row.at)) - from) / DAY_MS;
-  const failedShare = total('failed') / Math.max(1, total('asked'));
+  const failedShare = (total('failed') + total('skipped')) / Math.max(1, total('asked') + total('skipped'));
 
   // What reached subscribers' critical rule, from the relay's own score log.
   const delivered = new Set(parseRows(await read('ZRANGEBYSCORE', 'shadow:score-log:v5', String(from), '+inf') ?? [])
     .filter((row) => row.severity === 'critical' && row.importanceScore >= 82).map((row) => row.title));
   const sent = (group) => groups[group].filter((row) => delivered.has(row.title)).length;
 
-  console.log(`${days.toFixed(1)} days, ${total('asked')} headlines asked, ${total('failed')} without both answers`);
+  console.log(`${days.toFixed(1)} days, ${(100 * failedShare).toFixed(1)}% of headlines without both answers`);
+  for (const day of [...new Set(Object.keys(counts).map((field) => field.split(':')[0]))].sort()) {
+    console.log(`  ${day}: ${counts[`${day}:asked`] ?? 0} asked, ${counts[`${day}:failed`] ?? 0} failed, ${counts[`${day}:skipped`] ?? 0} skipped`);
+  }
+  const lowered = Object.values(groups).flat().filter((row) => row.guarded && row.llm === 'critical' && pageDecision(row) !== null);
+  console.log(`Rules lowered ${lowered.length} critical labels; the models also held back ${lowered.filter((row) => !pageDecision(row)).length}`);
   console.log(`Both page: ${groups.bothPage.length} (${sent('bothPage')} met the critical alert rule)`);
   console.log(`Only today's path pages: ${groups.todayOnly.length} (${sent('todayOnly')} met the critical alert rule)`);
   console.log(`Only the models page: ${groups.modelsOnly.length}`);

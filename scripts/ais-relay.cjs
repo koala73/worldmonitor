@@ -6645,8 +6645,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
     if (!Array.isArray(llmResult)) continue;
     // Last, and read-only: the cache and alert attempts have already run.
     // A feed in another language never alerts, so it has no page decision.
-    pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage)
-      .map(({ title, level }) => ({ title, source: allTitles.get(title)?.source, llm: level, guarded: notNewEvent(title) })));
+    try {
+      pageShadow.observe(variant, labelled.filter(({ title }) => !allTitles.get(title)?.otherLanguage)
+        .map(({ title, level }) => ({ title, source: allTitles.get(title)?.source, llm: level, guarded: notNewEvent(title) })));
+    } catch (e) { console.warn('[page-shadow] observe failed:', e?.message || e); }
     const observed = await observeJevShadow(variant, labelled).catch(() => null);
     if (observed) {
       for (const k of Object.keys(shadow)) shadow[k] += observed[k];

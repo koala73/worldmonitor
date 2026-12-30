@@ -584,7 +584,7 @@ test('the page shadow gets the raw label and whether a rule lowered it, for aler
   const foreign = 'Frappes américaines sur Cuba';
   const seen = [];
   const published = [];
-  await bounded(loadVariant(`http://127.0.0.1:${server.address().port}/digest`, [], {
+  const variantWith = pageShadow => bounded(loadVariant(`http://127.0.0.1:${server.address().port}/digest`, [], {
     upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })),
     extra: {
       upstashSet: async () => true,
@@ -595,13 +595,18 @@ test('the page shadow gets the raw label and whether a rule lowered it, for aler
       threatSummaryCountries: () => [],
       RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
       publishNotificationEvent: async event => { published.push([event.payload.title, event.severity]); },
-      pageShadow: { observe: (variant, rows) => seen.push(variant, ...structuredClone(rows)) },
-      CLASSIFY_VALID_LEVELS: ['critical', 'high'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
-      CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+      pageShadow, CLASSIFY_VALID_LEVELS: ['critical', 'high'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+      CLASSIFY_BATCH_SIZE: 2, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
     },
   })('full', new Set()));
+  await variantWith({ observe: (variant, rows) => seen.push(variant, ...structuredClone(rows)) });
   assert.deepEqual(published, [[recap, 'high'], [strike, 'critical']]);
   assert.deepEqual(seen, ['full',
     { title: recap, source: 'AP News', llm: 'critical', guarded: true },
-    { title: strike, source: 'AP News', llm: 'critical', guarded: false }]);
+    { title: strike, source: 'AP News', llm: 'critical', guarded: false }, 'full']);
+  // A shadow that throws costs no later batch its labels or alerts.
+  published.length = 0;
+  const stats = await variantWith({ observe() { throw new Error('shadow'); } });
+  assert.equal(stats.classified, 3);
+  assert.equal(published.length, 2);
 });

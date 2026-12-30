@@ -71,14 +71,15 @@ const pagesToday = (row) => row.llm === 'critical' && !row.guarded;
 
 const LOG_KEY = 'classify:page-shadow:v1';
 const COUNTS_KEY = `${LOG_KEY}:counts`;
-const LOG_MAX = 12_000;
+const LOG_MAX = 20_000;
 const TTL_S = 30 * 24 * 60 * 60;
 // Rows, then counters, then the day's asked total, which is the budget.
 const RECORD_SCRIPT = `
-for i = 6, #ARGV do redis.call('LPUSH', KEYS[1], ARGV[i]) end
+for i = 7, #ARGV do redis.call('LPUSH', KEYS[1], ARGV[i]) end
 redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[1]) - 1)
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))
 redis.call('HINCRBY', KEYS[2], ARGV[3] .. ':failed', tonumber(ARGV[5]))
+redis.call('HINCRBY', KEYS[2], ARGV[3] .. ':skipped', tonumber(ARGV[6]))
 local asked = redis.call('HINCRBY', KEYS[2], ARGV[3] .. ':asked', tonumber(ARGV[4]))
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2]))
 return asked`;
@@ -87,17 +88,26 @@ const MAX_TITLE_CHARS = 300;
 const TIMEOUT_MS = 5_000;
 const CONCURRENCY = 6;
 const BATCH = 50;
-// About $1.20 a day at the measured cost of both models.
-const MAX_TITLES_PER_DAY = 10_000;
+// The relay labelled about 20,000 headlines a day on 2026-12-30, about $2.40 for
+// both models. The limit is a ceiling on cost, not a sample.
+const MAX_TITLES_PER_DAY = 40_000;
 const MAX_QUEUE = 1_000;
-const MAX_SEEN = 20_000;
-// Headlines nobody would page for are most of the traffic. One in 50 is kept, so
-// a missed event that every path missed can still be found.
-const QUIET_SAMPLE = 50;
+const MAX_SEEN = 40_000;
+// Every critical label is kept, also when a rule lowers it, so the rules can be
+// judged too. Headlines nobody would page for are most of the traffic: one in 100
+// is kept, so an event that every path missed can still be found.
+const QUIET_SAMPLE = 100;
+// A few failures are ordinary. This many in a row is an outage.
+const OUTAGE_ROWS = 10;
 const PAUSE_MS = 10 * 60 * 1000;
 const REFUSED_PAUSE_MS = 6 * 60 * 60 * 1000;
 
-async function askModel(model, headline, { apiKey, fetchFn }) {
+async function askModel(model, headline, options) {
+  const first = await askOnce(model, headline, options);
+  return /^(timeout|network|invalid|http_(429|5\d\d))$/.test(first.error ?? '') ? askOnce(model, headline, options) : first;
+}
+
+async function askOnce(model, headline, { apiKey, fetchFn }) {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const resp = await fetchFn(ENDPOINT, {
@@ -140,16 +150,34 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
   const queue = [];
   let running = null;
   let pausedUntil = 0;
+  let failedInARow = 0;
+  // Headlines dropped by a pause, the budget or a full queue. A trial that lost
+  // too many has no verdict, so they are counted in Redis like the rest.
+  let skipped = 0;
   let spent = { day: '', asked: 0 };
 
   const apiKey = () => {
     const until = Date.parse(String(env.NEWS_PAGE_SHADOW_UNTIL ?? '').trim());
-    return until > now() ? String(env.OPENROUTER_API_KEY ?? '').trim() : '';
+    if (!(until > now())) return '';
+    // The labeller runs on OPENROUTER_API_KEY. A key kept for shadows spares its limits.
+    return String(env.JEV_SHADOW_OPENROUTER_API_KEY ?? '').trim() || String(env.OPENROUTER_API_KEY ?? '').trim();
   };
   if (String(env.NEWS_PAGE_SHADOW_UNTIL ?? '').trim() && !apiKey()) {
     warn('[page-shadow] off: NEWS_PAGE_SHADOW_UNTIL is past or not a date, or OPENROUTER_API_KEY is missing');
   }
   const today = () => new Date(now()).toISOString().slice(0, 10);
+
+  async function record(rows, failed, kept) {
+    const day = today();
+    const dropped = skipped;
+    skipped = 0;
+    const reply = await evalCommand(RECORD_SCRIPT, [LOG_KEY, COUNTS_KEY],
+      [LOG_MAX, TTL_S, day, rows.length, failed.length, dropped, ...kept.map((row) => JSON.stringify(row))].map(String));
+    const asked = Number.isInteger(reply) ? reply : null;
+    if (asked === null) warn(`[page-shadow] the log write was not confirmed, ${kept.length} rows may be lost`);
+    // Redis holds the day's total, so a restart does not start a new budget.
+    spent = { day, asked: asked ?? (spent.day === day ? spent.asked : 0) + rows.length };
+  }
 
   async function runBatch(key, batch) {
     const rows = [];
@@ -161,41 +189,43 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
       }
     }));
     const failed = rows.filter((row) => pageDecision(row) === null);
-    const kept = rows.filter((row) => pagesToday(row) || pageVote(row.jev) || pageVote(row.gemini) || random() * QUIET_SAMPLE < 1);
-    const day = today();
-    const asked = Number(await evalCommand(RECORD_SCRIPT, [LOG_KEY, COUNTS_KEY],
-      [LOG_MAX, TTL_S, day, rows.length, failed.length, ...kept.map((row) => JSON.stringify(row))].map(String)));
-    if (!(asked > 0)) warn(`[page-shadow] the log write was not confirmed, ${kept.length} rows may be lost`);
-    // Redis holds the day's total, so a restart does not start a new budget.
-    spent = { day, asked: asked > 0 ? asked : (spent.day === day ? spent.asked : 0) + rows.length };
+    const kept = rows.filter((row) => row.llm === 'critical' || pageVote(row.jev) || pageVote(row.gemini) || random() * QUIET_SAMPLE < 1);
+    await record(rows, failed, kept);
     const changed = rows.filter((row) => pageDecision(row) !== null && pageDecision(row) !== pagesToday(row)).length;
     log(`[page-shadow] asked ${rows.length}, failed ${failed.length}, today pages ${rows.filter(pagesToday).length}, models page ${rows.filter(pageDecision).length}, differ ${changed}, day total ${spent.asked}`);
-    if (failed.length === rows.length) {
-      const reasons = new Set(failed.flatMap((row) => [row.jev.error, row.gemini.error]).filter(Boolean));
-      const refused = [...reasons].some((reason) => /^http_40[123]$/.test(reason));
+    failedInARow = failed.length === rows.length ? failedInARow + failed.length : 0;
+    const reasons = [...new Set(failed.flatMap((row) => [row.jev.error, row.gemini.error]).filter(Boolean))];
+    const refused = failedInARow > 0 && reasons.some((reason) => /^http_40[123]$/.test(reason));
+    if (refused || failedInARow >= OUTAGE_ROWS) {
+      failedInARow = 0;
       pausedUntil = now() + (refused ? REFUSED_PAUSE_MS : PAUSE_MS);
-      queue.length = 0;
-      warn(`[page-shadow] no headline got both answers (${[...reasons].join(', ')}), pausing ${(pausedUntil - now()) / 60_000} min`);
+      warn(`[page-shadow] no headline got both answers (${reasons.join(', ')}), pausing ${(pausedUntil - now()) / 60_000} min`);
     }
   }
 
   async function drain() {
     while (queue.length > 0) {
       const key = apiKey();
-      if (!key || (spent.day === today() && spent.asked >= MAX_TITLES_PER_DAY)) { queue.length = 0; return; }
+      if (!key) { queue.length = 0; return; }
+      if (now() < pausedUntil || (spent.day === today() && spent.asked >= MAX_TITLES_PER_DAY)) {
+        skipped += queue.length;
+        queue.length = 0;
+        await record([], [], []);
+        return;
+      }
       await runBatch(key, queue.splice(0, BATCH));
     }
   }
 
   return {
     observe(variant, entries) {
-      if (!apiKey() || now() < pausedUntil) return;
+      if (!apiKey()) return;
       for (const { title, source, llm, guarded } of entries) {
         const headline = String(title).replace(/\s+/g, ' ').trim();
         if (!headline || seen.has(headline) || headline.length > MAX_TITLE_CHARS || hasNonLatinLetters(headline)) continue;
-        if (queue.length >= MAX_QUEUE) break;
         if (seen.size >= MAX_SEEN) seen.delete(seen.values().next().value);
         seen.add(headline);
+        if (queue.length >= MAX_QUEUE) { skipped++; continue; }
         queue.push({ variant, title: headline, source, llm, guarded: Boolean(guarded) });
       }
       running ??= drain()

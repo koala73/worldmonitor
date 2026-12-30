@@ -32,11 +32,11 @@ The bar is 0.5 on each question. Both models must say page. There is no list of 
 | Jev alone | 4 of 101 | 9 of 151 | 1 of 139 | 18 of 148 |
 | Gemini alone | 3 of 101 | 1 of 151 | 9 of 139 | 0 of 148 |
 
-This is a reason to run the trial, not a result. The wording of one question was revised once on this set. The same author wrote the questions and the labelling brief, so they overlap. The labels are from models, not people. Strikes on Cuba and ships near Hormuz dominate the period. The live headlines are only ones already labelled critical or high, so events labelled medium or lower are absent.
+This is a reason to run the trial, not a result. The total question was reworded after a first run on this set, and "pandemic declaration" was then added to the second question. The counts are from the final wording. The same author wrote the questions and the labelling brief, so they overlap. The labels are from models, not people. Strikes on Cuba and ships near Hormuz dominate the period. The live headlines are only ones already labelled critical or high, so events labelled medium or lower are absent.
 
 ## What the trial records
 
-While `NEWS_PAGE_SHADOW_UNTIL` is in the future on `ais-relay`, each newly labelled Latin-script headline from an alertable feed is asked after its alerts are queued. The relay does not wait for the answers. `classify:page-shadow:v1` keeps a row when today's path or either model would page, and 1 in 50 of the rest. It holds 12,000 rows for 30 days. `classify:page-shadow:v1:counts` keeps daily totals. The limit is 10,000 headlines a day, about $1.20.
+While `NEWS_PAGE_SHADOW_UNTIL` is in the future on `ais-relay`, each newly labelled Latin-script headline from an alertable feed is asked after its alerts are queued. The relay does not wait for the answers. `classify:page-shadow:v1` keeps every row the LLM labels critical, including those a rule lowers, every row either model would page, and 1 in 100 of the rest. It holds 20,000 rows for 30 days. `classify:page-shadow:v1:counts` keeps daily totals of headlines asked, failed and skipped. The relay labelled about 20,000 headlines a day on 2026-12-30, which costs about $2.40 a day for both models. The limit is 40,000.
 
 Today's decision in each row is the LLM label after the hand-written rules, because that is what a replacement has to beat. The source tier, recency, score and repeat checks run after this decision and would stay.
 
@@ -44,16 +44,16 @@ Today's decision in each row is the LLM label after the hand-written rules, beca
 
 ## Decision rule
 
-Fixed on 2026-12-30, before any live row existed. Two labellers use the brief below. Only headlines they mark the same way, without `?`, count. Groups that were sampled are weighted back to full size.
+Fixed on 2026-12-30, before any live row existed. Two labellers use the brief below. Only headlines they mark the same way, without `?`, count. Groups that were sampled are weighted back to full size, with the clear headlines standing in for the unclear ones.
 
-- **Not enough evidence**: under 7 days, under 100 clear events to page, or over 5% of headlines without both answers.
+- **Not enough evidence**: under 7 days, under 100 clear events to page, or over 5% of headlines failed or skipped.
 - **Replace** the label and the rules for this decision: the models miss no more events and send no more wrong pages than today, and the 95% interval for the change in total errors is below zero.
-- **Hold back only**: otherwise, if at least 90% of the pages that only today's path sends are wrong. The models could then stop a page and never add one.
+- **Hold back only**: otherwise, if at least 90% of the pages that only today's path sends are wrong, on 30 or more. The models could then stop a page and never add one.
 - **Keep today's path**: anything else.
 
 Changing a question, the bar or the rule ends the trial and starts a new one with a new key.
 
-Limits to state with any verdict: several headlines about one event are counted separately, so the interval is narrower than it should be. Events that neither path pages appear only in the 1 in 50 sample and are reported apart. Other scripts are not covered. The LLM would still supply the five levels and the category, and would decide when the models do not answer.
+Limits to state with any verdict: several headlines about one event are counted separately, so the interval is narrower than it should be. Events that neither path pages appear only in the 1 in 100 sample and are reported apart. Other scripts are not covered. The LLM would still supply the five levels and the category, and would decide when the models do not answer.
 
 ## Labelling brief
 
