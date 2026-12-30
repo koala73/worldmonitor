@@ -625,8 +625,8 @@ export async function readFleetDeployments({
  *
  * `activeDeploymentsByService` (serviceId -> Viewer active deployments) is
  * applied to direct reads only. The fleet route gets the same evidence through
- * `accumulatorFactory`. Evidence the fleet stream already saw replaced is not
- * restored, even when that stream is capped or fails partway.
+ * `accumulatorFactory`. Records the fleet stream saw before it was capped or
+ * failed are merged in, so a direct read cannot hide them.
  */
 export async function readDeploymentsForFleet({
   services,
@@ -666,9 +666,8 @@ export async function readDeploymentsForFleet({
         monotonicNow,
       });
       if (fleet.unresolved.length === byId.size) {
-        // A capped, non-exhausted stream leaves every history partial. Release
-        // those records before the direct fallback fan-out; none is safe to
-        // classify or worth retaining while the proven path reads them again.
+        // A capped, non-exhausted stream leaves every history partial. None is
+        // safe to classify until the proven path has read that service.
         fleet.byService.clear();
       } else {
         for (const [serviceId, deployments] of fleet.byService) {
@@ -697,6 +696,9 @@ export async function readDeploymentsForFleet({
     onRoute({ route: 'per-service', reason: 'no project/environment id available' });
   }
 
+  const fleetHistories = activeDeploymentsByService.size > 0
+    ? fleetAccumulator?.result().byService
+    : null;
   await mapWithConcurrency(needDirect, concurrency, async (service) => {
     if (monotonicNow() >= deadlineAt) {
       results.set(service.id, {
@@ -707,12 +709,14 @@ export async function readDeploymentsForFleet({
     }
     try {
       const deployments = await readDirect(service, environment, window, { projectId });
-      const active = fleetAccumulator?.isActiveStale(service.id)
-        ? null
-        : activeDeploymentsByService.get(service.id);
+      const active = activeDeploymentsByService.get(service.id);
       results.set(service.id, {
         deployments: active
-          ? withActiveDeployments(deployments, active, { serviceId: service.id, window })
+          ? withActiveDeployments(deployments, active, {
+            serviceId: service.id,
+            window,
+            fleetDeployments: fleetHistories?.get(service.id),
+          })
           : deployments,
         error: null,
       });

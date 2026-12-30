@@ -152,6 +152,14 @@ export function createFleetAccumulator({
     else covered.delete(serviceId);
   };
 
+  const isNewerRunning = (id, node) => node?.status !== 'REMOVED'
+    && RUNNING_STATUSES.includes(node?.status)
+    && createdAtMs(node) >= (newestActiveAt.get(id) ?? Number.POSITIVE_INFINITY);
+  const dropActiveEvidence = (id) => {
+    staleActiveEvidence.add(id);
+    for (const deployment of byService.get(id)) VIEWER_ACTIVE_DEPLOYMENTS.delete(deployment);
+  };
+
   const absorbDeployment = (node, { active = false } = {}) => {
     const id = node?.serviceId;
     if (!wanted.has(id)) return;
@@ -160,15 +168,12 @@ export function createFleetAccumulator({
     if (!active
       && !seen.has(node?.id)
       && activeEvidenceServices.has(id)
-      && node?.status !== 'REMOVED'
-      && RUNNING_STATUSES.includes(node?.status)
-      && createdAtMs(node) >= (newestActiveAt.get(id) ?? Number.POSITIVE_INFINITY)) {
+      && isNewerRunning(id, node)) {
       // A distinct deployable record newer than the earlier Viewer snapshot
       // can be a manual upload or rollback that became active mid-scan. The
       // old active marker is no longer proof; force a fresh direct read unless
       // this fleet stream exhausts and therefore contains the full history.
-      staleActiveEvidence.add(id);
-      for (const deployment of deployments) VIEWER_ACTIVE_DEPLOYMENTS.delete(deployment);
+      dropActiveEvidence(id);
       refreshCoverage(id);
     }
     if (typeof node?.id === 'string' && node.id.length > 0) {
@@ -179,6 +184,10 @@ export function createFleetAccumulator({
         // replace only that older snapshot. Repeated fleet records stay
         // newest-first and the first one wins.
         if (!active && existing.active) {
+          // A Viewer build that has since started running replaces whatever the
+          // Viewer listed as serving before it.
+          if (!RUNNING_STATUSES.includes(deployments[existing.index]?.status)
+            && isNewerRunning(id, node)) dropActiveEvidence(id);
           const preserveActive = !staleActiveEvidence.has(id)
             && deployments[existing.index]?.status === node?.status;
           if (preserveActive) VIEWER_ACTIVE_DEPLOYMENTS.add(node);
@@ -232,8 +241,6 @@ export function createFleetAccumulator({
       }
     },
     markExhausted() { exhausted = true; },
-    /** Whether the stream showed a newer running record than the Viewer snapshot. */
-    isActiveStale(serviceId) { return staleActiveEvidence.has(serviceId); },
     /** Recent head events are complete, or Railway proved there is no more stream. */
     get done() {
       return exhausted || (
@@ -260,18 +267,24 @@ export function createFleetAccumulator({
 
 /**
  * One service's direct history read, plus the active deployments the Viewer
- * projection already named for it.
+ * projection already named for it and any records a partial fleet stream saw.
  *
  * Skipped pushes can fill a whole direct read, which then says nothing about
  * what is running. This goes through the fleet accumulator so both routes apply
  * the same rule for when a newer record makes the Viewer snapshot stale.
  */
-export function withActiveDeployments(deployments, activeDeployments, { serviceId, window }) {
+export function withActiveDeployments(deployments, activeDeployments, {
+  serviceId,
+  window,
+  fleetDeployments = [],
+}) {
   const accumulator = createFleetAccumulator({
     serviceIds: [serviceId],
     initialDeploymentsByService: new Map([[serviceId, activeDeployments]]),
   });
-  // `railway deployment list` rows carry no serviceId.
-  accumulator.absorb(deployments.map((deployment) => ({ ...deployment, serviceId })));
+  // Direct rows go first because the first record for an id wins and they were
+  // read last. `railway deployment list` rows carry no serviceId.
+  accumulator.absorb([...deployments, ...fleetDeployments]
+    .map((deployment) => ({ ...deployment, serviceId })));
   return limitDeploymentHistory(accumulator.result().byService.get(serviceId), window);
 }
