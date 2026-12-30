@@ -181,4 +181,15 @@ describe('seeded correlation card text', () => {
       'Military flight cluster \u2014 USA near 26.7\u00b0N, 80.1\u00b0W',
     );
   });
+
+  it('does not read the pronoun "us" as the United States in a sanctions title', () => {
+    const sanctionsTitle = label => generateEconomicTitle([{ type: 'sanctions_news', label }], 'sanctions');
+    assert.equal(sanctionsTitle('Help us end the sanctions, Iran opposition urges'), 'Iran sanctions activity');
+    assert.equal(sanctionsTitle('Help Us End the Sanctions, Iran Opposition Urges'), 'Iran sanctions activity');
+    assert.equal(sanctionsTitle('Sanctions hurt us all, traders say'), 'Sanctions activity');
+    assert.equal(sanctionsTitle('US and EU weigh new sanctions on Iran'), 'US sanctions activity');
+    assert.equal(sanctionsTitle('EU sanctions package targets russia'), 'EU sanctions activity');
+    assert.equal(sanctionsTitle('Opec ministers discuss sanctions relief'), 'Opec sanctions activity');
+    assert.equal(sanctionsTitle('iran sanctions waiver lapses'), 'iran sanctions activity');
+  });
 });
