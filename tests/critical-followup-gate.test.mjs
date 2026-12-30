@@ -50,6 +50,20 @@ describe('critical follow-up gate', () => {
     });
   }
 
+  it('keeps every label when a model never answers, once the batch time is up', async () => {
+    const hang = (_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      if (signal.aborted) reject(signal.reason);
+    });
+    const warnings = [];
+    const titles = Array.from({ length: 8 }, (_, i) => `${RECAP} ${i}`);
+    const keepAlive = setTimeout(() => {}, 10_000);
+    const found = await findFollowUps(titles, { env: ON, fetchFn: hang, budgetMs: 50, log() {}, warn: (line) => warnings.push(line) });
+    clearTimeout(keepAlive);
+    assert.deepEqual([...found], []);
+    assert.match(warnings.join('\n'), /jev timeout x8, gemini timeout x8/);
+  });
+
   it('asks nothing unless the flag is exactly 1 and a key is set', async () => {
     for (const env of [{}, { OPENROUTER_API_KEY: 'k' }, { ...ON, NEWS_CRITICAL_CONSENSUS: 'true' }, { NEWS_CRITICAL_CONSENSUS: '1' }]) {
       const { found, calls } = await run([RECAP], { env });

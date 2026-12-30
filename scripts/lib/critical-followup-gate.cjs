@@ -80,11 +80,11 @@ async function checkFollowUp(title, { apiKey, fetchFn = fetch, signal = AbortSig
 }
 
 /** The titles both models call a follow-up. Empty when the gate is off. Never throws. */
-async function findFollowUps(titles, { env = process.env, fetchFn = fetch, log = console.log, warn = console.warn } = {}) {
+async function findFollowUps(titles, { env = process.env, fetchFn = fetch, budgetMs = BATCH_BUDGET_MS, log = console.log, warn = console.warn } = {}) {
   const followUps = new Set();
   const apiKey = gateApiKey(env);
   if (!apiKey || titles.length === 0) return followUps;
-  const signal = AbortSignal.timeout(BATCH_BUDGET_MS);
+  const signal = AbortSignal.timeout(budgetMs);
   const failures = new Map();
   let next = 0;
   const worker = async () => {
