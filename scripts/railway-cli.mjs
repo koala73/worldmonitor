@@ -138,13 +138,15 @@ export function runRailway(args, options = {}, spawnImpl = spawnSync) {
       RAILWAY_HTTP_TIMEOUT: String(Math.ceil(timeout / 1000)),
     },
   });
-  if (result.signal) {
+  // An oversized response and an outside kill also set `signal`.
+  if (result.error?.code === 'ETIMEDOUT') {
     throw Object.assign(
       new Error(`railway ${args.join(' ')} timed out after ${timeout}ms`),
       { code: 'ETIMEDOUT' },
     );
   }
   if (result.error) throw result.error;
+  if (result.signal) throw new Error(`railway ${args.join(' ')} was stopped by ${result.signal}`);
   if (result.status !== 0) {
     throw Object.assign(
       new Error(`railway ${args.join(' ')} failed (${result.status}): ${result.stderr.trim()}`),

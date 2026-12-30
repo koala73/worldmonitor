@@ -8,6 +8,7 @@
 // what these tests are for.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,10 +94,15 @@ describe('Railway CLI child capability boundary', () => {
   });
 
   it('marks a timed-out call so a caller can retry it', () => {
-    assert.throws(
-      () => runRailway(['status'], { env: sourceEnv }, () => ({ status: null, signal: 'SIGTERM' })),
-      { code: 'ETIMEDOUT' },
-    );
+    const run = (script, options) => () => runRailway(['status'], { env: sourceEnv, ...options }, (
+      (_command, _args, { env, ...spawnOptions }) => spawnSync('/bin/sh', ['-c', script], spawnOptions)
+    ));
+    assert.throws(run('exec sleep 10', { timeout: 200 }), { code: 'ETIMEDOUT' });
+    // Both of these also end with SIGTERM, but repeating them cannot help.
+    assert.throws(run('exec yes', { timeout: 10_000, maxBuffer: 1_000 }), { code: 'ENOBUFS' });
+    assert.throws(run('kill -TERM $$', { timeout: 10_000 }), (error) => (
+      error.code === undefined && error.message === 'railway status was stopped by SIGTERM'
+    ));
   });
 
   it('marks a real timed-out async call as a timeout, but not another failure', async () => {
