@@ -21,22 +21,28 @@ const STATIC_TYPE = 5;
 const MAX_NAMES = 100_000;
 
 /**
- * One worldwide subscription. Static frames carry no coordinates and can never
- * match a bounding box, so names and ship types need the box-free form, which
- * requires a plan without an area limit (Horizon or above).
+ * Worldwide positions, plus the static data that names and types them.
+ *
+ * Pelyr delivers most of a minute's traffic in about one second and drops frames
+ * from its send buffer when we cannot read that fast (close code 4008 past 1,000 a
+ * minute). `fields: 'position'` is about a third of the bytes and omits only fields
+ * that are always null on types 1 to 3, so `full` is kept for static frames alone.
+ *
+ * Static frames carry no coordinates and can never match a bounding box, so they
+ * need the box-free form, which requires a plan without an area limit (Horizon or
+ * above).
  *
  * @param {Array<{west: number, south: number, east: number, north: number}>} [bbox]
  *   Restrict to boxes (area-limited plans). No static data arrives in this form.
  */
-export function buildPelyrSubscription(bbox) {
+export function buildPelyrSubscriptions(bbox) {
   const scoped = Array.isArray(bbox) && bbox.length > 0;
-  return {
-    type: 'subscribe',
-    id: 'world',
-    msg_types: [...POSITION_TYPES, STATIC_TYPE],
-    fields: 'full',
-    ...(scoped ? { bbox } : { include_positionless: true }),
-  };
+  const positions = { type: 'subscribe', id: 'positions', msg_types: [...POSITION_TYPES], fields: 'position' };
+  if (scoped) return [{ ...positions, bbox }];
+  return [
+    positions,
+    { type: 'subscribe', id: 'static', msg_types: [STATIC_TYPE], fields: 'full', include_positionless: true },
+  ];
 }
 
 /** Build a stateful translator from Pelyr data frames to normalized AIS records. */
