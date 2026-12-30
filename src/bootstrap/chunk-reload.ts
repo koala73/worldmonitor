@@ -6,6 +6,20 @@
 // is not deploy skew (an ad blocker, a privacy proxy, a broken network path),
 // and reloading again cannot fix it, so the guard allows ONE reload per build.
 //
+// Only a file the server no longer has is worth that reload. Offline, or on a
+// connection that drops requests while `navigator.onLine` stays true, a reload
+// replaces the open dashboard with an error page (#13058). So the guard first
+// asks the server about the failed file. No answer or a server error: keep the
+// page and the unspent reload. 404, or HTML in place of the file: reload. The
+// file is there: the download was cut short, so a caller that retries keeps the
+// page for SERVED_CHUNK_GRACE_MS, and the reload covers a failure that lasts.
+// In older Chromium versions (153, but not 161) an import that failed keeps
+// failing without a new request until the page reloads, so there the reload is
+// what brings the chunk back.
+// Safari does not name the file, so there any answer from the server reloads.
+// The guard asks even when the browser reports offline: that report can be
+// wrong, and a server that answers overrules it.
+//
 // The record of that reload must outlive the reload itself. It lives in
 // sessionStorage, or in localStorage where sessionStorage is missing (Android
 // WebView exposes `window.sessionStorage === null`). When neither can hold it,
@@ -41,6 +55,7 @@
 // scripts/enforce-overlay-reload-policy.mjs (#8662).
 
 import { clearPageUnloading, markPageUnloading } from '@/bootstrap/page-unload-signal';
+import { retryBackoffSeconds } from '@/utils/retry-backoff';
 
 interface EventTargetLike {
   addEventListener: (type: string, listener: EventListenerOrEventListenerObject) => void;
@@ -61,6 +76,8 @@ interface ChunkReloadGuardOptions {
   storages?: readonly StorageLike[];
   eventName?: string;
   reload?: () => void;
+  /** Asks the server about the failed file (for tests). */
+  fetch?: typeof globalThis.fetch;
 }
 
 /** Holds the build hash whose one reload has been spent. */
@@ -146,9 +163,27 @@ interface InstalledChunkReloadGuard {
   version: string;
   storages: readonly StorageLike[];
   reload: () => void;
+  fetch: typeof globalThis.fetch;
 }
 
 let installed: InstalledChunkReloadGuard | null = null;
+
+// Captured before main.ts wraps window.fetch, so a probe that fails offline is
+// not reported as an app request.
+const fetchBeforeWindowPatches = globalThis.fetch;
+
+const CHUNK_PROBE_TIMEOUT_MS = 5_000;
+/** A stylesheet request that hangs must not hold back panels for longer than this. */
+const STYLESHEET_RESTORE_TIMEOUT_MS = 5_000;
+/** How long a file that the server still has may keep failing before the reload. */
+const SERVED_CHUNK_GRACE_MS = 2_500;
+
+type ChunkState = 'gone' | 'served' | 'unreachable';
+
+const chunkProbes = new Map<string, Promise<ChunkState>>();
+const servedSince = new Map<string, number>();
+/** One decision per failure: Vite's event and the import's rejection carry the same error. */
+const decisions = new WeakMap<object, Promise<void>>();
 
 /** Tell the chunk-reload guard this preload failure is the Sentry chunk. */
 export function markSentryChunkClaim(event: Event): void {
@@ -223,29 +258,170 @@ function claimReload(storages: readonly StorageLike[], version: string): boolean
   return false;
 }
 
-function reloadForMissingChunkModule(): void {
-  if (!installed) return;
-  if (!claimReload(installed.storages, installed.version)) return;
+function chunkUrlOf(error: unknown): string | undefined {
+  // The path only, so the request never leaves this origin.
+  return error instanceof Error ? error.message.match(/\/assets\/\S+/)?.[0] : undefined;
+}
+
+async function askServer(url: string | undefined, fetchImpl: typeof globalThis.fetch): Promise<ChunkState> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CHUNK_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(url ?? '/build-hash.txt', { method: 'HEAD', cache: 'no-store', signal: controller.signal });
+    if (!res.ok) return res.status === 404 || res.status === 410 ? 'gone' : 'unreachable';
+    const isChunk = /javascript|css/.test(res.headers.get('content-type') ?? '');
+    return url && isChunk ? 'served' : 'gone';
+  } catch {
+    return 'unreachable';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Panels often share a chunk and fail together; they share one request. */
+function chunkState(url: string | undefined, fetchImpl: typeof globalThis.fetch): Promise<ChunkState> {
+  const key = url ?? '';
+  let probe = chunkProbes.get(key);
+  if (!probe) {
+    probe = askServer(url, fetchImpl).finally(() => chunkProbes.delete(key));
+    chunkProbes.set(key, probe);
+  }
+  return probe;
+}
+
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+/** Whether the server can be reached, whatever `navigator.onLine` says. */
+export async function serverAnswers(): Promise<boolean> {
+  return await chunkState(undefined, installed?.fetch ?? fetchBeforeWindowPatches) !== 'unreachable';
+}
+
+/** True when the guard will not reload again for this build, so only the user can. */
+export function isChunkReloadSpent(): boolean {
+  if (!installed) return false;
+  const { storages, version } = installed;
+  return storages.length === 0 || storages.some((storage) => {
+    try {
+      return storage.getItem(CHUNK_RELOAD_STORAGE_KEY) === version;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A reload the user asked for. Resolves false, keeping the page, when the server does not answer. */
+export async function reloadIfServerAnswers(): Promise<boolean> {
+  if (!installed || !await serverAnswers()) return false;
   markPageUnloading();
   installed.reload();
+  return true;
+}
+
+async function reloadIfChunkIsGone(error: unknown, callerRetries: boolean): Promise<void> {
+  if (!installed) return;
+  const { storages, version, reload, fetch: fetchImpl } = installed;
+  const reportedOffline = isOffline();
+  const url = chunkUrlOf(error);
+  const state = await chunkState(url, fetchImpl);
+  // A connection that changed meanwhile explains the failure: one that dropped
+  // would turn the reload into an error page, one that returned needs no reload.
+  if (state === 'unreachable' || isOffline() !== reportedOffline) return;
+  if (state === 'served' && callerRetries && url) {
+    const since = servedSince.get(url) ?? Date.now();
+    servedSince.set(url, since);
+    if (Date.now() - since < SERVED_CHUNK_GRACE_MS) return;
+  }
+  if (!claimReload(storages, version)) return;
+  markPageUnloading();
+  reload();
+}
+
+function handleChunkFailure(error: unknown, callerRetries: boolean): Promise<void> {
+  const known = typeof error === 'object' && error !== null ? error : {};
+  let decision = decisions.get(known);
+  if (!decision) {
+    // A chunk that fails to parse rejects every import with one cached error, so
+    // the decision is dropped once the event's task (see below) has seen it.
+    decision = reloadIfChunkIsGone(error, callerRetries)
+      .finally(() => { setTimeout(() => decisions.delete(known), 0); });
+    decisions.set(known, decision);
+  }
+  return decision;
 }
 
 /**
  * Await a lazy chunk. A rejection, or a fulfilled `null`/`undefined` (what
  * Vite's preload helper yields after `preventDefault()`), spends the same one
- * reload as `vite:preloadError`. A module that loaded is returned as-is.
+ * reload as `vite:preloadError`, and rejects once that is decided. A module
+ * that loaded is returned as-is. Pass `retries` when the caller imports again
+ * after a failure.
  */
-export async function readChunkModule<T>(load: Promise<T>): Promise<T> {
+export async function readChunkModule<T>(load: Promise<T>, { retries = false } = {}): Promise<T> {
   let value: T;
   try {
     value = await load;
   } catch (error) {
-    reloadForMissingChunkModule();
+    await handleChunkFailure(error, retries);
     throw error;
   }
   if (value != null) return value;
-  reloadForMissingChunkModule();
+  await handleChunkFailure(undefined, retries);
   throw new Error('Chunk module failed to load');
+}
+
+const failedStylesheets = new Set<HTMLLinkElement>();
+let stylesheetRestore: Promise<unknown> | null = null;
+let stylesheetRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let stylesheetFailures = 0;
+
+/** Its panel may have mounted without it, or it has none, so nothing else would ask again. */
+function scheduleStylesheetRetry(): void {
+  if (stylesheetRetryTimer !== null) return;
+  stylesheetRetryTimer = setTimeout(() => {
+    stylesheetRetryTimer = null;
+    void restoreFailedStylesheets();
+  }, retryBackoffSeconds(stylesheetFailures) * 1_000);
+  stylesheetFailures += 1;
+}
+
+/**
+ * Request lazy stylesheets that failed again. Vite asks for each stylesheet
+ * once per page, so a retried import would mount its panel without styles.
+ */
+export function restoreFailedStylesheets(): Promise<unknown> | null {
+  if (failedStylesheets.size === 0) return stylesheetRestore;
+  const links = [...failedStylesheets];
+  failedStylesheets.clear();
+  const loads = links.map((link) => new Promise<void>((resolve) => {
+    const fresh = link.cloneNode() as HTMLLinkElement;
+    fresh.addEventListener('load', () => {
+      stylesheetFailures = 0;
+      resolve();
+    });
+    fresh.addEventListener('error', () => {
+      void handleChunkFailure(new Error(`Unable to preload CSS for ${link.href}`), true);
+      resolve();
+    });
+    link.replaceWith(fresh);
+    setTimeout(resolve, STYLESHEET_RESTORE_TIMEOUT_MS);
+  }));
+  const restore = Promise.all([stylesheetRestore, ...loads]).finally(() => {
+    if (stylesheetRestore === restore) stylesheetRestore = null;
+  });
+  stylesheetRestore = restore;
+  return restore;
+}
+
+function trackFailedStylesheets(): void {
+  window.addEventListener('error', ({ target }) => {
+    if (target instanceof HTMLLinkElement && target.rel === 'stylesheet' && target.href.includes('/assets/')) {
+      failedStylesheets.add(target);
+      scheduleStylesheetRetry();
+    }
+  }, true);
+  window.addEventListener('online', () => { void restoreFailedStylesheets(); });
 }
 
 export function installChunkReloadGuard(version: string, options: ChunkReloadGuardOptions = {}): void {
@@ -253,7 +429,8 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
   const eventTarget = options.eventTarget ?? window;
   const reload = options.reload ?? (() => reloadBypassingEdgeCache());
   const storages = options.storages ?? browserStorages();
-  installed = { version, storages, reload };
+  installed = { version, storages, reload, fetch: options.fetch ?? fetchBeforeWindowPatches };
+  if (typeof document !== 'undefined') trackFailedStylesheets();
 
   eventTarget.addEventListener(eventName, (event) => {
     // Vite reads `defaultPrevented` synchronously after dispatch. A task runs
@@ -263,9 +440,8 @@ export function installChunkReloadGuard(version: string, options: ChunkReloadGua
       if (event.defaultPrevented) return;
       if (isMarkedSentryChunkClaim(event)) return;
       if (consumePrefetchFailure(event)) return;
-      if (!claimReload(storages, version)) return;
-      markPageUnloading();
-      reload();
+      // A caller that retries has already claimed this error in readChunkModule.
+      void handleChunkFailure((event as ChunkPreloadEvent).payload, false);
     }, 0);
   });
 }

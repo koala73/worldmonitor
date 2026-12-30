@@ -26,6 +26,7 @@ import { ISO2_TO_ISO3 } from '@/utils/country-codes';
 import { captureQueuedOpenRequest, isQueuedOpenStale, type QueuedOpenRequest } from '@/utils/queued-open';
 import COUNTRY_PORT_CLUSTERS from '../../scripts/shared/country-port-clusters.json';
 import { semanticText } from '@/utils/theme-colors';
+import { aisPanelCreditsHtml } from './ais-map-notice';
 
 
 type TabId = 'chokepoints' | 'shipping' | 'indicators' | 'minerals' | 'stress';
@@ -653,10 +654,11 @@ export class SupplyChainPanel extends Panel {
     const trafficParts: string[] = [];
     if (hasPublishedTransitCount(ts)) {
       trafficParts.push(`${ts!.todayTotal} ${t('components.supplyChain.vessels')}`);
-    } else if (transitDate) {
-      trafficParts.push(`${ts!.officialLatestTotal} ${t('components.supplyChain.vessels')} (${transitDate})`);
     } else {
-      trafficParts.push(t('components.supplyChain.transitCountUnavailable'));
+      // PortWatch counts do not come from AIS, so they stand next to the gap.
+      if (transitDate) trafficParts.push(`${ts!.officialLatestTotal} ${t('components.supplyChain.vessels')} (${transitDate})`);
+      if (cp.aisCoverageGap) trafficParts.push(t('components.supplyChain.noAisCoverage'));
+      else if (!transitDate) trafficParts.push(t('components.supplyChain.transitCountUnavailable'));
     }
     if (ts && ts.baselineAvgDaily > 0 && ts.baselineFrom) {
       const baseline = String(Math.round(ts.baselineAvgDaily));
@@ -720,7 +722,7 @@ export class SupplyChainPanel extends Panel {
             : '',
           cp.aisSnapshotAvailable === true
             ? t('components.supplyChain.aisDisruptions', { count: cp.aisDisruptions })
-            : '',
+            : cp.aisCoverageGap ? t('components.supplyChain.noAisCoverage') : '',
         ].filter(Boolean)
           // One flex item per metric, so the row wraps between metrics
           // instead of one joined string running past the card edge.
@@ -916,6 +918,7 @@ export class SupplyChainPanel extends Panel {
           </div>
         </div>`;
       }).join('')}
+      ${aisPanelCreditsHtml(this.chokepointData.aisSources)}
     </div>`;
   }
 
@@ -961,7 +964,7 @@ export class SupplyChainPanel extends Panel {
         : (riskLevel === 'elevated' || riskLevel === 'moderate') ? 'sc-disrupt-yellow' : '';
       return `<tr>
         <td><span class="sc-status-dot ${statusDot}"></span> ${escapeHtml(cp.name)}</td>
-        <td>${hasTransitCount && ts ? ts.todayTotal : '-'}</td>
+        <td>${hasTransitCount && ts ? ts.todayTotal : cp.aisCoverageGap ? escapeHtml(t('components.supplyChain.noAisCoverage')) : '-'}</td>
         <td>${wowCell}</td>
         <td><span class="${disruptClass}">${disruptPct > 0 ? disruptPct.toFixed(1) + '%' : '-'}</span></td>
         <td>${riskClass ? `<span class="${riskClass}">${escapeHtml(riskLevel)}</span>` : escapeHtml(riskLevel)}</td>
@@ -983,6 +986,7 @@ export class SupplyChainPanel extends Panel {
           <tbody>${tableRows}</tbody>
         </table>
       </div>
+      ${aisPanelCreditsHtml(this.chokepointData.aisSources)}
     </div>`;
   }
 

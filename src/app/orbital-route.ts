@@ -2,6 +2,7 @@ import type { GeoPoint } from '../../shared/orbital/pass-geometry.js';
 import type { OrbitalTrackSurface } from '@/app/orbital-watch';
 import { takeOrbitalShareLink } from '@/app/orbital-share-link';
 import { buildOrbitalShareFragment, parseOrbitalShareFragment } from '@/utils/urlState';
+import { reportOpenFailure } from '@/services/open-failure';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
 import { normalizeCropHalfSizeKm } from '@/shared/storage-evidence';
 
@@ -40,11 +41,13 @@ function roundRouteInPlace(route: OrbitalRoute): OrbitalRoute {
   return parseOrbitalRoute(rounded) ?? route;
 }
 
-function applyRoute(map: () => OrbitalTrackSurface | null): void {
+function applyRoute(map: () => OrbitalTrackSurface | null, isCurrent: () => boolean): void {
   const parsed = parseOrbitalRoute(window.location.hash);
   const route = parsed && roundRouteInPlace(parsed);
   void import('@/app/orbital-watch').then(({ openOrbitalWatch }) => {
-    if (route) openOrbitalWatch(route.point, document.getElementById('mapContainer'), map());
+    if (route && isCurrent()) openOrbitalWatch(route.point, document.getElementById('mapContainer'), map());
+  }).catch((error) => {
+    if (route && isCurrent()) reportOpenFailure('orbital-watch')(error);
   });
 }
 
@@ -55,44 +58,77 @@ export function watchOrbitalRoute(map: () => OrbitalTrackSurface | null = () => 
   const initial = parseOrbitalRoute(window.location.hash);
   if (initial && !parseOrbitalShareFragment(window.location.hash)) roundRouteInPlace(initial);
   let routed = parseOrbitalRoute(window.location.hash) !== null;
+  let disposed = false;
+  let epoch = 0;
   const onHashChange = () => {
     // A share link pasted into this tab opens with its pass and leaves the live URL, as on a fresh load.
     if (parseOrbitalShareFragment(window.location.hash)) {
       const link = takeOrbitalShareLink();
       routed = false;
-      if (link) void import('@/app/orbital-watch').then(({ openOrbitalShareLink }) => openOrbitalShareLink(link, document.getElementById('mapContainer'), map()));
+      if (link) {
+        const currentEpoch = ++epoch;
+        const isCurrent = () => !disposed && currentEpoch === epoch;
+        void import('@/app/orbital-watch')
+          .then(({ openOrbitalShareLink }) => {
+            if (isCurrent()) openOrbitalShareLink(link, document.getElementById('mapContainer'), map());
+          })
+          .catch((error) => {
+            if (isCurrent()) reportOpenFailure('orbital-watch')(error);
+          });
+      }
       return;
     }
     const next = parseOrbitalRoute(window.location.hash) !== null;
-    if (next || routed) applyRoute(map);
+    if (next || routed) {
+      const currentEpoch = ++epoch;
+      const isCurrent = () => !disposed && currentEpoch === epoch;
+      applyRoute(map, isCurrent);
+    } else if (window.location.hash !== '') {
+      // Navigating to a non-orbital hash cancels any pending share-link import,
+      // while a queued empty-hash event after takeOrbitalShareLink() does not.
+      ++epoch;
+    }
     routed = next;
   };
   window.addEventListener('hashchange', onHashChange);
-  return () => window.removeEventListener('hashchange', onHashChange);
+  return () => {
+    disposed = true;
+    window.removeEventListener('hashchange', onHashChange);
+  };
 }
 
 /** Opens the point lookup's sheet when a map popup's "Open evidence" sends its object's point, and Compare on its "Before / after". */
 export function watchOrbitalEvidence(map: () => OrbitalTrackSurface | null = () => null): () => void {
+  let disposed = false;
   const onEvidence = (event: Event) => {
     const detail = (event as CustomEvent<OrbitalEvidenceDetail>).detail;
     if (!detail || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lon)) return;
     const cropHalfSizeKm = normalizeCropHalfSizeKm(detail.cropHalfSizeKm);
-    void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
+    void import('@/app/orbital-watch').then(({ openOrbitalWatch }) => {
+      if (disposed) return;
       openOrbitalWatch(
         { lat: detail.lat, lon: detail.lon },
         document.getElementById('mapContainer'),
         map(),
         cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {},
-      ));
+      );
+    }).catch((error) => {
+      if (!disposed) reportOpenFailure('orbital-watch')(error);
+    });
   };
   const onEventCompare = (event: Event) => {
     const detail = (event as CustomEvent<OrbitalEventCompareDetail>).detail;
     if (!detail?.pair) return;
-    void import('@/app/orbital-watch').then(({ openOrbitalEventCompare }) => openOrbitalEventCompare(detail));
+    void import('@/app/orbital-watch').then(({ openOrbitalEventCompare }) => {
+      if (!disposed) openOrbitalEventCompare(detail, () => !disposed);
+    }).catch((error) => {
+      if (!disposed) reportOpenFailure('orbital-watch')(error);
+    });
   };
   window.addEventListener(ORBITAL_EVIDENCE_EVENT, onEvidence);
   window.addEventListener(ORBITAL_EVENT_COMPARE_EVENT, onEventCompare);
   return () => {
+    disposed = true;
     window.removeEventListener(ORBITAL_EVIDENCE_EVENT, onEvidence);
     window.removeEventListener(ORBITAL_EVENT_COMPARE_EVENT, onEventCompare);
   };

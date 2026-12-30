@@ -19,7 +19,13 @@ import {
   readRepositoryServices,
   resolveEnvironmentId,
 } from './railway-cli.mjs';
-import { IN_FLIGHT_STATUSES, isKnownStatus } from './railway-deployments.mjs';
+import {
+  FAILED_STATUSES,
+  IN_FLIGHT_STATUSES,
+  REJECTED_STATUS,
+  RUNNING_STATUSES,
+  isKnownStatus,
+} from './railway-deployments.mjs';
 
 export const RECOVERY_PROTOCOL_VERSION = 1;
 export const TARGET_WORKFLOW = 'railway-deploy-trigger.yml';
@@ -36,6 +42,10 @@ export const RECOVERY_GITHUB_MAX_PAGES = 10;
 export const RECOVERY_GITHUB_MAX_REQUESTS = 100;
 export const RECOVERY_GITHUB_REQUEST_TIMEOUT_MS = 10_000;
 export const PROVIDER_PROOF_BUDGET_MS = 35 * 60 * 1000;
+
+// Deployments in these statuses have no work left. Reading everything else
+// keeps an unrecognized status in the proof, where it fails closed.
+const SETTLED_STATUSES = Object.freeze([...RUNNING_STATUSES, ...FAILED_STATUSES, REJECTED_STATUS]);
 
 const API_VERSION = '2026-03-10';
 const DECISIONS = new Set([
@@ -948,33 +958,40 @@ export async function verifyNoActiveRailwayDeployments({
       );
     }
   };
+  // The row count of a plain list proves nothing: Railway returned 100 rows for
+  // a limit of 1,000 on 2026-12-30. Page every unsettled deployment to the end
+  // instead. That is usually one empty page, where a full history is thousands
+  // of rows per service.
+  const readUnsettled = async (service) => {
+    remainingMs();
+    try {
+      const unsettled = await readAllDeploymentsImpl(service, environmentId, {
+        excludeStatuses: SETTLED_STATUSES,
+        deadline: proofDeadline,
+        now: monotonicNow,
+      });
+      if (!Array.isArray(unsettled)) throw new Error('unsettled deployment history was malformed');
+      return unsettled;
+    } catch (cause) {
+      fail(
+        'PROVIDER_EVIDENCE_INCOMPLETE',
+        `Railway deployment history did not prove exhaustion for ${service.name}`,
+        { cause },
+      );
+    }
+  };
+  let environmentId;
+  try {
+    environmentId = resolveEnvironmentIdImpl(environment, undefined, {
+      timeoutMs: Math.min(RAILWAY_CALL_TIMEOUT_MS, remainingMs()),
+    });
+  } catch (cause) {
+    fail('PROVIDER_EVIDENCE_INCOMPLETE', 'Railway environment id was unreadable', { cause });
+  }
   let checked = 0;
-  let environmentId = null;
   for (let index = 0; index < services.length; index += 8) {
     const batch = services.slice(index, index + 8);
-    const boundedHistories = await Promise.all(batch.map(readBounded));
-    const histories = await Promise.all(boundedHistories.map(async (deployments, offset) => {
-      if (!Array.isArray(deployments)) {
-        fail('PROVIDER_EVIDENCE_UNREADABLE', 'Railway deployment history was malformed');
-      }
-      if (deployments.length < 1000) return deployments;
-      remainingMs();
-      environmentId ??= resolveEnvironmentIdImpl(environment);
-      try {
-        const complete = await readAllDeploymentsImpl(batch[offset], environmentId, {
-          deadline: proofDeadline,
-          now: monotonicNow,
-        });
-        if (!Array.isArray(complete)) throw new Error('complete deployment history was malformed');
-        return complete;
-      } catch (cause) {
-        fail(
-          'PROVIDER_EVIDENCE_INCOMPLETE',
-          `Railway deployment history did not prove exhaustion for ${batch[offset].name}`,
-          { cause },
-        );
-      }
-    }));
+    const histories = await Promise.all(batch.map(readUnsettled));
     histories.forEach((deployments, offset) => {
       assertInactive(deployments, batch[offset]);
       checked += 1;

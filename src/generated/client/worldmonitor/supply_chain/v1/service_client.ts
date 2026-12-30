@@ -37,6 +37,7 @@ export interface GetChokepointStatusResponse {
   chokepoints: ChokepointInfo[];
   fetchedAt: string;
   upstreamUnavailable: boolean;
+  aisSources: string[];
 }
 
 export interface ChokepointInfo {
@@ -60,6 +61,7 @@ export interface ChokepointInfo {
   navigationalWarningsAvailable: boolean;
   aisSnapshotAvailable: boolean;
   liveMonitor?: ChokepointLiveMonitor;
+  aisCoverageGap: boolean;
 }
 
 export interface DirectionalDwt {

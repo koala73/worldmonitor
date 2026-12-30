@@ -2,6 +2,7 @@ import type { GeoPoint } from '../../shared/orbital/pass-geometry.js';
 import { OPTICAL_MIN_SUN_ELEVATION_DEG, type PassTier } from '../../shared/orbital/tiers.js';
 import type { WatchedSite, WatchedSiteOriginList } from '../../shared/watched-sites';
 import type { GetWatchedSiteImageryResponse } from '@/generated/client/worldmonitor/orbital/v1/service_client';
+import { reportOpenFailure } from '@/services/open-failure';
 import type { PointPassLookup } from '@/services/orbital/pass-client';
 import type { PointPass } from '@/services/orbital/pass-job';
 import type { EvidenceProgress, MatchedAcquisition, OrbitalEvidence } from '@/services/orbital/match';
@@ -111,7 +112,30 @@ function formatList(items: string[]): string {
   }
   return items.join(', ');
 }
-const formatInt = (value: number) => new Intl.NumberFormat(lang()).format(value);
+const ORBITAL_INT_FMT = new Map<string, Intl.NumberFormat>();
+const ORBITAL_DT_FMT = new Map<string, Intl.DateTimeFormat>();
+const ORBITAL_REL_FMT = new Map<string, Intl.RelativeTimeFormat>();
+const ORBITAL_AGE_FMT = new Map<string, Intl.NumberFormat>();
+
+function getOrbitalIntFmt(locale: string): Intl.NumberFormat {
+  let fmt = ORBITAL_INT_FMT.get(locale);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale);
+    if (ORBITAL_INT_FMT.size < 32) ORBITAL_INT_FMT.set(locale, fmt);
+  }
+  return fmt;
+}
+
+function getOrbitalDtFmt(key: string, locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let fmt = ORBITAL_DT_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options);
+    if (ORBITAL_DT_FMT.size < 128) ORBITAL_DT_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
+const formatInt = (value: number) => getOrbitalIntFmt(lang()).format(value);
 
 function formatPoint({ lat, lon }: GeoPoint, decimals = 3): string {
   return `${Math.abs(lat).toFixed(decimals)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(decimals)}°${lon >= 0 ? 'E' : 'W'}`;
@@ -138,11 +162,12 @@ export function getOrbitalDisplayZone(): { timeZone: string; label: string } {
 /** Formats a time in the display zone: weekday and date, date, clock, both with the zone label, or date and clock. */
 export function formatOrbitalTime(ms: number, style: 'day' | 'date' | 'clock' | 'when' | 'stamp'): string {
   const { timeZone, label } = displayZone;
-  const day = () => new Intl.DateTimeFormat(lang(), { weekday: 'short', day: 'numeric', month: 'short', timeZone }).format(ms);
-  const clock = () => new Intl.DateTimeFormat(lang(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(ms);
+  const locale = lang();
+  const day = () => getOrbitalDtFmt(`day|${locale}|${timeZone}`, locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone }).format(ms);
+  const clock = () => getOrbitalDtFmt(`clock|${locale}|${timeZone}`, locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(ms);
   switch (style) {
     case 'day': return day();
-    case 'date': return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short', timeZone }).format(ms);
+    case 'date': return getOrbitalDtFmt(`date|${locale}|${timeZone}`, locale, { day: 'numeric', month: 'short', timeZone }).format(ms);
     case 'clock': return clock();
     // The abbreviation follows the moment shown, so a pass across a daylight-saving change reads right.
     case 'when': return `${day()} · ${clock()} ${timeZone === 'UTC' ? label : zoneAbbreviation(timeZone, ms)}`;
@@ -153,7 +178,8 @@ export function formatOrbitalTime(ms: number, style: 'day' | 'date' | 'clock' | 
 
 /** An archive's calendar day (YYYY-MM-DD) reads as that day in every display zone. */
 function formatCalendarDay(date: string): string {
-  return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.parse(date));
+  const locale = lang();
+  return getOrbitalDtFmt(`cal|${locale}`, locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(Date.parse(date));
 }
 
 function formatRelative(ms: number, nowMs: number, style: Intl.RelativeTimeFormatStyle = 'long'): string {
@@ -162,12 +188,26 @@ function formatRelative(ms: number, nowMs: number, style: Intl.RelativeTimeForma
   const [value, unit]: [number, Intl.RelativeTimeFormatUnit] = abs < HOUR_MS ? [Math.round(diff / 60_000), 'minute']
     : abs < DAY_MS ? [Math.round(diff / HOUR_MS), 'hour']
     : [Math.round(diff / DAY_MS), 'day'];
-  return new Intl.RelativeTimeFormat(lang(), { numeric: 'always', style }).format(value, unit);
+  const locale = lang();
+  const key = `${locale}|${style}`;
+  let fmt = ORBITAL_REL_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style });
+    if (ORBITAL_REL_FMT.size < 64) ORBITAL_REL_FMT.set(key, fmt);
+  }
+  return fmt.format(value, unit);
 }
 
 function formatAge(days: number): string {
   const [value, unit] = days < 1 ? [Math.max(1, Math.round(days * 24)), 'hour'] : [Math.round(days), 'day'];
-  return new Intl.NumberFormat(lang(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
+  const locale = lang();
+  const key = `${locale}|${unit}`;
+  let fmt = ORBITAL_AGE_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' });
+    if (ORBITAL_AGE_FMT.size < 64) ORBITAL_AGE_FMT.set(key, fmt);
+  }
+  return fmt.format(value);
 }
 
 export function archiveHost(url: string | null): { name: string; id: ArchiveId } {
@@ -1275,7 +1315,7 @@ export class OrbitalWatchPage {
     void import('./OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForImage }) => {
       const subject = subjectForImage(evidence, image, lookup, shownTileUrl(trigger.closest<HTMLElement>('.ow-tile')), (url) => lookupImages.isEmpty(url));
       if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName, timeZone: getOrbitalDisplayZone().timeZone, ...(this.cropHalfSizeKm !== undefined ? { cropHalfSizeKm: this.cropHalfSizeKm } : {}) }, returnFocusTo, undefined, { compareKey });
-    });
+    }).catch(reportOpenFailure('orbital-viewer'));
   }
 
   private readonly onSheetKeydown = (event: KeyboardEvent): void => {

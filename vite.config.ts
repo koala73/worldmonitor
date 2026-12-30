@@ -32,6 +32,8 @@ import {
 // hand-maintained Set here had drifted ~138 domains from prod.
 import { isAllowedDomain } from './api/_rss-allowed-domain-match.js';
 import { rssFetchHeadersForHost } from './api/_rss-fetch-headers.js';
+// @ts-expect-error CJS module, no declaration file
+import { rssHostExtraHeaders } from './scripts/shared/rss-host-headers.cjs';
 import { validateGeneratedRequest } from './server/request-validator';
 import {
   getChunkSizeWarning,
@@ -1016,7 +1018,10 @@ function rssProxyPlugin(): Plugin {
             for (let hop = 0; ; hop++) {
               response = await fetch(current.href, {
                 signal: controller.signal,
-                headers: rssFetchHeadersForHost(current.hostname),
+                headers: {
+                  ...rssFetchHeadersForHost(current.hostname),
+                  ...rssHostExtraHeaders(current.hostname),
+                },
                 redirect: 'manual',
               });
               if (![301, 302, 303, 307, 308].includes(response.status)) break;

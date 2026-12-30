@@ -351,6 +351,9 @@ export const PROVIDER_IDENTITY_GROUPS = Object.freeze({
 });
 
 const PROVIDER_OVERRIDES = {
+  'data.fieldmaps.io': {
+    attribution: 'Credit "OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps" and link to https://fieldmaps.io/.',
+  },
   'api.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
   'stats.wto.org': { provider: 'api.wto.org', identityGroup: 'wto' },
   'export.arxiv.org': { provider: 'export.arxiv.org', identityGroup: 'arxiv-export' },
@@ -1637,6 +1640,7 @@ const LOGICAL_ENTRIES = [
 // drop them. The file is pinned but the line deliberately is not: a line pin
 // hard-fails the whole scan the moment an unrelated edit shifts it.
 const DYNAMIC_HOSTS = [
+  { host: 'data.fieldmaps.io', kind: 'structured', path: 'scripts/build-dtm-admin1-points.mjs' },
   { host: 'webcams.windy.com', kind: 'structured', path: 'shared/pinned-webcams.ts' },
   { host: 'www.swfinstitute.org', kind: 'structured', path: 'scripts/seed-sovereign-wealth.mjs' },
   { host: 'www.ifswf.org', kind: 'structured', path: 'scripts/seed-sovereign-wealth.mjs' },

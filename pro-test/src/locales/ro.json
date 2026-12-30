@@ -250,6 +250,8 @@
     "headerSubtitle": "De la monitorizarea în timp real la infrastructura completă de intelligence. Alegeți nivelul potrivit pentru misiunea dumneavoastră.",
     "billingMonthly": "Lunar",
     "billingAnnual": "Anual",
+    "copyPlanLink": "Copiază linkul planului",
+    "linkCopied": "Link copiat",
     "saveAnnual": "Economisiți 25%",
     "mostPopular": "Cel Mai Popular",
     "promoCodeNote": "Aveți un cod promo? Introduceți-l la finalizarea comenzii.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Pentru constructori și agenți AI",
       "title": "Cum construiesc pe World Monitor din propriul meu stack?",
-      "sub": "Totul pe hartă este și un API. Conectează-l la Claude prin MCP cu {{mcpTools}} instrumente live, apelează punctele finale REST de oriunde, sau instalează un client nativ pentru Python, Ruby, Go, sau JavaScript — codul tău face cercetare cu date live în loc de amintiri din datele de antrenament. Un cont gratuit primește până la 5 apeluri MCP din cache pe zi. Pro ridică limita și deblochează instrumentele cu date live, de la ${{proMonthlyPrice}}/lună.",
+      "sub": "Conectează Claude la {{mcpTools}} de instrumente MCP. Alege Pro pentru cercetare personală sau Pro Business pentru activități destinate clienților sau angajatorului. Un cont gratuit primește până la 5 apeluri MCP din cache pe zi. Pro ridică limita și deblochează instrumentele cu date live, de la ${{proMonthlyPrice}}/lună.",
       "b1": "{{mcpTools}} instrumente MCP — scoruri de risc, puncte vulnerabile, conflicte, piețe, scurte rapoarte",
       "b2": "REST API documentat — o specificație OpenAPI 3.1, o cheie",
       "b3": "SDK-uri oficiale pe npm, PyPI, RubyGems și Go — fără dependințe, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "Se înrăutățește exposiția noastră la Marea Roșie în această săptămână?",
       "termAnswer": "Numere de tranzit în scădere săptămână de săptămână; nivel de risc de război ridicat; două anomalii de densitate în ultimele 48 de ore.",
       "termDocs": "Vezi referința completă a instrumentului →",
-      "promise": "O cheie. Instrumente MCP. Un REST API complet. Clienți native de limbaj.",
+      "promise": "Cheile API pentru apelurile REST și SDK sunt disponibile începând cu planul API Starter.",
       "resources": {
         "title": "Alegeți punctul de intrare",
         "briefing": "Briefing agent",

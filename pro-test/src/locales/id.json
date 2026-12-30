@@ -10,6 +10,8 @@
     "headerSubtitle": "Dari pemantauan real-time hingga infrastruktur intelijen yang lengkap. Pilih paket yang sesuai dengan misi Anda.",
     "billingMonthly": "Bulanan",
     "billingAnnual": "Tahunan",
+    "copyPlanLink": "Salin tautan paket",
+    "linkCopied": "Tautan disalin",
     "saveAnnual": "Hemat 25%",
     "mostPopular": "Paling Populer",
     "axisPersonal": "Pribadi",
@@ -582,7 +584,7 @@
     "agents": {
       "eyebrow": "Untuk developer & agen AI",
       "title": "Bagaimana cara membangun di atas World Monitor dari stack saya sendiri?",
-      "sub": "Semua yang ada di peta juga tersedia sebagai API. Hubungkan ke Claude melalui MCP dengan {{mcpTools}} tool langsung, panggil endpoint REST dari mana saja, atau pasang klien native untuk Python, Ruby, Go, atau JavaScript — kode Anda meriset dengan data langsung, bukan ingatan dari data pelatihan. Akun gratis mendapat hingga 5 panggilan MCP dari cache per hari. Pro menaikkan batas itu dan membuka alat data langsung, mulai ${{proMonthlyPrice}}/bulan.",
+      "sub": "Hubungkan Claude ke {{mcpTools}} alat MCP. Pilih Pro untuk riset pribadi atau Pro Business untuk pekerjaan bagi klien atau perusahaan Anda. Akun gratis mendapat hingga 5 panggilan MCP dari cache per hari. Pro menaikkan batas itu dan membuka alat data langsung, mulai ${{proMonthlyPrice}}/bulan.",
       "b1": "{{mcpTools}} tool MCP — skor risiko, chokepoint, konflik, pasar, ringkasan",
       "b2": "REST API terdokumentasi — satu spesifikasi OpenAPI 3.1, satu kunci",
       "b3": "SDK resmi di npm, PyPI, RubyGems, dan Go — tanpa dependensi, mengutamakan MCP",
@@ -599,7 +601,7 @@
       "termQuery": "Apakah eksposur kami di Laut Merah memburuk minggu ini?",
       "termAnswer": "Jumlah lintasan turun dibanding minggu lalu; tingkat risiko perang naik; dua anomali kepadatan dalam 48 jam terakhir.",
       "termDocs": "Lihat referensi tool selengkapnya →",
-      "promise": "Satu kunci. Tool MCP. REST API lengkap. Klien native untuk tiap bahasa."
+      "promise": "Kunci API untuk panggilan REST dan SDK tersedia mulai paket API Starter."
     },
     "pricing": {
       "eyebrow": "Akses",

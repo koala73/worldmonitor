@@ -70,6 +70,10 @@ describe('Dockerfile.relay — transitive-import closure', () => {
     assert.ok(copied.has('scripts/shared/pizzint-history.cjs'));
   });
 
+  it('copies the Pelyr worker thread launched by ais-relay at runtime', () => {
+    assert.ok(copied.has('scripts/lib/pelyr-worker.mjs'));
+  });
+
   // The BFS below seeds only from COPY'd entrypoints. notification-relay.cjs
   // is NOT COPY'd (this image's CMD is ais-relay.cjs), so nothing it requires
   // is reachable by that BFS — a COPY line added solely for the relay could be

@@ -56,7 +56,7 @@ async function getHealthHandlerBody() {
 
 async function getConnectUpstreamBody() {
   const source = await relaySourcePromise;
-  const start = source.indexOf('function connectUpstream() {');
+  const start = source.indexOf('function connectUpstream(feed) {');
   const end = source.indexOf('\nconst wss = new WebSocketServer', start);
   assert.ok(start >= 0 && end > start, 'expected to find connectUpstream() in ais-relay.cjs');
   return source.slice(start, end);
@@ -145,12 +145,12 @@ describe('ais-relay reconnect backoff contract (#5945)', () => {
     const body = await getConnectUpstreamBody();
     assert.match(
       body,
-      /if \(upstreamReconnectTimer\) return;/,
+      /if \(feed\.reconnectTimer\) return;/,
       'connectUpstream() must preserve the scheduled exponential-backoff timer',
     );
     assert.doesNotMatch(
       body,
-      /clearTimeout\(upstreamReconnectTimer\)/,
+      /clearTimeout\(feed\.reconnectTimer\)/,
       'request-driven connect attempts must not clear the provider cooldown',
     );
   });
@@ -159,12 +159,12 @@ describe('ais-relay reconnect backoff contract (#5945)', () => {
     const body = await getConnectUpstreamBody();
     assert.match(
       body,
-      /if \(upstreamSocket\) return;/,
+      /if \(feed\.socket\) return;/,
       'every non-null current socket, including CLOSING/CLOSED, must retain ownership until close',
     );
     assert.doesNotMatch(
       body,
-      /upstreamSocket\?\.readyState === WebSocket\.(?:OPEN|CONNECTING)/,
+      /feed\.socket\?\.readyState === WebSocket\.(?:OPEN|CONNECTING)/,
       'readyState-only guards leave an error-to-close replacement gap',
     );
   });

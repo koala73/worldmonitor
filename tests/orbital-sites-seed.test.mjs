@@ -310,6 +310,7 @@ const command = ([verb, key, ...args]) => {
     return [1, ''];
   }
   if (verb === 'GET') return values.get(key) ?? null;
+  if (verb === 'STRLEN') return Buffer.byteLength(values.get(key) ?? '');
   if (verb === 'MGET') return [key, ...args].map((k) => values.get(k) ?? null);
   if (verb === 'EXISTS') return values.has(key) ? 1 : 0;
   if (verb === 'SET') {

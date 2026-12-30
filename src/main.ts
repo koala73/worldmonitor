@@ -586,6 +586,7 @@ import { applyFontScale, FONT_SCALE_STORAGE_KEY } from '@/services/font-scale-se
 import { rememberLandingUtm } from '@/services/landing-utm';
 import { installChunkReloadGuard, readChunkModule, stripChunkReloadParamFromUrl } from '@/bootstrap/chunk-reload';
 import { initDebugBearRum } from '@/bootstrap/debugbear-rum';
+import { isPageUnloading } from '@/bootstrap/page-unload-signal';
 import { installStaleBundleCheck } from '@/bootstrap/stale-bundle-check';
 import { installBetaConsoleToggle } from '@/bootstrap/beta-console-toggle';
 import { installSwUpdateHandler, readServiceWorkerContainer } from '@/bootstrap/sw-update';
@@ -756,6 +757,9 @@ if (urlParams.get('settings') === '1') {
   }).catch((error: unknown) => {
     rejectBindings(error);
     webMcpController?.abort();
+    // The guard keeps the page when the connection is the problem, so say so
+    // instead of leaving the skeleton up.
+    if (!isPageUnloading()) renderBootFailureScreen(error);
     throw error;
   });
 }

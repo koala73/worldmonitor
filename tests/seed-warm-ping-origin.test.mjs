@@ -66,4 +66,16 @@ describe('warm-ping seed scripts', () => {
       }
     });
   }
+  for (const script of [
+    'scripts/seed-infra.mjs',
+    'scripts/seed-military-maritime-news.mjs',
+    'scripts/seed-service-statuses.mjs',
+  ]) {
+    it(`${script} targets API_BASE_URL and skips production without a relay key`, () => {
+      const src = readScript(script);
+      assert.match(src, /warm-ping-api\.mjs/);
+      assert.match(src, /warmPingSkipReason\(\)/);
+      assert.doesNotMatch(src, /['"]https:\/\/api\.worldmonitor\.app/);
+    });
+  }
 });

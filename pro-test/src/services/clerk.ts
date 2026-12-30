@@ -277,7 +277,7 @@ async function loadClerk(timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS): Promise<Load
         signUp: {
           start: {
             title: 'Create your account',
-            subtitle: 'If you picked a plan, secure checkout opens next.',
+            subtitle: 'Signing up by email? Verify it with the code we send. If you picked a plan, checkout opens next.',
           },
           emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
         },

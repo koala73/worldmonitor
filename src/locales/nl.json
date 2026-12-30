@@ -1792,7 +1792,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% van {{baseline}} mb/d normaal)",
       "coverageTransits": "passages {{date}}",
       "coverageFlow": "stroom {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Geen AIS-dekking"
     },
     "positiveNewsFeed": {
       "noStories": "Nog geen verhalen in deze categorie"
@@ -1819,7 +1820,10 @@
       "showMap": "Kaart tonen",
       "hideMap": "Kaart verbergen",
       "clearTrails": "Sporen wissen",
-      "locate": "Mijn locatie tonen"
+      "locate": "Mijn locatie tonen",
+      "aisNotice": "Scheepsposities kunnen onvolledig of vertraagd zijn. Niet geschikt voor navigatie, veiligheid of naleving.",
+      "aisNoCoverage": "Geen AIS-dekking: {{names}}",
+      "aisCredits": "Scheepsgegevens:"
     },
     "mapLocate": {
       "locating": "Locatie bepalen…",
@@ -4307,6 +4311,8 @@
   "common": {
     "loading": "Laden...",
     "error": "Er is een fout opgetreden",
+    "openFailed": "Openen is niet gelukt. Controleer je verbinding en probeer het opnieuw.",
+    "openFailedOther": "Openen is niet gelukt.",
     "retrying": "Opnieuw proberen...",
     "failedToLoad": "Laden van gegevens mislukt",
     "noDataShort": "Geen gegevens",
@@ -4919,6 +4925,11 @@
       "tabbedComparison": "Tabblad-vergelijking van conflictgebeurtenissen per regio"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram-meldingen",
+    "message": "De verzending van Telegram-overzichten is gepauzeerd. Bevestig je chat in de meldingsinstellingen.",
+    "action": "Telegram opnieuw verbinden"
+  },
   "connectivity": {
     "offlineCached": "Offline — gegevens uit cache van {{freshness}} worden weergegeven.",
     "offlineUnavailable": "Offline — live gegevens zijn momenteel niet beschikbaar.",
@@ -4997,7 +5008,7 @@
     "newTabOptionsHint": "Tabbladen die je al hebt, veranderen niet.",
     "useThisTabPanels": "Gebruik de panelen van dit tabblad",
     "useDefaultPanels": "Gebruik de standaardpanelen",
-    "newTabPanelsNotSaved": "Kon niet opslaan. Deze browser blokkeert sitegegevens.",
+    "newTabPanelsNotSaved": "Opslaan is mislukt. Sta sitegegevens voor deze site toe of maak opslagruimte in je browser vrij en probeer het opnieuw.",
     "team": "Team",
     "teamDashboards": "Teamdashboards"
   },
@@ -5486,7 +5497,7 @@
     "cancel": "Annuleren",
     "saved": "Dit tabblad is gericht op {{countries}}.",
     "cleared": "Focus gewist. Dit tabblad toont de hele wereld.",
-    "notSaved": "Kon niet opslaan. Deze browser blokkeert siteopslag.",
+    "notSaved": "Opslaan is mislukt. Sta sitegegevens voor deze site toe of maak opslagruimte in je browser vrij en probeer het opnieuw.",
     "plusNeighbours_one": "+ {{count}} buur",
     "plusNeighbours_other": "+ {{count}} buren",
     "filter": {

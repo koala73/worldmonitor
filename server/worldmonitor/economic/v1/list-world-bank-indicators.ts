@@ -167,7 +167,7 @@ async function fetchWorldBankIndicators(
     const indicatorName = records[0]?.indicator?.value || indicator;
 
     return records
-      .filter((record) => record.countryiso3code && record.value !== null)
+      .filter((record) => record.countryiso3code && typeof record.value === 'number' && Number.isFinite(record.value))
       .map((record): WorldBankCountryData => ({
         countryCode: record.countryiso3code || record.country?.id || '',
         countryName: record.country?.value || '',

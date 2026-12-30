@@ -136,7 +136,7 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
   assert.ok(loadRegisteredPanel, 'loadRegisteredPanel helper not found');
   assert.match(
     loadRegisteredPanel[0],
-    /registration\.loading = registration\.load\(\)[\s\S]*?\.catch\(\(err\) => \{/,
+    /registration\.loading = [^;]*?registration\.load\(\)[\s\S]*?\.catch\(\(err\) => \{/,
     'lazy panel chunk failures must be caught by the shared loader',
   );
   assert.match(
@@ -152,7 +152,7 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
 }
 
 function assertSharedImportPanelGuard(source: string) {
-  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\)\)\.then\(\(module\)\s*=>\s*\{/);
+  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\), \{ retries[^}]* \}\)\.then\(\(module\)\s*=>\s*\{/);
   assert.ok(callback, 'importPanel helper must pass the import through readChunkModule and use two-arg .then(onFulfilled, onRejected)');
   assert.match(
     callback.body,
@@ -238,8 +238,8 @@ function assertGccInvestmentsFocusHelperIsLoadedOnce(source: string) {
   const registration = source.slice(start, end);
   assert.match(
     registration,
-    /const \{ focusInvestmentOnMap \} = await import\('@\/services\/investments-focus'\);[\s\S]*?this\.importPanel\('gcc-investments'/,
-    'gcc-investments should load the map focus helper once during panel load before constructing the click handler',
+    /const \{ focusInvestmentOnMap \} = await readChunkModule\(import\('@\/services\/investments-focus'\), \{ retries: true \}\);[\s\S]*?this\.importPanel\('gcc-investments'/,
+    'gcc-investments should load the map focus helper once during panel load, as an import that retries, before constructing the click handler',
   );
   assert.doesNotMatch(
     registration,
@@ -332,18 +332,8 @@ describe('panel-layout lazy dynamic-import guard (WORLDMONITOR-R4)', () => {
     );
     assert.match(
       source,
-      /const orderPersisted = saveToStorage\(this\.ctx\.PANEL_ORDER_KEY,\s*allOrder\);/,
-      'savePanelOrder must keep the unified-order write receipt',
-    );
-    assert.match(
-      source,
-      /const bottomPersisted = saveToStorage\(this\.ctx\.PANEL_ORDER_KEY \+ '-bottom-set',\s*Array\.from\(this\.bottomSetMemory\)\);/,
-      'savePanelOrder must keep the bottom-set write receipt',
-    );
-    assert.match(
-      source,
-      /return \{ persisted: orderPersisted && bottomPersisted \};/,
-      'savePanelOrder must fail closed when either layout key write fails',
+      /return \{ persisted: saveLiveLayout\(this\.ctx, \{ order: allOrder, bottomSet: Array\.from\(this\.bottomSetMemory\) \}\) \};/,
+      'savePanelOrder must report the write receipt of the order and bottom-set keys',
     );
     assert.match(
       source,

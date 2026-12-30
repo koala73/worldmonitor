@@ -250,6 +250,8 @@
     "headerSubtitle": "从实时监控到完整的情报基础设施。选择适合您任务的层级。",
     "billingMonthly": "月度",
     "billingAnnual": "年度",
+    "copyPlanLink": "复制套餐链接",
+    "linkCopied": "链接已复制",
     "saveAnnual": "节省 25%",
     "mostPopular": "最受欢迎",
     "promoCodeNote": "有促销代码？在结账时输入。",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "为构建者与AI代理",
       "title": "我如何从自己的堆栈在 World Monitor 上构建？",
-      "sub": "地图上的所有内容都可通过 API 访问。通过 MCP 将其接入 Claude，使用 {{mcpTools}} 个实时工具，从任何地方调用 REST 端点，或为 Python、Ruby、Go 或 JavaScript 安装原生客户端——你的代码可用实时数据而非训练数据进行研究。免费账户每天最多可进行 5 次缓存数据 MCP 调用。Pro 提高该上限并解锁实时数据工具，售价 ${{proMonthlyPrice}}/月起。",
+      "sub": "将 Claude 连接到 {{mcpTools}} 个 MCP 工具。个人研究请选择 Pro，为客户或雇主工作请选择 Pro Business。免费账户每天最多可进行 5 次缓存数据 MCP 调用。Pro 提高该上限并解锁实时数据工具，售价 ${{proMonthlyPrice}}/月起。",
       "b1": "{{mcpTools}} 个 MCP 工具 — 风险评分、咽喉点、冲突、市场、情报简报",
       "b2": "文档化REST API——一份OpenAPI 3.1规范，一个密钥",
       "b3": "npm、PyPI、RubyGems和Go上的官方SDK——零依赖、MCP优先",
@@ -579,7 +581,7 @@
       "termQuery": "我们本周的红海风险敞口在恶化吗？",
       "termAnswer": "周环比运输计数下降；战争风险等级提升；过去48小时内两处密度异常。",
       "termDocs": "查看完整工具参考→",
-      "promise": "一个密钥。MCP工具。完整的REST API。语言原生客户端。",
+      "promise": "从 API Starter 套餐起，用户可获取用于 REST 和 SDK 调用的 API 密钥。",
       "resources": {
         "title": "选择入口点",
         "briefing": "代理简报",

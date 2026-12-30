@@ -145,6 +145,7 @@ export class TelegramIntelPanel extends Panel {
     this.inputEl = h('input', {
       className: 'telegram-intel-input panel-input',
       type: 'text',
+      maxLength: 200,
       disabled: true,
       placeholder: t('components.telegramIntel.watchlistPlaceholder'),
       'aria-label': t('components.telegramIntel.watchlistPlaceholder'),

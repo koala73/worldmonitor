@@ -118,7 +118,7 @@ export function tpsSeedDefinition(kind, { fetchMci = fetchTpsMci, fetchCalls = f
 
 export function tpsSeedArguments(kind, { fetchMci, fetchCalls } = {}) {
   const definition = tpsSeedDefinition(kind, { fetchMci, fetchCalls });
-  return [
+  return /** @type {const} */ ([
     definition.domain,
     definition.resource,
     definition.canonicalKey,
@@ -141,7 +141,7 @@ export function tpsSeedArguments(kind, { fetchMci, fetchCalls } = {}) {
       ),
       afterPublish: async (snapshot) => tpsSeedFreshnessPatch(snapshot, 'ok'),
     },
-  ];
+  ]);
 }
 
 export async function runTpsSeed(kind, {

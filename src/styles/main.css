@@ -415,6 +415,40 @@ canvas,
   z-index: 600;
 }
 
+.telegram-reconnect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.telegram-reconnect button {
+  flex: none;
+  max-width: 100%;
+  padding: 7px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.telegram-reconnect button:hover {
+  background: var(--border);
+}
+
 .header-left {
   display: flex;
   align-items: center;
@@ -1209,13 +1243,13 @@ canvas,
   padding: 9px 16px;
   padding-bottom: calc(9px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid rgba(217, 119, 6, 0.32);
-  background: linear-gradient(0deg, rgba(217, 119, 6, 0.14), rgba(217, 119, 6, 0.08));
+  background: linear-gradient(0deg, rgba(217, 119, 6, 0.14), rgba(217, 119, 6, 0.08)), var(--bg);
   color: var(--text);
 }
 
 .cached-mode-banner--unavailable {
   border-top-color: rgba(239, 68, 68, 0.32);
-  background: linear-gradient(0deg, rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.08));
+  background: linear-gradient(0deg, rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.08)), var(--bg);
 }
 
 /* Clear the bottom-right search FAB (56px @ right:16px, mobile only) so the
@@ -5400,6 +5434,12 @@ body.live-news-fullscreen-active .panels-grid > *:not(.live-news-fullscreen) {
   box-sizing: border-box;
 }
 
+.toast-notification.toast-notification--center {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+
 .toast-notification-action {
   background: transparent;
   border: 1px solid var(--accent);
@@ -6854,10 +6894,12 @@ body.playback-mode .status-dot {
   left: 10px;
   width: 360px;
   max-height: 70vh;
+  display: flex;
+  flex-direction: column;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 4px;
-  z-index: 200;
+  z-index: 600;
   overflow: hidden;
   box-shadow: 0 8px 32px var(--shadow-color);
 }
@@ -6866,6 +6908,7 @@ body.playback-mode .status-dot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   padding: 10px 12px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
@@ -6897,8 +6940,10 @@ body.playback-mode .status-dot {
 
 .layer-help-content {
   padding: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  max-height: calc(70vh - 45px);
+  -webkit-overflow-scrolling: touch;
 }
 
 .layer-help-section {
@@ -9419,8 +9464,15 @@ a.prediction-link:hover {
   background: var(--overlay-heavy);
 }
 
+.monitor-save-error {
+  color: var(--semantic-critical-text, var(--semantic-critical));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+}
+
 .monitor-tag {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
@@ -9431,6 +9483,7 @@ a.prediction-link:hover {
 }
 
 .monitor-tag-color {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -9567,6 +9620,12 @@ a.prediction-link:hover {
   opacity: 0.7;
 }
 
+/* A one-row shell is too short for the radar's full box, so drop the space its scale leaves. */
+.panel-deferred-shell .panel-error-radar {
+  flex-shrink: 0;
+  margin-block: -11px;
+}
+
 .panel-error-radar .panel-radar-dot.error {
   background: var(--semantic-warning, #ff8844);
   box-shadow: 0 0 6px var(--semantic-warning, #ff8844);
@@ -9577,6 +9636,22 @@ a.prediction-link:hover {
   color: var(--text-dim);
   opacity: 0.7;
   margin-top: 2px;
+}
+
+.panel-error-reload {
+  /* The shell of a panel whose code never arrived ignores the pointer. */
+  pointer-events: auto;
+  padding: 6px 12px;
+  background: var(--overlay-medium);
+  border: 1px solid var(--overlay-heavy);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+}
+
+.panel-error-reload:hover {
+  background: var(--overlay-heavy);
 }
 
 .panel-error-icon {
@@ -10726,13 +10801,13 @@ a.prediction-link:hover {
 
 .map-popup-sheet-handle {
   display: block;
-  width: 56px;
+  width: 100%;
   height: 24px;
-  margin: 6px auto 2px;
-  padding: 0;
+  margin: 0;
+  padding: 10px 0 6px;
   border: none;
-  border-radius: 999px;
-  background: transparent;
+  border-radius: 0;
+  background: var(--bg);
   cursor: pointer;
   position: sticky;
   top: 0;
@@ -10744,7 +10819,7 @@ a.prediction-link:hover {
   display: block;
   width: 36px;
   height: 4px;
-  margin: 10px auto 0;
+  margin: 0 auto;
   border-radius: 999px;
   background: var(--text-dim);
   opacity: 0.8;
@@ -10762,36 +10837,41 @@ a.prediction-link:hover {
   background: var(--bg);
 }
 
+.map-popup.map-popup-sheet .popup-header {
+  top: 24px;
+  z-index: 2;
+}
+
 .popup-header.iranEvent {
-  background: rgba(255, 68, 68, 0.06);
+  background: color-mix(in srgb, var(--red) 6%, var(--bg));
 }
 
 .popup-header.iranEvent.high {
-  background: rgba(255, 50, 50, 0.08);
+  background: color-mix(in srgb, var(--red) 8%, var(--bg));
 }
 
 .popup-header.iranEvent.medium {
-  background: rgba(255, 165, 0, 0.08);
+  background: color-mix(in srgb, var(--semantic-high) 8%, var(--bg));
 }
 
 .popup-header.iranEvent.low {
-  background: rgba(204, 204, 0, 0.06);
+  background: color-mix(in srgb, var(--yellow) 6%, var(--bg));
 }
 
 .popup-header.conflict {
-  background: rgba(255, 68, 68, 0.06);
+  background: color-mix(in srgb, var(--red) 6%, var(--bg));
 }
 
 .popup-header.hotspot-popup {
-  background: rgba(68, 255, 136, 0.06);
+  background: color-mix(in srgb, var(--green) 6%, var(--bg));
 }
 
 .popup-header.earthquake {
-  background: rgba(255, 165, 0, 0.06);
+  background: color-mix(in srgb, var(--semantic-high) 6%, var(--bg));
 }
 
 .popup-header.ais {
-  background: rgba(0, 209, 255, 0.06);
+  background: color-mix(in srgb, var(--defcon-4) 6%, var(--bg));
 }
 
 .popup-title {
@@ -15561,6 +15641,10 @@ button.popup-link {
   text-align: right;
 }
 
+.popup-attribution a {
+  color: inherit;
+}
+
 .flight-photo {
   position: relative;
   margin: 8px 0 4px;
@@ -17218,8 +17302,15 @@ button.popup-link {
 
   /* Simplify layer help popup for mobile */
   .layer-help-popup {
-    max-width: calc(100vw - 20px);
-    max-height: 70vh;
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-width: none;
+    max-height: min(70dvh, calc(100dvh - 140px));
+    z-index: 10004;
   }
 
   /* Ensure conflict click areas are large enough */
@@ -30260,6 +30351,10 @@ body.map-width-resizing {
     display: none;
   }
 
+  #panelsGrid .panel {
+    scroll-margin-top: 140px;
+  }
+
   .mobile-panel-nav-chip {
     flex: 0 0 auto;
     display: inline-flex;
@@ -32747,10 +32842,10 @@ body.map-width-resizing {
      capped by height it showed ~5 of 23 layers (#11157). */
   .layer-toggles.map-control-panel:not(.deckgl-layer-toggles):not(.map-control-collapsed) {
     top: 8px;
-    bottom: 58px;
+    bottom: auto;
     right: 60px;
     max-width: none;
-    max-height: none;
+    max-height: calc(100% - 66px);
     flex-wrap: wrap;
     align-content: flex-start;
     overflow-x: hidden;

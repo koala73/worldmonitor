@@ -36,6 +36,7 @@ const effectivePubDateMs = () => 0;
 const getCountryCentroid = () => null;
 const ME_STRIKE_BOUNDS = {};
 const preloadCountryGeometry = async () => {};
+const isCountryGeometryLoaded = () => true;
 const preloadMilitaryBases = async () => [];
 const preloadInfrastructureTables = async () => {};
 const getSignalAggregator = async () => ({ getCountryClusters: () => [], getRegionalConvergence: () => [] });

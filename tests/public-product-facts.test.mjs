@@ -398,6 +398,40 @@ describe('public product facts generation contract', () => {
     assert.equal(summaryPlans['API Business'].price_usd_monthly, plans.api_business.price);
   });
 
+  it('publishes display-only links for every subscription and billing period', () => {
+    const plans = machineReadablePricing().plans;
+    const tiers = JSON.parse(read('pro-test/src/generated/tiers.json'));
+    for (const tier of tiers) {
+      const plan = plans.find(p => p.name === (tier.name === 'API Starter' ? 'API' : tier.name));
+      assert.ok(plan, tier.name);
+      if (!tier.monthlyProductId) {
+        assert.equal(plan.review_urls, undefined);
+        continue;
+      }
+      for (const period of ['monthly', 'annual']) {
+        assert.ok(tier[period + 'ProductId']);
+        assert.equal(plan.review_urls[period], `https://www.worldmonitor.app/pro?billing=${period}#plan-${tier.localeKey}`);
+      }
+    }
+  });
+
+  it('distinguishes API keys from MCP access and hands Enterprise enquiries to a human', () => {
+    const plans = Object.fromEntries(machineReadablePricing().plans.map(plan => [plan.name, plan]));
+    for (const [name, key] of Object.entries({
+      Free: 'free', Pro: 'pro_monthly', 'Pro Business': 'pro_business_monthly',
+      API: 'api_starter', 'API Business': 'api_business', Enterprise: 'enterprise',
+    })) {
+      assert.equal(plans[name].api_key_included, PRODUCT_CATALOG[key].features.apiAccess, name);
+    }
+    const enquiry = plans.Enterprise.enquiry;
+    assert.equal(enquiry.form_url, 'https://www.worldmonitor.app/pro#enterprise-contact');
+    assert.deepEqual(enquiry.required_fields, ['name', 'email', 'organization']);
+    assert.deepEqual(enquiry.optional_fields, ['phone', 'message']);
+    assert.equal(enquiry.email_type, 'work');
+    assert.equal(enquiry.agent_action, 'draft_only');
+    assert.deepEqual(enquiry.human_actions, ['review', 'verify', 'submit']);
+  });
+
   it('publishes valid, available, canonical offers in source and built HTML', () => {
     const facts = readJson('shared/product-facts.generated.json');
     const pricingUrl = facts.product.pricingUrl;

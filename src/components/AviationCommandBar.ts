@@ -290,6 +290,7 @@ async function executeIntent(intent: Intent): Promise<CommandResult> {
 
 // ---- Command Bar Component ----
 
+const COMMAND_MAX_LENGTH = 200;
 const HISTORY_KEY = 'aviation:cmdbar:history:v1';
 const MAX_HISTORY = 20;
 
@@ -331,7 +332,7 @@ export class AviationCommandBar {
           <span>✈️ Aviation Command</span>
           <button id="aviation-cmd-close" aria-label="Close">×</button>
         </div>
-        <input id="aviation-cmd-input" type="text" placeholder="ops Dubai  ·  flight EK3  ·  fly London Dubai  ·  brief" aria-label="Aviation command" autocomplete="off" spellcheck="false">
+        <input id="aviation-cmd-input" type="text" maxlength="${COMMAND_MAX_LENGTH}" placeholder="ops Dubai  ·  flight EK3  ·  fly London Dubai  ·  brief" aria-label="Aviation command" autocomplete="off" spellcheck="false">
         <div id="aviation-cmd-suggestions"></div>
         <div id="aviation-cmd-result"></div>
         <div id="aviation-cmd-history-list"></div>
@@ -400,7 +401,10 @@ export class AviationCommandBar {
     }
 
     private getHistory(): string[] {
-        try { return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]'); } catch { return []; }
+        try {
+            const parsed: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+            return Array.isArray(parsed) ? parsed.filter((cmd): cmd is string => typeof cmd === 'string' && cmd.length <= COMMAND_MAX_LENGTH) : [];
+        } catch { return []; }
     }
 
     private addToHistory(cmd: string): void {

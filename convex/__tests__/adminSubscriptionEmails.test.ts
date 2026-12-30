@@ -155,11 +155,15 @@ describe("admin new-subscription email: conversion context", () => {
   });
 
   test.each([
-    { source: undefined, connected: "cursor", expected: "Cursor (connected client)" },
-    { source: "other", connected: undefined, expected: "Other MCP client" },
-    { source: "<malformed>", connected: undefined, expected: "not captured" },
-    { source: undefined, connected: undefined, expected: "not captured" },
-  ])("shows MCP client evidence as $expected", async ({ source, connected, expected }) => {
+    { source: "perplexity", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "Perplexity" },
+    { source: undefined, sourceName: undefined, connected: "cursor", connectedName: undefined, expected: "Cursor (connected client)" },
+    { source: "other", sourceName: "Hermes Agent", connected: undefined, connectedName: undefined, expected: "Hermes Agent" },
+    { source: undefined, sourceName: undefined, connected: "other", connectedName: "Muse", expected: "Muse (connected client)" },
+    { source: "other", sourceName: "Unknown Client", connected: undefined, connectedName: undefined, expected: "Other MCP client" },
+    { source: "other", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "Other MCP client" },
+    { source: "<malformed>", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "not captured" },
+    { source: undefined, sourceName: undefined, connected: undefined, connectedName: undefined, expected: "not captured" },
+  ])("shows MCP client evidence as $expected", async ({ source, sourceName, connected, connectedName, expected }) => {
     const sends = mockResend();
     const t = convexTest(schema, modules);
     await seedPlan(t);
@@ -168,7 +172,9 @@ describe("admin new-subscription email: conversion context", () => {
         wm_user_id: "user_buyer",
         wm_attribution: MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
         ...(source ? { wm_mcp_client: source } : {}),
+        ...(sourceName ? { wm_mcp_client_name: sourceName } : {}),
         ...(connected ? { wm_mcp_connected_client: connected } : {}),
+        ...(connectedName ? { wm_mcp_connected_client_name: connectedName } : {}),
       },
     });
     await t.finishAllScheduledFunctions(vi.runAllTimers);

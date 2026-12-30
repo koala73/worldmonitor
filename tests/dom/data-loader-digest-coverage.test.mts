@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppContext } from '@/app/app-context';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
@@ -126,6 +126,8 @@ function digest(state: string, itemCount = 2): ListFeedDigestResponse {
   };
 }
 
+const loaders: Array<{ destroy(): void }> = [];
+
 async function makeLoader() {
   const updateDigestCoverage = vi.fn();
   const ctx = {
@@ -151,6 +153,7 @@ async function makeLoader() {
     renderCriticalBanner: () => undefined,
     refreshOpenCountryBrief: () => undefined,
   });
+  loaders.push(loader);
   const internal = loader as unknown as DigestLoaderInternals;
   internal.persistDigest = vi.fn();
   internal.loadPersistedDigest = vi.fn().mockResolvedValue(null);
@@ -170,6 +173,11 @@ describe('digest coverage follows the selected browser response', () => {
     mocks.getCurrentLanguage.mockReset();
     mocks.getCurrentLanguage.mockReturnValue('en');
     vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    for (const loader of loaders) loader.destroy();
+    loaders.length = 0;
   });
 
   it('reports a retained digest as stale while the breaker is open', async () => {

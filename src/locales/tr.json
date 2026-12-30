@@ -1007,7 +1007,8 @@
       "flowVsNormal": "~{{current}} milyon varil/gün (normal düzey {{baseline}} milyon varil/gün; oran %{{pct}})",
       "coverageTransits": "geçişler {{date}}",
       "coverageFlow": "akış {{date}}",
-      "coverageStatus": "durum {{date}}"
+      "coverageStatus": "durum {{date}}",
+      "noAisCoverage": "AIS kapsaması yok"
     },
     "tradePolicy": {
       "tariffs": "Gümrük Tarifeleri",
@@ -2039,7 +2040,7 @@
         "hoursAgo": "{{count}}sa önce",
         "daysAgo": "{{count}}g önce"
       },
-      "breakingAlertsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolamayı boşaltın, ardından tekrar deneyin."
+      "breakingAlertsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin."
     },
     "countryTimeline": {
       "now": "şimdi",
@@ -2238,7 +2239,10 @@
       "showMap": "Haritayı Göster",
       "hideMap": "Haritayı Gizle",
       "clearTrails": "İzleri Temizle",
-      "locate": "Konumumu göster"
+      "locate": "Konumumu göster",
+      "aisNotice": "Gemi konumları eksik veya gecikmeli olabilir. Navigasyon, güvenlik veya uyum için kullanılmaz.",
+      "aisNoCoverage": "AIS kapsaması yok: {{names}}",
+      "aisCredits": "Gemi verileri:"
     },
     "mapLocate": {
       "locating": "Konum bulunuyor…",
@@ -4726,6 +4730,8 @@
   "common": {
     "loading": "Yükleniyor...",
     "error": "Hata",
+    "openFailed": "Açılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "openFailedOther": "Açılamadı.",
     "noData": "Veri mevcut değil",
     "noDataAvailable": "Veri mevcut değil",
     "retrying": "Tekrar deneniyor...",
@@ -4919,6 +4925,11 @@
       "tabbedComparison": "Çatışma olaylarının bölgeye göre sekmeli karşılaştırması"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram bildirimleri",
+    "message": "Telegram özetlerinin gönderimi duraklatıldı. Bildirim ayarlarından sohbetinizi onaylayın.",
+    "action": "Telegram’ı yeniden bağla"
+  },
   "connectivity": {
     "offlineCached": "Çevrimdışı — {{freshness}} tarihli önbelleğe alınan veriler gösteriliyor.",
     "offlineUnavailable": "Çevrimdışı — canlı veriler şu anda kullanılamıyor.",
@@ -4997,7 +5008,7 @@
     "newTabOptionsHint": "Zaten sahip olduğunuz sekmeler değişmez.",
     "useThisTabPanels": "Bu sekmenin panellerini kullan",
     "useDefaultPanels": "Varsayılan panelleri kullan",
-    "newTabPanelsNotSaved": "Kaydedilemedi. Bu tarayıcı site depolamayı engelliyor.",
+    "newTabPanelsNotSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin.",
     "team": "Takım",
     "teamDashboards": "Takım panoları"
   },
@@ -5486,7 +5497,7 @@
     "cancel": "İptal",
     "saved": "Bu sekme {{countries}} üzerinde odaklanmıştır.",
     "cleared": "Odak temizlendi. Bu sekme tüm dünyayı göstermektedir.",
-    "notSaved": "Kaydedilemedi. Bu tarayıcı site depolamasını engelliyor.",
+    "notSaved": "Kaydedilemedi. Bu site için site verilerine izin verin veya tarayıcı depolama alanında yer açın, ardından tekrar deneyin.",
     "plusNeighbours_one": "+ {{count}} komşu",
     "plusNeighbours_other": "+ {{count}} komşu",
     "filter": {

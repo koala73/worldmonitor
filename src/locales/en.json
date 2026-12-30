@@ -1194,6 +1194,7 @@
       "factCoverage": "Usable coverage",
       "warningsUnavailable": "Warnings unavailable",
       "transitCountUnavailable": "Transit count unavailable",
+      "noAisCoverage": "No AIS coverage",
       "coverageTimeUnavailable": "Coverage time unavailable",
       "partialCoverage": "partial coverage",
       "avg7dVsBaseline": "7d avg {{avg}}/day vs {{baseline}}/day baseline",
@@ -2751,7 +2752,10 @@
       "showMap": "Show Map",
       "hideMap": "Hide Map",
       "clearTrails": "Clear trails",
-      "locate": "Show my location"
+      "locate": "Show my location",
+      "aisNotice": "Ship positions may be incomplete or delayed. Not for navigation, safety or compliance.",
+      "aisNoCoverage": "No AIS coverage: {{names}}",
+      "aisCredits": "Ship data:"
     },
     "mapLocate": {
       "locating": "Locating…",
@@ -4869,6 +4873,8 @@
     "dismiss": "Dismiss",
     "loading": "Loading...",
     "error": "Error",
+    "openFailed": "Couldn't open this. Check your connection and try again.",
+    "openFailedOther": "Couldn't open this.",
     "noData": "No data available",
     "noDataAvailable": "No data available",
     "retrying": "Retrying...",
@@ -4922,6 +4928,11 @@
     "retry": "Retry",
     "refresh": "Refresh",
     "all": "All"
+  },
+  "telegramReconnect": {
+    "label": "Telegram notifications",
+    "message": "Telegram digests are paused. Confirm your chat in notification settings.",
+    "action": "Reconnect Telegram"
   },
   "connectivity": {
     "offlineCached": "Offline — showing cached data from {{freshness}}.",
@@ -5427,7 +5438,7 @@
     "newTabOptionsHint": "Tabs you already have don't change.",
     "useThisTabPanels": "Use this tab's panels",
     "useDefaultPanels": "Use the default panels",
-    "newTabPanelsNotSaved": "Couldn't save. This browser is blocking site storage.",
+    "newTabPanelsNotSaved": "Couldn't save. Allow site data for this site or free up browser storage, then try again.",
     "renameHint": "{{name}} — double-click to rename",
     "deleteTab": "Delete tab",
     "deleteTabAria": "Delete tab {{name}}",
@@ -5507,7 +5518,7 @@
     "cancel": "Cancel",
     "saved": "This tab is focused on {{countries}}.",
     "cleared": "Focus cleared. This tab shows the whole world.",
-    "notSaved": "Couldn't save. This browser is blocking site storage.",
+    "notSaved": "Couldn't save. Allow site data for this site or free up browser storage, then try again.",
     "filter": {
       "showing": "Showing {{countries}}",
       "showingNeighbours": "Showing {{countries}} + neighbours",

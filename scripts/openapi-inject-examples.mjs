@@ -40,6 +40,9 @@ const FLAG_CONTAINER_KEYS = new Set(['featureflags', 'rolloutflags']);
 const CHINA_CORRIDOR_PATH = '/api/supply-chain/v1/get-china-corridor-control-towers';
 const CHINA_DECISION_SIGNALS_PATH = '/api/intelligence/v1/get-china-decision-signals';
 const DISPLACEMENT_EXAMPLE_YEAR = 2025;
+// Individual ship positions appear only in the World Monitor apps (#11665): the
+// API reply withholds them, so its example must not show a ship's MMSI.
+const VESSEL_SNAPSHOT_PATH = '/api/maritime/v1/get-vessel-snapshot';
 
 // ── Curated per-parameter example overrides ───────────────────────────────
 // The field-name heuristic in stringExample() picks structurally-valid but
@@ -1626,6 +1629,8 @@ function exampleForSchema(schema, spec, context = {}, depth = 0, seen = new Set(
     // unreadable — a 200 example with unavailable:true is a contract footgun.
     const key = normalizeKey(name || context.name || '');
     if (key === 'unavailable' || key.endsWith('unavailable')) return false;
+    // A coverage gap withholds the AIS fields the same example shows as observed.
+    if (key === 'aiscoveragegap') return false;
     // Rollout/feature flags default OFF. The generic `true` default is wrong for a
     // block whose whole design is "every gate starts false and flips one at a time":
     // it published an example showing Company Monitoring mostly-enabled next to
@@ -1805,6 +1810,11 @@ function injectSpecExamples(spec) {
           name: `${op.operationId ?? 'operation'}Response`,
           exampleSurface: 'response',
         });
+        if (path === VESSEL_SNAPSHOT_PATH && example?.snapshot && typeof example.snapshot === 'object') {
+          example.snapshot.candidateReports = [];
+          if ('tankerReports' in example.snapshot) example.snapshot.tankerReports = [];
+          example.positionsWithheld = true;
+        }
         changed = setExample(media, example) || changed;
       }
     }

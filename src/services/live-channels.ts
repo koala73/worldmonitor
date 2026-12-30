@@ -285,7 +285,8 @@ export function loadChannelsFromStorage(): LiveChannel[] {
   return result;
 }
 
-export function saveChannelsToStorage(channels: LiveChannel[]): void {
+/** Returns false when the browser refused the write. */
+export function saveChannelsToStorage(channels: LiveChannel[]): boolean {
   const order = channels.map((c) => c.id);
   const custom = channels.filter((c) => !BUILTIN_IDS.has(c.id));
   const builtinNames = new Map<string, string>();
@@ -296,5 +297,5 @@ export function saveChannelsToStorage(channels: LiveChannel[]): void {
       displayNameOverrides[c.id] = c.name;
     }
   }
-  saveToStorage(STORAGE_KEYS.liveChannels, { order, custom, displayNameOverrides });
+  return saveToStorage(STORAGE_KEYS.liveChannels, { order, custom, displayNameOverrides });
 }

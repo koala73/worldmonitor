@@ -349,6 +349,15 @@ describe('country view MCP boundary', () => {
     }
     assert.equal(requests.length, 1);
   });
+  it('keeps the withheld marker when the vessel snapshot itself is unavailable', async () => {
+    const vesselArgs = { section: 'vessels', arguments: {} };
+    for (const positionsWithheld of [true, false]) {
+      globalThis.fetch = async () => Response.json({ fetchedAt: 0, dataAvailable: false, positionsWithheld });
+      const { body } = await invoke('get_country_brief_section', vesselArgs);
+      assert.equal(body.result?.structuredContent.state, 'unavailable', JSON.stringify(body));
+      assert.equal(body.result.structuredContent.positionsWithheld, positionsWithheld ? true : undefined);
+    }
+  });
   it('reports monthlyTrade as unavailable, not as zero trade, when the seed or cache read is missing', async () => {
     // The handler answers a missing seed or a failed Redis read with an empty
     // series; an empty series must not read as a month of no trade.

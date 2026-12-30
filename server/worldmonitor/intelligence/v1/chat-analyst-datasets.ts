@@ -431,6 +431,9 @@ export function buildMilitaryPosture(data: unknown, activity: unknown, input: Da
       `Posture per watched theater, from military aircraft seen broadcasting a transponder signal and vessels tracked inside its bounds. Assessed ${utcMinute(assessedAt)}.`,
       // Without this a zero read as "the operation is over" in a real answer.
       'Aircraft flying without a transponder are not counted: a low count shows what is visible, not that nothing is flying.',
+      ...(data.aisAvailable === false
+        ? ['AIS ship tracking was down for this assessment: vessel counts and posture levels rest on the weekly USNI fleet roster alone, so a lower count or level is not evidence that ships left.']
+        : []),
       above.length
         ? `${above.length} of ${theaters.length} theaters are above normal posture.`
         : `All ${theaters.length} theaters are at normal posture: no theater is elevated or critical.`,

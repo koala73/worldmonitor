@@ -304,6 +304,25 @@ describe('localized chat chrome', () => {
     }
   });
 
+  it('isolates a story left in English so it reads left to right in an RTL digest', () => {
+    const description = 'U.S. officials said "the strait stays open." '.repeat(8).trim();
+    const items = [
+      story(1, { severity: 'critical', title: 'U.S. strikes port (again).', description, lang: 'en' }),
+      story(2, { severity: 'critical', title: 'ميناء مغلق', description: 'توقف العمل في الميناء.' }),
+    ];
+    for (const target of ['plain', 'telegram', 'slack', 'discord']) {
+      const lines = formatDigest(items, NOW, target, 'ar').split('\n');
+      const title = lines.findIndex((l) => l.includes('strikes port'));
+      assert.match(lines[title], /^ {2}\u2022 \u2066[^\u2069]*strikes port[^\u2069]*\u2069/, target);
+      assert.match(lines[title + 1], /^ {4}\u2066U\.S\. officials[^\u2069]*…\u2069$/, target);
+      const arabic = lines.findIndex((l) => l.includes('ميناء'));
+      assert.doesNotMatch(lines[arabic] + lines[arabic + 1], /\u2066/, target);
+      assert.doesNotMatch(formatDigest(items, NOW, target, 'fr'), /[\u2066\u2069]/, target);
+    }
+    // Cut as English, at a space, not as Japanese.
+    assert.ok(formatDigest(items, NOW, 'plain', 'ja').includes(`    ${description.slice(0, 200).replace(/\s+\S*$/, '')}…`));
+  });
+
   it('formatDigest and buildChannelBodies use the brief language', () => {
     const items = [story(1, { severity: 'critical' }), story(2)];
     const plain = formatDigest(items, NOW, 'plain', 'fr');

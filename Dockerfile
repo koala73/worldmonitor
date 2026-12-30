@@ -72,7 +72,7 @@ RUN npm run build:pro
 
 # Build the Vite frontend (outputs to dist/)
 # Skip blog build — blog-site has its own deps not installed here
-RUN npx tsc && npx vite build
+RUN npm run typecheck:frontend && npx vite build
 # Assert the /pro pages survived the public/ -> dist/ copy (#6898). build:pro
 # succeeding proves public/pro/ exists; it does NOT prove Vite copied it, and
 # docker/nginx.conf's SPA fallback would serve the dashboard shell at 200 for a
@@ -133,6 +133,7 @@ COPY --chown=appuser:appgroup docker/validate-session-secret.mjs /app/validate-s
 # API server
 COPY --from=builder --chown=appuser:appgroup /app/src-tauri/sidecar/local-api-server.mjs ./local-api-server.mjs
 COPY --from=builder --chown=appuser:appgroup /app/src-tauri/sidecar/package.json ./package.json
+COPY --from=builder --chown=appuser:appgroup /app/scripts/shared/rss-host-headers.cjs ./scripts/shared/rss-host-headers.cjs
 COPY --from=builder --chown=appuser:appgroup /app/shared/llm-health-providers.js ./shared/llm-health-providers.js
 COPY --from=builder --chown=appuser:appgroup /app/shared/desktop-key-access.js ./shared/desktop-key-access.js
 COPY --from=builder --chown=appuser:appgroup /app/shared/selfhost-relay-paths.js ./shared/selfhost-relay-paths.js

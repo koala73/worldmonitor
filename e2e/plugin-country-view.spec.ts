@@ -94,6 +94,9 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
   let failFacts = false;
   let factsDenied = false;
   let failActivity = false;
+  // Production MCP never receives ship positions (#11665); the default fixture
+  // still models a connection that does, so the shared rendering stays covered.
+  let aisWithheld = false;
   let denyActivity = false;
   let atlasDenied = false;
   let atlasUnavailable = false;
@@ -215,6 +218,7 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
     if (section === 'facts' && failFacts) return { structuredContent: { section, state: 'unavailable', reason: 'Controlled source failure' } };
     if (denyActivity && (flightPage || ['vessels', 'flights', 'fleet'].includes(section))) return { structuredContent: { section, state: 'locked', reason: 'Controlled authorization loss' } };
     if (failActivity && section === 'vessels') return { structuredContent: { section, state: 'unavailable', reason: 'Controlled AIS outage' } };
+    if (aisWithheld && section === 'vessels') return { structuredContent: { section, state: 'ready', retrievedAt: new Date().toISOString(), value: { dataAvailable: true, positionsWithheld: true, snapshot: { snapshotAt: Date.now(), status: { connected: true, vessels: 41250 }, candidateReports: [], tankerReports: [], densityZones: [], disruptions: [{ id: 'controlled-withheld-gap', description: 'Controlled AIS gap near the coast', location: { latitude: 38, longitude: -77 }, severity: 'AIS_DISRUPTION_SEVERITY_HIGH' }] } } } };
     if (delayAtlasDetail && ['pipelineDetail', 'facilityDetail'].includes(section)) await delayedAtlasDetail;
     if (atlasOutages.timeline && section === 'disruptions') await delayedDisruptions;
     if (energyFailed && section === 'energy') return { structuredContent: { section, state: 'unavailable', reason: 'Controlled energy outage' } };
@@ -335,7 +339,7 @@ async function installCountryHost(page: Page, fullExposure = false, initialOpenE
     window.addEventListener('message', receive);
     frame.contentWindow!.postMessage({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }, '*');
   }), { name, args });
-  return { downloads, hostEvents, bootTrace, factorTrace, cancelledRequests, delayRaw: () => { delayRaw = true; }, releaseRaw, get rawCompleted() { return rawCompleted; }, admissionFail: (reason: string) => { admissionFailure = reason; }, rawInfo: () => { rawAdvisoryLevel = 'info'; }, calls, contexts, links, unmanaged, cancelled, action, releaseOrder, rawFail: () => { rawMode = 'transient'; rawRetrievedAt = '2026-10-05T12:30:00.000Z'; }, rawDeny: () => { rawMode = 'denied'; rawRetrievedAt = '2026-10-05T12:40:00.000Z'; }, rawZero: () => { rawMode = 'zero'; rawRetrievedAt = '2026-10-05T12:35:00.000Z'; }, rawRecover: () => { rawMode = 'observed'; rawRetrievedAt = '2026-10-05T12:45:00.000Z'; }, releaseDisruptions, failAtlas: () => { atlasUnavailable = true; }, recoverAtlas: () => { atlasUnavailable = false; }, delayAtlasDetail: () => { delayAtlasDetail = true; }, releaseAtlasDetail, failDisruptions: () => { disruptionsFailed = true; }, failEnergy: () => { energyFailed = true; }, partialAtlas: () => { atlasPartial = true; }, denyAtlas: () => { atlasDenied = true; }, activityOutage: () => { failActivity = true; }, activityRecover: () => { failActivity = false; }, denyActivity: () => { denyActivity = true; }, partial: () => { partialBootstrap = true; }, complete: () => { partialBootstrap = false; }, quota: () => { quotaExceeded = true; }, get admissions() { return admissions; }, delayAdmission: () => { delayAdmission = true; }, releaseAdmission, releaseTranslations, delayCoverage: () => { delayCoverage = true; }, releaseCoverage, fail: () => { failFacts = true; }, denyFacts: () => { factsDenied = true; }, recover: () => { failFacts = false; factsDenied = false; }, delay: () => { delayUS = true; }, release: releaseUS };
+  return { downloads, hostEvents, bootTrace, factorTrace, cancelledRequests, delayRaw: () => { delayRaw = true; }, releaseRaw, get rawCompleted() { return rawCompleted; }, admissionFail: (reason: string) => { admissionFailure = reason; }, rawInfo: () => { rawAdvisoryLevel = 'info'; }, calls, contexts, links, unmanaged, cancelled, action, releaseOrder, rawFail: () => { rawMode = 'transient'; rawRetrievedAt = '2026-10-05T12:30:00.000Z'; }, rawDeny: () => { rawMode = 'denied'; rawRetrievedAt = '2026-10-05T12:40:00.000Z'; }, rawZero: () => { rawMode = 'zero'; rawRetrievedAt = '2026-10-05T12:35:00.000Z'; }, rawRecover: () => { rawMode = 'observed'; rawRetrievedAt = '2026-10-05T12:45:00.000Z'; }, releaseDisruptions, failAtlas: () => { atlasUnavailable = true; }, recoverAtlas: () => { atlasUnavailable = false; }, delayAtlasDetail: () => { delayAtlasDetail = true; }, releaseAtlasDetail, failDisruptions: () => { disruptionsFailed = true; }, failEnergy: () => { energyFailed = true; }, partialAtlas: () => { atlasPartial = true; }, denyAtlas: () => { atlasDenied = true; }, activityOutage: () => { failActivity = true; }, withholdAis: () => { aisWithheld = true; }, activityRecover: () => { failActivity = false; }, denyActivity: () => { denyActivity = true; }, partial: () => { partialBootstrap = true; }, complete: () => { partialBootstrap = false; }, quota: () => { quotaExceeded = true; }, get admissions() { return admissions; }, delayAdmission: () => { delayAdmission = true; }, releaseAdmission, releaseTranslations, delayCoverage: () => { delayCoverage = true; }, releaseCoverage, fail: () => { failFacts = true; }, denyFacts: () => { factsDenied = true; }, recover: () => { failFacts = false; factsDenied = false; }, delay: () => { delayUS = true; }, release: releaseUS };
 }
 
 // Export report sits in the More actions disclosure since #10295.
@@ -834,6 +838,26 @@ test('country military observations render under one allocation and survive an A
   await frame.getByRole('button', { name: 'Refresh country', exact: true }).click();
   await expect(military.locator('.cdp-military-grid')).toContainText('Naval Vessels1');
   expect(host.admissions).toBe(3);
+});
+
+test('withheld AIS ship positions show vessel counts as unavailable, not zero, and keep AIS disruptions', async ({ page }, info) => {
+  const host = await installCountryHost(page);
+  host.withholdAis();
+  const frame = page.frameLocator('iframe');
+  await frame.getByRole('button', { name: 'Security', exact: true }).click();
+  const military = frame.locator('[data-brief-section=military]');
+  await expect(military).toContainText('Live ship positions are withheld on this connection');
+  await expect(military).not.toContainText('relay sample of up to 1,500 candidates');
+  await expect(military.locator('.cdp-military-grid')).toContainText('Naval VesselsUnavailable');
+  await expect(military.locator('.cdp-military-grid')).not.toContainText('Naval Vessels0');
+  await expect(military.locator('.cdp-military-grid')).toContainText('Own Flights1');
+  await expect.poll(() => host.contexts.at(-1)?.signals?.militaryVessels).toBeNull();
+  expect(host.unmanaged).toEqual([]);
+  await military.scrollIntoViewIfNeeded();
+  await evidenceScreenshot(page, { path: info.outputPath('country-military-ais-withheld-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await military.scrollIntoViewIfNeeded();
+  await evidenceScreenshot(page, { path: info.outputPath('country-military-ais-withheld-mobile.png'), fullPage: true });
 });
 
 test('partial bootstrap coverage is visible and clears when the country recovers', async ({ page }, info) => {
