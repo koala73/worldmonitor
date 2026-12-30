@@ -1540,6 +1540,7 @@
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_climate-news-helpers.mjs",
+      "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
       "scripts/_global-tender-feeds.mjs",
       "scripts/_global-tender-receipts.mjs",
@@ -1550,6 +1551,7 @@
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
+      "scripts/_sema-sanctions.mjs",
       "scripts/_ucdp-dashboard.mjs",
       "scripts/shared/exposure-location-key.mjs",
       "scripts/_upstash-rest.mjs",
