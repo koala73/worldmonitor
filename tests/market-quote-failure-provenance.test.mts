@@ -347,4 +347,20 @@ describe('provider adapters report caller cancellation as its own outcome (#6475
 
     assert.deepEqual(await pending, { status: 'cancelled' });
   });
+
+  it('maps caller abort during response body read to cancelled for both adapters', async () => {
+    for (const provider of [new FinnhubQuoteProvider('key'), new AlphaVantageQuoteProvider('key')]) {
+      const controller = new AbortController();
+      globalThis.fetch = (async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          controller.abort(new DOMException('caller gone', 'AbortError'));
+          throw controller.signal.reason;
+        },
+      }) as unknown as Response) as typeof fetch;
+
+      assert.deepEqual(await provider.fetchQuote('AAPL', controller.signal), { status: 'cancelled' });
+    }
+  });
 });

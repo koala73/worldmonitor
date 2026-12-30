@@ -143,6 +143,7 @@ export class FinnhubQuoteProvider implements MarketQuoteProvider {
       try {
         data = (await resp.json()) as { c?: number; dp?: number; h?: number; l?: number };
       } catch {
+        if (requestSignal?.aborted) return { status: 'cancelled' };
         return { status: 'error', message: 'malformed JSON' };
       }
 
@@ -214,6 +215,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
       try {
         json = (await resp.json()) as typeof json;
       } catch {
+        if (requestSignal?.aborted) return { status: 'cancelled' };
         return { status: 'error', message: 'malformed JSON' };
       }
 
