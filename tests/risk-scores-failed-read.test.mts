@@ -22,7 +22,10 @@ delete process.env.ACLED_ACCESS_TOKEN;
 delete process.env.ACLED_EMAIL;
 delete process.env.ACLED_PASSWORD;
 
-const { getRiskScores, getCiiTrendPriorCandidateBuckets } = await import('../server/worldmonitor/intelligence/v1/get-risk-scores');
+const {
+  getRiskScores, getCiiTrendPriorCandidateBuckets, getCiiTrendHistoryBucket,
+  CII_TREND_PRIOR_MIN_AGE_MS, CII_TREND_PRIOR_MAX_AGE_MS,
+} = await import('../server/worldmonitor/intelligence/v1/get-risk-scores');
 const { CII_FORMULA_VERSION } = await import('../server/worldmonitor/intelligence/v1/_risk-config');
 const { __clearLocalUnavailableBackoffForTests } = await import('../server/_shared/redis');
 
@@ -33,6 +36,8 @@ const SIGNAL_FAMILY_KEYS = [
 ];
 const LIVE_KEY = `risk:scores:sebuf:${CII_FORMULA_VERSION}`;
 const STALE_KEY = `risk:scores:sebuf:stale:${CII_FORMULA_VERSION}`;
+const TREND_PREFIX = `risk:scores:sebuf:trend-history:${CII_FORMULA_VERSION}:`;
+const trendKey = (at: number) => TREND_PREFIX + getCiiTrendHistoryBucket(at);
 const REJECTED_KEY = `risk:scores:sebuf:rejected:${CII_FORMULA_VERSION}`;
 const SEED_META_KEY = 'seed-meta:intelligence:risk-scores';
 const NEG_SENTINEL = '__WM_NEG__';
@@ -40,12 +45,12 @@ const currentYear = new Date().getUTCFullYear();
 const DISPLACEMENT_CURRENT_KEY = `displacement:summary:v1:${currentYear}`;
 const DISPLACEMENT_PREVIOUS_KEY = `displacement:summary:v1:${currentYear - 1}`;
 
-let writes: Array<{ key: string; value: string }> = [];
+let writes: Array<{ key: string; value: string; options?: unknown[] }> = [];
 let gets: string[] = [];
 let errorLogs: string[] = [];
 
 interface RedisStub {
-  /** Keys whose GET rejects with a fetch timeout. */
+  /** Keys whose GET or SET rejects with a fetch timeout. */
   failing?: Iterable<string>;
   /** Raw Upstash `result` strings by key; anything absent is a miss. */
   stored?: Record<string, string>;
@@ -67,9 +72,17 @@ function stubRedis({ failing = [], stored = {} }: RedisStub = {}): void {
     const body = JSON.parse(String(init.body ?? '[]'));
     const commands: unknown[][] = Array.isArray(body[0]) ? body : [body];
     for (const command of commands) {
-      if (command[0] === 'SET') writes.push({ key: String(command[1]), value: String(command[2]) });
+      if (command[0] === 'SET') {
+        const key = String(command[1]);
+        writes.push({ key, value: String(command[2]), options: command.slice(3) });
+        if (failingKeys.has(key)) throw new DOMException('SET timeout', 'TimeoutError');
+      }
       if (command[0] === 'EVAL' && String(command[1]).includes('cii_history_wrong_type')) {
-        writes.push({ key: 'risk:scores:history:IR', value: String(command[1]) });
+        // The last arguments are daily members in the same order as the country keys.
+        const countryCount = Number(command[2]) - 3;
+        command.slice(-countryCount).forEach((member, i) => {
+          writes.push({ key: String(command[3 + i]), value: String(member) });
+        });
       }
     }
     return Response.json(Array.isArray(body[0]) ? commands.map(() => ({ result: 'OK' })) : { result: 'OK' });
@@ -102,6 +115,85 @@ after(() => {
   globalThis.fetch = originalFetch;
   console.error = originalConsoleError;
   process.env = originalEnv;
+});
+
+describe('risk-scores trend history', () => {
+  const readScores = () => getRiskScores({} as never, {} as never);
+
+  it('only projects the fresh leader trend write and skips history on a live hit', async () => {
+    stubRedis();
+    const [fresh, follower] = await Promise.all([readScores(), readScores()]);
+    assert.deepEqual(follower, fresh);
+    const { ciiScores } = fresh;
+    const capturedAt = Math.max(...ciiScores.map(score => score.computedAt));
+    assert.ok(ciiScores[0]?.components && ciiScores[0].methodologyVersion);
+    for (const key of [LIVE_KEY, STALE_KEY]) {
+      assert.deepEqual(JSON.parse(writes.find(write => write.key === key)!.value), fresh);
+    }
+    const daily = writes.filter(write => write.key.startsWith('risk:scores:history:'));
+    assert.equal(daily.length, ciiScores.length);
+    for (const score of ciiScores) {
+      const member = daily.find(write => write.key === 'risk:scores:history:' + score.region)!;
+      assert.deepEqual(JSON.parse(member.value), {
+        d: new Date(score.computedAt).toISOString().slice(0, 10), v: score.methodologyVersion, s: score.combinedScore,
+        u: score.components!.ciiContribution, c: score.components!.geoConvergence,
+        m: score.components!.militaryActivity, n: score.components!.newsActivity, t: score.computedAt,
+      });
+    }
+    const trend = writes.filter(write => write.key.startsWith(TREND_PREFIX));
+    assert.equal(trend.length, 1);
+    assert.equal(trend[0]!.key, trendKey(capturedAt));
+    assert.deepEqual(trend[0]!.options, ['EX', '259200']);
+    assert.deepEqual(JSON.parse(trend[0]!.value), {
+      capturedAt,
+      ciiScores: ciiScores.map(({ region, combinedScore, computedAt }) => ({ region, combinedScore, computedAt })),
+    });
+    assert.deepEqual(
+      gets.filter(key => key.startsWith(TREND_PREFIX)),
+      getCiiTrendPriorCandidateBuckets(capturedAt).map(bucket => TREND_PREFIX + bucket),
+    );
+
+    stubRedis({ stored: { [LIVE_KEY]: JSON.stringify(fresh) } });
+    assert.deepEqual(await readScores(), fresh);
+    assert.deepEqual(gets, [LIVE_KEY]);
+    assert.deepEqual(published(), []);
+  });
+
+  it('keeps movements identical across full, compact and mixed priors at both age limits', async t => {
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    stubRedis();
+    const base = await readScores();
+    const newer = now - CII_TREND_PRIOR_MIN_AGE_MS;
+    const older = now - CII_TREND_PRIOR_MAX_AGE_MS;
+    const full = base.ciiScores.slice(0, 4).map((score, i) => ({
+      ...score, combinedScore: score.combinedScore - [5, -5, 1, 2][i]!,
+      computedAt: [newer, older, newer, older - 1][i]!,
+    }));
+    const compact = full.map(({ region, combinedScore, computedAt }) => ({ region, combinedScore, computedAt }));
+    const expected = structuredClone(base);
+    for (const [i, delta, trend] of [[0, 5, 'RISING'], [1, -5, 'FALLING'], [2, 1, 'STABLE']] as const) {
+      Object.assign(expected.ciiScores[i]!, { dynamicScore: delta, trend: 'TREND_DIRECTION_' + trend });
+    }
+    for (const ciiScores of [full, compact, [full[0], ...compact.slice(1)]]) {
+      stubRedis({ stored: {
+        [trendKey(older)]: JSON.stringify({ capturedAt: older, ciiScores: [{ ...full[0], computedAt: older, combinedScore: 0 }] }),
+        [trendKey(newer)]: JSON.stringify({ capturedAt: newer, ciiScores }),
+      } });
+      assert.deepEqual(await readScores(), expected);
+    }
+  });
+
+  it('still serves and publishes fresh scores if the trend SET fails', async t => {
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    stubRedis({ failing: [trendKey(now)] });
+    const fresh = await readScores();
+    assert.equal(fresh.degraded, false);
+    for (const key of [trendKey(now), LIVE_KEY, STALE_KEY, SEED_META_KEY, 'risk:scores:history:IR']) {
+      assert.ok(published().includes(key), key);
+    }
+  });
 });
 
 describe('risk-scores build with failed Redis reads', () => {
@@ -195,12 +287,12 @@ describe('risk-scores build with failed Redis reads', () => {
     assert.ok(!errorLogs[0]!.includes(marker), 'the log must not carry stored payload bytes');
   });
 
-  // The prior only sets movement labels; a missing one already reads "stable".
   it('publishes fresh scores when a trend-prior bucket read errors', async () => {
     const [targetBucket] = getCiiTrendPriorCandidateBuckets(Date.now());
-    stubRedis({ failing: [`risk:scores:sebuf:trend-history:${CII_FORMULA_VERSION}:${targetBucket}`] });
+    stubRedis({ failing: [TREND_PREFIX + targetBucket] });
     const response = await getRiskScores({} as never, {} as never);
     assert.equal(response.degraded, false, 'a trend-prior read error must not reject current scores');
+    assert.ok(response.ciiScores.every(score => score.trend === 'TREND_DIRECTION_UNSPECIFIED' && score.dynamicScore === 0));
     assert.ok(published().includes(SEED_META_KEY), 'the build still publishes');
     assert.equal(rejectionRecord().length, 0, 'no rejection is recorded');
   });
