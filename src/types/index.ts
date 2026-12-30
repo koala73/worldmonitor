@@ -328,6 +328,7 @@ export interface Hotspot {
   lat: number;
   lon: number;
   keywords: string[];
+  flashKeywords?: string[];
   subtext?: string;
   location?: string;  // Human-readable location (e.g., "Sahel Region, West Africa")
   agencies?: string[];
@@ -434,6 +435,7 @@ export interface ConflictZone {
   casualties?: ConflictFigure;
   displaced?: ConflictFigure;
   keywords?: string[];
+  flashKeywords?: string[];
   headlineKeywords?: string[];
   actorKeywords?: (string | string[])[];
   ignorePhrases?: string[];

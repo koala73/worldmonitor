@@ -6,7 +6,7 @@ import { CONFLICT_ZONES, INTEL_HOTSPOTS } from '@/config/geo';
 import { inferGeoHubsFromTitle } from '@/services/geo-hub-index';
 import { inferHubsFromTitle } from '@/services/tech-hub-index';
 import type { NewsItem } from '@/types';
-import { matchKeyword, matchesAnyKeyword, tokenizeForMatch } from '@/utils/keyword-match';
+import { matchesAnyKeyword, tokenizeForMatch } from '@/utils/keyword-match';
 
 vi.mock('@/services/hotspot-escalation', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/hotspot-escalation')>(),
@@ -67,15 +67,18 @@ function updateDeckHotspots(titles: string[]) {
   map.updateHotspotActivity(titles.map(item));
 }
 
-/** The location the per-pair matcher picks: most keyword hits, first target on a tie. */
+/** Reference scan of the places eligible for flashes, first target on a tie. */
 function expectedFlash(title: string): [number, number] | null {
-  const tokens = tokenizeForMatch(title);
+  const { ordered } = tokenizeForMatch(title);
   let best: { at: [number, number]; matches: number } | null = null;
   for (const { at, keywords } of [
-    ...INTEL_HOTSPOTS.map(({ lat, lon, keywords }) => ({ at: [lat, lon] as [number, number], keywords })),
-    ...CONFLICT_ZONES.map(({ center, keywords = [] }) => ({ at: [center[1], center[0]] as [number, number], keywords })),
+    ...INTEL_HOTSPOTS.map(({ lat, lon, flashKeywords = [] }) => ({ at: [lat, lon] as [number, number], keywords: flashKeywords })),
+    ...CONFLICT_ZONES.map(({ center, flashKeywords = [] }) => ({ at: [center[1], center[0]] as [number, number], keywords: flashKeywords })),
   ]) {
-    const matches = keywords.map(k => k.trim().toLowerCase()).filter(k => k.length >= 3 && matchKeyword(tokens, k)).length;
+    const matches = keywords.filter(keyword => {
+      const place = tokenizeForMatch(keyword).ordered;
+      return ordered.some((_, i) => place.every((part, j) => ordered[i + j] === part));
+    }).length;
     if (matches > 0 && matches > (best?.matches ?? 0)) best = { at, matches };
   }
   return best?.at ?? null;
@@ -107,6 +110,35 @@ describe('headline scans over static keyword lists', () => {
     const expected = TITLES.map(expectedFlash).filter(at => at !== null);
     expect(expected.length).toBeGreaterThan(100);
     expect(await flash(TITLES)).toEqual(expected);
+  });
+
+  it('skips a flash when only topics match, including for places outside the catalog', async () => {
+    expect(await flash([
+      'Air defenses intercept 38 cruise missiles, two ballistic missiles, and 310 drones overnight',
+      'What’s next after US airstrikes on Cuba?',
+      'Navy blockade disrupts oil tanker shipping through the strait',
+      'Militia launches cross-border rocket attack',
+      'Junta announces coup as resistance grows',
+      'Russian missile and drone attack',
+      'North Korean military launches missiles',
+    ])).toEqual([]);
+  });
+
+  it('keeps a named place when generic terms would outscore it or break a tie', async () => {
+    expect(await flash([
+      'Missiles and drones hit Kyiv',
+      'Airstrikes and rocket attacks hit Caracas',
+      'Cross-border airstrikes reported near Darfur',
+      'Navy intercepts a tanker off Taiwan',
+      'Drone hits ship in the Red Sea',
+      'Oil tankers pass through the Strait of Hormuz',
+      'Airstrikes at the Pakistan-Afghanistan border',
+      'Russian missiles hit Kyiv',
+      'Drones over the UK',
+    ])).toEqual([
+      [50.45, 30.5], [10.5, -66.9], [15.5, 30], [25.03, 121.5],
+      [14.5, 46], [26.2, 56.5], [31.8, 69], [50.45, 30.5], [51.5, -0.12],
+    ]);
   });
 
   it('counts the same hotspot headlines as matching each headline and keyword pair', () => {

@@ -53,7 +53,7 @@ import {
   type DigestPersistenceEnvelope,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
-import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch, type PreparedKeyword } from '@/utils/keyword-match';
+import { tokenizeForMatch } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
 import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
@@ -386,11 +386,13 @@ interface FlashTarget {
   lat: number;
   lon: number;
   /** Prepared once, because every headline is matched against every target. */
-  keywords: PreparedKeyword[];
+  places: string[];
 }
 
-function prepareFlashKeywords(keywords: string[] = []): PreparedKeyword[] {
-  return keywords.map(keyword => keyword.trim().toLowerCase()).filter(keyword => keyword.length >= 3).map(prepareKeyword);
+// Pad both sides for whole-token phrases. The general keyword matcher also
+// expands "Russia" to "Russian", which can put a strike on Kyiv in Moscow.
+function flashText(text: string): string {
+  return ` ${tokenizeForMatch(text).ordered.join(' ')} `;
 }
 
 type NewsClusteringProfilePath = 'hybrid' | 'analysis-worker';
@@ -2078,8 +2080,8 @@ export class DataLoaderManager implements AppModule {
   private getFlashTargets(): Promise<FlashTarget[]> {
     if (!this.flashTargetsPromise) {
       this.flashTargetsPromise = import('@/config/geo').then(({ INTEL_HOTSPOTS, CONFLICT_ZONES }) => [
-        ...INTEL_HOTSPOTS.map(({ lat, lon, keywords }) => ({ lat, lon, keywords: prepareFlashKeywords(keywords) })),
-        ...CONFLICT_ZONES.map(({ center, keywords }) => ({ lat: center[1], lon: center[0], keywords: prepareFlashKeywords(keywords) })),
+        ...INTEL_HOTSPOTS.map(({ lat, lon, flashKeywords = [] }) => ({ lat, lon, places: flashKeywords.map(flashText) })),
+        ...CONFLICT_ZONES.map(({ center, flashKeywords = [] }) => ({ lat: center[1], lon: center[0], places: flashKeywords.map(flashText) })),
       ]).catch((err) => {
         this.flashTargetsPromise = null;
         throw err;
@@ -2089,11 +2091,11 @@ export class DataLoaderManager implements AppModule {
   }
 
   private findFlashLocation(title: string, targets: FlashTarget[]): { lat: number; lon: number } | null {
-    const tokens = tokenizeForMatch(title);
+    const headline = flashText(title);
     let bestMatch: { lat: number; lon: number; matches: number } | null = null;
 
-    for (const { lat, lon, keywords } of targets) {
-      const matches = keywords.filter(keyword => matchPreparedKeyword(tokens, keyword)).length;
+    for (const { lat, lon, places } of targets) {
+      const matches = places.filter(place => headline.includes(place)).length;
       if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
         bestMatch = { lat, lon, matches };
       }
