@@ -1,6 +1,6 @@
 import { planReviewPath } from '../../../shared/plan-review';
 import { DASHBOARD_PATH } from '../routes';
-import en from '../locales/en.json' with { type: 'json' };
+import en from '../locales/en.json';
 
 export interface PricingTier {
   name: string;
@@ -63,18 +63,31 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact' };
   }
   if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime, previous);
+  const work = /\b(pro business|commercial(?:ly)?|clients?|employer|company|at work|for work|work use|exports?)\b/.test(q);
+  const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
+  const api = /\b(api|apis|rest|sdks?|python|programmatic)\b/.test(q);
   if (/\b(free|trial|try|demo)\b/.test(q)) {
+    if (work || /\blicen[cs]e\b/.test(q)) return compare('Free access does not include a commercial license. ' + uses.proBusiness);
+    if (/\b(mcp|claude|chatgpt|gpt)\b/.test(q)) {
+      return compare('A free account gets up to 5 cached MCP calls a day, including from Claude or ChatGPT. Pro adds live-data tools.');
+    }
+    if (api) return compare(uses.api);
+    if (integration) return compare('Compare the free dashboard with paid plans for alert delivery and integrations.');
     return { text: 'The free dashboard has no time limit and needs no signup or card. The pricing page lists no separate Pro trial. WM Analyst is a paid feature.', label: 'Open free dashboard', href: DASHBOARD_PATH };
   }
-  const price = /\b(prices?|pricing|costs?|monthly|month|billing|how much)\b/.test(q);
+  // Only preselect an interval the buyer asks for, e.g. “monthly instead of annual”.
+  const requested = q.replace(/\b(instead of|rather than|not|no|without|don['’]t)\s+(?:want |pay |paying )?(?:by )?(annual(?:ly)?|year(?:ly)?|month(?:ly)?)\b/g, '');
+  const monthly = /\bmonth(?:ly)?\b/.test(requested);
+  const yearly = /\b(annual(?:ly)?|year(?:ly)?)\b/.test(requested);
+  if ((monthly && yearly) || (!monthly && !yearly && requested !== q)) {
+    return compare('Choose monthly or annual billing on the pricing page to review the total.', previous);
+  }
+  const annual = yearly || (!monthly && /\b(discounts?|sav(?:e|ings))\b/.test(q));
+  const price = annual || monthly || /\b(prices?|pricing|costs?|billing|how much)\b/.test(q);
   if (!price && /\b(checkout|sign ?up|sign ?in|buy|purchase|subscribe|account|payment)\b/.test(q)) {
     return compare('Choose a plan and billing period, then select Get Started. Sign in or create an account and review taxes, discounts and the final total before paying. No sales call is required.', previous);
   }
 
-  const annual = /\b(annual(?:ly)?|year(?:ly)?|discounts?|sav(?:e|ings))\b/.test(q);
-  const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
-  const api = /\b(api|apis|rest|sdks?|python|programmatic)\b/.test(q);
-  const work = /\b(pro business|commercial|clients?|employer|company|at work|for work|work use|exports?)\b/.test(q);
   const personal = /\b(pro|personal|individual|solo|wm analyst)\b/.test(q);
   if (/\b(compare|which plan|what plan|difference|vs|versus)\b/.test(q) && !api && !integration) {
     return compare('The free dashboard needs no account. Choose Pro for personal research, Pro Business for client work, API Starter for internal REST or SDK access, and API Business for customer-facing applications.');
@@ -85,7 +98,7 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   else if (api) plan = 'api';
   else if (work) plan = 'proBusiness';
   else if (personal) plan = 'pro';
-  else if (annual || integration || price || /\bplans?\b/.test(q)) plan = previous ?? 'pro';
+  else if (integration || price || /\bplans?\b/.test(q)) plan = previous ?? 'pro';
   else return compare('I can help with pricing, annual billing, personal or business use, the free dashboard and integrations. Try “What does Pro cost?”');
 
   const tier = tiers.find(t => t.localeKey === plan);

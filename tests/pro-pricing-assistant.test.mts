@@ -38,6 +38,25 @@ test('compares both named plans even when an API or an integration is mentioned'
   assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
 });
 
+test('answers free-account limits and commercial licensing before offering the dashboard', () => {
+  const mcp = answerPricingQuestion('Can I use MCP with Claude on the free plan?', tiers);
+  assert.match(mcp.text, /free account.*5 cached MCP calls a day/i);
+  const license = answerPricingQuestion('Can I use the free plan commercially?', tiers);
+  assert.match(license.text, /Pro Business.*commercial license/);
+  assert.equal(license.href, '/pro#pricing');
+  assert.match(answerPricingQuestion('Are REST API keys free?', tiers).text, /API Starter/);
+  assert.equal(answerPricingQuestion('Is Slack free?', tiers).href, '/pro#pricing');
+});
+
+test('never preselects a rejected or ambiguous billing period', () => {
+  assert.equal(answerPricingQuestion('Can I pay by month instead of annual?', tiers, 'proBusiness').href,
+    '/pro?billing=monthly#plan-proBusiness');
+  assert.equal(answerPricingQuestion('Annually, not monthly', tiers).href, '/pro?billing=annual#plan-pro');
+  for (const question of ['Monthly or yearly?', 'I do not want annual billing']) {
+    assert.equal(answerPricingQuestion(question, tiers).href, '/pro#pricing');
+  }
+});
+
 test('keeps free, enterprise, unavailable and unrelated requests outside the purchase flow', () => {
   assert.equal(answerPricingQuestion('Is there a free Pro trial?', tiers).href, '/dashboard');
   assert.equal(answerPricingQuestion('Enterprise pricing?', tiers).href, '/pro#enterprise-contact');
