@@ -1098,7 +1098,7 @@ export async function afterPublish(data, _meta, deps = {}) {
   // State is the cursor/rolling accumulator. Write it last so a partial output
   // failure replays the same static files on the next tick.
   try {
-    await _writeExtraKey(GDELT_BULK_STATE_KEY, data._state, STATE_TTL);
+    await _writeExtraKey(GDELT_BULK_STATE_KEY, data._state, STATE_TTL, undefined, { compressPayload: true });
   } catch (error) {
     // Same reasoning: a cursor write failure must not crash a run whose
     // products all landed. Holding the cursor replays the cohort next tick.
