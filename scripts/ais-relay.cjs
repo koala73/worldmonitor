@@ -11925,8 +11925,28 @@ function processAisPosition(record, feed) {
   // a live peer feed never masks real AIS silence.
   const blindMs = sharedBlindMs(feed);
   if (blindMs) {
-    for (const fix of vesselLastFixSeen.values()) {
-      if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
+    // cleanupAggregates evicts from the front of vesselLastFixSeen, so the map
+    // must stay oldest first. Shifting one feed's fixes breaks that order, so
+    // merge the shifted fixes back in among the others. Each group is already
+    // in order, so one pass rebuilds the map.
+    const shifted = [];
+    const others = [];
+    for (const entry of vesselLastFixSeen) {
+      if (entry[1].source === source) {
+        entry[1].at = Math.min(entry[1].at + blindMs, now);
+        shifted.push(entry);
+      } else {
+        others.push(entry);
+      }
+    }
+    vesselLastFixSeen.clear();
+    let i = 0;
+    let j = 0;
+    while (i < shifted.length || j < others.length) {
+      const next = j >= others.length || (i < shifted.length && shifted[i][1].at <= others[j][1].at)
+        ? shifted[i++]
+        : others[j++];
+      vesselLastFixSeen.set(next[0], next[1]);
     }
   }
 

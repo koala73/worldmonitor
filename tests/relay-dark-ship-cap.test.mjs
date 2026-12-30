@@ -29,7 +29,7 @@ function vesselRegion() {
 
 const FEED = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
 
-function harness({ maxLastFix, maxVesselHistory = 50 }) {
+function harness({ maxLastFix, maxVesselHistory = 50, feeds = [FEED] }) {
   const clock = { now: 1_800_000_000_000 };
   const api = runInNewContext(`${vesselRegion()}\n({ processAisPosition, cleanupAggregates, darkShipReturns, vesselLastFixSeen, lastFixCapBlindUntil: () => lastFixCapBlindUntil })`, {
     console: { log() {}, warn() {}, error() {} },
@@ -52,16 +52,16 @@ function harness({ maxLastFix, maxVesselHistory = 50 }) {
     CANDIDATE_RETENTION_MS: 30 * MINUTE,
     MAX_TANKER_REPORTS_PER_RESPONSE: 10_000,
     AIS_POSITION_FRESHNESS_MS: 2 * MINUTE,
-    aisFeeds: [FEED],
+    aisFeeds: feeds,
     monoNow: () => clock.now,
   });
-  const report = (mmsi) => {
+  const report = (mmsi, feed = FEED) => {
     const event = decodeAisstreamFrame({
       MessageType: 'PositionReport',
       MetaData: { MMSI: String(mmsi), ShipName: '', latitude: 10, longitude: 20 },
       Message: { PositionReport: { Latitude: 10, Longitude: 20, TrueHeading: 90, Sog: 12, Cog: 91 } },
     });
-    if (api.processAisPosition(event.record, FEED)) FEED.lastObservedMono = clock.now;
+    if (api.processAisPosition(event.record, feed)) feed.lastObservedMono = clock.now;
   };
   // Every minute: `busy` other ships report, then the relay's cleanup runs.
   const minutes = (count, busy, offset = 0) => {
@@ -102,6 +102,28 @@ describe('dark-ship last fixes under a busy feed', () => {
     h.minutes(3, 100);
     assert.equal(h.lastFixCapBlindUntil(), start + 2 * MINUTE + 6 * 60 * MINUTE + 10 * MINUTE,
       'the newest evicted ship could return unseen until its fix aged out, plus the counting window');
+  });
+
+  it('evicts the oldest fix after a shared outage shifted one feed\'s clocks', () => {
+    // Feed A's ships report at minute 0, feed B's at minute 5, then both go
+    // quiet. A resumes at minute 16: its fixes shift forward by the 11 minutes
+    // nobody watched, to minute 11, which is newer than B's minute-5 fixes even
+    // though A's entries sit first in the map.
+    const a = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+    const b = { id: 'pelyr', enabled: true, lastObservedMono: 0 };
+    const h = harness({ maxLastFix: 10, feeds: [a, b] });
+    for (let i = 1; i <= 5; i++) h.report(211_100_000 + i, a);
+    h.minutes(5, 0);
+    for (let i = 1; i <= 5; i++) h.report(211_200_000 + i, b);
+    h.minutes(11, 0);
+    h.report(211_100_006, a);
+    h.minutes(1, 0);
+    assert.equal(h.vesselLastFixSeen.size, 10);
+    for (let i = 1; i <= 5; i++) {
+      assert.equal(h.vesselLastFixSeen.has(String(211_100_000 + i)), true, `feed A ship ${i} holds the newer shifted fix`);
+    }
+    assert.equal([1, 2, 3, 4, 5].filter((i) => h.vesselLastFixSeen.has(String(211_200_000 + i))).length, 4,
+      'one of feed B\'s older fixes is the one evicted');
   });
 
   it('counts an eviction of a fix already silent for over an hour', () => {
