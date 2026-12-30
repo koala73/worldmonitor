@@ -238,8 +238,9 @@ export function occurrenceStateField(eventId) {
 }
 
 /** First match wins. */
+// AIS congestion is not a score input (#13158), so a context-only reading is
+// never named as the signal behind the score.
 export const REASON_RULES = Object.freeze([
-  { reason: 'ais_congestion_spike', matches: (cp) => Number(cp.aisDisruptions) > 0 },
   { reason: 'navigational_warning', matches: (cp) => Number(cp.activeWarnings) > 0 },
   {
     reason: 'transit_drop',

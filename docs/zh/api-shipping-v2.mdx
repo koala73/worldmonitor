@@ -198,7 +198,6 @@ GET /api/v2/shipping/route-intelligence?fromIso2=AE&toIso2=NL&cargoType=tanker&h
 
 | `reason` | 条件 |
 | --- | --- |
-| `ais_congestion_spike` | `aisDisruptions > 0` |
 | `navigational_warning` | `activeWarnings > 0` |
 | `transit_drop` | 今日通行计数可用且 `wowChangePct <= -25` |
 | `score_threshold` | 以上都不满足 |
@@ -220,7 +219,7 @@ X-WM-Event: chokepoint.disruption
   "score": 74,
   "alertThreshold": 60,
   "triggeredAt": "2026-04-19T12:03:00Z",
-  "reason": "ais_congestion_spike",
+  "reason": "navigational_warning",
   "details": { ... }
 }
 ```

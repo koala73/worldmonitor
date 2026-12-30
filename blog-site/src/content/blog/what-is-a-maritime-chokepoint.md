@@ -92,7 +92,7 @@ Disruptions force ships onto longer bypasses such as the Cape of Good Hope (+10�
 
 **Is a red chokepoint badge on World Monitor always a full closure?**
 
-No. Red (score 50–100) indicates high combined disruption pressure across threat weight, navigational warnings, AIS disruption, and transit anomalies — not necessarily a literal zero-traffic blockade.
+No. Red (score 50–100) indicates high combined disruption pressure across threat weight, navigational warnings, and transit anomalies — not necessarily a literal zero-traffic blockade.
 
 **Why do only some waterways publish live oil/gas flow estimates?**
 

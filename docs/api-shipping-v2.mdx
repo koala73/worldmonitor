@@ -290,7 +290,6 @@ The `reason` field names the strongest signal behind the score. The first matchi
 
 | `reason` | Condition |
 | --- | --- |
-| `ais_congestion_spike` | `aisDisruptions > 0` |
 | `navigational_warning` | `activeWarnings > 0` |
 | `transit_drop` | Today's transit counts are available and `wowChangePct <= -25` |
 | `score_threshold` | None of the above |
@@ -326,7 +325,7 @@ X-WM-Event: chokepoint.disruption
   "score": 74,
   "alertThreshold": 60,
   "triggeredAt": "2026-04-19T12:03:00Z",
-  "reason": "ais_congestion_spike",
+  "reason": "navigational_warning",
   "details": { ... }
 }
 ```

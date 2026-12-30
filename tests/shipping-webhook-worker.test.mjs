@@ -473,7 +473,9 @@ describe('country.risk_surge state machine', () => {
 
 describe('reason precedence', () => {
   const cases = [
-    [{ aisDisruptions: 2, activeWarnings: 3, transitSummary: { todayCountsAvailable: true, wowChangePct: -40 } }, 'ais_congestion_spike'],
+    // AIS congestion is not a score input (#13158), so it never names the reason.
+    [{ aisDisruptions: 2, activeWarnings: 3, transitSummary: { todayCountsAvailable: true, wowChangePct: -40 } }, 'navigational_warning'],
+    [{ aisDisruptions: 2 }, 'score_threshold'],
     [{ activeWarnings: 3, transitSummary: { todayCountsAvailable: true, wowChangePct: -40 } }, 'navigational_warning'],
     [{ transitSummary: { todayCountsAvailable: true, wowChangePct: -25 } }, 'transit_drop'],
     [{ transitSummary: { todayCountsAvailable: false, wowChangePct: -60 } }, 'score_threshold'],

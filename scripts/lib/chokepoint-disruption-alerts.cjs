@@ -13,7 +13,8 @@
 //
 // disruptionScore (server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts)
 // is a standing threat level set per chokepoint (war zone 70 ... normal 0)
-// plus live signals: navigational warnings, AIS disruption, a transit drop.
+// plus live signals: navigational warnings and a transit drop (AIS congestion
+// is context only, #13158).
 // The score alone cannot drive an alert: Hormuz and Kerch sit at 70 with no
 // live signal and would fire once and never again, while Bab el-Mandeb (40)
 // would flap on one warning. So an alert needs both the red band and live
