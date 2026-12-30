@@ -11,8 +11,11 @@ function flashText(text: string): string {
   return ` ${tokenizeForMatch(text).ordered.join(' ')} `;
 }
 
-// "Kyiv TV Tower" reads like an outlet, but it is where the story happened.
-const mediaSite = /\b(?:tower|station|building|headquarters|hq|studios?|cent(?:re|er))$/i;
+// "Kyiv TV Tower" and "Iran Press Conference" read like outlets, but they are
+// part of the story.
+const notAnOutlet = /\b(?:tower|station|building|headquarters|hq|studios?|cent(?:re|er)|conference)$/i;
+// In "Iran-backed Houthis", Iran is not where the story happened.
+const sponsor = /[\p{L}.]{1,40}[-\u2010\u2011](?:backed|aligned|allied|linked|led|funded|sponsored)(?!\p{L})/giu;
 
 function flashHeadline({ title, publisher, source, link }: NewsItem): string {
   const outlet = publisher?.trim();
@@ -27,8 +30,8 @@ function flashHeadline({ title, publisher, source, link }: NewsItem): string {
   const bare = credit.replace(/^the\s+/i, '');
   let headline = title;
   while (true) {
-    const exact = [credit, bare, `The ${bare}`].reduce(withoutOwnSourceSuffix, headline);
-    const shorter = exact === headline && !known && !mediaSite.test(headline.trimEnd())
+    const exact = [credit, bare, bare && `The ${bare}`].reduce(withoutOwnSourceSuffix, headline);
+    const shorter = exact === headline && !known && !notAnOutlet.test(headline.trimEnd())
       ? withoutPublisherCredit(headline) : exact;
     if (shorter === headline) return headline;
     headline = shorter;
@@ -54,11 +57,17 @@ function prepareTargets() {
 }
 const targets = prepareTargets();
 // "South Sudan" contains a catalog name but is a different place.
-const otherNames = [...new Set(CONFLICT_ZONES.flatMap(zone => zone.ignorePhrases ?? []).map(flashText))];
+// The lookahead leaves the space that a repeated name starts with.
+const otherNames = CONFLICT_ZONES.flatMap(zone => zone.ignorePhrases ?? [])
+  .map(name => new RegExp(`${flashText(name).trimEnd()}(?= )`, 'g'));
 
 export function findFlashLocation(item: NewsItem): { lat: number; lon: number } | null {
   // The break keeps the words around a removed name from joining into a new one.
-  const headline = otherNames.reduce((text, name) => text.split(name).join(' | '), flashText(flashHeadline(item)));
+  const title = flashHeadline(item)
+    .replace(sponsor, ' | ')
+    // "U.S. Sudan sanctions" must not read as "S. Sudan".
+    .replace(/\b(?:\p{L}\.){2,}/gu, initials => initials.replace(/\./g, ''));
+  const headline = otherNames.reduce((text, name) => text.replace(name, ' |'), flashText(title));
   for (const tier of tiers) {
     const matches = new Set<string>();
     for (const target of targets) {
@@ -70,7 +79,8 @@ export function findFlashLocation(item: NewsItem): { lat: number; lon: number } 
     // A shared zone can cover multiple names. If no target covers them all,
     // skip the flash instead of choosing between unrelated places by order.
     const names = [...matches];
-    return targets.find(target => names.every(name => target[tier].includes(name))) ?? null;
+    const match = targets.find(target => names.every(name => target[tier].includes(name)));
+    return match ? { lat: match.lat, lon: match.lon } : null;
   }
   return null;
 }

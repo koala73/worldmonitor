@@ -117,14 +117,15 @@ function capitals(...names: string[]) {
   return { names, tier: 'capitals' } as const;
 }
 
-// Country names, broad regions and government seats often identify the
-// reporting party. Use them only when there is no more specific site.
+// Country names and broad regions often identify the reporting party. Use them
+// only when there is no more specific site.
 /* @__NO_SIDE_EFFECTS__ */
 function fallbackPlaces(...names: string[]) {
   return { names, tier: 'fallback' } as const;
 }
 
-// Groups and nationalities that locate a story only when it names no place.
+// Groups, nationalities, government seats and markets that locate a story only
+// when it names no place ("Kremlin says", "rattles Wall Street").
 /* @__NO_SIDE_EFFECTS__ */
 function actors(...names: string[]) {
   return { names, tier: 'actors' } as const;
@@ -261,7 +262,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -77.0,
     location: 'Washington D.C., USA',
     ...newsKeywords(
-      fallbackPlaces('pentagon', 'white house'), 'congress', 'cia', 'nsa', capitals('washington'), 'biden', 'trump', 'senate',
+      actors('pentagon', 'white house'), 'congress', 'cia', 'nsa', capitals('washington'), 'biden', 'trump', 'senate',
       'supreme court', 'vance', 'elon',
     ),
     agencies: ['Pentagon', 'CIA', 'NSA', 'State Dept'],
@@ -291,7 +292,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -74.0,
     location: 'New York City, USA',
     ...newsKeywords(
-      places('wall street'), 'fed', 'federal reserve', 'nyse', 'nasdaq', 'dow', 'sp500', topics('stock market'), 'goldman', 'jpmorgan',
+      actors('wall street'), 'fed', 'federal reserve', 'nyse', 'nasdaq', 'dow', 'sp500', topics('stock market'), 'goldman', 'jpmorgan',
       'blackrock',
     ),
     agencies: ['Fed', 'SEC', 'NYSE'],
@@ -317,7 +318,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 55.75,
     lon: 37.6,
     location: 'Russia',
-    ...newsKeywords(fallbackPlaces('kremlin'), 'putin', fallbackPlaces('russia'), 'fsb', capitals('moscow'), 'russian'),
+    ...newsKeywords(actors('kremlin'), 'putin', fallbackPlaces('russia'), 'fsb', capitals('moscow'), 'russian'),
     agencies: ['Kremlin', 'FSB', 'GRU', 'SVR'],
     description: 'Russian Federation command center. Military operations hub.',
     status: 'Monitoring',
@@ -432,7 +433,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 32.1,
     lon: 34.8,
     location: 'Israel',
-    ...newsKeywords(fallbackPlaces('israel'), 'idf', 'mossad', 'gaza', 'netanyahu', 'israeli', 'hamas', 'hezbollah'),
+    ...newsKeywords(fallbackPlaces('israel'), capitals('tel aviv'), 'idf', 'mossad', 'gaza', 'netanyahu', 'israeli', 'hamas', 'hezbollah'),
     agencies: ['IDF', 'Mossad', 'Shin Bet'],
     description: 'Military operations. Regional security. Intelligence activities.',
     status: 'Monitoring',
@@ -637,7 +638,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     subtext: 'Yemen/Houthis',
     lat: 15.4,
     lon: 44.2,
-    ...newsKeywords(fallbackPlaces('yemen'), actors('houthi'), capitals('sanaa'), actors('yemeni'), 'red sea'),
+    ...newsKeywords(fallbackPlaces('yemen'), actors('houthi'), capitals('sanaa', "sana'a"), actors('yemeni'), 'red sea'),
     agencies: ['Houthi Forces', 'Saudi Coalition', 'US Navy'],
     description: 'Yemen conflict. Houthi Red Sea attacks. Shipping disruption.',
     status: 'Monitoring',
@@ -928,7 +929,7 @@ export const CONFLICT_ZONES: ConflictZone[] = [
       asOf: '2026-10-26',
     },
     ...newsKeywords(
-      fallbackPlaces('myanmar', 'burma'), 'rohingya', places('shan', 'rakhine'), 'arakan army', places('kachin'), topics('pdf'), 'nug',
+      fallbackPlaces('myanmar', 'burma'), 'rohingya', 'shan', places('shan state', 'rakhine'), 'arakan army', places('kachin'), topics('pdf'), 'nug',
       topics('coup', 'resistance', 'junta'), 'tatmadaw',
     ),
     headlineKeywords: ['myanmar', 'burma', 'rohingya', 'shan state', 'rakhine', 'arakan army', 'kachin', 'tatmadaw'],

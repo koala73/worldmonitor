@@ -232,6 +232,29 @@ describe('headline scans over static keyword lists', () => {
       .toEqual([[50.45, 30.5], [29.76, -95.37]]);
   });
 
+  // One row per headline, so a wrong pulse cannot hide behind a missing one.
+  it.each([
+    ['U.S. Sudan sanctions target military leaders', [15.5, 30]],
+    ['South Sudan: South Sudan declares state of emergency', null],
+    ['US working on new round of Russia-Ukraine peace talks in January, Kremlin says', [48.5, 31]],
+    ['Pentagon confirms strikes in Iran', [35.7, 51.4]],
+    ['Explosion near the Kremlin', [55.75, 37.6]],
+    ['Tehran strike rattles Wall Street', [35.7, 51.4]],
+    ['Wall Street Journal: Missiles hit Kyiv overnight', [50.45, 30.5]],
+    ['Minister Li Shan meets envoys in Beijing', [39.9, 116.4]],
+    ['Clashes reported in Shan State', [20, 96.5]],
+    ['Breaking - Iran Press Conference', [35.7, 51.4]],
+    ['Iran-backed Houthis launch drones overnight', [15.4, 44.2]],
+    ['Iraq says progress made at crisis talks with Iran-backed militia', [33.3, 44.4]],
+    ['Airstrikes hit Sana\u2019a overnight', [15.4, 44.2]],
+    ['Drones spotted over U.K. airbase', [51.5, -0.12]],
+    ['Ballistic missiles target Tel Aviv', [32.1, 34.8]],
+  ])('places %j', async (title, expected) => {
+    const { findFlashLocation } = await import('@/services/news-map-flash');
+    const location = findFlashLocation(item(title, 0));
+    expect(location).toEqual(expected && { lat: expected[0], lon: expected[1] });
+  });
+
   it('counts headlines with a keyword that belongs to the hotspot, not a topic alone', () => {
     vi.mocked(updateHotspotEscalation).mockClear();
     updateDeckHotspots(TITLES);
