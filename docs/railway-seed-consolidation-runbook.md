@@ -1675,6 +1675,25 @@ Keep both workers on the production Upstash REST URL and token. On the dispatche
 
 Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, follow the France trial rollback precautions below before restoring the previous successful worker image, then verify the next scheduled execution.
 
+##### Live France incident decisions
+
+Set `FRANCE_INCIDENT_CONSENSUS=1` only on `seed-public-safety-incidents` with
+`OPENROUTER_API_KEY`. This takes precedence over the shadow trial. The worker
+sends redacted headlines and permitted excerpts to Jev and Gemini for French
+local media with event evidence in France. Official sources always use rules.
+Each run allows 48 recent reports (ingested within two hours) and a 20-second
+model budget. Disagreement, errors and unprocessed inputs use rules. An agreed
+class or exclusion still passes through historical and lifecycle safeguards.
+
+Check the scheduled run's `France consensus` counts and subsequent seed success.
+`accepted` and `rejected` count new model agreements. `addedByClassifier` and
+`removedByClassifier` compare inclusion with rules across the rebuilt batch,
+including reused decisions, before incident grouping and map eligibility.
+Verify the published snapshot separately. Only the private reconciliation
+snapshot retains decisions keyed by input hash. Clear the flag to restore
+rules and drop cached decisions on the next successful rebuild. This cannot
+recall notifications already delivered.
+
 ##### Optional France incident comparison
 
 On `seed-public-safety-incidents` only, set `OPENROUTER_API_KEY` and an explicit

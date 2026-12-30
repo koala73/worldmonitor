@@ -37,7 +37,8 @@ export function mcpAuthMessage(rpc, error, sent) {
   if (sent === 'key') {
     // Server text reaches a terminal: escape control and text-direction characters.
     const raw = escapeTerminalControls(String((error && error.message) || '')).trim();
-    const reason = raw.replace(/\.+$/, '') || 'API key rejected';
+    // The lookbehind lets a match start only at the first dot of a run, so a long run stays linear.
+    const reason = raw.replace(/(?<!\.)\.+$/, '') || 'API key rejected';
     return `Error: ${reason}. Check the key passed with --api-key or set in WORLDMONITOR_API_KEY (keys: https://worldmonitor.app/pro).`;
   }
   if (sent === 'login') return LOGIN_EXPIRED_MESSAGE;
