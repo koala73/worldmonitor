@@ -38,6 +38,7 @@ const COMPLETION_META_KEY = 'seed-completion:news:eu-public-safety-reports';
 const CACHE_TTL = 7200; // 120 min > 90-min health staleness budget (3x 30-min interval)
 const RSS_MAX_BYTES = 1_500_000;
 const MAX_BACKFILL_ITEMS = 100;
+const CBS_WITHDRAWN_TITLE = 'Location withdrawn';
 const MAX_TITLE_CHARS = 500;
 const MAX_URL_CHARS = 2048;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -631,7 +632,8 @@ export async function seedEuPublicSafetyReports() {
       if (!isAllowedHost(host, spec.allowedLinkHosts)) { reject('host'); continue; }
 
       const clampedPubMs = Math.min(pubMs, writeNow);
-      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs });
+      const outsidePilot = spec.sourceId === CBS && !usLocality(title);
+      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs, outsidePilot });
     }
 
     if (fetched.malformed || (blocks.some(b => !b.withdrawal) && !candidates.length)) {
@@ -665,18 +667,23 @@ export async function seedEuPublicSafetyReports() {
     }
     candidates.sort((a, b) => spec.sourceId === USGS
       ? Number(b.correctionId) - Number(a.correctionId)
-      : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
+      : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl)
+        // At equal timestamps, conflicting CBS sections cannot establish a location.
+        || Number(b.outsidePilot) - Number(a.outsidePilot));
     const seen = new Set();
+    const excludedCbsUrls = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
-    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId } of candidates) {
-      if (spec.sourceId === CBS && (!/^https:\/\/www\.cbsnews\.com\/(?:[a-z]+\/)?news\//.test(canonicalUrl) || !usLocality(title))) {
+    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId, outsidePilot } of candidates) {
+      const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
+      const prior = globalExistingById.get(reportId);
+      if (outsidePilot && !prior) excludedCbsUrls.add(canonicalUrl);
+      if (spec.sourceId === CBS && (!/^https:\/\/www\.cbsnews\.com\/(?:[a-z]+\/)?news\//.test(canonicalUrl)
+        || excludedCbsUrls.has(canonicalUrl))) {
         reject('outsidePilot');
         continue;
       }
-      const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
-      const prior = globalExistingById.get(reportId);
-      const atLimit = seen.size >= MAX_BACKFILL_ITEMS && !(revisionId && prior);
+      const atLimit = seen.size >= MAX_BACKFILL_ITEMS && !(prior && (revisionId || spec.sourceId === CBS));
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
       if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || atLimit) {
         reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
@@ -693,6 +700,9 @@ export async function seedEuPublicSafetyReports() {
         : '';
       const correctionId = revisionId || normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
 
+      // A known article can lose its location on correction. Keep a version
+      // marker so older copies cannot restore the obsolete headline.
+      const retainedTitle = outsidePilot ? CBS_WITHDRAWN_TITLE : title;
       const existing = prior?.report;
       let isPromotion = false;
       if (existing) {
@@ -702,8 +712,12 @@ export async function seedEuPublicSafetyReports() {
           duplicateCount++;
           continue;
         }
+        if (spec.sourceId === CBS && existing.title === CBS_WITHDRAWN_TITLE && clampedPubMs === existing.sourcePublishedAt) {
+          duplicateCount++;
+          continue;
+        }
         const sameContent =
-          existing.title === title &&
+          existing.title === retainedTitle &&
           existing.permittedSnippet === permittedSnippet &&
           existing.correctionId === correctionId &&
           existing.sourcePublishedAt === clampedPubMs;
@@ -723,7 +737,7 @@ export async function seedEuPublicSafetyReports() {
         category: spec.category,
         language: spec.language,
         canonicalUrl,
-        title,
+        title: retainedTitle,
         permittedSnippet,
         sourcePublishedAt: clampedPubMs,
         ingestedAt: writeNow,

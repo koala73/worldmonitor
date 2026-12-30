@@ -115,20 +115,16 @@ test('scripts-only ingestion ships the current US land polygons', () => {
   assert.deepEqual(json('scripts/data/us-land-boundary.json'), us.geometry.coordinates);
 });
 
-test('USGS orders corrections by revision, moves day buckets and withdraws obsolete locations', async t => {
+function retainedPilot(t, source, feed) {
   const env = process.env;
-  process.env = { ...env, US_INCIDENT_PILOT: '1', US_INCIDENT_CBS_RIGHTS: '0',
+  process.env = { ...env, US_INCIDENT_PILOT: '1', US_INCIDENT_CBS_RIGHTS: source === CBS ? '1' : '0',
     UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture' };
   t.after(() => { process.env = env; });
-  const now = Date.now();
-  const time = now - 60000;
   const buckets = new Map();
-  let clock = now;
-  t.mock.method(Date, 'now', () => clock);
-  let features, metadata;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const { hostname } = new URL(url);
-    if (hostname === 'earthquake.usgs.gov') return Response.json({ type: 'FeatureCollection', features, metadata });
+    if (hostname === 'earthquake.usgs.gov') return Response.json(source === USGS ? feed() : { type: 'FeatureCollection', features: [] });
+    if (hostname === 'www.cbsnews.com') return new Response(feed());
     if (hostname !== 'redis.invalid') return new Response('<rss><channel></channel></rss>');
     return Response.json(JSON.parse(init.body).map(cmd => {
       if (cmd[0] === 'HDEL') for (const id of cmd.slice(2)) buckets.get(cmd[1]).delete(id);
@@ -140,14 +136,10 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
       return { result: 1 };
     }));
   });
-  const quake = (id, updated, longitude, latitude, origin = time) => ({
-    id, geometry: { type: 'Point', coordinates: [longitude, latitude] },
-    properties: { updated, time: origin, type: 'earthquake', mag: 3.1, place: 'San Ramon, CA' },
-  });
-  const run = async (items, expected = 'ok') => {
-    features = items;
+  const rows = () => [...buckets.values()].flatMap(bucket => [...bucket.values()].map(value => JSON.parse(value)));
+  const publish = async (expected = 'ok') => {
     const summary = await seedEuPublicSafetyReports();
-    assert.equal(summary.sources.find(s => s.sourceId === USGS).status, expected);
+    assert.equal(summary.sources.find(s => s.sourceId === source).status, expected);
     return (await produceIncidents(async (op, key) => {
       if (key.endsWith(':last-run')) return JSON.stringify(summary);
       if (op === 'SMEMBERS') return [];
@@ -155,13 +147,54 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
       return null;
     }, Date.now())).store.incidents;
   };
+  return { publish, rows };
+}
+
+test('CBS corrections remove obsolete locations without retaining new out-of-scope stories', async t => {
+  const time = Date.now() - 60000;
+  const item = (title, offset, slug = 'story') => `<item><title>${title}</title>
+    <link>https://www.cbsnews.com/chicago/news/${slug}/</link>
+    <pubDate>${new Date(time + offset).toUTCString()}</pubDate></item>`;
+  const original = item('Shooting in Chicago', 0);
+  let items = original + item('Shooting near Chicago', 0, 'other') + item('Shooting in Chicago', -1000, 'other');
+  const { publish, rows } = retainedPilot(t, CBS, () => `<rss><channel>${items}</channel></rss>`);
+  assert.equal((await publish()).length, 1);
+  assert.equal(rows().length, 1);
+  items = original + item('Shooting near Chicago', 0);
+  assert.equal((await publish()).length, 0);
+  items = original;
+  assert.equal((await publish()).length, 0);
+  items = item('Shooting in Chicago', 1000);
+  assert.equal((await publish()).length, 1);
+  items = item('Shooting near Chicago', 2000);
+  assert.equal((await publish()).length, 0);
+  items = original;
+  assert.equal((await publish()).length, 0);
+  items = item('Shooting in Miami', 3000);
+  assert.equal((await publish())[0].location.label, 'Miami');
+});
+
+test('USGS orders corrections by revision, moves day buckets and withdraws obsolete locations', async t => {
+  const now = Date.now();
+  const time = now - 60000;
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
+  let features, metadata;
+  const { publish, rows } = retainedPilot(t, USGS, () => ({ type: 'FeatureCollection', features, metadata }));
+  const quake = (id, updated, longitude, latitude, origin = time) => ({
+    id, geometry: { type: 'Point', coordinates: [longitude, latitude] },
+    properties: { updated, time: origin, type: 'earthquake', mag: 3.1, place: 'San Ramon, CA' },
+  });
+  const run = async (items, expected = 'ok') => {
+    features = items;
+    return publish(expected);
+  };
   const original = [quake('nc123', time, -121.97, 37.77), quake('nc456', time, -121.98, 37.78)];
   const deleted = { id: 'nc789', properties: { updated: time + 2, status: 'deleted' } };
   assert.equal((await run([...original, deleted, quake('nc789', time, -122.1, 37.8)])).length, 2);
   const earlier = time - 86400000;
   const revision = quake('nc123', time + 1, -122.1, 37.8, earlier);
   await run([revision, ...original]);
-  const rows = () => [...buckets.values()].flatMap(bucket => [...bucket.values()].map(value => JSON.parse(value)));
   assert.equal(rows().length, 2);
   const moved = rows().find(r => r.canonicalUrl.endsWith('nc123'));
   assert.equal(moved.sourcePublishedAt, earlier);
