@@ -310,8 +310,8 @@ export function matchCountryNamesInText(text) {
 }
 
 // ── Adapter: Military ───────────────────────────────────────
-const STRIKE_TYPES = new Set(['fighter', 'bomber', 'attack']);
-const SUPPORT_TYPES = new Set(['tanker', 'awacs', 'surveillance', 'electronic_warfare']);
+const STRIKE_TYPES = new Set(['fighter', 'bomber']);
+const SUPPORT_TYPES = new Set(['tanker', 'awacs', 'reconnaissance']);
 
 export function collectMilitarySignals(flights) {
   const signals = [];
