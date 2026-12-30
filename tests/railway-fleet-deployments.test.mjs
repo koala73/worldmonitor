@@ -1215,6 +1215,7 @@ describe('fleet read deadline', () => {
     let clock = 0;
     let page = 0;
     const services = [{ id: 'a', name: 'svc-a' }, { id: 'b', name: 'svc-b' }];
+    const routes = [];
     const result = await readDeploymentsForFleet({
       services,
       environment: 'production',
@@ -1222,6 +1223,7 @@ describe('fleet read deadline', () => {
       projectId: 'p',
       window: 50,
       concurrency: 1,
+      onRoute: (route) => routes.push(route),
       notBefore: HEAD_AT,
       accumulatorFactory: createFleetAccumulator,
       deadlineAt: 780_000,
@@ -1245,6 +1247,9 @@ describe('fleet read deadline', () => {
       },
     });
     assert.deepEqual(services.map(({ id }) => result.get(id).error), [null, null]);
+    assert.deepEqual(routes, [
+      { route: 'per-service', reason: 'the fleet stream used half of the time left in the run' },
+    ]);
   });
 });
 

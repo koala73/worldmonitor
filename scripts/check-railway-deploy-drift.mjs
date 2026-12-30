@@ -470,7 +470,7 @@ function isTransientReadFailure(error) {
 /**
  * Run one read-only inventory call, repeating it once after a transient failure.
  *
- * Four scheduled runs in December 2026 failed before checking any service
+ * Five scheduled runs in December 2026 failed before checking any service
  * because one such call timed out or returned an unreadable body. Both attempts
  * share the run deadline, and the last failure is thrown.
  */

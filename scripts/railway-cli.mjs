@@ -715,7 +715,13 @@ export async function readDeploymentsForFleet({
       onRoute({ route: 'fleet', pages: fleet.pages, records: fleet.records, fellBack: needDirect.length });
     } catch (error) {
       // The proven path is still there. Degrade to it rather than to a guess.
-      onRoute({ route: 'per-service', reason: error instanceof Error ? error.message : String(error) });
+      const message = error instanceof Error ? error.message : String(error);
+      onRoute({
+        route: 'per-service',
+        reason: message === DEPLOYMENT_READ_DEADLINE_ERROR && monotonicNow() < deadlineAt
+          ? 'the fleet stream used half of the time left in the run'
+          : message,
+      });
       needDirect = services;
       results.clear();
     }
