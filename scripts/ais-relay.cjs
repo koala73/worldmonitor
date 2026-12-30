@@ -23,7 +23,7 @@ const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
 const { isIP } = require('node:net');
-const { MIMEType } = require('node:util');
+const { MIMEType, promisify } = require('node:util');
 const { Worker } = require('node:worker_threads');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
@@ -1614,6 +1614,15 @@ const telegramState = {
 // its own first poll. The TTL bounds how old a restored feed can be.
 const TELEGRAM_ITEMS_SNAPSHOT_KEY = 'intelligence:telegram-feed:items:v1';
 const TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS = 1800;
+// Enable only after every shared, standby and rollback image can read both
+// formats. Before reverting to older readers, disable everywhere and confirm
+// a plain rewrite. Unlike seed payloads, upstashSet JSON-wraps the gz64 string.
+const TELEGRAM_SNAPSHOT_GZIP = process.env.TELEGRAM_SNAPSHOT_GZIP === 'true';
+const TELEGRAM_SNAPSHOT_PREFIX = 'gz64:';
+const TELEGRAM_SNAPSHOT_MAX_JSON = 1024 * 1024;
+const TELEGRAM_SNAPSHOT_MAX_GZIP = 384 * 1024;
+const gzipTelegramSnapshot = promisify(zlib.gzip);
+const gunzipTelegramSnapshot = promisify(zlib.gunzip);
 
 const TELEGRAM_RESOLVE_CACHE_TTL_MS = 60 * 60 * 1000;
 const TELEGRAM_CHANNEL_CACHE_TTL_MS = 30_000;
@@ -2592,10 +2601,10 @@ async function pollTelegramOnce() {
 
   if (channelsPolled > 0) {
     const rc = telegramState.items.length;
-    upstashSet(TELEGRAM_ITEMS_SNAPSHOT_KEY, {
+    saveTelegramSnapshot({
       savedAt: new Date(telegramState.lastPollAt).toISOString(),
       items: telegramState.items,
-    }, TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS).catch(() => {});
+    });
     // Data key TTL must outlive maxStaleMin (10 min = 600s) by enough
     // buffer so health sees hasData=true + stale seed-meta → STALE_SEED.
     // If both keys expire together, health jumps straight to EMPTY and
@@ -2634,13 +2643,54 @@ function guardedTelegramPoll() {
     });
 }
 
+async function encodeTelegramSnapshot(snapshot) {
+  if (!TELEGRAM_SNAPSHOT_GZIP) return snapshot;
+  const json = JSON.stringify(snapshot);
+  const bytes = Buffer.byteLength(json);
+  // These limits apply only to compression. Larger legacy objects still work.
+  if (bytes > TELEGRAM_SNAPSHOT_MAX_JSON) return snapshot;
+  try {
+    const compressed = await gzipTelegramSnapshot(json, { level: 1, maxOutputLength: TELEGRAM_SNAPSHOT_MAX_GZIP });
+    const encoded = TELEGRAM_SNAPSHOT_PREFIX + compressed.toString('base64');
+    // Include the prefix and both JSON quotes in the stored size.
+    if (encoded.length + 2 < bytes) return encoded;
+  } catch { /* Keep the plain snapshot if gzip fails. */ }
+  return snapshot;
+}
+
+// Serialize only snapshot writes. A slow gzip or SET must neither overtake
+// another poll's snapshot nor hold up health writes or the poll scheduler.
+let telegramSnapshotWrite = Promise.resolve();
+function saveTelegramSnapshot(snapshot) {
+  if (!UPSTASH_ENABLED) return;
+  telegramSnapshotWrite = telegramSnapshotWrite.then(async () => {
+    const value = await encodeTelegramSnapshot(snapshot);
+    return upstashSet(TELEGRAM_ITEMS_SNAPSHOT_KEY, value, TELEGRAM_ITEMS_SNAPSHOT_TTL_SECONDS, { deadlineMs: 5000 });
+  }).catch(() => false).then(ok => {
+    if (!ok) logThrottled('warn', 'telegram-snapshot-write', '[Relay] Telegram snapshot write failed');
+  });
+}
+
 async function restoreTelegramSnapshot() {
-  const snapshot = await upstashGet(TELEGRAM_ITEMS_SNAPSHOT_KEY);
-  const savedAt = Date.parse(snapshot?.savedAt);
+  let snapshot = await upstashGet(TELEGRAM_ITEMS_SNAPSHOT_KEY);
+  if (typeof snapshot === 'string') {
+    if (!snapshot.startsWith(TELEGRAM_SNAPSHOT_PREFIX)) return;
+    const base64 = snapshot.slice(TELEGRAM_SNAPSHOT_PREFIX.length);
+    if (base64.length > 4 * Math.ceil(TELEGRAM_SNAPSHOT_MAX_GZIP / 3)) return;
+    const compressed = Buffer.from(base64, 'base64');
+    if (compressed.toString('base64') !== base64) return;
+    const json = await gunzipTelegramSnapshot(compressed, { maxOutputLength: TELEGRAM_SNAPSHOT_MAX_JSON });
+    snapshot = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json));
+  }
+  if (typeof snapshot?.savedAt !== 'string') return;
+  const savedAt = Date.parse(snapshot.savedAt);
   // Keep only feed-item shapes: the topic/channel filters and the poll merge
   // read fields on every entry, and a bad one would sit there until TTL.
   const items = Array.isArray(snapshot?.items)
-    ? snapshot.items.filter(item => item && typeof item === 'object' && typeof item.id === 'string' && item.id)
+    ? snapshot.items.filter(item => typeof item?.id === 'string' && item.id
+      && typeof item.ts === 'string' && Number.isFinite(Date.parse(item.ts))
+      && (item.topic == null || typeof item.topic === 'string')
+      && (item.channel == null || typeof item.channel === 'string'))
     : [];
   if (!items.length || !Number.isFinite(savedAt)) return;
   // A poll that finished first holds fresher items; never overwrite it.
@@ -2649,13 +2699,13 @@ async function restoreTelegramSnapshot() {
   // updatedAt reports when these posts were polled. lastSuccessfulPollAt stays
   // 0: it gates the strike feed's freshness and no poll has run here yet.
   telegramState.lastPollAt = savedAt;
-  console.log(`[Relay] Telegram feed restored ${telegramState.items.length} items from snapshot saved ${snapshot.savedAt}`);
+  console.log(`[Relay] Telegram feed restored ${telegramState.items.length} items from snapshot saved ${new Date(savedAt).toISOString()}`);
 }
 
 function startTelegramPollLoop() {
   if (!TELEGRAM_ENABLED) return;
   loadTelegramChannels();
-  restoreTelegramSnapshot().catch((e) => console.warn('[Relay] Telegram snapshot restore failed:', e?.message || e));
+  restoreTelegramSnapshot().catch(() => console.warn('[Relay] Telegram snapshot restore failed'));
   if (TELEGRAM_STARTUP_DELAY_MS > 0) {
     console.log(`[Relay] Telegram connect delayed ${TELEGRAM_STARTUP_DELAY_MS}ms (waiting for old container to disconnect)`);
     setTimeout(() => {
