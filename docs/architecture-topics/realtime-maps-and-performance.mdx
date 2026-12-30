@@ -12,7 +12,7 @@ Part of the [Architecture and Design Philosophy](/architecture) guide, which ind
 
 ### AIS Relay Backpressure Architecture
 
-The AIS vessel tracking relay maintains a persistent WebSocket connection to AISStream.io that can deliver hundreds of position reports per second during peak maritime traffic. Without flow control, a slow consumer (e.g., a client on a poor network) would cause unbounded memory growth in the relay's message queue.
+The AIS vessel tracking relay maintains a persistent WebSocket connection to the configured AIS provider (Pelyr in production) that can deliver hundreds of position reports per second during peak maritime traffic. Without flow control, a slow consumer (e.g., a client on a poor network) would cause unbounded memory growth in the relay's message queue.
 
 The relay implements a **three-watermark backpressure system**:
 
