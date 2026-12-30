@@ -235,6 +235,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   });
 }
 
+test('a checkout retry keeps the mission after a signed-out return clears the URL', async ({ page }) => {
+  await serveBuiltPro(page);
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      Clerk: {
+        user: null, load: async () => {}, addListener: () => () => {},
+        openSignUp: ({ forceRedirectUrl }: { forceRedirectUrl: string }) => {
+          document.body.dataset.retryUrl = forceRedirectUrl;
+        },
+      },
+      __internal_ClerkUICtor: class {},
+    });
+  });
+  await page.goto(ORIGIN + '/pro?wm_checkout_product=pro_monthly&wm_checkout_mission=crisis-desk&wm_checkout_panel=cii#pricing');
+  await expect(page).toHaveURL(ORIGIN + '/pro#pricing');
+  await page.locator('#plan-pro').getByRole('button', { name: 'Get Started' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Create account/ }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-retry-url', /wm_checkout_mission=crisis-desk/);
+  await expect(page.locator('body')).toHaveAttribute('data-retry-url', /wm_checkout_panel=cii/);
+});
+
 test('review keeps the live catalog and locale when billing changes', async ({ page }) => {
   await serveBuiltPro(page);
   const tiers = JSON.parse(readFileSync(resolve(repoRoot, 'pro-test/src/generated/tiers.json'), 'utf8'));

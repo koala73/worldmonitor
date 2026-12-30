@@ -1335,17 +1335,20 @@ export const ProHomeShell = ({ heroSrLead, footer, children }: {
   </div>
 );
 
-function beginCheckout(productId: string, review?: string) {
-  void startCheckout(productId, {
-    review,
-    referralCode: getRefCode(),
-    attributionSource: getMcpAttributionSource(),
-    checkoutAttribution: parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined,
-    desktopHandoff: parseDesktopCheckoutHandoff(window.location.search) ?? undefined,
-  });
-}
-
 export default function App() {
+  // The sign-in return consumes its URL before a buyer can retry checkout.
+  const [checkoutAttribution] = useState(() =>
+    parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined);
+  function beginCheckout(productId: string, review?: string) {
+    void startCheckout(productId, {
+      review,
+      referralCode: getRefCode(),
+      attributionSource: getMcpAttributionSource(),
+      checkoutAttribution,
+      desktopHandoff: parseDesktopCheckoutHandoff(window.location.search) ?? undefined,
+    });
+  }
+
   // Shared reviews are display-only, even if a URL also contains a checkout intent.
   if (new URLSearchParams(window.location.search).has('review')) {
     return (
@@ -1354,10 +1357,10 @@ export default function App() {
       </Suspense>
     );
   }
-  return <MarketingPage />;
+  return <MarketingPage onCheckout={beginCheckout} />;
 }
 
-function MarketingPage() {
+function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?: string) => void }) {
   const [page, setPage] = useState(() => window.location.hash.startsWith('#enterprise') ? 'enterprise' : 'home');
   // Section to scroll to once the home view has rendered after leaving the
   // Enterprise view; its sections do not exist until then.
@@ -1449,7 +1452,7 @@ function MarketingPage() {
         <AudiencePersonas />
         <LivePreview />
         <WhatsNew />
-        <PricingSection onCheckout={beginCheckout} />
+        <PricingSection onCheckout={onCheckout} />
         <LazySectionBoundary><Suspense fallback={null}><PlanComparisonTable /></Suspense></LazySectionBoundary>
         <ApiSection />
         <EnterpriseShowcase />
