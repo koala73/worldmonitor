@@ -96,18 +96,22 @@ export interface ConflictZone {
   peaceAgreements?: string[];
 }
 
-// Search and activity use every keyword in editorial order. Only explicitly
-// marked places may cause a news flash or contribute to its location score.
+// These builders only create data. Mark all three so importing the config
+// barrel doesn't pull the entire hotspot and conflict catalog into startup.
+/* @__NO_SIDE_EFFECTS__ */
 function places(...names: string[]) {
   return { names, tier: 'places' } as const;
 }
 
 // Country names, broad regions and government seats often identify the
 // reporting party. Use them only when there is no more specific site.
+/* @__NO_SIDE_EFFECTS__ */
 function fallbackPlaces(...names: string[]) {
   return { names, tier: 'fallback' } as const;
 }
 
+// Search and activity keep every keyword in editorial order.
+/* @__NO_SIDE_EFFECTS__ */
 function newsKeywords(...terms: (string | { names: string[]; tier: keyof FlashKeywords })[]) {
   const keywords: string[] = [];
   const flashKeywords: FlashKeywords = { places: [], fallback: [] };

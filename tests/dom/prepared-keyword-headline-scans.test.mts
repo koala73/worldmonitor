@@ -154,8 +154,20 @@ describe('headline scans over static keyword lists', () => {
   });
 
   it('requires a shared target for equally specific places', async () => {
+    expect(await flash(['Clashes in Peshawar, KPK', 'Clashes in Khyber Pakhtunkhwa (KPK)'])).toEqual([[31.8, 69], [31.8, 69]]);
     expect(await flash(['Iran and Iraq resume talks', 'UK envoy visits Kyiv and Moscow'])).toEqual([]);
     expect(await flash(['Russia and Ukraine resume talks'])).toEqual([[48.5, 31]]);
+  });
+
+  it('removes repeated outlet credits without cutting a location out of the headline', async () => {
+    const google = 'https://news.google.com/rss/articles/';
+    const credit = ' - Yahoo News UK - Yahoo News UK';
+    expect(await flash([
+      { ...item('What’s next after US airstrikes on Cuba?' + credit, 0), link: google + 'cuba' },
+      { ...item('Missiles intercepted' + credit, 1), source: 'Yahoo News UK' },
+      { ...item('Flood alert - Caracas' + credit, 2), link: google + 'flood' },
+      'Air defenses intercept drones' + credit,
+    ])).toEqual([[10.5, -66.9]]);
   });
 
   it('ignores publisher locations without losing genuine places after a dash', async () => {
@@ -174,7 +186,8 @@ describe('headline scans over static keyword lists', () => {
       { ...item('Air defenses intercept drones — Yahoo News UK', 8), link: google + 'drones' },
       { ...item('Air defenses intercept drones - Iran International', 9), link: google + 'air' },
       'Breaking news - Iran attacks shipping in the Red Sea',
-    ])).toEqual([[50.45, 30.5], [51.5, -0.12], [10.5, -66.9], [55.75, 37.6], [14.5, 46]]);
+      { ...item('Missiles hit Moscow as Russia reports explosions - The Kyiv Independent', 11), publisher: 'Kyiv Independent' },
+    ])).toEqual([[50.45, 30.5], [51.5, -0.12], [10.5, -66.9], [55.75, 37.6], [14.5, 46], [55.75, 37.6]]);
   });
 
   it('counts the same hotspot headlines as matching each headline and keyword pair', () => {
