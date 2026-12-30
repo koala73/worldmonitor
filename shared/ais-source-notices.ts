@@ -170,6 +170,28 @@ export function lacksAisCoverage(chokepointId: string, sources: readonly string[
   return active.every((source) => gaps.includes(source));
 }
 
+/**
+ * The relay names its chokepoint boxes differently (scripts/ais-relay.cjs
+ * CHOKEPOINTS). Its congestion disruptions carry these names.
+ */
+const RELAY_CHOKEPOINT_IDS: Readonly<Record<string, string>> = {
+  'Strait of Hormuz': 'hormuz_strait',
+  'Suez Canal': 'suez',
+  'Bab el-Mandeb Strait': 'bab_el_mandeb',
+};
+
+/**
+ * True when the relay chokepoint with this name lies where no active feed
+ * receives ships. Its box can still catch ships near the strait, such as those
+ * anchored off Dubai and Fujairah for Hormuz, so a count there is not a count
+ * of the strait.
+ */
+export function relayChokepointLacksAisCoverage(name: string, sources: readonly string[] | undefined): boolean {
+  if (!Object.prototype.hasOwnProperty.call(RELAY_CHOKEPOINT_IDS, name)) return false;
+  const id = RELAY_CHOKEPOINT_IDS[name];
+  return id ? lacksAisCoverage(id, sources) : false;
+}
+
 /** The chokepoint ids without AIS coverage for these feeds, in table order. */
 export function chokepointsWithoutAisCoverage(sources: readonly string[] | undefined): string[] {
   return Object.keys(AIS_COVERAGE_GAPS).filter((id) => lacksAisCoverage(id, sources));
