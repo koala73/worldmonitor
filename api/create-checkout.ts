@@ -28,7 +28,6 @@ import { validateBearerToken } from '../server/auth-session';
 // From the canonical shared module, not via api/mcp/upgrade — the checkout edge
 // function has no reason to depend on the MCP transport tree (#6716).
 import { normalizeCheckoutAttributionSource } from '../shared/mcp-attribution';
-import { parseWelcomeExperiment } from '../shared/welcome-experiment-contract';
 import { parseCheckoutAuthExperiment } from '../shared/checkout-auth-experiment';
 import { normalizeAcquisitionSource } from '../shared/acquisition-source';
 import { publicCheckoutError } from '../shared/checkout-errors';
@@ -186,7 +185,6 @@ export default async function handler(
     referralCode?: string;
     attributionSource?: string;
     acquisition?: unknown;
-    welcomeExperiment?: unknown;
     authExperiment?: unknown;
     bypassPendingGuard?: boolean;
   };
@@ -237,7 +235,6 @@ export default async function handler(
         referralCode: body.referralCode,
         attributionSource,
         acquisition,
-        welcomeExperiment: parseWelcomeExperiment(body.welcomeExperiment),
         authExperiment: parseCheckoutAuthExperiment(body.authExperiment),
         bypassPendingGuard: body.bypassPendingGuard,
       }),
