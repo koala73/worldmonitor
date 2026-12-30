@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { decodeFeedEntry } from './shared/rss-feed-codec.mjs';
+import { decodeFramingStore, encodeFramingStore } from './shared/media-framing-codec.mjs';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -330,8 +331,13 @@ export async function readStoredFraming(url, token, subjects, command = redisCom
     const { result } = await withRetry(() => command(url, token, ['MGET', ...batch.map(mediaFramingKey)]), SEED_REDIS_RETRY_ATTEMPTS - 1);
     if (!Array.isArray(result) || result.length !== batch.length) throw new Error('framing label read failed');
     batch.forEach((subject, position) => {
-      const value = parse(result[position]);
-      if (value) stored[subject] = value;
+      if (result[position] === null) return;
+      const value = decodeFramingStore(parse(result[position]));
+      // A lost store would replay paid classification and overwrite retained labels.
+      if (!value) {
+        throw Object.assign(new Error(`Unreadable framing labels for ${subject}; labels kept`), { nonRetryable: true });
+      }
+      stored[subject] = value;
     });
   }
   return stored;
@@ -366,6 +372,7 @@ export async function publishFraming(url, token, stores, command = redisCommand,
 
   // Count the exact wire bytes, including JSON escaping, brackets and commas.
   const batch = [];
+  const compress = process.env.MEDIA_FRAMING_COMPRESS_WRITES === '1';
   let bytes = 2;
   async function flush() {
     if (!batch.length) return;
@@ -375,7 +382,8 @@ export async function publishFraming(url, token, stores, command = redisCommand,
     bytes = 2;
   }
   for (const [subject, value] of Object.entries(stores)) {
-    const set = ['SET', mediaFramingKey(subject), JSON.stringify(value), 'EX', String(FRAMING_TTL_SECONDS)];
+    const wire = compress ? encodeFramingStore(value) : value;
+    const set = ['SET', mediaFramingKey(subject), JSON.stringify(wire), 'EX', String(FRAMING_TTL_SECONDS)];
     const encoded = JSON.stringify(set);
     const size = Buffer.byteLength(encoded);
     if (batch.length && (batch.length === LABEL_WRITE_BATCH || bytes + 1 + size > LABEL_PIPELINE_BYTES)) await flush();

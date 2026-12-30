@@ -23,6 +23,8 @@ const oldEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 const entries = digest.buildDigestFeedBatches('full', 'en').allEntries;
 let cache: Map<string, unknown>;
+const indexes = new Map<string, string>();
+const errors = new Set<string>();
 let commands: string[][];
 let revoked: string[];
 let failRevocations: boolean;
@@ -57,6 +59,8 @@ beforeEach(() => {
   delete process.env.NEWS_MAX_AGE_HOURS;
   __resetKeyPrefixCacheForTests();
   cache = new Map(entries.map(entry => [rssFeedCacheKey('full', entry.feed.url), { items: [] }]));
+  indexes.clear();
+  errors.clear();
   commands = [];
   revoked = [];
   failRevocations = false;
@@ -65,6 +69,18 @@ beforeEach(() => {
     const batch = JSON.parse(String(init?.body)) as string[][];
     commands.push(...batch);
     return Response.json(batch.map(command => {
+      if (errors.has(command[0]) || errors.has(command[1])) return { error: 'fixture command failure' };
+      if (command[0] === 'GETRANGE') {
+        return { result: (indexes.get(command[1]) ?? '').slice(0, Number(command[3]) + 1) };
+      }
+      if (command[0] === 'SET') {
+        assert.match(command[1], /^news:country-headlines:v1:/);
+        assert.equal(command[3], 'PXAT');
+        assert.equal(command[5], 'NX');
+        if (indexes.has(command[1])) return { result: null };
+        indexes.set(command[1], command[2]);
+        return { result: 'OK' };
+      }
       if (command[0] === 'SMEMBERS') {
         assert.equal(command[1], REVOKED_URLS_KEY);
         return failRevocations ? { error: 'fixture read failure' } : { result: revoked };
@@ -173,6 +189,8 @@ describe('country headlines from existing curated RSS caches', () => {
     assert.ok(stored.countryItems?.some(item => item.title === 'Cameroon announces cabinet changes'), 'the retained row is stored with its feed entry');
     assert.equal(sidecarCacheGet(rssFeedCountryCacheKey('full', source.url)), null, 'no second key to evict on its own');
     assert.deepEqual(cold, stored);
+    assert.equal((await request(['CM'])).payload.countries.CM.items[0].source, source.name);
+    assert.deepEqual(commands, []);
   });
 
   it('reads the country pool from its own key only when it came from the same parse', async () => {
@@ -189,8 +207,10 @@ describe('country headlines from existing curated RSS caches', () => {
     // A newer parse or a failed fetch replaced the feed entry; the pool still
     // in Redis belongs to the old parse and must not be served with it.
     cache.set(rssFeedCacheKey('full', source.url), { items: [], parsedAt: parsedAt + 1 });
+    indexes.clear(); // Start the next scan after the shared snapshot expires.
     const stale = await request(['CM']);
     assert.equal(stale.payload.countries.CM, undefined);
+    assert.equal(indexes.size, 1, 'a superseded pool is a valid paired read');
   });
 
   it('serves a dated Atom headline ranked above five untitled entries', async () => {
@@ -334,6 +354,7 @@ describe('country headlines from existing curated RSS caches', () => {
     assert.deepEqual(payload.countries.ML.items.map(row => row.source), ['NPR News', 'PBS NewsHour']);
     assert.equal(briefGroundingGap(selectCountryHeadlines(payload.countries.ML.items, 'ML')), null);
     put('Guardian Pacific', [article('Guardian Pacific', { originPublisher: 'Reuters', originPublisherTrusted: false })]);
+    indexes.clear();
     assert.equal((await request()).payload.countries.PW.items[0].source, 'Guardian Pacific');
   });
 
@@ -356,6 +377,7 @@ describe('country headlines from existing curated RSS caches', () => {
     assert.equal(full.find(row => row.link === shared)?.source, later);
 
     put('Island Times (Palau)', []);
+    indexes.clear();
     assert.deepEqual((await request()).payload.countries.PW.items.map(row => row.source), [later, 'Hacker News'], 'a spare slot still shows it');
   });
 
@@ -374,6 +396,7 @@ describe('country headlines from existing curated RSS caches', () => {
     const partial = await request();
     assert.equal(partial.payload.state, 'partial');
     assert.equal(partial.payload.feedCached, partial.payload.feedTotal - 2);
+    assert.equal(indexes.size, 0);
     assert.equal(drainResponseHeaders(partial.req)?.['X-No-Cache'], '1');
     globalThis.fetch = async () => { throw new Error('fixture cache outage'); };
     const unavailable = await request();
@@ -395,5 +418,157 @@ describe('country headlines from existing curated RSS caches', () => {
       assert.equal((await request(codes)).res.status, 400);
     }
     assert.deepEqual(commands, []);
+  });
+});
+
+describe('shared country headline index', () => {
+  const source = 'Island Times (Palau)';
+
+  it('serves another handler instance and query from one scan, with the original read time and ranking', async t => {
+    const start = Date.now();
+    let now = start;
+    t.mock.method(Date, 'now', () => now);
+    const title = 'US, French Guiana and Palau discuss aid to Côte d’Ivoire';
+    const rows = Array.from({ length: 6 }, (_, i) => article(source, {
+      title, link: `https://islandtimes.org/story-${i}`, publishedAt: start - i * 1000,
+    }));
+    put(source, rows);
+    put('Guardian Pacific', [article('Guardian Pacific', { title, link: 'https://theguardian.com/story' })]);
+    put('Hacker News', [article('Hacker News', { title, link: rows[0].link })]);
+    const codes = ['GF', 'US', 'CI', 'ZZ', 'PW', 'FR'];
+    revoked = ['https://unused.example.org/story']; // force an independent, request-only scan
+    const direct = (await request(codes)).payload;
+    assert.deepEqual(Object.keys(direct.countries), ['GF', 'US', 'CI', 'PW']);
+    assert.deepEqual(direct.countries.GF.items.map(row => row.source), [source, 'Guardian Pacific', source, source, source]);
+    revoked = [];
+    assert.deepEqual(Object.keys((await request(['PW'])).payload.countries), ['PW']);
+    assert.equal(indexes.size, 1);
+    const other = await import('../server/worldmonitor/news/v1/list-country-headlines.ts?other-instance');
+    assert.notEqual(other.listCountryHeadlines, newsHandler.listCountryHeadlines);
+    commands = [];
+    now += 59_999;
+    const hit = await other.listCountryHeadlines({ request: new Request('https://example.test') }, { countryCodes: [...codes, 'pw'] });
+    assert.deepEqual(hit, direct);
+    assert.deepEqual(commands.map(([verb]) => verb), ['SMEMBERS', 'GETRANGE']);
+    now++;
+    put(source, []);
+    assert.equal((await request()).payload.countries.PW.items.length, 2, 'ignore an expired value even if Redis still returns it');
+  });
+
+  it('rechecks raw and canonical revocations, refills the fifth slot and fails closed on a warm index', async () => {
+    const raw = 'https://ISLANDTIMES.org:443/article';
+    const rows = Array.from({ length: 6 }, (_, i) => article(source, {
+      link: i ? `https://islandtimes.org/story-${i}` : raw, publishedAt: Date.now() - i * 1000,
+    }));
+    put(source, rows);
+    assert.equal((await request()).payload.countries.PW.items[0].link, new URL(raw).href);
+    for (const url of [raw, new URL(raw).href]) {
+      revoked = [url];
+      commands = [];
+      assert.deepEqual((await request()).payload.countries.PW.items, rows.slice(1));
+      assert.ok(commands.every(([verb]) => verb === 'SMEMBERS' || verb === 'GET'));
+    }
+    failRevocations = true;
+    const { req, payload } = await request();
+    assert.equal(payload.state, 'unavailable');
+    assert.deepEqual(payload.countries, {});
+    assert.equal(drainResponseHeaders(req)?.['X-No-Cache'], '1');
+  });
+
+  it('expires on inclusive age and future boundaries, including a duplicate excluded before ranking', async t => {
+    const start = Date.now();
+    let now = start;
+    t.mock.method(Date, 'now', () => now);
+    put(source, [
+      article(source, { title: 'Palau future', publishedAt: start + 3600_000 + 5000 }),
+      article(source, { title: 'Palau current' }),
+      article(source, { link: 'https://islandtimes.org/old', publishedAt: start - 96 * 3600_000 + 2000 }),
+    ]);
+    assert.equal((await request()).payload.countries.PW.items.length, 2);
+    assert.equal(commands.find(([verb]) => verb === 'SET')?.[4], start + 2001);
+    now = start + 2000;
+    assert.equal((await request()).payload.countries.PW.items.length, 2);
+    now++;
+    assert.equal((await request()).payload.countries.PW.items.length, 1);
+    indexes.clear();
+    assert.equal((await request()).payload.countries.PW.items[0].title, 'Palau current');
+    now = start + 5000;
+    assert.equal((await request()).payload.countries.PW.items[0].title, 'Palau future');
+  });
+
+  it('does not publish errored, undecodable or malformed optional pools as empty', async () => {
+    const key = rssFeedCountryCacheKey('full', feed(source).url);
+    put(source, [article(source)]);
+    errors.add(key);
+    for (const bad of [undefined, { parsedAt: 1, rssGzipV1: 'bad' }, { items: 'bad' }]) {
+      if (bad) cache.set(key, bad);
+      const { payload } = await request();
+      assert.equal(payload.state, 'complete', 'the existing feed count still describes the primary keys');
+      assert.equal(payload.countries.PW.items.length, 1);
+      assert.equal(indexes.size, 0);
+      errors.clear();
+    }
+    cache.delete(key);
+    await request();
+    assert.equal(indexes.size, 1);
+  });
+
+  it('falls back on corrupt or oversized snapshots and failed index commands', async () => {
+    put(source, [article(source)]);
+    await request();
+    const [[key, value]] = indexes;
+    put(source, [article(source, { title: 'Palau updated' })]);
+    for (const bad of [value.replace('Palau', 'Japan'), 'x'.repeat(512 * 1024 + 1)]) {
+      indexes.set(key, bad);
+      assert.equal((await request()).payload.countries.PW.items[0].title, 'Palau updated');
+    }
+    indexes.clear();
+    for (const verb of ['GETRANGE', 'SET']) {
+      errors.add(verb);
+      assert.equal((await request()).payload.countries.PW.items[0].title, 'Palau updated');
+      assert.equal(indexes.size, 0);
+      errors.clear();
+    }
+  });
+
+  it('returns results without publishing an oversized all-country index', async () => {
+    const title = 'Palau Japan China India Spain Germany Portugal Canada Brazil Peru Italy Egypt Kenya Ghana '
+      + 'Morocco Denmark Iceland Sweden Belgium Norway Mexico France Poland Greece Finland Australia '
+      + 'Zambia Pakistan Ethiopia Argentina Libya Austria Albania Nepal Cambodia Chile Colombia Indonesia '
+      + 'Lebanon Oman Qatar Malaysia Vietnam Thailand Singapore Bolivia Laos Venezuela Kuwait ' + '界'.repeat(550);
+    put(source, Array.from({ length: 5 }, (_, i) => article(source, {
+      title, link: `https://islandtimes.org/${i}/${'a'.repeat(1750)}`,
+    })));
+    assert.equal((await request()).payload.countries.PW.items.length, 5);
+    assert.ok(!commands.some(([verb]) => verb === 'SET'));
+  });
+
+  it('does not overwrite a newer fill or restart the minute after a slow paired read', async t => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const redis = globalThis.fetch;
+    put(source, [article(source)]);
+    globalThis.fetch = async (url, init) => {
+      const result = await redis(url, init);
+      if (JSON.parse(String(init?.body))[0][0] === 'GET') {
+        globalThis.fetch = redis;
+        now += 10_000;
+        put(source, [article(source, { title: 'Palau updated' })]);
+        await request();
+      }
+      return result;
+    };
+    const older = await request();
+    assert.notEqual(older.payload.countries.PW.items[0].title, 'Palau updated');
+    assert.equal((await request()).payload.countries.PW.items[0].title, 'Palau updated');
+    assert.deepEqual(commands.filter(([verb]) => verb === 'SET').map(command => command[4]), [now + 60_000, now + 50_000]);
+    indexes.clear();
+    globalThis.fetch = async (url, init) => {
+      const result = await redis(url, init);
+      if (JSON.parse(String(init?.body))[0][0] === 'GET') now += 60_000;
+      return result;
+    };
+    await request();
+    assert.equal(indexes.size, 0);
   });
 });

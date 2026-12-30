@@ -415,7 +415,7 @@ canvas,
   z-index: 600;
 }
 
-.telegram-reconnect {
+.channel-reconnect {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -432,7 +432,7 @@ canvas,
   overflow-wrap: anywhere;
 }
 
-.telegram-reconnect button {
+.channel-reconnect button {
   flex: none;
   max-width: 100%;
   padding: 7px 10px;
@@ -445,7 +445,7 @@ canvas,
   cursor: pointer;
 }
 
-.telegram-reconnect button:hover {
+.channel-reconnect button:hover {
   background: var(--border);
 }
 

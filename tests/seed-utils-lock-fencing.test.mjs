@@ -223,6 +223,62 @@ function newerRunTakesOver() {
   redis.set(META_KEY, B_META, 3_600_000);
 }
 
+// Execute the actual Lua before dropping the response, so a retry must
+// handle a write that already committed.
+function loseCanonicalReplies(count, afterCommit) {
+  const fetch = globalThis.fetch;
+  const attempts = [];
+  globalThis.fetch = async (url, opts) => {
+    const response = await fetch(url, opts);
+    const command = opts?.body && JSON.parse(opts.body);
+    if (command?.[0] === 'EVAL' && command[2] === 2 && command[4] === CANONICAL_KEY) {
+      attempts.push({ body: opts.body, stored: redis.get(CANONICAL_KEY) });
+      if (attempts.length <= count) {
+        afterCommit?.();
+        throw new Error('lost canonical reply');
+      }
+    }
+    return response;
+  };
+  return attempts;
+}
+
+test('a lost reply retries identical canonical bytes under the same fence before completing', async () => {
+  const attempts = loseCanonicalReplies(1);
+  const code = await exitCodeOf(runSeed(DOMAIN, RESOURCE, CANONICAL_KEY, async () => ({ items: ['A'] }), seedOpts()));
+  assert.equal(code, 0);
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(JSON.parse(attempts[0].stored).items, ['A']);
+  assert.deepEqual(attempts[1], attempts[0]);
+  assert.equal(JSON.parse(redis.get(META_KEY)).recordCount, 1);
+  assert.equal(logs.filter(l => l.includes('seed_complete')).length, 1);
+});
+
+test('a takeover after a lost reply fences the retry and leaves the successor intact', async () => {
+  const attempts = loseCanonicalReplies(1, newerRunTakesOver);
+  const code = await exitCodeOf(runSeed(DOMAIN, RESOURCE, CANONICAL_KEY, async () => ({ items: ['A'] }), seedOpts()));
+  assert.equal(code, 0);
+  assert.equal(attempts.length, 2, 'lock loss stops retries');
+  assert.deepEqual(JSON.parse(attempts[0].stored).items, ['A']);
+  assert.equal(redis.get(LOCK_KEY), 'run-B');
+  for (const key of [CANONICAL_KEY, EXTRA_KEY]) assert.deepEqual(JSON.parse(redis.get(key)).items, ['B-newer']);
+  assert.equal(redis.get(META_KEY), B_META);
+  assert.ok(!logs.some(l => l.includes('seed_complete')));
+});
+
+test('three lost canonical replies leave metadata unchanged and never report completion', async () => {
+  redis.set(META_KEY, B_META);
+  const attempts = loseCanonicalReplies(3);
+  await assert.rejects(runSeed(DOMAIN, RESOURCE, CANONICAL_KEY, async () => ({ items: ['A'] }), seedOpts()),
+    /lost canonical reply/);
+  assert.equal(attempts.length, 3);
+  assert.deepEqual(JSON.parse(redis.get(CANONICAL_KEY)).items, ['A']);
+  assert.equal(redis.get(EXTRA_KEY), null);
+  assert.equal(redis.get(META_KEY), B_META);
+  assert.equal(redis.get(LOCK_KEY), null);
+  assert.ok(!logs.some(l => l.includes('seed_complete')));
+});
+
 test('a run whose lock was taken over must not overwrite the newer run publish', async () => {
   const code = await exitCodeOf(runSeed(DOMAIN, RESOURCE, CANONICAL_KEY, async () => {
     newerRunTakesOver();

@@ -6,9 +6,10 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
-import { countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
+import { CODE_TOKEN_ALLOWLIST, countryMentionTerms, mentionsCountry, normalizeMentionText, type CountryMentionTerms } from '../../../../shared/country-mention.js';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
+import { headlineCatalog, INDEX_WINDOW_MS, readIndex, writeIndex } from './_country-headline-index';
 import { INTEL_SOURCES, isLinkAggregatorFeed, isServerFeedReachableForLanguage, VARIANT_FEEDS } from './_feeds';
 import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
@@ -35,6 +36,65 @@ function headlineFromCache(value: unknown, source: string, now: number, cutoff: 
   }
 }
 
+type Countries = ListCountryHeadlinesResponse['countries'];
+
+function requestedCountries(countries: Countries, codes: string[]): Countries {
+  const requested: Countries = {};
+  for (const code of codes) {
+    const bucket = countries[code];
+    if (bucket) requested[code] = bucket;
+  }
+  return requested;
+}
+
+function selectHeadlines(items: CountryHeadline[], submittedLinks: Set<string>, terms: CountryMentionTerms[]): Countries {
+  const countries: Countries = {};
+  // Exclusion scrubbing may insert spaces, but cannot invent the first
+  // word of a name. Leave boundaries, casing and ambiguity to the matcher.
+  const firstWord = (name: string) => name.split(' ', 1)[0]!;
+  const rankings = terms.map(term => ({
+    term,
+    names: term.names.map(firstWord),
+    demonyms: term.demonyms.map(firstWord),
+    families: new Set<string>(),
+    first: [] as CountryHeadline[],
+    rest: [] as CountryHeadline[],
+    submitted: [] as CountryHeadline[],
+  }));
+  const pending = new Set(rankings);
+  items.sort((a, b) => b.publishedAt - a.publishedAt || a.link.localeCompare(b.link));
+  // Match title first to reuse normalization. Five distinct publishers
+  // fix a country's result regardless of later duplicates or submissions.
+  for (const item of items) {
+    if (!pending.size) break;
+    const normalized = normalizeMentionText(item.title);
+    for (const rank of pending) {
+      const { term, names, demonyms, families, first, rest, submitted } = rank;
+      if (!names.some(name => normalized.includes(name))
+        && !demonyms.some(name => item.title.includes(name))
+        && !CODE_TOKEN_ALLOWLIST.has(term.code)) continue;
+      if (!mentionsCountry(item.title, term)) continue;
+      if (submittedLinks.has(item.link)) {
+        if (submitted.length < HEADLINE_LIMIT) submitted.push(item);
+        continue;
+      }
+      const family = publisherFamilyFor(item.source);
+      if (families.has(family)) {
+        if (rest.length < HEADLINE_LIMIT) rest.push(item);
+      } else {
+        families.add(family);
+        first.push(item);
+        if (first.length === HEADLINE_LIMIT) pending.delete(rank);
+      }
+    }
+  }
+  for (const { term, first, rest, submitted } of rankings) {
+    const selected = [...first, ...rest, ...submitted].slice(0, HEADLINE_LIMIT);
+    if (selected.length) countries[term.code] = { items: selected };
+  }
+  return countries;
+}
+
 export async function listCountryHeadlines(
   ctx: ServerContext,
   req: ListCountryHeadlinesRequest,
@@ -50,13 +110,30 @@ export async function listCountryHeadlines(
     countries: {}, state: 'unavailable', feedTotal: feeds.length, feedCached: 0, readAt: new Date(now).toISOString(),
   };
   if (codes.length === 0) return response;
-  const keys = [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))];
-  const [cached, revoked] = await Promise.all([readFeedBatch(keys), readRevokedUrlSet()]);
+  const revoked = await readRevokedUrlSet({ fresh: true });
   if (!revoked.readable) {
     markNoCacheResponse(ctx.request);
     return response;
   }
-  const cutoff = now - resolveMaxAgeMs();
+  const maxAge = resolveMaxAgeMs();
+  const cutoff = now - maxAge;
+  // A revocation can expose a different duplicate or sixth-ranked article.
+  // Only reuse snapshots for the empty set, otherwise run the full selection.
+  const catalog = revoked.urls.size === 0 && process.env.LOCAL_API_MODE !== 'tauri-sidecar'
+    ? headlineCatalog(feeds, linkSharing) : null;
+  const key = catalog && `news:country-headlines:v1:${catalog.fingerprint}:${maxAge}`;
+  const index = key && await readIndex(key, now);
+  if (index && index !== 'miss') {
+    response.readAt = new Date(index.readAt).toISOString();
+    response.state = 'complete';
+    response.feedCached = feeds.length;
+    response.countries = requestedCountries(index.countries, codes);
+    return response;
+  }
+  const keys = [...new Set(feeds.flatMap(feed => [rssFeedCacheKey('full', feed.url), rssFeedCountryCacheKey('full', feed.url)]))];
+  let failed = false;
+  const cached = await readFeedBatch(keys, () => { failed = true; });
+  let expiresAt = now + INDEX_WINDOW_MS;
   const items: CountryHeadline[] = [];
   const seen = new Set<string>();
   const submittedLinks = new Set<string>();
@@ -64,8 +141,24 @@ export async function listCountryHeadlines(
     const entry = cached.get(rssFeedCacheKey('full', feed.url));
     if (!entry || typeof entry !== 'object' || !('items' in entry) || !Array.isArray(entry.items)) continue;
     response.feedCached++;
-    const rows = feedRowsWithCountryItems(entry as { items: unknown[] }, cached.get(rssFeedCountryCacheKey('full', feed.url)));
+    const pool = cached.get(rssFeedCountryCacheKey('full', feed.url)) as { items?: unknown; parsedAt?: unknown } | undefined;
+    // Absent pools and older parse generations are normal. Malformed
+    // metadata is not a safe basis for caching an empty country.
+    if (('parsedAt' in entry && !Number.isFinite(entry.parsedAt))
+      || ('countryItems' in entry && !Array.isArray(entry.countryItems))
+      || (pool !== undefined && (!Array.isArray(pool?.items) || !Number.isFinite(pool?.parsedAt)))) {
+      failed = true;
+    }
+    const rows = feedRowsWithCountryItems(entry as { items: unknown[] }, pool);
     for (const value of rows) {
+      // Before filtering or deduplication: even a currently ineligible row
+      // can displace another article when a date boundary moves.
+      const date = (value as { publishedAt?: unknown } | null)?.publishedAt;
+      if (typeof date === 'number' && Number.isFinite(date) && date >= cutoff) {
+        const change = date > now + FUTURE_DATE_TOLERANCE_MS
+          ? Math.ceil(date - FUTURE_DATE_TOLERANCE_MS) : Math.floor(date + maxAge) + 1;
+        expiresAt = Math.min(expiresAt, change);
+      }
       const item = headlineFromCache(value, feed.name, now, cutoff, revoked.urls);
       if (!item || seen.has(item.link)) continue;
       seen.add(item.link);
@@ -73,30 +166,13 @@ export async function listCountryHeadlines(
       items.push(item);
     }
   }
-  items.sort((a, b) => b.publishedAt - a.publishedAt || a.link.localeCompare(b.link));
-  for (const code of codes) {
-    const terms = countryMentionTerms(code);
-    const matches = items.filter(item => mentionsCountry(item.title, terms));
-    const families = new Set<string>();
-    const first: CountryHeadline[] = [];
-    const rest: CountryHeadline[] = [];
-    const submitted: CountryHeadline[] = [];
-    for (const item of matches) {
-      if (submittedLinks.has(item.link)) {
-        submitted.push(item);
-        continue;
-      }
-      const family = publisherFamilyFor(item.source);
-      if (families.has(family)) rest.push(item);
-      else {
-        families.add(family);
-        first.push(item);
-      }
-    }
-    const selected = [...first, ...rest, ...submitted].slice(0, HEADLINE_LIMIT);
-    if (selected.length) response.countries[code] = { items: selected };
-  }
+  cached.clear();
   response.state = response.feedCached === feeds.length ? 'complete' : response.feedCached > 0 ? 'partial' : 'unavailable';
   if (response.state !== 'complete') markNoCacheResponse(ctx.request);
+  const fill = index === 'miss' && !failed && response.state === 'complete' && expiresAt > Date.now();
+  const terms = fill && catalog ? catalog.terms : codes.map(countryMentionTerms);
+  const countries = selectHeadlines(items, submittedLinks, terms);
+  if (fill && key) await writeIndex(key, { readAt: now, expiresAt, countries });
+  response.countries = requestedCountries(countries, codes);
   return response;
 }

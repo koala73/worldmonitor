@@ -240,6 +240,16 @@
     "ogDescription": "물어보고, 구독하고, 구축하세요. WM Analyst 채팅(매일, 하루 2회 또는 주간 AI 요약), 커스텀 위젯 빌더, Claude/GPT용 MCP — 하나의 계정으로 모든 라이브 서비스 통합."
   },
   "pricing": {
+    "review": {
+      "title": "요금제 확인",
+      "compare": "요금제 비교",
+      "unavailable": "이 요금제 또는 결제 주기를 이용할 수 없습니다. 계속하려면 요금제를 선택하세요.",
+      "billing": "결제 주기",
+      "included": "포함된 기능",
+      "continue": "결제 진행",
+      "total": "결제 전에 세금, 할인 및 최종 금액을 확인하세요.",
+      "renewal": "자동으로 갱신됩니다."
+    },
     "suffixForever": "영구적으로",
     "suffixTailored": "당신을 위해 맞춤화됨",
     "suffixPerMonth": "/월",

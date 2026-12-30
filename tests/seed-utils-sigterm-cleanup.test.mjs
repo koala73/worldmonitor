@@ -250,14 +250,10 @@ test('publish-phase SIGTERM releases lock but does NOT extend TTL (strict-floor 
   // failure mode. We assert this by counting pipeline-EXPIRE ops AFTER
   // SIGTERM: must be exactly 0.
   //
-  // Driving the seeder INTO publish phase deterministically: stub Redis
-  // so the first post-fetch op (the seed-meta SETEX inside atomicPublish)
-  // never resolves. fetchFn returns synthetic data → publish starts →
-  // first SETEX hangs → SIGTERM arrives → handler fires.
+  // Hang only the fenced canonical write. Renewal and release must respond.
   const body = `
-    import { runSeed } from './_seed-utils.mjs';
+    import { runSeed, SEED_LOCK_FENCED_SET_SCRIPT } from './_seed-utils.mjs';
     let opIndex = 0;
-    let postFetchReady = false;
     globalThis.fetch = async (url, opts = {}) => {
       const body = opts?.body ? (() => { try { return JSON.parse(opts.body); } catch { return opts.body; } })() : null;
       let shape = 'other';
@@ -271,31 +267,20 @@ test('publish-phase SIGTERM releases lock but does NOT extend TTL (strict-floor 
         }
       }
       console.error('FETCH_OP idx=' + (opIndex++) + ' shape=' + shape + ' body=' + JSON.stringify(body));
-      // ONLY the acquireLock op (SET key val NX PX ttl) and the SIGTERM
-      // handler's releaseLock EVAL get real OKs. The lock-release path
-      // must NOT hang — otherwise the handler would block on its own
-      // releaseLock call and never reach process.exit(143).
       if (Array.isArray(body) && body[0] === 'SET' && body[3] === 'NX') {
         return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
       }
-      // The publish-phase ownership check (SEED_LOCK_RENEW_SCRIPT, one key)
-      // finds the lock still held, so the run proceeds into atomicPublish.
-      if (Array.isArray(body) && body[0] === 'EVAL' && body[2] === 1 && String(body[1]).includes('PEXPIRE')) {
-        return new Response(JSON.stringify({ result: [1, ''] }), { status: 200 });
-      }
-      if (Array.isArray(body) && body[0] === 'EVAL') {
-        return new Response(JSON.stringify({ result: 1 }), { status: 200 });
-      }
-      // First non-lock op signals the test we've entered publish phase,
-      // then hangs so SIGTERM has time to arrive. setInterval keeps the
-      // event loop alive — without it Node's "unsettled top-level await"
-      // detection bails before setImmediate fires.
-      if (!postFetchReady) {
-        postFetchReady = true;
+      if (body?.[0] === 'EVAL' && body[1] === SEED_LOCK_FENCED_SET_SCRIPT
+          && body[2] === 2 && body[4] === 'data:test:post-fetch:v1') {
+        // Keep the child alive until the parent sends SIGTERM.
         setInterval(() => {}, 10_000);
         setImmediate(() => console.log('PUBLISH_HUNG'));
+        return new Promise(() => {});
       }
-      return new Promise(() => {});  // never resolves
+      if (body?.[0] === 'EVAL' && body[2] === 1 && body[1].includes('PEXPIRE')) {
+        return Response.json({ result: [1, ''] });
+      }
+      return Response.json({ result: 1 });
     };
     const quickFetch = async () => {
       // Tiny payload — atomicPublish should accept it past validate.
@@ -351,10 +336,7 @@ test('publish-phase SIGTERM releases lock but does NOT extend TTL (strict-floor 
         // Lock release MUST happen — at least one EVAL (the LUA verify-and-DEL)
         // must appear AFTER the cleanup log line, AND its body must carry the
         // runSeed-generated runId pattern (matches test 1 line 121's idiom).
-        // The runId pin defends against any pre-cleanup EVAL the publish path
-        // might issue in the future (currently atomicPublish uses SET/DEL only,
-        // but future refactors could change that — Greptile P2 on PR #3414).
-        const evalAfter = (postCleanupStderr.match(/^FETCH_OP idx=\d+ shape=EVAL[^\n]*/gm) || []);
+        const evalAfter = (postCleanupStderr.match(/^FETCH_OP idx=\d+ shape=EVAL[^\n]*'DEL'[^\n]*/gm) || []);
         assert.ok(evalAfter.length >= 1,
           `publish-phase SIGTERM must release the lock; saw 0 EVAL ops after cleanup log\nstderr:\n${stderr}`);
         const evalCarriesRunId = evalAfter.some((l) => /"\d{10,}-[a-z0-9]{6}"/.test(l));

@@ -58,7 +58,7 @@ export function runFoodPriceSource(id, moduleUrl) {
     recordInitialFetchFailure: true,
     recordCount: count, declareRecords: count,
     ttlSeconds: Math.max(45, source.maxContentAgeDays + 14) * 86400,
-    // Cover retried staging/canonical/cleanup and freshness writes after the fetch deadline.
+    // Cover retried canonical and freshness writes after the fetch deadline.
     lockTtlMs: source.fetchBudgetMs + 600_000, fetchPhaseTimeoutMs: source.fetchBudgetMs + FOOD_FETCH_MARGIN_MS,
     sourceVersion: `food-prices-${id}-v1`, schemaVersion: 1,
     maxStaleMin: source.maxFetchAgeDays * DAY_MIN,

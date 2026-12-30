@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { POSTURE_THEATERS as ENGINE_THEATERS } from '../shared/analysis-military-posture-data.ts';
 import {
   POSTURE_THEATERS,
+  VESSEL_HISTORY_KEY,
   VESSEL_HISTORY_MAX_ENTRIES,
   VESSEL_HISTORY_MIN_GAP_MS,
+  VESSEL_HISTORY_TTL_SECONDS,
   appendVesselHistory,
   calculateTheaterPostures,
   countUsniVesselsInBounds,
@@ -145,10 +148,10 @@ function extractRelayFunction(name) {
 }
 const relayVesselFunctions = (deps) => Function(
   ...Object.keys(deps),
-  `${['isStrictMilitaryVessel', 'militaryVesselsInBounds', 'recentMilitaryVesselNames', 'theaterVesselCounts', 'recordTheaterVesselHistory']
+  `${['isStrictMilitaryVessel', 'militaryVesselsInBounds', 'recentMilitaryVesselNames', 'theaterVesselCounts', 'recordTheaterVesselHistory', 'seedTheaterPosture']
     .filter((name) => RELAY_SOURCE.includes(`function ${name}(`))
     .map(extractRelayFunction).join('\n')}
-  return { theaterVesselCounts, recordTheaterVesselHistory };`,
+  return { theaterVesselCounts, recordTheaterVesselHistory, seedTheaterPosture };`,
 )(...Object.values(deps));
 
 const quietConsole = { log() {}, warn() {} };
@@ -158,8 +161,10 @@ const relayDeps = (overrides = {}) => ({
   POSTURE_THEATERS,
   countUsniVesselsInBounds,
   appendVesselHistory,
-  VESSEL_HISTORY_KEY: 'military:theater-vessels:history:v1',
-  VESSEL_HISTORY_TTL_SECONDS: 1,
+  VESSEL_HISTORY_KEY,
+  VESSEL_HISTORY_MIN_GAP_MS,
+  VESSEL_HISTORY_TTL_SECONDS,
+  lastConfirmedVesselHistoryAt: null,
   upstashGet: async () => null,
   upstashSet: async () => true,
   console: quietConsole,
@@ -200,6 +205,130 @@ describe('relay vessel counts', () => {
 
 describe('relay vessel history', () => {
   const stored = { history: Array.from({ length: 50 }, (_, i) => ({ at: i * 3_600_000, theaters: {} })) };
+  const start = Date.UTC(2026, 11, 30);
+  const tick = 10 * 60_000;
+  const eligible = start + VESSEL_HISTORY_MIN_GAP_MS;
+
+  function historyStore(value = null) {
+    return {
+      value, reads: 0, writes: 0,
+      recorder() {
+        return relayVesselFunctions(relayDeps({
+          upstashGet: async () => { this.reads++; return this.value; },
+          upstashSet: async (_key, next) => { this.writes++; this.value = next; return true; },
+        })).recordTheaterVesselHistory;
+      },
+    };
+  }
+
+  it('skips reads only inside the confirmed gap and retains the newest 744 rows', async () => {
+    const history = Array.from({ length: VESSEL_HISTORY_MAX_ENTRIES }, (_, i) => ({
+      at: start - (VESSEL_HISTORY_MAX_ENTRIES - i) * 3_600_000, theaters: {},
+    }));
+    const store = historyStore({ history });
+    const record = store.recorder();
+    for (const at of [start, start, start + tick, eligible - 1]) await record(at, {});
+    assert.equal(store.reads, 1);
+    await record(eligible, {});
+    assert.equal(store.reads, 2);
+    assert.equal(store.writes, 2);
+    assert.deepEqual(store.value.history, [...history.slice(2), { at: start, theaters: {} }, { at: eligible, theaters: {} }]);
+  });
+
+  it('re-reads after restart and never arms the guard from a rejected append, even at the same timestamp', async () => {
+    const store = historyStore();
+    await store.recorder()(start, {});
+    const restarted = store.recorder();
+    await restarted(start, {});
+    await restarted(start + tick, {});
+    assert.equal(store.reads, 3);
+    assert.equal(store.writes, 1);
+  });
+
+  it('honors another writer at the boundary and preserves its row when the next append is due', async () => {
+    const store = historyStore();
+    const record = store.recorder();
+    await record(start, {});
+    const other = { at: eligible - 1, theaters: { other: { ais: 3 } } };
+    store.value = { history: [other] };
+    await record(eligible, {});
+    assert.equal(store.writes, 1);
+    await record(other.at + VESSEL_HISTORY_MIN_GAP_MS, {});
+    assert.deepEqual(store.value.history, [other, { at: other.at + VESSEL_HISTORY_MIN_GAP_MS, theaters: {} }]);
+  });
+
+  it('invalidates the guard on clock rollback even if Redis rejects the older entry', async () => {
+    const store = historyStore();
+    const record = store.recorder();
+    await record(start, {});
+    await record(start - tick, {});
+    await record(start + tick, {});
+    assert.equal(store.reads, 3);
+    assert.equal(store.writes, 1);
+  });
+
+  it('recreates deleted history on the next eligible tick without restoring local rows', async () => {
+    const store = historyStore();
+    const record = store.recorder();
+    await record(start, {});
+    store.value = null;
+    await record(start + tick, {});
+    assert.equal(store.value, null);
+    await record(eligible, {});
+    assert.deepEqual(store.value, { history: [{ at: eligible, theaters: {} }] });
+  });
+
+  it('still locks, publishes all three snapshots and updates freshness every ten minutes', async () => {
+    let now = start;
+    const calls = [];
+    const { seedTheaterPosture } = relayVesselFunctions(relayDeps({
+      Date: class extends Date { static now() { return now; } },
+      crypto,
+      fetchTheaterFlightsFromAdsbLol: async () => flightsIn('iran-theater', 1),
+      USNI_REDIS_KEY: 'usni', envelopeRead: async () => null,
+      hasRecentAisPositions: () => false, scoreTheaterPostures: calculateTheaterPostures,
+      THEATER_POSTURE_SOURCE_COUNT_KEYS: { 'adsb.lol': 'adsbLol' },
+      theaterPostureSourceCounts: { adsbLol: 0 }, theaterPostureLastRun: null,
+      THEATER_POSTURE_LOCK_KEY: 'lock', THEATER_POSTURE_LOCK_TTL_SECONDS: 120,
+      THEATER_POSTURE_LIVE_KEY: 'live', THEATER_POSTURE_LIVE_TTL: 1200,
+      THEATER_POSTURE_STALE_KEY: 'stale', THEATER_POSTURE_STALE_TTL: 86400,
+      THEATER_POSTURE_BACKUP_KEY: 'backup', THEATER_POSTURE_BACKUP_TTL: 604800,
+      upstashSetNx: async (key) => { calls.push(key); return 'new'; },
+      upstashReleaseLockIfOwner: async () => { calls.push('release'); },
+      envelopeWrite: async (key) => { calls.push(key); return true; },
+      upstashGet: async (key) => { calls.push(['get', key]); return null; },
+      upstashSet: async (key, value, ttl) => { calls.push([key, value.fetchedAt, ttl]); return true; },
+    }));
+    await seedTheaterPosture();
+    now += tick;
+    await seedTheaterPosture();
+    const publish = (at) => ['lock', 'live', 'stale', 'backup', ['seed-meta:theater-posture', at, 604800]];
+    assert.deepEqual(calls, [
+      ...publish(start), ['get', VESSEL_HISTORY_KEY], [VESSEL_HISTORY_KEY, undefined, VESSEL_HISTORY_TTL_SECONDS], 'release',
+      ...publish(start + tick), 'release',
+    ]);
+  });
+
+  it('retries on the next tick after read errors, exceptions and unconfirmed writes', async () => {
+    let reads = 0;
+    const writes = [];
+    const { recordTheaterVesselHistory: record } = relayVesselFunctions(relayDeps({
+      upstashGet: async (_key, fail) => {
+        reads++;
+        if (reads === 1) { fail('timeout'); return null; }
+        if (reads === 2) throw new Error('read failed');
+        return stored;
+      },
+      upstashSet: async (_key, value) => {
+        writes.push(value.history.at(-1).at);
+        if (writes.length === 1) throw new Error('write failed');
+        return writes.length > 2;
+      },
+    }));
+    for (let i = 0; i < 6; i++) await record(start + i * tick, {});
+    assert.equal(reads, 5);
+    assert.deepEqual(writes, [start + 2 * tick, start + 3 * tick, start + 4 * tick]);
+  });
 
   it('appends to the stored history', async () => {
     const writes = [];

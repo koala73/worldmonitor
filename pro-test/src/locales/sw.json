@@ -1,5 +1,15 @@
 {
   "pricing": {
+    "review": {
+      "title": "Kagua mpango wako",
+      "compare": "Linganisha mipango",
+      "unavailable": "Mpango huu au kipindi hiki cha malipo hakipatikani. Chagua mpango ili kuendelea.",
+      "billing": "Kipindi cha malipo",
+      "included": "Vilivyojumuishwa",
+      "continue": "Endelea kulipa",
+      "total": "Kagua kodi, punguzo na jumla ya mwisho kabla ya kulipa.",
+      "renewal": "Usajili huongezwa kiotomatiki."
+    },
     "suffixForever": "milele",
     "suffixTailored": "iliyoboreshwa kwako",
     "suffixPerMonth": "/kila mwezi",

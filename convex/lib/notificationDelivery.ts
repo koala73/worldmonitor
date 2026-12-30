@@ -25,3 +25,16 @@ export function isDeliveryError(value: unknown): value is string {
     || ["DNS lookup failed", "URL rejected", "Request timed out", "Connection failed", "Decrypt failed", "Delivery failed"].includes(value)
   );
 }
+
+/**
+ * Delivery workers skip an email or Telegram row whose destination was never
+ * proven to belong to the user (rows created before the ownership rollout).
+ */
+export function lacksOwnershipProof(channel: {
+  channelType: string;
+  emailOwnership?: string;
+  telegramOwnership?: string;
+}): boolean {
+  return (channel.channelType === "email" && channel.emailOwnership !== "verified_account")
+    || (channel.channelType === "telegram" && channel.telegramOwnership !== "verified_callback");
+}

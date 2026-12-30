@@ -4858,7 +4858,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-értesítések",
-    "message": "A Telegram-összefoglalók küldése szünetel. Erősítse meg a csevegést az értesítési beállításokban.",
+    "message": "A Telegram értesítések szünetelnek. Erősítsd meg a csevegést az értesítési beállításokban.",
     "action": "Telegram újracsatlakoztatása"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Betöltés sikertelen",
       "saveFailed": "Nem sikerült elmenteni. Próbáld újra."
     }
+  },
+  "emailReconnect": {
+    "label": "E-mail értesítések",
+    "message": "Az e-mail értesítések szünetelnek. Kapcsold össze a fiókod e-mail-címét az értesítési beállításokban.",
+    "action": "E-mail újracsatlakoztatása"
   }
 }

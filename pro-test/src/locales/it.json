@@ -240,6 +240,16 @@
     "ogDescription": "Chiedilo, iscriviti, costruisci su di esso. WM Analyst chat, un digest AI secondo il tuo programma (giornaliero, due volte al giorno o settimanale), generatore di widget personalizzato e MCP per Claude/GPT — tra servizi live in un unico account."
   },
   "pricing": {
+    "review": {
+      "title": "Rivedi il tuo piano",
+      "compare": "Confronta i piani",
+      "unavailable": "Questo piano o periodo di fatturazione non è disponibile. Scegli un piano per continuare.",
+      "billing": "Periodo di fatturazione",
+      "included": "Cosa include",
+      "continue": "Procedi al pagamento",
+      "total": "Verifica imposte, sconti e totale prima di pagare.",
+      "renewal": "Il rinnovo è automatico."
+    },
     "suffixForever": "per sempre",
     "suffixTailored": "personalizzato per te",
     "suffixPerMonth": "/mese",

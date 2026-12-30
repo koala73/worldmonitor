@@ -38,6 +38,7 @@ import {
   __resetMilitaryBasesL1ForTests,
 } from '../server/worldmonitor/military/v1/list-military-bases.ts';
 import { drainResponseHeaders } from '../server/_shared/response-headers.ts';
+import { seedMeta } from '../scripts/seed-military-bases.mjs';
 
 const originalEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
@@ -181,7 +182,7 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     let ucdpCalls = 0;
     let unrestCalls = 0;
 
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = decodeURIComponent(String(input));
       if (url.includes('conflict:acled:v1:all:0:0')) {
         acledCalls += 1;
@@ -195,7 +196,8 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
           }),
         });
       }
-      if (url.includes('conflict:ucdp-events:v1')) {
+      if (url.endsWith('/pipeline')) return Response.json([{ result: '' }, { result: null }]);
+      if (init?.body === JSON.stringify(['GET', 'conflict:ucdp-events:v1'])) {
         ucdpCalls += 1;
         return Response.json({
           result: JSON.stringify({
@@ -390,6 +392,66 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     assert.equal(w2.bases.length, 600);
     // Second wide call did NOT hit bboxResultL1 (ran Redis pipeline again, proving large snapshots aren't pinned in heap)
     assert.ok(pipeCalls > pipeAfterFirstWide);
+  });
+
+  it('serves identical military viewports from legacy and compact seeded hash values', async () => {
+    const base = {
+      name: 'Base', lat: 48, lon: 31, tier: 1, countryIso2: 'UA', type: 'other', kind: 'base',
+      source: 'osm', catAirforce: false, catNaval: false, catNuclear: false, catSpace: false,
+      catTraining: false, branch: '', status: '',
+    };
+    const entries = [
+      ...Array.from({ length: 201 }, (_, i) => ({ ...base, id: String(i) })),
+      { ...base, id: 'air', tier: 2, kind: 'airfield', type: 'us-nato', countryIso2: 'US',
+        catAirforce: true, catNaval: true, catNuclear: true, catSpace: true, catTraining: true,
+        branch: 'Air Force', status: 'active' },
+      { ...base, id: 'deep', tier: 3, kind: 'bunker', catNaval: 'false', branch: ' ', status: 'unknown' },
+    ];
+    const legacy = new Map(entries.map(({ id, ...meta }) => [id, JSON.stringify(meta)]));
+    const compact = new Map<string, string>();
+    let hash = legacy;
+    globalThis.fetch = async (input, init) => {
+      if (decodeURIComponent(String(input)).includes('military:bases:active')) {
+        return Response.json({ result: '"v1"' });
+      }
+      const commands = JSON.parse(String(init?.body));
+      if (commands[0] === 'SET') return Response.json({ result: 'OK' });
+      return Response.json(commands.map(([op, , ...args]: string[]) => {
+        if (op === 'HSET') compact.set(args[0]!, args[1]!);
+        if (op === 'GET') return { result: null };
+        if (op === 'GEOSEARCH') return { result: entries.map(e => e.id) };
+        if (op === 'HMGET') return { result: args.map(id => hash.get(id)) };
+        return { result: 1 };
+      }));
+    };
+    await seedMeta('https://redis.test', 'test', 'military:bases:meta:v1', entries);
+    assert.deepEqual(JSON.parse(compact.get('0')!), {
+      name: 'Base', lat: 48, lon: 31, tier: 1, countryIso2: 'UA', type: 'other', kind: 'base',
+    });
+    const responseBytes = (rows: Map<string, string>) => Buffer.byteLength(JSON.stringify([{ result: [...rows.values()] }]));
+    assert.ok(responseBytes(compact) < responseBytes(legacy));
+    const read = async (rows: Map<string, string>, zoom: number, filters = {}) => {
+      __resetMilitaryBasesL1ForTests();
+      hash = rows;
+      const ctx = { request: new Request('https://example.test/bases'), headers: {}, pathParams: {} };
+      const result = await listMilitaryBases(ctx, {
+        swLat: 45, swLon: 28, neLat: 52, neLon: 35, zoom, type: '', kind: '', country: '', ...filters,
+      });
+      return { result, headers: drainResponseHeaders(ctx.request) };
+    };
+    for (const [zoom, count, filters] of [
+      [3, 201, {}], [6, 202, {}], [8, 203, {}], [8, 1, { type: 'us-nato', country: 'US', kind: 'airfield' }],
+    ] as const) {
+      const before = await read(legacy, zoom, filters);
+      assert.equal(before.result.totalInView, count);
+      assert.equal(before.result.clusters.length, zoom < 8 ? 1 : 0);
+      assert.deepEqual(await read(compact, zoom, filters), before);
+    }
+    for (const rows of [legacy, compact]) rows.delete('air');
+    const missing = await read(legacy, 8);
+    assert.equal(missing.headers?.['X-No-Cache'], '1');
+    assert.equal(missing.result.totalInView, 0);
+    assert.deepEqual(await read(compact, 8), missing);
   });
 
   it('never caches failed viewport reads, including a failed half of a date-line search', async () => {

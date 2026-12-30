@@ -2,6 +2,9 @@
 
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { readFileSync } = require('node:fs');
+const zlib = require('node:zlib');
+const { gzipSync, gunzipSync } = zlib;
 const http = require('node:http');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -49,6 +52,7 @@ function spawnRelay(extraEnv) {
       PORT: '0',
       RELAY_TEST_MODE: 'true',
       TELEGRAM_RPC_MIN_INTERVAL_MS: '1',
+      TELEGRAM_SNAPSHOT_GZIP: undefined,
       RELAY_SHARED_SECRET: '',
       I_UNDERSTAND_THIS_DISABLES_AUTH: 'true',
       RELAY_RATE_LIMIT_MAX: '1000',
@@ -706,7 +710,7 @@ test('malformed Telegram startup delay keeps the safe default', async () => {
 
 // Mock Upstash REST endpoint: records every command, acknowledges writes, and
 // can return a deterministic response sequence for a specific Redis key.
-async function createUpstashMock({ setResponses = {}, getValues = {} } = {}) {
+async function createUpstashMock({ setResponses = {}, getValues = {}, rawGetValues = {} } = {}) {
   const commands = [];
   const responseQueues = new Map(Object.entries(setResponses).map(([key, responses]) => [
     key,
@@ -721,8 +725,9 @@ async function createUpstashMock({ setResponses = {}, getValues = {} } = {}) {
       commands.push({ path: req.url, command });
       res.setHeader('Content-Type', 'application/json');
       if (req.url.startsWith('/get/')) {
-        const value = getValues[decodeURIComponent(req.url.slice('/get/'.length))];
-        res.end(JSON.stringify({ result: value === undefined ? null : JSON.stringify(value) }));
+        const key = decodeURIComponent(req.url.slice('/get/'.length));
+        // SET command[2] is already serialized. Replay it without a second JSON layer.
+        res.end(JSON.stringify({ result: rawGetValues[key] ?? JSON.stringify(getValues[key]) ?? null }));
         return;
       }
       if (req.url === '/pipeline') {
@@ -1567,6 +1572,9 @@ test('a restored Telegram snapshot drops entries that are not feed items', async
         items: [
           null,
           { text: 'no id' },
+          { id: 'bad:1', ts: { toString: null } },
+          { id: 'bad:2', ts: 'not a date' },
+          { id: 'bad:3', ts: savedAt, topic: { toString: null } },
           { id: 'clashreport:41', source: 'telegram', channel: 'clashreport', channelTitle: 'Clash Report', text: 'Tanker on fire near Hormuz', ts: savedAt, topic: 'conflict', tags: [], earlySignal: true, mediaUrls: [] },
         ],
       },
@@ -1629,9 +1637,209 @@ test('a successful Telegram poll snapshots its items to Redis', async () => {
     assert.ok(snapshot.items.every(item => item.text === 'Strait of Hormuz update'));
     assert.ok(Number.isFinite(Date.parse(snapshot.savedAt)));
     assert.equal(ex, 'EX');
-    assert.ok(Number(ttl) > 0);
+    assert.equal(ttl, '1800');
   } finally {
     await stop(child);
     await upstash.close();
   }
+});
+
+const telegramSnapshotEnv = {
+  TELEGRAM_API_ID: '123',
+  TELEGRAM_API_HASH: 'test-hash',
+  TELEGRAM_SESSION: 'test-session',
+  TELEGRAM_STARTUP_DELAY_MS: '0',
+  TELEGRAM_SNAPSHOT_GZIP: 'true',
+  RELAY_TEST_TELEGRAM: 'true',
+  RELAY_TEST_TELEGRAM_POLL: 'true',
+};
+const telegramHealthKey = 'intelligence:telegram-feed:v1';
+const telegramMetaKey = 'seed-meta:' + telegramHealthKey;
+const telegramText = 'تحديث الملاحة 🌍 航行消息 • Звіт — '.repeat(12);
+const telegramMessages = JSON.stringify(Array.from({ length: 6 }, (_, id) => ({
+  id: id + 1, message: telegramText, date: 1796000000 + id,
+})));
+
+test('Telegram compressed SET survives a restart with writes disabled and a plain rewrite', async t => {
+  const rawGetValues = {};
+  const redis = await createUpstashMock({ rawGetValues });
+  const writer = spawnRelay({ ...telegramSnapshotEnv, ...redis.env, RELAY_TEST_TELEGRAM_MESSAGES: telegramMessages });
+  const { port } = await writer.ready;
+  try {
+    await t.waitFor(() => {
+      for (const key of [TELEGRAM_ITEMS_SNAPSHOT_KEY, telegramHealthKey, telegramMetaKey]) {
+        assert.equal(redis.setsFor(key).length, 1);
+      }
+    });
+    const { command } = redis.setsFor(TELEGRAM_ITEMS_SNAPSHOT_KEY)[0];
+    const stored = command[2];
+    assert.match(stored, /^"gz64:[A-Za-z0-9+/]+=*"$/);
+    assert.deepEqual(command.slice(3), ['EX', '1800']);
+    const json = gunzipSync(Buffer.from(JSON.parse(stored).slice(5), 'base64')).toString();
+    const snapshot = JSON.parse(json);
+    assert.ok(Buffer.byteLength(JSON.stringify(command)) < Buffer.byteLength(JSON.stringify(command.with(2, json))));
+    const live = JSON.parse((await get(port, '/telegram/feed?limit=200')).body);
+    assert.deepEqual(snapshot, { savedAt: live.updatedAt, items: live.items });
+    assert.equal(live.items.length, 200);
+    assert.equal(live.items[0].text, telegramText);
+    const health = redis.setsFor(telegramHealthKey)[0].command;
+    const meta = redis.setsFor(telegramMetaKey)[0].command;
+    assert.equal(JSON.parse(health[2]).count, 200);
+    assert.deepEqual(health.slice(3), ['EX', '1800']);
+    assert.equal(JSON.parse(meta[2]).recordCount, 200);
+    assert.deepEqual(meta.slice(3), ['EX', '900']);
+    await stop(writer.child);
+
+    rawGetValues[TELEGRAM_ITEMS_SNAPSHOT_KEY] = stored;
+    const reader = spawnRelay({
+      ...telegramSnapshotEnv, ...redis.env, TELEGRAM_SNAPSHOT_GZIP: 'false',
+      TELEGRAM_STARTUP_DELAY_MS: '600000', TELEGRAM_MAX_FEED_ITEMS: '50',
+    });
+    try {
+      const restart = await reader.ready;
+      await t.waitFor(() => assert.match(reader.getOutput(), /Telegram feed restored/));
+      const feed = JSON.parse((await get(restart.port, '/telegram/feed?limit=200')).body);
+      assert.equal(feed.updatedAt, live.updatedAt);
+      assert.deepEqual(feed.items, live.items.slice(0, 50));
+      const channel = feed.items[0].channel;
+      const filtered = JSON.parse((await get(restart.port, '/telegram/feed?channel=' + channel)).body);
+      assert.deepEqual(filtered.items, feed.items.filter(item => item.channel === channel));
+      assert.equal(redis.setsFor(TELEGRAM_ITEMS_SNAPSHOT_KEY).length, 1);
+    } finally {
+      await stop(reader.child);
+    }
+
+    const rollback = spawnRelay({
+      ...telegramSnapshotEnv, ...redis.env, TELEGRAM_SNAPSHOT_GZIP: 'false',
+      RELAY_TEST_TELEGRAM_MESSAGES: telegramMessages,
+    });
+    try {
+      await rollback.ready;
+      await t.waitFor(() => assert.equal(redis.setsFor(TELEGRAM_ITEMS_SNAPSHOT_KEY).length, 2));
+      const plain = JSON.parse(redis.setsFor(TELEGRAM_ITEMS_SNAPSHOT_KEY)[1].command[2]);
+      assert.deepEqual(plain.items, live.items);
+      assert.ok(Date.parse(plain.savedAt) > Date.parse(live.updatedAt));
+    } finally {
+      await stop(rollback.child);
+    }
+  } finally {
+    await stop(writer.child);
+    await redis.close();
+  }
+});
+
+test('a failed Telegram snapshot SET does not suppress the live feed or health', async t => {
+  const redis = await createUpstashMock({ setResponses: { [TELEGRAM_ITEMS_SNAPSHOT_KEY]: { error: 'private failure' } } });
+  const relay = spawnRelay({ ...telegramSnapshotEnv, ...redis.env, RELAY_TEST_TELEGRAM_MESSAGES: telegramMessages });
+  try {
+    const { port } = await relay.ready;
+    await t.waitFor(() => assert.match(relay.getOutput(), /Telegram snapshot write failed/));
+    assert.doesNotMatch(relay.getOutput(), /private failure|تحديث الملاحة/);
+    assert.equal(JSON.parse((await get(port, '/telegram/feed')).body).items[0].text, telegramText);
+    assert.equal(redis.setsFor(telegramHealthKey).length, 1);
+    assert.equal(redis.setsFor(telegramMetaKey).length, 1);
+  } finally {
+    await stop(relay.child);
+    await redis.close();
+  }
+});
+
+test('zero successful Telegram channels write neither snapshot nor health', async t => {
+  const redis = await createUpstashMock();
+  const relay = spawnRelay({ ...telegramSnapshotEnv, ...redis.env, RELAY_TEST_TELEGRAM_RPC_REJECT_USERNAMES: '*' });
+  try {
+    await relay.ready;
+    await t.waitFor(() => assert.match(relay.getOutput(), /Telegram poll: 0\//));
+    for (const key of [TELEGRAM_ITEMS_SNAPSHOT_KEY, telegramHealthKey, telegramMetaKey]) {
+      assert.equal(redis.setsFor(key).length, 0);
+    }
+  } finally {
+    await stop(relay.child);
+    await redis.close();
+  }
+});
+
+// Requiring the relay starts the server. Isolate the real snapshot code so we
+// can stop gzip/gunzip mid-flight and inspect the private freshness clock.
+function snapshotHarness(overrides = {}) {
+  const source = readFileSync(path.join(__dirname, 'ais-relay.cjs'), 'utf8');
+  const config = source.slice(source.indexOf('const TELEGRAM_ITEMS_SNAPSHOT_KEY'), source.indexOf('const TELEGRAM_RESOLVE_CACHE_TTL_MS'));
+  const functions = source.slice(source.indexOf('async function encodeTelegramSnapshot'), source.indexOf('function startTelegramPollLoop'));
+  const state = { items: [], lastPollAt: 0, lastSuccessfulPollAt: 0 };
+  const writes = [];
+  const load = new Function('zlib', 'promisify', 'process', 'telegramState', 'writes', `
+    const UPSTASH_ENABLED = true, TELEGRAM_MAX_FEED_ITEMS = 200;
+    const upstashSet = async (_, value) => { writes.push(value); return true; };
+    let stored;
+    const upstashGet = async () => stored;
+    ${config}
+    ${functions}
+    return { state: telegramState, writes, encode: encodeTelegramSnapshot,
+      save(value) { saveTelegramSnapshot(value); return telegramSnapshotWrite; },
+      restore(value) { stored = value; return restoreTelegramSnapshot(); } };
+  `);
+  return load({ ...zlib, ...overrides }, require('node:util').promisify, { env: telegramSnapshotEnv }, state, writes);
+}
+
+test('Telegram snapshot compression bounds match the reader and preserve plain fallback', async () => {
+  const { encode, restore, state } = snapshotHarness();
+  const savedAt = new Date().toISOString();
+  const snapshot = { savedAt, items: [{ id: 'a:1', ts: savedAt, text: '' }] };
+  const limit = 1024 * 1024;
+  snapshot.items[0].text = 'x'.repeat(limit - Buffer.byteLength(JSON.stringify(snapshot)));
+  const encoded = await encode(snapshot);
+  assert.match(encoded, /^gz64:/);
+  snapshot.items[0].text += 'x';
+  assert.equal(await encode(snapshot), snapshot);
+  const gzip = text => 'gz64:' + gzipSync(text).toString('base64');
+  await assert.rejects(restore(gzip(JSON.stringify(snapshot))), { code: 'ERR_BUFFER_TOO_LARGE' });
+  await assert.rejects(restore(gzip('private invalid JSON')), SyntaxError);
+  await assert.rejects(restore('gz64:YWJj'));
+  await restore('gz64:' + 'A'.repeat(512 * 1024 + 4));
+  await restore(encoded + '!');
+  assert.equal(state.lastPollAt, 0);
+  assert.equal(state.items.length, 0);
+  await restore(encoded);
+  assert.equal(state.items[0].text.length, snapshot.items[0].text.length - 1);
+  assert.equal(state.lastPollAt, Date.parse(savedAt));
+  assert.equal(state.lastSuccessfulPollAt, 0);
+  const empty = { savedAt, items: [] };
+  assert.equal(await encode(empty), empty);
+  snapshot.items[0].text = require('node:crypto').randomBytes(450_000).toString('base64');
+  assert.equal(await encode(snapshot), snapshot, 'oversized gzip must fall back to legacy JSON');
+  snapshot.items[0].text = telegramText;
+  const failed = snapshotHarness({ gzip: (_, opts, cb) => cb(new Error('gzip failed')) });
+  assert.equal(await failed.encode(snapshot), snapshot);
+});
+
+test('a completed empty poll wins while Telegram gunzip is pending', async () => {
+  const pending = Promise.withResolvers();
+  const { state, restore } = snapshotHarness({ gunzip: (...args) => pending.resolve(args) });
+  const savedAt = new Date().toISOString();
+  const value = { savedAt, items: [{ id: 'a:1', ts: savedAt }] };
+  const restoring = restore('gz64:' + gzipSync(JSON.stringify(value)).toString('base64'));
+  const args = await pending.promise;
+  state.lastPollAt = Date.now() + 1;
+  zlib.gunzip(...args);
+  await restoring;
+  assert.deepEqual(state.items, []);
+  assert.equal(state.lastSuccessfulPollAt, 0);
+});
+
+test('a slow Telegram gzip cannot overwrite a later snapshot', async () => {
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  const { save, writes } = snapshotHarness({
+    gzip: (...args) => {
+      if (++calls > 1) return zlib.gzip(...args);
+      pending.resolve(args);
+    },
+  });
+  const earlier = save({ savedAt: 'first', items: [] });
+  const later = save({ savedAt: 'second', items: [] });
+  const args = await pending.promise;
+  assert.equal(calls, 1);
+  zlib.gzip(...args);
+  await Promise.all([earlier, later]);
+  assert.deepEqual(writes.map(value => value.savedAt), ['first', 'second']);
 });

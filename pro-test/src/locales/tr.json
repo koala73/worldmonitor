@@ -240,6 +240,16 @@
     "ogDescription": "Sor, abone ol, üzerine inşa et. WM Analyst sohbeti, programladığın şekilde AI özeti (günlük, iki günlük veya haftalık), özel widget oluşturucusu ve Claude/GPT için MCP — tek bir hesapta canlı hizmetler."
   },
   "pricing": {
+    "review": {
+      "title": "Planınızı gözden geçirin",
+      "compare": "Planları karşılaştır",
+      "unavailable": "Bu plan veya fatura dönemi kullanılamıyor. Devam etmek için bir plan seçin.",
+      "billing": "Fatura dönemi",
+      "included": "Plana dahil olanlar",
+      "continue": "Ödemeye geç",
+      "total": "Ödeme yapmadan önce vergileri, indirimleri ve toplam tutarı kontrol edin.",
+      "renewal": "Abonelik otomatik olarak yenilenir."
+    },
     "suffixForever": "sonsuza dek",
     "suffixTailored": "sizin için özelleştirilmiş",
     "suffixPerMonth": "/ay",

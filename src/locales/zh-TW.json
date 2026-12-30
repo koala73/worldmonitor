@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram 通知",
-    "message": "已暫停傳送 Telegram 摘要。請在通知設定中確認聊天。",
+    "message": "Telegram 通知已暫停。請在通知設定中確認你的聊天。",
     "action": "重新連線 Telegram"
   },
   "connectivity": {
@@ -6264,5 +6264,10 @@
       "loadFailed": "載入失敗",
       "saveFailed": "儲存失敗。請重試。"
     }
+  },
+  "emailReconnect": {
+    "label": "電子郵件通知",
+    "message": "電子郵件通知已暫停。請在通知設定中關聯你的帳戶郵箱。",
+    "action": "重新連線郵箱"
   }
 }

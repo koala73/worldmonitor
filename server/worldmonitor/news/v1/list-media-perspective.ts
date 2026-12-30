@@ -6,7 +6,8 @@ import type {
   ServerContext,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
-import { getCachedJson, setCachedJson } from '../../../_shared/redis';
+import { getCachedJson, readCachedJson, setCachedJson } from '../../../_shared/redis';
+import { decodeFramingStore } from '../../../../scripts/shared/media-framing-codec.mjs';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { declaredSourceTier } from '../../../_shared/source-tiers';
@@ -27,7 +28,6 @@ import {
   parsePerspectiveFeedRow,
   type FramingLabel,
   type PerspectiveFeedRow,
-  type StoredFraming,
   type StoredFramingLabel,
 } from '../../../../shared/media-framing.js';
 import { INTEL_SOURCES, VARIANT_FEEDS } from './_feeds';
@@ -83,15 +83,6 @@ function canonicalQuery(req: ListMediaPerspectiveRequest): Query {
  */
 export function mediaPerspectiveCacheKey(query: Pick<Query, 'subject' | 'windowHours'>): string {
   return [MEDIA_PERSPECTIVE_CACHE_PREFIX, query.subject, query.windowHours].join(':');
-}
-
-/** Labels the seeder stored for this subject under the current prompt; anything else reads as unlabeled. */
-function framingLabels(value: unknown): { method: string; labels: Record<string, StoredFramingLabel> } | null {
-  if (!value || typeof value !== 'object') return null;
-  const stored = value as Partial<StoredFraming>;
-  if (stored.promptVersion !== MEDIA_FRAMING_PROMPT_VERSION || typeof stored.method !== 'string' || !stored.method.trim()
-    || !stored.labels || typeof stored.labels !== 'object') return null;
-  return { method: stored.method, labels: stored.labels };
 }
 
 function headlineFor(row: PerspectiveFeedRow, profile: OutletProfile, label: StoredFramingLabel | null): MediaPerspectiveHeadline {
@@ -198,7 +189,7 @@ function cachedLinks(response: ListMediaPerspectiveResponse): string[] {
 }
 
 /** The unfiltered grouping for one subject and window. */
-async function buildAll(query: Query, now: number): Promise<{ response: ListMediaPerspectiveResponse; revocationsReadable: boolean }> {
+async function buildAll(query: Query, now: number): Promise<{ response: ListMediaPerspectiveResponse; cacheable: boolean }> {
   const feeds = catalogFeeds();
   const response: ListMediaPerspectiveResponse = {
     subjectCountry: query.subject,
@@ -214,10 +205,13 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
   const [cached, revoked, storedFraming] = await Promise.all([
     readFeedBatch(feeds.flatMap(feed => [...feed.keys, ...countryKeys(feed)])),
     readRevokedUrlSet(),
-    getCachedJson(mediaFramingKey(query.subject), true),
+    readCachedJson(mediaFramingKey(query.subject), true),
   ]);
-  const framing = framingLabels(storedFraming);
-  if (!revoked.readable) return { response, revocationsReadable: false };
+  if (!revoked.readable) return { response, cacheable: false };
+  const store = storedFraming.status === 'hit' ? decodeFramingStore(storedFraming.value, { allowPartialLegacy: true }) : null;
+  const framing = store?.promptVersion === MEDIA_FRAMING_PROMPT_VERSION ? store : null;
+  // Missing labels and old prompts are normal. A failed read must not pin a degraded build.
+  const cacheable = storedFraming.status === 'miss' || store !== null;
 
   const cutoff = now - Math.min(query.windowHours * 3600_000, resolveMaxAgeMs());
   const terms = countryMentionTerms(query.subject);
@@ -276,7 +270,7 @@ async function buildAll(query: Query, now: number): Promise<{ response: ListMedi
     .sort((a, b) => b.headlineCount - a.headlineCount
       || a.homeCountry.localeCompare(b.homeCountry) || a.audience.localeCompare(b.audience));
   response.state = response.feedCached === feeds.length ? 'complete' : response.feedCached > 0 ? 'partial' : 'unavailable';
-  return { response, revocationsReadable: true };
+  return { response, cacheable };
 }
 
 function applyFilters(all: ListMediaPerspectiveResponse, query: Query): ListMediaPerspectiveResponse {
@@ -304,8 +298,8 @@ export async function listMediaPerspective(
     }
   }
 
-  const { response, revocationsReadable } = await buildAll(query, Date.now());
-  if (!revocationsReadable || response.state === 'unavailable') {
+  const { response, cacheable } = await buildAll(query, Date.now());
+  if (!cacheable || response.state === 'unavailable') {
     markNoCacheResponse(ctx.request);
     return applyFilters(response, query);
   }

@@ -103,6 +103,24 @@ export function stripCheckoutIntentFromSearch(search: string): string {
   return remaining ? `?${remaining}` : '';
 }
 
+/** Describe the visit, not one checkout, so they may follow the buyer between /pro views. */
+const VISIT_PARAMS = [
+  'lang', 'ref', 'utm_campaign',
+  CHECKOUT_MISSION_PARAM, CHECKOUT_PANEL_PARAM,
+  CHECKOUT_HANDOFF_PARAM, CHECKOUT_DESKTOP_ACCOUNT_PARAM,
+];
+
+/** Carry the visit's language and attribution into an in-page link, never a checkout intent. */
+export function withVisitContext(path: string, search: string): string {
+  const url = new URL(path, 'https://www.worldmonitor.app');
+  const visit = new URLSearchParams(search);
+  for (const name of VISIT_PARAMS) {
+    const value = visit.get(name);
+    if (value) url.searchParams.set(name, value);
+  }
+  return url.pathname + url.search + url.hash;
+}
+
 /**
  * Build a return URL with checkout intent appended. Called at click-
  * time to construct Clerk's afterSignInUrl / afterSignUpUrl.
@@ -124,6 +142,11 @@ export function buildCheckoutReturnUrl(
   },
 ): string {
   const url = new URL(currentHref);
+  // Only a buyer-initiated auth return should enter the normal resume flow.
+  // If that resume cannot open checkout, the buyer lands on the plan they reviewed.
+  const review = url.searchParams.get('review');
+  if (review) url.hash = 'plan-' + encodeURIComponent(review);
+  url.searchParams.delete('review');
   url.searchParams.delete(CHECKOUT_CANCEL_PARAM);
   url.searchParams.delete(CHECKOUT_PRODUCT_PARAM);
   url.searchParams.delete(CHECKOUT_ATTEMPT_PARAM);
