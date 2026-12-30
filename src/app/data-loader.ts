@@ -14,7 +14,7 @@ import { getSignalAggregator, type SignalAggregator } from '@/app/lazy-services'
 import { CANADA_ROAD_FRESHNESS_IDS } from '@/services/canada-roads-freshness';
 import { getMilitaryFlightsModule, isFlightRuntimeStoppedError } from '@/services/military-flights-lazy';
 import { getMilitaryVesselsModule, isVesselRuntimeStoppedError } from '@/services/military-vessels-lazy';
-import type { ClusteredEvent, NewsItem, MapLayers, MilitaryFlight } from '@/types';
+import type { ClusteredEvent, FlashKeywords, NewsItem, MapLayers, MilitaryFlight } from '@/types';
 import type { MarketData, InternetOutage } from '@/types';
 import type { TimeRange } from '@/components/MapContainer';
 import { TIME_RANGE_MS } from '@/utils/time-range';
@@ -53,6 +53,7 @@ import {
   type DigestPersistenceEnvelope,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
+import { withoutOwnSourceSuffix } from '@/utils/headline-title';
 import { tokenizeForMatch } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
 import { updateBaseline, calculateDeviation } from '@/services/storage';
@@ -174,6 +175,8 @@ import { EconomicServiceClient, MarketServiceClient, ResearchServiceClient } fro
 import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { fetchSourceItems, fillFreeSlots, sourcesBelowCap } from '@/app/news-source-fill';
 import { digestCarriesFeed } from '../../shared/news-catalog-browser';
+import { splitGoogleNewsTitle } from '../../shared/country-coverage-rules';
+import { withoutPublisherCredit } from '../../shared/non-event-alert.js';
 import { normalizeStockSymbol } from '../../shared/stock-symbol';
 
 type PhysicalPremiumFetcher = typeof import('@/services/market')['fetchPhysicalPremiums'];
@@ -382,17 +385,27 @@ const HYDRATION_TIER_FOUR = new Set([
 ]);
 const HYDRATION_TIERS: HydrationTier[] = [1, 2, 3, 4];
 
-interface FlashTarget {
+interface FlashTarget extends FlashKeywords {
   lat: number;
   lon: number;
-  /** Prepared once, because every headline is matched against every target. */
-  places: string[];
 }
 
 // Pad both sides for whole-token phrases. The general keyword matcher also
 // expands "Russia" to "Russian", which can put a strike on Kyiv in Moscow.
 function flashText(text: string): string {
   return ` ${tokenizeForMatch(text).ordered.join(' ')} `;
+}
+
+function flashHeadline({ title, publisher, source, link }: NewsItem): string {
+  const outlet = publisher?.trim();
+  const headline = withoutOwnSourceSuffix(title, outlet || source);
+  if (outlet || headline !== title) return headline;
+  // RSS fallback carries the Google News feed label instead of the publisher.
+  if (/^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(link)) {
+    const google = splitGoogleNewsTitle(title);
+    if (google.source) return google.title;
+  }
+  return withoutPublisherCredit(title);
 }
 
 type NewsClusteringProfilePath = 'hybrid' | 'analysis-worker';
@@ -2079,10 +2092,15 @@ export class DataLoaderManager implements AppModule {
 
   private getFlashTargets(): Promise<FlashTarget[]> {
     if (!this.flashTargetsPromise) {
-      this.flashTargetsPromise = import('@/config/geo').then(({ INTEL_HOTSPOTS, CONFLICT_ZONES }) => [
-        ...INTEL_HOTSPOTS.map(({ lat, lon, flashKeywords = [] }) => ({ lat, lon, places: flashKeywords.map(flashText) })),
-        ...CONFLICT_ZONES.map(({ center, flashKeywords = [] }) => ({ lat: center[1], lon: center[0], places: flashKeywords.map(flashText) })),
-      ]).catch((err) => {
+      this.flashTargetsPromise = import('@/config/geo').then(({ INTEL_HOTSPOTS, CONFLICT_ZONES }) => {
+        // Prefer the hotspot pin when a zone lists the very same place.
+        return [...INTEL_HOTSPOTS, ...CONFLICT_ZONES].map(target => ({
+          lat: 'center' in target ? target.center[1] : target.lat,
+          lon: 'center' in target ? target.center[0] : target.lon,
+          places: target.flashKeywords?.places.map(flashText) ?? [],
+          fallback: target.flashKeywords?.fallback.map(flashText) ?? [],
+        }));
+      }).catch((err) => {
         this.flashTargetsPromise = null;
         throw err;
       });
@@ -2092,16 +2110,20 @@ export class DataLoaderManager implements AppModule {
 
   private findFlashLocation(title: string, targets: FlashTarget[]): { lat: number; lon: number } | null {
     const headline = flashText(title);
-    let bestMatch: { lat: number; lon: number; matches: number } | null = null;
-
-    for (const { lat, lon, places } of targets) {
-      const matches = places.filter(place => headline.includes(place)).length;
-      if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
-        bestMatch = { lat, lon, matches };
+    for (const tier of ['places', 'fallback'] as const) {
+      const matches = new Set<string>();
+      for (const target of targets) {
+        for (const place of target[tier]) {
+          if (headline.includes(place)) matches.add(place);
+        }
       }
+      if (!matches.size) continue;
+      // A shared zone can cover multiple names. If no target covers them all,
+      // skip the flash instead of choosing between unrelated places by order.
+      const names = [...matches];
+      return targets.find(target => names.every(name => target[tier].includes(name))) ?? null;
     }
-
-    return bestMatch;
+    return null;
   }
 
   private flashMapForNews(items: NewsItem[]): void {
@@ -2133,7 +2155,7 @@ export class DataLoaderManager implements AppModule {
         for (const { item, cacheKey } of candidates) {
           const lastSeen = this.mapFlashCache.get(cacheKey);
           if (lastSeen && flashNow - lastSeen < this.MAP_FLASH_COOLDOWN_MS) continue;
-          const location = this.findFlashLocation(item.title, targets);
+          const location = this.findFlashLocation(flashHeadline(item), targets);
           if (!location) continue;
           this.ctx.map.flashLocation(location.lat, location.lon);
           this.mapFlashCache.set(cacheKey, flashNow);

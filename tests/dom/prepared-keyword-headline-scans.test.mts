@@ -43,7 +43,7 @@ const item = (title: string, index: number): NewsItem => ({
   source: 'Reuters', title, link: `https://example.org/${index}`, pubDate: new Date(NOW.getTime() - 60_000), isAlert: false,
 });
 
-async function flash(titles: string[]): Promise<[number, number][]> {
+async function flash(headlines: (string | NewsItem)[]): Promise<[number, number][]> {
   const flashLocation = vi.fn();
   const loader = new DataLoaderManager(
     { map: { flashLocation }, initialLoadComplete: true, isDestroyed: false } as never,
@@ -54,7 +54,7 @@ async function flash(titles: string[]): Promise<[number, number][]> {
   flashMapForNews([item('Kyiv', -1)]);
   await vi.waitFor(() => expect(flashLocation).toHaveBeenCalledTimes(1));
   flashLocation.mockClear();
-  flashMapForNews(titles.map(item));
+  flashMapForNews(headlines.map((entry, i) => typeof entry === 'string' ? item(entry, i) : entry));
   await new Promise(resolve => setTimeout(resolve, 0));
   return flashLocation.mock.calls as [number, number][];
 }
@@ -67,21 +67,21 @@ function updateDeckHotspots(titles: string[]) {
   map.updateHotspotActivity(titles.map(item));
 }
 
-/** Reference scan of the places eligible for flashes, first target on a tie. */
+/** Reference scan with token comparisons instead of prepared strings. */
 function expectedFlash(title: string): [number, number] | null {
   const { ordered } = tokenizeForMatch(title);
-  let best: { at: [number, number]; matches: number } | null = null;
-  for (const { at, keywords } of [
-    ...INTEL_HOTSPOTS.map(({ lat, lon, flashKeywords = [] }) => ({ at: [lat, lon] as [number, number], keywords: flashKeywords })),
-    ...CONFLICT_ZONES.map(({ center, flashKeywords = [] }) => ({ at: [center[1], center[0]] as [number, number], keywords: flashKeywords })),
-  ]) {
-    const matches = keywords.filter(keyword => {
-      const place = tokenizeForMatch(keyword).ordered;
-      return ordered.some((_, i) => place.every((part, j) => ordered[i + j] === part));
-    }).length;
-    if (matches > 0 && matches > (best?.matches ?? 0)) best = { at, matches };
+  const targets = [...INTEL_HOTSPOTS, ...CONFLICT_ZONES];
+  for (const tier of ['places', 'fallback'] as const) {
+    const matches = targets.flatMap(t => t.flashKeywords?.[tier] ?? []).filter(keyword => {
+      const words = tokenizeForMatch(keyword).ordered;
+      return ordered.some((_, i) => words.every((part, j) => ordered[i + j] === part));
+    });
+    if (!matches.length) continue;
+    const target = targets.find(t => matches.every(m => t.flashKeywords?.[tier].includes(m)));
+    if (!target) return null;
+    return 'center' in target ? [target.center[1], target.center[0]] : [target.lat, target.lon];
   }
-  return best?.at ?? null;
+  return null;
 }
 
 describe('headline scans over static keyword lists', () => {
@@ -139,6 +139,42 @@ describe('headline scans over static keyword lists', () => {
       [50.45, 30.5], [10.5, -66.9], [15.5, 30], [25.03, 121.5],
       [14.5, 46], [26.2, 56.5], [31.8, 69], [50.45, 30.5], [51.5, -0.12],
     ]);
+  });
+
+  it('prefers a named event site to a country, regardless of catalog order', async () => {
+    expect(await flash([
+      'Iran says it struck oil tanker in Strait of Hormuz',
+      'UK reports missile strike on ship in Red Sea',
+      'Russia launches drones at Kyiv',
+      'Ukraine reports explosions in Moscow',
+      'Pakistan condemns attack in Port-au-Prince',
+    ])).toEqual([
+      [26.2, 56.5], [14.5, 46], [50.45, 30.5], [55.75, 37.6], [18.5, -72.3],
+    ]);
+  });
+
+  it('requires a shared target for equally specific places', async () => {
+    expect(await flash(['Iran and Iraq resume talks', 'UK envoy visits Kyiv and Moscow'])).toEqual([]);
+    expect(await flash(['Russia and Ukraine resume talks'])).toEqual([[48.5, 31]]);
+  });
+
+  it('ignores publisher locations without losing genuine places after a dash', async () => {
+    const google = 'https://news.google.com/rss/articles/';
+    expect(await flash([
+      {
+        ...item('Dominican Republic seizes more than 70,000 gallons of diesel bound for Cuba amid rising US pressure - Yahoo News UK', 0),
+        source: 'Energy Crisis & Shortages', link: google + 'diesel',
+      },
+      { ...item('Air defenses intercept drones — Kyiv Independent', 1), source: 'Kyiv Independent' },
+      { ...item('Missiles intercepted - Kyiv - Yahoo News UK', 2), link: google + 'missiles' },
+      { ...item('Storm warnings - London', 3), publisher: 'Yahoo News UK', link: google + 'storm' },
+      'Flood alert - Caracas',
+      'Trump signs sweeping Russia sanctions bill into law - The Kyiv Independent',
+      'Air defenses intercept drones - Yahoo News UK',
+      { ...item('Air defenses intercept drones — Yahoo News UK', 8), link: google + 'drones' },
+      { ...item('Air defenses intercept drones - Iran International', 9), link: google + 'air' },
+      'Breaking news - Iran attacks shipping in the Red Sea',
+    ])).toEqual([[50.45, 30.5], [51.5, -0.12], [10.5, -66.9], [55.75, 37.6], [14.5, 46]]);
   });
 
   it('counts the same hotspot headlines as matching each headline and keyword pair', () => {
