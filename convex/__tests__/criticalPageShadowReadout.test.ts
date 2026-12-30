@@ -390,6 +390,52 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.guardrails.find((g) => g.id === "stalled_ingestion")?.triggered).toBe(false);
   });
 
+  test("does not trigger readyToScore on day 14's partial UTC day, and hides scoring instructions when loss > 5%", () => {
+    // Started Dec 21 08:00Z; evaluated Jan 3 02:00Z (13 calendar days + partial Jan 3 bucket = 14 buckets, only 13 completed days).
+    const days14 = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.parse("2026-12-21T00:00:00Z") + i * DAY_MS).toISOString().slice(0, 10);
+      return { day: d, asked: i === 13 ? 1500 : 20000, failed: 10, skipped: 0 };
+    });
+    const early = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [
+          makeRow({ title: "Start", at: Date.parse("2026-12-21T08:00:00Z") }),
+          makeRow({ title: "Now", at: Date.parse("2027-01-03T01:50:00Z") }),
+        ],
+        days: days14,
+        totalAsked: 261500,
+        totalFailed: 140,
+        totalSkipped: 0,
+        listLength: 2,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-03", date: "2027-01-03", now: Date.parse("2027-01-03T02:00:00Z") },
+    );
+    expect(early.needsAction).toBe(false);
+    expect(early.detailSlots.some((s) => s.kind === "note" && s.title === "Ready for blind scoring")).toBe(false);
+
+    // 14+ days elapsed, but loss > 5% invalidates the trial — must NOT show "Ready for blind scoring".
+    const invalid = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [
+          makeRow({ title: "Start", at: Date.parse("2026-12-21T08:00:00Z") }),
+          makeRow({ title: "End", at: Date.parse("2027-01-03T23:55:00Z") }),
+        ],
+        days: [{ day: "2026-12-21", asked: 200000, failed: 12000, skipped: 0 }],
+        totalAsked: 200000,
+        totalFailed: 12000,
+        totalSkipped: 0,
+        listLength: 2,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+    expect(invalid.verdict).toBe("BROKEN");
+    expect(invalid.detailSlots.some((s) => s.kind === "note" && s.title === "Ready for blind scoring")).toBe(false);
+  });
+
   test("surfaces partial or malformed Redis reads as needsAction with an explicit warning slot", () => {
     const ev = evaluateCriticalPageShadow(
       okSnap({

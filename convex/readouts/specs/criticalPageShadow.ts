@@ -214,15 +214,15 @@ export function evaluateCriticalPageShadow(
     firstDay !== null
       ? Math.max(0, Math.floor((Date.parse(`${opts.date}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) / DAY_MS))
       : 0;
-  const daysWithData = snap.days.filter((d) => d.asked > 0).length;
+  const completedDaysWithData = snap.days.filter((d) => d.day < opts.date && d.asked > 0).length;
   // A 14-day trial that starts mid-day and stops at NEWS_PAGE_SHADOW_UNTIL has
   // a headline span slightly under 14.0d (e.g. 13.7d), so also treat the trial
   // as ready once 14 calendar days have elapsed since its first active day (or
-  // 14 active UTC days were recorded) with at least MIN_DAYS of headline span.
+  // 14 completed UTC days were recorded) with at least MIN_DAYS of headline span.
   const readyToScore =
     daysElapsed >= PAGE_SHADOW_TARGET_DAYS ||
     (daysElapsed >= PAGE_SHADOW_MIN_DAYS &&
-      (calendarDaysSinceStart >= PAGE_SHADOW_TARGET_DAYS || daysWithData >= PAGE_SHADOW_TARGET_DAYS));
+      (calendarDaysSinceStart >= PAGE_SHADOW_TARGET_DAYS || completedDaysWithData >= PAGE_SHADOW_TARGET_DAYS));
 
   const yesterday = addUtcDays(opts.date, -1);
   const yesterdayCounts = snap.days.find((d) => d.day === yesterday);
@@ -413,7 +413,7 @@ export function evaluateCriticalPageShadow(
     });
   }
 
-  if (readyToScore) {
+  if (readyToScore && !lossOverCap) {
     detailSlots.push({
       kind: "note",
       title: "Ready for blind scoring",
