@@ -176,8 +176,11 @@ describe('news story tracking pipeline command budget', () => {
   });
 
   for (const [sizes, partition] of [
-    [[1], [1]], [[1, 1], [2]], [Array(31).fill(1), [31]], [Array(32).fill(1), [32]],
-    [Array(33).fill(1), [32, 1]], [[1, 1, 3, 1, 2, 1, 1], [2, 1, 1, 1, 2]],
+    [[1], [1]], [[1, 1], [1, 1]], [[1, 1, 1], [3]],
+    [Array(31).fill(1), [31]], [Array(32).fill(1), [32]],
+    [Array(33).fill(1), [32, 1]], [Array(34).fill(1), [32, 1, 1]], [Array(35).fill(1), [32, 3]],
+    [[1, 1, 3, 1, 2, 1, 1], [1, 1, 1, 1, 1, 1, 1]],
+    [[1, 1, 1, 3, 1, 1, 2, 1, 1, 1], [3, 1, 1, 1, 1, 3]],
   ] as [number[], number[]][]) {
     it(`preserves ordered alias keys and adopted hashes across ${sizes.length} groups`, async () => {
       enableRedis();
@@ -219,8 +222,8 @@ describe('news story tracking pipeline command budget', () => {
       if (commands[0][0] === 'SET') now = 1020;
       return okResponse(commands);
     };
-    const hashes = ['a', 'b'];
-    await __testing__.writeStoryTracking([item(0), item(1)], 'tech', 'en', hashes,
+    const hashes = ['a', 'b', 'c'];
+    await __testing__.writeStoryTracking([item(0), item(1), item(2)], 'tech', 'en', hashes,
       new Map(hashes.map(hash => [hash, new Set([hash])])), 1020);
     assert.deepEqual(requests.at(-1)?.slice(-3), ['NX', 'PX', 20]);
   });

@@ -2906,7 +2906,9 @@ function storyAliasCommands(groups: Map<string, Set<string>>, token: string): Ar
     ]);
   }
   function flushSingletons(): void {
-    if (singletonKeys.length) append(singletonKeys, canonicals);
+    // For a pair, sending the longer Lua script costs more bytes than two original EVALs.
+    if (singletonKeys.length >= 3) append(singletonKeys, canonicals);
+    else singletonKeys.forEach((key, i) => append([key], [canonicals[i]!]));
     singletonKeys.length = 0;
     canonicals.length = 0;
   }

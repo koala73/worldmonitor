@@ -164,7 +164,7 @@ async function runWriter(config: {
     const hashes = items.map((_, index) => String(index + 1).repeat(64).slice(0, 64));
     items.forEach((item, index) => { item.titleHash = hashes[index]; });
     const aliases = config.aliasReply && new Map(hashes.map((hash, i) =>
-      [hash, new Set(i === 2 ? [hash, 'another-member'] : [hash])]));
+      [hash, new Set(i === 3 ? [hash, 'another-member'] : [hash])]));
     await __testing__.writeStoryTracking(items as never, variant, lang, hashes, aliases);
   } finally {
     Date.now = saved.now;
@@ -306,7 +306,7 @@ describe('forecast evidence publication wiring (#7082)', () => {
       [[{ result: 1, error: 'ambiguous' }, ok], false], [[ok], false], [[], false],
     ] as [unknown[], boolean][]) {
       const redis = await runWriter({
-        coverage, cutover: true, items: [storyItem(), storyItem(), storyItem()], aliasReply,
+        coverage, cutover: true, items: [storyItem(), storyItem(), storyItem(), storyItem()], aliasReply,
       });
       const evals = redis.commandsOf(verb => verb === 'EVAL').filter(cmd => cmd[3] === 'story:alias:publish-lock:v1');
       assert.equal(evals.length, 2, 'one singleton batch and one intact multi-member cohort');
