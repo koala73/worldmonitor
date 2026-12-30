@@ -197,6 +197,7 @@ const {
   countUsniVesselsInBounds,
   appendVesselHistory,
   VESSEL_HISTORY_KEY,
+  VESSEL_HISTORY_MIN_GAP_MS,
   VESSEL_HISTORY_TTL_SECONDS,
 } = require('./shared/theater-posture.js');
 const { readTransitWindow } = require('../shared/chokepoint-transit-window.js');
@@ -7813,6 +7814,7 @@ const THEATER_POSTURE_SOURCE_COUNT_KEYS = Object.freeze({
 const theaterPostureSourceCounts = { opensky: 0, adsbLol: 0, wingbits: 0, vesselOnly: 0 };
 let theaterPostureEmptyRejections = 0;
 let theaterPostureLastRun = null;
+let lastConfirmedVesselHistoryAt = null;
 
 /**
  * One entry an hour of per-theater AIS and USNI counts, kept 31 days, so ship
@@ -7822,6 +7824,13 @@ let theaterPostureLastRun = null;
  * history with a single entry.
  */
 async function recordTheaterVesselHistory(at, theaters) {
+  // Skip only the ticks too early for another sample. Always reload the rows
+  // after a restart, a clock rollback, or once another append is possible.
+  if (lastConfirmedVesselHistoryAt !== null) {
+    const elapsed = at - lastConfirmedVesselHistoryAt;
+    if (elapsed >= 0 && elapsed < VESSEL_HISTORY_MIN_GAP_MS) return;
+    if (elapsed < 0) lastConfirmedVesselHistoryAt = null;
+  }
   try {
     let readFailure = null;
     const stored = await upstashGet(VESSEL_HISTORY_KEY, (reason) => { readFailure = reason; });
@@ -7830,13 +7839,16 @@ async function recordTheaterVesselHistory(at, theaters) {
       return;
     }
     const prior = Array.isArray(stored?.history) ? stored.history : [];
-    const history = appendVesselHistory(prior, { at, theaters });
-    if (history[history.length - 1]?.at !== at) return; // under an hour since the last entry
+    const entry = { at, theaters };
+    const history = appendVesselHistory(prior, entry);
+    if (history.at(-1) !== entry) return; // A stored row can have the same timestamp.
     // Logged either way: nothing else watches this series, and the ship-threshold
     // calibration needs about 30 days of it.
     const ok = await upstashSet(VESSEL_HISTORY_KEY, { history }, VESSEL_HISTORY_TTL_SECONDS);
-    if (ok) console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
-    else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
+    if (ok) {
+      lastConfirmedVesselHistoryAt = at;
+      console.log(`[TheaterPosture] Vessel history: ${history.length} hourly entries`);
+    } else console.warn('[TheaterPosture] Vessel history not recorded: redis write failed');
   } catch (e) {
     console.warn('[TheaterPosture] Vessel history not recorded:', e?.message || e);
   }
