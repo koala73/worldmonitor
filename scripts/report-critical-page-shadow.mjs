@@ -153,10 +153,18 @@ export function scoreTrial(key, labelsA, labelsB) {
 
 /** How many of these headlines met the critical alert rule, from the relay's score log. */
 export function deliveredCount(rows, scoreLog) {
-  // notification-relay.cjs stores the first 160 characters of a title.
-  const stored = (title) => String(title).slice(0, 160).replace(/\s+/g, ' ').trim();
-  const delivered = new Set(scoreLog.filter((row) => row.severity === 'critical' && row.importanceScore >= 82).map((row) => stored(row.title)));
-  return rows.filter((row) => delivered.has(stored(row.title))).length;
+  // notification-relay.cjs stores the first 160 raw characters of a title. The
+  // shadow collapsed the spaces, so a cut title matches as the start of a row's.
+  const whole = new Set();
+  const cut = [];
+  for (const row of scoreLog) {
+    if (row.severity !== 'critical' || !(row.importanceScore >= 82)) continue;
+    const title = String(row.title);
+    const collapsed = title.replace(/\s+/g, ' ').trim();
+    if (title.length < 160) whole.add(collapsed);
+    else cut.push(collapsed);
+  }
+  return rows.filter(({ title }) => whole.has(title) || cut.some((start) => title.startsWith(start))).length;
 }
 
 function parseRows(values) {

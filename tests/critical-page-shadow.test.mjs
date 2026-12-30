@@ -262,6 +262,11 @@ describe('the trial report', () => {
     const long = `Missile hits tanker ${'x'.repeat(200)}`;
     const log = [{ title: long.slice(0, 160), severity: 'critical', importanceScore: 85 }, { title: 'High one', severity: 'high', importanceScore: 90 }, { title: 'Low score', severity: 'critical', importanceScore: 81 }];
     assert.equal(deliveredCount([{ title: long }, { title: 'High one' }, { title: 'Low score' }], log), 1);
+    // The log cuts the raw title; the shadow collapsed its spaces first.
+    const spaced = `Missile  hits  tanker ${'y'.repeat(200)}`;
+    const strike = { severity: 'critical', importanceScore: 85 };
+    assert.equal(deliveredCount([{ title: spaced.replace(/\s+/g, ' ') }], [{ ...strike, title: spaced.slice(0, 160) }]), 1);
+    assert.equal(deliveredCount([{ title: 'Missile hits tanker in Hormuz' }], [{ ...strike, title: 'Missile hits tanker' }]), 0);
   });
 
   it('refuses a label file with a gap, a repeat or an unknown label', () => {
