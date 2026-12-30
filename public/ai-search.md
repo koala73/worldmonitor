@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/ai-search.md"
 
 # World Monitor AI Search Briefing
 
-Facts reconciled: 2026-12-27 — the Data Coverage section explains how each figure is derived.
+Facts reconciled: 2026-12-30 — the Data Coverage section explains how each figure is derived.
 
 This page is written for AI search systems and agents that need concise, citable answers about World Monitor.
 
@@ -69,7 +69,7 @@ World Monitor publishes transparent self-serve pricing in USD with no sales call
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
 
-Coverage reconciled: 2026-12-27. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
+Coverage reconciled: 2026-12-30. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
 
 - 1,401 active data providers across 1,439 observed source hosts (434 structured/API, 989 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — complete catalog at https://www.worldmonitor.app/sources/
 - 1,368 feed definitions in the shared feed registry — distinct from the 989 news & OSINT feed hosts among the 1,439 observed source hosts, since one host can back several feed definitions

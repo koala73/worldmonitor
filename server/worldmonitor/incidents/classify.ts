@@ -545,8 +545,19 @@ export function classifyReport(
   const lowConfidence = isGdeltSignal(report);
   const authority = resolveReportAuthority(report, publisherFamily);
 
+  // Ignore repeated place names without stripping substrings of incident words.
+  const site = report.incidentSiteLabel;
+  const sitePattern = site && new RegExp(site.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+  const headlineText = sitePattern ? report.title.replace(sitePattern, (match, offset: number) => {
+    const before = report.title.slice(0, offset);
+    const after = report.title.slice(offset + match.length);
+    if (/[\p{L}\p{N}]$/u.test(before) || /^[\p{L}\p{N}]/u.test(after)) return match;
+    // A leading hazard can share the site's name, as in "Hurricane warning in Hurricane".
+    if (!match.includes(' ') && after.includes(match) && !/^ (?:police|officials|authorities|firefighters)\b/i.test(after)) return match;
+    return '';
+  }) : report.title;
   const combinedRaw = [
-    report.title,
+    headlineText,
     report.summary ?? '',
     report.translatedTitle ?? '',
     report.translatedSummary ?? '',

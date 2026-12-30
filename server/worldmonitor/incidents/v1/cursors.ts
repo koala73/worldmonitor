@@ -589,7 +589,7 @@ export async function prepareIncidentChangeBatch(
   for (const record of allRecords) {
     seen.add(record.id);
     const prior = previous.get(record.id);
-    const match = matchIncident(record, effectiveFilter, accessScope, revokedUrls, restrictedIncidentIds);
+    const match = matchIncident(record, effectiveFilter, accessScope, revokedUrls, restrictedIncidentIds, nowMs);
 
     if (match.matched) {
       const entry = member(record, revokedUrls);

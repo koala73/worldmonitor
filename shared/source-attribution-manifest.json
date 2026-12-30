@@ -171,6 +171,20 @@
       ]
     },
     {
+      "host": "abc17news.com",
+      "provider": "abc17news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "abcnews.al",
       "provider": "abcnews.al",
       "kind": "feed",
@@ -2977,6 +2991,20 @@
       ]
     },
     {
+      "host": "capitolnewsillinois.com",
+      "provider": "capitolnewsillinois.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "carnegieendowment.org",
       "provider": "carnegieendowment.org",
       "kind": "feed",
@@ -3561,6 +3589,20 @@
       ]
     },
     {
+      "host": "commonwealthbeacon.org",
+      "provider": "commonwealthbeacon.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "comtradeapi.un.org",
       "provider": "comtradeapi.un.org",
       "kind": "structured",
@@ -3724,6 +3766,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "county10.com",
+      "provider": "county10.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -4559,6 +4615,20 @@
       ]
     },
     {
+      "host": "delawarelive.com",
+      "provider": "delawarelive.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "delfi.lt",
       "provider": "delfi.lt",
       "kind": "feed",
@@ -4913,6 +4983,20 @@
       "references": [
         {
           "path": "scripts/benchmark-resilience-external.mjs"
+        }
+      ]
+    },
+    {
+      "host": "dsp.delaware.gov",
+      "provider": "dsp.delaware.gov",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -6425,6 +6509,20 @@
       "status": "excluded"
     },
     {
+      "host": "firststateupdate.com",
+      "provider": "firststateupdate.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "focustaiwan.tw",
       "provider": "focustaiwan.tw",
       "kind": "feed",
@@ -7633,6 +7731,20 @@
       ]
     },
     {
+      "host": "indepthnh.org",
+      "provider": "indepthnh.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "index.hu",
       "provider": "index.hu",
       "kind": "feed",
@@ -8221,6 +8333,20 @@
       ]
     },
     {
+      "host": "keyt.com",
+      "provider": "keyt.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "kh.usembassy.gov",
       "provider": "kh.usembassy.gov",
       "kind": "structured",
@@ -8375,6 +8501,20 @@
       ]
     },
     {
+      "host": "krdo.com",
+      "provider": "krdo.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "krebsonsecurity.com",
       "provider": "krebsonsecurity.com",
       "kind": "feed",
@@ -8445,6 +8585,20 @@
       ]
     },
     {
+      "host": "kvia.com",
+      "provider": "kvia.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "kyivindependent.com",
       "provider": "The Kyiv Independent",
       "kind": "feed",
@@ -8455,6 +8609,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "kyma.com",
+      "provider": "kyma.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -8553,6 +8721,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "laramielive.com",
+      "provider": "laramielive.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -9118,6 +9300,20 @@
       ]
     },
     {
+      "host": "localnews8.com",
+      "provider": "localnews8.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "lorientlejour.com",
       "provider": "L'Orient Today",
       "kind": "feed",
@@ -9679,6 +9875,20 @@
       ]
     },
     {
+      "host": "mississippitoday.org",
+      "provider": "mississippitoday.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "mm.usembassy.gov",
       "provider": "mm.usembassy.gov",
       "kind": "structured",
@@ -9759,6 +9969,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "montanafreepress.org",
+      "provider": "montanafreepress.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -10474,6 +10698,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "nj1015.com",
+      "provider": "nj1015.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -12133,6 +12371,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "rinewstoday.com",
+      "provider": "rinewstoday.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -13940,6 +14192,20 @@
       ]
     },
     {
+      "host": "svinews.com",
+      "provider": "svinews.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "svs.itworkscdn.net",
       "provider": "svs.itworkscdn.net",
       "kind": "feed",
@@ -14684,6 +14950,20 @@
       ]
     },
     {
+      "host": "thelakewoodscoop.com",
+      "provider": "thelakewoodscoop.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "thenarwhal.ca",
       "provider": "thenarwhal.ca",
       "kind": "feed",
@@ -14736,6 +15016,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "thenevadaindependent.com",
+      "provider": "thenevadaindependent.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -15948,6 +16242,20 @@
       ]
     },
     {
+      "host": "warwickpost.com",
+      "provider": "warwickpost.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "washingtonpost.com",
       "provider": "The Washington Post",
       "kind": "feed",
@@ -16384,6 +16692,118 @@
       ]
     },
     {
+      "host": "wvmetronews.com",
+      "provider": "wvmetronews.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.1011now.com",
+      "provider": "www.1011now.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.10news.com",
+      "provider": "www.10news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.12news.com",
+      "provider": "www.12news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.12onyourside.com",
+      "provider": "www.12onyourside.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.13newsnow.com",
+      "provider": "www.13newsnow.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.13wmaz.com",
+      "provider": "www.13wmaz.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.14news.com",
+      "provider": "www.14news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.14ymedio.com",
       "provider": "14ymedio",
       "kind": "feed",
@@ -16426,6 +16846,34 @@
       ]
     },
     {
+      "host": "www.25newsnow.com",
+      "provider": "www.25newsnow.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.4029tv.com",
+      "provider": "www.4029tv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.972mag.com",
       "provider": "+972 Magazine",
       "kind": "feed",
@@ -16436,6 +16884,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.9news.com",
+      "provider": "www.9news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -16504,6 +16966,48 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.abc10.com",
+      "provider": "www.abc10.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.abc15.com",
+      "provider": "www.abc15.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.actionnews5.com",
+      "provider": "www.actionnews5.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -16611,6 +17115,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.alaskasnewssource.com",
+      "provider": "www.alaskasnewssource.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -16871,6 +17389,20 @@
       ]
     },
     {
+      "host": "www.atlantanewsfirst.com",
+      "provider": "www.atlantanewsfirst.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.atlanticcouncil.org",
       "provider": "www.atlanticcouncil.org",
       "kind": "feed",
@@ -16971,6 +17503,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.azfamily.com",
+      "provider": "www.azfamily.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -17174,6 +17720,20 @@
         },
         {
           "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
+      "host": "www.boisestatepublicradio.org",
+      "provider": "www.boisestatepublicradio.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -17579,6 +18139,20 @@
       ]
     },
     {
+      "host": "www.civilbeat.org",
+      "provider": "www.civilbeat.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.clarin.com",
       "provider": "www.clarin.com",
       "kind": "feed",
@@ -17589,6 +18163,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.cleveland19.com",
+      "provider": "www.cleveland19.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -17815,6 +18403,20 @@
       ]
     },
     {
+      "host": "www.ctpublic.org",
+      "provider": "www.ctpublic.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.ctvnews.ca",
       "provider": "CTV News",
       "kind": "feed",
@@ -17969,6 +18571,20 @@
       ]
     },
     {
+      "host": "www.dakotanewsnow.com",
+      "provider": "www.dakotanewsnow.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.danas.rs",
       "provider": "www.danas.rs",
       "kind": "feed",
@@ -18053,6 +18669,20 @@
       ]
     },
     {
+      "host": "www.delawarepublic.org",
+      "provider": "www.delawarepublic.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.delo.si",
       "provider": "www.delo.si",
       "kind": "feed",
@@ -18063,6 +18693,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.denver7.com",
+      "provider": "www.denver7.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -18879,6 +19523,20 @@
       ]
     },
     {
+      "host": "www.firstcoastnews.com",
+      "provider": "www.firstcoastnews.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.flightglobal.com",
       "provider": "www.flightglobal.com",
       "kind": "structured",
@@ -18906,6 +19564,286 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.fox10phoenix.com",
+      "provider": "www.fox10phoenix.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox10tv.com",
+      "provider": "www.fox10tv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox13now.com",
+      "provider": "www.fox13now.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox13seattle.com",
+      "provider": "www.fox13seattle.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox19.com",
+      "provider": "www.fox19.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox26houston.com",
+      "provider": "www.fox26houston.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox29.com",
+      "provider": "www.fox29.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox2detroit.com",
+      "provider": "www.fox2detroit.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox32chicago.com",
+      "provider": "www.fox32chicago.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox35orlando.com",
+      "provider": "www.fox35orlando.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox43.com",
+      "provider": "www.fox43.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox5atlanta.com",
+      "provider": "www.fox5atlanta.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox5dc.com",
+      "provider": "www.fox5dc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox5ny.com",
+      "provider": "www.fox5ny.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox5vegas.com",
+      "provider": "www.fox5vegas.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox61.com",
+      "provider": "www.fox61.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox6now.com",
+      "provider": "www.fox6now.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox8live.com",
+      "provider": "www.fox8live.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.fox9.com",
+      "provider": "www.fox9.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.foxcarolina.com",
+      "provider": "www.foxcarolina.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -19427,6 +20365,20 @@
       ]
     },
     {
+      "host": "www.hawaiinewsnow.com",
+      "provider": "www.hawaiinewsnow.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.hbl.fi",
       "provider": "www.hbl.fi",
       "kind": "feed",
@@ -19727,6 +20679,20 @@
       ]
     },
     {
+      "host": "www.insidernj.com",
+      "provider": "www.insidernj.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.interfax.ru",
       "provider": "Interfax",
       "kind": "feed",
@@ -19999,6 +20965,34 @@
       ]
     },
     {
+      "host": "www.kait8.com",
+      "provider": "www.kait8.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kare11.com",
+      "provider": "www.kare11.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.kathimerini.gr",
       "provider": "Kathimerini",
       "kind": "feed",
@@ -20009,6 +21003,118 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.kbzk.com",
+      "provider": "www.kbzk.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kcci.com",
+      "provider": "www.kcci.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kcra.com",
+      "provider": "www.kcra.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kcrg.com",
+      "provider": "www.kcrg.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.keloland.com",
+      "provider": "www.keloland.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ketv.com",
+      "provider": "www.ketv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kfyrtv.com",
+      "provider": "www.kfyrtv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kgw.com",
+      "provider": "www.kgw.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -20027,6 +21133,20 @@
       ]
     },
     {
+      "host": "www.king5.com",
+      "provider": "www.king5.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.kitco.com",
       "provider": "Kitco",
       "kind": "feed",
@@ -20041,6 +21161,34 @@
       ]
     },
     {
+      "host": "www.kivitv.com",
+      "provider": "www.kivitv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kjrh.com",
+      "provider": "www.kjrh.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.klix.ba",
       "provider": "www.klix.ba",
       "kind": "feed",
@@ -20051,6 +21199,90 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.kmbc.com",
+      "provider": "www.kmbc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.knkx.org",
+      "provider": "www.knkx.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.koaa.com",
+      "provider": "www.koaa.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.koat.com",
+      "provider": "www.koat.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.koco.com",
+      "provider": "www.koco.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kolotv.com",
+      "provider": "www.kolotv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -20078,6 +21310,90 @@
       "status": "excluded"
     },
     {
+      "host": "www.kosu.org",
+      "provider": "www.kosu.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kotatv.com",
+      "provider": "www.kotatv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kpax.com",
+      "provider": "www.kpax.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kplctv.com",
+      "provider": "www.kplctv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kptv.com",
+      "provider": "www.kptv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.krem.com",
+      "provider": "www.krem.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.krik.rs",
       "provider": "www.krik.rs",
       "kind": "feed",
@@ -20092,6 +21408,132 @@
       ]
     },
     {
+      "host": "www.krtv.com",
+      "provider": "www.krtv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ksal.com",
+      "provider": "www.ksal.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ksdk.com",
+      "provider": "www.ksdk.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kshb.com",
+      "provider": "www.kshb.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ksnblocal4.com",
+      "provider": "www.ksnblocal4.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kswo.com",
+      "provider": "www.kswo.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ktiv.com",
+      "provider": "www.ktiv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ktnv.com",
+      "provider": "www.ktnv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ktoo.org",
+      "provider": "www.ktoo.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.ktpress.rw",
       "provider": "www.ktpress.rw",
       "kind": "feed",
@@ -20102,6 +21544,160 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.kttc.com",
+      "provider": "www.kttc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ktvb.com",
+      "provider": "www.ktvb.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ktvq.com",
+      "provider": "www.ktvq.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ktvu.com",
+      "provider": "www.ktvu.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kuer.org",
+      "provider": "www.kuer.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kunm.org",
+      "provider": "www.kunm.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kvue.com",
+      "provider": "www.kvue.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kwch.com",
+      "provider": "www.kwch.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kwqc.com",
+      "provider": "www.kwqc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.kxxv.com",
+      "provider": "www.kxxv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.ky3.com",
+      "provider": "www.ky3.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -20350,6 +21946,20 @@
       ]
     },
     {
+      "host": "www.lex18.com",
+      "provider": "www.lex18.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.lexpress.fr",
       "provider": "www.lexpress.fr",
       "kind": "feed",
@@ -20463,6 +22073,20 @@
       ]
     },
     {
+      "host": "www.live5news.com",
+      "provider": "www.live5news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.livescience.com",
       "provider": "www.livescience.com",
       "kind": "feed",
@@ -20473,6 +22097,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.localmemphis.com",
+      "provider": "www.localmemphis.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -20834,6 +22472,34 @@
       ]
     },
     {
+      "host": "www.mynbc5.com",
+      "provider": "www.mynbc5.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.mysuncoast.com",
+      "provider": "www.mysuncoast.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.nabc.go.th",
       "provider": "www.nabc.go.th",
       "kind": "structured",
@@ -20938,6 +22604,62 @@
       ]
     },
     {
+      "host": "www.nbcboston.com",
+      "provider": "www.nbcboston.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.nbcchicago.com",
+      "provider": "www.nbcchicago.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.nbcconnecticut.com",
+      "provider": "www.nbcconnecticut.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.nbcphiladelphia.com",
+      "provider": "www.nbcphiladelphia.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.nbcsvg.com",
       "provider": "www.nbcsvg.com",
       "kind": "feed",
@@ -20980,6 +22702,20 @@
       ]
     },
     {
+      "host": "www.news.caloes.ca.gov",
+      "provider": "www.news.caloes.ca.gov",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.news24.com",
       "provider": "www.news24.com",
       "kind": "feed",
@@ -20990,6 +22726,62 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.news5cleveland.com",
+      "provider": "www.news5cleveland.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.newscentermaine.com",
+      "provider": "www.newscentermaine.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.newschannel10.com",
+      "provider": "www.newschannel10.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.newschannel5.com",
+      "provider": "www.newschannel5.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -21095,6 +22887,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.northernnewsnow.com",
+      "provider": "www.northernnewsnow.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -21547,6 +23353,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.popville.com",
+      "provider": "www.popville.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23178,6 +24998,20 @@
       ]
     },
     {
+      "host": "www.thv11.com",
+      "provider": "www.thv11.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.tiranatimes.com",
       "provider": "www.tiranatimes.com",
       "kind": "feed",
@@ -23188,6 +25022,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.tmj4.com",
+      "provider": "www.tmj4.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23383,6 +25231,20 @@
       ]
     },
     {
+      "host": "www.uppermichiganssource.com",
+      "provider": "www.uppermichiganssource.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.upworthy.com",
       "provider": "www.upworthy.com",
       "kind": "feed",
@@ -23393,6 +25255,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.valleynewslive.com",
+      "provider": "www.valleynewslive.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23540,6 +25416,62 @@
       ]
     },
     {
+      "host": "www.wafb.com",
+      "provider": "www.wafb.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.waff.com",
+      "provider": "www.waff.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wagmtv.com",
+      "provider": "www.wagmtv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wapt.com",
+      "provider": "www.wapt.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.war.gov",
       "provider": "www.war.gov",
       "kind": "feed",
@@ -23554,6 +25486,174 @@
       ]
     },
     {
+      "host": "www.wbaltv.com",
+      "provider": "www.wbaltv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wbir.com",
+      "provider": "www.wbir.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wbko.com",
+      "provider": "www.wbko.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wbrc.com",
+      "provider": "www.wbrc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wbtv.com",
+      "provider": "www.wbtv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wcax.com",
+      "provider": "www.wcax.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wcvb.com",
+      "provider": "www.wcvb.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wdam.com",
+      "provider": "www.wdam.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wdbj7.com",
+      "provider": "www.wdbj7.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wdsu.com",
+      "provider": "www.wdsu.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wdtv.com",
+      "provider": "www.wdtv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.weareiowa.com",
+      "provider": "www.weareiowa.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.weather.gov.hk",
       "provider": "www.weather.gov.hk",
       "kind": "structured",
@@ -23564,6 +25664,34 @@
       "references": [
         {
           "path": "scripts/natural/western-pacific-cyclones.mjs"
+        }
+      ]
+    },
+    {
+      "host": "www.weau.com",
+      "provider": "www.weau.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wect.com",
+      "provider": "www.wect.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23592,6 +25720,118 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.wesh.com",
+      "provider": "www.wesh.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.westernmassnews.com",
+      "provider": "www.westernmassnews.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wfmynews2.com",
+      "provider": "www.wfmynews2.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wfsb.com",
+      "provider": "www.wfsb.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wgal.com",
+      "provider": "www.wgal.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wgem.com",
+      "provider": "www.wgem.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wgrz.com",
+      "provider": "www.wgrz.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.whas11.com",
+      "provider": "www.whas11.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23626,6 +25866,34 @@
         },
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.whsv.com",
+      "provider": "www.whsv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wibw.com",
+      "provider": "www.wibw.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23677,6 +25945,244 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.wisn.com",
+      "provider": "www.wisn.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wistv.com",
+      "provider": "www.wistv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.witn.com",
+      "provider": "www.witn.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wjcl.com",
+      "provider": "www.wjcl.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wkbw.com",
+      "provider": "www.wkbw.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wkyc.com",
+      "provider": "www.wkyc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wkyt.com",
+      "provider": "www.wkyt.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wlbt.com",
+      "provider": "www.wlbt.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wlky.com",
+      "provider": "www.wlky.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wlox.com",
+      "provider": "www.wlox.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wltx.com",
+      "provider": "www.wltx.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wlwt.com",
+      "provider": "www.wlwt.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wmar2news.com",
+      "provider": "www.wmar2news.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wmtw.com",
+      "provider": "www.wmtw.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wmur.com",
+      "provider": "www.wmur.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wndu.com",
+      "provider": "www.wndu.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wnem.com",
+      "provider": "www.wnem.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -23854,6 +26360,9 @@
           "path": "scripts/replay-orbital-change.mjs"
         },
         {
+          "path": "scripts/seed-eu-public-safety-reports.mjs"
+        },
+        {
           "path": "scripts/seed-no2-activity.mjs"
         },
         {
@@ -23951,6 +26460,20 @@
       ]
     },
     {
+      "host": "www.wowt.com",
+      "provider": "www.wowt.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
       "host": "www.woxx.lu",
       "provider": "www.woxx.lu",
       "kind": "feed",
@@ -23961,6 +26484,286 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.wpri.com",
+      "provider": "www.wpri.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wptv.com",
+      "provider": "www.wptv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wsaw.com",
+      "provider": "www.wsaw.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wsaz.com",
+      "provider": "www.wsaz.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wsfa.com",
+      "provider": "www.wsfa.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wsmv.com",
+      "provider": "www.wsmv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wtae.com",
+      "provider": "www.wtae.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wtap.com",
+      "provider": "www.wtap.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wthr.com",
+      "provider": "www.wthr.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wtkr.com",
+      "provider": "www.wtkr.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wtoc.com",
+      "provider": "www.wtoc.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wunc.org",
+      "provider": "www.wunc.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wusa9.com",
+      "provider": "www.wusa9.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wvtm13.com",
+      "provider": "www.wvtm13.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wwltv.com",
+      "provider": "www.wwltv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wwnytv.com",
+      "provider": "www.wwnytv.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wxyz.com",
+      "provider": "www.wxyz.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wyff4.com",
+      "provider": "www.wyff4.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wyomingpublicmedia.org",
+      "provider": "www.wyomingpublicmedia.org",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
+        }
+      ]
+    },
+    {
+      "host": "www.wzzm13.com",
+      "provider": "www.wzzm13.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },
@@ -24246,6 +27049,20 @@
       "references": [
         {
           "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "wyofile.com",
+      "provider": "wyofile.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Excluded: candidate incident feed pending individual rights verification",
+      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/shared/us-local-feeds.js"
         }
       ]
     },

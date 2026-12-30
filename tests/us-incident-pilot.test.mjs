@@ -142,14 +142,15 @@ test('scripts-only ingestion ships the current US land polygons', () => {
 
 function retainedPilot(t, source, feed) {
   const env = process.env;
-  process.env = { ...env, US_INCIDENT_PILOT: '1', US_INCIDENT_CBS_RIGHTS: source === CBS ? '1' : '0',
+  process.env = { ...env, US_INCIDENT_PILOT: '1', US_INCIDENT_LOCAL_RIGHTS: source === 'kgw.com' ? 'www.kgw.com' : '',
+    US_INCIDENT_CBS_RIGHTS: source === CBS ? '1' : '0',
     UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture' };
   t.after(() => { process.env = env; });
   const buckets = new Map();
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const { hostname } = new URL(url);
     if (hostname === 'earthquake.usgs.gov') return Response.json(source === USGS ? feed() : { type: 'FeatureCollection', features: [] });
-    if (hostname === 'www.cbsnews.com') return new Response(feed(new URL(url).pathname));
+    if (hostname === 'www.kgw.com' || hostname === 'www.cbsnews.com') return new Response(feed(new URL(url).pathname));
     if (hostname !== 'redis.invalid') return new Response('<rss><channel></channel></rss>');
     return Response.json(JSON.parse(init.body).map(cmd => {
       if (cmd[0] === 'HDEL') for (const id of cmd.slice(2)) buckets.get(cmd[1]).delete(id);
@@ -174,6 +175,38 @@ function retainedPilot(t, source, feed) {
   };
   return { publish, rows };
 }
+
+for (const [correction, expected, exhaustReserve = false] of [
+  ['Shooting near Portland', 'Location withdrawn'],
+  ['Shooting in Eugene', 'Shooting in Eugene'],
+  ['Shooting in Eugene', 'Location withdrawn', true],
+]) test(`full local quota across midnight: ${correction} becomes ${expected}`, async t => {
+  const now = Date.UTC(2026, 11, 30, 1);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const item = (slug, title, time) => `<item><title>${title}</title><link>https://www.kgw.com/${slug}</link>
+    <pubDate>${new Date(time).toUTCString()}</pubDate></item>`;
+  const day = 86400000;
+  const originalTime = now - 7 * day + 4 * 3600000;
+  const original = item('original-story', 'Shooting in Portland', originalTime);
+  const additional = time => exhaustReserve ? Array.from({ length: 5 }, (_, i) =>
+    item('other-' + i, 'Fire in Salem', time)).join('') : '';
+  let items = original + additional(originalTime);
+  const { publish, rows } = retainedPilot(t, 'kgw.com', () => `<rss><channel>${items}</channel></rss>`);
+  assert.ok((await publish()).some(i => i.location.label === 'Portland'));
+  items = Array.from({ length: 80 }, (_, i) => item(i, 'Fire in Salem', now - 1000)).join('')
+    + additional(now - 2000) + item('original-story', correction, now - 3000);
+  const corrected = await publish();
+  assert.ok(!corrected.some(i => i.location.label === 'Portland'));
+  assert.equal(corrected.some(i => i.location.label === 'Eugene'), expected === 'Shooting in Eugene');
+  assert.equal(rows().find(row => row.canonicalUrl?.endsWith('/original-story'))?.title, expected);
+  assert.ok(rows().some(row => !row.title && row.sourceId === 'kgw.com'));
+  items = original;
+  assert.ok(!(await publish()).some(i => i.location.label === 'Portland'));
+  // The original date leaves the eight-day scan. The feed no longer carries the correction.
+  t.mock.timers.tick(day);
+  items = item('other-story', 'Fire in Salem', now);
+  assert.equal((await publish()).some(i => i.location.label === 'Eugene'), expected === 'Shooting in Eugene');
+});
 
 test('CBS rules exclude court follow-ups while retaining current incidents', async t => {
   const titles = ['Man convicted of shooting in Chicago', 'Man sentenced to prison for shooting in Chicago',
