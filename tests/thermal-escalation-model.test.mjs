@@ -270,7 +270,12 @@ describe('new heat detections', () => {
   it('ignores detections without a usable position or time', () => {
     const broken = { ...heat('broken', LAT, LON, nowMs), location: undefined };
     const undated = heat('undated', LAT, LON, undefined);
-    assert.deepEqual(newHeatIds([broken, undated, heat('now', LAT, LON, nowMs)], [broken, undated]), ['now']);
+    const outOfRangeLat = heat('oob-lat', 95, LON, nowMs);
+    const polePrior = heat('oob-prior', -95, LON, nowMs - DAY);
+    assert.deepEqual(
+      newHeatIds([broken, undated, outOfRangeLat, heat('now', LAT, LON, nowMs), heat('south-pole', -89.99, LON, nowMs)], [broken, undated, polePrior]),
+      ['now', 'south-pole'],
+    );
   });
 
   it('adds new_heat to a cluster only when prior-week detections are supplied', () => {

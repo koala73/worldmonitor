@@ -203,7 +203,13 @@ function newHeatPosition(detection) {
   const latitude = detection?.location?.latitude;
   const longitude = detection?.location?.longitude;
   const detectedAt = detection?.detectedAt == null ? NaN : Number(detection.detectedAt);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !Number.isFinite(detectedAt)) return null;
+  if (
+    !Number.isFinite(latitude)
+    || !Number.isFinite(longitude)
+    || !Number.isFinite(detectedAt)
+    || latitude < -90
+    || latitude > 90
+  ) return null;
   const row = Math.min(NEW_HEAT_LAT_ROWS - 1, Math.max(0, Math.floor((latitude + 90) * NEW_HEAT_CELLS_PER_DEGREE)));
   const wrappedLongitude = (((longitude + 180) % 360) + 360) % 360;
   const column = Math.floor(wrappedLongitude * NEW_HEAT_CELLS_PER_DEGREE) % NEW_HEAT_LON_COLUMNS;
