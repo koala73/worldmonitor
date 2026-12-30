@@ -4858,7 +4858,7 @@
   },
   "telegramReconnect": {
     "label": "Arifa za Telegram",
-    "message": "Utumaji wa mihtasari kwenye Telegram umesitishwa kwa muda. Thibitisha gumzo lako kwenye mipangilio ya arifa.",
+    "message": "Arifa za Telegram zimesimamishwa. Thibitisha mazungumzo yako katika mipangilio ya arifa.",
     "action": "Unganisha Telegram tena"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Imeshindwa kupakia",
       "saveFailed": "Haiwezi kufanya hivyo. Jaribu tena."
     }
+  },
+  "emailReconnect": {
+    "label": "Arifa za barua pepe",
+    "message": "Arifa za barua pepe zimesimamishwa. Unganisha barua pepe ya akaunti yako katika mipangilio ya arifa.",
+    "action": "Unganisha tena barua pepe"
   }
 }

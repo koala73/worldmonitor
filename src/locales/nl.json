@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-meldingen",
-    "message": "De verzending van Telegram-overzichten is gepauzeerd. Bevestig je chat in de meldingsinstellingen.",
+    "message": "Telegrammeldingen zijn onderbroken. Bevestig uw chat in meldingsinstellingen.",
     "action": "Telegram opnieuw verbinden"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Laden mislukt",
       "saveFailed": "Dit kon niet worden opgeslagen. Probeer het opnieuw."
     }
+  },
+  "emailReconnect": {
+    "label": "E-mailmeldingen",
+    "message": "E-mailmeldingen zijn onderbroken. Koppel uw accounte-mail in meldingsinstellingen.",
+    "action": "E-mail opnieuw verbinden"
   }
 }

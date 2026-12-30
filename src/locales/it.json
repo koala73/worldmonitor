@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notifiche di Telegram",
-    "message": "L’invio dei riepiloghi su Telegram è sospeso. Conferma la chat nelle impostazioni delle notifiche.",
+    "message": "Le notifiche Telegram sono in pausa. Conferma la tua chat nelle impostazioni delle notifiche.",
     "action": "Ricollega Telegram"
   },
   "connectivity": {
@@ -6358,5 +6358,10 @@
       "loadFailed": "Caricamento non riuscito",
       "saveFailed": "Non è stato possibile salvare. Riprova."
     }
+  },
+  "emailReconnect": {
+    "label": "Notifiche email",
+    "message": "Le notifiche email sono in pausa. Collega l'email del tuo account nelle impostazioni delle notifiche.",
+    "action": "Riconnetti email"
   }
 }

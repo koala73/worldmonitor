@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "Thông báo Telegram",
-    "message": "Đã tạm dừng gửi bản tin tổng hợp qua Telegram. Hãy xác nhận cuộc trò chuyện trong phần cài đặt thông báo.",
+    "message": "Thông báo Telegram đã được tạm dừng. Xác nhận cuộc trò chuyện của bạn trong cài đặt thông báo.",
     "action": "Kết nối lại Telegram"
   },
   "connectivity": {
@@ -6264,5 +6264,10 @@
       "loadFailed": "Không tải được",
       "saveFailed": "Không thể lưu. Vui lòng thử lại."
     }
+  },
+  "emailReconnect": {
+    "label": "Thông báo qua email",
+    "message": "Thông báo qua email đã được tạm dừng. Liên kết email tài khoản của bạn trong cài đặt thông báo.",
+    "action": "Kết nối lại email"
   }
 }

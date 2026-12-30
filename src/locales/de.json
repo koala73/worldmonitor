@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-Benachrichtigungen",
-    "message": "Die Telegram-Zusammenfassungen sind pausiert. Bestätigen Sie Ihren Chat in den Benachrichtigungseinstellungen.",
+    "message": "Telegram-Benachrichtigungen sind pausiert. Bestätigen Sie Ihren Chat in den Benachrichtigungseinstellungen.",
     "action": "Telegram erneut verbinden"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Fehler beim Laden",
       "saveFailed": "Das konnte nicht gespeichert werden. Versuche es nochmal."
     }
+  },
+  "emailReconnect": {
+    "label": "E-Mail-Benachrichtigungen",
+    "message": "E-Mail-Benachrichtigungen sind pausiert. Verknüpfen Sie Ihre Konto-E-Mail in den Benachrichtigungseinstellungen.",
+    "action": "E-Mail erneut verbinden"
   }
 }
