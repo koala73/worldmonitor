@@ -181,7 +181,7 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
     let ucdpCalls = 0;
     let unrestCalls = 0;
 
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = decodeURIComponent(String(input));
       if (url.includes('conflict:acled:v1:all:0:0')) {
         acledCalls += 1;
@@ -195,7 +195,8 @@ describe('API perf isolate L1 caches & live-Redis pipelines', () => {
           }),
         });
       }
-      if (url.includes('conflict:ucdp-events:v1')) {
+      if (url.endsWith('/pipeline')) return Response.json([{ result: '' }, { result: null }]);
+      if (init?.body === JSON.stringify(['GET', 'conflict:ucdp-events:v1'])) {
         ucdpCalls += 1;
         return Response.json({
           result: JSON.stringify({
