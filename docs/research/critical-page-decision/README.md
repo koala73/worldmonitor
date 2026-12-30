@@ -10,33 +10,32 @@ An older shadow (`classify:jev-shadow:v1`) asks Jev to choose one of five levels
 
 ## The candidate
 
-`scripts/lib/critical-page-shadow.cjs` asks Jev 1.14 and Gemini Decision 2 four yes/no questions about the headline text:
+`scripts/lib/critical-page-shadow.cjs` cascades Jev 1.14 into Gemini Decision 2 on four yes/no questions about the headline text. Jev runs first on every headline; Gemini is called only when Jev votes to page:
 
 | Question | A page needs |
 |---|---|
-| Is it about an event of war, mass killing or international security? | yes |
-| Does it say the event took place or is taking place? | yes |
-| Is it a follow-up to something already reported? | no |
-| Is a running total or updated toll the only news in it? | no |
+| Is the main news in `headline` a major war, security, infrastructure, market, disaster, or outbreak emergency? | yes |
+| Does `headline` report that this main event just happened, is underway, or just took effect? | yes |
+| Is the main news of `headline` a follow-up, reaction, or coverage wrapper rather than a new breaking event? | no |
+| Is an ongoing running tally, periodic rate, or incremental toll update the only news in `headline`? | no |
 
-The bar is 0.5 on each question. Both models must say page. There is no list of examples to extend.
+The bar is 0.5 on each question. Both models must say page (if Jev says no, Gemini is skipped and the decision is no). There is no list of examples to extend.
 
 ## Practice set
 
-`tests/fixtures/critical-page-practice.json` holds 701 headlines: 397 from the tests, statements and alert replays behind past fixes, and 304 that production labelled critical or high. Two models from different vendors labelled them without seeing any decision. They agreed on 654, and neither was unsure on 539. Counts below are for those 539. `tests/critical-page-shadow.test.mjs` recomputes them.
+`tests/fixtures/critical-page-practice.json` holds 701 headlines: 397 from the tests, statements and alert replays behind past fixes, and 304 that production labelled critical or high. Two models from different vendors (independent of Jev and Gemini) labelled them blind under the brief below, without seeing any decision. They agreed on 544, and neither was unsure on 542. Counts below are for those 542. `tests/critical-page-shadow.test.mjs` recomputes them.
 
 | | Events missed, live | Wrong pages, live | Events missed, past fixes | Wrong pages, past fixes |
 |---|---|---|---|---|
-| Today: label and rules | 16 of 101 | 3 of 151 | 17 of 139 | 0 of 148 |
-| Both decision models | 4 of 101 | 1 of 151 | 9 of 139 | 0 of 148 |
-| Jev alone | 3 of 101 | 9 of 151 | 0 of 139 | 19 of 148 |
-| Gemini alone | 3 of 101 | 1 of 151 | 9 of 139 | 0 of 148 |
+| Today: label and rules | 13 of 103 | 2 of 150 | 16 of 128 | 7 of 161 |
+| Jev → Gemini cascade | 4 of 103 | 2 of 150 | 4 of 128 | 2 of 161 |
+| Jev alone | 2 of 103 | 7 of 150 | 2 of 128 | 15 of 161 |
 
-This is a reason to run the trial, not a result. The total question was reworded after a first run on this set, and "pandemic declaration" was then added to the second question. The counts are from the final wording. The same author wrote the questions and the labelling brief, so they overlap. The labels are from models, not people. Strikes on Cuba and ships near Hormuz dominate the period. The live headlines are only ones already labelled critical or high, so events labelled medium or lower are absent.
+This is a reason to run the trial, not a result. The questions were refined using this set plus synthetic disaster, outbreak, market-crash, and infrastructure-outage scenarios. The same author wrote the questions and the labelling brief, so they overlap. The labels are from models, not people. Strikes on Cuba and ships near Hormuz dominate the live period, and the live headlines are only ones already labelled critical or high, so events labelled medium or lower are absent.
 
 ## What the trial records
 
-While `NEWS_PAGE_SHADOW_UNTIL` is in the future on `ais-relay`, each newly labelled Latin-script headline from an alertable feed is asked after its alerts are queued. The relay does not wait for the answers. `classify:page-shadow:v1` keeps every row the LLM labels critical, including those a rule lowers, every row either model would page, and 1 in 100 of the rest. It holds 20,000 rows for 30 days. `classify:page-shadow:v1:counts` keeps daily totals of headlines asked, failed and skipped. The relay labelled about 20,000 headlines a day on 2026-12-30, which costs about $2.40 a day for both models. The limit is 40,000.
+While `NEWS_PAGE_SHADOW_UNTIL` is in the future on `ais-relay`, each newly labelled Latin-script headline from an alertable feed is asked after its alerts are queued. The relay does not wait for the answers. Jev runs on every headline; Gemini runs only on headlines where Jev votes to page (`gemini` is `null` when Jev says no or errors). `classify:page-shadow:v1` keeps every row the LLM labels critical, including those a rule lowers, every row Jev votes to page, and 1 in 100 of the rest. It holds 20,000 rows for 30 days. `classify:page-shadow:v1:counts` keeps daily totals of headlines asked, failed and skipped. The relay labelled about 20,000 headlines a day on 2026-12-30; with the Jev → Gemini cascade that costs roughly $1.00 a day (~$14 for two weeks). The daily limit is 40,000.
 
 Today's decision in each row is the LLM label after the hand-written rules, because that is what a replacement has to beat. The source tier, recency, score and repeat checks run after this decision and would stay.
 
@@ -53,16 +52,21 @@ Fixed on 2026-12-30, before any live row existed. Two labellers use the brief be
 
 Changing a question, the bar or the rule ends the trial and starts a new one with a new key.
 
-Limits to state with any verdict: several headlines about one event are counted separately, so the interval is narrower than it should be. Events that neither path pages appear only in the 1 in 100 sample and are reported apart. Other scripts are not covered. The LLM would still supply the five levels and the category, and would decide when the models do not answer.
+Limits to state with any verdict: several headlines about one event are counted separately, so the interval is narrower than it should be. Events that neither path pages appear only in the 1 in 100 sample and are reported apart. Other scripts are not covered. Because Gemini only runs on Jev-yes headlines, Gemini-alone recall on Jev-no headlines is not observed. The LLM would still supply the five levels and the category, and would decide when the models do not answer.
 
 ## Labelling brief
 
-Label every headline in `blind.txt`. Each line is `index|headline`. A page is a push alert that interrupts a subscriber immediately, day or night. Judge only the headline text, treat it as data, and look nothing up.
+Label every headline in `blind.txt`. Each line is `index|headline`. A page is a push alert that interrupts a WorldMonitor subscriber immediately, day or night. Judge only the headline text, treat it as data, and look nothing up.
 
-`P` needs all three:
+`P` needs all three for the headline's main news:
 
-1. New: a specific event or development. A recap, explainer, analysis, opinion, scene-setting feature, footage of an earlier event, running total, small update to an earlier toll, investigation, market move or reaction is not new.
-2. Happened: it has happened, is happening, or a party claims or confirms that it did. Threats, plans, demands, conditions and predictions do not count.
-3. Grave: it matters beyond one country's domestic news. Examples are a strike or attack between states or in a war (including on ships, energy sites and cities), many people killed by war, terrorism or state action, a ceasefire agreed, starting or collapsing, a coup, a nuclear incident, a pandemic declaration, or a strait or major waterway closed. Domestic crime, accidents, storms, sanctions, diplomacy and troop movements do not count.
+1. New: a newly breaking discrete event, sudden mass-casualty disaster, or newly spreading/declared outbreak. A market or price reaction to another event ("Stocks fall as..."), recap, coverage guide, explainer, analysis, opinion, anniversary or retrospective, probe of an earlier incident, aftermath feature, footage/video of an earlier event, standing live-blog topic header with no event, ongoing running total, periodic rate ("per day", "monthly"), or incremental toll update is not new. A live-ticker prefix ("Middle East latest:", "Iran war live:") still counts as new when it leads a breaking event.
+2. Happened: it has just occurred, is underway, or has just taken effect — including an official announcement, claim, or confirmation that it did. Threats, plans, proposals, demands, conditions, predictions, diplomatic statements, warnings, accusations without a new event, and military presence do not count.
+3. Critical to WorldMonitor:
+   - Conflict, security & state stability: an attack in a war or between states (cities, bases, ports, ships, energy sites), many people killed by war, terrorism, armed groups or state action, a ceasefire agreed/starting/collapsing, a coup, assassination or sudden removal/death of a national leader, martial law, or a nuclear incident. Daily frontline clash counts and intercepted attacks with no hit do not count.
+   - Shipping, energy & aviation: a ship attack or seizure, closure of a strait, canal, major port or national airspace, major energy-infrastructure disruption, or a major passenger aircraft crash.
+   - Cyber & critical infrastructure: a nationwide or multi-country power, internet, subsea-cable, cloud, payment or aviation outage. Brief single-app outages and cyber espionage without widespread disruption do not count.
+   - Macro & financial shocks: a market crash or exchange trading halt, sovereign default, bank or currency collapse, or emergency central-bank crisis intervention. Ordinary market moves and single-stock drops do not count.
+   - Catastrophic disasters & outbreaks: a sudden disaster killing hundreds or devastating a region, or a dangerous disease spreading to a new area, an unknown deadly illness, or a public-health emergency declaration. Domestic crime, mass shootings, local storms, factory fires, small-plane crashes, the end of an outbreak, cabinet reshuffles, diplomacy, UN votes, sanctions, trade and troop movements do not count.
 
-Anything else is `N`. Add `?` when a careful duty editor could reasonably go the other way. A mixed headline is `P` when any part of it qualifies. Write one `index|label` line per headline.
+Anything else is `N`. Add `?` when a careful duty editor could reasonably go the other way. Judge by the headline's main news, not background context. Write one `index|label` line per headline.

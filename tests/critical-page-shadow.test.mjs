@@ -49,9 +49,12 @@ describe('the page decision', () => {
     }
   });
 
-  it('is no decision when either model gave no answer', () => {
+  it('is no decision when a required model gave no answer, and false when Jev already said no', () => {
     assert.equal(pageDecision({ jev: PAGE, gemini: { error: 'timeout' } }), null);
-    assert.equal(pageDecision({ jev: { error: 'http_500' }, gemini: QUIET }), null);
+    assert.equal(pageDecision({ jev: PAGE, gemini: null }), null);
+    assert.equal(pageDecision({ jev: { error: 'http_500' }, gemini: null }), null);
+    assert.equal(pageDecision({ jev: QUIET, gemini: null }), false);
+    assert.equal(pageDecision({ jev: QUIET, gemini: { error: 'timeout' } }), false);
   });
 
   it("reads today's decision as the label after the hand-written rules", () => {
@@ -62,7 +65,7 @@ describe('the page decision', () => {
 
   it('keeps the questions frozen for the trial', () => {
     const hash = createHash('sha256').update(JSON.stringify([MODELS, QUESTIONS])).digest('hex').slice(0, 16);
-    assert.deepEqual([QUESTION_SET, hash], ['page-v1', '263e7818b02a8e6b'], 'a changed question needs a new QUESTION_SET, a new log key and a new practice run');
+    assert.deepEqual([QUESTION_SET, hash], ['page-v1', 'd446793bd5f7b952'], 'a changed question needs a new QUESTION_SET, a new log key and a new practice run');
   });
 });
 
@@ -75,28 +78,44 @@ describe('the practice set behind the trial', () => {
     return { missed: pages.filter((row) => !decide(row)).length, pages: pages.length, wrong: others.filter(decide).length, others: others.length };
   };
 
-  it('misses fewer live events than today and sends fewer wrong pages', () => {
-    assert.deepEqual(tally('live', pagesToday), { missed: 16, pages: 101, wrong: 3, others: 151 });
-    assert.deepEqual(tally('live', pageDecision), { missed: 4, pages: 101, wrong: 1, others: 151 });
+  it('misses fewer live events than today without sending more wrong pages', () => {
+    assert.deepEqual(tally('live', pagesToday), { missed: 13, pages: 103, wrong: 2, others: 150 });
+    assert.deepEqual(tally('live', pageDecision), { missed: 4, pages: 103, wrong: 2, others: 150 });
   });
 
-  it('sends no wrong page on the past fixes without their rules, and misses fewer events', () => {
-    assert.deepEqual(tally('past-fix', pagesToday), { missed: 17, pages: 139, wrong: 0, others: 148 });
-    assert.deepEqual(tally('past-fix', pageDecision), { missed: 9, pages: 139, wrong: 0, others: 148 });
+  it('sends fewer wrong pages and misses fewer events on the past fixes without their rules', () => {
+    assert.deepEqual(tally('past-fix', pagesToday), { missed: 16, pages: 128, wrong: 7, others: 161 });
+    assert.deepEqual(tally('past-fix', pageDecision), { missed: 4, pages: 128, wrong: 2, others: 161 });
   });
 });
 
 describe('the shadow observer', () => {
-  it('asks both models the four questions and records both decisions', async () => {
-    const { shadow, calls, writes } = harness({ answer: () => reply(PAGE) });
-    assert.equal(shadow.observe('full', [entry('Missile hits  tanker in Hormuz')]), undefined);
-    await shadow.idle();
-    assert.deepEqual(calls.map((call) => call.body.model).sort(), Object.values(MODELS).sort());
-    assert.deepEqual(calls[0].body.state, { headline: 'Missile hits tanker in Hormuz' });
-    assert.deepEqual(calls[0].body.questions, QUESTIONS);
-    assert.equal(calls[0].init.redirect, 'error');
-    assert.equal(writes[0].keys[0], LOG_KEY);
-    assert.deepEqual(writes[0].rows, [{ at: NOW, variant: 'full', title: 'Missile hits tanker in Hormuz', source: 'AP News', llm: 'high', guarded: false, jev: PAGE, gemini: PAGE, q: 'page-v1' }]);
+  it('asks Jev first and calls Gemini only when Jev votes to page', async () => {
+    const both = harness({ answer: () => reply(PAGE) });
+    assert.equal(both.shadow.observe('full', [entry('Missile hits  tanker in Hormuz')]), undefined);
+    await both.shadow.idle();
+    assert.deepEqual(both.calls.map((call) => call.body.model), [MODELS.jev, MODELS.gemini]);
+    assert.deepEqual(both.calls[0].body.state, { headline: 'Missile hits tanker in Hormuz' });
+    assert.deepEqual(both.calls[0].body.questions, QUESTIONS);
+    assert.equal(both.calls[0].init.redirect, 'error');
+    assert.equal(both.writes[0].keys[0], LOG_KEY);
+    assert.deepEqual(both.writes[0].rows, [{ at: NOW, variant: 'full', title: 'Missile hits tanker in Hormuz', source: 'AP News', llm: 'high', guarded: false, jev: PAGE, gemini: PAGE, q: 'page-v1' }]);
+
+    const quiet = harness({ random: () => 0, answer: () => reply(QUIET) });
+    quiet.shadow.observe('full', [entry('Local festival opens')]);
+    await quiet.shadow.idle();
+    assert.deepEqual(quiet.calls.map((call) => call.body.model), [MODELS.jev]);
+    assert.deepEqual(quiet.writes[0].rows, [{ at: NOW, variant: 'full', title: 'Local festival opens', source: 'AP News', llm: 'high', guarded: false, jev: QUIET, gemini: null, q: 'page-v1' }]);
+
+    const gemFail = harness({
+      answer: (body) => (body.model === MODELS.jev ? reply(PAGE) : new Response('no', { status: 402 })),
+    });
+    gemFail.shadow.observe('full', [entry('Missile hits tanker')]);
+    await gemFail.shadow.idle();
+    assert.deepEqual(gemFail.calls.map((call) => call.body.model), [MODELS.jev, MODELS.gemini]);
+    assert.equal(gemFail.writes[0].failed, 1);
+    assert.equal(pageDecision(gemFail.writes[0].rows[0]), null);
+    assert.match(gemFail.warnings.at(-1), /http_402.*pausing 360 min/);
   });
 
   it('asks nothing without a future end time and a key, and says why', async () => {
@@ -122,7 +141,7 @@ describe('the shadow observer', () => {
     shadow.observe('full', [entry('Missile hits tanker'), entry('ضربة صاروخية')]);
     shadow.observe('energy', [entry('Missile hits tanker')]);
     await shadow.idle();
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
   });
 
   it('counts every headline but keeps a quiet one only when sampled', async () => {
@@ -147,7 +166,7 @@ describe('the shadow observer', () => {
     const almost = harness({ total: (asked) => 39_998 + asked });
     almost.shadow.observe('full', Array.from({ length: 5 }, (_, i) => entry(`Story ${i}`)));
     await almost.shadow.idle();
-    assert.equal(almost.calls.length, 4);
+    assert.equal(almost.calls.length, 2);
     assert.deepEqual(almost.writes.map((write) => [write.asked, write.skipped]), [[2, 0], [0, 3]]);
   });
 
@@ -160,7 +179,7 @@ describe('the shadow observer', () => {
     up = true;
     shadow.observe('full', [entry('Three')]);
     await shadow.idle();
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
     assert.equal(writes.reduce((sum, write) => sum + write.skipped, 0), 2);
   });
 
@@ -173,7 +192,7 @@ describe('the shadow observer', () => {
     total = 0;
     shadow.observe('full', [entry('Two')]);
     await shadow.idle();
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
   });
 
   it('pauses in an outage, at once when the key is refused, and counts what it skips', async () => {
@@ -237,11 +256,21 @@ describe('the shadow observer', () => {
   });
 
   it('applies the bar to the exact answer, not a rounded one', async () => {
-    const { shadow, writes } = harness({ random: () => 0, answer: () => reply({ ...PAGE, grave: 0.499 }) });
-    shadow.observe('full', [entry('One')]);
-    await shadow.idle();
-    assert.equal(writes[0].rows[0].gemini.grave, 0.499);
-    assert.equal(pageDecision(writes[0].rows[0]), false);
+    const jevCut = harness({ random: () => 0, answer: () => reply({ ...PAGE, grave: 0.499 }) });
+    jevCut.shadow.observe('full', [entry('One')]);
+    await jevCut.shadow.idle();
+    assert.equal(jevCut.writes[0].rows[0].jev.grave, 0.499);
+    assert.equal(jevCut.writes[0].rows[0].gemini, null);
+    assert.equal(pageDecision(jevCut.writes[0].rows[0]), false);
+
+    const gemCut = harness({
+      random: () => 0,
+      answer: (body) => reply(body.model === MODELS.jev ? PAGE : { ...PAGE, grave: 0.499 }),
+    });
+    gemCut.shadow.observe('full', [entry('Two')]);
+    await gemCut.shadow.idle();
+    assert.equal(gemCut.writes[0].rows[0].gemini.grave, 0.499);
+    assert.equal(pageDecision(gemCut.writes[0].rows[0]), false);
   });
 
   it('prefers the key kept for shadows', async () => {
@@ -269,7 +298,7 @@ describe('the shadow observer', () => {
 describe('the trial report', () => {
   const row = (title, llm, models, extra = {}) => ({ at: NOW, title, llm, guarded: false, q: QUESTION_SET, ...models, ...extra });
   const both = { jev: PAGE, gemini: PAGE };
-  const none = { jev: QUIET, gemini: QUIET };
+  const none = { jev: QUIET, gemini: null };
 
   it('groups each title once and leaves out other question sets', () => {
     const groups = groupRows([

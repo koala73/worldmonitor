@@ -212,7 +212,7 @@ async function main([mode, dir, ...labelFiles]) {
   const scoreLog = parseRows(await read('ZRANGEBYSCORE', 'shadow:score-log:v5', String(from), '+inf') ?? []);
   const sent = (group) => deliveredText(groups[group], scoreLog);
 
-  console.log(`${days.toFixed(1)} days, ${(100 * failedShare).toFixed(1)}% of headlines without both answers`);
+  console.log(`${days.toFixed(1)} days, ${(100 * failedShare).toFixed(1)}% of headlines without a model decision`);
   for (const day of [...new Set(Object.keys(counts).map((field) => field.split(':')[0]))].sort()) {
     console.log(`  ${day}: ${counts[`${day}:asked`] ?? 0} asked, ${counts[`${day}:failed`] ?? 0} failed, ${counts[`${day}:skipped`] ?? 0} skipped`);
   }
@@ -221,7 +221,7 @@ async function main([mode, dir, ...labelFiles]) {
   console.log(`Both page: ${groups.bothPage.length} (${sent('bothPage')})`);
   console.log(`Only today's path pages: ${groups.todayOnly.length} (${sent('todayOnly')})`);
   console.log(`Only the models page: ${groups.modelsOnly.length}`);
-  console.log(`One model alone would page: ${groups.oneModel.length}`);
+  console.log(`Jev alone would page (Gemini held back): ${groups.oneModel.length}`);
   for (const group of ['todayOnly', 'modelsOnly']) {
     console.log(`\nNewest, ${group}:`);
     for (const row of groups[group].slice(-15).reverse()) console.log(`  ${new Date(row.at).toISOString().slice(0, 16)}Z [${row.llm}${row.guarded ? ', rule' : ''}] ${row.title}`);

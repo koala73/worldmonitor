@@ -1,18 +1,20 @@
 'use strict';
 
-// Jev and Gemini Decision 2 decide "should this headline page?" in SHADOW.
+// Jev 1.14 and Gemini Decision 2 decide "should this headline page?" in SHADOW.
 //
 // Today that decision is an LLM label (`critical`) plus three hand-written rule
 // files (shared/running-tally.js, live-blog-topic.js, non-event-alert.js). This
-// asks two decision models four yes/no questions about the same headlines and
-// records both decisions. It changes no label, cache row or alert: the relay
-// calls it after its alerts are out and never waits for it.
+// asks Jev four yes/no questions about each headline and calls Gemini only when
+// Jev votes to page, then records the outcome beside today's decision. It
+// changes no label, cache row or alert: the relay calls it after its alerts are
+// out and never waits for it.
 //
-// A headline pages when both models say it is grave, has happened, is not a
-// follow-up and is not only a running total. There is no list of examples to
-// patch: a wrong answer is evidence about the questions, not a reason to add a
-// rule. The questions, the bar and the rule are frozen for the trial. A change
-// to any of them needs a new QUESTION_SET and a new key.
+// A headline pages when Jev says it is grave, has happened, is not a follow-up
+// and is not only a running total, and Gemini agrees on the same four
+// questions. There is no list of examples to patch: a wrong answer is evidence
+// about the questions, not a reason to add a rule. The questions, the bar and
+// the rule are frozen for the trial. A change to any of them needs a new
+// QUESTION_SET and a new key.
 //
 // On only while NEWS_PAGE_SHADOW_UNTIL (a UTC time) is in the future and
 // OPENROUTER_API_KEY is set on ais-relay. Read it with
@@ -34,24 +36,24 @@ const question = (instructions, yes, no) => ({
 });
 const QUESTIONS = {
   grave: question(
-    'Is `headline` about an event of war, mass killing or international security?',
-    'It concerns a military strike or attack in a war or between states, including on ships, energy sites or cities; many people killed by war, terrorism or state action; a ceasefire; a coup; a nuclear incident; a pandemic; or the closure of a strait or major waterway.',
-    'It concerns domestic crime, an accident, weather, sanctions, trade, routine diplomacy, politics, troop movements, sport, business or daily life.',
+    'Is the main news in `headline` a major war, security, infrastructure, market, disaster, or outbreak emergency?',
+    'An attack in a war or between states (on cities, bases, ports, ships, or energy sites); mass killing by war, terrorism, armed groups, or state action; a ceasefire, coup, assassination, sudden removal or death of a national leader, or nuclear incident; a strait, canal, or airspace closure; or a sudden event whose effects reach far beyond one place — on peace between states, global supply, or the lives, health, money, energy, food, travel, or communications of very many people (such as a disaster killing hundreds, a major passenger jet crash, a dangerous disease spreading to a new area or emergency outbreak declaration, a market, bank, or currency crash, or a nationwide or multi-country power, internet, payment, or aviation outage).',
+    'Effects limited to one community or company (domestic crime, mass shooting, factory fire, local storm, small-plane crash, brief app outage); daily frontline clash counts or intercepted attacks with no hit; cyber espionage without widespread outage; ordinary market moves; cabinet reshuffles; the end of an outbreak; or routine diplomacy, UN votes, sanctions, trade, troop movements, sport, business, or daily life.',
   ),
   happened: question(
-    'Does `headline` say that an attack, killing, ceasefire, coup, nuclear incident, pandemic declaration or closure took place or is taking place?',
-    'It states that the event happened or is happening, or a party claims or confirms that it did.',
-    'The event is only threatened, planned, demanded, feared, predicted, or offered on conditions, or no such event is mentioned.',
+    'Does `headline` report that this main event just happened, is underway, or just took effect?',
+    'States it occurred, is happening, or took effect — including an official announcement, claim, or confirmation that it did.',
+    'Only threatened, planned, proposed, demanded, rejected, feared, forecast, or conditional; only a statement, warning, accusation without a new event, or military presence; a probe or retrospective on an older event; or no specific event.',
   ),
   followup: question(
-    'Is `headline` a follow-up to something already reported, instead of a report of a new event?',
-    'It is a guide to coverage, a recap, an explainer, an analysis, residents describing the aftermath, footage or images of an earlier strike, a reaction or condemnation, or a market move after the event.',
-    'It reports an attack, deaths, a seizure, a closure, a ceasefire, a break in relations, an order, or an official claim or confirmation of one, even if it also mentions reactions to it.',
+    'Is the main news of `headline` a follow-up, reaction, or coverage wrapper rather than a new breaking event?',
+    'Main subject is a market or price move reacting to another event ("Stocks fall as...", "Oil rises after..."), a recap, coverage guide, explainer, analysis, opinion, anniversary, probe of an earlier incident, aftermath, video/footage of an earlier event, condemnation, or a standing live-blog header with no new event.',
+    'Main news is a newly occurring attack, strike, killing, seizure, closure, ceasefire, coup, leader death, disaster, crash, outbreak, outage, market crash, trading halt, bank/currency collapse, or emergency crisis intervention — even with a live ticker prefix ("Middle East latest:", "Iran war live:") or secondary reactions mentioned.',
   ),
   total: question(
-    'Is a running total, or an updated toll for an earlier attack, the only news in `headline`?',
-    'It only gives a number added up over several days, weeks, months or a whole war, or only says that the toll of an earlier attack has risen.',
-    'It reports a new attack, ceasefire or other new event, even if it also gives a running total or an updated toll. Or it gives no total.',
+    'Is an ongoing running tally, periodic rate, or incremental toll update the only news in `headline`?',
+    'Only gives a cumulative total over weeks, months, or an ongoing war or long-running outbreak ("so far this month", "since..."), a periodic casualty or attack rate ("50 killed per day", "monthly toll"), or an incremental rise in the toll of an already-reported incident.',
+    'Reports a new discrete event (attack, strike, ceasefire, coup, closure, crash, outage) even if it also mentions a tally; reports a sudden mass-casualty disaster or newly declared/spreading outbreak (even over several days); or gives no tally.',
   ),
 };
 const NAMES = Object.keys(QUESTIONS);
@@ -61,10 +63,12 @@ function pageVote(p) {
   if (!p || NAMES.some((name) => typeof p[name] !== 'number')) return null;
   return p.grave >= YES && p.happened >= YES && p.followup < YES && p.total < YES;
 }
-/** Both models must say page. Null when either gave no answer: today's path decides. */
+/** Jev first; Gemini runs only when Jev says page. Null when a required model gave no answer. */
 function pageDecision(row) {
-  const votes = [pageVote(row.jev), pageVote(row.gemini)];
-  return votes.includes(null) ? null : votes.every(Boolean);
+  const jev = pageVote(row.jev);
+  if (jev === null) return null;
+  if (!jev) return false;
+  return pageVote(row.gemini);
 }
 /** What the relay does now: a critical label that no hand-written rule lowers. */
 const pagesToday = (row) => row.llm === 'critical' && !row.guarded;
@@ -88,8 +92,9 @@ const MAX_TITLE_CHARS = 300;
 const TIMEOUT_MS = 5_000;
 const CONCURRENCY = 6;
 const BATCH = 50;
-// The relay labelled about 20,000 headlines a day on 2026-12-30, about $2.40 for
-// both models. The limit is a ceiling on cost, not a sample.
+// The relay labelled about 20,000 headlines a day on 2026-12-30, about $1.00/day
+// with Jev filtering first and Gemini confirming only Jev-yes headlines. The
+// limit is a ceiling on cost, not a sample.
 const MAX_TITLES_PER_DAY = 40_000;
 const MAX_QUEUE = 1_000;
 const MAX_SEEN = 40_000;
@@ -134,9 +139,11 @@ async function askOnce(model, headline, { apiKey, fetchFn }) {
   }
 }
 
-/** Both models' answers for one headline. */
+/** Jev first; Gemini is asked only when Jev votes to page. */
 async function askBoth(title, { apiKey, fetchFn = fetch }) {
-  const [jev, gemini] = await Promise.all([MODELS.jev, MODELS.gemini].map((model) => askModel(model, title, { apiKey, fetchFn })));
+  const jev = await askModel(MODELS.jev, title, { apiKey, fetchFn });
+  if (pageVote(jev) !== true) return { jev, gemini: null };
+  const gemini = await askModel(MODELS.gemini, title, { apiKey, fetchFn });
   return { jev, gemini };
 }
 
@@ -199,13 +206,13 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
     const changed = rows.filter((row) => pageDecision(row) !== null && pageDecision(row) !== pagesToday(row)).length;
     log(`[page-shadow] asked ${rows.length}, failed ${failed.length}, today pages ${rows.filter(pagesToday).length}, models page ${rows.filter(pageDecision).length}, differ ${changed}, day total ${spent.asked}`);
     for (const row of rows) failedInARow = pageDecision(row) === null ? failedInARow + 1 : 0;
-    const reasons = [...new Set(failed.flatMap((row) => [row.jev.error, row.gemini.error]).filter(Boolean))];
+    const reasons = [...new Set(failed.flatMap((row) => [row.jev?.error, row.gemini?.error]).filter(Boolean))];
     // A bad key or no credit. A 403 can be one headline that moderation flagged.
     const refused = reasons.some((reason) => /^http_40[12]$/.test(reason));
     if (refused || failedInARow >= OUTAGE_ROWS) {
       failedInARow = 0;
       pausedUntil = now() + (refused ? REFUSED_PAUSE_MS : PAUSE_MS);
-      warn(`[page-shadow] headlines are not getting both answers (${reasons.join(', ')}), pausing ${(pausedUntil - now()) / 60_000} min`);
+      warn(`[page-shadow] headlines are not getting a model decision (${reasons.join(', ')}), pausing ${(pausedUntil - now()) / 60_000} min`);
     }
   }
 
