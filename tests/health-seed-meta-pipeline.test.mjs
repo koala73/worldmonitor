@@ -25,16 +25,21 @@ async function sweep(t, failedKeys = new Set()) {
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     const commands = JSON.parse(init.body);
     if (commands.some(([op]) => op === 'STRLEN')) sweeps.push(commands);
-    const results = commands.map(([op, key]) => {
+    const results = commands.map(command => {
+      const [op, key] = command;
       if (op === 'STRLEN' || op === 'LLEN') return { result: absent.has(key) ? 0 : 128 };
       if (op === 'EXISTS' || op === 'HEXISTS') return { result: absent.has(key) ? 0 : 1 };
+      // A deadline read is either a GET or a lease-protected EVAL. A fenced SET still returns OK.
+      if (op === 'GET' || (op === 'EVAL' && command[6] !== 'SET')) {
+        const deadlineKey = op === 'GET' ? key : command[4];
+        if (deadlineKey === FRED_RATES_ROLLOUT_DEADLINE_KEY) return { result: String(fredUntil) };
+        if (deadlineKey === `health:rollout-deadline:${STANDALONE_KEYS.regionalEnergyCammesa}`) return { result: String(regionalUntil) };
+      }
       if (op !== 'GET') return { result: 'OK' };
       if (absent.has(key)) return { result: null };
       if (failedKeys.has(key) || key === CHINA_COVERAGE_SUMMARY_KEY || key === STANDALONE_KEYS.ciiStructuralPrior) {
         return { error: 'ERR read failed' };
       }
-      if (key === FRED_RATES_ROLLOUT_DEADLINE_KEY) return { result: String(fredUntil) };
-      if (key === `health:rollout-deadline:${STANDALONE_KEYS.regionalEnergyCammesa}`) return { result: String(regionalUntil) };
       if (key === STANDALONE_KEYS.educationAttainment) {
         return { result: JSON.stringify({ countries: { US: { value: 50, year: 2025 } } }) };
       }
