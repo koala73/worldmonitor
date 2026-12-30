@@ -26,7 +26,7 @@ interface AcledSeedIndex {
   byIso2: Map<string, ListAcledEventsResponse['events']>;
   byRawCountry: Map<string, ListAcledEventsResponse['events']>;
   expiresAt: number;
-  prefix?: string;
+  prefix?: { value: string; byteLength: number };
 }
 
 let acledSeedL1: AcledSeedIndex | null = null;
@@ -72,16 +72,18 @@ function buildAcledSeedIndex(seeded: ListAcledEventsResponse, expiresAt: number)
 
 // Match the writer's entire canonical header, including the per-publication UUID.
 // A clock or the old constant sourceVersion alone cannot identify the stored data.
-function publicationPrefix(raw: string, seed: SeedMeta | null, count: number): string | undefined {
+function publicationPrefix(raw: string, seed: SeedMeta | null, count: number): AcledSeedIndex['prefix'] {
   if (raw.length <= PROBE_BYTES || !seed || !Number.isSafeInteger(seed.fetchedAt) || seed.fetchedAt <= 0
     || seed.recordCount !== count || count === 0 || seed.state !== 'OK' || seed.schemaVersion !== 1
     || typeof seed.sourceVersion !== 'string' || !PUBLICATION_VERSION.test(seed.sourceVersion)) return;
   const { fetchedAt, recordCount, sourceVersion, schemaVersion, state } = seed;
   const header = JSON.stringify({ fetchedAt, recordCount, sourceVersion, schemaVersion, state });
   if (!raw.startsWith(`{"_seed":${header},"data":{"events":[`)) return;
-  // Copy just the range. A substring can retain the entire coordinate-less seed in V8.
-  const bytes = new TextEncoder().encode(raw.slice(0, PROBE_BYTES));
-  return new TextDecoder().decode(bytes.subarray(0, PROBE_BYTES));
+  // encodeInto stops before a split character. REST JSON and TextDecoder can
+  // replace incomplete UTF-8 differently. Copy only the complete prefix.
+  const bytes = new Uint8Array(PROBE_BYTES);
+  const { written } = new TextEncoder().encodeInto(raw, bytes);
+  return { value: new TextDecoder().decode(bytes.subarray(0, written)), byteLength: written };
 }
 
 async function refreshAcledIndex(previous: AcledSeedIndex | null): Promise<AcledSeedIndex | null> {
@@ -95,10 +97,10 @@ async function refreshAcledIndex(previous: AcledSeedIndex | null): Promise<Acled
   const probeMs = Math.min(250, Math.floor(REDIS_OP_TIMEOUT_MS / 4));
   if (previous?.prefix && probeMs > 0) {
     const deadline = performance.now() + REDIS_OP_TIMEOUT_MS;
-    const probe = await runRedisPipeline([['GETRANGE', ACLED_SEED_KEY, 0, PROBE_BYTES - 1]], true, probeMs);
+    const probe = await runRedisPipeline([['GETRANGE', ACLED_SEED_KEY, 0, previous.prefix.byteLength - 1]], true, probeMs);
     const remaining = deadline - performance.now();
     if (remaining <= 0) return null;
-    if (probe.length === 1 && !probe[0]?.error && probe[0]?.result === previous.prefix) {
+    if (probe.length === 1 && !probe[0]?.error && probe[0]?.result === previous.prefix.value) {
       previous.expiresAt = Date.now() + ACLED_L1_TTL_MS;
       return previous;
     }

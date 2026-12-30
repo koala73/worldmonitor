@@ -205,13 +205,18 @@ function installPublication(value: unknown) {
   const commands: unknown[] = [];
   const mock = {
     redis, commands, failFull: false,
-    probe: () => Response.json([{ result: Buffer.from(redis.get(seedKey) ?? '').subarray(0, 1024).toString() }]),
+    probe: (end: number) => {
+      const bytes = Buffer.from(redis.get(seedKey) ?? '').subarray(0, end + 1);
+      // Plain REST JSON replaces each incomplete trailing byte separately.
+      const complete = new TextDecoder().decode(bytes, { stream: true });
+      return Response.json([{ result: complete + '\uFFFD'.repeat(bytes.length - Buffer.byteLength(complete)) }]);
+    },
   };
   globalThis.fetch = async (input, init) => {
     if (new URL(String(input)).pathname === '/pipeline') {
       const batch = JSON.parse(String(init?.body));
       commands.push(...batch);
-      if (batch[0][0] === 'GETRANGE') return mock.probe();
+      if (batch[0][0] === 'GETRANGE') return mock.probe(batch[0][3]);
       if (mock.failFull) return Response.json({}, { status: 503 });
     } else {
       commands.push(['GET', decodeURIComponent(new URL(String(input)).pathname.slice(5))]);
@@ -223,6 +228,29 @@ function installPublication(value: unknown) {
 
 const full = ['GET', seedKey];
 const range = ['GETRANGE', seedKey, 0, 1023];
+
+test('the probe ends before a split UTF-8 character and still detects a new publication', async () => {
+  const initial = publication();
+  const row = initial.data.events[0];
+  row.url = 'https://example.com/é/';
+  const urlEnd = Buffer.byteLength(JSON.stringify(initial).split(row.url)[0] + row.url);
+  row.url += 'x'.repeat(1022 - urlEnd) + '€';
+  assert.equal(Buffer.from(JSON.stringify(initial)).indexOf('€'), 1022);
+  const { redis, commands } = installPublication(initial);
+  await request();
+  now += 30_000;
+  assert.deepEqual((await request()).events, snapshot.events);
+  const aligned = ['GETRANGE', seedKey, 0, 1021];
+  assert.deepEqual(commands, [full, aligned]);
+
+  const changed = structuredClone(initial);
+  changed._seed.sourceVersion = `acled-hapi-pizzint:${crypto.randomUUID()}`;
+  changed.data.events[1].id = 'new-event';
+  redis.set(seedKey, JSON.stringify(changed));
+  now += 30_000;
+  assert.equal((await request()).events[0].id, 'new-event');
+  assert.deepEqual(commands, [full, aligned, aligned, full]);
+});
 
 test('one raw probe renews concurrent map filters and a new UUID at the same millisecond reloads once', async () => {
   const edge = { ...snapshot.events[0]!, country: 'Unmapped', location: { latitude: -90, longitude: 180 } };
