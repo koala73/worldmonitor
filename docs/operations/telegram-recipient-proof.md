@@ -16,6 +16,13 @@ in notification settings and follow the bot pairing link. A successful callback
 replaces the old destination with the update's chat ID. It preserves existing
 alert-rule channel choices; users can enable Telegram on their rules if needed.
 
+The digest worker counts each due rule that names such a row and reaches the
+channel lookup in the `ownershipMissingRules` field of
+`seed-meta:digest:last-run`. A due rule with no stories in its window is
+skipped before that lookup, so an absent count does not prove that no user
+needs to reconnect. The count is not a send failure and does not change the
+run's health status, because only the owner can repair it.
+
 ## Webhook registration
 
 Two-step pairing (#9113) requires **both** `message` (for `/start <token>`, which stages the chat and sends the inline **Confirm** button) and `callback_query` (for the **Confirm** tap, which claims the token and binds the chat). If `allowed_updates` omits `callback_query`, Telegram delivers `/start` and shows **Confirm**, then drops every **Confirm** tap silently (#11832).
