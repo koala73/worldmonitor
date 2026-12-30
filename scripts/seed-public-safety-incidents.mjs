@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { CBS, USGS, usIncidentSources } from './shared/us-public-safety-sources.js';
+import { CBS, USGS, isUsSource, usIncidentSources } from './shared/us-public-safety-sources.js';
 import { usLocality } from './shared/us-incident-evidence.mjs';
 import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
 import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
@@ -143,7 +143,7 @@ function eligibleReports(latest, sources, revoked, now) {
   const reports = [];
   const enabled = new Set(usIncidentSources().map(s => s.sourceId));
   for (const row of latest.values()) {
-    if ((row.sourceId === USGS || row.sourceId === CBS) && !enabled.has(row.sourceId)) continue;
+    if (isUsSource(row.sourceId) && !enabled.has(row.sourceId)) continue;
     if (row.sourceId === CBS && !usLocality(row.title)) continue;
     if (row.sourceId === USGS && row.eventLocation?.countryCode !== 'US') continue;
     const rights = row.rights;
@@ -315,7 +315,7 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   }
   const latest = new Map();
   // Read the same buckets the completed run wrote, including during rollback.
-  const hasUS = sources.has(USGS) || sources.has(CBS);
+  const hasUS = [...sources].some(isUsSource);
   // Seven rolling days intersect eight UTC dates. Scan one hash at a time via
   // bounded HSCAN pages so each REST response stays within Upstash's response cap.
   for (let offset = DAYS; offset >= 0; offset--) {

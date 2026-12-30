@@ -98,11 +98,11 @@ export const EXPECTED_INCIDENT_SOURCES: readonly ExpectedIncidentSource[] = Obje
     checkBudgetMs: CONTINUOUS_CHECK_BUDGET_MS,
     contentFreshnessBudgetMs: CONTINUOUS_CONTENT_BUDGET_MS,
   },
-  ...US_INCIDENT_SOURCES.map(({ sourceId, country, sourceClass }): ExpectedIncidentSource => {
+  ...US_INCIDENT_SOURCES.map(({ sourceId, country, sourceClass, expectedClasses }): ExpectedIncidentSource => {
     const official = sourceClass === 'official-civil-protection';
     return {
       sourceId, country, sourceClass,
-      classes: official ? ['hazard_weather'] : ['official_advisory', 'civil_unrest', 'security_threat', 'transport_disruption', 'infrastructure_outage', 'hazard_weather', 'industrial_accident', 'public_health', 'unknown'],
+      classes: expectedClasses as readonly IncidentClass[],
       infrequentNoticeSource: official,
       checkBudgetMs: official ? OFFICIAL_CHECK_BUDGET_MS : CONTINUOUS_CHECK_BUDGET_MS,
       contentFreshnessBudgetMs: official ? OFFICIAL_CONTENT_BUDGET_MS : CONTINUOUS_CONTENT_BUDGET_MS,
@@ -345,7 +345,7 @@ export function evaluateCountryCoverage(
 
 export function buildCoverageBreakdown(
   requestedCountries: readonly string[] | null,
-  euOnly: boolean,
+  _euOnly: boolean,
   categoriesFilter: readonly IncidentClass[],
   observations: ReadonlyMap<string, SourceCheckpointObservation>,
   filteredOut: FilteredOutSummary,
@@ -355,9 +355,7 @@ export function buildCoverageBreakdown(
 ): { summary: IncidentCoverageSummary; countries: CountryIncidentCoverage[]; upstreamUnavailable: boolean } {
   const targetCountries = requestedCountries !== null
     ? requestedCountries
-    : !euOnly && catalog.some(s => s.country === 'US')
-      ? [...EU27_COUNTRY_CODES, 'US']
-      : EU27_COUNTRY_CODES;
+    : EU27_COUNTRY_CODES;
 
   const countries = targetCountries.map((code) =>
     evaluateCountryCoverage(code, observations, nowMs, categoriesFilter, catalog),

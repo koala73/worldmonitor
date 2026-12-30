@@ -27,11 +27,13 @@ The unified incident API deduplicates multi-source public safety reports into ve
 
 ### Checking US pilot availability
 
-Call `GET /api/incidents/v1/get-incident-coverage?countries=US` first.
-Where enabled, the US pilot includes USGS earthquakes and may include selected
-local news. Coverage is partial even when the sources are healthy. An empty list
-does not establish that an area is safe. Use `countries=US` on the list and
-changes endpoints with the same filters throughout a sync. Omit `eu_only`.
+Call `GET /api/incidents/v1/get-incident-coverage?countries=US` first (omitting
+`countries` returns EU-27 coverage by default). Where enabled, the US pilot
+includes USGS earthquakes and may include selected local news. Coverage is
+partial even when the sources are healthy. An empty list does not establish that
+an area is safe. Use `countries=US` on the list and changes endpoints with the
+same filters throughout a sync, omitting `eu_only` (pass `eu_only=true` to
+exclude US events from unfiltered list or change queries).
 
 ### Reading the France pilot
 

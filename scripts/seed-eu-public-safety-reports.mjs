@@ -379,7 +379,7 @@ async function preloadActiveBuckets(nowMs, includeUS) {
   return { globalExistingById, sourceBytes, allBucketRows };
 }
 
-export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
+export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, maxBytes = RSS_MAX_BYTES) {
   try {
     let currentUrl = new URL(feedUrl);
     const permittedHosts = Array.isArray(allowedHosts) && allowedHosts.length > 0
@@ -403,7 +403,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       }
       if (proxy) {
         const result = await proxyUtils.proxyFetch(currentUrl.href, proxy, {
-          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: RSS_MAX_BYTES, truncateAtLimit: true,
+          headers, signal, timeoutMs: FETCH_TIMEOUT_MS, maxResponseBytes: maxBytes, truncateAtLimit: true,
         });
         if (result.ok) return { ok: true, xml: result.buffer.toString('utf8') };
         resp = new Response(null, { status: result.status, headers: { location: result.location } });
@@ -428,7 +428,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
     if (!resp || !resp.ok) return { ok: false, errorCode: `HTTP_${resp ? resp.status : 0}` };
     if (!resp.body) {
       const text = await resp.text();
-      return { ok: true, xml: text.length > RSS_MAX_BYTES ? text.slice(0, RSS_MAX_BYTES) : text };
+      return { ok: true, xml: text.length > maxBytes ? text.slice(0, maxBytes) : text };
     }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder('utf-8');
@@ -438,7 +438,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        const remaining = RSS_MAX_BYTES - totalBytes;
+        const remaining = maxBytes - totalBytes;
         if (remaining <= 0) {
           await reader.cancel();
           break;
@@ -446,7 +446,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
         const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
         chunks.push(decoder.decode(slice, { stream: true }));
         totalBytes += slice.byteLength;
-        if (totalBytes >= RSS_MAX_BYTES) {
+        if (totalBytes >= maxBytes) {
           await reader.cancel();
           break;
         }
@@ -469,13 +469,13 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null) {
 async function fetchPublisher(spec) {
   const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl, ...(spec.sections ?? [])];
   const feeds = await Promise.all(urls.map(url =>
-    fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts)));
+    fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts, spec.maxBytes)));
   let malformedItems = 0;
   const failedFeeds = [];
   const blocks = [];
   for (const [i, feed] of feeds.entries()) {
     const xml = feed.ok ? feed.xml.trim() : '';
-    if (spec.sourceId === USGS && feed.ok) {
+    if (spec.format === 'usgs-geojson' && feed.ok) {
       try {
         // USGS has one daily snapshot and no secondary sections.
         return { ok: true, ...usQuakes(xml), failedFeeds, malformedItems };
@@ -692,13 +692,13 @@ export async function seedEuPublicSafetyReports() {
         reject('outsidePilot');
         continue;
       }
-      const atLimit = seen.size >= MAX_BACKFILL_ITEMS && !(prior && (revisionId || spec.sourceId === CBS));
+      const atLimit = !prior && sourceStored >= MAX_BACKFILL_ITEMS;
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
       if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || atLimit) {
         reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
         continue;
       }
-      const day = (spec.country === 'US' ? 'us:' : '') + utcDay(clampedPubMs);
+      const day = (spec.bucketPrefix ?? '') + utcDay(clampedPubMs);
       if (seen.has(reportId)) { duplicateCount++; continue; }
       seen.add(reportId);
       const description = !spec.rights.snippetAllowed ? '' : isAtom

@@ -98,9 +98,16 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
   const { executeListIncidentChanges } = await import('../server/worldmonitor/incidents/v1/list-incident-changes.ts');
   const { executeGetIncidentCoverage } = await import('../server/worldmonitor/incidents/v1/get-incident-coverage.ts');
   published = store;
-  const { RedisIncidentDataSource } = await import('../server/worldmonitor/incidents/v1/store.ts');
+  const { RedisIncidentDataSource, resetIncidentSnapshotMemoForTests } = await import('../server/worldmonitor/incidents/v1/store.ts');
+  resetIncidentSnapshotMemoForTests();
+  t.after(resetIncidentSnapshotMemoForTests);
   const options = { nowMs: at, accessScope: { tier: 2, principalScope: 'fixture', commercialRedistributionAllowed: true },
     dataSource: new RedisIncidentDataSource() };
+  const defaultCoverage = await executeGetIncidentCoverage({}, options);
+  assert.ok(!defaultCoverage.countries.some(c => c.countryCode === 'US'));
+  assert.ok(!defaultCoverage.summary.detail.includes('limited US pilot'));
+  const defaultList = await executeListIncidents({}, options);
+  assert.equal(defaultList.incidents.length, 4);
   const query = { countries: ['US'] };
   const coverage = await executeGetIncidentCoverage(query, options);
   const advisory = await executeGetIncidentCoverage({ ...query, categories: ['official_advisory'] }, options);
@@ -174,6 +181,8 @@ test('CBS rules exclude court follow-ups while retaining current incidents', asy
     'Man convicted of robbery that left two killed during shooting in Chicago',
     'Man on trial for shooting in Chicago', 'Man convicted of shooting injured officer in Chicago',
     'Bomb threat evacuates courthouse as murder trial begins in Chicago',
+    'Courthouse shooting reported as murder trial begins in Chicago',
+    'Man previously convicted of robbery flees after shooting in Chicago',
     'Man convicted of robbery killed during shooting in Chicago',
     'Man convicted of robbery injured during shooting in Chicago',
     'Police investigate shooting in Chicago', 'Man previously convicted of robbery arrested after shooting in Chicago'];
@@ -184,8 +193,8 @@ test('CBS rules exclude court follow-ups while retaining current incidents', asy
     : '<rss><channel/></rss>');
   const incidents = await publish();
   assert.equal(rows().length, titles.length);
-  assert.equal(incidents.length, 5);
-  assert.deepEqual(incidents.flatMap(i => i.sources.map(s => s.originalTitle)).sort(), titles.slice(-5).sort());
+  assert.equal(incidents.length, 7);
+  assert.deepEqual(incidents.flatMap(i => i.sources.map(s => s.originalTitle)).sort(), titles.slice(-7).sort());
 });
 
 test('CBS corrections remove obsolete locations without retaining new out-of-scope stories', async t => {
@@ -274,4 +283,34 @@ test('USGS orders corrections by revision, moves day buckets and withdraws obsol
   metadata.count = 0;
   assert.equal((await run([])).length, 0);
   assert.equal((await run(original)).length, 0);
+});
+
+test('USGS swarm >100 events and >1.5 MiB GeoJSON payloads are not starved or truncated', async t => {
+  const now = Date.now();
+  const time = now - 60000;
+  let features = Array.from({ length: 105 }, (_, i) => ({
+    id: `us2026sw${String(i).padStart(3, '0')}`,
+    geometry: { type: 'Point', coordinates: [-121.97, 37.77] },
+    properties: { updated: time + i + 10, time, type: 'earthquake', mag: 3.0, place: 'San Ramon, CA' },
+  }));
+  // Add >1.6 MiB of non-US GeoJSON features to exceed the 1.5 MiB RSS_MAX_BYTES cap.
+  const paddingFeatures = Array.from({ length: 6500 }, (_, i) => ({
+    id: `fr2026pad${String(i).padStart(4, '0')}`,
+    geometry: { type: 'Point', coordinates: [140.0, 35.0] },
+    properties: { updated: time + 1, time, type: 'earthquake', mag: 2.6, place: 'Off the east coast of Honshu, Japan ' + 'x'.repeat(80) },
+  }));
+  const payloadBytes = Buffer.byteLength(JSON.stringify({ type: 'FeatureCollection', features: [...features, ...paddingFeatures] }), 'utf8');
+  assert.ok(payloadBytes > 1_500_000, `expected >1.5 MiB GeoJSON payload, got ${payloadBytes}`);
+  const { publish, rows } = retainedPilot(t, USGS, () => ({
+    type: 'FeatureCollection',
+    features: [...features, ...paddingFeatures],
+  }));
+
+  // Run 1 ingests the first 100 new US quakes (MAX_BACKFILL_ITEMS per run) without GeoJSON truncation.
+  await publish();
+  assert.equal(rows().length, 100);
+
+  // Run 2 keeps the 100 unchanged existing quakes at the top of the sort order; the remaining 5 must not be starved.
+  await publish();
+  assert.equal(rows().length, 105);
 });

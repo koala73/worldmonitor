@@ -91,11 +91,12 @@ function isEnglishCourtFollowup(title: string): boolean {
   // A trial can be the setting for a new emergency. Keep any court action
   // in the main clause, and ignore only the background trial clause.
   const main = title.split(/\b(?:as|while|during) (?:[a-z-]+ ){0,4}trial\b/, 1)[0]!;
-  const headline = /\b(?:evacuates?|evacuated|forces? evacuation|prompts? lockdown|injures?|kills?)\b/.test(main) ? main : title;
-  // Require a predicate boundary after the new status. In "shooting injured
-  // officer", injured modifies the victim and the conviction is still the news.
+  const headline = /\b(?:evacuates?|evacuated|forces? evacuation|prompts? lockdown|injures?|kills?|shooting|shots fired|opens? fire|fire|explosion|bomb threat|stabbing|attack)\b/.test(main) ? main : title;
+  // Require a predicate boundary after passive/past statuses so "shooting
+  // injured officer" stays a conviction story, while allowing active verbs
+  // ("shoots", "stabs", "attacks") where the prior conviction is background.
   return ENGLISH_COURT_FOLLOWUP_RE.test(headline.replace(
-    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)(?:$|[,.!?]| (?:in|during|after|following|at|by|for|on|near|outside|while|when)\b))/g,
+    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)(?:$|[,.!?]| (?:in|during|after|following|at|by|for|on|near|outside|while|when)\b)|(?:shoots?|stabs?|opens? fire|attacks?|flees?|escapes?)\b)/g,
     '',
   ));
 }
