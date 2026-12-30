@@ -305,7 +305,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 29.76,
     lon: -95.37,
     location: 'Texas, USA',
-    ...newsKeywords(places('houston'), 'nasa', 'spacex', topics('oil', 'energy'), places('texas'), 'exxon', 'chevron', topics('lng')),
+    ...newsKeywords(places('houston'), 'nasa', 'spacex', topics('oil', 'energy'), fallbackPlaces('texas'), 'exxon', 'chevron', topics('lng')),
     agencies: ['NASA', 'Energy Corps'],
     description: 'Energy sector HQ. NASA mission control. Space industry.',
     status: 'Monitoring',

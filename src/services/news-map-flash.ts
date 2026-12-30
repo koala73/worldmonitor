@@ -11,20 +11,25 @@ function flashText(text: string): string {
   return ` ${tokenizeForMatch(text).ordered.join(' ')} `;
 }
 
+// "Kyiv TV Tower" reads like an outlet, but it is where the story happened.
+const mediaSite = /\b(?:tower|station|building|headquarters|hq|studios?|cent(?:re|er))$/i;
+
 function flashHeadline({ title, publisher, source, link }: NewsItem): string {
   const outlet = publisher?.trim();
   // The RSS fallback has a feed label instead of the Google News publisher.
   // Split only once so a location before a repeated credit survives.
   const google = !outlet && /^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(link)
     ? splitGoogleNewsTitle(title).source : '';
-  const credit = outlet || google || source;
+  const known = outlet || google;
+  const credit = known || source;
   // Feeds disagree on a leading "The". With a known publisher, no other ending
   // is a credit: "Explosion reported - Kyiv TV Tower" keeps its place.
   const bare = credit.replace(/^the\s+/i, '');
   let headline = title;
   while (true) {
     const exact = [credit, bare, `The ${bare}`].reduce(withoutOwnSourceSuffix, headline);
-    const shorter = exact === headline && !outlet ? withoutPublisherCredit(headline) : exact;
+    const shorter = exact === headline && !known && !mediaSite.test(headline.trimEnd())
+      ? withoutPublisherCredit(headline) : exact;
     if (shorter === headline) return headline;
     headline = shorter;
   }

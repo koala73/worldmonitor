@@ -218,6 +218,20 @@ describe('headline scans over static keyword lists', () => {
     ]);
   });
 
+  it('keeps a site named like an outlet when no publisher is known', async () => {
+    expect(await flash([
+      'Explosion reported - Kyiv TV Tower',
+      'Fire crews respond - Kyiv Radio Station',
+      { ...item('Air raid sirens - Kyiv Today - Reuters', 2), link: 'https://news.google.com/rss/articles/sirens' },
+      'Air defenses intercept drones - Kyiv TV',
+    ])).toEqual([[50.45, 30.5], [50.45, 30.5], [50.45, 30.5]]);
+  });
+
+  it('prefers a named city over a US state', async () => {
+    expect(await flash(['Texas aid workers killed in Kyiv, Ukraine', 'Tornado damages homes across Texas']))
+      .toEqual([[50.45, 30.5], [29.76, -95.37]]);
+  });
+
   it('counts headlines with a keyword that belongs to the hotspot, not a topic alone', () => {
     vi.mocked(updateHotspotEscalation).mockClear();
     updateDeckHotspots(TITLES);
