@@ -184,6 +184,16 @@ export function createFleetAccumulator({
     for (const deployment of byService.get(id)) VIEWER_ACTIVE_DEPLOYMENTS.delete(deployment);
   };
 
+  // The newest deployment still serving takes over a retired Viewer baseline's
+  // marker, so neither a window of skipped pushes nor a later deployment that
+  // was removed can hide it. Rows from the retired snapshot do not qualify.
+  const markReplacement = (id, history) => {
+    if (VIEWER_ACTIVE_DEPLOYMENTS.has(newestRunning(history))) return;
+    const replacement = history.find((deployment) => isNewerRunning(id, deployment)
+      && !(staleActiveEvidence.has(id) && seenIds.get(id).get(deployment.id)?.viewerSawRunning));
+    if (replacement) VIEWER_ACTIVE_DEPLOYMENTS.add(replacement);
+  };
+
   const absorbDeployment = (node, { active = false } = {}) => {
     const id = node?.serviceId;
     if (!wanted.has(id)) return;
@@ -276,10 +286,7 @@ export function createFleetAccumulator({
       return {
         byService: new Map([...byService].map(([serviceId, deployments]) => {
           const history = orderByRecency(deployments);
-          // A replacement takes over the retired Viewer baseline's marker, so
-          // limitDeploymentHistory keeps it under a window of skipped pushes.
-          const running = newestRunning(history);
-          if (isNewerRunning(serviceId, running)) VIEWER_ACTIVE_DEPLOYMENTS.add(running);
+          markReplacement(serviceId, history);
           return [serviceId, history];
         })),
         // Exhausting the stream proves a service genuinely has no running

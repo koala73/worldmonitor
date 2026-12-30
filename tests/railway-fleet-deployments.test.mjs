@@ -1002,6 +1002,13 @@ describe('fleet read deadline', () => {
       assert.equal(newestRunning(deployments).meta.commitHash, 'fresh');
     });
 
+    it('keeps a serving replacement when a deployment after it was removed', async () => {
+      const replacement = { ...node('a', 'SUCCESS', '2026-08-02T10:00:00Z', 'fresh'), id: 'replacement-a' };
+      const removed = cliRow('removed-a', 'REMOVED', '2026-08-02T12:00:00Z', 'removed');
+      const deployments = await readAfterFleetSaw(replacement, { direct: [...skippedOnly, removed] });
+      assert.equal(newestRunning(deployments)?.meta.commitHash, 'fresh');
+    });
+
     it('drops the older active marker once a newer Viewer build starts running', async () => {
       const building = { ...node('a', 'BUILDING', '2026-08-04T12:10:00Z'), id: 'upload-a' };
       const running = { id: 'upload-a', status: 'SUCCESS', createdAt: '2026-08-04T12:10:00Z', meta: {} };
