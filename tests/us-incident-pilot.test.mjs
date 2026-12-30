@@ -166,7 +166,8 @@ function retainedPilot(t, source, feed) {
 
 test('CBS rules exclude court follow-ups while retaining current incidents', async t => {
   const titles = ['Man convicted of shooting in Chicago', 'Man sentenced to prison for shooting in Chicago',
-    'Man pleads guilty to shooting in Chicago', 'Police investigate shooting in Chicago'];
+    'Man pleads guilty to shooting in Chicago', 'Man previously convicted of robbery sentenced for shooting in Chicago',
+    'Police investigate shooting in Chicago', 'Man previously convicted of robbery arrested after shooting in Chicago'];
   const { publish, rows } = retainedPilot(t, CBS, path => path.startsWith('/chicago/')
     ? `<rss><channel>${titles.map((title, i) => `<item><title>${title}</title>
       <link>https://www.cbsnews.com/chicago/news/story-${i}/</link>
@@ -174,8 +175,8 @@ test('CBS rules exclude court follow-ups while retaining current incidents', asy
     : '<rss><channel/></rss>');
   const incidents = await publish();
   assert.equal(rows().length, titles.length);
-  assert.equal(incidents.length, 1);
-  assert.deepEqual(incidents[0].sources.map(s => s.originalTitle), [titles[3]]);
+  assert.equal(incidents.length, 2);
+  assert.deepEqual(incidents.flatMap(i => i.sources.map(s => s.originalTitle)).sort(), titles.slice(-2).sort());
 });
 
 test('CBS corrections remove obsolete locations without retaining new out-of-scope stories', async t => {
