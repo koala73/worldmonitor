@@ -132,6 +132,18 @@ test('a plan name alone is a shortcut but does not make unrelated questions pric
   }
 });
 
+test('free key questions explain paid API access and keep the named tier for follow-ups', () => {
+  assert.match(answerPricingQuestion('Are REST API keys free?', tiers).text, /REST keys require a paid plan.*API Starter/);
+  for (const [name, key] of [['API Starter', 'api'], ['API Business', 'apiBusiness']]) {
+    const answer = answerPricingQuestion(`Are ${name} keys free?`, tiers, 'proBusiness');
+    assert.equal(answer.href, '/pro#pricing');
+    assert.match(answer.text, /REST keys require a paid plan/);
+    assert.ok(answer.text.includes(name), answer.text);
+    assert.equal(answerPricingQuestion('And annually?', tiers, answer.plan).href, '/pro?billing=annual#plan-' + key);
+    assert.ok(answerPricingQuestion(`Is there a free ${name} trial?`, tiers).text.includes(name + ' trial'));
+  }
+});
+
 test('answers free-account limits and commercial licensing before offering the dashboard', () => {
   const paid = answerPricingQuestion('What license does Pro Business include?', tiers, 'api');
   assert.match(paid.text, /Pro Business costs.*commercial license/);
@@ -141,7 +153,6 @@ test('answers free-account limits and commercial licensing before offering the d
   const license = answerPricingQuestion('Can I use the free plan commercially?', tiers);
   assert.match(license.text, /Pro Business.*commercial license/);
   assert.equal(license.href, '/pro#pricing');
-  assert.match(answerPricingQuestion('Are REST API keys free?', tiers).text, /API Starter/);
   assert.equal(answerPricingQuestion('Is Slack free?', tiers).href, '/pro#pricing');
 });
 
