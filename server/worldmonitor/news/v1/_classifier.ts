@@ -191,6 +191,12 @@ const EXCLUSIONS = [
   'vacation', 'travel tips', 'life hack', 'self-care', 'wellness',
 ];
 
+// Whole-word match with an optional plural, so "sports" does not fire inside
+// "transports" or "dating" inside "consolidating".
+const EXCLUSION_RE = new RegExp(
+  `\\b(?:${EXCLUSIONS.map(ex => ex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/y$/, '(?:y|ie)')).join('|')})(?:e?s)?\\b`,
+);
+
 const SHORT_KEYWORDS = new Set([
   'war', 'coup', 'ban', 'vote', 'riot', 'riots', 'hack', 'talks', 'ipo', 'gdp',
   'virus', 'disease', 'flood',
@@ -348,7 +354,7 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
 export function classifyByKeyword(title: string, variant?: string): ClassificationResult {
   const lower = withoutNonThreatIdioms(title.toLowerCase());
 
-  if (EXCLUSIONS.some(ex => lower.includes(ex))) {
+  if (EXCLUSION_RE.test(lower)) {
     return { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' };
   }
 
