@@ -2840,11 +2840,13 @@ async function readStoryTracks(
   titleHashes: string[],
   deadlineAt = Number.POSITIVE_INFINITY,
   unread?: Set<string>,
+  recordsLabelHistory = true,
 ): Promise<Map<string, PreviousStoryTrack>> {
   if (titleHashes.length === 0) return new Map();
   // This cycle supplies lastSeen and the cluster's sourceCount. Adoption
   // reads lastSeen separately to check freshness. See derivePhase for #7081.
-  const fields = ['firstSeen', 'mentionCount', STORY_LABEL_FIELD];
+  const fields = ['firstSeen', 'mentionCount'];
+  if (recordsLabelHistory) fields.push(STORY_LABEL_FIELD);
   const commands = titleHashes.map(h => [
     'HMGET', STORY_TRACK_KEY(h), ...fields,
   ]);
@@ -2856,16 +2858,19 @@ async function readStoryTracks(
   const results = await runRedisPipeline(commands, false, timeoutMs);
   const map = new Map<string, PreviousStoryTrack>();
   for (let i = 0; i < titleHashes.length; i++) {
-    if (results.length !== titleHashes.length || results[i]?.error) {
+    const vals = results[i]?.result;
+    if (results.length !== titleHashes.length || results[i]?.error || !Array.isArray(vals)) {
       unread?.add(titleHashes[i]!);
       continue;
     }
-    const vals = results[i]?.result as (string | null)[] | null;
-    if (!vals || !vals[0]) continue; // firstSeen missing → new story
+    // A truncated reply can still supply lifecycle data, but a missing
+    // label slot is not the explicit null Redis returns for an unset field.
+    if (vals.length < fields.length) unread?.add(titleHashes[i]!);
+    if (!vals[0]) continue; // firstSeen missing → new story
     map.set(titleHashes[i]!, {
       firstSeen: Number(vals[0]),
       mentionCount: Number(vals[1] ?? 0),
-      ...(typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
+      ...(recordsLabelHistory && typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
     });
   }
   return map;
@@ -5156,8 +5161,9 @@ async function buildDigest(
     // produce accurate, current StoryMeta without a second Redis round-trip.
     const uniqueHashes = [...new Set(titleHashes)];
     const unreadTracks = new Set<string>();
+    const recordsLabelHistory = variant === 'full' && lang === 'en';
     trace?.mark('tracks');
-    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
+    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks, recordsLabelHistory)
       .catch(() => {
         for (const hash of uniqueHashes) unreadTracks.add(hash);
         return new Map<string, PreviousStoryTrack>();
@@ -5166,7 +5172,7 @@ async function buildDigest(
     // #9093 label history. Only full/en records it: the story:track row is
     // shared by every variant, and a variant that keeps fewer of a story's
     // feeds would flip the label back and forth.
-    const { labelByHash, labelChanges, labelCounts } = variant === 'full' && lang === 'en'
+    const { labelByHash, labelChanges, labelCounts } = recordsLabelHistory
       ? storyLabelChanges(allSliced, servableItems, storyTracks, now, unreadTracks)
       : { labelByHash: undefined, labelChanges: [], labelCounts: undefined };
     // #9213: every variant persists the verdict it served, for digest text.
