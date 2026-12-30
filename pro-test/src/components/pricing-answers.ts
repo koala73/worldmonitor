@@ -14,8 +14,8 @@ export interface PricingTier {
 const uses = {
   pro: 'Pro is for personal research by one person. It includes WM Analyst, alerts and scheduled digests.',
   proBusiness: 'Pro Business covers client work and employer reporting for one named user. It includes WM Analyst, a commercial license and report exports.',
-  api: 'API Starter includes REST keys, SDKs and API-managed webhooks for internal tools. Pro and Pro Business do not include REST keys.',
-  apiBusiness: 'API Business includes REST keys and SDKs for customer-facing products. Redistribution limits and data source licenses apply.',
+  api: 'API Starter includes REST keys, the Python SDK and API-managed webhooks for internal tools. Pro and Pro Business do not include REST keys.',
+  apiBusiness: 'API Business includes REST keys and the Python SDK for customer-facing products. Redistribution limits and data source licenses apply.',
 };
 const freeSummary = 'The free dashboard costs $0 and needs no account.';
 type Plan = keyof typeof uses;
@@ -48,16 +48,20 @@ function listPrice(tier: PricingTier, annual: boolean): string | undefined {
 // Match only published buying topics. The question never becomes a URL, a
 // request to WM Analyst or a checkout intent.
 export function answerPricingQuestion(question: string, tiers: PricingTier[], previous?: Plan): PricingAnswer {
-  const q = question.toLowerCase();
+  const q = question.trim().toLowerCase().replace(/\s+/g, ' ');
   // Match longer names first. "Free trial" and "free demo" describe offers, not tiers.
-  const planNames = /\b(pro business|pro|api starter|api business|free(?!\s+(trial|demo)\b)|enterprise)\b/g;
-  const names = new Set(q.match(planNames));
-  const topic = q.replace(planNames, ' ');
+  const planNames = /\b(pro business|pro|api starter|api business|free(?!\s+(trials?|demos?)\b)|enterprise)\b/g;
+  const mentions = q.match(planNames) ?? [];
+  const names = new Set(mentions);
+  const topic = q.replace(planNames, '#');
   const enterprise = names.has('enterprise');
   // "And" must join two tiers, not two properties like "free and available".
   const compareTiers = names.size > 1 && (/\b(compare|difference|vs|versus|between|than|or)\b/.test(q)
-    || (!enterprise && /#\s*(and|&)\s*#/.test(q.replace(planNames, '#'))));
-  const trial = /\b(trial|try|demo)\b/.test(q);
+    || (!enterprise && /#\s*(and|&)\s*#/.test(topic)));
+  // A directional upgrade selects the destination, even when the source is Free.
+  const upgrade = !compareTiers && mentions.length === 2 && /\bupgrad(e|ing) from # to #/.test(topic);
+  if (upgrade && names.size > 1) names.delete(mentions[0]);
+  const trial = /\b(trials?|try|demos?)\b/.test(q);
   // In "Are API Starter keys free?", free describes access to the named tier.
   if (!compareTiers && (names.size > 1 || trial) && !/\bfree (plan|tier|dashboard)\b/.test(q)) names.delete('free');
   // Neutral replies keep the selection. A comparison has no single named plan.
@@ -88,7 +92,7 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   const api = /\b(apis?|rest|sdks?|python|programmatic)\b/.test(topic)
     || (selected === apiPlan && /\bkeys?\b/.test(topic));
   const license = /\blicen[cs](es?|ing)\b/.test(q);
-  if (trial || /\bfree\b/.test(q)) {
+  if (trial || (!upgrade && /\bfree\b/.test(q))) {
     if (api || (!trial && selected === apiPlan)) {
       return compare('REST keys require a paid plan. ' + uses[apiPlan]);
     }
@@ -119,13 +123,14 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return compare(freeSummary + ' Use Pro for personal research, Pro Business for client work, API Starter for internal REST or SDK access and API Business for customer-facing apps.');
   }
 
-  // A bare name is a shortcut. Otherwise require a supported buying topic.
-  const shortcut = names.size === 1 && !/\w/.test(topic);
+  // Match a whole summary request so "Does Pro include refunds?" stays unsupported.
+  const summary = names.size === 1 && (!/\w/.test(topic)
+    || /^(what does # include|what('s| is) included (in|with) #|# features)[?.!]*$/.test(topic));
   let plan: Plan;
   if (/\b(redistribution|customer-facing)\b/.test(topic)) plan = 'apiBusiness';
   else if (api) plan = apiPlan;
   else if (work) plan = selected && selected !== 'pro' ? selected : 'proBusiness';
-  else if (shortcut || personal || license || analyst || integration || price || /^\s*plans?\s*[?.!]*$/.test(topic)) plan = selected ?? 'pro';
+  else if (upgrade || summary || personal || license || analyst || integration || price || /^[\s#]*plans?[\s#?.!]*$/.test(topic)) plan = selected ?? 'pro';
   else return compare('I can help with pricing, billing, licenses and integrations. Try “What does Pro cost?”');
 
   const tier = tiers.find(t => t.localeKey === plan);
@@ -134,8 +139,6 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   let details = uses[plan];
   if (analyst) {
     details = `${tier.name} includes WM Analyst in the Pro dashboard.`;
-  } else if (/\b(python|sdks?)\b/.test(q) && (plan === 'api' || plan === 'apiBusiness')) {
-    details = `${tier.name} includes the Python SDK and a REST API key. ${plan === 'api' ? 'Use it for internal tools.' : 'Customer-facing use is subject to redistribution limits.'}`;
   } else if (integration && (plan === 'pro' || plan === 'proBusiness')) {
     details = 'Pro and Pro Business support Slack, Teams, Discord, Telegram, email and webhooks for alerts and digests. Connect Claude or ChatGPT via OAuth MCP. REST keys and API-managed webhooks require an API plan.';
   }

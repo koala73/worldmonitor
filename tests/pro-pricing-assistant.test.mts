@@ -26,6 +26,21 @@ test('billing questions switch to a named plan and otherwise keep the selection'
   assert.equal(answerPricingQuestion('How do I subscribe?', tiers, initial.plan).plan, 'apiBusiness');
 });
 
+test('upgrades keep the destination for billing while comparisons clear it', () => {
+  for (const [source, target, key] of [
+    ['API Starter', 'API Business', 'apiBusiness'],
+    ['Pro', 'Pro Business', 'proBusiness'],
+    ['Free', 'API Starter', 'api'],
+  ]) {
+    const upgrade = answerPricingQuestion(`Can I upgrade from ${source} to ${target}?`, tiers, 'pro');
+    assert.equal(upgrade.plan, key);
+    assert.equal(answerPricingQuestion('And annually?', tiers, upgrade.plan).href, '/pro?billing=annual#plan-' + key);
+    const comparison = answerPricingQuestion(`Compare ${source} and ${target}`, tiers, upgrade.plan);
+    assert.equal(comparison.plan, undefined);
+    assert.equal(comparison.href, '/pro#pricing');
+  }
+});
+
 test('neutral replies carry the plan forward until a buyer changes or clears it', () => {
   const initial = answerPricingQuestion('Pro Business pricing?', tiers);
   const unsupported = answerPricingQuestion('Give me a stock forecast', tiers, initial.plan);
@@ -43,7 +58,7 @@ test('capability follow-ups retain compatible plans and allow explicit switches'
   const api = answerPricingQuestion('API Business pricing?', tiers);
   const sdk = answerPricingQuestion('Does it include Python SDK access?', tiers, api.plan);
   assert.equal(sdk.href, '/pro?billing=monthly#plan-apiBusiness');
-  assert.match(sdk.text, /API Business costs.*API Business includes the Python SDK/);
+  assert.match(sdk.text, /API Business costs.*API Business includes REST keys and the Python SDK/);
   assert.equal(answerPricingQuestion('API Starter pricing?', tiers, sdk.plan).plan, 'api');
   assert.match(answerPricingQuestion('Does it include WM Analyst?', tiers, sdk.plan).text, /API Business costs.*WM Analyst/);
 
@@ -110,6 +125,7 @@ test('free trial wording keeps the paid tier for the next billing question', () 
   const initial = answerPricingQuestion('Pro Business pricing?', tiers);
   for (const q of [
     'Does Pro Business have a free trial?', 'Is there a free trial?', 'Can I try it free?',
+    'Do you have free trials?', 'Are there free demos?', 'Does Pro Business have free trials or demos?',
     'Is there a free trial or demo?', 'Does Pro Business have a free trial or demo?',
   ]) {
     const trial = answerPricingQuestion(q, tiers, initial.plan);
@@ -124,12 +140,15 @@ test('free trial wording keeps the paid tier for the next billing question', () 
   assert.equal(free.plan, undefined);
 });
 
-test('a plan name alone is a shortcut but does not make unrelated questions pricing requests', () => {
+test('feature summaries use the named plan without answering unrelated questions', () => {
   for (const name of ['Pro', 'Pro Business', 'API Starter', 'API Business']) {
     const shortcut = answerPricingQuestion(name + '?', tiers);
     assert.ok(shortcut.href.startsWith('/pro?billing=monthly#plan-'), name);
     assert.equal(shortcut.plan, tiers.find(t => t.name === name)?.localeKey);
-    for (const q of ['Give me a stock forecast with ' + name, 'Does ' + name + ' offer refunds?']) {
+    for (const q of [`What does ${name} include?`, `What's included with ${name}?`, `${name} features`]) {
+      assert.deepEqual(answerPricingQuestion(q, tiers, 'api'), shortcut, q);
+    }
+    for (const q of ['Give me a stock forecast with ' + name, 'Does ' + name + ' offer refunds?', 'Does ' + name + ' include refunds?']) {
       assert.equal(answerPricingQuestion(q, tiers).href, '/pro#pricing', q);
     }
   }
