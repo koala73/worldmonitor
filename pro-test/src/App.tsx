@@ -40,6 +40,7 @@ import {
 } from './assets/dashboard-screenshot';
 import { ensureTurnstileScript } from './turnstile';
 import { VoiceCards } from './components/Voices';
+import { ProHeroPreview } from './components/ProHeroPreview';
 // The ?review= page replaces the whole view; if its chunk fails, offer the plan grid.
 const CheckoutReview = lazy(() => import('./components/CheckoutReview').catch(() => ({
   default: () => <main className="p-12 text-center">
@@ -457,75 +458,6 @@ const Navbar = () => {
 };
 
 /* ─── 1. Hero — Less noise, more signal ─── */
-const ProHeroPreview = () => (
-  <div className="mt-10 sm:mt-12 max-w-4xl mx-auto rounded-xl border border-wm-border bg-wm-card overflow-hidden text-left">
-    <div className="h-10 px-4 border-b border-wm-border bg-wm-bg flex items-center justify-between gap-3 font-mono text-xs text-wm-muted">
-      <span className="inline-flex items-center gap-2 min-w-0">
-        <span className="w-2 h-2 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-        <span className="truncate text-wm-text">World Monitor · {t('nav.pro')}</span>
-      </span>
-      <span className="hidden sm:block shrink-0 tabular-nums">
-        {depthProofStats.providers.toLocaleString('en-US')} {t('welcome.depth.s3l')} · {depthProofStats.mcpTools} {t('welcome.depth.s12l')}
-      </span>
-    </div>
-    <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-wm-border">
-      <div className="p-5 sm:p-6 min-w-0">
-        <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-3">
-          <span className="truncate">{t('pillars.askIt')}</span>
-          <span className="shrink-0">{t('proShowcase.oneKey')}</span>
-        </div>
-        <div className="rounded-lg bg-wm-raised border border-wm-border px-3.5 py-2.5 text-sm text-wm-text leading-snug">
-          {t('welcome.agents.termQuery')}
-        </div>
-        <div className="mt-4 space-y-2.5 text-xs font-mono">
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#febc2e] shrink-0" aria-hidden="true" />
-              <span className="truncate tabular-nums">{depthProofStats.chokepoints} · {t('welcome.live.cardChokepoints')}</span>
-            </span>
-            <span className="text-wm-muted shrink-0">AISStream · UCDP</span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-wm-green shrink-0" aria-hidden="true" />
-              <span className="truncate">{t('welcome.live.cardMarkets')}</span>
-            </span>
-            <span className="text-wm-muted shrink-0">Finnhub · FRED</span>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 text-wm-text min-w-0 truncate">
-              <span className="w-1.5 h-1.5 rounded-full bg-wm-muted shrink-0" aria-hidden="true" />
-              <span className="truncate tabular-nums">{depthProofStats.hotspots} · {t('welcome.depth.s10l')}</span>
-            </span>
-            <span className="text-wm-muted shrink-0">GDELT · OpenSky</span>
-          </div>
-        </div>
-      </div>
-      <div className="divide-y divide-wm-border min-w-0">
-        <div className="p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
-            <span className="truncate">{t('pillars.subscribeIt')}</span>
-            <span className="shrink-0">AES-256</span>
-          </div>
-          <div className="text-sm text-wm-text leading-snug">
-            {t('deliveryDesk.channels')}
-          </div>
-        </div>
-        <div className="p-5 sm:p-6">
-          <div className="flex items-center justify-between gap-2 font-mono text-xs text-wm-muted mb-2.5">
-            <span className="truncate">{t('pillars.buildOnIt')}</span>
-            <span className="shrink-0 tabular-nums">{depthProofStats.mcpTools} {t('welcome.depth.s12l')}</span>
-          </div>
-          <div className="font-mono text-xs space-y-1.5 text-wm-muted">
-            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_chokepoint_status</div>
-            <div className="truncate"><span className="text-wm-green" aria-hidden="true">●</span> get_country_risk</div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
 const Hero = ({ srLead }: { srLead?: string }) => {
   const { user, isLoaded, signedIn } = useClerkUser();
   const { isPro, isChecked } = useProEntitlement();

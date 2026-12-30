@@ -129,6 +129,10 @@ KEY_OVERRIDES = {
         "faq.q5": {
             "這隻": "這只",
         },
+        # 电网 + 关键 straddles 网关, which OpenCC s2twp rewrites to 閘道器.
+        "heroPreview.briefCyber": {
+            "電閘道器鍵": "電網關鍵",
+        },
     },
 }
 
