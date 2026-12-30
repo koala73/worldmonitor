@@ -9,7 +9,8 @@
 //
 // A test is selected when it changed, when its source names a changed path, or
 // when its static, dynamic, template-literal or tsconfig-aliased (`@/…`) imports
-// reach a changed file.
+// reach a changed file. A file under tests/helpers/ that names a changed path
+// is treated as changed, so the tests that import it are selected.
 // Changes to the install, TypeScript config or the runner select every file. A
 // package.json edit that only touches npm scripts (other than the data-test
 // ones) or the version installs nothing, so it selects the tests that name
@@ -183,7 +184,17 @@ export function selectRelatedTests({ root = ROOT, changed, inventory, manifestSc
     }
   }
   const affected = new Set(changed);
-  const frontier = [...changed];
+  for (const file of seen) {
+    if (!file.startsWith('tests/helpers/')) continue;
+    const text = read(file);
+    for (const needle of needles) {
+      if (namesPath(text, needle)) {
+        affected.add(file);
+        break;
+      }
+    }
+  }
+  const frontier = [...affected];
   while (frontier.length) {
     for (const importer of importers.get(frontier.pop()) ?? []) {
       if (!affected.has(importer)) {
