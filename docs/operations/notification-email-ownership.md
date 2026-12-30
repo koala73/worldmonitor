@@ -25,6 +25,11 @@ flow. Reconnection replaces that user's email row with a proven destination.
 Other notification channel types remain unchanged. A future bulk re-verification
 would require a separately approved plan using authoritative ownership proof.
 
+The digest worker counts each due rule that names such a row in the
+`ownershipMissingRules` field of `seed-meta:digest:last-run`. That count is
+not a send failure and does not change the run's health status, because only
+the owner can repair it.
+
 ## Deployment and acceptance (requires separate authorization)
 
 1. Ensure `CLERK_SECRET_KEY` for the same Clerk instance is available to Convex.

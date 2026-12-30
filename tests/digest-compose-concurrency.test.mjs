@@ -129,20 +129,25 @@ test('a user without channel ownership neither crashes the tick nor changes the 
   ]);
   for (const { stats } of [quietRun, busyRun, outage]) assert.equal(stats.maxComposing, 2);
 
-  // Nobody else due: the tick stays green and health still reports the user.
+  // Nobody else due: the tick stays green and health counts the user apart
+  // from delivery failures.
   assert.deepEqual(quietRun.stats.briefs, quietOk.stats.briefs);
   assert.deepEqual(quietRun.stats.emails, {});
-  assert.equal(quietRun.stats.runMeta.errorReason, 'send_failed:1:sent:0');
+  assert.equal(quietRun.stats.runMeta.status, 'ok');
+  assert.equal(quietRun.stats.runMeta.errorReason, undefined);
+  assert.equal(quietRun.stats.runMeta.ownershipMissingRules, 1);
 
   // Others due: each gets the mail they would have got, and is counted once.
   assert.deepEqual(busyRun.stats.briefs, busyOk.stats.briefs);
   const { 'user_unowned@example.com': unsent, ...others } = busyOk.stats.emails;
   assert.ok(unsent);
   assert.deepEqual(busyRun.stats.emails, others);
-  assert.equal(busyRun.stats.runMeta.errorReason, 'send_failed:1:sent:2');
+  assert.equal(busyRun.stats.runMeta.status, 'ok');
+  assert.equal(busyRun.stats.runMeta.ownershipMissingRules, 1);
 
   // A real failure beside it still fails a tick that sent nothing.
-  assert.equal(outage.stats.runMeta.errorReason, 'send_failed:2:sent:0');
+  assert.equal(outage.stats.runMeta.errorReason, 'send_failed:1:sent:0');
+  assert.equal(outage.stats.runMeta.ownershipMissingRules, 1);
 });
 
 test('one user\'s failed store leaves the others unchanged and is counted', async () => {
