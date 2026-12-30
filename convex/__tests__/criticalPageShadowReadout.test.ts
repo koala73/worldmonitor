@@ -8,6 +8,7 @@ import {
   parsePageShadowRow,
 } from "../readouts/adapters/redisShadow";
 import { renderDailyDigestEmail } from "../readouts/renderDigest";
+import type { DigestRenderedData } from "../readouts/types";
 import {
   PAGE_SHADOW_QUESTION_SET,
   criticalPageShadowSpec,
@@ -242,11 +243,18 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.detailSlots.some((s) => s.kind === "list" && s.title.includes("only today's path"))).toBe(true);
     expect(ev.detailSlots.some((s) => s.kind === "list" && s.title.includes("only models page"))).toBe(true);
 
-    const html = renderDailyDigestEmail({
+    const digestInput: DigestRenderedData = {
       date: "2027-01-05",
       generatedAt: BASE_NOW,
       subject: "[WM] Daily readout 2027-01-05",
-      counts: { readyToClose: 0, alerts: 0, broken: 0, active: 1 },
+      counts: {
+        readyToClose: 0,
+        kill: 0,
+        broken: 0,
+        guardrailAlerts: 0,
+        inconclusiveAction: 0,
+        running: 1,
+      },
       activeRows: [
         {
           experimentId: ev.experimentId,
@@ -273,12 +281,14 @@ describe("criticalPageShadow readout spec", () => {
           title: criticalPageShadowSpec.title,
           linkedIssue: criticalPageShadowSpec.linkedIssue,
           verdict: ev.verdict,
+          phase: ev.phase,
           period: ev.period,
           evaluatedAt: ev.evaluatedAt,
           slots: ev.detailSlots,
         },
       ],
-    });
+    };
+    const html = renderDailyDigestEmail(digestInput);
     expect(html.html).toContain("Critical headline page shadow");
     expect(html.html).toContain("Today only recap");
     expect(html.html).toContain("Models only blackout");
@@ -351,14 +361,19 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.immediateAlerts[0]?.eventKey).toBe("critical_page_shadow_loss_over_5pct");
   });
 
-  test("flags ready to export and score after 14 days without false stall alert", () => {
+  test("flags ready to export and score after normal 14-day expiry (span slightly under 14d) without false stall alert", () => {
+    // Started Dec 21 at 08:00Z, ended Jan 4 at 00:00Z (13.67d span); evaluated on Jan 5
+    // after collection naturally stopped at NEWS_PAGE_SHADOW_UNTIL.
     const ev = evaluateCriticalPageShadow(
       okSnap({
         rows: [
-          makeRow({ title: "Start story", at: BASE_NOW - 15 * DAY_MS }),
-          makeRow({ title: "End story", at: BASE_NOW - 1 * DAY_MS, llm: "high", jev: PAGE, gemini: PAGE }),
+          makeRow({ title: "Start story", at: Date.parse("2026-12-21T08:00:00Z") }),
+          makeRow({ title: "End story", at: Date.parse("2027-01-03T23:55:00Z"), llm: "high", jev: PAGE, gemini: PAGE }),
         ],
-        days: [{ day: "2026-12-21", asked: 280000, failed: 500, skipped: 100 }],
+        days: [
+          { day: "2026-12-21", asked: 12000, failed: 20, skipped: 0 },
+          { day: "2027-01-03", asked: 20000, failed: 30, skipped: 10 },
+        ],
         totalAsked: 280000,
         totalFailed: 500,
         totalSkipped: 100,
@@ -373,6 +388,29 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.needsAction).toBe(true);
     expect(ev.nextAction).toContain("report-critical-page-shadow.mjs --export");
     expect(ev.guardrails.find((g) => g.id === "stalled_ingestion")?.triggered).toBe(false);
+  });
+
+  test("surfaces partial or malformed Redis reads as needsAction with an explicit warning slot", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [makeRow({ title: "Day 1", at: BASE_NOW - 2 * DAY_MS })],
+        days: [
+          { day: "2027-01-03", asked: 20000, failed: 10, skipped: 0 },
+          { day: "2027-01-04", asked: 20000, failed: 10, skipped: 0 },
+        ],
+        totalAsked: 40000,
+        totalFailed: 20,
+        totalSkipped: 0,
+        listLength: 25000,
+        truncated: true,
+        malformedRows: 3,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
+
+    expect(ev.needsAction).toBe(true);
+    expect(ev.guardrails.find((g) => g.id === "truncated_read")?.triggered).toBe(true);
+    expect(ev.detailSlots[0]).toMatchObject({ kind: "alert_card", label: "Partial shadow read", severity: "amber" });
   });
 
   test("returns BROKEN when Redis credentials are missing", async () => {

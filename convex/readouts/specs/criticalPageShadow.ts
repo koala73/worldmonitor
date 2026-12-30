@@ -204,16 +204,29 @@ export function evaluateCriticalPageShadow(
   const lossOverCap = lossShare > PAGE_SHADOW_MAX_LOSS_SHARE;
 
   const firstDay = snap.days.find((d) => d.asked > 0)?.day ?? null;
+  const calendarDaysSinceStart =
+    firstDay !== null
+      ? Math.max(0, Math.floor((Date.parse(`${opts.date}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) / DAY_MS))
+      : 0;
+  const daysWithData = snap.days.filter((d) => d.asked > 0).length;
+  // A 14-day trial that starts mid-day and stops at NEWS_PAGE_SHADOW_UNTIL has
+  // a headline span slightly under 14.0d (e.g. 13.7d), so also treat the trial
+  // as ready once 14 calendar days have elapsed since its first active day (or
+  // 14 active UTC days were recorded) with at least MIN_DAYS of headline span.
+  const readyToScore =
+    daysElapsed >= PAGE_SHADOW_TARGET_DAYS ||
+    (daysElapsed >= PAGE_SHADOW_MIN_DAYS &&
+      (calendarDaysSinceStart >= PAGE_SHADOW_TARGET_DAYS || daysWithData >= PAGE_SHADOW_TARGET_DAYS));
+
   const yesterday = addUtcDays(opts.date, -1);
   const yesterdayCounts = snap.days.find((d) => d.day === yesterday);
   const stalled =
+    !readyToScore &&
     firstDay !== null &&
     yesterday >= firstDay &&
-    daysElapsed < PAGE_SHADOW_TARGET_DAYS &&
     (yesterdayCounts?.asked ?? 0) === 0;
 
   const hasReadIssue = snap.truncated || snap.malformedRows > 0;
-  const readyToScore = daysElapsed >= PAGE_SHADOW_TARGET_DAYS;
 
   const lowered = matched.filter(
     (row) => row.guarded && row.llm === "critical" && pageDecision(row) !== null,
@@ -292,10 +305,23 @@ export function evaluateCriticalPageShadow(
         ? "Trial reached >=7d and stopped receiving rows; export & score or check NEWS_PAGE_SHADOW_UNTIL"
         : "Check ais-relay [page-shadow] logs and NEWS_PAGE_SHADOW_UNTIL";
   } else if (hasReadIssue) {
+    needsAction = true;
     cause = guardrails[2]!.summary;
+    nextAction = "Inspect classify:page-shadow:v1 list size or malformed rows before scoring";
   }
 
-  const detailSlots: DetailSlot[] = [
+  const detailSlots: DetailSlot[] = [];
+  if (hasReadIssue) {
+    detailSlots.push({
+      kind: "alert_card",
+      label: "Partial shadow read",
+      severity: "amber",
+      lines: [
+        `Disagreement counts below are partial: ${guardrails[2]!.summary}.`,
+      ],
+    });
+  }
+  detailSlots.push(
     {
       kind: "facts",
       accent: lossOverCap ? "red" : stalled || hasReadIssue ? "amber" : "green",
@@ -328,7 +354,7 @@ export function evaluateCriticalPageShadow(
       ],
       note: `${matched.length.toLocaleString("en-US")} unique titles logged (${groups.failed.length} without model decision). Final verdict requires blind two-labeller scoring via report-critical-page-shadow.mjs.`,
     },
-  ];
+  );
 
   if (snap.days.length > 0) {
     const recentDays = [...snap.days].reverse().slice(0, DAILY_TABLE_LIMIT);
