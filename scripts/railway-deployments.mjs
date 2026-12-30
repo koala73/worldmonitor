@@ -83,6 +83,16 @@ export function newestRunning(orderedDeployments) {
 }
 
 /**
+ * Whether a record shows a deployment that started serving at or after `since`.
+ * REMOVED proves only that it once ran, not that it replaced anything.
+ */
+function isServingSince(deployment, since) {
+  return deployment?.status !== 'REMOVED'
+    && RUNNING_STATUSES.includes(deployment?.status)
+    && createdAtMs(deployment) >= since;
+}
+
+/**
  * Keep the requested recent-event window plus an older running baseline.
  *
  * A busy service can have `window` newer SKIPPED records. Dropping the next
@@ -152,9 +162,9 @@ export function createFleetAccumulator({
     else covered.delete(serviceId);
   };
 
-  const isNewerRunning = (id, node) => node?.status !== 'REMOVED'
-    && RUNNING_STATUSES.includes(node?.status)
-    && createdAtMs(node) >= (newestActiveAt.get(id) ?? Number.POSITIVE_INFINITY);
+  const isNewerRunning = (id, node) => (
+    isServingSince(node, newestActiveAt.get(id) ?? Number.POSITIVE_INFINITY)
+  );
   const dropActiveEvidence = (id) => {
     staleActiveEvidence.add(id);
     for (const deployment of byService.get(id)) VIEWER_ACTIVE_DEPLOYMENTS.delete(deployment);
@@ -166,10 +176,8 @@ export function createFleetAccumulator({
     const deployments = byService.get(id);
     const seen = seenIds.get(id);
     const known = seen.get(node?.id);
-    const viewerSawRunning = Boolean(known?.active)
-      && RUNNING_STATUSES.includes(deployments[known.index]?.status);
     if (!active
-      && !viewerSawRunning
+      && !known?.viewerSawRunning
       && activeEvidenceServices.has(id)
       && isNewerRunning(id, node)) {
       // A deployable record newer than the earlier Viewer snapshot can be a
@@ -186,18 +194,23 @@ export function createFleetAccumulator({
         // The active projection is read first. The later fleet stream can
         // carry the same deployment after BUILDING became FAILED/SUCCESS, so
         // replace only that older snapshot. Repeated fleet records stay
-        // newest-first and the first one wins.
-        if (!active && known.active) {
+        // newest-first and the first one wins, even when it matches the
+        // snapshot and so stays active.
+        if (!active && known.fromViewer) {
           const preserveActive = !staleActiveEvidence.has(id)
             && deployments[known.index]?.status === node?.status;
           if (preserveActive) VIEWER_ACTIVE_DEPLOYMENTS.add(node);
           deployments[known.index] = node;
-          seen.set(node.id, { index: known.index, active: preserveActive });
+          seen.set(node.id, { ...known, fromViewer: false });
           refreshCoverage(id);
         }
         return;
       }
-      seen.set(node.id, { index: deployments.length, active });
+      seen.set(node.id, {
+        index: deployments.length,
+        fromViewer: active,
+        viewerSawRunning: active && RUNNING_STATUSES.includes(node.status),
+      });
     }
     if (active) VIEWER_ACTIVE_DEPLOYMENTS.add(node);
     deployments.push(node);
@@ -286,5 +299,14 @@ export function withActiveDeployments(deployments, activeDeployments, {
   // read last. `railway deployment list` rows carry no serviceId.
   accumulator.absorb([...deployments, ...fleetDeployments]
     .map((deployment) => ({ ...deployment, serviceId })));
-  return limitDeploymentHistory(accumulator.result().byService.get(serviceId), window);
+  const history = accumulator.result().byService.get(serviceId);
+  const limited = limitDeploymentHistory(history, window);
+  // A replacement that only the fleet stream saw retires the Viewer baseline,
+  // so it has to survive a window full of skipped pushes in its place.
+  const newestActiveAt = activeDeployments.length > 0
+    ? Math.max(...activeDeployments.map(createdAtMs))
+    : Number.POSITIVE_INFINITY;
+  const running = newestRunning(history);
+  if (isServingSince(running, newestActiveAt) && !limited.includes(running)) limited.push(running);
+  return limited;
 }

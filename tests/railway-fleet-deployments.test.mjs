@@ -32,6 +32,7 @@ import {
   createFleetAccumulator,
   limitDeploymentHistory,
   newestRunning,
+  withActiveDeployments,
 } from '../scripts/railway-deployments.mjs';
 
 const HEAD_AT = Date.parse('2026-08-04T12:00:00.000Z');
@@ -942,9 +943,24 @@ describe('fleet read deadline', () => {
       assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
     });
 
-    it('does not restore a snapshot whose own status the fleet stream saw change', async () => {
-      const deployments = await readAfterFleetSaw({ ...active, status: 'FAILED' });
-      assert.equal(newestRunning(deployments), undefined);
+    for (const status of ['FAILED', 'REMOVED']) {
+      it(`does not restore a snapshot the fleet stream saw become ${status}`, async () => {
+        const deployments = await readAfterFleetSaw({ ...active, status });
+        assert.equal(newestRunning(deployments), undefined);
+      });
+    }
+
+    it('keeps a fleet-only replacement that is older than the whole direct window', async () => {
+      const replacement = { ...node('a', 'SUCCESS', '2026-08-02T10:00:00Z', 'fresh'), id: 'replacement-a' };
+      const deployments = await readAfterFleetSaw(replacement);
+      assert.equal(newestRunning(deployments)?.meta.commitHash, 'fresh');
+      assert.equal(deployments.length, 51, 'the refusal evidence stays alongside the baseline');
+    });
+
+    it('does not let an earlier fleet row replace a direct row that matches the snapshot', async () => {
+      const unchanged = cliRow(active.id, active.status, active.createdAt, 'serving');
+      const deployments = await readAfterFleetSaw({ ...active, status: 'CRASHED' }, { direct: [...skippedOnly, unchanged] });
+      assert.equal(newestRunning(deployments)?.status, 'SUCCESS');
     });
 
     it('prefers the direct read when both reads hold the same deployment', async () => {
@@ -964,6 +980,17 @@ describe('fleet read deadline', () => {
     it('keeps the snapshot when a newer deployment was only ever seen removed', async () => {
       const removed = cliRow('removed-a', 'REMOVED', '2026-08-04T12:30:00Z', 'removed');
       const { deployments } = await readFallback([removed, ...skippedOnly], [active]);
+      assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
+    });
+
+    it('keeps the other active deployment when one of two Viewer deployments crashes', () => {
+      const newer = { ...node('a', 'SUCCESS', '2026-08-02T10:00:00Z', 'newer'), id: 'newer-a' };
+      const crashed = cliRow(newer.id, 'CRASHED', newer.createdAt, 'newer');
+      const deployments = withActiveDeployments([...skippedOnly, crashed], [newer, active], {
+        serviceId: 'a',
+        window: 50,
+        fleetDeployments: [newer],
+      });
       assert.equal(newestRunning(deployments).meta.commitHash, 'serving');
     });
 
