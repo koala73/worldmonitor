@@ -10,9 +10,11 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { getVesselSnapshot } from '../server/worldmonitor/maritime/v1/get-vessel-snapshot.ts';
+import { relayChokepointLacksAisCoverage } from '../shared/ais-coverage-gaps.js';
 
 const MINUTE = 60_000;
 const originalFetch = globalThis.fetch;
@@ -100,5 +102,39 @@ describe('relay chokepoint names', () => {
     for (const name of ['Strait of Hormuz', 'Suez Canal', 'Bab el-Mandeb Strait']) {
       assert.ok(table.includes(`name: '${name}'`), `relay CHOKEPOINTS still names '${name}'`);
     }
+  });
+});
+
+// The relay is where the disruptions are produced, and the military CII seeder
+// reads them from it directly, so the relay must drop them too.
+describe('relay detectDisruptions at chokepoints without AIS coverage', () => {
+  const relay = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
+  const lift = (name: string) => {
+    const match = relay.match(new RegExp(`function ${name}\\([\\s\\S]*?\\) \\{[\\s\\S]*?\\n\\}`));
+    assert.ok(match, `${name}() in scripts/ais-relay.cjs`);
+    return match[0];
+  };
+  const chokepoints = relay.match(/const CHOKEPOINTS = \[[\s\S]*?\n\];/)?.[0];
+  assert.ok(chokepoints, 'CHOKEPOINTS in scripts/ais-relay.cjs');
+
+  const detect = (sources: string[]) => {
+    const api = runInNewContext(`${chokepoints}\n${lift('detectDisruptions')}\n({ CHOKEPOINTS, detectDisruptions })`, {
+      Date, Math,
+      chokepointBuckets: { get: () => ({ size: 68 }) },
+      countDarkShips: () => 0,
+      getAisSources: () => sources,
+      relayChokepointLacksAisCoverage,
+    });
+    return { all: api.CHOKEPOINTS.map((c: { name: string }) => c.name), found: api.detectDisruptions().map((d: { name: string }) => d.name) };
+  };
+
+  it('drops Hormuz, Suez and Bab el-Mandeb when Pelyr is the only feed', () => {
+    const { all, found } = detect(['pelyr']);
+    assert.deepEqual(found, all.filter((name: string) => !['Strait of Hormuz', 'Suez Canal', 'Bab el-Mandeb Strait'].includes(name)));
+  });
+
+  it('keeps every chokepoint while another feed covers them', () => {
+    const { all, found } = detect(['pelyr', 'aisstream']);
+    assert.deepEqual(found, all);
   });
 });

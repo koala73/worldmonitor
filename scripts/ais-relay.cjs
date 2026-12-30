@@ -190,6 +190,7 @@ const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
 const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const { classifyVesselType } = require('../shared/ais-vessel-type.js');
+const { relayChokepointLacksAisCoverage } = require('../shared/ais-coverage-gaps.js');
 const {
   POSTURE_THEATERS,
   calculateTheaterPostures: scoreTheaterPostures,
@@ -319,8 +320,8 @@ const MAX_VESSEL_HISTORY = safeInt(process.env.AIS_MAX_VESSEL_HISTORY, 20000, 10
 // Last fixes for the dark-ship check, kept for LAST_FIX_RETENTION_MS. A worldwide
 // feed sends ~44,000 distinct ships every 6 minutes, so a 20,000 cap kept under
 // 3 minutes of fixes and no return after an hour of silence could ever be seen.
-// About 100 bytes per entry, so the default costs ~30 MB at the cap.
-const MAX_LAST_FIX = safeInt(process.env.AIS_MAX_LAST_FIX, 300_000, 1000);
+// About 100 bytes per entry, so the default costs ~50 MB at the cap.
+const MAX_LAST_FIX = safeInt(process.env.AIS_MAX_LAST_FIX, 500_000, 1000);
 const MAX_DENSITY_CELLS = 5000;
 const MEMORY_CLEANUP_THRESHOLD_GB = (() => {
   const n = Number(process.env.RELAY_MEMORY_CLEANUP_GB);
@@ -11588,9 +11589,10 @@ const vesselHistory = new Map();
 // cleanupAggregates prunes and caps it from the front without sorting.
 const vesselLastFixSeen = new Map();
 const LAST_FIX_RETENTION_MS = 6 * 60 * 60 * 1000; // 6h — 6× GAP_THRESHOLD
-// When MAX_LAST_FIX last evicted a fix under GAP_THRESHOLD old. A ship whose fix
-// was evicted that young can return unseen, so the dark-ship count is short.
-let lastFixCapShortfallAt = 0;
+// Until when a MAX_LAST_FIX eviction can still hide a dark-ship return: an
+// evicted ship's return would have counted until its fix aged out of
+// LAST_FIX_RETENTION_MS, and a return counts for 10 minutes after it arrives.
+let lastFixCapBlindUntil = 0;
 const densityGrid = new Map();
 const candidateReports = new Map();
 // Parallel store for tanker (AIS ship type 80-89) position reports — populated
@@ -12044,7 +12046,7 @@ function cleanupAggregates() {
     const expired = fix.at < lastFixCutoff;
     if (!expired && vesselLastFixSeen.size <= MAX_LAST_FIX) break;
     vesselLastFixSeen.delete(mmsi);
-    if (!expired && now - fix.at < GAP_THRESHOLD) lastFixCapShortfallAt = now;
+    if (!expired) lastFixCapBlindUntil = Math.max(lastFixCapBlindUntil, fix.at + LAST_FIX_RETENTION_MS + 10 * 60 * 1000);
   }
   // Hard cap: keep the most recent vessel histories.
   evictMapByTimestamp(vesselHistory, MAX_VESSEL_HISTORY, (history) => history[history.length - 1] || 0);
@@ -12162,8 +12164,13 @@ function detectDisruptions() {
   const disruptions = [];
   const now = Date.now();
 
+  // A box around a strait no active feed covers still catches ships near it
+  // (Dubai and Fujairah for Hormuz), so its count is not a count of the strait.
+  const sources = getAisSources();
+
   // O(chokepoints) using pre-built spatial buckets instead of O(chokepoints × vessels)
   for (const chokepoint of CHOKEPOINTS) {
+    if (relayChokepointLacksAisCoverage(chokepoint.name, sources)) continue;
     const bucket = chokepointBuckets.get(chokepoint.name);
     const vesselCount = bucket ? bucket.size : 0;
 
@@ -12446,10 +12453,10 @@ async function seedAisGaps() {
     console.log(`[AisGaps] Skipping publish: AIS positions not fresh (ageMs=${getAisPositionFreshness(now).positionAgeMs})`);
     return;
   }
-  // A ship whose last fix the cap evicted under an hour old returns unseen for up
-  // to an hour after the eviction, plus the 10-minute counting window.
-  if (now - lastFixCapShortfallAt < GAP_THRESHOLD + 10 * 60 * 1000) {
-    console.warn(`[AisGaps] Skipping publish: the last-fix cap (${MAX_LAST_FIX}) dropped ships under an hour old; raise AIS_MAX_LAST_FIX`);
+  // A ship the last-fix cap evicted can return unseen until its fix would have
+  // aged out, so the count is short until then.
+  if (now < lastFixCapBlindUntil) {
+    console.warn(`[AisGaps] Skipping publish: the last-fix cap (${MAX_LAST_FIX}) evicted ships whose return would be missed; raise AIS_MAX_LAST_FIX`);
     return;
   }
   const darkShips = countDarkShips(now);

@@ -31,7 +31,7 @@ const FEED = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
 
 function harness({ maxLastFix, maxVesselHistory = 50 }) {
   const clock = { now: 1_800_000_000_000 };
-  const api = runInNewContext(`${vesselRegion()}\n({ processAisPosition, cleanupAggregates, darkShipReturns, vesselLastFixSeen, lastFixCapShortfallAt: () => lastFixCapShortfallAt })`, {
+  const api = runInNewContext(`${vesselRegion()}\n({ processAisPosition, cleanupAggregates, darkShipReturns, vesselLastFixSeen, lastFixCapBlindUntil: () => lastFixCapBlindUntil })`, {
     console: { log() {}, warn() {}, error() {} },
     Date: { now: () => clock.now },
     Math, Number, String, Map, Set, Array, JSON, Object,
@@ -81,7 +81,7 @@ describe('dark-ship last fixes under a busy feed', () => {
     h.minutes(65, 200);
     h.report(211_000_001);
     assert.equal(h.darkShipReturns.has('211000001'), true, 'the silent ship is a dark-ship return');
-    assert.equal(h.lastFixCapShortfallAt(), 0, 'a cap that held every fix reports no shortfall');
+    assert.equal(h.lastFixCapBlindUntil(), 0, 'a cap that held every fix leaves the count whole');
   });
 
   it('keeps ships that keep reporting and evicts the longest silent first', () => {
@@ -94,10 +94,25 @@ describe('dark-ship last fixes under a busy feed', () => {
     assert.equal(h.vesselLastFixSeen.has('211000002'), true, 'a fix renewed a minute ago outlives older ones');
   });
 
-  it('records a shortfall when the cap evicts fixes young enough to matter', () => {
+  it('stays blind until every evicted fix would have expired anyway', () => {
     const h = harness({ maxLastFix: 120 });
+    const start = h.clock.now;
+    // 300 ships over three minutes into 120 slots: the third minute evicts
+    // fixes from the second, the newest ones evicted.
     h.minutes(3, 100);
-    assert.equal(h.lastFixCapShortfallAt(), h.clock.now, 'the cap dropped fixes under an hour old');
+    assert.equal(h.lastFixCapBlindUntil(), start + 2 * MINUTE + 6 * 60 * MINUTE + 10 * MINUTE,
+      'the newest evicted ship could return unseen until its fix aged out, plus the counting window');
+  });
+
+  it('counts an eviction of a fix already silent for over an hour', () => {
+    const h = harness({ maxLastFix: 120 });
+    h.report(211_000_003);
+    const silentFrom = h.clock.now;
+    h.minutes(90, 1, 5_000);
+    assert.equal(h.vesselLastFixSeen.has('211000003'), true, 'held while under the cap');
+    h.minutes(1, 200);
+    assert.equal(h.vesselLastFixSeen.has('211000003'), false, 'evicted by the burst');
+    assert.ok(h.lastFixCapBlindUntil() >= silentFrom + 6 * 60 * MINUTE, 'its return within the retention window would be missed');
   });
 });
 
@@ -105,6 +120,6 @@ describe('the last-fix cap', () => {
   it('sizes the last-fix map apart from the vessel history', () => {
     const cap = RELAY.match(/const MAX_LAST_FIX = safeInt\(process\.env\.AIS_MAX_LAST_FIX, ([\d_]+), 1000\);/);
     assert.ok(cap, 'MAX_LAST_FIX is configurable through AIS_MAX_LAST_FIX');
-    assert.ok(Number(cap[1].replaceAll('_', '')) >= 250_000, 'the default holds six hours of a worldwide feed');
+    assert.ok(Number(cap[1].replaceAll('_', '')) >= 500_000, 'the default holds six hours of a worldwide feed');
   });
 });

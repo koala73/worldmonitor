@@ -72,9 +72,9 @@ const { countDarkShips, seedAisGaps } = loadFunctions(['countDarkShips', 'seedAi
 // The eval'd function bodies resolve free variables against globalThis.
 globalThis.GAP_THRESHOLD = GAP_THRESHOLD_MS;
 
-const STUB_GLOBALS = ['darkShipReturns', 'AIS_GAPS_REDIS_KEY', 'AIS_GAPS_TTL', 'countDarkShips', 'envelopeWrite', 'upstashSet', 'getAisPositionFreshness', 'getAisSources', 'lastFixCapShortfallAt', 'MAX_LAST_FIX'];
+const STUB_GLOBALS = ['darkShipReturns', 'AIS_GAPS_REDIS_KEY', 'AIS_GAPS_TTL', 'countDarkShips', 'envelopeWrite', 'upstashSet', 'getAisPositionFreshness', 'getAisSources', 'lastFixCapBlindUntil', 'MAX_LAST_FIX'];
 // The last-fix cap has held every fix unless a test says otherwise.
-const STUB_DEFAULTS = { lastFixCapShortfallAt: 0, MAX_LAST_FIX: 300_000 };
+const STUB_DEFAULTS = { lastFixCapBlindUntil: 0, MAX_LAST_FIX: 500_000 };
 function withStubs(stubs, fn) {
   const saved = {};
   for (const key of STUB_GLOBALS) {
@@ -191,7 +191,7 @@ test('seedAisGaps skips BOTH writes while the AIS sensor is blind', () => {
   });
 });
 
-test('seedAisGaps skips BOTH writes while the last-fix cap is losing ships under an hour old', () => {
+test('seedAisGaps skips BOTH writes while a last-fix eviction can still hide a return', () => {
   const now = Date.now();
   const { writes, envelopeWrite, upstashSet } = captureWrites();
   return withStubs({
@@ -203,14 +203,14 @@ test('seedAisGaps skips BOTH writes while the last-fix cap is losing ships under
     upstashSet,
     getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
     getAisSources: () => ['pelyr'],
-    lastFixCapShortfallAt: now - 30 * 60 * 1000,
+    lastFixCapBlindUntil: now + 30 * 60 * 1000,
   }, async () => {
     await seedAisGaps();
     assert.equal(writes.length, 0, 'a count the cap made short must not publish as OK');
   });
 });
 
-test('seedAisGaps publishes again once a shortfall is older than an hour and the counting window', () => {
+test('seedAisGaps publishes again once every evicted fix would have expired', () => {
   const now = Date.now();
   const { writes, envelopeWrite, upstashSet } = captureWrites();
   return withStubs({
@@ -222,7 +222,7 @@ test('seedAisGaps publishes again once a shortfall is older than an hour and the
     upstashSet,
     getAisPositionFreshness: () => ({ currentPositionReady: true, positionAgeMs: 1000 }),
     getAisSources: () => ['pelyr'],
-    lastFixCapShortfallAt: now - 71 * 60 * 1000,
+    lastFixCapBlindUntil: now - 1000,
   }, async () => {
     await seedAisGaps();
     assert.equal(writes.length, 2);

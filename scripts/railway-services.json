@@ -132,6 +132,7 @@
       "src/locales/*.json",
       "src/services/data-freshness.ts",
       "shared/ais-watchdog.js",
+      "shared/ais-coverage-gaps.js",
       "shared/ais-feeds.js",
       "shared/ais-record.js",
       "shared/pelyr-feed.js",
