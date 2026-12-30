@@ -14,31 +14,46 @@ function insideRing(ring, x, y) {
 export function usQuakes(text) {
   const feed = JSON.parse(text);
   if (feed.type !== 'FeatureCollection' || !Array.isArray(feed.features)) throw new Error('Invalid USGS feed');
-  polygons ??= JSON.parse(readFileSync(new URL('../../public/data/countries.geojson', import.meta.url), 'utf8'))
-    .features.find(f => f.properties['ISO3166-1-Alpha-2'] === 'US').geometry.coordinates;
-  const blocks = [];
+  // The ingestion bundle ships only scripts/. The pilot test verifies this
+  // subset against the dashboard's public/data/countries.geojson.
+  polygons ??= JSON.parse(readFileSync(new URL('../data/us-land-boundary.json', import.meta.url), 'utf8'));
+  const latest = new Map();
   for (const { id, geometry, properties: p } of feed.features) {
-    if (geometry?.type !== 'Point' || !Array.isArray(geometry.coordinates) || !p?.type
-      || typeof id !== 'string' || !/^[a-z0-9_-]{3,40}$/i.test(id)) throw new Error('Invalid USGS feature');
-    if (p.type !== 'earthquake' || p.status === 'deleted') continue;
+    if (typeof id !== 'string' || !/^[a-z0-9_-]{3,40}$/i.test(id)
+      || !Number.isSafeInteger(p?.updated) || p.updated <= 0) throw new Error('Invalid USGS revision');
+    const prior = latest.get(id);
+    if (prior && Number((prior.quake ?? prior.withdrawal).correctionId) >= p.updated) continue;
+    const revision = {
+      canonicalUrl: 'https://earthquake.usgs.gov/earthquakes/eventpage/' + id,
+      correctionId: String(p.updated),
+    };
+    // Deletions can lack geometry. Carry the version to retention so an old
+    // replay cannot restore the previous location.
+    if (p.status === 'deleted' || (p.type && p.type !== 'earthquake')) {
+      latest.set(id, { withdrawal: revision });
+      continue;
+    }
+    if (geometry?.type !== 'Point' || !Array.isArray(geometry.coordinates) || !p.type) throw new Error('Invalid USGS feature');
     const [longitude, latitude] = geometry.coordinates;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180
-      || !Number.isFinite(p.mag) || !Number.isSafeInteger(p.time) || !Number.isSafeInteger(p.updated)) throw new Error('Invalid USGS observation');
+      || !Number.isFinite(p.mag) || !Number.isSafeInteger(p.time) || p.time <= 0) throw new Error('Invalid USGS observation');
     if (p.mag < 2.5 || !polygons.some(([outer, ...holes]) =>
-      insideRing(outer, longitude, latitude) && !holes.some(h => insideRing(h, longitude, latitude)))) continue;
+      insideRing(outer, longitude, latitude) && !holes.some(h => insideRing(h, longitude, latitude)))) {
+      latest.set(id, { withdrawal: revision });
+      continue;
+    }
     const label = typeof p.place === 'string' && p.place.trim().slice(0, 140);
     if (!label) continue;
     // Keep the USGS distance in the headline. A leading number on a geometry
     // label looks like a private street address to the general geocoder.
     const site = label.replace(/^(\d+) km ([NSEW]{1,3}) of /, '$1km $2 of ');
-    blocks.push({ quake: {
+    latest.set(id, { quake: {
       title: 'M ' + p.mag.toFixed(1) + ' earthquake - ' + label,
-      canonicalUrl: 'https://earthquake.usgs.gov/earthquakes/eventpage/' + id,
-      clampedPubMs: p.time, correctionId: String(p.updated),
+      ...revision, clampedPubMs: p.time,
       eventLocation: { latitude, longitude, label: site, countryCode: 'US' },
     } });
   }
-  return blocks;
+  return [...latest.values()];
 }
 
 const regions = [

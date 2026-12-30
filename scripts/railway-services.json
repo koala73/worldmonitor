@@ -883,7 +883,7 @@
       "scripts/shared/eu-public-safety-sources.js",
       "scripts/shared/us-public-safety-sources.js",
       "scripts/shared/us-incident-evidence.mjs",
-      "public/data/countries.geojson",
+      "scripts/data/us-land-boundary.json",
       "scripts/shared/report-retention.mjs",
       "scripts/shared/digest-acceptance.mjs",
       "scripts/shared/entity-extraction-core.js",

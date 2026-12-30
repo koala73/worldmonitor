@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CBS, USGS, usIncidentSources } from '../scripts/shared/us-public-safety-sources.js';
 import { usLocality, usQuakes } from '../scripts/shared/us-incident-evidence.mjs';
@@ -98,4 +99,67 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
   assert.equal(calls.length, 2);
   process.env.US_INCIDENT_PILOT = '0';
   assert.equal((await produceIncidents(read, at)).store.incidents.length, 0);
+});
+
+test('scripts-only ingestion ships the current US land polygons', () => {
+  const json = file => JSON.parse(readFileSync(new URL('../' + file, import.meta.url), 'utf8'));
+  const us = json('public/data/countries.geojson').features.find(f => f.properties['ISO3166-1-Alpha-2'] === 'US');
+  assert.deepEqual(json('scripts/data/us-land-boundary.json'), us.geometry.coordinates);
+});
+
+test('USGS orders corrections by revision, moves day buckets and withdraws obsolete locations', async t => {
+  const env = process.env;
+  process.env = { ...env, US_INCIDENT_PILOT: '1', US_INCIDENT_CBS_RIGHTS: '0',
+    UPSTASH_REDIS_REST_URL: 'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN: 'fixture' };
+  t.after(() => { process.env = env; });
+  const now = Date.now();
+  const time = now - 60000;
+  const buckets = new Map();
+  let features;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const { hostname } = new URL(url);
+    if (hostname === 'earthquake.usgs.gov') return Response.json({ type: 'FeatureCollection', features });
+    if (hostname !== 'redis.invalid') return new Response('<rss><channel></channel></rss>');
+    return Response.json(JSON.parse(init.body).map(cmd => {
+      if (cmd[0] === 'HDEL') for (const id of cmd.slice(2)) buckets.get(cmd[1]).delete(id);
+      if (cmd[0] !== 'EVAL') return { result: cmd[0] === 'GET' ? null : [] };
+      const key = cmd[3];
+      if (cmd.length === 5) return { result: [...(buckets.get(key) ?? [])].flat() };
+      if (!buckets.has(key)) buckets.set(key, new Map());
+      for (let i = 4; i < cmd.length; i += 3) buckets.get(key).set(cmd[i], cmd[i + 1]);
+      return { result: 1 };
+    }));
+  });
+  const quake = (id, updated, longitude, latitude, origin = time) => ({
+    id, geometry: { type: 'Point', coordinates: [longitude, latitude] },
+    properties: { updated, time: origin, type: 'earthquake', mag: 3.1, place: 'San Ramon, CA' },
+  });
+  const run = async items => {
+    features = items;
+    const summary = await seedEuPublicSafetyReports();
+    assert.equal(summary.sources.find(s => s.sourceId === USGS).status, 'ok');
+    return (await produceIncidents(async (op, key) => {
+      if (key.endsWith(':last-run')) return JSON.stringify(summary);
+      if (op === 'SMEMBERS') return [];
+      if (op === 'HSCAN') return ['0', [...(buckets.get(key) ?? [])].flat()];
+      return null;
+    }, Date.now())).store.incidents;
+  };
+  const original = [quake('nc123', time, -121.97, 37.77), quake('nc456', time, -121.98, 37.78)];
+  const deleted = { id: 'nc789', properties: { updated: time + 2, status: 'deleted' } };
+  assert.equal((await run([...original, deleted, quake('nc789', time, -122.1, 37.8)])).length, 2);
+  const earlier = time - 86400000;
+  const revision = quake('nc123', time + 1, -122.1, 37.8, earlier);
+  await run([revision, ...original]);
+  const rows = () => [...buckets.values()].flatMap(bucket => [...bucket.values()].map(value => JSON.parse(value)));
+  assert.equal(rows().length, 2);
+  const moved = rows().find(r => r.canonicalUrl.endsWith('nc123'));
+  assert.equal(moved.sourcePublishedAt, earlier);
+  assert.equal(moved.eventLocation.longitude, -122.1);
+  assert.equal(moved.revision, 2);
+  assert.equal((await run([quake('nc123', time + 2, 2.35, 48.85),
+    { id: 'nc456', properties: { updated: time + 2, status: 'deleted' } }])).length, 0);
+  assert.ok(rows().every(r => r.eventLocation === null));
+  assert.equal((await run(original)).length, 0);
+  assert.equal((await run([quake('nc123', time + 3, -121.97, 37.77)])).length, 1);
 });

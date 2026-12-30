@@ -599,7 +599,17 @@ export async function seedEuPublicSafetyReports() {
     let newestPublishedAt = null;
 
     const candidates = [];
-    for (const { block, isAtom, quake } of blocks) {
+    for (const { block, isAtom, quake, withdrawal } of blocks) {
+      if (withdrawal) {
+        const id = computeScheduledReportId(USGS, withdrawal.canonicalUrl);
+        const old = globalExistingById.get(id)?.report;
+        // Never retain foreign events. Replace only a previously accepted
+        // row, keeping its original expiry and clearing location evidence.
+        if (old?.sourceId === USGS) candidates.push({
+          ...withdrawal, title: 'Withdrawn earthquake', clampedPubMs: old.sourcePublishedAt,
+        });
+        continue;
+      }
       if (quake) {
         if (quake.clampedPubMs > writeNow) reject('future');
         else candidates.push(quake);
@@ -623,7 +633,7 @@ export async function seedEuPublicSafetyReports() {
       candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs });
     }
 
-    if (fetched.malformed || (blocks.length > 0 && !candidates.length)) {
+    if (fetched.malformed || (blocks.some(b => !b.withdrawal) && !candidates.length)) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
       await writeCheckpoint(prev, {
@@ -640,7 +650,9 @@ export async function seedEuPublicSafetyReports() {
       continue;
     }
 
-    candidates.sort((a, b) => b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
+    candidates.sort((a, b) => spec.sourceId === USGS
+      ? Number(b.correctionId) - Number(a.correctionId)
+      : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
     const seen = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
@@ -649,13 +661,15 @@ export async function seedEuPublicSafetyReports() {
         reject('outsidePilot');
         continue;
       }
+      const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
+      const prior = globalExistingById.get(reportId);
+      const atLimit = seen.size >= MAX_BACKFILL_ITEMS && !(revisionId && prior);
       const expiresAt = clampedPubMs + Math.min(spec.rights.retentionDays * DAY_MS, DEFAULT_MAX_AGE_MS);
-      if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || seen.size >= MAX_BACKFILL_ITEMS) {
+      if (expiresAt <= writeNow || revokedUrls.has(canonicalUrl) || atLimit) {
         reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
         continue;
       }
       const day = (spec.country === 'US' ? 'us:' : '') + utcDay(clampedPubMs);
-      const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
       if (seen.has(reportId)) { duplicateCount++; continue; }
       seen.add(reportId);
       const description = !spec.rights.snippetAllowed ? '' : isAtom
@@ -666,13 +680,15 @@ export async function seedEuPublicSafetyReports() {
         : '';
       const correctionId = revisionId || normalizeText(extractXmlTag(block, isAtom ? 'id' : 'guid'), 256) || null;
 
-      const prior = globalExistingById.get(reportId);
       const existing = prior?.report;
       let isPromotion = false;
       if (existing) {
         if (existing.sourceId !== spec.sourceId) { reject('sourceMismatch'); continue; }
-        if (revisionId && Number(existing.correctionId) > Number(revisionId)) { duplicateCount++; continue; }
-        if (clampedPubMs < existing.sourcePublishedAt) { duplicateCount++; continue; }
+        // USGS can revise the origin time in either direction, even across midnight.
+        if (revisionId ? Number(existing.correctionId) >= Number(revisionId) : clampedPubMs < existing.sourcePublishedAt) {
+          duplicateCount++;
+          continue;
+        }
         const sameContent =
           existing.title === title &&
           existing.permittedSnippet === permittedSnippet &&
