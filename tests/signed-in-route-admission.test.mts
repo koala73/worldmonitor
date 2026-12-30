@@ -86,7 +86,7 @@ after(() => {
 });
 
 // A fresh user per call, because the Clerk plan answer is cached per user.
-async function call(route: (typeof ROUTES)[number]): Promise<Response> {
+async function call(route: (typeof ROUTES)[number], rawBody?: string): Promise<Response> {
   userId = `user_${++userCount}`;
   const jwt = await new SignJWT({})
     .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -99,7 +99,7 @@ async function call(route: (typeof ROUTES)[number]): Promise<Response> {
   const req = new Request(`${ORIGIN}/api/${route.file}${route.query ?? ''}`, {
     method: route.method,
     headers: { authorization: `Bearer ${jwt}`, origin: ORIGIN, 'content-type': 'application/json' },
-    ...(route.body ? { body: JSON.stringify(route.body) } : {}),
+    ...(route.body ? { body: rawBody ?? JSON.stringify(route.body) } : {}),
   });
   return handler(req, { waitUntil() {} });
 }
@@ -139,3 +139,16 @@ for (const route of ROUTES) {
     }
   });
 }
+
+describe('api/invalidate-user-api-key-cache body validation', () => {
+  const route = ROUTES.find((r) => r.file === 'invalidate-user-api-key-cache')!;
+
+  for (const rawBody of ['null', '["' + 'a'.repeat(64) + '"]', '42']) {
+    it(`answers 422 for the non-object JSON body ${rawBody.slice(0, 8)}`, async () => {
+      const response = await call(route, rawBody);
+      assert.equal(response.status, 422);
+      assert.deepEqual(await response.json(), { error: 'Invalid JSON body' });
+      assert.ok(!backend.some((url) => url.startsWith(ENV.CONVEX_SITE_URL)), 'no ownership lookup for an invalid body');
+    });
+  }
+});
