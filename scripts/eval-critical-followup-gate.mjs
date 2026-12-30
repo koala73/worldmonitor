@@ -4,16 +4,20 @@
 // 12-30: all 129 broadcasts and 270 others that matched a realtime rule. Two
 // labellers judged them without seeing each other's or the models' answers.
 //
-//   node scripts/eval-critical-followup-gate.mjs            score the stored runs
-//   node scripts/eval-critical-followup-gate.mjs --capture  ask both models twice (about $0.02)
+//   node scripts/eval-critical-followup-gate.mjs [runs.json]
+//     score stored runs, by default the ones the gate shipped on
+//   node scripts/eval-critical-followup-gate.mjs --capture new-runs.json
+//     ask both models twice about the same headlines (about $0.02) and score that
 //
+// Scoring applies the gate's current threshold to the stored probabilities. A
+// new question or model needs a new capture, which never overwrites a file.
 // GO needs both runs to pass every line of RULE, fixed before the first run:
 // a wrongly demoted event is a missed alert, so that side is nearly zero.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const { checkFollowUp } = createRequire(import.meta.url)('./lib/critical-followup-gate.cjs');
+const { checkFollowUp, isFollowUp } = createRequire(import.meta.url)('./lib/critical-followup-gate.cjs');
 const FIXTURE = new URL('../tests/fixtures/critical-followup-heldout.json', import.meta.url);
 
 export const RULE = {
@@ -29,7 +33,7 @@ export const RUNS = ['run-1', 'run-2'];
 
 export function score(rows, run) {
   const at = (keep) => rows.filter(keep);
-  const demoted = (r) => r.runs[run].followUp;
+  const demoted = (r) => isFollowUp(r.runs[run]);
   const clearEvents = at((r) => r.labels.every((l) => l === 'E'));
   const clearFollowUps = at((r) => r.labels.every((l) => l === 'N'));
   const unanswered = at((r) => r.runs[run].jev?.error || r.runs[run].gemini?.error);
@@ -53,11 +57,11 @@ export function verdict(rows) {
   return { go, results };
 }
 
-async function capture(rows) {
+async function capture(labelled) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set');
+  const rows = labelled.map(({ runs: _runs, ...row }) => row);
   for (const run of RUNS) {
-    if (rows.some((r) => r.runs?.[run])) throw new Error(`${run} is already recorded`);
     let next = 0;
     await Promise.all(Array.from({ length: 10 }, async () => {
       while (next < rows.length) {
@@ -66,13 +70,18 @@ async function capture(rows) {
       }
     }));
   }
+  return rows;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const rows = JSON.parse(readFileSync(FIXTURE, 'utf8'));
-  if (process.argv.includes('--capture')) {
-    await capture(rows);
-    writeFileSync(FIXTURE, `${JSON.stringify(rows, null, 1)}\n`);
+  const capturing = process.argv[2] === '--capture';
+  const file = process.argv[capturing ? 3 : 2];
+  if (capturing && !file) throw new Error('--capture needs a file to write');
+  if (capturing && existsSync(file)) throw new Error(`${file} already exists`);
+  let rows = JSON.parse(readFileSync(capturing || !file ? FIXTURE : file, 'utf8'));
+  if (capturing) {
+    rows = await capture(rows);
+    writeFileSync(file, `${JSON.stringify(rows, null, 1)}\n`, { flag: 'wx' });
   }
   const { go, results } = verdict(rows);
   results.forEach((s, i) => console.log(RUNS[i], JSON.stringify(s, null, 2)));

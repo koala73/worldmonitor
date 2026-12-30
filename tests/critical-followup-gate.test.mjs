@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import { score, verdict } from '../scripts/eval-critical-followup-gate.mjs';
 
-const { FOLLOW_UP_MIN, findFollowUps } = createRequire(import.meta.url)('../scripts/lib/critical-followup-gate.cjs');
+const { FOLLOW_UP_MIN, FOLLOW_UP_QUESTION, MODELS, findFollowUps } = createRequire(import.meta.url)('../scripts/lib/critical-followup-gate.cjs');
 
 const RECAP = 'Catch up on the AP’s coverage of the US airstrikes on Cuba - AP News';
 const STRIKE = 'Trump announces first strike on Cuba, vows more if Havana retaliates';
@@ -93,10 +94,17 @@ describe('critical follow-up gate, held-out headlines', () => {
     }
   });
 
+  it('was measured with the models and the question the gate asks now', () => {
+    // A change here makes the stored answers describe another gate. Capture new
+    // ones with scripts/eval-critical-followup-gate.mjs, then update the hash.
+    const asked = createHash('sha256').update(JSON.stringify([MODELS, FOLLOW_UP_QUESTION])).digest('hex').slice(0, 16);
+    assert.equal(asked, '19f5a5aa8ee7216c');
+  });
+
   it('fails when one more broadcast event is demoted', () => {
     const changed = structuredClone(rows);
     const event = changed.find((r) => r.sent >= 15 && r.labels.every((l) => l === 'E'));
-    for (const run of Object.values(event.runs)) run.followUp = true;
+    for (const run of Object.values(event.runs)) Object.assign(run, { jev: { p: 0.9 }, gemini: { p: 0.9 } });
     assert.equal(score(changed, 'run-1').broadcastEventsDemoted.length, 1);
     assert.equal(verdict(changed).go, false);
   });

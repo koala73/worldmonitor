@@ -32,6 +32,7 @@ const FOLLOW_UP_QUESTION = {
   },
 };
 const FOLLOW_UP_MIN = 0.6;
+const isFollowUp = ({ jev, gemini }) => jev?.p >= FOLLOW_UP_MIN && gemini?.p >= FOLLOW_UP_MIN;
 
 const MAX_TITLE_CHARS = 300;
 const CALL_TIMEOUT_MS = 4_000;
@@ -72,7 +73,7 @@ async function checkFollowUp(title, { apiKey, fetchFn = fetch, signal = AbortSig
   if (hasNonLatinLetters(headline)) return { followUp: false, skipped: 'script' };
   if (headline.length > MAX_TITLE_CHARS) return { followUp: false, skipped: 'length' };
   const [jev, gemini] = await Promise.all([JEV, GEMINI].map((model) => askFollowUp(model, headline, { apiKey, fetchFn, signal })));
-  return { jev, gemini, followUp: jev.p >= FOLLOW_UP_MIN && gemini.p >= FOLLOW_UP_MIN };
+  return { jev, gemini, followUp: isFollowUp({ jev, gemini }) };
 }
 
 /** The titles both models call a follow-up. Empty when the gate is off. Never throws. */
@@ -109,4 +110,4 @@ async function findFollowUps(titles, { env = process.env, fetchFn = fetch, budge
   return followUps;
 }
 
-module.exports = { FOLLOW_UP_MIN, FOLLOW_UP_QUESTION, checkFollowUp, findFollowUps };
+module.exports = { FOLLOW_UP_MIN, FOLLOW_UP_QUESTION, MODELS: [JEV, GEMINI], checkFollowUp, findFollowUps, isFollowUp };
