@@ -94,7 +94,7 @@ export interface DimensionIndicatorTrace {
   prePolicyScore: number;
   policyCapName: string;
   policyCapFactor: number;
-  indicators: IndicatorTraceRow[];
+  indicators: Pick<IndicatorTraceRow, 'literalContribution' | 'effectiveContribution'>[];
 }
 
 export interface ResilienceIndicatorTraceSnapshot {
@@ -384,7 +384,10 @@ export function materializeIndicatorTrace(
       policyCapFactor: recorded?.policyCapFactor ?? 1,
       indicators: [],
     };
-    dimension.indicators.push(row);
+    dimension.indicators.push({
+      literalContribution: row.literalContribution,
+      effectiveContribution: row.effectiveContribution,
+    });
     dimensions.set(spec.dimension, dimension);
   }
 
