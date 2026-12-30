@@ -36,7 +36,7 @@ The normal deployment architecture is intentionally small:
 | Service selection | Railway's native watch paths, backed by `scripts/railway-services.json`, its closure audit, and the exact identity roster in `scripts/railway-native-autodeploy-fleet.json` | A source migration may change `source.checkSuites` only. It must not change watch paths, fleet identity, or another service field. |
 | Desired configuration sync | Main-only `Railway Registry Sync` workflow | Apply registry-managed watch paths, Dockerfile paths, and cron schedules from the current `main` revision. Verify through the separate Viewer identity. |
 | Deployment creation | Railway's native GitHub integration on explicit branch `main` | No GitHub Actions workflow dispatches, retries, leases, or repairs a normal deployment. |
-| Drift detection | One six-hourly, read-only Railway workflow after the monitor migration | Missing, detached, replaced, unexpected, unknown, failed, skipped, overdue, or contradictory state is red. The monitor has no mutation token, dispatch permission, retry, reviewer, or acceptance baseline. |
+| Drift detection | One six-hourly, read-only Railway workflow after the monitor migration | Missing, detached, replaced, unexpected, unknown, failed, skipped, overdue, or contradictory state is red. The monitor has no mutation token, dispatch permission, deployment retry, reviewer, or acceptance baseline. |
 | Recovery | Operator diagnosis followed by an explicit Railway action or batch rollback | Recovery is never automatic and never turns missing evidence green. Seed/ingestion freshness remains a separate acceptance surface. |
 
 The permanent monitor uses a credential issued to a dedicated Railway
@@ -621,6 +621,12 @@ history and Git closure. It normally makes one bounded fleet-history request
 after the per-service projection and performs direct history fallback only when
 a service has no stable active-deployment baseline.
 
+The check repeats the service-list and environment-id reads once when the
+first attempt times out, loses its connection, or returns an unreadable body. A
+rejected token or any other answer from Railway fails at once. Both attempts
+count against the 13-minute run budget, and the run fails if the second one
+does.
+
 The job runs only for the literal `refs/heads/main`. It freezes the event SHA
 against the checkout SHA, uses full Git history with a blobless filter, and
 fails if the exact comparison commit cannot be fetched. It passes that
@@ -656,9 +662,13 @@ Only a service with no active running source, or one whose source changes while
 the two read-only snapshots are taken, falls back to a direct history read. If
 the fleet stream itself fails, every service is read directly. Direct reads keep
 the same `activeDeployments` baseline, because skipped pushes can fill the whole
-window, and a newer running record in the direct read still replaces it. If
-the recent stream cannot cross the comparison timestamp, the check still fails
-closed; it does not turn a capped or rate-limited read into health.
+window, and a newer running record in the direct read still replaces it.
+Railway can return fewer rows than a request asks for (100 for `--limit 1000`
+on 2026-12-30), so the fleet stream and the deep re-read count records and
+follow the cursor. The fleet stream may use half of the time left in the run,
+which leaves the rest for direct reads. If the recent stream cannot cross the
+comparison timestamp, the check still fails closed; it does not turn a capped or
+rate-limited read into health.
 
 The watch-path filter is one way a merge fails to reach production; a GitHub
 integration that stopped delivering (#6064) and a build that failed after the
