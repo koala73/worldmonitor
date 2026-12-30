@@ -188,14 +188,22 @@ foreach ($u in $uninstallers) {
 
 foreach ($d in $dataDirs) {
   if (Test-Path -LiteralPath $d) {
-    Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "Removed $d"
+    try {
+      Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction Stop
+      Write-Host "Removed $d"
+    } catch {
+      Write-Warning "Failed to remove ${d}: $($_.Exception.Message)"
+    }
   }
 }
 
 foreach ($c in $credTargets) {
   cmdkey /delete:"$c" | Out-Null
-  Write-Host "Removed Credential Manager entry: $c"
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host "Removed Credential Manager entry: $c"
+  } else {
+    Write-Warning "Failed to remove Credential Manager entry: $c (exit code $LASTEXITCODE)"
+  }
 }
 
 Write-Host "Done. $Product desktop has been uninstalled."

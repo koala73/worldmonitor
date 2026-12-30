@@ -121,6 +121,7 @@ collect_linux_paths() {
   # Exec line runs this product, never an unrelated entry that mentions it.
   if [ -d "${data_home}/applications" ]; then
     while IFS= read -r -d '' entry; do
+      [ -f "$entry" ] && [ -r "$entry" ] || continue
       matched=0
       while IFS= read -r line; do
         [[ "$line" == Exec=* ]] || continue
@@ -166,7 +167,7 @@ is_app_executable() {
   for root in ${PROCESS_ROOTS[@]+"${PROCESS_ROOTS[@]}"}; do
     if [ "$OS" = "Darwin" ]; then
       case "$1" in
-        "$root/Contents/MacOS/$BINARY"|"$root/Contents/Resources/sidecar/node") return 0 ;;
+        "$root/Contents/MacOS/$BINARY"|"$root/Contents/Resources/sidecar/node/node") return 0 ;;
       esac
     else
       case "$1" in
@@ -232,12 +233,20 @@ remove_keychain_entries() {
     for account in $KEYRING_ACCOUNTS $LEGACY_SECRET_KEYS; do
       security delete-generic-password -s "$KEYRING_SERVICE" -a "$account" >/dev/null 2>&1 || true
     done
-    echo "Removed keychain entries (service: ${KEYRING_SERVICE})."
+    if keychain_entries_exist; then
+      echo "Warning: some keychain entries remain (service: ${KEYRING_SERVICE}); remove them manually in Keychain Access." >&2
+    else
+      echo "Removed keychain entries (service: ${KEYRING_SERVICE})."
+    fi
   elif command -v secret-tool >/dev/null 2>&1; then
     for account in $KEYRING_ACCOUNTS $LEGACY_SECRET_KEYS; do
       secret-tool clear service "$KEYRING_SERVICE" username "$account" 2>/dev/null || true
     done
-    echo "Removed keyring entries (service: ${KEYRING_SERVICE})."
+    if keychain_entries_exist; then
+      echo "Warning: some keyring entries remain (service: ${KEYRING_SERVICE}); remove them manually with your keyring manager." >&2
+    else
+      echo "Removed keyring entries (service: ${KEYRING_SERVICE})."
+    fi
   else
     echo "secret-tool not found; remove the '${KEYRING_SERVICE}' entries with your keyring manager (for example GNOME Seahorse)."
   fi

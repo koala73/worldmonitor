@@ -219,7 +219,15 @@ describe('uninstall discovery isolation and Linux edge cases', { skip: !canRun }
       const result = spawnSync('/bin/bash', [resolve(root, 'scripts/uninstall-desktop.sh'), '--yes', '--keep-secrets'], {
         cwd: home,
         encoding: 'utf8',
-        env: { ...process.env, HOME: home, WM_UNINSTALL_SKIP_PROCESS_STOP: '1', ...linuxEnv(home) },
+        env: {
+          ...process.env,
+          HOME: home,
+          XDG_CONFIG_HOME: join(home, '.config'),
+          XDG_DATA_HOME: join(home, '.local/share'),
+          XDG_CACHE_HOME: join(home, '.cache'),
+          WM_UNINSTALL_SKIP_PROCESS_STOP: '1',
+          ...linuxEnv(home),
+        },
       });
       assert.equal(result.status, 0, result.stderr);
       assert.ok(existsSync(victim), 'newline fragment must not become a relative removal target');
@@ -311,10 +319,10 @@ describe('uninstall process executable scoping', { skip: !canRun }, () => {
       const { home, paths } = fixtureHome(target);
       const ownMount = join(home, '.mount_WorldMonitor');
       const ownExe = target === 'darwin'
-        ? join(paths.app, 'Contents/Resources/sidecar/node')
+        ? join(paths.app, 'Contents/Resources/sidecar/node/node')
         : join(ownMount, 'usr/lib/sidecar/node');
       const foreignExe = target === 'darwin'
-        ? join(home, 'another-install/World Monitor.app/Contents/Resources/sidecar/node')
+        ? join(home, 'another-install/World Monitor.app/Contents/Resources/sidecar/node/node')
         : join(home, '.mount_WorldOther/usr/lib/sidecar/node');
       // These are the only real processes the fake discovery can return.
       const own = spawn('/bin/sleep', ['30'], { argv0: ownExe });
