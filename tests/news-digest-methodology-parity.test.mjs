@@ -585,7 +585,7 @@ describe('news digest methodology parity', () => {
     }
   });
 
-  it('documents keyword-classifier lifestyle exclusions and substring behavior', () => {
+  it('documents keyword-classifier lifestyle exclusions and whole-word behavior', () => {
     const exclusions = extractArrayLiteralValues(classifierSrc, 'EXCLUSIONS');
     const expectedExclusions = [
       'protein', 'couples', 'relationship', 'dating', 'diet', 'fitness',
@@ -599,8 +599,8 @@ describe('news digest methodology parity', () => {
       'EXCLUSIONS array values must match docs (order-insensitive)',
     );
     assert.ok(
-      classifierSrc.includes('EXCLUSIONS.some(ex => lower.includes(ex))'),
-      'classifier exclusions must remain substring checks unless docs are updated',
+      classifierSrc.includes('if (EXCLUSION_RE.test(lower)) {') && /const EXCLUSION_RE = new RegExp\(\s*`\\\\b\(\?:/.test(classifierSrc),
+      'classifier exclusions must remain whole-word checks unless docs are updated',
     );
     for (const exclusion of exclusions) {
       assertDocIncludes(`\`${exclusion}\``, `classifier exclusion ${exclusion}`);
@@ -609,10 +609,10 @@ describe('news digest methodology parity', () => {
         `ai-intelligence docs must disclose classifier exclusion ${exclusion}`,
       );
     }
-    assertDocMatches(/substring matches[\s\S]*word-boundary keyword matches/, 'classifier exclusion substring behavior');
+    assertDocMatches(/whole-word matches that\s+also accept a plural/, 'classifier exclusion whole-word behavior');
     assert.ok(
-      aiIntelligenceText.includes('lower-case substring checks'),
-      'ai-intelligence docs must document exclusion substring behavior',
+      aiIntelligenceText.includes('lower-case whole-word checks that also accept a plural'),
+      'ai-intelligence docs must document exclusion whole-word behavior',
     );
   });
 

@@ -37,6 +37,7 @@ const CHECK_CONCURRENCY = Math.max(1, Math.min(4, availableParallelism()));
 export const STEPS = [
   ['CII coverage baseline', [NODE, 'scripts/generate-cii-coverage-baseline.mjs']],
   ['browser news catalog', [...TSX, 'scripts/generate-browser-news-catalog.mjs']],
+  ['market catalog symbols', [NODE, 'scripts/generate-market-catalog-symbols.mjs']],
   ['product facts', [...TSX, 'scripts/generate-public-product-facts.mjs']],
   ['entitlement crosswalk', [NODE, 'scripts/generate-entitlement-crosswalk.mjs']],
   ['country corpus slugs', [...TSX, 'scripts/generate-country-corpus-slugs.mjs']],

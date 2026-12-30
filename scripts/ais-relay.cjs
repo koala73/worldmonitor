@@ -190,6 +190,7 @@ const { isRunningTally } = require('../shared/running-tally.js');
 const { isLiveBlogTopicHeader } = require('../shared/live-blog-topic.js');
 const { isNonEventAlertHeadline } = require('../shared/non-event-alert.js');
 const { classifyVesselType } = require('../shared/ais-vessel-type.js');
+const { relayChokepointLacksAisCoverage } = require('../shared/ais-coverage-gaps.js');
 const {
   POSTURE_THEATERS,
   calculateTheaterPostures: scoreTheaterPostures,
@@ -316,6 +317,11 @@ function parseRetryAfterHeaderMs(raw) {
 }
 const MAX_VESSELS = safeInt(process.env.AIS_MAX_VESSELS, 20000, 1000);
 const MAX_VESSEL_HISTORY = safeInt(process.env.AIS_MAX_VESSEL_HISTORY, 20000, 1000);
+// Last fixes for the dark-ship check, kept for LAST_FIX_RETENTION_MS. A worldwide
+// feed sends ~44,000 distinct ships every 6 minutes, so a 20,000 cap kept under
+// 3 minutes of fixes and no return after an hour of silence could ever be seen.
+// About 100 bytes per entry, so the default costs ~50 MB at the cap.
+const MAX_LAST_FIX = safeInt(process.env.AIS_MAX_LAST_FIX, 500_000, 1000);
 const MAX_DENSITY_CELLS = 5000;
 const MEMORY_CLEANUP_THRESHOLD_GB = (() => {
   const n = Number(process.env.RELAY_MEMORY_CLEANUP_GB);
@@ -11579,10 +11585,14 @@ const vesselHistory = new Map();
 // exceed GAP_THRESHOLD: the dark-ship return check compares the CURRENT fix
 // against this value, and the vesselHistory equivalent loses the prior fix
 // to its 30-minute DENSITY_WINDOW prune and 10-entry cap long before a >1h
-// silence ends. Bounded by the same retention prune + recency eviction
-// cleanupAggregates applies to vesselHistory.
+// silence ends. Kept in recency order (every fix re-inserts its ship), so
+// cleanupAggregates prunes and caps it from the front without sorting.
 const vesselLastFixSeen = new Map();
 const LAST_FIX_RETENTION_MS = 6 * 60 * 60 * 1000; // 6h — 6× GAP_THRESHOLD
+// Until when a MAX_LAST_FIX eviction can still hide a dark-ship return: an
+// evicted ship's return would have counted until its fix aged out of
+// LAST_FIX_RETENTION_MS, and a return counts for 10 minutes after it arrives.
+let lastFixCapBlindUntil = 0;
 const densityGrid = new Map();
 const candidateReports = new Map();
 // Parallel store for tanker (AIS ship type 80-89) position reports — populated
@@ -11915,8 +11925,33 @@ function processAisPosition(record, feed) {
   // a live peer feed never masks real AIS silence.
   const blindMs = sharedBlindMs(feed);
   if (blindMs) {
-    for (const fix of vesselLastFixSeen.values()) {
-      if (fix.source === source) fix.at = Math.min(fix.at + blindMs, now);
+    // A fix the cap evicted would have shifted forward too, so a count still
+    // held back for an eviction stays held back for the outage as well.
+    if (lastFixCapBlindUntil > now) {
+      lastFixCapBlindUntil = Math.min(lastFixCapBlindUntil + blindMs, now + LAST_FIX_RETENTION_MS + 10 * 60 * 1000);
+    }
+    // cleanupAggregates evicts from the front of vesselLastFixSeen, so the map
+    // must stay oldest first. Shifting one feed's fixes breaks that order, so
+    // merge the shifted fixes back in among the others. Each group is already
+    // in order, so one pass rebuilds the map.
+    const shifted = [];
+    const others = [];
+    for (const entry of vesselLastFixSeen) {
+      if (entry[1].source === source) {
+        entry[1].at = Math.min(entry[1].at + blindMs, now);
+        shifted.push(entry);
+      } else {
+        others.push(entry);
+      }
+    }
+    vesselLastFixSeen.clear();
+    let i = 0;
+    let j = 0;
+    while (i < shifted.length || j < others.length) {
+      const next = j >= others.length || (i < shifted.length && shifted[i][1].at <= others[j][1].at)
+        ? shifted[i++]
+        : others[j++];
+      vesselLastFixSeen.set(next[0], next[1]);
     }
   }
 
@@ -11944,6 +11979,7 @@ function processAisPosition(record, feed) {
   if (lastFix && now - lastFix.at - ownerBlindMs > GAP_THRESHOLD) {
     darkShipReturns.set(mmsi, now);
   }
+  vesselLastFixSeen.delete(mmsi);
   vesselLastFixSeen.set(mmsi, { at: now, source });
   history.push(now);
   if (history.length > 10) history.shift();
@@ -12025,14 +12061,18 @@ function cleanupAggregates() {
       vesselHistory.set(mmsi, filtered);
     }
   }
-  // Retention prune + recency cap for the dark-ship last-fix map: entries
+  // Retention prune + cap for the dark-ship last-fix map, oldest first: entries
   // older than the retention window can never be part of a live >1h silence
-  // comparison again, and the cap bounds memory against vessel churn.
+  // comparison again, and the cap bounds memory against vessel churn. The
+  // shared-outage shift in processAisPosition can move a fix forward without
+  // re-inserting it, which only delays its prune.
   const lastFixCutoff = now - LAST_FIX_RETENTION_MS;
   for (const [mmsi, fix] of vesselLastFixSeen) {
-    if (fix.at < lastFixCutoff) vesselLastFixSeen.delete(mmsi);
+    const expired = fix.at < lastFixCutoff;
+    if (!expired && vesselLastFixSeen.size <= MAX_LAST_FIX) break;
+    vesselLastFixSeen.delete(mmsi);
+    if (!expired) lastFixCapBlindUntil = Math.max(lastFixCapBlindUntil, fix.at + LAST_FIX_RETENTION_MS + 10 * 60 * 1000);
   }
-  evictMapByTimestamp(vesselLastFixSeen, MAX_VESSEL_HISTORY, (fix) => fix.at);
   // Hard cap: keep the most recent vessel histories.
   evictMapByTimestamp(vesselHistory, MAX_VESSEL_HISTORY, (history) => history[history.length - 1] || 0);
 
@@ -12149,8 +12189,13 @@ function detectDisruptions() {
   const disruptions = [];
   const now = Date.now();
 
+  // A box around a strait no active feed covers still catches ships near it
+  // (Dubai and Fujairah for Hormuz), so its count is not a count of the strait.
+  const sources = getAisSources();
+
   // O(chokepoints) using pre-built spatial buckets instead of O(chokepoints × vessels)
   for (const chokepoint of CHOKEPOINTS) {
+    if (relayChokepointLacksAisCoverage(chokepoint.name, sources)) continue;
     const bucket = chokepointBuckets.get(chokepoint.name);
     const vesselCount = bucket ? bucket.size : 0;
 
@@ -12431,6 +12476,12 @@ async function seedAisGaps() {
   const now = Date.now();
   if (!getAisPositionFreshness(now).currentPositionReady) {
     console.log(`[AisGaps] Skipping publish: AIS positions not fresh (ageMs=${getAisPositionFreshness(now).positionAgeMs})`);
+    return;
+  }
+  // A ship the last-fix cap evicted can return unseen until its fix would have
+  // aged out, so the count is short until then.
+  if (now < lastFixCapBlindUntil) {
+    console.warn(`[AisGaps] Skipping publish: the last-fix cap (${MAX_LAST_FIX}) evicted ships whose return would be missed; raise AIS_MAX_LAST_FIX`);
     return;
   }
   const darkShips = countDarkShips(now);
@@ -14610,9 +14661,10 @@ async function handleRelayRequest(req, res) {
   // NOTE: Cloudflare edge-caches this host and keys entries on the URL alone, so a
   // response marked `public` or `s-maxage` here is replayed to later callers WITHOUT
   // checking the relay secret. That is acceptable only for data the dashboard already
-  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS), where auth is
-  // abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated or
-  // billed per call (AviationStack) must send CREDENTIALED_NO_STORE_HEADERS instead.
+  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS counts), where
+  // auth is abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated,
+  // billed per call (AviationStack) or licensed for our own apps only (AIS ship
+  // positions) must send CREDENTIALED_NO_STORE_HEADERS instead.
   const isPublicRoute = pathname === '/health' || pathname === '/' || isRssRoute || pathname.startsWith('/widget-agent');
   if (!isPublicRoute) {
     const authorized = pathname === '/status' || pathname === '/wits'
@@ -14904,6 +14956,12 @@ async function handleRelayRequest(req, res) {
     const includeCandidates = url.searchParams.get('candidates') === 'true';
     const includeTankers = url.searchParams.get('tankers') === 'true';
     const bbox = parseBbox(url.searchParams.get('bbox'));
+    // Ship positions are licensed for World Monitor's own apps only (#11665).
+    // Cloudflare keys this host's cache on the URL alone, so a cacheable reply
+    // carrying them would reach callers without the relay secret.
+    const snapshotHeaders = includeCandidates || includeTankers
+      ? { 'Content-Type': 'application/json', ...CREDENTIALED_NO_STORE_HEADERS }
+      : { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=2', 'CDN-Cache-Control': 'public, max-age=10' };
 
     // Fast path: pre-gzipped cache covers the {with|without}-candidates
     // case only (no tankers, no bbox). Used by the existing AIS density +
@@ -14913,18 +14971,10 @@ async function handleRelayRequest(req, res) {
       const gz = includeCandidates ? lastSnapshotWithCandGzip : lastSnapshotGzip;
       const br = includeCandidates ? lastSnapshotWithCandBrotli : lastSnapshotBrotli;
       if (json) {
-        sendPreGzipped(req, res, 200, {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=2',
-          'CDN-Cache-Control': 'public, max-age=10',
-        }, json, gz, br);
+        sendPreGzipped(req, res, 200, snapshotHeaders, json, gz, br);
       } else {
         const payload = { ...lastSnapshot, candidateReports: includeCandidates ? getCandidateReportsSnapshot() : [], tankerReports: [] };
-        sendCompressed(req, res, 200, {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=2',
-          'CDN-Cache-Control': 'public, max-age=10',
-        }, JSON.stringify(payload));
+        sendCompressed(req, res, 200, snapshotHeaders, JSON.stringify(payload));
       }
     } else {
       // Live-tanker path: bbox-filtered + tanker-included responses skip the
@@ -14936,11 +14986,7 @@ async function handleRelayRequest(req, res) {
         candidateReports: includeCandidates ? getCandidateReportsSnapshot() : [],
         tankerReports: includeTankers ? getTankerReportsSnapshot(bbox) : [],
       };
-      sendCompressed(req, res, 200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=2',
-        'CDN-Cache-Control': 'public, max-age=10',
-      }, JSON.stringify(payload));
+      sendCompressed(req, res, 200, snapshotHeaders, JSON.stringify(payload));
     }
   } else if (pathname === '/opensky-reset') {
     openskyToken = null;

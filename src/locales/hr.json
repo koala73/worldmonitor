@@ -4901,7 +4901,7 @@
   },
   "telegramReconnect": {
     "label": "Obavijesti na Telegramu",
-    "message": "Slanje sažetaka na Telegram privremeno je zaustavljeno. Potvrdite razgovor u postavkama obavijesti.",
+    "message": "Obavijesti na Telegramu su pauzirane. Potvrdite razgovor u postavkama obavijesti.",
     "action": "Ponovno poveži Telegram"
   },
   "connectivity": {
@@ -6369,5 +6369,10 @@
       "saveFailed": "Nisam mogao to spremiti. Pokušajte ponovno."
     }
   },
-  "app": {}
+  "app": {},
+  "emailReconnect": {
+    "label": "Obavijesti e-poštom",
+    "message": "Obavijesti e-poštom su pauzirane. Povežite e-poštu računa u postavkama obavijesti.",
+    "action": "Ponovno povežite e-poštu"
+  }
 }

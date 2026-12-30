@@ -237,10 +237,10 @@ export async function reserveDailyMeter(opts) {
  * RateLimit-Reset) is delta-SECONDS, so it is derived here. `windowSec` is the
  * policy window in seconds (defaults to the 60 s burst window).
  */
-/** @param {{limit: number, remaining: number, resetMs: number, retryAfterSec: number, windowSec?: number}} opts */
+/** @param {{limit: number, remaining: number, resetMs: number, retryAfterSec: number, windowSec?: number, nowMs?: number}} opts nowMs: the clock read resetMs was derived from, when the caller took one */
 export function rateLimitHeaders(opts) {
   const remaining = Math.max(0, opts.remaining);
-  const resetSeconds = Math.max(0, Math.ceil((opts.resetMs - Date.now()) / 1000));
+  const resetSeconds = Math.max(0, Math.ceil((opts.resetMs - (opts.nowMs ?? Date.now())) / 1000));
   const windowSec = opts.windowSec ?? 60;
   return {
     // IETF RateLimit fields.

@@ -15,11 +15,23 @@ test('losing and regaining warnings cannot re-arm a fired disruption alert', () 
   assert.ok(advance(cleared.next, restored, now).publish);
 });
 
-test('a strait no active AIS feed covers re-arms; an AIS outage does not', () => {
+test('an AIS outage re-arms like a strait no feed covers, since AIS is not a score input (#13158)', () => {
   const now = 24 * 60 * 60 * 1000;
   const quiet = { warRiskTier: 'WAR_RISK_TIER_CRITICAL', disruptionScore: 40, navigationalWarningsAvailable: true, aisSnapshotAvailable: false };
   for (const previous of [{ phase: 'fired', firedAt: 1 }, { phase: 'pending', crossingAt: new Date(1).toISOString() }]) {
     assert.equal(advance(previous, { ...quiet, aisCoverageGap: true }, now).next.phase, 'armed');
-    assert.equal(advance(previous, { ...quiet, aisCoverageGap: false }, now).next.phase, previous.phase);
+    assert.equal(advance(previous, { ...quiet, aisCoverageGap: false }, now).next.phase, 'armed');
   }
+});
+
+test('high AIS congestion does not hide a transit drop in the crossing', () => {
+  const now = 24 * 60 * 60 * 1000;
+  // 40 standing + 5 for one warning + 10 for the transit anomaly.
+  const crossing = {
+    warRiskTier: 'WAR_RISK_TIER_CRITICAL', disruptionScore: 55, activeWarnings: 1,
+    congestionLevel: 'high', navigationalWarningsAvailable: true, aisSnapshotAvailable: true,
+  };
+  const result = advance({ phase: 'armed' }, crossing, now);
+  assert.ok(result.publish);
+  assert.equal(result.next.transitDrop, true);
 });

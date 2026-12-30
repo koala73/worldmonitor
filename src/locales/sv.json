@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-aviseringar",
-    "message": "Utskicket av sammanfattningar via Telegram är pausat. Bekräfta chatten i aviseringsinställningarna.",
+    "message": "Telegram-aviseringar är pausade. Bekräfta din chatt i aviseringsinställningarna.",
     "action": "Anslut Telegram igen"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Det gick inte att läsa in",
       "saveFailed": "Kunde inte spara det. Försök igen."
     }
+  },
+  "emailReconnect": {
+    "label": "E-postaviseringar",
+    "message": "E-postaviseringar är pausade. Länka e-postadressen för ditt konto i aviseringsinställningarna.",
+    "action": "Återanslut e-post"
   }
 }

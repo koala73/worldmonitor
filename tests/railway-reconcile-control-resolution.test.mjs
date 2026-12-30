@@ -1031,37 +1031,68 @@ describe('operator resolution decisions', () => {
 });
 
 describe('read-only Railway provider inactivity proof', () => {
-  it('reads up to the CLI maximum for every service with bounded concurrency and positive exhaustion', async () => {
+  it('reads every unsettled deployment per service with bounded concurrency, then sweeps the fleet', async () => {
     const services = Array.from({ length: 17 }, (_, index) => ({ name: `seed-${index + 1}` }));
     const calls = [];
-    let active = 0;
-    let maxActive = 0;
+    const unsettledReads = [];
+    const active = { unsettled: 0, sweep: 0 };
+    const maxActive = { unsettled: 0, sweep: 0 };
+    const observe = async (kind, record) => {
+      active[kind] += 1;
+      maxActive[kind] = Math.max(maxActive[kind], active[kind]);
+      record();
+      await new Promise((resolve) => setImmediate(resolve));
+      active[kind] -= 1;
+    };
     const proof = await verifyNoActiveRailwayDeployments({
       environment: 'production',
       readRepositoryServicesImpl(environment) {
         assert.equal(environment, 'production');
         return services;
       },
+      resolveEnvironmentIdImpl: () => 'environment-1',
+      async readAllDeploymentsImpl(service, environmentId, { excludeStatuses }) {
+        await observe('unsettled', () => unsettledReads.push({ service, environmentId, excludeStatuses }));
+        return [];
+      },
       async readDeploymentsImpl(service, environment, limit) {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        calls.push({ service, environment, limit });
-        await new Promise((resolve) => setImmediate(resolve));
-        active -= 1;
+        await observe('sweep', () => calls.push({ service, environment, limit }));
         return [{ id: `deployment-${service.name}`, status: 'SUCCESS' }];
       },
     });
 
     assert.deepEqual(proof, { ok: true, checkedServices: 17 });
-    assert.equal(calls.length, 34, 'the complete scan is followed by a final fleet sweep');
+    assert.deepEqual(unsettledReads.map(({ service }) => service), services);
+    assert.ok(unsettledReads.every(({ environmentId }) => environmentId === 'environment-1'));
+    // An active or unlisted status must never be filtered out on the server.
+    assert.deepEqual(
+      [...unsettledReads[0].excludeStatuses].sort(),
+      ['CRASHED', 'FAILED', 'REMOVED', 'SKIPPED', 'SLEEPING', 'SUCCESS'],
+    );
+    assert.equal(calls.length, 17, 'the complete scan is followed by a final fleet sweep');
     assert.ok(calls.every(({ environment, limit }) => environment === 'production' && limit === 1000));
-    assert.equal(maxActive, 8);
+    assert.deepEqual(maxActive, { unsettled: 8, sweep: 8 });
+  });
+
+  it('fails closed with an evidence code when the environment id is unreadable', async () => {
+    const observed = [];
+    await assert.rejects(verifyNoActiveRailwayDeployments({
+      deadline: 6_000,
+      monotonicNow: () => 1_000,
+      readRepositoryServicesImpl: () => [{ id: 'service-1', name: 'seed-one' }],
+      resolveEnvironmentIdImpl: (environment, _projectId, options) => {
+        observed.push({ environment, ...options });
+        throw new Error('railway status timed out');
+      },
+      readAllDeploymentsImpl: async () => assert.fail('no history read without an environment id'),
+      readDeploymentsImpl: async () => assert.fail('no sweep without an environment id'),
+    }), (error) => error.code === 'PROVIDER_EVIDENCE_INCOMPLETE');
+    assert.deepEqual(observed, [{ environment: 'production', timeoutMs: 5_000 }]);
   });
 
   it('shares one monotonic deadline with bounded and complete-history reads', async () => {
     const service = { id: 'service-full', name: 'seed-full-history' };
     const boundedOptions = [];
-    let boundedCalls = 0;
     let completeOptions;
     const monotonicNow = () => 1_000;
     const proof = await verifyNoActiveRailwayDeployments({
@@ -1070,10 +1101,7 @@ describe('read-only Railway provider inactivity proof', () => {
       readRepositoryServicesImpl: () => [service],
       readDeploymentsImpl: async (_service, _environment, _limit, options) => {
         boundedOptions.push(options);
-        boundedCalls += 1;
-        return boundedCalls === 1
-          ? Array.from({ length: 1000 }, (_, index) => ({ id: `deployment-${index}`, status: 'SUCCESS' }))
-          : [{ id: 'deployment-final', status: 'SUCCESS' }];
+        return [{ id: 'deployment-final', status: 'SUCCESS' }];
       },
       resolveEnvironmentIdImpl: () => 'environment-1',
       readAllDeploymentsImpl: async (_service, _environmentId, options) => {
@@ -1083,7 +1111,7 @@ describe('read-only Railway provider inactivity proof', () => {
     });
 
     assert.deepEqual(proof, { ok: true, checkedServices: 1 });
-    assert.deepEqual(boundedOptions, [{ timeoutMs: 5000 }, { timeoutMs: 5000 }]);
+    assert.deepEqual(boundedOptions, [{ timeoutMs: 5000 }]);
     assert.equal(completeOptions.deadline, 6000);
     assert.equal(completeOptions.now, monotonicNow);
   });
@@ -1096,10 +1124,7 @@ describe('read-only Railway provider inactivity proof', () => {
         deadline: 10,
         monotonicNow: () => clock,
         readRepositoryServicesImpl: () => [service],
-        readDeploymentsImpl: async () => Array.from(
-          { length: 1000 },
-          (_, index) => ({ id: `deployment-${index}`, status: 'SUCCESS' }),
-        ),
+        readDeploymentsImpl: async () => [{ id: 'deployment-1', status: 'SUCCESS' }],
         resolveEnvironmentIdImpl: () => 'environment-1',
         readAllDeploymentsImpl: (observedService, environmentId, options) => readAllDeployments(
           observedService,
@@ -1128,6 +1153,8 @@ describe('read-only Railway provider inactivity proof', () => {
       await assert.rejects(
         verifyNoActiveRailwayDeployments({
           readRepositoryServicesImpl: () => [{ id: 'service-1', name: 'seed-one' }],
+          resolveEnvironmentIdImpl: () => 'environment-1',
+          readAllDeploymentsImpl: async () => [],
           readDeploymentsImpl: async () => [{ id: 'deployment-1', status }],
         }),
         (error) => error.code === 'PROVIDER_ACTIVITY_NOT_CLEARED',
@@ -1141,10 +1168,7 @@ describe('read-only Railway provider inactivity proof', () => {
       await assert.rejects(
         verifyNoActiveRailwayDeployments({
           readRepositoryServicesImpl: () => [{ id: 'service-1', name: 'seed-one' }],
-          readDeploymentsImpl: async () => Array.from(
-            { length: 1000 },
-            (_, index) => ({ id: `deployment-${index}`, status: 'SUCCESS' }),
-          ),
+          readDeploymentsImpl: async () => [{ id: 'deployment-1', status: 'SUCCESS' }],
           resolveEnvironmentIdImpl: () => 'environment-1',
           readAllDeploymentsImpl: async () => [{ id: 'deployment-complete', status }],
         }),
@@ -1155,70 +1179,47 @@ describe('read-only Railway provider inactivity proof', () => {
   });
 
   it('rejects active work that appears only in the final fleet sweep', async () => {
-    let calls = 0;
+    const calls = [];
     await assert.rejects(
       verifyNoActiveRailwayDeployments({
         readRepositoryServicesImpl: () => [{ id: 'service-1', name: 'seed-one' }],
+        resolveEnvironmentIdImpl: () => 'environment-1',
+        readAllDeploymentsImpl: async () => {
+          calls.push('unsettled');
+          return [];
+        },
         readDeploymentsImpl: async () => {
-          calls += 1;
-          return [{
-            id: calls === 1 ? 'deployment-initial' : 'deployment-inserted',
-            status: calls === 1 ? 'SUCCESS' : 'BUILDING',
-          }];
+          calls.push('final sweep');
+          return [{ id: 'deployment-inserted', status: 'BUILDING' }];
         },
       }),
       (error) => error.code === 'PROVIDER_ACTIVITY_NOT_CLEARED',
     );
-    assert.equal(calls, 2);
+    assert.deepEqual(calls, ['unsettled', 'final sweep']);
   });
 
-  it('pages a full CLI window to positive exhaustion and checks older active work', async () => {
-    const service = { id: 'service-full', name: 'seed-full-history' };
-    const complete = Array.from(
-      { length: 1001 },
-      (_, index) => ({ id: `deployment-${index}`, status: index === 1000 ? 'BUILDING' : 'SUCCESS' }),
-    );
+  it('finds active work older than the rows Railway returns for one list', async () => {
+    // On 2026-12-30 `--limit 1000` returned 100 rows, which used to read as a
+    // complete history.
     await assert.rejects(
       verifyNoActiveRailwayDeployments({
-        readRepositoryServicesImpl: () => [service],
-        readDeploymentsImpl: async () => complete.slice(0, 1000),
-        resolveEnvironmentIdImpl(environment) {
-          assert.equal(environment, 'production');
-          return 'environment-1';
-        },
-        readAllDeploymentsImpl(observedService, environmentId) {
-          assert.equal(observedService, service);
-          assert.equal(environmentId, 'environment-1');
-          return complete;
-        },
+        readRepositoryServicesImpl: () => [{ id: 'service-1', name: 'seed-one' }],
+        readDeploymentsImpl: async () => Array.from(
+          { length: 100 },
+          (_, index) => ({ id: `deployment-${index}`, status: 'SUCCESS' }),
+        ),
+        resolveEnvironmentIdImpl: () => 'environment-1',
+        readAllDeploymentsImpl: async () => [{ id: 'deployment-old', status: 'BUILDING' }],
       }),
       (error) => error.code === 'PROVIDER_ACTIVITY_NOT_CLEARED',
     );
-  });
-
-  it('accepts a complete paginated history with no active provider work', async () => {
-    const complete = Array.from(
-      { length: 1001 },
-      (_, index) => ({ id: `deployment-${index}`, status: 'SUCCESS' }),
-    );
-    const proof = await verifyNoActiveRailwayDeployments({
-      readRepositoryServicesImpl: () => [{ id: 'service-full', name: 'seed-full-history' }],
-      readDeploymentsImpl: async () => complete.slice(0, 1000),
-      resolveEnvironmentIdImpl: () => 'environment-1',
-      readAllDeploymentsImpl: async () => complete,
-    });
-
-    assert.deepEqual(proof, { ok: true, checkedServices: 1 });
   });
 
   it('fails closed when complete history paging cannot prove exhaustion', async () => {
     await assert.rejects(
       verifyNoActiveRailwayDeployments({
         readRepositoryServicesImpl: () => [{ id: 'service-full', name: 'seed-full-history' }],
-        readDeploymentsImpl: async () => Array.from(
-          { length: 1000 },
-          (_, index) => ({ id: `deployment-${index}`, status: 'SUCCESS' }),
-        ),
+        readDeploymentsImpl: async () => [{ id: 'deployment-1', status: 'SUCCESS' }],
         resolveEnvironmentIdImpl: () => 'environment-1',
         readAllDeploymentsImpl: async () => {
           throw new Error('page budget exhausted');

@@ -63,6 +63,9 @@ export default async function handler(
   } catch {
     return jsonResponse({ error: 'Invalid JSON body' }, 422, cors);
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return jsonResponse({ error: 'Invalid JSON body' }, 422, cors);
+  }
 
   const { keyHash } = body;
   if (typeof keyHash !== 'string' || !/^[a-f0-9]{64}$/.test(keyHash)) {

@@ -1,5 +1,15 @@
 {
   "pricing": {
+    "review": {
+      "title": "Tinjau paket Anda",
+      "compare": "Bandingkan paket",
+      "unavailable": "Paket atau periode penagihan ini tidak tersedia. Pilih paket untuk melanjutkan.",
+      "billing": "Periode penagihan",
+      "included": "Yang termasuk dalam paket",
+      "continue": "Lanjut ke pembayaran",
+      "total": "Periksa pajak, diskon, dan jumlah akhir sebelum membayar.",
+      "renewal": "Langganan diperpanjang otomatis."
+    },
     "suffixForever": "selamanya",
     "suffixTailored": "disesuaikan untuk Anda",
     "suffixPerMonth": "/bln",

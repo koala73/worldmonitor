@@ -4993,7 +4993,7 @@
   },
   "telegramReconnect": {
     "label": "Oznámení přes Telegram",
-    "message": "Posílání přehledů přes Telegram je pozastaveno. Potvrďte chat v nastavení oznámení.",
+    "message": "Oznámení v Telegramu jsou pozastavena. Potvrďte svůj chat v nastavení oznámení.",
     "action": "Znovu připojit Telegram"
   },
   "connectivity": {
@@ -6405,5 +6405,10 @@
       "loadFailed": "Načtení se nezdařilo",
       "saveFailed": "Nepodařilo se to uložit. Zkuste znovu."
     }
+  },
+  "emailReconnect": {
+    "label": "Emailová oznámení",
+    "message": "Emailová oznámení jsou pozastavena. Propojte svůj email účtu v nastavení oznámení.",
+    "action": "Znovu připojit email"
   }
 }

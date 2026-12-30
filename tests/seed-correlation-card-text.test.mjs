@@ -5,6 +5,7 @@ import {
   collectDisasterSignals,
   collectEconomicSignals,
   collectEscalationSignals,
+  collectMilitarySignals,
   generateDisasterTitle,
   generateEconomicTitle,
   generateEscalationTitle,
@@ -180,5 +181,27 @@ describe('seeded correlation card text', () => {
       generateMilitaryTitle(flights, undefined, { lat: 26.71, lon: -80.11 }),
       'Military flight cluster \u2014 USA near 26.7\u00b0N, 80.1\u00b0W',
     );
+  });
+
+  it('treats reconnaissance aircraft as strike-package support', () => {
+    const flight = (aircraftType) => ({ type: 'military_flight', country: 'USA', aircraftType });
+    assert.equal(generateMilitaryTitle([flight('fighter'), flight('reconnaissance')]), 'Strike packaging detected \u2014 USA');
+    assert.equal(generateMilitaryTitle([flight('fighter'), flight('tanker')]), 'Strike packaging detected \u2014 USA');
+    assert.equal(generateMilitaryTitle([flight('fighter'), flight('transport')]), 'Military flight cluster \u2014 USA');
+    const signals = collectMilitarySignals(
+      ['fighter', 'reconnaissance', 'tanker', 'transport'].map(aircraftType => ({ aircraftType, lat: 35, lon: 33, operatorCountry: 'USA' })),
+    );
+    assert.deepEqual(signals.map(s => s.severity), [80, 60, 60, 55]);
+  });
+
+  it('does not read the pronoun "us" as the United States in a sanctions title', () => {
+    const sanctionsTitle = label => generateEconomicTitle([{ type: 'sanctions_news', label }], 'sanctions');
+    assert.equal(sanctionsTitle('Help us end the sanctions, Iran opposition urges'), 'Iran sanctions activity');
+    assert.equal(sanctionsTitle('Help Us End the Sanctions, Iran Opposition Urges'), 'Iran sanctions activity');
+    assert.equal(sanctionsTitle('Sanctions hurt us all, traders say'), 'Sanctions activity');
+    assert.equal(sanctionsTitle('US and EU weigh new sanctions on Iran'), 'US sanctions activity');
+    assert.equal(sanctionsTitle('EU sanctions package targets russia'), 'EU sanctions activity');
+    assert.equal(sanctionsTitle('Opec ministers discuss sanctions relief'), 'Opec sanctions activity');
+    assert.equal(sanctionsTitle('iran sanctions waiver lapses'), 'iran sanctions activity');
   });
 });

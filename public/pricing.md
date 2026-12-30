@@ -32,9 +32,9 @@ Decision rules before subscribing:
 
 ## Self-service checkout
 
-Pro, Pro Business, API Starter and API Business can be purchased online without a sales call. To prepare an order, choose the plan and billing period and share its `review_urls.monthly` or `review_urls.annual` link from the [machine-readable summary](#machine-readable-summary). The link opens the selected plan at current pricing. It requires no account and starts no payment.
+Pro, Pro Business, API Starter and API Business can be purchased online without a sales call. To prepare an order, choose the plan and billing period and share its `review_urls.monthly` or `review_urls.annual` link from the [machine-readable summary](#machine-readable-summary). The link opens a dedicated review page with the selected plan, license, billing options and list price. It requires no account and starts no payment.
 
-The buyer selects **Get Started**, signs in or creates an account, then reviews the final total including applicable discounts and taxes before confirming payment. Leave account verification and payment to the buyer. Never include personal details, credentials or payment data in a plan link.
+The buyer checks the billing period, selects **Continue to checkout**, signs in or creates an account, then reviews the final total including applicable discounts and taxes before confirming payment. Leave account verification and payment to the buyer. Never include personal details, credentials or payment data in a plan link.
 
 ## License scope
 
@@ -182,8 +182,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "Pro",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-pro",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-pro"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=pro",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=pro"
       },
       "api_key_included": false,
       "price_usd_monthly": 39.99,
@@ -204,8 +204,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "Pro Business",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-proBusiness",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-proBusiness"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=proBusiness",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=proBusiness"
       },
       "api_key_included": false,
       "price_usd_monthly": 49.99,
@@ -225,8 +225,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "API",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-api",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-api"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=api",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=api"
       },
       "api_key_included": true,
       "price_usd_monthly": 99.99,
@@ -247,8 +247,8 @@ Instructions and limits: https://www.worldmonitor.app/docs/features#team-dashboa
     {
       "name": "API Business",
       "review_urls": {
-        "monthly": "https://www.worldmonitor.app/pro?billing=monthly#plan-apiBusiness",
-        "annual": "https://www.worldmonitor.app/pro?billing=annual#plan-apiBusiness"
+        "monthly": "https://www.worldmonitor.app/pro?billing=monthly&review=apiBusiness",
+        "annual": "https://www.worldmonitor.app/pro?billing=annual&review=apiBusiness"
       },
       "api_key_included": true,
       "price_usd_monthly": 299.99,

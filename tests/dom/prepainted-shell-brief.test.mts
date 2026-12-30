@@ -38,14 +38,14 @@ function mountShippedSkeleton(): void {
 }
 
 /** Runs the script where the server puts it, the way a parser would. */
-function runInjectedScript(text = TEXT, generatedAt = Date.now() - 60_000): void {
+function runInjectedScript(text = TEXT, generatedAt = Date.now() - 60_000, panelTitle = 'AI Insights'): void {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT);
   let marker: Node | null = null;
   while (walker.nextNode()) {
     if (`<!--${walker.currentNode.nodeValue}-->` === SHELL_BRIEF_MARKER) marker = walker.currentNode;
   }
   if (!marker) throw new Error('marker not found');
-  const source = shellBriefScript(text, generatedAt).match(/^<script nonce="wm-static-bootstrap" data-wm-shell-brief>([\s\S]*)<\/script>$/);
+  const source = shellBriefScript(text, generatedAt, panelTitle).match(/^<script nonce="wm-static-bootstrap" data-wm-shell-brief>([\s\S]*)<\/script>$/);
   if (!source) throw new Error('unexpected script markup');
   marker.parentNode!.removeChild(marker);
   new Function(source[1]!)();
@@ -77,6 +77,18 @@ describe('the script in the page', () => {
     runInjectedScript();
     expect(panels()[1]!.outerHTML).toBe(expected);
     expect(panels()[0]!.hasAttribute('data-shell-brief')).toBe(false);
+  });
+
+  it('writes the variant panel title the page was built for', () => {
+    variant.value = 'finance';
+    paintShellWorldBrief(document, TEXT);
+    const expected = panels()[1]!.outerHTML.replace('data-shell-brief=""', 'data-shell-brief="page"');
+
+    mountShippedSkeleton();
+    runInjectedScript(TEXT, Date.now() - 60_000, 'AI Market Insights');
+    expect(panels()[1]!.outerHTML).toBe(expected);
+    expect(panels()[1]!.querySelector('.skeleton-panel-title')?.textContent).toBe('AI Market Insights');
+    expect(panels()[1]!.getAttribute('aria-label')).toBe('AI Market Insights world brief');
   });
 
   it('writes brief text as text, never markup', () => {
@@ -176,6 +188,16 @@ describe('the entry script after the page painted the brief', () => {
   it('does not read the fast tier a second time for a brief already shown', () => {
     expect(isShellBriefWanted()).toBe(true);
     runInjectedScript();
+    expect(isShellBriefWanted()).toBe(false);
+  });
+
+  it.each(['full', 'tech', 'finance', 'commodity', 'energy'])('wants the brief on %s', (variantName) => {
+    variant.value = variantName;
+    expect(isShellBriefWanted()).toBe(true);
+  });
+
+  it('does not want the brief on happy', () => {
+    variant.value = 'happy';
     expect(isShellBriefWanted()).toBe(false);
   });
 });

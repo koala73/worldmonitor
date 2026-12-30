@@ -70,7 +70,10 @@ describe('shellBriefText', () => {
 });
 
 describe('paintShellWorldBrief', () => {
-  beforeEach(mountShippedSkeleton);
+  beforeEach(() => {
+    mountShippedSkeleton();
+    variant.value = 'full';
+  });
 
   it('writes the brief into the first skeleton panel of the shipped shell', () => {
     expect(paintShellWorldBrief(document, 'Ceasefire holds in the north [1].')).toBe(true);
@@ -100,6 +103,15 @@ describe('paintShellWorldBrief', () => {
     expect(paintShellWorldBrief(document, 'First.')).toBe(true);
     expect(paintShellWorldBrief(document, 'Second.')).toBe(false);
     expect(firstPanel().querySelector('.skeleton-panel-copy')?.textContent).toBe('First.');
+  });
+
+  it('keeps the brief in the second skeleton panel on a variant site', () => {
+    variant.value = 'finance';
+    expect(paintShellWorldBrief(document, 'Markets fell [1].')).toBe(true);
+    const panels = document.querySelectorAll<HTMLElement>('.skeleton-grid .skeleton-panel');
+    expect(panels[0]!.hasAttribute('data-shell-brief')).toBe(false);
+    expect(panels[1]!.querySelector('.skeleton-panel-title')?.textContent).toBe('AI Market Insights');
+    expect(panels[1]!.querySelector('.skeleton-panel-copy')?.textContent).toBe('Markets fell.');
   });
 
 });
@@ -137,8 +149,24 @@ describe('paintShellWorldBriefFromResponse', () => {
   });
 
   it('skips variants without the AI Insights panel', async () => {
-    variant.value = 'tech';
+    variant.value = 'happy';
     expect(await paintShellWorldBriefFromResponse(fastTier(freshInsights()))).toBe(false);
+  });
+
+  it.each([
+    ['tech', 'AI Insights'],
+    ['finance', 'AI Market Insights'],
+    ['commodity', 'AI Commodity Insights'],
+    ['energy', 'AI Energy Insights'],
+  ])('paints the %s brief into the second skeleton panel with its panel title', async (variantName, title) => {
+    variant.value = variantName;
+    expect(await paintShellWorldBriefFromResponse(fastTier(freshInsights()))).toBe(true);
+    const panels = document.querySelectorAll<HTMLElement>('.skeleton-grid .skeleton-panel');
+    expect(panels[0]!.hasAttribute('data-shell-brief')).toBe(false);
+    expect(panels[1]!.querySelector('.skeleton-panel-title')?.textContent).toBe(title);
+    expect(panels[1]!.querySelector('.skeleton-panel-kicker')?.textContent).toBe('World brief');
+    expect(panels[1]!.getAttribute('aria-label')).toBe(`${title} world brief`);
+    expect(panels[1]!.querySelector('.skeleton-panel-copy')?.textContent).toBe('Ceasefire holds.');
   });
 
   it('skips visitors who turned AI Insights off', async () => {
@@ -169,7 +197,7 @@ describe('paintShellWorldBriefFromResponse', () => {
   });
 
   it('cancels a body it will not read', async () => {
-    variant.value = 'tech';
+    variant.value = 'happy';
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } });
     expect(await paintShellWorldBriefFromResponse(new Response(body, { status: 200 }))).toBe(false);
@@ -178,7 +206,10 @@ describe('paintShellWorldBriefFromResponse', () => {
 });
 
 describe('paintShellWorldBrief LCP eligibility', () => {
-  beforeEach(mountShippedSkeleton);
+  beforeEach(() => {
+    mountShippedSkeleton();
+    variant.value = 'full';
+  });
 
   it('paints the brief into a new element, not the already-painted placeholder', () => {
     const placeholder = firstPanel().querySelector('.skeleton-panel-copy')!;

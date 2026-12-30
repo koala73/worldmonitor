@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "텔레그램 알림",
-    "message": "텔레그램 요약 전송이 일시 중지되었습니다. 알림 설정에서 채팅을 확인하세요.",
+    "message": "Telegram 알림이 일시 중지되었습니다. 알림 설정에서 채팅을 확인하세요.",
     "action": "텔레그램 다시 연결"
   },
   "connectivity": {
@@ -6264,5 +6264,10 @@
       "loadFailed": "로드 실패",
       "saveFailed": "저장하지 못했습니다. 다시 시도해 주세요."
     }
+  },
+  "emailReconnect": {
+    "label": "이메일 알림",
+    "message": "이메일 알림이 일시 중지되었습니다. 알림 설정에서 계정 이메일을 연결하세요.",
+    "action": "이메일 재연결"
   }
 }

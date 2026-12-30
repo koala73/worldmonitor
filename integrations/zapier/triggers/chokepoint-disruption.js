@@ -12,7 +12,6 @@ const DEFAULT_MIN_LIVE_SIGNAL = INPUT.minLiveSignal.recommended;
 
 // Same precedence as the delivery worker (REASON_RULES), for sample rows only.
 function sampleReason(cp) {
-  if (Number(cp.aisDisruptions) > 0) return 'ais_congestion_spike';
   if (Number(cp.activeWarnings) > 0) return 'navigational_warning';
   const ts = cp.transitSummary || {};
   if (ts.todayCountsAvailable === true && Number.isFinite(ts.wowChangePct) && ts.wowChangePct <= -25) return 'transit_drop';

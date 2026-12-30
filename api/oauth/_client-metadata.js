@@ -408,7 +408,22 @@ function isLoopbackHttp(u) {
 export function clientAllowsRedirectUri(client, redirectUri) {
   if (!client || typeof redirectUri !== 'string') return false;
   const uris = Array.isArray(client.redirect_uris) ? client.redirect_uris : [];
-  if (!client.cimd) return uris.includes(redirectUri);
+  if (!client.cimd) {
+    if (!uris.includes(redirectUri)) return false;
+    // Registration and the authorization/grant endpoints enforce
+    // isAllowedRedirectUri (./_redirect-uri.js), which refuses fragments and
+    // credentials. Re-check the same three components here as defense-in-depth
+    // so any direct caller of clientAllowsRedirectUri also fails closed on a
+    // stored redirect_uri rather than relying on what registration accepted.
+    // RFC 6749 §3.1.2: a redirection endpoint URI MUST NOT carry a fragment.
+    // Look for the '#' itself: URL.hash is empty for a bare trailing one.
+    // Every registered value is parseable — the hosted allowlist entries are
+    // absolute URLs and the loopback branch parses before admitting — so an
+    // unparseable one is corrupt state, not a shape to honour.
+    let u;
+    try { u = new URL(redirectUri); } catch { return false; }
+    return !u.username && !u.password && !redirectUri.includes('#');
+  }
 
   if (encoder.encode(redirectUri).byteLength > MAX_REDIRECT_URI_BYTES) return false;
   const entry = trustedEntry(client.client_id);

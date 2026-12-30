@@ -475,6 +475,36 @@ describe('listMarketQuotes seed-first resolution', () => {
     assert.ok(h.redisSets.some((s) => s.key === 'market:custom-quote:v1:NOSUCH'));
   });
 
+  it('caches a symbol the provider refuses with HTTP 403 and names it once', async () => {
+    const h = installHarness({ seed: seedPayload(['AAPL']), provider: { 'BMW.DE': { status: 403 } } });
+    const lines: string[] = [];
+    console.warn = (...args: unknown[]) => void lines.push(args.join(' '));
+
+    const first = await listMarketQuotes(CTX, { symbols: ['AAPL', 'BMW.DE'] });
+    const second = await listMarketQuotes(CTX, { symbols: ['AAPL', 'BMW.DE'] });
+
+    assert.equal(reasonFor(first, 'BMW.DE'), 'MARKET_QUOTE_UNAVAILABLE_REASON_NOT_FOUND');
+    assert.equal(reasonFor(second, 'BMW.DE'), 'MARKET_QUOTE_UNAVAILABLE_REASON_NOT_FOUND');
+    assert.deepEqual(h.finnhubCalls, ['BMW.DE'], 'a refused symbol must not reach the provider again inside the TTL');
+    assert.ok(h.redisSets.some((s) => s.key === 'market:custom-quote:v1:BMW.DE'));
+    assert.deepEqual(
+      lines.filter((line) => line.includes('BMW.DE')),
+      ['[ListMarketQuotes] provider does not cover symbol: finnhub HTTP 403 for BMW.DE'],
+    );
+  });
+
+  it('does not cache an HTTP 401, which is a credential failure for every symbol', async () => {
+    const h = installHarness({ seed: seedPayload(['AAPL']), provider: { CRWV: { status: 401 } } });
+
+    const first = await listMarketQuotes(CTX, { symbols: ['AAPL', 'CRWV'] });
+    __clearLocalUnavailableBackoffForTests();
+    await listMarketQuotes(CTX, { symbols: ['AAPL', 'CRWV'] });
+
+    assert.equal(reasonFor(first, 'CRWV'), 'MARKET_QUOTE_UNAVAILABLE_REASON_PROVIDER_ERROR');
+    assert.ok(!h.redisSets.some((s) => s.key === 'market:custom-quote:v1:CRWV'));
+    assert.deepEqual(h.finnhubCalls, ['CRWV', 'CRWV']);
+  });
+
   it('reports missing credentials instead of quietly returning a short list', async () => {
     const h = installHarness({ seed: seedPayload(['AAPL']), finnhubKey: null });
 

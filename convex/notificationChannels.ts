@@ -12,7 +12,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { channelTypeValidator } from "./constants";
 import { requireVerifiedAccountEmail, lookupVerifiedAccountEmail } from "./lib/notificationEmail";
-import { deliveryResultValidator, isDeliveryError } from "./lib/notificationDelivery";
+import { deliveryResultValidator, isDeliveryError, lacksOwnershipProof } from "./lib/notificationDelivery";
 import { sendResendEmail } from "./lib/resendEmail";
 import { EMAIL_RED, emailButton, emailCard, emailFactRow, emailFacts, emailFrame, emailHeading, emailParagraph, escapeEmailHtml } from "../shared/email-frame";
 import { assertAlertCapabilities, loadAlertCapabilities } from "./lib/alertCapabilities";
@@ -196,9 +196,8 @@ async function readChannelsForDelivery(ctx: Pick<QueryCtx, "db">, userId: string
     .query("notificationChannels")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .collect();
-  return channels.map(channel => (channel.channelType === "email" && channel.emailOwnership !== "verified_account")
-      || (channel.channelType === "telegram" && channel.telegramOwnership !== "verified_callback")
-      ? { ...channel, verified: false, ...(channel.verified ? { ownershipMissing: true } : {}) } : channel);
+  return channels.map(channel => lacksOwnershipProof(channel)
+    ? { ...channel, verified: false, ...(channel.verified ? { ownershipMissing: true } : {}) } : channel);
 }
 
 export const beginChannelDeliveries = internalMutation({

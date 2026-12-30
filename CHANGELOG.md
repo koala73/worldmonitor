@@ -6,7 +6,10 @@ All notable changes to World Monitor are documented here.
 
 ### Fixed
 
+- **Desktop and local-dev RSS proxies now send the per-host request headers** (#13133): feeds whose edges refuse the default Chrome User-Agent (BleepingComputer, Telegraph, CoinDesk, EIA, and the other hosts in the shared table) were answering 403 or stalling on the desktop digest-outage fallback and in `npm run dev`. Both proxies now apply `RSS_HOST_EXTRA_HEADERS`, and the desktop sidecar uses the shared Chrome 134 User-Agent.
 - **Critical and High tags no longer vanish on light story pages of the brief magazine** (#13051): the tag's fill used `currentColor`, which the same rule had set to the page's paper colour, so its text, fill and border all matched the page and the tag showed as blank space. It is now filled with the page's ink colour. Dark story pages are unchanged.
+- **Stock analysis shows analyst consensus, price targets, and fundamentals again** (#13015): Yahoo `quoteSummary` now authenticates with the same cookie-and-crumb method used by sector valuations. Failures are logged, and sustained empty analyst responses raise a warning. Composite ratings will begin incorporating fundamentals again once Yahoo analyst data returns.
+- AI digest and per-event preference context now include selected market catalog tickers, with custom tickers first at the existing 20-ticker limit.
 
 ## [2.11.12] - 2026-12-27
 

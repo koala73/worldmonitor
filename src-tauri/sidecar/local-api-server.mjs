@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlibConstants, gunzip, gzipSync } from 'node:zlib';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -87,6 +88,9 @@ const { isSelfHostRelayPath } = await import(
 // host set. api/ ships next to shared/ in both the Docker image and the bundle.
 const { isAllowedDomain: isAllowedRssDomain } = await import(
   pathToFileURL(path.join(sharedResourceRoot, 'api/_rss-allowed-domain-match.js')).href
+);
+const { RSS_BROWSER_UA, rssHostExtraHeaders } = createRequire(import.meta.url)(
+  path.join(sharedResourceRoot, 'scripts/shared/rss-host-headers.cjs'),
 );
 
 const brotliCompressAsync = promisify(brotliCompress);
@@ -2878,9 +2882,10 @@ async function dispatch(requestUrl, req, routes, context) {
       try {
         const response = await fetchWithTimeout(feedUrl, {
           headers: {
-            'User-Agent': CHROME_UA,
+            'User-Agent': RSS_BROWSER_UA,
             'Accept': 'application/rss+xml, application/xml, text/xml, */*',
             'Accept-Language': 'en-US,en;q=0.9',
+            ...rssHostExtraHeaders(parsed.hostname),
           },
           resolvedAddress: pinned.address,
           resolvedFamily: pinned.family,

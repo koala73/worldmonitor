@@ -54,6 +54,35 @@ describe('extractUserContext null-safety', () => {
     assert.deepEqual(ctx.tickers, ['AAPL', 'TSLA']);
   });
 
+  it('keeps the deployment catalog mirror identical to the browser catalog', () => {
+    const source = require('../shared/stocks.json').symbols.map(entry => entry.symbol);
+    assert.deepEqual(require('../scripts/shared/market-catalog-symbols.generated.json'), source);
+  });
+
+  it('includes catalog-only selections in the rendered profile', () => {
+    const ctx = extractUserContext({
+      'wm-market-catalog-selection-v1': JSON.stringify(['AAPL', 'MSFT']),
+    });
+    assert.equal(formatUserProfile(ctx, 'finance'), 'Variant: finance\nWatches: AAPL, MSFT');
+  });
+
+  it('merges custom tickers first and ignores invalid or duplicate catalog entries', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': [{ symbol: 'CUSTOM1' }, { symbol: 'AAPL' }, { symbol: 'CUSTOM1' }],
+      'wm-market-catalog-selection-v1': [' AAPL ', 'TSLA', null, {}, 'UNKNOWN_SYMBOL', 'TSLA'],
+    });
+    assert.deepEqual(ctx.tickers, ['CUSTOM1', 'AAPL', 'TSLA']);
+  });
+
+  it('keeps custom tickers ahead of catalog entries at the twenty-ticker limit', () => {
+    const custom = Array.from({ length: 19 }, (_, i) => `CUSTOM${i}`);
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': custom.map(symbol => ({ symbol })),
+      'wm-market-catalog-selection-v1': ['AAPL', 'MSFT'],
+    });
+    assert.deepEqual(ctx.tickers, [...custom, 'AAPL']);
+  });
+
   it('extracts airports and airlines from aviation:watchlist:v1', () => {
     const ctx = extractUserContext({
       'aviation:watchlist:v1': {

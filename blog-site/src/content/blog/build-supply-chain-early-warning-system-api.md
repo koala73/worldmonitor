@@ -93,7 +93,7 @@ X-WM-Event: chokepoint.disruption
   "score": 74,
   "alertThreshold": 60,
   "triggeredAt": "2026-06-08T12:03:00Z",
-  "reason": "ais_congestion_spike"
+  "reason": "navigational_warning"
 }
 ```
 

@@ -4931,8 +4931,13 @@
   },
   "telegramReconnect": {
     "label": "Telegram notifications",
-    "message": "Telegram digests are paused. Confirm your chat in notification settings.",
+    "message": "Telegram notifications are paused. Confirm your chat in notification settings.",
     "action": "Reconnect Telegram"
+  },
+  "emailReconnect": {
+    "label": "Email notifications",
+    "message": "Email notifications are paused. Link your account email in notification settings.",
+    "action": "Reconnect email"
   },
   "connectivity": {
     "offlineCached": "Offline — showing cached data from {{freshness}}.",

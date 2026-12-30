@@ -12,6 +12,7 @@ import type {
 
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 import { wereVesselPositionsWithheld } from '../../../_shared/vessel-position-access';
+import { relayChokepointLacksAisCoverage } from '../../../../shared/ais-source-notices';
 
 // ========================================================================
 // Helpers
@@ -232,7 +233,11 @@ async function fetchVesselSnapshotFromRelay(
       note: String(z.note || ''),
     }));
 
-    const disruptions: AisDisruption[] = data.disruptions.map((d: any): AisDisruption => ({
+    const sources: string[] = Array.isArray(data.sources) ? data.sources.map(String) : [];
+    // Congestion at a strait the feeds do not cover counts ships near it, not in it.
+    const disruptions: AisDisruption[] = data.disruptions
+      .filter((d: any) => !(d?.type === 'chokepoint_congestion' && relayChokepointLacksAisCoverage(String(d.name || ''), sources)))
+      .map((d: any): AisDisruption => ({
       id: String(d.id || ''),
       name: String(d.name || ''),
       type: DISRUPTION_TYPE_MAP[d.type] || 'AIS_DISRUPTION_TYPE_UNSPECIFIED',
@@ -265,7 +270,7 @@ async function fetchVesselSnapshotFromRelay(
         connected: Boolean(rawStatus.connected),
         vessels: Number.isFinite(Number(rawStatus.vessels)) ? Number(rawStatus.vessels) : 0,
         messages: Number.isFinite(Number(rawStatus.messages)) ? Number(rawStatus.messages) : 0,
-        sources: Array.isArray(data.sources) ? data.sources.map(String) : [],
+        sources,
       },
       candidateReports,
       tankerReports,

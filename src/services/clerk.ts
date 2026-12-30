@@ -714,6 +714,7 @@ export interface AuthFormDiagnostics {
   controlCount: number;
   rejected: Record<AuthControlRejection, number>;
   translated: boolean;
+  uiScriptError?: boolean;
 }
 
 /** Exported for testing. */
@@ -797,6 +798,15 @@ function openClerkSurface(
     if (signal.aborted) return;
     const startedAt = performance.now();
     let wasHidden = document.hidden;
+    // Clerk loads its renderer after the SDK is ready. Observe resource errors
+    // during this attempt only, without recording URLs or browser error text.
+    let uiScriptError = false;
+    const uiBase = `https://${clerkFapiHost(PUBLISHABLE_KEY ?? '')}/npm/@clerk/ui@`;
+    const onScriptError = (event: Event) => {
+      if (event.target instanceof HTMLScriptElement && event.target.src.startsWith(uiBase)) uiScriptError = true;
+    };
+    window.addEventListener('error', onScriptError, { capture: true, signal });
+    const stopObserving = () => window.removeEventListener('error', onScriptError, true);
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { error: unknown } | undefined;
     // Absence is a failure only if the modal never appeared. Clerk's
@@ -819,6 +829,7 @@ function openClerkSurface(
       isOpen: readyOrDismissed,
       onOpenError: error => { failure = { error }; },
     }).catch(() => false);
+    if (signal.aborted || visible || failure) stopObserving();
     if (signal.aborted || visible) return;
     const stale = () => signal.aborted || !!clerkInstance?.user;
     const whenVisible = (run: () => void): void => {
@@ -864,7 +875,7 @@ function openClerkSurface(
     const finish = (): void => {
       endRetry();
       if (dismissed()) return;
-      const form = describeAuthFormState();
+      const form = { ...describeAuthFormState(), uiScriptError };
       if (!wasHidden) captureLateAuthForm(action, Math.round(performance.now() - startedAt), form);
       if (form.formState === 'usable') {
         emitStatus('recovered');
@@ -891,10 +902,12 @@ function openClerkSurface(
             if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
             if (!canLeave()) return showRecovery(message);
             const options = { redirectUrl: new URL('/dashboard', location.origin).href };
+            emitStatus('hosted-click');
             try {
               if (signingIn) await clerkInstance.redirectToSignIn(options);
               else await clerkInstance.redirectToSignUp(options);
             } catch {
+              emitStatus('hosted-rejected');
               whenVisible(() => {
                 if (!readyOrDismissed()) showRecovery(message);
               });
@@ -926,7 +939,7 @@ function openClerkSurface(
       return notice;
     };
     whenVisible(() => {
-      if (readyOrDismissed()) return;
+      if (readyOrDismissed()) return stopObserving();
       if (failure) {
         if (!hostedAvailable) return onFail('ui-components-not-ready')(failure.error);
         endRetry();
@@ -940,6 +953,7 @@ function openClerkSurface(
         signal,
         isOpen: readyOrDismissed,
       }).catch(() => false).then(() => {
+        stopObserving();
         loading.remove();
         if (!signal.aborted) whenVisible(finish);
       });
