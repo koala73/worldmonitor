@@ -1,3 +1,5 @@
+import { gunzipSync } from 'node:zlib';
+import { LOCAL_BY_SOURCE } from './us-local-feeds.js';
 import { readFileSync } from 'node:fs';
 
 let polygons;
@@ -72,7 +74,68 @@ const cities = [
   ['Miami', 'FL', 25.762, -80.192, 20],
 ];
 
-export function usLocality(title) {
+let gazetteer;
+const counties = new Map();
+const nationalNames = new Set();
+let countryNames;
+function places() {
+  if (!gazetteer) {
+    countryNames = JSON.parse(readFileSync(new URL('./country-names.json', import.meta.url), 'utf8'));
+    gazetteer = new Map();
+    const bytes = readFileSync(new URL('../data/us-incident-places.json.gz', import.meta.url));
+    for (const [state, label, lat, lon] of JSON.parse(gunzipSync(bytes).toString())) {
+      if (lon === undefined) counties.set(lat, { state, label });
+      // Carson City is both the municipality and its own county equivalent.
+      // Keep the county code for NWS and the municipal point for local news.
+      if (lat === '32510') continue;
+      nationalNames.add(label);
+      const key = state + ':' + label;
+      // Multiple places of the same name within one state are ambiguous.
+      gazetteer.set(key, gazetteer.has(key) ? null : { label, lat, lon });
+    }
+  }
+  return gazetteer;
+}
+
+const LOCAL_WEEKDAY_SUFFIX = / (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)$/i;
+const LOCAL_ATTRIBUTION_SUFFIX = /, (?:police|officials|authorities|firefighters)\b.*$/i;
+const OREGON_QUALIFIER_BEFORE_END = /, OR(?=[.!?]?$| (?:on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)|(?:early |late )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?: morning| afternoon| night)?|overnight|last night)(?:, (?:police|officials|authorities|firefighters)\b.*)?[.!?]?$|, (?:police|officials|authorities|firefighters)\b)/;
+
+function localSite(title, state) {
+  // Only exempt "to" when its object is an incident immediately before
+  // the site clause. A destination or a second location still blocks the match.
+  const routeText = (state === 'OR' ? title.replace(OREGON_QUALIFIER_BEFORE_END, '') : title)
+    .replace(/\bto (?=(?:(?:a|an|the) )?(?:(?:fatal|deadly|major|reported|possible) )?(?:(?:house|warehouse|building|apartment|vehicle|brush) )?(?:fire|shooting|stabbing|explosion|crash|flooding|evacuation) (?:in|across)\b)/gi, '');
+  if (/\b(?:not|never|near|outside|from|toward|between|into|to|and|or)\b/i.test(routeText)) return;
+  // Accept a leading city only when it directly modifies an incident.
+  const prefix = title.match(/^([\p{Lu}][\p{L}.' -]{1,60}?) (?:house fire|warehouse fire|shooting|stabbing|explosion|crash|flooding|evacuation)\b/iu);
+  const index = places();
+  const parts = title.split(/\b(?:in|across)\s+/i);
+  if (parts.length === 1 && prefix) parts.push(prefix[1]);
+  else if (prefix && nationalNames.has(prefix[1])) return;
+  if (parts.length !== 2) return;
+  const site = parts[1].replace(/[.!?]$/, '')
+    .replace(LOCAL_ATTRIBUTION_SUFFIX, '')
+    .replace(/[.!?]$/, '')
+    .replace(LOCAL_WEEKDAY_SUFFIX, '');
+  const [name, qualifier, extra] = site.split(/,\s*/);
+  if (extra !== undefined || (qualifier !== undefined && qualifier !== state)) return;
+  if (!qualifier && Object.hasOwn(countryNames, name.toLowerCase())) return;
+  const place = index.get(state + ':' + name);
+  if (!place) return;
+  const region = place.lon === undefined;
+  return {
+    precision: region ? 'region' : 'locality', label: place.label, countryCode: 'US',
+    ...(region ? {} : { coordinates: { latitude: place.lat, longitude: place.lon } }),
+    adminCodes: { countryCode: 'US', admin1: state }, uncertaintyRadiusKm: region ? 150 : 50,
+    provenance: 'gazetteer_disambiguated', approximate: true,
+    eligibleForPreciseMapQuery: false, redactedPersonalAddress: false,
+  };
+}
+
+export function usLocality(title, source) {
+  const local = LOCAL_BY_SOURCE.get(source);
+  if (local) return localSite(title, local.state);
   const text = title.replace(/\bNYC\b/g, 'New York City');
   if (/\b(?:not|never)\s+(?:in|across)\b/i.test(text)) return;
   // CBS reports can represent one site. Match the complete place clause so
@@ -101,4 +164,49 @@ export function usLocality(title) {
     adminCodes: { countryCode: 'US', admin1 }, uncertaintyRadiusKm, provenance: 'gazetteer_disambiguated',
     approximate: true, eligibleForPreciseMapQuery: false, redactedPersonalAddress: false,
   };
+}
+
+// SAME is a six-digit subdivision + county FIPS code. A single whole county
+// is the narrowest area we support. Never turn zone or multi-county alerts into pins.
+export function nwsLocation(code) {
+  places();
+  const county = counties.get(code);
+  if (!county) return;
+  return {
+    precision: 'region', label: county.label, countryCode: 'US',
+    adminCodes: { countryCode: 'US', admin1: county.state }, uncertaintyRadiusKm: 150,
+    approximate: true, eligibleForPreciseMapQuery: false, provenance: 'official_notice',
+    redactedPersonalAddress: false,
+  };
+}
+
+export function nwsNotices(data, now) {
+  const updated = Date.parse(data?.updated);
+  if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features) || data.pagination?.next
+    || !Number.isFinite(updated) || updated > now + 60000 || now - updated > 5400000) {
+    throw new Error('Invalid or stale NWS snapshot');
+  }
+  const notices = new Map();
+  for (const { id, properties: p } of data.features) {
+    const codes = p?.geocode?.SAME;
+    const sent = Date.parse(p?.sent);
+    const expires = Math.min(Date.parse(p?.expires), p?.ends ? Date.parse(p.ends) : Infinity);
+    if (p?.status !== 'Actual' || !['Alert', 'Update'].includes(p.messageType)
+      || !['Extreme', 'Severe'].includes(p.severity) || !/^[A-Za-z ]{2,70} Warning$/.test(p.event)
+      || !/^https:\/\/api\.weather\.gov\/alerts\/urn:oid:[\w.-]+$/.test(id)
+      || !Array.isArray(codes) || codes.length !== 1 || typeof codes[0] !== 'string' || !/^0\d{5}$/.test(codes[0])
+      || !(sent > 0 && sent <= now && expires > now)) continue;
+    // Forecast zones can carry a single county SAME code too. Require both
+    // NWS area fields to identify the exact county in the gazetteer.
+    const county = codes[0].slice(1);
+    const location = nwsLocation(county);
+    if (!location) continue;
+    const expected = location.adminCodes.admin1 + 'C' + county.slice(-3);
+    const ugc = p.geocode.UGC;
+    if (!Array.isArray(ugc) || ugc.length !== 1 || ugc[0] !== expected
+      || !Array.isArray(p.affectedZones) || p.affectedZones.length !== 1
+      || p.affectedZones[0] !== 'https://api.weather.gov/zones/county/' + expected) continue;
+    notices.set(id, { url: id, event: p.event, county, sent, expires });
+  }
+  return [...notices.values()];
 }

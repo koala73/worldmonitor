@@ -1708,6 +1708,45 @@ disagreements and errors separately from France. Each country has its own
 48-report limit and concurrent 20-second budget. Clear the US consensus flag
 to use rules alone. USGS never goes to models.
 
+###### Nationwide source enrollment
+
+The scheduled worker has 199 local media candidates across 50 states and DC,
+plus California emergency management and Delaware State Police. The list in
+`scripts/shared/us-local-feeds.js` is separate from the general news catalog.
+Listing a host neither permits redistribution nor adds it to active provider
+counts. Remove the candidate-only attribution exclusion for approved providers
+when rolling them out and regenerate the inventory.
+
+With the US pilot on, set `US_INCIDENT_LOCAL_RIGHTS` to the same comma-separated
+exact hostnames on ingestion, producer, API and participating dispatchers.
+Use the host in the feed URL, including any `www.` prefix. There is no wildcard.
+Verify each publisher's headline retention, redistribution and external model
+processing rights before adding it. Remove grants from readers first to revoke.
+State agency notices skip model calls. Local news shares the existing US budget.
+Keep the paid classifier off during source qualification.
+
+Set `US_INCIDENT_NWS=1` separately on those services for the NWS active severe
+and extreme warning snapshot. Only actual, unexpired warnings with one whole
+county SAME code qualify. Failed or incomplete snapshots do not carry prior
+warnings into the next build. Multi-county and zone alerts are not covered.
+This half-hour pipeline cannot replace emergency notifications.
+
+Inspect `usStates` in the retained run summary and the producer's
+`[incidents] US local coverage` log. Compare listed hosts, enabled hosts,
+successful fetches, explicitly located candidate stories, storage omissions
+and resulting local records. An item can repeat on successive runs. A fetch
+does not guarantee freshness or a usable report. Check source timestamps and
+gaps in coverage separately. A candidate's state disambiguates an explicit
+site. Syndicated or out-of-area stories can still be misplaced. Long identical
+headlines in one state and UTC hour share an evidence key. Paraphrases can
+still duplicate an incident. Validate these cases before public rollout.
+
+To refresh the geographic index, download the 2024 national place and county
+files from the [Census Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2024.html).
+Unzip them and run `node scripts/build-us-incident-places.mjs <place.tsv> <counties.tsv>`.
+The gzipped index ships with both workers. Census internal points are only
+approximate locality markers. County names do not produce precise coordinates.
+
 ##### Live France incident decisions
 
 Set `FRANCE_INCIDENT_CONSENSUS=1` only on `seed-public-safety-incidents` with

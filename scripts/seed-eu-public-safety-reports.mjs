@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 
+import { Agent, Dispatcher1Wrapper } from 'undici';
 import {
   loadEnvFile,
   CHROME_UA,
+  allSettledWithConcurrency,
+  getBundleSectionTimeoutMs,
   runSeed,
   withRetry,
   SEED_REDIS_RETRY_ATTEMPTS,
@@ -13,11 +16,15 @@ import {
   MAX_RETRY_AFTER_MS,
 } from './_seed-utils.mjs';
 import proxyUtils from './_proxy-utils.cjs';
-import { usIncidentSources, USGS, CBS } from './shared/us-public-safety-sources.js';
-import { usQuakes, usLocality } from './shared/us-incident-evidence.mjs';
+import ssrf from './lib/notification-webhook-ssrf.cjs';
+import { usIncidentSources, USGS, NWS, CBS, isUsMedia } from './shared/us-public-safety-sources.js';
+import { US_LOCAL_FEEDS } from './shared/us-local-feeds.js';
+import { fetchApprovedWeatherJson } from './_weather-alert-select.mjs';
+import { usQuakes, usLocality, nwsNotices } from './shared/us-incident-evidence.mjs';
 import { EU_PUBLIC_SAFETY_SOURCES } from './shared/eu-public-safety-sources.js';
 import {
   SOURCE_BYTES,
+  DAY_BYTES,
   boundedReportText,
   ingestionGaps,
   budgetOmissionEntry,
@@ -38,7 +45,11 @@ const COMPLETION_META_KEY = 'seed-completion:news:eu-public-safety-reports';
 const CACHE_TTL = 7200; // 120 min > 90-min health staleness budget (3x 30-min interval)
 const RSS_MAX_BYTES = 1_500_000;
 const MAX_BACKFILL_ITEMS = 100;
-const CBS_WITHDRAWN_TITLE = 'Location withdrawn';
+// Reserve one existing source quota each for USGS and CBS in the shared US hash.
+const LOCAL_BYTES = Math.floor((DAY_BYTES - 2 * SOURCE_BYTES) / US_LOCAL_FEEDS.length);
+// Keep room for corrections on their publication date without growing the daily hash.
+const LOCAL_NEW_BYTES = LOCAL_BYTES - 2048;
+const US_WITHDRAWN_TITLE = 'Location withdrawn';
 const MAX_TITLE_CHARS = 500;
 const MAX_URL_CHARS = 2048;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -328,12 +339,39 @@ async function readCheckpoints(specs) {
   return map;
 }
 
-async function writeCheckpoint(prev, checkpoint) {
+const CHECKPOINT_BATCH_SIZE = 32;
+const guardedFeedDispatcher = new Dispatcher1Wrapper(
+  new Agent({ connect: { lookup: ssrf.createGuardedLookup() } }),
+);
+
+function buildCheckpointCommand(prev, checkpoint) {
   checkpoint.gaps = ingestionGaps(prev, checkpoint.lastRunAt, checkpoint.consecutiveFailures > 0);
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
-  await upstashPipeline([
-    ['SET', checkpointKey(checkpoint.sourceId), JSON.stringify(checkpoint), 'EX', CHECKPOINT_TTL_SECONDS],
-  ]);
+  return ['SET', checkpointKey(checkpoint.sourceId), JSON.stringify(checkpoint), 'EX', CHECKPOINT_TTL_SECONDS];
+}
+
+async function flushCheckpoints(pending) {
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN || pending.length === 0) return;
+  for (let i = 0; i < pending.length; i += CHECKPOINT_BATCH_SIZE) {
+    const batch = pending.slice(i, i + CHECKPOINT_BATCH_SIZE);
+    try {
+      await upstashPipeline(batch.map((item) => item.cmd));
+    } catch (batchErr) {
+      if (batch.length === 1) {
+        console.warn(`[eu-public-safety-reports] checkpoint write failed for ${batch[0].sourceId}: ${batchErr instanceof Error ? batchErr.message : String(batchErr)}`);
+        batch[0].onError?.(batchErr);
+        continue;
+      }
+      // Isolate individual checkpoint write failures so one broken key never drops sibling checkpoints.
+      for (const item of batch) {
+        try {
+          await upstashPipeline([item.cmd]);
+        } catch (err) {
+          console.warn(`[eu-public-safety-reports] checkpoint write failed for ${item.sourceId}: ${err instanceof Error ? err.message : String(err)}`);
+          item.onError?.(err);
+        }
+      }
+    }
+  }
 }
 
 function budgetKey(day, field) {
@@ -347,13 +385,15 @@ async function preloadActiveBuckets(nowMs, includeUS) {
   if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
     return { globalExistingById, sourceBytes, allBucketRows };
   }
-  // Keep each REST response within one day budget. No report outlives seven days.
+  // Keep each REST response within one day budget while bounding concurrency across buckets.
   // Isolate the pilot from the existing daily Redis limit and EU source quotas.
   const days = listRetentionDays(nowMs, DEFAULT_MAX_AGE_MS / DAY_MS);
   const buckets = includeUS ? days.flatMap(day => [day, 'us:' + day]) : days;
-  for (const day of buckets) {
+  const loaded = await mapSources(buckets, 4, async (day) => {
     const [result] = await upstashPipeline([readReportsCommand(`${KEY_PREFIX}:day:${day}`)]);
-    const raw = result?.result;
+    return { day, raw: result?.result };
+  });
+  for (const { day, raw } of loaded) {
     const entries = Array.isArray(raw)
       ? Array.from({ length: Math.floor(raw.length / 2) }, (_, k) => [String(raw[k * 2]), String(raw[k * 2 + 1])])
       : raw && typeof raw === 'object'
@@ -379,11 +419,13 @@ async function preloadActiveBuckets(nowMs, includeUS) {
   return { globalExistingById, sourceBytes, allBucketRows };
 }
 
-export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, maxBytes = RSS_MAX_BYTES) {
+export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, userAgent = CHROME_UA, options = {}) {
+  const { exactHost = false, resolveHostnameRecords = null, maxBytes = RSS_MAX_BYTES } = options;
+  let customAgent = null;
   try {
     let currentUrl = new URL(feedUrl);
     const permittedHosts = Array.isArray(allowedHosts) && allowedHosts.length > 0
-      ? [...new Set([...allowedHosts, currentUrl.hostname.toLowerCase()])]
+      ? [...new Set([...allowedHosts.map(h => h.toLowerCase()), currentUrl.hostname.toLowerCase()])]
       : [currentUrl.hostname.toLowerCase()];
 
     // Railway gets 403 from Sud Ouest and intermittent 406 from Nice-Matin.
@@ -392,13 +434,19 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, maxByte
       ? proxyUtils.parseProxyConfigForAttempt(process.env.PROXY_URL, 0, { country: 'fr' })
       : null;
     const headers = {
-      'User-Agent': CHROME_UA,
+      'User-Agent': userAgent,
       Accept: currentUrl.pathname.endsWith('.geojson') ? 'application/geo+json, application/json'
         : 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
     };
+    const dispatcher = resolveHostnameRecords
+      ? new Dispatcher1Wrapper((customAgent = new Agent({ connect: { lookup: ssrf.createGuardedLookup(resolveHostnameRecords) } })))
+      : guardedFeedDispatcher;
     let resp = null;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (currentUrl.protocol !== 'https:' || !isAllowedHost(currentUrl.hostname, permittedHosts)) {
+      const host = currentUrl.hostname.toLowerCase();
+      const hostAllowed = exactHost ? permittedHosts.includes(host) : isAllowedHost(host, permittedHosts);
+      if (currentUrl.protocol !== 'https:' || currentUrl.port !== '' || currentUrl.username || currentUrl.password
+        || !hostAllowed || ssrf.blockedNotificationWebhookUrlReason(currentUrl.href)) {
         return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
       }
       if (proxy) {
@@ -408,7 +456,7 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, maxByte
         if (result.ok) return { ok: true, xml: result.buffer.toString('utf8') };
         resp = new Response(null, { status: result.status, headers: { location: result.location } });
       } else {
-        resp = await globalThis.fetch(currentUrl.href, { headers, redirect: 'manual', signal });
+        resp = await globalThis.fetch(currentUrl.href, { headers, redirect: 'manual', signal, dispatcher });
       }
       if (resp.status >= 300 && resp.status < 400) {
         const location = resp.headers.get('location');
@@ -458,18 +506,42 @@ export async function fetchFeedXml(feedUrl, signal, allowedHosts = null, maxByte
     return { ok: true, xml: chunks.join('') };
   } catch (err) {
     const name = err && typeof err === 'object' && 'name' in err ? err.name : '';
+    const causeCode = err?.cause?.code ?? err?.code;
+    if (causeCode === ssrf.SSRF_BLOCKED_ERROR_CODE) {
+      return { ok: false, errorCode: 'DISALLOWED_REDIRECT' };
+    }
     const code = name === 'AbortError' || name === 'TimeoutError' ? 'TIMEOUT' : 'FETCH_ERROR';
     return { ok: false, errorCode: code };
+  } finally {
+    if (customAgent) await customAgent.close().catch(() => {});
   }
 }
 
 // Section articles share the publisher's report IDs, deduplication, budget and
 // checkpoint. Keep each XML document separate so a truncated one cannot hide
 // a malformed boundary or invalidate a successful sibling.
-async function fetchPublisher(spec) {
+async function fetchPublisher(spec, fetchDeadlineAt = Infinity) {
+  const remainingMs = Number.isFinite(fetchDeadlineAt) ? fetchDeadlineAt - Date.now() : Infinity;
+  if (remainingMs <= 0) {
+    return { ok: false, errorCode: 'TIMEOUT', failedFeeds: [spec.feedUrl] };
+  }
+  if (spec.sourceId === NWS) {
+    try {
+      const data = await fetchApprovedWeatherJson(spec.feedUrl, {
+        allowedHosts: spec.allowedLinkHosts, timeoutMs: Math.max(1, Math.min(FETCH_TIMEOUT_MS, remainingMs)),
+        userAgent: 'WorldMonitor (https://www.worldmonitor.app)',
+      });
+      return { ok: true, blocks: [], malformedItems: 0, notices: nwsNotices(data, Date.now()) };
+    } catch {
+      return { ok: false, errorCode: 'NWS_UNAVAILABLE', failedFeeds: [spec.feedUrl] };
+    }
+  }
   const urls = spec.safetyFeedUrl ? [spec.feedUrl, spec.safetyFeedUrl] : [spec.feedUrl, ...(spec.sections ?? [])];
+  const timeoutMs = Math.max(1, Math.min(spec.state ? 5000 : FETCH_TIMEOUT_MS, remainingMs));
   const feeds = await Promise.all(urls.map(url =>
-    fetchFeedXml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS), spec.allowedLinkHosts, spec.maxBytes)));
+    fetchFeedXml(url, AbortSignal.timeout(timeoutMs), spec.allowedLinkHosts,
+      spec.state ? 'WorldMonitor/1.0 (https://www.worldmonitor.app)' : CHROME_UA,
+      { exactHost: Boolean(spec.state), maxBytes: spec.maxBytes })));
   let malformedItems = 0;
   const failedFeeds = [];
   const blocks = [];
@@ -500,27 +572,38 @@ async function fetchPublisher(spec) {
   return { ok: true, blocks, failedFeeds, malformedItems, malformed: failedFeeds.length === urls.length };
 }
 
+async function mapSources(items, limit, run) {
+  const results = await allSettledWithConcurrency(items, limit, run);
+  return results.map(result => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
+}
+
 export async function seedEuPublicSafetyReports() {
   const startedAt = Date.now();
   const specs = [...EU_PUBLIC_SAFETY_SOURCES, ...usIncidentSources()];
   const checkpoints = await readCheckpoints(specs);
 
-  // Fetch all due upstream RSS feeds concurrently with bounded per-feed timeouts
-  // so the fetch phase finishes well inside the 90s bundle section deadline, and
-  // BEFORE snapshotting Redis buckets for writes.
-  const fetchedFeeds = await Promise.all(
-    specs.map(async (spec) => {
-      if (spec.rights?.commercialRedistribution !== true) {
-        return { spec, prev: null, skipped: true, rightsIneligible: true, fetched: null };
-      }
-      const prev = checkpoints.get(spec.sourceId) ?? null;
-      if (prev && prev.retryAfterMs > 0 && startedAt < prev.lastRunAt + prev.retryAfterMs) {
-        return { spec, prev, skipped: true, rightsIneligible: false, fetched: null };
-      }
-      const fetched = await fetchPublisher(spec);
-      return { spec, prev, skipped: false, rightsIneligible: false, fetched };
-    }),
-  );
+  // Fetch all due upstream RSS feeds concurrently under a shared phase deadline
+  // so fetches leave headroom for Redis preloads, report writes, and checkpoints
+  // inside the 90s bundle section timeout, BEFORE snapshotting Redis buckets.
+  const sectionTimeoutMs = getBundleSectionTimeoutMs();
+  const fetchBudgetMs = sectionTimeoutMs != null
+    ? Math.max(1, Math.min(50_000, sectionTimeoutMs > 45_000 ? sectionTimeoutMs - 40_000 : Math.floor(sectionTimeoutMs / 2)))
+    : 50_000;
+  const fetchDeadlineAt = startedAt + fetchBudgetMs;
+  const fetchedFeeds = await mapSources(specs, 24, async (spec) => {
+    if (spec.rights?.commercialRedistribution !== true) {
+      return { spec, prev: null, skipped: true, rightsIneligible: true, fetched: null };
+    }
+    const prev = checkpoints.get(spec.sourceId) ?? null;
+    if (prev && prev.retryAfterMs > 0 && startedAt < prev.lastRunAt + prev.retryAfterMs) {
+      return { spec, prev, skipped: true, rightsIneligible: false, fetched: null };
+    }
+    const fetched = await fetchPublisher(spec, fetchDeadlineAt);
+    return { spec, prev, skipped: false, rightsIneligible: false, fetched };
+  });
 
   const writeNow = Date.now();
   const revokedUrls = await readRevokedSet();
@@ -555,34 +638,62 @@ export async function seedEuPublicSafetyReports() {
   let updatedCorrectionCount = 0;
   let rejectedCount = 0;
   let storageBudgetRejected = 0;
-  const sources = [];
 
-  for (const { spec, prev, skipped, rightsIneligible, fetched } of fetchedFeeds) {
+  // Publisher IDs partition report keys. Limit simultaneous Redis requests and
+  // collect results in catalog order, independent of completion order.
+  const writeConcurrency = specs.some(spec => spec.state) ? 8 : 1;
+  const pendingCheckpoints = [];
+  const sources = await mapSources(fetchedFeeds, writeConcurrency, async ({ spec, prev, skipped, rightsIneligible, fetched }) => {
+    const media = isUsMedia(spec.sourceId);
+    let located = 0;
     if (rightsIneligible) {
-      sources.push({ sourceId: spec.sourceId, status: 'rights-ineligible' });
-      continue;
+      return { sourceId: spec.sourceId, status: 'rights-ineligible' };
     }
     if (skipped) {
-      sources.push({ sourceId: spec.sourceId, status: 'retry-backoff', retryAfterMs: prev.retryAfterMs });
-      continue;
+      return { sourceId: spec.sourceId, status: 'retry-backoff', retryAfterMs: prev.retryAfterMs };
     }
     if (!fetched.ok) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
-      await writeCheckpoint(prev, {
+      pendingCheckpoints.push({
         sourceId: spec.sourceId,
-        lastRunAt: writeNow,
-        lastSuccessAt: prev?.lastSuccessAt ?? null,
-        lastPublishedAt: prev?.lastPublishedAt ?? null,
-        consecutiveFailures: failures,
-        retryAfterMs,
-        lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
-        lastErrorCode: fetched.errorCode,
+        cmd: buildCheckpointCommand(prev, {
+          sourceId: spec.sourceId,
+          lastRunAt: writeNow,
+          lastSuccessAt: prev?.lastSuccessAt ?? null,
+          lastPublishedAt: prev?.lastPublishedAt ?? null,
+          consecutiveFailures: failures,
+          retryAfterMs,
+          lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
+          lastErrorCode: fetched.errorCode,
+        }),
       });
-      sources.push({ sourceId: spec.sourceId, status: 'fetch-error', failedFeeds: fetched.failedFeeds, errorCode: fetched.errorCode, retryAfterMs });
-      continue;
+      return { sourceId: spec.sourceId, status: 'fetch-error', failedFeeds: fetched.failedFeeds, errorCode: fetched.errorCode, retryAfterMs };
     }
 
+    // Active warnings are a replace-only snapshot. Never replay withdrawn alerts
+    // from the seven-day headline buckets when an update disappears.
+    if (spec.sourceId === NWS) {
+      const notices = fetched.notices.filter(n => !revokedUrls.has(n.url));
+      const lastPublishedAt = notices.length ? Math.max(...notices.map(n => n.sent)) : null;
+      const result = { sourceId: NWS, status: 'ok', observedAt: writeNow, notices };
+      pendingCheckpoints.push({
+        sourceId: NWS,
+        cmd: buildCheckpointCommand(prev, {
+          sourceId: NWS, lastRunAt: writeNow, lastSuccessAt: writeNow, lastPublishedAt,
+          consecutiveFailures: 0, retryAfterMs: 0, lastErrorCode: null,
+        }),
+        onError: () => {
+          const failures = (prev?.consecutiveFailures ?? 0) + 1;
+          result.status = 'write-error';
+          result.errorCode = 'WRITE_ERROR';
+          result.retryAfterMs = computeRetryDelayMs(failures);
+          delete result.observedAt;
+          delete result.notices;
+        },
+      });
+      return result;
+    }
     const { blocks } = fetched;
     const rejections = {};
     function reject(reason) {
@@ -597,11 +708,11 @@ export async function seedEuPublicSafetyReports() {
     const writes = new Map();
     const supersededByDay = new Map();
     let kept = 0;
-    const rejectedBefore = storageBudgetRejected;
+    let omitted = 0;
     let newestPublishedAt = null;
 
     const candidates = [];
-    const cbsLocations = new Map();
+    const localities = new Map();
     for (const { block, isAtom, quake, withdrawal } of blocks) {
       if (withdrawal) {
         const id = computeScheduledReportId(USGS, withdrawal.canonicalUrl);
@@ -630,37 +741,39 @@ export async function seedEuPublicSafetyReports() {
         continue;
       }
       const host = new URL(canonicalUrl).hostname;
-      if (!isAllowedHost(host, spec.allowedLinkHosts)) { reject('host'); continue; }
+      if (spec.state ? host !== spec.allowedLinkHosts[0] : !isAllowedHost(host, spec.allowedLinkHosts)) { reject('host'); continue; }
 
       const clampedPubMs = Math.min(pubMs, writeNow);
-      // All copies of one CBS version must agree, including across scheduled runs.
-      let cbsVersion;
-      if (spec.sourceId === CBS) {
-        cbsVersion = `${clampedPubMs}:${canonicalUrl}`;
-        const label = usLocality(title)?.label;
-        const stored = globalExistingById.get(computeScheduledReportId(CBS, canonicalUrl))?.report;
-        const conflict = (cbsLocations.has(cbsVersion) && cbsLocations.get(cbsVersion) !== label)
-          || (stored?.sourcePublishedAt === clampedPubMs && usLocality(stored.title)?.label !== label);
-        cbsLocations.set(cbsVersion, conflict ? null : label);
+      // All copies of one local article version must agree, including across scheduled runs.
+      let mediaVersion;
+      if (media) {
+        mediaVersion = `${clampedPubMs}:${canonicalUrl}`;
+        const label = usLocality(title, spec.sourceId)?.label;
+        const stored = globalExistingById.get(computeScheduledReportId(spec.sourceId, canonicalUrl))?.report;
+        const conflict = (localities.has(mediaVersion) && localities.get(mediaVersion) !== label)
+          || (stored?.sourcePublishedAt === clampedPubMs && usLocality(stored.title, spec.sourceId)?.label !== label);
+        localities.set(mediaVersion, conflict ? null : label);
       }
-      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs, cbsVersion });
+      candidates.push({ block, isAtom, title, canonicalUrl, clampedPubMs, mediaVersion });
     }
 
-    if (fetched.malformed || (blocks.some(b => !b.withdrawal) && !candidates.length)) {
+    if ((spec.state && !blocks.length) || fetched.malformed || (blocks.some(b => !b.withdrawal) && !candidates.length)) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
-      await writeCheckpoint(prev, {
+      pendingCheckpoints.push({
         sourceId: spec.sourceId,
-        lastRunAt: writeNow,
-        lastSuccessAt: prev?.lastSuccessAt ?? null,
-        lastPublishedAt: prev?.lastPublishedAt ?? null,
-        consecutiveFailures: failures,
-        retryAfterMs,
-        lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
-        lastErrorCode: 'MALFORMED_FEED',
+        cmd: buildCheckpointCommand(prev, {
+          sourceId: spec.sourceId,
+          lastRunAt: writeNow,
+          lastSuccessAt: prev?.lastSuccessAt ?? null,
+          lastPublishedAt: prev?.lastPublishedAt ?? null,
+          consecutiveFailures: failures,
+          retryAfterMs,
+          lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
+          lastErrorCode: 'MALFORMED_FEED',
+        }),
       });
-      sources.push({ sourceId: spec.sourceId, status: 'malformed-feed', failedFeeds: fetched.failedFeeds, rejections, errorCode: 'MALFORMED_FEED', retryAfterMs });
-      continue;
+      return { sourceId: spec.sourceId, status: 'malformed-feed', failedFeeds: fetched.failedFeeds, rejections, errorCode: 'MALFORMED_FEED', retryAfterMs };
     }
 
     if (spec.sourceId === USGS && fetched.generated > 0 && fetched.generated <= writeNow) {
@@ -679,16 +792,16 @@ export async function seedEuPublicSafetyReports() {
       ? Number(b.correctionId) - Number(a.correctionId)
       : b.clampedPubMs - a.clampedPubMs || a.canonicalUrl.localeCompare(b.canonicalUrl));
     const seen = new Set();
-    const excludedCbsUrls = new Set();
+    const excludedUrls = new Set();
     let sourceStored = 0;
     let sourceUpdated = 0;
-    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId, cbsVersion } of candidates) {
-      const outsidePilot = spec.sourceId === CBS && !cbsLocations.get(cbsVersion);
+    for (const { block, isAtom, title, canonicalUrl, clampedPubMs, eventLocation, correctionId: revisionId, mediaVersion } of candidates) {
+      const outsidePilot = media && !localities.get(mediaVersion);
       const reportId = computeScheduledReportId(spec.sourceId, canonicalUrl);
       const prior = globalExistingById.get(reportId);
-      if (outsidePilot && !prior) excludedCbsUrls.add(canonicalUrl);
-      if (spec.sourceId === CBS && (!/^https:\/\/www\.cbsnews\.com\/(?:[a-z]+\/)?news\//.test(canonicalUrl)
-        || excludedCbsUrls.has(canonicalUrl))) {
+      if (outsidePilot && !prior) excludedUrls.add(canonicalUrl);
+      if ((spec.sourceId === CBS && !/^https:\/\/www\.cbsnews\.com\/(?:[a-z]+\/)?news\//.test(canonicalUrl))
+        || excludedUrls.has(canonicalUrl)) {
         reject('outsidePilot');
         continue;
       }
@@ -698,9 +811,11 @@ export async function seedEuPublicSafetyReports() {
         reject(expiresAt <= writeNow ? 'expired' : revokedUrls.has(canonicalUrl) ? 'revoked' : 'backfillLimit');
         continue;
       }
-      const day = (spec.bucketPrefix ?? '') + utcDay(clampedPubMs);
+      const withdrawLocal = spec.state && outsidePilot && prior;
+      let day = (spec.bucketPrefix ?? '') + utcDay(clampedPubMs);
       if (seen.has(reportId)) { duplicateCount++; continue; }
       seen.add(reportId);
+      if (spec.state && !outsidePilot) located++;
       const description = !spec.rights.snippetAllowed ? '' : isAtom
         ? extractXmlTag(block, 'summary') || extractXmlTag(block, 'content')
         : extractXmlTag(block, 'description') || extractXmlTag(block, 'content:encoded');
@@ -711,7 +826,7 @@ export async function seedEuPublicSafetyReports() {
 
       // A known article can lose its location on correction. Keep a version
       // marker so older copies cannot restore the obsolete headline.
-      const retainedTitle = outsidePilot ? CBS_WITHDRAWN_TITLE : title;
+      const retainedTitle = outsidePilot ? US_WITHDRAWN_TITLE : title;
       const existing = prior?.report;
       let isPromotion = false;
       if (existing) {
@@ -721,7 +836,7 @@ export async function seedEuPublicSafetyReports() {
           duplicateCount++;
           continue;
         }
-        if (spec.sourceId === CBS && existing.title === CBS_WITHDRAWN_TITLE && clampedPubMs === existing.sourcePublishedAt) {
+        if (media && existing.title === US_WITHDRAWN_TITLE && clampedPubMs === existing.sourcePublishedAt) {
           duplicateCount++;
           continue;
         }
@@ -750,30 +865,43 @@ export async function seedEuPublicSafetyReports() {
         permittedSnippet,
         sourcePublishedAt: clampedPubMs,
         ingestedAt: writeNow,
-        correctionId,
+        correctionId: withdrawLocal ? undefined : correctionId,
         revision: existing ? (isPromotion ? (existing.revision ?? 1) : (existing.revision ?? 1) + 1) : 1,
         geographicScope: spec.geographicScope,
-        eventLocation: eventLocation ?? null,
+        eventLocation: withdrawLocal ? undefined : eventLocation ?? null,
         rights: spec.rights,
         retainedFrom: 'scheduled-ingestion',
       };
-      const serialized = JSON.stringify(record);
-      const addedBytes = Buffer.byteLength(reportId, 'utf8') + Buffer.byteLength(serialized, 'utf8');
-      const existingDayBytes = prior && prior.day === day ? prior.rawBytes : 0;
-      const key = budgetKey(day, reportId);
-      const currentDayBytes = sourceBytes.get(key) ?? 0;
-      const netDelta = addedBytes - existingDayBytes;
-      if (currentDayBytes + netDelta > SOURCE_BYTES) {
+      const limit = spec.state ? (prior ? LOCAL_BYTES : LOCAL_NEW_BYTES) : SOURCE_BYTES;
+      function allocation(bucket) {
+        const serialized = JSON.stringify(record);
+        const addedBytes = Buffer.byteLength(reportId) + Buffer.byteLength(serialized);
+        const key = budgetKey(bucket, reportId);
+        const replaced = prior?.day === bucket ? prior.rawBytes : 0;
+        return { key, serialized, addedBytes, total: (sourceBytes.get(key) ?? 0) + addedBytes - replaced };
+      }
+      let slot = allocation(day);
+      if (slot.total > limit) {
         const omissionKey = `${KEY_PREFIX}:omissions:${day}`;
         const omissions = writes.get(omissionKey) ?? [];
         omissions.push(budgetOmissionEntry(record, expiresAt));
         writes.set(omissionKey, omissions);
         storageBudgetRejected++;
+        omitted++;
         reject('storageBudget');
-        continue;
+        if (!spec.state || !prior) continue;
+        // Never put a publishable correction in an older bucket. If the reserve
+        // is exhausted, suppress the obsolete row in place until it ages out.
+        day = prior.day;
+        record.title = US_WITHDRAWN_TITLE;
+        record.correctionId = undefined;
+        record.eventLocation = undefined;
+        slot = allocation(day);
+        if (slot.total > limit) continue;
       }
 
-      sourceBytes.set(key, currentDayBytes + netDelta);
+      const { key, serialized, addedBytes, total } = slot;
+      sourceBytes.set(key, total);
       const dayKey = `${KEY_PREFIX}:day:${day}`;
       const arr = writes.get(dayKey) ?? [];
       arr.push([reportId, serialized, expiresAt]);
@@ -811,28 +939,47 @@ export async function seedEuPublicSafetyReports() {
         newestPublishedAt !== null && prev?.lastPublishedAt != null
           ? Math.max(newestPublishedAt, prev.lastPublishedAt)
           : newestPublishedAt ?? prev?.lastPublishedAt ?? null;
-      await writeCheckpoint(prev, {
+      const result = {
+        sourceId: spec.sourceId, status: 'ok', kept, ...(spec.state ? { located } : {}), rejections, storageBudgetRejected: omitted,
+        ...(fetched.failedFeeds?.length ? { failedFeeds: fetched.failedFeeds } : {}),
+      };
+      pendingCheckpoints.push({
         sourceId: spec.sourceId,
-        lastRunAt: writeNow,
-        lastSuccessAt: writeNow,
-        lastPublishedAt: effectiveLastPublishedAt,
-        consecutiveFailures: 0,
-        retryAfterMs: 0,
-        lagMs: effectiveLastPublishedAt !== null ? Math.max(0, writeNow - effectiveLastPublishedAt) : null,
-        lastErrorCode: null,
+        cmd: buildCheckpointCommand(prev, {
+          sourceId: spec.sourceId,
+          lastRunAt: writeNow,
+          lastSuccessAt: writeNow,
+          lastPublishedAt: effectiveLastPublishedAt,
+          consecutiveFailures: 0,
+          retryAfterMs: 0,
+          lagMs: effectiveLastPublishedAt !== null ? Math.max(0, writeNow - effectiveLastPublishedAt) : null,
+          lastErrorCode: null,
+        }),
+        onError: () => {
+          const failures = (prev?.consecutiveFailures ?? 0) + 1;
+          storedCount -= sourceStored;
+          updatedCorrectionCount -= sourceUpdated;
+          result.status = 'write-error';
+          result.errorCode = 'WRITE_ERROR';
+          result.retryAfterMs = computeRetryDelayMs(failures);
+          delete result.kept;
+          delete result.rejections;
+          delete result.failedFeeds;
+          if (!spec.state) delete result.storageBudgetRejected;
+        },
       });
 
       storedCount += sourceStored;
       updatedCorrectionCount += sourceUpdated;
-      sources.push({ sourceId: spec.sourceId, status: 'ok', kept, rejections, storageBudgetRejected: storageBudgetRejected - rejectedBefore,
-        ...(fetched.failedFeeds?.length ? { failedFeeds: fetched.failedFeeds } : {}) });
+      return result;
     } catch (err) {
       const failures = (prev?.consecutiveFailures ?? 0) + 1;
       const retryAfterMs = computeRetryDelayMs(failures);
       const errorCode = 'WRITE_ERROR';
       console.warn(`[eu-public-safety-reports] write failed for ${spec.sourceId}: ${err instanceof Error ? err.message : String(err)}`);
-      try {
-        await writeCheckpoint(prev, {
+      pendingCheckpoints.push({
+        sourceId: spec.sourceId,
+        cmd: buildCheckpointCommand(prev, {
           sourceId: spec.sourceId,
           lastRunAt: writeNow,
           lastSuccessAt: prev?.lastSuccessAt ?? null,
@@ -841,15 +988,32 @@ export async function seedEuPublicSafetyReports() {
           retryAfterMs,
           lagMs: prev?.lastPublishedAt != null ? Math.max(0, writeNow - prev.lastPublishedAt) : null,
           lastErrorCode: errorCode,
-        });
-      } catch (cpErr) {
-        console.warn(`[eu-public-safety-reports] failure checkpoint write failed for ${spec.sourceId}: ${cpErr instanceof Error ? cpErr.message : String(cpErr)}`);
-      }
-      sources.push({ sourceId: spec.sourceId, status: 'write-error', errorCode, retryAfterMs });
+        }),
+      });
+      return { sourceId: spec.sourceId, status: 'write-error', errorCode, retryAfterMs,
+        ...(spec.state ? { located, storageBudgetRejected: omitted } : {}) };
+    }
+  });
+
+  await flushCheckpoints(pendingCheckpoints);
+
+  const states = {};
+  if (specs.some(s => s.state)) {
+    for (const { state } of US_LOCAL_FEEDS) {
+      states[state] ??= { listed: 0, enabled: 0, fetched: 0, located: 0, omitted: 0 };
+      states[state].listed++;
+    }
+    for (const [i, spec] of specs.entries()) {
+      if (!spec.state) continue;
+      const stats = states[spec.state];
+      stats.enabled++;
+      if (sources[i].status === 'ok' || sources[i].status === 'write-error') stats.fetched++;
+      stats.located += sources[i].located ?? 0;
+      stats.omitted += sources[i].storageBudgetRejected ?? 0;
     }
   }
-
   return {
+    ...(Object.keys(states).length ? { usStates: states } : {}),
     startedAt,
     finishedAt: Date.now(),
     inputCount,
