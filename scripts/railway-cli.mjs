@@ -466,14 +466,27 @@ export async function runRailwayApiAsync(query, variables, {
   env = process.env,
   execFileImpl = execFileAsync,
 } = {}) {
-  const { stdout } = await execFileImpl('railway', [
-    'api', query, '--variables', JSON.stringify(variables), '--compact',
-  ], {
-    encoding: 'utf8',
-    maxBuffer: 10 * 1024 * 1024,
-    timeout: timeoutMs,
-    env: createRailwayCliEnv(env),
-  });
+  let stdout;
+  try {
+    ({ stdout } = await execFileImpl('railway', [
+      'api', query, '--variables', JSON.stringify(variables), '--compact',
+    ], {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+      timeout: timeoutMs,
+      env: createRailwayCliEnv(env),
+    }));
+  } catch (error) {
+    // Node reports its own timeout kill with no code. An oversized response is
+    // also killed, but carries one.
+    if (error?.killed && error.code == null) {
+      throw Object.assign(
+        new Error(`railway api timed out after ${timeoutMs}ms`, { cause: error }),
+        { code: 'ETIMEDOUT' },
+      );
+    }
+    throw error;
+  }
   return parseRailwayApiOutput(stdout);
 }
 
@@ -506,7 +519,10 @@ export async function readAllDeployments(service, environmentId, {
   for (let page = 1; page <= maxPages; page += 1) {
     const remainingMs = deadline - now();
     if (!(remainingMs > 0)) {
-      throw new Error(`Railway deployment history deadline expired before page ${page} for ${service.name}`);
+      throw Object.assign(
+        new Error(`Railway deployment history deadline expired before page ${page} for ${service.name}`),
+        { code: 'ETIMEDOUT' },
+      );
     }
     const data = await api(FLEET_QUERY, {
       input: {

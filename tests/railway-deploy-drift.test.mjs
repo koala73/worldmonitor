@@ -1322,24 +1322,34 @@ describe('deep-window fallback for unidentified-source windows', () => {
     assert.equal(result.results[1].verdict, 'NO_BUILD_IN_WINDOW');
   });
 
-  it('counts a deep read cut off by the run deadline as deferred, not failed', async () => {
-    let elapsed = 0;
-    const result = await deepenNoBuildWindows([shallowNoBuild('seed-a')], {
-      services: [svc('seed-a')],
-      readDeep: async () => {
-        elapsed = 100;
-        throw new Error('Railway deployment history deadline expired before page 2 for seed-a');
-      },
-      reclassify,
-      concurrency: 1,
-      deadlineAt: 100,
-      monotonicNow: () => elapsed,
-      now: 0,
-    });
-
-    assert.equal(result.failed, 0);
-    assert.equal(result.deadlineDeferred, 1);
-    assert.equal(result.results[0].verdict, 'NO_BUILD_IN_WINDOW');
+  it('defers only a timed-out deep read at the run deadline, never another failure', async () => {
+    const timedOut = Object.assign(new Error('railway api timed out'), { code: 'ETIMEDOUT' });
+    const cases = [
+      { error: timedOut, finishedAt: 100, failed: 0, deadlineDeferred: 1 },
+      { error: timedOut, finishedAt: 60, failed: 1, deadlineDeferred: 0 },
+      { error: new Error('Unauthorized'), finishedAt: 100, failed: 1, deadlineDeferred: 0 },
+    ];
+    for (const { error, finishedAt, failed, deadlineDeferred } of cases) {
+      let elapsed = 0;
+      const result = await deepenNoBuildWindows([shallowNoBuild('seed-a')], {
+        services: [svc('seed-a')],
+        readDeep: async () => {
+          elapsed = finishedAt;
+          throw error;
+        },
+        reclassify,
+        concurrency: 1,
+        deadlineAt: 100,
+        monotonicNow: () => elapsed,
+        now: 0,
+      });
+      assert.deepEqual(
+        { failed: result.failed, deadlineDeferred: result.deadlineDeferred },
+        { failed, deadlineDeferred },
+        `${error.message} at ${finishedAt}`,
+      );
+      assert.equal(result.results[0].verdict, 'NO_BUILD_IN_WINDOW');
+    }
   });
 
   it('keeps malformed deep responses failed and preserves the shallow verdict', async () => {

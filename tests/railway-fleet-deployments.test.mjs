@@ -8,7 +8,7 @@
 // what these tests are for.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -97,6 +97,25 @@ describe('Railway CLI child capability boundary', () => {
       () => runRailway(['status'], { env: sourceEnv }, () => ({ status: null, signal: 'SIGTERM' })),
       { code: 'ETIMEDOUT' },
     );
+  });
+
+  it('marks a real timed-out async call as a timeout, but not another failure', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'railway-timeout-'));
+    const railway = join(directory, 'railway');
+    const call = (script, timeoutMs) => {
+      writeFileSync(railway, `#!/bin/sh\n${script}\n`);
+      chmodSync(railway, 0o755);
+      return runRailwayApiAsync('query { me { id } }', {}, {
+        timeoutMs,
+        env: { PATH: `${directory}:${process.env.PATH}` },
+      });
+    };
+    try {
+      await assert.rejects(call('exec sleep 10', 200), { code: 'ETIMEDOUT' });
+      await assert.rejects(call('echo Unauthorized >&2; exit 1', 10_000), { code: 1 });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('applies the allowlist to sync and async Railway children', async () => {
@@ -1344,7 +1363,7 @@ describe('complete per-service history paging', () => {
           },
         },
       ),
-      /deadline expired before page 2/,
+      { code: 'ETIMEDOUT', message: /deadline expired before page 2/ },
     );
 
     assert.equal(calls, 1, 'the expired deadline must stop before another API call');

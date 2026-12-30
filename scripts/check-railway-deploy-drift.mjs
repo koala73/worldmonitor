@@ -670,7 +670,7 @@ export async function deepenNoBuildWindows(results, {
       // visible, though: an inert deep pass (rate-limited paging, expired
       // token) is otherwise indistinguishable from a genuinely buildless fleet.
       // A read the run deadline cut off is lost time, not a broken read.
-      if (monotonicNow() >= deadlineAt) deadlineDeferred += 1;
+      if (error?.code === 'ETIMEDOUT' && monotonicNow() >= deadlineAt) deadlineDeferred += 1;
       else failed += 1;
       console.error(`Deep history re-read failed for ${result.service}: ${error instanceof Error ? error.message : String(error)}`);
     }
