@@ -167,6 +167,42 @@ describe('api/x-feed contract normalization', () => {
     assert.equal(data.count, 1);
     assert.equal(data.items[0].id, 'Reuters:2');
   });
+
+  it('never caches the raw-body fallthrough when normalization throws', async () => {
+    // JSON.parse succeeds on `null`, then normalizeXFeed dereferences
+    // `parsed.posts` and throws, so execution falls through to the raw-body
+    // return: the one 200 path that hands back the UN-normalized relay body.
+    globalThis.fetch = async () => new Response('null', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+    const handler = (await import(`../api/x-feed.js?t=${Date.now()}`)).default;
+    const res = await handler(await makeRequest());
+    assert.equal(res.status, 200);
+    // no-store, not max-age=30: reaching this branch means the handler already
+    // reported the body to Sentry as un-normalizable.
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('vary'), 'Origin, Cookie, X-WorldMonitor-Key, X-Api-Key, Authorization');
+    assert.equal(await res.text(), 'null');
+  });
+
+  it('passes through relay JSON error responses with the relay Retry-After', async () => {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      error: 'Too many requests',
+      time: 1_744_000_000_000,
+    }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
+    });
+
+    const handler = (await import(`../api/x-feed.js?t=${Date.now()}`)).default;
+    const res = await handler(await makeRequest());
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('retry-after'), '30');
+    assert.deepEqual(await res.json(), { error: 'Too many requests', time: 1_744_000_000_000 });
+  });
 });
 
 describe('api/x-feed R4 first-party boundary', () => {
