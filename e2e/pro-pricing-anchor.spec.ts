@@ -76,6 +76,18 @@ async function expectPricingInView(page: Page) {
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`reactivation keeps the requested period at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await serveBuiltPro(page);
+    for (const plan of ['pro_monthly', 'api_starter']) {
+      await page.goto(`${ORIGIN}/pro?wm_reactivate_plan=${plan}#pricing`);
+      await expect(page.locator('#plan-pro [data-price-amount]')).toHaveText('$39.99');
+      await expect(page.locator('#plan-pro')).not.toContainText('Save 50%');
+    }
+    await page.goto(`${ORIGIN}/pro?wm_reactivate_plan=pro_annual#pricing`);
+    await expect(page.locator('#plan-pro [data-price-amount]')).toHaveText('$239');
+  });
+
   test(`a shared plan opens for review before sign-in at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await serveBuiltPro(page);
@@ -95,7 +107,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       if (req.method() === 'POST' && req.url().includes('checkout')) checkoutRequests.push(req.url());
     });
     await page.goto(`${ORIGIN}/pro?ref=example&discount=private#pricing`);
-    await page.locator('#pricing').getByRole('button', { name: /^Annual/ }).click();
+    await expect(page.locator('#plan-pro')).toContainText('$19.92/mo');
+    await expect(page.locator('#plan-pro')).toContainText('Save 50%');
+    for (const key of ['proBusiness', 'api', 'apiBusiness']) {
+      await expect(page.locator('#plan-' + key)).toContainText('Save 25%');
+    }
     const card = page.locator('#plan-pro');
     const link = card.getByRole('link', { name: 'Copy plan link · Pro', exact: true });
     await expect(link).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
@@ -107,11 +123,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.goto(copied);
     await expect(card.getByRole('heading')).toBeInViewport();
     await expect(card).toHaveAttribute('aria-current', 'true');
-    await expect(card.locator('[data-price-amount]')).toHaveText('$359.99');
+    await expect(card.locator('[data-price-amount]')).toHaveText('$239');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await card.getByRole('button', { name: 'Get Started' }).click();
     const review = page.getByRole('dialog', { name: 'Continue to checkout' });
-    await expect(review).toContainText('Pro · $359.99/yr USD');
+    await expect(review).toContainText('Pro · $239/yr USD');
     await review.getByRole('button', { name: 'Cancel' }).click();
     await expect(review).toHaveCount(0);
 

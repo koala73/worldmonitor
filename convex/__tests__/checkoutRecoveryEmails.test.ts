@@ -23,6 +23,8 @@ import {
 } from "../payments/checkoutRecoveryEmails";
 import { buildCheckoutRecoveryEmail } from "../payments/checkoutRecoveryEmailCopy";
 
+vi.mock('../../shared/promo-campaign', async () => (await import('../../tests/fixtures/black-friday-promo')).promoModule());
+
 const modules = import.meta.glob("../**/*.ts");
 
 const MINUTE_MS = 60_000;
@@ -286,7 +288,7 @@ describe("D1: the recovery email", () => {
     const sends = resendSends(fetchMock);
     expect(sends).toHaveLength(1);
     expect(new URL(buttonHref(sends[0]!.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
-    expect(sends[0]!.html).toContain("$359.99 a year");
+    expect(sends[0]!.html).toContain("$239.00 a year");
     expect((await ledgerRows(t))[0]).toMatchObject({ episodeAt: firstAt });
 
     // A third try two hours later belongs to the same episode.
@@ -655,7 +657,7 @@ describe("D1: the recovery email", () => {
     const sends = resendSends(fetchMock as ReturnType<typeof mockResend>);
     expect(sends).toHaveLength(2);
     expect(sends[1]!.rawBody).toBe(sends[0]!.rawBody);
-    expect(sends[1]!.html).toContain("$144.00 for the first year");
+    expect(sends[1]!.html).toContain("$95.60 for the first year");
     expect(await ledgerRows(t)).toMatchObject([{ step: "d1", status: "sent" }]);
   });
 
@@ -1229,10 +1231,10 @@ describe("D2: the follow-up", () => {
     expect(sends).toHaveLength(2);
     const d2 = sends[1]!;
     expect(d2.subject).toContain("Pro Annual");
-    expect(d2.html).toContain("$359.99 a year");
-    // 12 x 39.99 - 359.99
-    expect(d2.html).toContain("$119.89 a year, against paying monthly");
-    expect(d2.subject).toContain("$119.89 less than paying monthly");
+    expect(d2.html).toContain("$239.00 a year");
+    // 12 x 39.99 - 239.00
+    expect(d2.html).toContain("$240.88 a year, against paying monthly");
+    expect(d2.subject).toContain("$240.88 less than paying monthly");
     expect(new URL(buttonHref(d2.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
     expect(readEngagementTags(d2.tags)).toEqual({ userId: USER_ID, kind: "checkout_recovery" });
     expect(d2.idempotencyKey).not.toBe(sends[0]!.idempotencyKey);
@@ -1466,7 +1468,7 @@ describe("D2: the follow-up", () => {
 
     const sends = resendSends(fetchMock);
     expect(sends).toHaveLength(2);
-    expect(sends[1]!.html).toContain("$359.99 a year");
+    expect(sends[1]!.html).toContain("$239.00 a year");
     expect(sends[1]!.html).not.toContain("Saving");
     expect(sends[1]!.subject).not.toContain("less than paying monthly");
     expect(new URL(buttonHref(sends[1]!.html)).searchParams.get("checkoutProduct")).toBe(PRO_ANNUAL);
@@ -1822,7 +1824,7 @@ describe("preview after sending is on", () => {
 
 describe("email copy", () => {
   const proMonthly = { planName: "Pro Monthly", priceCents: 3999, period: "monthly" as const };
-  const proAnnual = { planName: "Pro Annual", priceCents: 35999, period: "annual" as const };
+  const proAnnual = { planName: "Pro Annual", priceCents: 23900, period: "annual" as const };
   const ctaUrl = "https://www.worldmonitor.app/dashboard?checkoutProduct=pdt_x&utm_source=email";
 
   test("uses the WorldMonitor frame and escapes what it is given", () => {
@@ -1860,15 +1862,15 @@ describe("email copy", () => {
     const { html, subject } = buildCheckoutRecoveryEmail({
       step: "d2",
       chosen: proMonthly,
-      offered: { ...proAnnual, promo: { priceCents: 14400, endsAtMs: Date.UTC(2026, 11, 4, 23, 45, 0) } },
+      offered: { ...proAnnual, promo: { priceCents: 9560, endsAtMs: Date.UTC(2026, 11, 4, 23, 45, 0) } },
       ctaUrl,
       unsubscribeUrl: null,
     });
-    expect(html).toContain("$144.00 for the first year, then $359.99 a year");
+    expect(html).toContain("$95.60 for the first year, then $239.00 a year");
     expect(html).toContain("4 Dec 2026, 23:45 UTC");
-    // 12 x 39.99 - 144.00
-    expect(html).toContain("$335.88");
-    expect(subject).toContain("$144.00");
+    // 12 x 39.99 - 95.60
+    expect(html).toContain("$384.28");
+    expect(subject).toContain("$95.60");
   });
 
   test("the send prices an annual plan at the running promotion", async () => {
@@ -1882,7 +1884,7 @@ describe("email copy", () => {
     await runScan(t);
     const sends = resendSends(fetchMock);
     expect(sends).toHaveLength(1);
-    expect(sends[0]!.html).toContain("$144.00 for the first year, then $359.99 a year");
+    expect(sends[0]!.html).toContain("$95.60 for the first year, then $239.00 a year");
   });
 
   test("authFailure D1 explains bank verification failed and suggests Apple Pay, Google Pay, or another card", () => {

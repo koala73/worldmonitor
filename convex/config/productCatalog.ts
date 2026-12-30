@@ -655,7 +655,7 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     dodoProductId: "pdt_0NbttMIfjLWC10jHQWYgJ",
     planKey: "pro_annual",
     displayName: "Pro Annual",
-    priceCents: 35999,
+    priceCents: 23900,
     billingPeriod: "annual",
     tierGroup: "pro",
     features: PRO_FEATURES,

@@ -58,7 +58,7 @@ fund the data feeds and the AI layer — they don't gate the map.
 
 | Feature | **Free hosted** | **Pro** | **Self-hosted** |
 |---|---|---|---|
-| Price | $0, no signup | $39.99/mo or $359.99/yr, personal license | $0, your infrastructure |
+| Price | $0, no signup | $39.99/mo or $239/yr, personal license | $0, your infrastructure |
 | Dashboard | All map layers except Resilience, 3 tabs, standard refresh | + Resilience layer, 10 custom dashboards, shorter browser cache for market quotes, 2 desktop keys | Full stack via Docker, your provider & LLM keys |
 | Dashboard AI | Cached briefs & browser-side Transformers.js (no hosted AI chat) | WM Analyst chat, Scenario Engine, Route Explorer, Custom Widget Builder (500 shared dashboard-AI requests/day) | Local AI via Ollama, or your own OpenAI-compatible endpoint |
 | Alerts & digests | Breaking alerts in-app; free account adds critical web-push & email alerts (up to 3 countries) | Scheduled AI digest (daily / twice-daily / weekly) + real-time alert rules to Slack, Teams, Discord, Telegram, Notion, email, web push, webhook | — (bring your own) |

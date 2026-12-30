@@ -23,7 +23,7 @@ Products are served at runtime from `https://api.worldmonitor.app/api/product-ca
 
 - **Free** — `price: 0`, no productId, card links to dashboard.
 - **Pro Monthly** — `pdt_0Nbtt71uObulf7fGXhQup` ($39.99/mo).
-- **Pro Annual** — `pdt_0NbttMIfjLWC10jHQWYgJ` ($359.99/yr, 3 months free vs monthly).
+- **Pro Annual** — `pdt_0NbttMIfjLWC10jHQWYgJ` ($239/yr, 50% off vs monthly).
 - **Pro Business Monthly** — `pdt_0NjyFDbhURh2oROgPIU3G` ($49.99/mo, commercial license + CSV/JSON/PDF export + 250 MCP/SDK calls/day).
 - **Pro Business Annual** — `pdt_0Nk072fxPUcHWivZRtlQW` ($449.99/yr, 3 months free vs monthly).
 - **Desktop keys** — Pro includes 2 and Pro Business 3 (same `wm_` format; kind stored server-side). They give the subscriber a signed-in Pro session's access from the desktop app, up to 7,500 requests/day and 120/minute per account, and are denied on `/api/v2/`, shipping webhooks, MCP via key and OAuth key grants. They are denied, not revoked, when coverage lapses. On a self-hosted install (`LOCAL_API_MODE=docker`), each browser user can store their own desktop key through the sidecar's `/api/selfhost-key` route (HttpOnly `wm-desktop-key` cookie, 30 days). The sidecar checks it against `GET /api/desktop-key/status`, which accepts desktop-kind keys only and does not charge the meter, then relays the paths in `shared/selfhost-relay-paths.js` (`PREMIUM_RPC_PATHS` minus the API-only set) to the cloud with that key. Relayed calls are charged to the owner's desktop allocation. Operator keys (`WORLDMONITOR_API_KEY`, `WORLDMONITOR_VALID_KEYS`) are never relayed, and `WORLDMONITOR_SELFHOST_RELAY=off` disables the relay. The per-owner meter is the only enforced bound on one key serving many visitors; there is no operator-wide key.

@@ -142,13 +142,13 @@ describe("admin plan-upgrade email", () => {
     const t = convexTest(schema, modules);
     await seedSubscription(t, "pro_monthly", 3999);
 
-    await deliver(t, "subscription.plan_changed", "pro_annual", 35999);
+    await deliver(t, "subscription.plan_changed", "pro_annual", 23900);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     const [email] = upgradeSends(sends());
     expect(email?.subject).toBe("[WM] Plan Upgrade: Pro (Monthly) → Pro (Annual)");
-    expect(email?.html).toMatch(/New Price:<\/td><td[^>]*>\$359\.99 USD \/ year</);
-    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$119\.89 USD \/ year \(annualized\)</);
+    expect(email?.html).toMatch(/New Price:<\/td><td[^>]*>\$239\.00 USD \/ year</);
+    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$240\.88 USD \/ year \(annualized\)</);
   });
 
   // Pro Monthly → Pro Yearly with the Black Friday code. Dodo reports the
@@ -168,9 +168,9 @@ describe("admin plan-upgrade email", () => {
     const [email] = upgradeSends(sends());
     expect(email?.subject).toBe("[WM] Plan Upgrade: Pro (Monthly) → Pro (Annual)");
     expect(email?.html).toMatch(/New Price:<\/td><td[^>]*>\$144\.00 USD \/ year \(discounted first year\)</);
-    expect(email?.html).toMatch(/Renews At:<\/td><td[^>]*>\$359\.99 USD \/ year \(list price\)</);
+    expect(email?.html).toMatch(/Renews At:<\/td><td[^>]*>\$239\.00 USD \/ year \(list price\)</);
     // The ongoing change compares list prices, not the one-off first year.
-    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$119\.89 USD \/ year \(annualized\)</);
+    expect(email?.html).toMatch(/Change:<\/td><td[^>]*>-\$240\.88 USD \/ year \(annualized\)</);
     expect(email?.html).not.toMatch(/-\$335\.88/);
   });
 
@@ -306,7 +306,7 @@ describe("Pro → API Starter plan change", () => {
     const expected: Record<string, [string, number, string]> = {
       pro_monthly: ["Pro (Monthly)", 3999, "API Starter (Monthly)"],
       pro_monthly_mcp: ["Pro (Monthly)", 1499, "API Starter (Monthly)"],
-      pro_annual: ["Pro (Annual)", 35999, "API Starter (Annual)"],
+      pro_annual: ["Pro (Annual)", 23900, "API Starter (Annual)"],
     };
     expect(Object.keys(API_STARTER_SWITCH_TARGETS).sort()).toEqual(Object.keys(expected).sort());
     for (const [from, to] of Object.entries(API_STARTER_SWITCH_TARGETS)) {

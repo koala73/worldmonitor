@@ -18,7 +18,7 @@ const read = (relativePath) => readFileSync(resolve(root, relativePath), 'utf8')
 
 const CATALOG_PRICES = [
   ['Free', { monthly: '$0', annual: '$0' }],
-  ['Pro', { monthly: '$39.99', annual: '$359.99' }],
+  ['Pro', { monthly: '$39.99', annual: '$239' }],
   ['Pro Business', { monthly: '$49.99', annual: '$449.99' }],
   ['API Starter', { monthly: '$99.99', annual: '$899.99' }],
   ['API Business', { monthly: '$299.99', annual: '$2,699.99' }],
@@ -76,7 +76,7 @@ function assertIndexableRobots(html, label) {
 const PRICING_COPY = `<h2>How much does World Monitor Pro cost?</h2>
 <table><tbody>
   <tr><td>Free</td><td>$0</td><td>$0</td></tr>
-  <tr><td>Pro</td><td>$39.99</td><td>$359.99</td></tr>
+  <tr><td>Pro</td><td>$39.99</td><td>$239</td></tr>
   <tr><td>Pro Business</td><td>$49.99</td><td>$449.99</td></tr>
   <tr><td>API Starter</td><td>$99.99</td><td>$899.99</td></tr>
   <tr><td>API Business</td><td>$299.99</td><td>$2,699.99</td></tr>

@@ -173,7 +173,7 @@ const SWITCH_QUOTE = {
   discounted: true,
   percentOff: 60,
 };
-const LIST_QUOTE = { ...SWITCH_QUOTE, chargeAmount: 33503, discounted: false, percentOff: null };
+const LIST_QUOTE = { ...SWITCH_QUOTE, renewalAmount: 23900, chargeAmount: 21404, discounted: false, percentOff: null };
 
 type SwitchCall = Record<string, unknown> & { confirm: boolean };
 
@@ -247,7 +247,7 @@ describe('runProAnnualSwitchFlow', () => {
       await settle();
       assert.equal(h.dialogs[1]?.title, 'Switch to Pro Yearly');
       assert.match(h.dialogs[1]!.body, /^The offer is no longer available and your plan has not changed\./);
-      assert.match(h.dialogs[1]!.body, /You pay \$335\.03 today: less the unused part/);
+      assert.match(h.dialogs[1]!.body, /You pay \$214\.04 today: less the unused part/);
       h.dialogs[1]!.onConfirm();
       await settle();
       assert.deepEqual(h.calls, [
@@ -452,7 +452,7 @@ describe('runProAnnualSwitchFlow', () => {
       assert.match(h.dialogs[0]!.body, /^The offer is not available for this switch\. Here is the price without it\. Your Pro Monthly/);
       h.dialogs[0]!.onConfirm();
       await settle();
-      assert.deepEqual(h.calls[1], { confirm: true, discounted: false, acceptedChargeAmount: 33503, acceptedChargeCurrency: 'USD' });
+      assert.deepEqual(h.calls[1], { confirm: true, discounted: false, acceptedChargeAmount: 21404, acceptedChargeCurrency: 'USD' });
     });
 
     // Re-sending the code could bring back a discounted quote the confirm
@@ -472,7 +472,7 @@ describe('runProAnnualSwitchFlow', () => {
       await settle();
       assert.deepEqual(h.calls.slice(2), [
         { confirm: false, listPrice: true },
-        { confirm: true, discounted: false, acceptedChargeAmount: 33503, acceptedChargeCurrency: 'USD' },
+        { confirm: true, discounted: false, acceptedChargeAmount: 21404, acceptedChargeCurrency: 'USD' },
       ]);
       assert.equal(h.dialogs[2]?.title, 'Switched to Pro Yearly');
     });

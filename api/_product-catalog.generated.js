@@ -51,7 +51,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "tierGroup": "pro",
       "billingPeriod": "annual",
       "billingDuration": "P1Y",
-      "price": 359.99,
+      "price": 239,
       "priceCurrency": "USD",
       "availability": "https://schema.org/InStock",
       "url": "https://www.worldmonitor.app/pro#pricing",
@@ -466,7 +466,7 @@ export const PUBLIC_TIER_GROUPS = [
 
 export const FALLBACK_PRICES = {
   "pdt_0Nbtt71uObulf7fGXhQup": 3999,
-  "pdt_0NbttMIfjLWC10jHQWYgJ": 35999,
+  "pdt_0NbttMIfjLWC10jHQWYgJ": 23900,
   "pdt_0NjyFDbhURh2oROgPIU3G": 4999,
   "pdt_0Nk072fxPUcHWivZRtlQW": 44999,
   "pdt_0NbttVmG1SERrxhygbbUq": 9999,
