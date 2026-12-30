@@ -2593,6 +2593,7 @@
       "scripts/shared/article-url.js",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-mention.js",
+      "scripts/shared/media-framing-codec.mjs",
       "scripts/shared/media-framing.js",
       "scripts/shared/news-catalog.json",
       "scripts/shared/outlet-profile.json",
