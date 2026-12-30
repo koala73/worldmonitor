@@ -9,7 +9,7 @@ vi.mock('@/services/breaking-news-alerts', () => ({
   }),
 }));
 
-vi.mock('@/config/feeds', () => ({
+vi.mock('@/config/feeds-meta', () => ({
   getSourcePanelId: () => 'news',
 }));
 
@@ -36,6 +36,7 @@ function emitAlert(overrides: Partial<BreakingAlert> = {}): BreakingAlert {
     threatLevel: 'critical',
     timestamp: new Date(),
     origin: 'rss_alert',
+    corroboration: { state: 'corroborated', publishers: 2 },
     ...overrides,
   };
 

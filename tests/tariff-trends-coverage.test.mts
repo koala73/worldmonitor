@@ -6,7 +6,9 @@
 // `upstreamUnavailable: true` — reporting a fault for a request the contract
 // accepted. Malformed codes were also silently rewritten to '840' (United
 // States), and product_sector / partner_country were accepted without ever
-// affecting the answer or naming a coverage gap.
+// affecting the answer or naming a coverage gap. A partner or product group now
+// selects the WITS series (tests/tariff-trends-bilateral.test.mts); this file
+// covers the MFN path that requests without them still take.
 
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -146,9 +148,9 @@ function request(partial: Partial<GetTariffTrendsRequest> = {}): GetTariffTrends
   };
 }
 
-function tariffPoint(year: number, tariffRate = 3.5): TariffDataPoint {
+function tariffPoint(year: number, tariffRate = 3.5, reportingCountry = 'United States of America'): TariffDataPoint {
   return {
-    reportingCountry: 'United States of America',
+    reportingCountry,
     partnerCountry: 'World',
     productSector: 'All products',
     year,
@@ -158,9 +160,16 @@ function tariffPoint(year: number, tariffRate = 3.5): TariffDataPoint {
   };
 }
 
-function seededPayload(startYear: number, endYear: number): GetTariffTrendsResponse {
+function seededPayload(
+  startYear: number,
+  endYear: number,
+  reportingCountry = 'United States of America',
+  tariffRate = 3.5,
+): GetTariffTrendsResponse {
   const datapoints: TariffDataPoint[] = [];
-  for (let year = startYear; year <= endYear; year += 1) datapoints.push(tariffPoint(year));
+  for (let year = startYear; year <= endYear; year += 1) {
+    datapoints.push(tariffPoint(year, tariffRate, reportingCountry));
+  }
   return {
     datapoints,
     fetchedAt: '2026-08-09T00:00:00.000Z',
@@ -233,8 +242,8 @@ describe('seeder and handler agree on the cache contract', () => {
     assert.equal(tariffTrendCoverageId('840'), '840');
   });
 
-  test('TARIFF_TTL is 8h so the meta-only health budget can pin against it', () => {
-    assert.equal(TARIFF_TTL, 28800);
+  test('TARIFF_TTL is 24h (#4873) so the meta-only health budget can pin against it', () => {
+    assert.equal(TARIFF_TTL, 86400);
   });
 });
 
@@ -273,17 +282,20 @@ describe('seeded reporter requests', () => {
     assert.equal(normalizeTariffTrendRequest(request())?.years, DEFAULT_YEARS);
   });
 
-  test('partner_country does not change the answer (MFN has no partner dimension)', async () => {
+  test('partner "" and "000" (World) read the MFN seed; any other partner leaves it', async () => {
     seedUs(2015, 2025);
     const without = await getTariffTrends(premiumCtx(), request({ partnerCountry: '' }));
     redisReads = [];
-    const withPartner = await getTariffTrends(premiumCtx(), request({ partnerCountry: '156' }));
-    assert.deepEqual(withPartner.datapoints, without.datapoints);
-    // Same key — partner never enters it.
+    const world = await getTariffTrends(premiumCtx(), request({ partnerCountry: '000' }));
+    assert.deepEqual(world.datapoints, without.datapoints);
     assert.deepEqual(redisReads, [tariffTrendSeedKey('840')]);
+
+    redisReads = [];
+    await getTariffTrends(premiumCtx(), request({ partnerCountry: '156' }));
+    assert.equal(redisReads.includes(tariffTrendSeedKey('840')), false, 'a partner request is not the MFN series');
   });
 
-  test('product_sector empty and "all" are covered; other sectors are not_covered', async () => {
+  test('product_sector empty and "all" are the MFN series; an unknown group is not_covered', async () => {
     seedUs(2015, 2025);
     seedManifest(['840']);
 
@@ -300,7 +312,7 @@ describe('seeded reporter requests', () => {
     assert.equal(sector.unavailableReason, R.notCovered);
     assert.equal(sector.upstreamUnavailable, false);
     assert.equal(sector.datapoints.length, 0);
-    // No Redis read for an out-of-coverage sector.
+    // No Redis read for a group WITS does not publish.
     assert.deepEqual(redisReads, []);
   });
 
@@ -457,8 +469,9 @@ describe('publishTariffTrends', () => {
     assert.ok(redisStore.has(seedTariffTrendSeedKey('156')));
     assert.ok(redisStore.has(TARIFF_COVERAGE_KEY));
     assert.ok(redisStore.has(TARIFF_META_KEY));
-    const meta = redisStore.get(TARIFF_META_KEY) as { recordCount: number };
+    const meta = redisStore.get(TARIFF_META_KEY) as { recordCount: number; payloadTtlSeconds: number };
     assert.equal(meta.recordCount, 2);
+    assert.equal(meta.payloadTtlSeconds, TARIFF_TTL);
     const manifest = redisStore.get(TARIFF_COVERAGE_KEY) as { reporters: string[] };
     assert.deepEqual(manifest.reporters, ['156', '840']);
   });
@@ -481,6 +494,26 @@ describe('publishTariffTrends', () => {
     assert.ok(redisStore.has(TARIFF_META_KEY));
   });
 
+  test('failed payload writes cannot enable the longer health budget', async () => {
+    const previousMeta = { fetchedAt: 1, recordCount: 200 };
+    redisStore.set(TARIFF_META_KEY, previousMeta);
+    const fetchRedis = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const command = typeof init?.body === 'string' ? JSON.parse(init.body) : [];
+      if (String(command[1]).startsWith(`${TARIFF_KEY_PREFIX}:`)) {
+        return new Response('write rejected', { status: 400 });
+      }
+      return fetchRedis(input, init);
+    }) as typeof fetch;
+    await publishTariffTrends({
+      trends: { [seedTariffTrendSeedKey('840')]: seededPayload(2015, 2025) },
+      manifest: { reporters: ['840'], startYear: 2015, endYear: 2025,
+        fetchedAt: '2026-08-09T00:00:00.000Z', reporterListIsFallback: false },
+    });
+    assert.deepEqual(redisStore.get(TARIFF_META_KEY), previousMeta);
+    assert.ok(!redisWrites.some(({ key }) => key === TARIFF_META_KEY));
+  });
+
   test('writes nothing when the fleet is empty (leaves prior meta alone)', async () => {
     redisStore.set(TARIFF_META_KEY, { fetchedAt: 1, recordCount: 99 });
     await publishTariffTrends({
@@ -500,21 +533,27 @@ describe('publishTariffTrends', () => {
 
 // ── Dashboard call site ───────────────────────────────────────────────────
 
-describe('the dashboard asks for a combination the seed can answer', () => {
-  test('data-loader US call with partner China still resolves after partner is ignored', async () => {
-    // src/app/data-loader.ts: fetchTariffTrends('840', '156', '', 10)
+describe('the dashboard asks for the series its tab labels', () => {
+  test('the Trade Policy tariffs tab gets the US MFN baseline it labels', async () => {
+    // src/app/data-loader.ts: fetchTariffTrends('840', '', '', 10). The tab
+    // calls the series the MFN baseline and compares it with the US-wide
+    // effective rate, so it must not ask for a partner (a WITS bilateral series).
     seedUs(2015, 2025);
     const resp = await getTariffTrends(
       premiumCtx(),
-      request({ reportingCountry: '840', partnerCountry: '156', productSector: '', years: 10 }),
+      request({ reportingCountry: '840', partnerCountry: '', productSector: '', years: 10 }),
     );
     assert.equal(resp.unavailableReason, R.served);
     assert.ok(resp.datapoints.length > 0);
+    assert.equal(resp.datapoints[0]!.indicatorCode, 'TP_A_0010');
+    // Seeded points predate weightedRate; the documented 0 must still be on the wire.
+    assert.ok(resp.datapoints.every((p) => p.weightedRate === 0));
+    assert.equal(JSON.parse(JSON.stringify(resp)).datapoints[0].weightedRate, 0);
   });
 
-  test('data-loader call site still passes the codes the contract accepts', () => {
+  test('data-loader call site passes no partner and no sector', () => {
     const src = readFileSync(resolve('src/app/data-loader.ts'), 'utf8');
-    assert.match(src, /fetchTariffTrends\('840',\s*'156',\s*'',\s*10\)/);
+    assert.match(src, /fetchTariffTrends\('840',\s*'',\s*'',\s*10\)/);
   });
 });
 
@@ -525,5 +564,99 @@ describe('the years component is no longer part of the cache key', () => {
     assert.equal(legacyTariffTrendSeedKey('840'), `trade:tariffs:v1:840:all:${LEGACY_SEEDED_YEARS}`);
     assert.equal(tariffTrendSeedKey('840'), 'trade:tariffs:v2:840');
     assert.notEqual(tariffTrendSeedKey('840'), legacyTariffTrendSeedKey('840'));
+  });
+});
+
+// ── M49/WTO alias codes & EU member fallback (#12133) ─────────────────────
+
+describe('M49/WTO alias resolution and EU member fallback', () => {
+  test('fixture index listing 356, 578, 756 resolves India, Norway and Switzerland under either M49 or WTO code', async () => {
+    seedManifest(['356', '578', '756', '840', '918']);
+    redisStore.set(tariffTrendSeedKey('356'), seededPayload(2020, 2024, 'India', 17.0));
+    redisStore.set(tariffTrendSeedKey('578'), seededPayload(2020, 2024, 'Norway', 5.8));
+    redisStore.set(tariffTrendSeedKey('756'), seededPayload(2020, 2024, 'Switzerland', 6.3));
+
+    for (const [m49, wto, label, rate] of [
+      ['356', '699', 'India', 17.0],
+      ['578', '579', 'Norway', 5.8],
+      ['756', '757', 'Switzerland', 6.3],
+    ] as const) {
+      redisReads = [];
+      const byM49 = await getTariffTrends(premiumCtx(), request({ reportingCountry: m49, years: 2 }));
+      assert.equal(byM49.unavailableReason, R.served, `${label} via M49 ${m49}`);
+      assert.equal(byM49.upstreamUnavailable, false);
+      assert.equal(byM49.datapoints[0]?.reportingCountry, label);
+      assert.equal(byM49.datapoints[0]?.tariffRate, rate);
+      assert.deepEqual(redisReads, [tariffTrendSeedKey(m49)]);
+
+      redisReads = [];
+      const byWto = await getTariffTrends(premiumCtx(), request({ reportingCountry: wto, years: 2 }));
+      assert.equal(byWto.unavailableReason, R.served, `${label} via WTO ${wto}`);
+      assert.equal(byWto.upstreamUnavailable, false);
+      assert.equal(byWto.datapoints[0]?.reportingCountry, label);
+      assert.equal(byWto.datapoints[0]?.tariffRate, rate);
+      assert.ok(redisReads.includes(tariffTrendSeedKey(m49)), `${label} via ${wto} must resolve to ${m49}`);
+    }
+  });
+
+  test('fixture index listing WTO codes 699, 579, 757 also resolves M49 requests for India, Norway and Switzerland', async () => {
+    seedManifest(['579', '699', '757']);
+    redisStore.set(tariffTrendSeedKey('699'), seededPayload(2020, 2024, 'India', 17.0));
+    redisStore.set(tariffTrendSeedKey('579'), seededPayload(2020, 2024, 'Norway', 5.8));
+    redisStore.set(tariffTrendSeedKey('757'), seededPayload(2020, 2024, 'Switzerland', 6.3));
+
+    for (const [m49, wto, label] of [
+      ['356', '699', 'India'],
+      ['578', '579', 'Norway'],
+      ['756', '757', 'Switzerland'],
+    ] as const) {
+      const byM49 = await getTariffTrends(premiumCtx(), request({ reportingCountry: m49, years: 2 }));
+      assert.equal(byM49.unavailableReason, R.served, `${label} via M49 ${m49}`);
+      assert.equal(byM49.datapoints[0]?.reportingCountry, label);
+
+      const byWto = await getTariffTrends(premiumCtx(), request({ reportingCountry: wto, years: 2 }));
+      assert.equal(byWto.unavailableReason, R.served, `${label} via WTO ${wto}`);
+      assert.equal(byWto.datapoints[0]?.reportingCountry, label);
+    }
+  });
+
+  test('missing India seed is seed_missing when fixture index lists 356, even when requested as 699', async () => {
+    seedManifest(['356', '840']);
+    const resp = await getTariffTrends(premiumCtx(), request({ reportingCountry: '699' }));
+    assert.equal(resp.unavailableReason, R.seedMissing);
+    assert.equal(resp.upstreamUnavailable, true);
+
+    redisReads = [];
+    seedManifest(['840']);
+    const notCovered = await getTariffTrends(premiumCtx(), request({ reportingCountry: '356' }));
+    assert.equal(notCovered.unavailableReason, R.notCovered);
+    assert.equal(notCovered.upstreamUnavailable, false);
+  });
+
+  test('EU member states (France 250/251, Germany 276, Italy 380) resolve to the EU 918 MFN series', async () => {
+    seedManifest(['840', '918']);
+    redisStore.set(tariffTrendSeedKey('918'), seededPayload(2020, 2024, 'European Union', 5.1));
+
+    for (const code of ['250', '251', '276', '380']) {
+      redisReads = [];
+      const resp = await getTariffTrends(premiumCtx(), request({ reportingCountry: code, years: 2 }));
+      assert.equal(resp.unavailableReason, R.served, `EU member ${code}`);
+      assert.equal(resp.upstreamUnavailable, false);
+      assert.equal(resp.datapoints[0]?.reportingCountry, 'European Union');
+      assert.equal(resp.datapoints[0]?.tariffRate, 5.1);
+      assert.deepEqual(redisReads, [tariffTrendSeedKey('918')]);
+    }
+  });
+
+  test('EU member miss classification follows EU 918 presence in the manifest', async () => {
+    seedManifest(['840', '918']);
+    const missing = await getTariffTrends(premiumCtx(), request({ reportingCountry: '276' }));
+    assert.equal(missing.unavailableReason, R.seedMissing);
+    assert.equal(missing.upstreamUnavailable, true);
+
+    seedManifest(['840']);
+    const notCovered = await getTariffTrends(premiumCtx(), request({ reportingCountry: '250' }));
+    assert.equal(notCovered.unavailableReason, R.notCovered);
+    assert.equal(notCovered.upstreamUnavailable, false);
   });
 });

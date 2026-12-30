@@ -136,7 +136,7 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
   assert.ok(loadRegisteredPanel, 'loadRegisteredPanel helper not found');
   assert.match(
     loadRegisteredPanel[0],
-    /registration\.loading = registration\.load\(\)[\s\S]*?\.catch\(\(err\) => \{/,
+    /registration\.loading = [^;]*?registration\.load\(\)[\s\S]*?\.catch\(\(err\) => \{/,
     'lazy panel chunk failures must be caught by the shared loader',
   );
   assert.match(
@@ -152,8 +152,8 @@ function assertLazyLoaderHandlesFailedImports(source: string) {
 }
 
 function assertSharedImportPanelGuard(source: string) {
-  const callback = findCallbackBody(source, /return\s+importer\(\)\.then\(\(module\)\s*=>\s*\{/);
-  assert.ok(callback, 'importPanel helper must call importer().then(onFulfilled, onRejected)');
+  const callback = findCallbackBody(source, /return\s+readChunkModule\(importer\(\), \{ retries[^}]* \}\)\.then\(\(module\)\s*=>\s*\{/);
+  assert.ok(callback, 'importPanel helper must pass the import through readChunkModule and use two-arg .then(onFulfilled, onRejected)');
   assert.match(
     callback.body,
     /const PanelClass = module\[exportName\];/,
@@ -238,8 +238,8 @@ function assertGccInvestmentsFocusHelperIsLoadedOnce(source: string) {
   const registration = source.slice(start, end);
   assert.match(
     registration,
-    /const \{ focusInvestmentOnMap \} = await import\('@\/services\/investments-focus'\);[\s\S]*?this\.importPanel\('gcc-investments'/,
-    'gcc-investments should load the map focus helper once during panel load before constructing the click handler',
+    /const \{ focusInvestmentOnMap \} = await readChunkModule\(import\('@\/services\/investments-focus'\), \{ retries: true \}\);[\s\S]*?this\.importPanel\('gcc-investments'/,
+    'gcc-investments should load the map focus helper once during panel load, as an import that retries, before constructing the click handler',
   );
   assert.doesNotMatch(
     registration,
@@ -321,6 +321,25 @@ describe('panel-layout lazy dynamic-import guard (WORLDMONITOR-R4)', () => {
   it('destroy() isolates a single panel destroy() throw from the rest of teardown', async () => {
     const source = await readFile(filePath, 'utf8');
     assertDestroyOnceIsolatesPanelThrows(source);
+  });
+
+  it('persistent layout tools honor storage write receipts', async () => {
+    const source = await readFile(filePath, 'utf8');
+    assert.match(
+      source,
+      /return applyLayoutPersistReceipt\(this\.savePanelOrder\(\), layoutMutationApplied\('move'/,
+      'move_panel must convert savePanelOrder receipts into persist_failed instead of hard-coding persisted: true',
+    );
+    assert.match(
+      source,
+      /return \{ persisted: saveLiveLayout\(this\.ctx, \{ order: allOrder, bottomSet: Array\.from\(this\.bottomSetMemory\) \}\) \};/,
+      'savePanelOrder must report the write receipt of the order and bottom-set keys',
+    );
+    assert.match(
+      source,
+      /if \(!applied\.ok && applied\.persisted === false\) \{[\s\S]*layoutMutationDenied\(\s*'set_collapsed',\s*'persist_failed'/,
+      'set_panel_collapsed must return persist_failed when collapse storage rejects the write',
+    );
   });
 
   it('token-aware brace walker skips strings/templates/comments', () => {

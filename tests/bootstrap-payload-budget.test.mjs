@@ -27,7 +27,7 @@ import {
 } from './fixtures/bootstrap-payload-budget.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const REQUIRED_REDUCTION = Object.freeze({ fast: 0.20, slow: 0.25 });
+const REQUIRED_REDUCTION = Object.freeze({ fast: 0.20, slow: 0.50 });
 const PINNED_REPRESENTATIVE_FIXTURE_CONTRACTS = Object.freeze({
   fast: Object.freeze({
     marketQuotes: Object.freeze({
@@ -133,6 +133,10 @@ test('budget manifest records pre-change ceilings, final targets, and reviewed e
       assert.ok(Number.isInteger(exception.ceilingBytes) && exception.ceilingBytes > 0);
     }
   }
+});
+
+test('retired WSB key is absent from every bootstrap tier', () => {
+  for (const tier of ['fast', 'slow', 'on-demand']) assert.ok(!bootstrapTierKeyNames(tier).includes('wsbTickers'));
 });
 
 test('all demotions are represented in their actual destination tier', () => {

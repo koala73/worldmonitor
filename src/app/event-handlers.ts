@@ -1,25 +1,39 @@
+import { observeDashboardFirstInteraction } from '@/components/dashboard-interaction-analytics';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import type {
   AppContext,
   AppModule,
   UnifiedSettingsController,
-  UnifiedSettingsTabId,
 } from '@/app/app-context';
+import type { SettingsSectionId } from '@/config/settings-sections';
+import { saveLiveLayout, saveLivePanels } from '@/app/live-layout';
+import { applyVisibleMapDimension } from '@/app/map-dimension-control';
 import type { UnifiedSettingsConfig } from '@/components/UnifiedSettings';
 import type { AirlineIntelPanel } from '@/components/AirlineIntelPanel';
 import type { CustomWidgetPanel } from '@/components/CustomWidgetPanel';
+import { reportOpenFailure, showOpenFailure } from '@/services/open-failure';
 import { deleteWidget, getWidget, saveWidget, isProUser, isProTierResolved } from '@/services/widget-store';
 import { hasPremiumAccess } from '@/services/panel-gating';
+import { isOrbitalLookupOpen } from '@/services/orbital/lookup-host';
 import {
   sanitizeLockedLayers,
   shouldSanitizeLockedLayers,
 } from '@/config/map-layer-definitions';
 import {
+  ALL_PANELS,
   FREE_MAX_PANELS,
   FREE_MAX_SOURCES,
   countFreePanelCapUsage,
+  enforceFreePanelLimit,
+  getEffectivePanelConfig,
+  getInitialPanelSettingsForVariant,
   isFreePanelCapCounted,
+  isPanelEntitled,
+  isPanelInVariantDefaults,
   userSetPanelEnabled,
 } from '@/config/panels';
+import { applySetPanelEnabled } from '@/app/panel-enablement';
+import type { SetPanelEnabledResult } from '@/config/panel-enablement';
 import type { McpDataPanel } from '@/components/McpDataPanel';
 import { deleteMcpPanel, getMcpPanel, saveMcpPanel } from '@/services/mcp-store';
 import type { PanelConfig, MapLayers, MilitaryFlight } from '@/types';
@@ -28,16 +42,18 @@ import type { PositionSample } from '@/services/aviation';
 import type { ClusteredEvent } from '@/types';
 import type { DashboardSnapshot } from '@/services/storage';
 import { PlaybackControl } from '@/components/PlaybackControl';
-import { PizzIntIndicator } from '@/components/PizzIntIndicator';
-import { LlmStatusIndicator } from '@/components/LlmStatusIndicator';
 import type { PredictionPanel } from '@/components/PredictionPanel';
 import {
   buildMapUrl,
+  withMapCentreOf,
+  withUrlFragment,
+  withoutVariantScopedUrlState,
   debounce,
   loadFromStorage,
   saveToStorage,
   getCurrentTheme,
   showToast,
+  urlHasAsyncFlyTo,
 } from '@/utils';
 import { clearPanelColSpans, clearPanelSpans } from '@/utils/panel-storage';
 import {
@@ -47,42 +63,75 @@ import {
   STORAGE_KEYS,
   SITE_VARIANT,
   LAYER_TO_SOURCE,
-  FEEDS,
-  CANONICAL_FEEDS,
-  INTEL_SOURCES,
 } from '@/config';
+import {
+  FEEDS_META as FEEDS,
+  CANONICAL_FEEDS_META as CANONICAL_FEEDS,
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import { resolveNewsCategories, enabledNewsCategoryKeys } from '@/config/feed-resolution';
 import { VARIANT_META } from '@/config/variant-meta';
 import { isDesktopRuntime } from '@/services/runtime';
 import {
-  MISSION_PRESETS,
+  getMissionPreset,
   applyMissionPresetToState,
   clearMissionPreset,
   dismissMissionPresetPrompt,
   filterMissionLayersForRenderer,
   isMissionPresetPromptDismissed,
+  isMissionPromptUrlEligible,
   loadStoredMissionPreset,
   resetMissionPresetState,
   saveMissionPreset,
   type MissionPreset,
   type MissionPresetId,
 } from '@/services/mission-presets';
+import { saveSnapshot } from '@/services/storage';
 import {
-  saveSnapshot,
   initAisStream,
   disconnectAisStream,
   isAisConfigured,
-} from '@/services';
+} from '@/services/maritime';
 import {
   track,
+  trackMissionPickerDismissed,
+  trackMissionPickerShown,
+  type MissionPickerDismissReason,
+  type MissionPickerTrigger,
+  trackMissionSelected,
   trackPanelView,
   trackVariantSwitch,
+  replayPendingDashboardFirstInteraction,
   trackMapViewChange,
   trackMapLayerToggle,
   trackPanelToggled,
   trackDownloadClicked,
   trackGateHit,
+  trackLayoutCustomized,
 } from '@/services/analytics';
+import { canShowD0ProOffer } from '@/services/d0-pro-offer';
+import { scheduleD0ModalCloseRetry } from '@/services/signup-lifecycle';
+import {
+  getLastViewedBeat,
+  getLastViewedCountry,
+  peekPendingBeatFollow,
+  peekPendingCountryFollow,
+} from '@/services/soft-wall';
+import { FOLLOW_CONFIRM_TOAST_CLASS } from '@/components/FollowConfirmToast';
+import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
+import type { BeatId } from '../../shared/beats';
+import {
+  bindPromptToAccount,
+  decideAboutYouPrompt,
+  getD0PromptDecision,
+  isAboutYouCardPresent,
+  isPasskeyOfferPresent,
+  isSignupLifecycleOverlayPresent,
+  reportD0PromptDecision,
+  reserveD0Prompt,
+  waitForActivationPromptDecision,
+  waitForD0PromptDecision,
+} from '@/services/onboarding-prompt';
 import { detectPlatform, allButtons, buttonsForPlatform } from '@/components/DownloadBanner';
 import type { Platform } from '@/components/DownloadBanner';
 import { isOpenableExternalUrl, openExternalUrl } from '@/services/external-navigation';
@@ -92,30 +141,46 @@ import { mlWorker } from '@/services/ml-worker';
 import { WM_OPEN_NOTIFICATIONS_FOR_COUNTRY } from '@/utils/notify-country-link';
 import { AuthLauncher } from '@/components/AuthLauncher';
 import { AuthHeaderWidget } from '@/components/AuthHeaderWidget';
-import { t } from '@/services/i18n';
+import { getCurrentLanguage, getLocale, t } from '@/services/i18n';
+import { headerClockFormatter } from '@/utils/header-clock';
+import { getPanelDisplayName } from '@/services/panel-display-name';
 import { TvModeController } from '@/services/tv-mode';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import { onEntitlementChange } from '@/services/entitlements';
+import { hasEmbedAccessForAccount, isEntitled, onEntitlementChange } from '@/services/entitlements';
 import { evaluateAvailableExportFormats, evaluateExportGate, exportLockToGateReason } from '@/services/gates/export';
 import { primeExportGateActivation } from '@/services/gates/export-resolver';
 import type { DataExportFormat } from '@/services/gates/export-resolver';
 import { evaluatePlaybackGate } from '@/services/gates/playback';
+import { launchWidgetBuilder } from '@/app/widget-builder-launch';
 import { resolveGateAction, type PanelGateReason } from '@/services/panel-gating';
 import { ExportGateControl } from '@/components/ExportGateControl';
 import { h, setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { renderCollapseIconSvg, renderExpandIconSvg } from '@/utils/ui-icons';
+import { copyText } from '@/utils/copy-text';
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
+import { declareOverlay, isModalOpen } from '@/utils/open-modal';
 import {
   isAgentAnalyticsSuppressed,
   isAgentPanelViewSuppressed,
+  suppressNextAgentPanelView,
 } from '@/services/agent-analytics-privacy';
 import { escapeHtml } from '@/utils/sanitize';
-import { buildEmbedIframeSnippet, buildEmbedMapUrl, type EmbedVariant } from '@/embed/embed-url';
+import {
+  buildEmbedIframeSnippet,
+  buildEmbedLoaderSnippet,
+  buildEmbedMapUrl,
+  embedLayerIdsFromMapLayers,
+  EMBED_KEY_PLACEHOLDER,
+  type EmbedVariant,
+} from '@/embed/embed-url';
 import { createSettingsButton } from '@/components/settings-button';
+import { prefetchOnIntent } from '@/bootstrap/prefetch-on-intent';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
 import { MobilePrimaryNav } from '@/app/mobile-primary-nav';
 import {
   SPLIT_LAYOUT_MIN_WIDTH,
   LEGACY_WEB_SPLIT_LAYOUT_MIN_WIDTH,
+  isSplitLayoutViewport,
   MAP_COL_DEFAULT_PERCENT,
   clampMapColWidthPercent,
   getVisualMapSide,
@@ -129,7 +194,41 @@ import {
   type ResponsiveZoneListener,
 } from '@/app/responsive-zone-listener';
 import { stageVariantSelection } from '@/services/variant-panel-ownership';
-import { transferSourceGateOwnershipToUser as releaseSourceGateOwnership } from '@/services/source-cap';
+import { isMapUrlCentreClaimed, publishedMapCentre } from '@/app/orbital-map-focus';
+import type { TabScope } from '@/services/tab-focus';
+import { transferSourceGateOwnershipToUser as releaseSourceGateOwnership, stringSetsEqual } from '@/services/source-cap';
+
+/** Bound on each wait before the About-you card abstains for this load. */
+const ABOUT_YOU_WAIT_MS = 8_000;
+// How long Day-0 keeps listening for a Pro activation decision that missed
+// ABOUT_YOU_WAIT_MS. Matches the modal-close retry's deadline.
+const D0_LATE_ACTIVATION_WAIT_MS = 60_000;
+
+// The longest Day-0 holds for a soft-wall follow that has not landed yet. Day-0
+// first sees the intent once the first entitlement snapshot is in; the follow
+// lands within seconds of it, retrying for at most 6 s. An intent left behind
+// by a stuck follow lives 15 minutes, so the hold must end on its own.
+const D0_PENDING_FOLLOW_HOLD_MS = 30_000;
+
+/** The signed-in user id once auth settles, or null (signed out or timeout). */
+function waitForSettledUserId(timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    let unsubscribe: (() => void) | null = null;
+    const finish = (userId: string | null): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      queueMicrotask(() => unsubscribe?.());
+      resolve(userId);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    unsubscribe = subscribeAuthState((state) => {
+      if (!state.isPending) finish(state.user?.id ?? null);
+    });
+    if (done) unsubscribe();
+  });
+}
 
 function readStorageValue(key: string): string | null {
   try {
@@ -168,37 +267,47 @@ class LazyUnifiedSettings implements UnifiedSettingsController {
 
   constructor(private readonly config: UnifiedSettingsConfig) {
     this.button = createSettingsButton(() => this.open());
+    prefetchOnIntent(this.button, () => import('@/components/UnifiedSettings'));
   }
 
   getButton(): HTMLButtonElement {
     return this.button;
   }
 
-  open(tab?: UnifiedSettingsTabId, replaceOverlayId?: OverlayId, historyPending = false): void {
+  open(
+    section?: SettingsSectionId,
+    replaceOverlayId?: OverlayId,
+    historyPending = false,
+  ): Promise<boolean> {
     const epoch = ++this.openEpoch;
     const pendingId: OverlayId = 'settings-pending';
     const pendingGate = historyPending
       ? overlayHistory.beginPending(pendingId, replaceOverlayId, () => { this.openEpoch += 1; })
       : null;
-    void this.load().then((settings) => {
-      if (this.destroyed || this.openEpoch !== epoch) return;
-      if (pendingGate && !pendingGate.isCurrent()) return;
-      settings.open(tab, pendingGate ? pendingId : replaceOverlayId);
+    return this.load().then((settings) => {
+      if (this.destroyed || this.openEpoch !== epoch) return false;
+      if (pendingGate && !pendingGate.isCurrent()) return false;
+      settings.open(section, pendingGate ? pendingId : replaceOverlayId);
+      return true;
     }).catch((error) => {
       // A rejection because the controller was torn down mid-load is a
       // deliberate unmount, not a failure the user should be toasted about.
       // Back can cancel the pending history transition before the lazy chunk
       // rejects; that cancellation is also an expected teardown path.
       const actionWasCancelled = pendingGate !== null && !pendingGate.isCurrent();
-      if (this.destroyed || actionWasCancelled) return;
-      console.warn('[settings] Failed to load settings window:', error);
+      if (this.destroyed || actionWasCancelled) return false;
       pendingGate?.cancel();
-      showToast(t('common.error'));
+      reportOpenFailure('settings')(error);
+      return false;
     });
   }
 
   refreshPanelToggles(): void {
     this.instance?.refreshPanelToggles();
+  }
+
+  refreshSourceToggles(): void {
+    this.instance?.refreshSourceToggles();
   }
 
   close(): void {
@@ -264,13 +373,54 @@ export interface EventHandlerCallbacks {
    * reconciliation the `map` key needs.
    */
   applyPanelSettings: () => void;
-  applySavedPanelOrder?: (panelOrder?: string[]) => void;
+  applySavedPanelOrder?: (panelOrder?: string[], bottomSet?: readonly string[]) => void;
   stopLayerActivity?: (layer: keyof MapLayers) => void;
   mountLiveNewsIfReady?: () => void;
   isFreeTierFallbackActive?: () => boolean;
+  focusStorageFacility?: (facilityId: string) => void;
+  focusSupplyChainChokepoint?: (chokepointId: string) => void;
+  openInvestigation?: (investigationId: string, options?: { transient?: boolean }) => void;
+  exitInvestigationOverlay?: () => void;
+  promoteInvestigationOverlayToPinned?: (pinnedInvestigationId?: string) => void;
+  getActiveTabId?: () => string | null;
+  pinInvestigation?: (investigationId: string) => Promise<{ pinned: boolean; pinnedInvestigationIds: string[] }>;
+  /**
+   * Dashboard focus (#10453). `canUseFocus`: this account may set a focus.
+   * `promptForFocus`: open the focus editor on the active tab (the presets
+   * that ask for countries), invoking `onComplete` after it closes or bails.
+   * `showFocusGate`: say a focus needs a plan this account does not have.
+   * All three route to PanelLayoutManager, which owns the tabs.
+   */
+  canUseFocus?: () => boolean;
+  promptForFocus?: (onComplete?: () => void) => void;
+  getActiveTabFocus?: () => TabScope | null;
+  restoreActiveTabFocus?: (scope: TabScope | null) => void;
+  showFocusGate?: () => void;
+  openCountryBrief?: (code: string, name?: string) => void;
+  openDigestTrialConfirm?: (
+    userId: string,
+    countryCode?: string,
+    source?: 's0' | 's1' | 'soft_wall',
+    beatId?: BeatId,
+  ) => void;
+}
+
+interface MissionDashboardSnapshot {
+  panelSettings: Record<string, PanelConfig>;
+  mapLayers: MapLayers;
+  panelOrder: string[];
+  bottomPanelIds: string[];
+  presetId: string | null;
+  mapView: MapView;
+  mapZoom: number;
+  mapCenter: { lat: number; lon: number } | null;
+  timeRange: string;
+  hasTabFocus: boolean;
+  tabFocus: TabScope | null;
 }
 
 export class EventHandlerManager implements AppModule {
+  private stopInteractionAnalytics: (() => void) | null = null;
   private ctx: AppContext;
   private callbacks: EventHandlerCallbacks;
 
@@ -280,6 +430,10 @@ export class EventHandlerManager implements AppModule {
   private boundDesktopExternalLinkHandler: ((e: MouseEvent) => void) | null = null;
   private boundIdleResetHandler: (() => void) | null = null;
   private boundStorageHandler: ((e: StorageEvent) => void) | null = null;
+  private boundOpenStorageAtlas: ((ev: Event) => void) | null = null;
+  private boundOpenSupplyChainChokepoint: ((ev: Event) => void) | null = null;
+  /** Leaves map fullscreen when it is active; set by setupMapFullscreen. */
+  private exitMapFullscreen: (() => void) | null = null;
   private boundTvKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
   private boundThemeChangedHandler: (() => void) | null = null;
   private boundDropdownClickHandler: ((e: MouseEvent) => void) | null = null;
@@ -298,24 +452,43 @@ export class EventHandlerManager implements AppModule {
   private boundMapFullscreenEscHandler: ((e: KeyboardEvent) => void) | null = null;
   private readonly registeredSearchButtons = new Set<string>();
   private boundSearchKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+  private pendingKeyboardSearchOpen = false;
   private readonly mobilePrimaryNav: MobilePrimaryNav;
   private boundPanelCloseHandler: ((e: Event) => void) | null = null;
+  private boundOpenInvestigationHandler: ((e: Event) => void) | null = null;
+  private boundExitInvestigationHandler: (() => void) | null = null;
+  private boundInvestigationPinnedHandler: ((e: Event) => void) | null = null;
+  private boundPinInvestigationRequestHandler: EventListener | null = null;
+  private boundInvestigationAuthPromptHandler: (() => void) | null = null;
   private boundWidgetModifyHandler: ((e: Event) => void) | null = null;
   private boundUndoHandler: ((e: KeyboardEvent) => void) | null = null;
   private boundNotifyForCountryHandler: ((e: Event) => void) | null = null;
   private boundMissionOutsideHandler: ((e: MouseEvent) => void) | null = null;
-  private boundMissionKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
   private boundEmbedModalKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
   private missionPresetPopover: HTMLElement | null = null;
+  private destroyMissionPresetPopover: (() => void) | null = null;
+  private missionPopoverOpenToken = 0;
+  private missionPopoverOpening = false;
+  private missionPresetShownThisLoad = false;
   private missionPresetReturnFocus: HTMLElement | null = null;
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
+  private d0EvaluatedUserIds = new Set<string>();
+  private readonly softWallController: SoftWallController;
+  private d0InFlightUserIds = new Set<string>();
+  private cancelD0ModalDeferRetry: (() => void) | null = null;
+  private d0LateActivationUserId: string | null = null;
+  private d0PendingFollowHold: { key: string; startedAt: number } | null = null;
+  private authSessionGen = 0;
+  private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
   private exportPanelLoad: Promise<NonNullable<AppContext['exportPanel']>> | null = null;
   private closedPanelStack: string[] = []; // max-items: 20
   private idleTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private snapshotIntervalId: ReturnType<typeof setInterval> | null = null;
   private clockIntervalId: ReturnType<typeof setInterval> | null = null;
+  private panelViewObserver: IntersectionObserver | null = null;
+  private panelViewMutationObserver: MutationObserver | null = null;
 
   private readonly idlePauseMs = IDLE_PAUSE_MS;
   private readonly writeUrlState = (): void => {
@@ -323,9 +496,12 @@ export class EventHandlerManager implements AppModule {
     if (!shareUrl) return;
     // Preserve the shared mobile-overlay marker while syncing map URL state;
     // replacing it with null makes Android Back skip the open sheet.
-    try { history.replaceState(history.state, '', shareUrl); } catch { }
+    // A satellite lookup centres the map on a picked point that must not reach the URL analytics read.
+    const url = isMapUrlCentreClaimed() ? withMapCentreOf(shareUrl, window.location.href) : shareUrl;
+    try { history.replaceState(history.state, '', withUrlFragment(url, window.location.hash)); } catch { }
   };
   private readonly debouncedUrlSync = debounce(this.writeUrlState, 250);
+  private urlStateSyncReady = false;
 
   private readonly debouncedWebcamReload = debounce(() => {
     if (this.ctx.mapLayers?.webcams) {
@@ -336,14 +512,26 @@ export class EventHandlerManager implements AppModule {
   constructor(ctx: AppContext, callbacks: EventHandlerCallbacks) {
     this.ctx = ctx;
     this.callbacks = callbacks;
+    this.softWallController = new SoftWallController({
+      isDestroyed: () => this.ctx.isDestroyed,
+      isDesktopApp: this.ctx.isDesktopApp,
+      openDigestTrialConfirm: (userId, countryCode, source, beatId) => {
+        this.callbacks.openDigestTrialConfirm?.(userId, countryCode, source, beatId);
+      },
+    });
     this.mobilePrimaryNav = new MobilePrimaryNav(ctx, {
       openSearch: (options) => this.callbacks.openSearch(options),
-      navigateToVariant: (variant, options) => this.navigateToVariant(variant, options),
+      navigateToVariant: async (variant, options) => {
+        await this.navigateToVariant(variant, options);
+      },
       openMission: (anchor) => this.openMissionPresetPopover(anchor, true),
     });
   }
 
   init(): void {
+    replayPendingDashboardFirstInteraction();
+    this.stopInteractionAnalytics?.();
+    this.stopInteractionAnalytics = observeDashboardFirstInteraction(this.ctx.container);
     this.setupSearchControls();
     this.setupEventListeners();
     this.mobilePrimaryNav.init();
@@ -360,14 +548,16 @@ export class EventHandlerManager implements AppModule {
   /**
    * Enables a registered panel (undo-restore, CMD+K "Add", etc.). Returns
    * false when the panel is unknown or the free-tier cap blocks it. Already
-   * enabled → true (no-op). Single source of truth for runtime panel-enable
-   * so search-add and undo-restore stay in lockstep.
+   * enabled → true (no-op). Search-add and undo-restore stay in lockstep
+   * here so closing an unentitled or cross-monitor panel can still restore it.
+   * WebMCP catalog toggles use `applySetPanelEnabled`, which also enforces
+   * monitor compatibility and entitlements on enable.
    */
   enablePanelById(panelId: string, options?: { trackAnalytics?: boolean }): boolean {
     const config = this.ctx.panelSettings[panelId];
     if (!config) return false;
     if (config.enabled) return true;
-    if (!hasPremiumAccess(getAuthState()) && isFreePanelCapCounted(panelId)) {
+    if (!hasPremiumAccess(getAuthState()) && isFreePanelCapCounted(panelId, config)) {
       const enabledCount = countFreePanelCapUsage(this.ctx.panelSettings);
       if (enabledCount >= FREE_MAX_PANELS) {
         // Tell the user why nothing happened instead of failing silently.
@@ -378,8 +568,11 @@ export class EventHandlerManager implements AppModule {
       }
     }
     userSetPanelEnabled(config, true);
-    if (options?.trackAnalytics !== false) trackPanelToggled(panelId, true);
-    saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+    if (options?.trackAnalytics !== false) {
+      trackPanelToggled(panelId, true);
+      this.maybeShowWorkspaceSavePill('toggle');
+    }
+    this.savePanelsForUser();
     this.applyPanelSettings();
     this.ctx.unifiedSettings?.refreshPanelToggles();
 
@@ -389,6 +582,49 @@ export class EventHandlerManager implements AppModule {
       (panel as { fetchData: () => void }).fetchData();
     }
     return true;
+  }
+
+  /** Saves the panels after a visitor's change, and says so when the browser refuses. */
+  private savePanelsForUser(relatedSaved = true): void {
+    const saved = saveLivePanels(this.ctx, this.ctx.panelSettings);
+    if (!saved || !relatedSaved) this.reportPanelsNotSaved();
+  }
+
+  /** Leaves an Undo that is already on screen in place. */
+  private reportPanelsNotSaved(): void {
+    showToast(t('dashboardTabs.newTabPanelsNotSaved'), undefined, undefined, true);
+  }
+
+  /**
+   * Enable or disable a catalog panel through the same persist/apply path as
+   * settings and search-add. Runtime widgets (`cw-*` / `mcp-*`) are refused;
+   * closing those panels still uses the dedicated confirm-and-delete handlers.
+   */
+  setPanelEnabledById(panelId: unknown, enabled: unknown): SetPanelEnabledResult {
+    const isPro = hasPremiumAccess(getAuthState());
+    return applySetPanelEnabled(
+      {
+        panelSettings: this.ctx.panelSettings,
+        panels: this.ctx.panels,
+        unifiedSettings: this.ctx.unifiedSettings,
+      },
+      panelId,
+      enabled,
+      {
+        variant: SITE_VARIANT,
+        isPro,
+        persist: (settings) => saveLivePanels(this.ctx, settings),
+        applyPanelSettings: () => this.applyPanelSettings(),
+        trackToggle: trackPanelToggled,
+        beforeApply: (committedPanelId, committedEnabled) => {
+          if (committedEnabled) suppressNextAgentPanelView(committedPanelId);
+        },
+        showCapToast: () => showToast(
+          t('modals.settingsWindow.freePanelLimit', { max: String(FREE_MAX_PANELS) }),
+        ),
+        isPanelAllowed: (id, config) => isPanelEntitled(id, config, hasPremiumAccess(getAuthState())),
+      },
+    );
   }
 
   private setupTvMode(): void {
@@ -435,10 +671,13 @@ export class EventHandlerManager implements AppModule {
 
   destroy(): void {
     this.closeEmbedDialog();
+    this.stopInteractionAnalytics?.();
+    this.stopInteractionAnalytics = null;
     this.debouncedUrlSync.cancel();
     this.debouncedWebcamReload.cancel();
     if (this.boundFullscreenHandler) {
       document.removeEventListener('fullscreenchange', this.boundFullscreenHandler);
+      document.removeEventListener('webkitfullscreenchange', this.boundFullscreenHandler);
       this.boundFullscreenHandler = null;
     }
     if (this.boundResizeHandler) {
@@ -471,10 +710,47 @@ export class EventHandlerManager implements AppModule {
       clearInterval(this.clockIntervalId);
       this.clockIntervalId = null;
     }
+    if (this.panelViewObserver) {
+      this.panelViewObserver.disconnect();
+      this.panelViewObserver = null;
+    }
+    if (this.panelViewMutationObserver) {
+      this.panelViewMutationObserver.disconnect();
+      this.panelViewMutationObserver = null;
+    }
     if (this.boundStorageHandler) {
       window.removeEventListener('storage', this.boundStorageHandler);
       this.boundStorageHandler = null;
     }
+    if (this.boundOpenStorageAtlas) {
+      window.removeEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
+      this.boundOpenStorageAtlas = null;
+    }
+    if (this.boundOpenSupplyChainChokepoint) {
+      window.removeEventListener('wm:open-supply-chain-chokepoint', this.boundOpenSupplyChainChokepoint);
+      this.boundOpenSupplyChainChokepoint = null;
+    }
+    if (this.boundOpenInvestigationHandler) {
+      window.removeEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
+      this.boundOpenInvestigationHandler = null;
+    }
+    if (this.boundExitInvestigationHandler) {
+      window.removeEventListener('wm:exit-investigation-war-room', this.boundExitInvestigationHandler);
+      this.boundExitInvestigationHandler = null;
+    }
+    if (this.boundInvestigationPinnedHandler) {
+      window.removeEventListener('wm:investigation-pinned', this.boundInvestigationPinnedHandler);
+      this.boundInvestigationPinnedHandler = null;
+    }
+    if (this.boundPinInvestigationRequestHandler) {
+      window.removeEventListener('wm:pin-investigation-request', this.boundPinInvestigationRequestHandler);
+      this.boundPinInvestigationRequestHandler = null;
+    }
+    if (this.boundInvestigationAuthPromptHandler) {
+      window.removeEventListener('wm:investigation-auth-prompt', this.boundInvestigationAuthPromptHandler);
+      this.boundInvestigationAuthPromptHandler = null;
+    }
+    this.exitMapFullscreen = null;
     if (this.boundTvKeydownHandler) {
       document.removeEventListener('keydown', this.boundTvKeydownHandler);
       this.boundTvKeydownHandler = null;
@@ -571,6 +847,10 @@ export class EventHandlerManager implements AppModule {
     }
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
+    this.clearD0ModalDeferTimer();
+    this.d0EvaluatedUserIds.clear();
+    this.softWallController.destroy();
+    this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
     this.proGateUnsubscribers = [];
     this.ctx.tvMode?.destroy();
@@ -598,6 +878,7 @@ export class EventHandlerManager implements AppModule {
         track('search-open', { source });
         this.callbacks.openSearch();
       });
+      prefetchOnIntent(el, () => import('@/app/search-manager'));
       this.registeredSearchButtons.add(id);
     };
     wireSearchButton('searchBtn', 'desktop');
@@ -608,6 +889,17 @@ export class EventHandlerManager implements AppModule {
         // also toggle search; .toLowerCase() still tolerates CapsLock. (#4403)
         if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
           e.preventDefault();
+          if (this.ctx.searchModal) {
+            this.pendingKeyboardSearchOpen = false;
+            if (!this.ctx.searchModal.isOpen()) {
+              track('search-open', { source: 'keyboard' });
+            }
+          } else {
+            this.pendingKeyboardSearchOpen = !this.pendingKeyboardSearchOpen;
+            if (this.pendingKeyboardSearchOpen) {
+              track('search-open', { source: 'keyboard' });
+            }
+          }
           // A keyboard toggle can arrive while the mobile tab is still
           // loading Search. Reuse that pending marker so the eventual modal
           // replaces it instead of pushing a second history entry.
@@ -643,13 +935,6 @@ export class EventHandlerManager implements AppModule {
     this.initFooterDownload();
 
     this.boundStorageHandler = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEYS.panels && e.newValue) {
-        try {
-          this.ctx.panelSettings = JSON.parse(e.newValue) as Record<string, PanelConfig>;
-          this.applyPanelSettings();
-          this.ctx.unifiedSettings?.refreshPanelToggles();
-        } catch (_) { }
-      }
       if (e.key === STORAGE_KEYS.liveChannels && e.newValue) {
         const panel = this.ctx.panels['live-news'];
         if (panel) {
@@ -663,30 +948,167 @@ export class EventHandlerManager implements AppModule {
     };
     window.addEventListener('storage', this.boundStorageHandler);
 
+    this.boundOpenStorageAtlas = (ev: Event) => {
+      const facilityId = (ev as CustomEvent<{ facilityId?: string }>).detail?.facilityId;
+      if (!facilityId) return;
+      if (!this.enablePanelById('storage-facility-map')) return;
+      // The fullscreen map covers the panel grid; leave it so the atlas can show.
+      this.exitMapFullscreen?.();
+      this.callbacks.focusStorageFacility?.(facilityId);
+    };
+    window.addEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
+
+    this.boundOpenSupplyChainChokepoint = (ev: Event) => {
+      const chokepointId = (ev as CustomEvent<{ chokepointId?: string }>).detail?.chokepointId;
+      if (!chokepointId) return;
+      if (!this.enablePanelById('supply-chain')) return;
+      this.exitMapFullscreen?.();
+      this.callbacks.focusSupplyChainChokepoint?.(chokepointId);
+    };
+    window.addEventListener('wm:open-supply-chain-chokepoint', this.boundOpenSupplyChainChokepoint);
+
+    this.boundOpenInvestigationHandler = ((e: CustomEvent<{ investigationId?: string; transient?: boolean }>) => {
+      const investigationId = e.detail?.investigationId?.trim();
+      if (!investigationId) return;
+      this.exitMapFullscreen?.();
+      this.callbacks.openInvestigation?.(investigationId, { transient: e.detail?.transient !== false });
+    }) as EventListener;
+    window.addEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
+
+    this.boundExitInvestigationHandler = () => {
+      this.callbacks.exitInvestigationOverlay?.();
+    };
+    window.addEventListener('wm:exit-investigation-war-room', this.boundExitInvestigationHandler);
+
+    this.boundInvestigationPinnedHandler = ((e: CustomEvent<{
+      investigationId?: string;
+      pinned?: boolean;
+      workspaceTabId?: string | null;
+    }>) => {
+      if (e.detail?.pinned !== true) return;
+      const currentTabId = this.callbacks.getActiveTabId?.() ?? null;
+      if (
+        e.detail?.workspaceTabId !== undefined
+        && e.detail.workspaceTabId !== null
+        && currentTabId !== null
+        && e.detail.workspaceTabId !== currentTabId
+      ) {
+        return;
+      }
+      const pinnedId = e.detail?.investigationId?.trim() || undefined;
+      const config = this.ctx.panelSettings['investigation-war-room'];
+      if (config && !config.enabled) {
+        userSetPanelEnabled(config, true);
+        this.savePanelsForUser();
+      }
+      const matchesActiveOverlay = Boolean(this.ctx.activeInvestigationOverlayId)
+        && Boolean(pinnedId)
+        && this.ctx.activeInvestigationOverlayId === pinnedId;
+      if (matchesActiveOverlay) {
+        if (this.callbacks.promoteInvestigationOverlayToPinned) {
+          this.callbacks.promoteInvestigationOverlayToPinned(pinnedId);
+        } else {
+          this.ctx.activeInvestigationOverlayId = null;
+          this.applyPanelSettings();
+          this.syncUrlStateIfStarted();
+        }
+      } else {
+        this.applyPanelSettings();
+      }
+      this.ctx.unifiedSettings?.refreshPanelToggles();
+    }) as EventListener;
+    window.addEventListener('wm:investigation-pinned', this.boundInvestigationPinnedHandler);
+
+    this.lastAuthUserId = getAuthState().user?.id ?? null;
+    this.authStateUnsubscribers.push(subscribeAuthState((state) => {
+      const nextUserId = state.user?.id ?? null;
+      if (nextUserId !== this.lastAuthUserId) {
+        this.lastAuthUserId = nextUserId;
+        this.authSessionGen += 1;
+      }
+      if (!state.isPending && state.user?.id) {
+        void import('@/services/followed-beats')
+          .then((m) => m.mergeAnonymousBeatsOnSignIn(state.user!.id))
+          .catch(() => {});
+      }
+      this.softWallController.handleAuthState(state);
+    }));
+
+    this.boundPinInvestigationRequestHandler = ((e: CustomEvent<{
+      investigationId?: string;
+      onSuccess?: () => void;
+      onError?: () => void;
+      onCancel?: () => void;
+    }>) => {
+      const investigationId = e.detail?.investigationId?.trim();
+      if (!investigationId || !this.callbacks.pinInvestigation) return;
+      const workspaceTabId = this.callbacks.getActiveTabId?.() ?? null;
+      const requestUserId = getAuthState().user?.id ?? null;
+      if (requestUserId !== this.lastAuthUserId) {
+        this.lastAuthUserId = requestUserId;
+        this.authSessionGen += 1;
+      }
+      const requestAuthGen = this.authSessionGen;
+      void this.callbacks.pinInvestigation(investigationId)
+        .then((res) => {
+          if (this.ctx.isDestroyed) return;
+          if (this.authSessionGen === requestAuthGen && (getAuthState().user?.id ?? null) === requestUserId) {
+            window.dispatchEvent(new CustomEvent('wm:investigation-pinned', {
+              detail: {
+                investigationId,
+                pinned: res.pinned,
+                pinnedInvestigationIds: res.pinnedInvestigationIds,
+                workspaceTabId,
+              },
+            }));
+          }
+          e.detail?.onSuccess?.();
+        })
+        .catch(() => {
+          if (this.ctx.isDestroyed) return;
+          if (this.authSessionGen !== requestAuthGen || (getAuthState().user?.id ?? null) !== requestUserId) {
+            e.detail?.onCancel?.();
+            return;
+          }
+          e.detail?.onError?.();
+        });
+    }) as EventListener;
+    window.addEventListener('wm:pin-investigation-request', this.boundPinInvestigationRequestHandler);
+
+    this.boundInvestigationAuthPromptHandler = () => {
+      this.ctx.authModal?.open();
+    };
+    window.addEventListener('wm:investigation-auth-prompt', this.boundInvestigationAuthPromptHandler);
+
     // Handle panel close (X) button clicks
     this.boundPanelCloseHandler = ((e: CustomEvent<{ panelId: string }>) => {
       const { panelId } = e.detail;
 
+      if (panelId === 'investigation-war-room' && this.ctx.activeInvestigationOverlayId) {
+        this.callbacks.exitInvestigationOverlay?.();
+        return;
+      }
+
       if (panelId.startsWith('cw-')) {
         if (!window.confirm(t('widgets.confirmDelete'))) return;
-        deleteWidget(panelId);
+        const deleted = deleteWidget(panelId);
         const panel = this.ctx.panels[panelId];
         panel?.destroy();
         delete this.ctx.panels[panelId];
         delete this.ctx.panelSettings[panelId];
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        this.savePanelsForUser(deleted);
         panel?.getElement()?.remove();
         return;
       }
 
       if (panelId.startsWith('mcp-')) {
         if (!window.confirm(t('mcp.confirmDelete'))) return;
-        deleteMcpPanel(panelId);
+        const deleted = deleteMcpPanel(panelId);
         const panel = this.ctx.panels[panelId];
         panel?.destroy();
         delete this.ctx.panels[panelId];
         delete this.ctx.panelSettings[panelId];
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        this.savePanelsForUser(deleted);
         panel?.getElement()?.remove();
         return;
       }
@@ -698,7 +1120,8 @@ export class EventHandlerManager implements AppModule {
       // calls stopLiveMediaForClose() on every now-disabled panel. Calling it here too
       // double-fired the lifecycle hook for live-news / live-webcams.
       trackPanelToggled(panelId, false);
-      saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+      this.maybeShowWorkspaceSavePill('toggle');
+      this.savePanelsForUser();
       this.applyPanelSettings();
       this.ctx.unifiedSettings?.refreshPanelToggles();
       // push to undo stack (cap size for memory safety)
@@ -710,7 +1133,7 @@ export class EventHandlerManager implements AppModule {
     this.boundWidgetModifyHandler = ((e: CustomEvent<{ widgetId: string }>) => {
       const spec = getWidget(e.detail.widgetId);
       if (!spec) return;
-      void import('@/components/WidgetChatModal').then((m) => m.openWidgetChatModal({
+      void launchWidgetBuilder({
         mode: 'modify',
         existingSpec: spec,
         onComplete: (updated) => {
@@ -721,7 +1144,7 @@ export class EventHandlerManager implements AppModule {
             showToast(t('widgets.saveFailed'));
           });
         },
-      })).catch((err) => console.error('[widget-chat] failed to lazy-load WidgetChatModal', err));
+      }, () => this.ctx.authModal?.open());
     }) as EventListener;
     this.ctx.container.addEventListener('wm:widget-modify', this.boundWidgetModifyHandler);
 
@@ -731,10 +1154,10 @@ export class EventHandlerManager implements AppModule {
       void import('@/components/McpConnectModal').then((m) => m.openMcpConnectModal({
         existingSpec: spec,
         onComplete: (updated) => {
-          saveMcpPanel(updated);
+          if (!saveMcpPanel(updated)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
           (this.ctx.panels[updated.id] as McpDataPanel | undefined)?.updateSpec(updated);
         },
-      })).catch((err) => console.error('[mcp-connect] failed to lazy-load McpConnectModal', err));
+      })).catch(reportOpenFailure('mcp-connect'));
     }) as EventListener);
 
     // undo via Ctrl/Cmd+Z
@@ -765,11 +1188,20 @@ export class EventHandlerManager implements AppModule {
     if (!this.ctx.isDesktopApp && fullscreenBtn) {
       fullscreenBtn.addEventListener('click', () => this.toggleFullscreen());
       this.boundFullscreenHandler = () => {
-        fullscreenBtn.textContent = document.fullscreenElement ? '\u26F6' : '\u26F6';
-        fullscreenBtn.classList.toggle('active', !!document.fullscreenElement);
+        const fullscreenDocument = this.getFullscreenDocument();
+        const activeFullscreen = Boolean(fullscreenDocument.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement);
+        setTrustedHtml(
+          fullscreenBtn,
+          trustedHtml(
+            activeFullscreen ? renderCollapseIconSvg(14) : renderExpandIconSvg(14),
+            'header fullscreen toggle icon',
+          ),
+        );
+        fullscreenBtn.classList.toggle('active', activeFullscreen);
         this.syncMapAfterLayoutChange();
       };
       document.addEventListener('fullscreenchange', this.boundFullscreenHandler);
+      document.addEventListener('webkitfullscreenchange', this.boundFullscreenHandler);
     }
 
     const regionSelect = document.getElementById('regionSelect') as HTMLSelectElement;
@@ -846,26 +1278,421 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
+  private hasStoredCustomLayout(): boolean {
+    // PanelLayoutManager.initPanelTabs() seeds PANEL_ORDER_KEY on first boot,
+    // so panel-order presence alone does not indicate user customization.
+    if (
+      readStorageValue(this.ctx.PANEL_SPANS_KEY) !== null ||
+      readStorageValue('map-side') !== null ||
+      readStorageValue('map-col-width') !== null
+    ) {
+      return true;
+    }
+    const rawPanels = readStorageValue(STORAGE_KEYS.panels);
+    if (!rawPanels) return false;
+    try {
+      const stored = JSON.parse(rawPanels) as Record<string, Partial<PanelConfig>>;
+      const defaults = getInitialPanelSettingsForVariant(SITE_VARIANT);
+      for (const [key, def] of Object.entries(defaults)) {
+        const saved = stored[key];
+        if (!saved || typeof saved.enabled !== 'boolean') continue;
+        // Free-tier cap enforcement marks clamped panels with proGated; skip those
+        // so only deliberate Settings visibility edits count as user customization.
+        if (saved.proGated) continue;
+        if (saved.enabled !== def.enabled) return true;
+      }
+    } catch {
+      // Ignore malformed stored panel settings
+    }
+    return false;
+  }
+
+  private canAutoOpenMissionPrompt(): boolean {
+    if (this.ctx.isDestroyed) return false;
+    if (
+      this.missionPresetShownThisLoad ||
+      this.missionPresetPopover ||
+      loadStoredMissionPreset() ||
+      isMissionPresetPromptDismissed() ||
+      this.hasStoredCustomLayout()
+    ) {
+      return false;
+    }
+    const countryBriefOpen =
+      document.getElementById('country-deep-dive-panel')?.classList.contains('active') ?? false;
+    const mapPopupOpen = document.querySelector('.map-popup') !== null;
+    if (
+      isModalOpen(document) ||
+      isOrbitalLookupOpen() ||
+      isAboutYouCardPresent(document) ||
+      isPasskeyOfferPresent(document) ||
+      isSignupLifecycleOverlayPresent(document) ||
+      countryBriefOpen ||
+      mapPopupOpen ||
+      overlayHistory.top() !== null
+    ) {
+      return false;
+    }
+    if (this.ctx.isMobile) {
+      const mobileMenuOpen = document.getElementById('mobileMenu')?.classList.contains('open') ?? false;
+      const regionSheetOpen = document.getElementById('regionBottomSheet')?.classList.contains('open') ?? false;
+      if (mobileMenuOpen || regionSheetOpen) return false;
+    }
+    return true;
+  }
+
   private setupMissionPresets(): void {
     this.renderMissionPresetControl();
 
+    const urlEligible =
+      this.ctx.initialMissionPromptUrlEligible ??
+      isMissionPromptUrlEligible(window.location.search, {
+        pathname: window.location.pathname,
+        hash: window.location.hash,
+      });
     const shouldPrompt =
-      !this.ctx.isMobile &&
-      !window.location.search &&
+      urlEligible &&
       !loadStoredMissionPreset() &&
-      !isMissionPresetPromptDismissed();
+      !isMissionPresetPromptDismissed() &&
+      !this.hasStoredCustomLayout();
+    const openMissionAuto = (): void => {
+      if (this.missionPopoverOpening || !this.canAutoOpenMissionPrompt()) return;
+      const mobile = this.ctx.isMobile;
+      const anchor = mobile ? null : document.getElementById('missionPresetBtn');
+      void this.openMissionPresetPopover(anchor, mobile, 'auto');
+    };
+    const evaluateD0Prompt = (): Promise<void> =>
+      this.maybeOpenD0LifecycleOverlay().catch((err) => {
+        reportD0PromptDecision('not-due');
+        console.warn('[signup-lifecycle] could not evaluate D0 prompt', err);
+      });
+
+    let startupD0Ran = false;
+    this.authStateUnsubscribers.push(
+      subscribeAuthState((session) => {
+        if (!startupD0Ran || this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
+        const userId = !session.isPending ? session.user?.id : undefined;
+        if (
+          !userId ||
+          session.user?.role === 'pro' ||
+          isEntitled() ||
+          this.d0EvaluatedUserIds.has(userId) ||
+          this.d0InFlightUserIds.has(userId)
+        ) {
+          return;
+        }
+        void evaluateD0Prompt();
+      }),
+    );
+
     if (shouldPrompt) {
       // Defer the onboarding auto-open to browser idle after first paint so it
-      // never competes with load or first-interaction work. This replaced a
-      // fixed 700ms timeout that forced layout reads (getBoundingClientRect +
-      // offsetHeight) on the post-load path. Re-check state at fire time since
-      // the idle wait can outlast an early user choice.
+      // never competes with load or first-interaction work. Re-check state at
+      // fire time since the idle wait can outlast an early user choice or modal.
+      //
+      // That includes a modal the user opened first. On a slow machine the
+      // idle period lands after it; opening over it would steal focus and
+      // swallow the modal's Escape. Skipping costs nothing: an undismissed
+      // prompt re-appears on the next load.
       scheduleAfterFirstPaint(() => {
-        if (this.ctx.isDestroyed) return;
-        if (loadStoredMissionPreset() || isMissionPresetPromptDismissed()) return;
-        this.openMissionPresetPopover(document.getElementById('missionPresetBtn'), false);
+        startupD0Ran = true;
+        if (getD0PromptDecision() === 'will-open') return;
+        const auth = getAuthState();
+        if (
+          (!auth.isPending && !auth.user?.id) ||
+          auth.user?.role === 'pro' ||
+          isEntitled()
+        ) {
+          openMissionAuto();
+          return;
+        }
+        void evaluateD0Prompt().then(async () => {
+          const d0 = await waitForD0PromptDecision(ABOUT_YOU_WAIT_MS);
+          if (d0 === 'not-due') openMissionAuto();
+        });
+      });
+    } else {
+      scheduleAfterFirstPaint(() => {
+        startupD0Ran = true;
+        void evaluateD0Prompt();
+        this.maybeOpenAboutYouCard().catch((err) => {
+          console.warn('[about-you] could not open the card', err);
+        });
       });
     }
+  }
+
+  private clearD0ModalDeferTimer(): void {
+    this.cancelD0ModalDeferRetry?.();
+    this.cancelD0ModalDeferRetry = null;
+  }
+
+  private scheduleD0RetryAfterModalClose(userId: string): void {
+    this.clearD0ModalDeferTimer();
+    this.cancelD0ModalDeferRetry = scheduleD0ModalCloseRetry({
+      shouldAbort: () =>
+        this.ctx.isDestroyed ||
+        getAuthState().user?.id !== userId ||
+        isEntitled() ||
+        getD0PromptDecision() === 'will-open' ||
+        this.d0EvaluatedUserIds.has(userId),
+      isBlocked: () =>
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document) ||
+        this.isD0HeldBySoftWallFollow(),
+      onReady: () => {
+        this.cancelD0ModalDeferRetry = null;
+        void this.maybeOpenD0LifecycleOverlay().catch((err) => {
+          console.warn('[signup-lifecycle] deferred D0 prompt evaluation failed', err);
+        });
+      },
+    });
+  }
+
+  /**
+   * True while a soft-wall follow is still resolving or its confirmation toast
+   * is up. Both it and Day-0 wait on the first entitlement snapshot, so without
+   * this they mount together and Day-0 covers the toast. The toast goes first;
+   * Day-0 opens once it is gone. The controller consumes the intent and shows
+   * the toast in one tick, so there is no gap between the two checks. A retry
+   * toast stays until dismissed, so it does not hold Day-0.
+   */
+  private isD0HeldBySoftWallFollow(): boolean {
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`);
+    if (toast !== null && toast.querySelector('[data-action^="retry-"]') === null) return true;
+    const country = peekPendingCountryFollow();
+    const beat = peekPendingBeatFollow();
+    if (country === null && beat === null) return false;
+    // Each intent, per account, gets its own budget; an unchanged stuck one
+    // keeps its clock.
+    const key = [
+      getAuthState().user?.id ?? '',
+      country?.countryCode ?? '',
+      country?.savedAt ?? '',
+      beat?.beatId ?? '',
+      beat?.savedAt ?? '',
+    ].join('|');
+    if (this.d0PendingFollowHold?.key !== key) {
+      this.d0PendingFollowHold = { key, startedAt: Date.now() };
+    }
+    return Date.now() - this.d0PendingFollowHold.startedAt < D0_PENDING_FOLLOW_HOLD_MS;
+  }
+
+  /**
+   * The activation controller decides on the first entitlement snapshot, which
+   * can land after D0's wait on a slow phone. Re-run D0 when it does, instead of
+   * leaving it to the next auth emission about 45 s later.
+   */
+  private scheduleD0RetryAfterActivationDecision(userId: string): void {
+    if (this.d0LateActivationUserId === userId) return;
+    this.d0LateActivationUserId = userId;
+    void waitForActivationPromptDecision(D0_LATE_ACTIVATION_WAIT_MS).then((decision) => {
+      if (this.d0LateActivationUserId === userId) this.d0LateActivationUserId = null;
+      if (
+        decision !== 'not-due' ||
+        this.ctx.isDestroyed ||
+        getAuthState().user?.id !== userId ||
+        this.d0EvaluatedUserIds.has(userId)
+      ) {
+        return;
+      }
+      void this.maybeOpenD0LifecycleOverlay().catch((err) => {
+        console.warn('[signup-lifecycle] D0 evaluation after a late activation decision failed', err);
+      });
+    });
+  }
+
+  private async maybeOpenD0LifecycleOverlay(): Promise<void> {
+    if (
+      this.ctx.isDesktopApp ||
+      getD0PromptDecision() === 'will-open' ||
+      isEntitled() ||
+      isSignupLifecycleOverlayPresent(document)
+    ) {
+      reportD0PromptDecision('not-due');
+      return;
+    }
+    const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
+    // An in-flight attempt already owns the decision for this account; publish nothing here.
+    if (userId && !this.ctx.isDestroyed && this.d0InFlightUserIds.has(userId)) return;
+    if (
+      !userId ||
+      this.ctx.isDestroyed ||
+      this.d0EvaluatedUserIds.has(userId)
+    ) {
+      reportD0PromptDecision('not-due');
+      return;
+    }
+    this.d0InFlightUserIds.add(userId);
+    try {
+      const lifecycle = await import('@/services/signup-lifecycle');
+      if (
+        this.ctx.initialCheckoutOrProFlow ||
+        lifecycle.isCheckoutOrProFlow(window.location) ||
+        isEntitled()
+      ) {
+        this.d0EvaluatedUserIds.add(userId);
+        reportD0PromptDecision('not-due');
+        return;
+      }
+      const [state, activation] = await Promise.all([
+        lifecycle.loadD0LifecycleState(userId),
+        waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
+      ]);
+      const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
+      const blockedByOverlay =
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document) ||
+        this.isD0HeldBySoftWallFollow();
+      if (
+        !stillCurrent() ||
+        activation !== 'not-due' ||
+        !state?.followPromptEligible ||
+        isEntitled() ||
+        blockedByOverlay
+      ) {
+        // Keep the account retryable when `state === null` (failed/unavailable load),
+        // when the field is missing (Convex not deployed yet, so only an explicit
+        // `false` is a refusal),
+        // or when activation timed out (`'unknown'`) rather than definitively opening.
+        if (
+          stillCurrent() &&
+          (state?.followPromptEligible === false || isEntitled() || activation === 'will-open')
+        ) {
+          this.d0EvaluatedUserIds.add(userId);
+        } else if (
+          stillCurrent() &&
+          activation === 'not-due' &&
+          state?.followPromptEligible &&
+          !isEntitled() &&
+          blockedByOverlay
+        ) {
+          // E.g. user signed up inside a Country Brief soft-wall while the modal is open,
+          // or their soft-wall follow toast is still up: retry once it closes instead of
+          // silently dropping D0.
+          this.scheduleD0RetryAfterModalClose(userId);
+          return;
+        } else if (
+          stillCurrent() &&
+          activation === 'unknown' &&
+          state?.followPromptEligible &&
+          !isEntitled()
+        ) {
+          this.scheduleD0RetryAfterActivationDecision(userId);
+          return;
+        }
+        // A deferred D0 publishes nothing: About-you and the mission picker read
+        // `not-due` as "D0 is not coming" and would open under it.
+        reportD0PromptDecision('not-due');
+        return;
+      }
+      const reservation = reserveD0Prompt();
+      if (!reservation) {
+        return;
+      }
+      let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+      let addCountry: typeof import('@/services/followed-countries').addCountry;
+      let addBeat: typeof import('@/services/followed-beats').addBeat;
+      try {
+        [{ mountSignupLifecycleOverlay }, { addCountry }, { addBeat }] = await Promise.all([
+          import('@/components/SignupLifecycleOverlay'),
+          import('@/services/followed-countries'),
+          import('@/services/followed-beats'),
+        ]);
+      } catch (err) {
+        reservation.release();
+        throw err;
+      }
+      if (
+        !stillCurrent() ||
+        isEntitled() ||
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document) ||
+        this.isD0HeldBySoftWallFollow()
+      ) {
+        if (stillCurrent() && !isEntitled()) {
+          // D0 retries, so publish nothing (see D0PromptReservation.defer).
+          reservation.defer();
+          this.scheduleD0RetryAfterModalClose(userId);
+        } else {
+          reservation.release();
+        }
+        return;
+      }
+      this.d0EvaluatedUserIds.add(userId);
+      void lifecycle.markD0Shown(userId);
+      const overlay = mountSignupLifecycleOverlay({
+        mode: 'd0',
+        recentCountryCode: getLastViewedCountry()?.code ?? null,
+        recentBeatId: getLastViewedBeat(),
+        followedCountryCodes: state.followedCountries,
+        followedBeatIds: state.followedBeats,
+        deps: {
+          followCountry: (code) => followCountryWithRetry(userId, code, {
+            isStillActive: stillCurrent,
+            loadFollowedCountries: () => Promise.resolve({
+              addCountry,
+              WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+            }),
+          }),
+          followBeat: (beatId) => addBeat(beatId),
+          markAction: (action) => lifecycle.markD0Action(userId, action),
+          canShowProOffer: () => stillCurrent() && canShowD0ProOffer(userId, state.cohort),
+          onProOfferShown: () => trackGateHit('lifecycle-d0-follow-pro'),
+          onProOfferVisible: () => trackGateHit('lifecycle-d0-follow-pro-visible'),
+          openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
+        },
+      });
+      this.authStateUnsubscribers.push(bindPromptToAccount(overlay, userId, subscribeAuthState));
+    } finally {
+      this.d0InFlightUserIds.delete(userId);
+    }
+  }
+
+  private async maybeOpenAboutYouCard(): Promise<void> {
+    const userId = await waitForSettledUserId(ABOUT_YOU_WAIT_MS);
+    if (!userId || this.ctx.isDestroyed) return;
+    const profile = await import('@/services/audience-profile');
+    const [status, activation, d0] = await Promise.all([
+      profile.loadAboutYouStatus(userId),
+      waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
+      waitForD0PromptDecision(ABOUT_YOU_WAIT_MS),
+    ]);
+    const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
+    if (!stillCurrent()) return;
+    const decision = decideAboutYouPrompt({
+      signedIn: true,
+      status,
+      activation,
+      d0,
+      missionPickerDue: false,
+      modalOpen:
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document),
+    });
+    if (decision.kind === 'none') return;
+    const { mountAboutYouCard } = await import('@/components/AboutYouCard');
+    if (!stillCurrent() || isModalOpen(document) || isPasskeyOfferPresent(document)) return;
+    const card = mountAboutYouCard({
+      mode: decision.mode,
+      questions: decision.questions,
+      surface: 'dashboard',
+      deps: {
+        recordAnswer: (questionId, optionId) => profile.recordAboutYouAnswer(userId, questionId, optionId, 'dashboard'),
+        recordFreeText: (text) => profile.recordAboutYouFreeText(userId, text, 'dashboard'),
+        skip: () => profile.skipAboutYou(userId, 'dashboard'),
+        markReturnShown: () => profile.markAboutYouReturnShown(userId),
+        track: (event, data) => track(event, data),
+      },
+    });
+    if (!card) return;
+    // Its callbacks write against `userId`: remove it on sign-out, an account
+    // switch, or teardown.
+    this.authStateUnsubscribers.push(bindPromptToAccount(card, userId, subscribeAuthState));
   }
 
   private renderMissionPresetControl(): void {
@@ -885,13 +1712,14 @@ export class EventHandlerManager implements AppModule {
         type="button"
         aria-haspopup="dialog"
         aria-expanded="false"
-        title="${escapeHtml(active ? `Mission: ${active.label}` : 'Choose mission preset')}"
+        title="${escapeHtml(active ? `Mission: ${active.label}` : 'What do you want to watch?')}"
       >
         <span class="mission-preset-button__icon">${escapeHtml(icon)}</span>
         <span class="mission-preset-button__label">${escapeHtml(label)}</span>
       </button>
     `, 'Mission preset control renders static preset metadata with escaped values'));
 
+    prefetchOnIntent(document.getElementById('missionPresetBtn'), () => import('@/components/mission-picker-popover'));
     document.getElementById('missionPresetBtn')?.addEventListener('click', () => {
       this.toggleMissionPresetPopover(document.getElementById('missionPresetBtn'), false);
     });
@@ -906,137 +1734,153 @@ export class EventHandlerManager implements AppModule {
   }
 
   private toggleMissionPresetPopover(anchor: HTMLElement | null, mobile: boolean): void {
-    if (this.missionPresetPopover) {
+    if (this.missionPresetPopover || this.missionPopoverOpening) {
       this.closeMissionPresetPopover();
       return;
     }
-    this.openMissionPresetPopover(anchor, mobile);
+    void this.openMissionPresetPopover(anchor, mobile);
   }
 
-  private openMissionPresetPopover(anchor: HTMLElement | null, mobile: boolean): void {
+  private positionDesktopMissionPopover(popover: HTMLElement, anchor: HTMLElement | null): void {
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const width = 380;
+    const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - width - 12));
+    const height = Math.min(popover.offsetHeight || 620, Math.max(120, window.innerHeight - 24));
+    const top = Math.min(
+      Math.max(12, rect.bottom + 8),
+      Math.max(12, window.innerHeight - height - 12),
+    );
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+  }
+
+  private openMissionPresetPopover(
+    anchor: HTMLElement | null,
+    mobile: boolean,
+    trigger: MissionPickerTrigger = 'manual',
+  ): Promise<void> {
     this.closeMissionPresetPopover();
-    // The desktop trigger (#missionPresetBtn) is display:none on mobile, where the
-    // popover opens from the menu item instead, so remember the real opener.
-    this.missionPresetReturnFocus = anchor ?? document.getElementById('missionPresetBtn');
+    const openToken = ++this.missionPopoverOpenToken;
+    this.missionPopoverOpening = true;
+    return import('@/components/mission-picker-popover')
+      .then(({ createMissionPickerPopover, getMissionCountryJumpOptions, getMissionPickerGroups }) => {
+        if (this.ctx.isDestroyed || openToken !== this.missionPopoverOpenToken) return;
+        this.missionPopoverOpening = false;
+        if (trigger === 'auto' && !this.canAutoOpenMissionPrompt()) return;
+        this.missionPresetShownThisLoad = true;
+        const surface: 'desktop' | 'mobile' = mobile ? 'mobile' : 'desktop';
+        // One emission site covers every path onto the picker: the desktop button,
+        // the mobile menu item, the deferred auto-open, and the WebMCP entry
+        // (tagged 'agent' so the human funnel reads clean).
+        trackMissionPickerShown(trigger, surface);
+        // The desktop trigger (#missionPresetBtn) is display:none on mobile, where the
+        // popover opens from the menu item or auto-sheet instead, so remember the real opener.
+        this.missionPresetReturnFocus = anchor ?? (mobile ? null : document.getElementById('missionPresetBtn'));
 
-    const active = loadStoredMissionPreset();
-    const popover = document.createElement('div');
-    popover.className = `mission-preset-popover${mobile ? ' mission-preset-popover--mobile' : ''}`;
-    popover.setAttribute('role', 'dialog');
-    popover.setAttribute('aria-label', 'Mission presets');
-    popover.tabIndex = -1;
+        const active = loadStoredMissionPreset();
+        const canFocus = this.callbacks.canUseFocus?.() === true;
+        const includeFocusLocked = canFocus || (hasPremiumAccess() && trigger !== 'auto');
+        const groups = getMissionPickerGroups({
+          variant: SITE_VARIANT,
+          includeFocusLocked,
+        });
+        const countryJump = getMissionCountryJumpOptions();
 
-    const cards = MISSION_PRESETS.map((preset) => {
-      const selected = active?.id === preset.id;
-      return `
-        <button
-          type="button"
-          class="mission-preset-card${selected ? ' selected' : ''}"
-          data-mission-id="${escapeHtml(preset.id)}"
-          aria-pressed="${selected ? 'true' : 'false'}"
-        >
-          <span class="mission-preset-card__icon">${escapeHtml(preset.icon)}</span>
-          <span class="mission-preset-card__body">
-            <strong>${escapeHtml(preset.label)}</strong>
-            <small>${escapeHtml(preset.description)}</small>
-          </span>
-          <span class="mission-preset-card__check">${selected ? '✓' : ''}</span>
-        </button>
-      `;
-    }).join('');
+        const dismissPicker = (reason: MissionPickerDismissReason): void => {
+          trackMissionPickerDismissed(trigger, surface, reason);
+          // Accidental outside clicks to the map must not permanently suppress the
+          // first-visit prompt; only explicit closes persist the dismissal flag.
+          if (reason !== 'outside') {
+            dismissMissionPresetPrompt();
+          }
+          this.renderMissionPresetControl();
+          this.closeMissionPresetPopover();
+        };
 
-    setTrustedHtml(popover, trustedHtml(`
-      <div class="mission-preset-popover__header">
-        <div>
-          <span>Mission</span>
-          <strong>${escapeHtml(active?.label ?? 'Choose Workspace')}</strong>
-        </div>
-        <div class="mission-preset-popover__actions">
-          <button type="button" class="mission-preset-reset" data-mission-reset>Reset</button>
-          <button type="button" class="mission-preset-close" data-mission-close aria-label="Close mission presets">×</button>
-        </div>
-      </div>
-      <div class="mission-preset-popover__list">${cards}</div>
-    `, 'Mission preset popover renders static preset metadata with escaped values'));
+        const handle = createMissionPickerPopover({
+          activePreset: active,
+          groups,
+          countryJump,
+          mobile,
+          trigger,
+          onSelectPreset: (presetId) => {
+            this.applyMissionPreset(presetId);
+          },
+          onSelectCountry: (code, name) => {
+            this.closeMissionPresetPopover();
+            this.callbacks.openCountryBrief?.(code, name);
+          },
+          onReset: () => {
+            this.resetMissionPreset();
+          },
+          onDismiss: dismissPicker,
+          onLayoutChange: () => {
+            if (!mobile) this.positionDesktopMissionPopover(handle.element, anchor);
+          },
+        });
 
-    document.body.appendChild(popover);
-    this.missionPresetPopover = popover;
-    document.getElementById('missionPresetBtn')?.setAttribute('aria-expanded', 'true');
+        const popover = handle.element;
+        document.body.appendChild(popover);
+        this.missionPresetPopover = popover;
+        this.destroyMissionPresetPopover = handle.destroy;
+        document.getElementById('missionPresetBtn')?.setAttribute('aria-expanded', 'true');
 
-    if (!mobile && anchor) {
-      const rect = anchor.getBoundingClientRect();
-      const width = 360;
-      const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - width - 12));
-      const height = Math.min(popover.offsetHeight || 620, Math.max(120, window.innerHeight - 24));
-      const top = Math.min(
-        Math.max(12, rect.bottom + 8),
-        Math.max(12, window.innerHeight - height - 12),
-      );
-      popover.style.left = `${left}px`;
-      popover.style.top = `${top}px`;
-    }
+        if (!mobile && anchor) {
+          this.positionDesktopMissionPopover(popover, anchor);
+        }
 
-    popover.querySelector('[data-mission-close]')?.addEventListener('click', () => {
-      dismissMissionPresetPrompt();
-      this.renderMissionPresetControl();
-      this.closeMissionPresetPopover();
-    });
-    popover.querySelector('[data-mission-reset]')?.addEventListener('click', () => {
-      this.resetMissionPreset();
-    });
-    this.boundMissionKeydownHandler = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      dismissMissionPresetPrompt();
-      this.renderMissionPresetControl();
-      this.closeMissionPresetPopover();
-    };
-    popover.addEventListener('keydown', this.boundMissionKeydownHandler);
-    popover.querySelectorAll<HTMLButtonElement>('[data-mission-id]').forEach((button) => {
-      button.addEventListener('click', () => {
-        const presetId = button.dataset.missionId as MissionPresetId | undefined;
-        if (presetId) this.applyMissionPreset(presetId);
+        const outsideHandler = (e: MouseEvent) => {
+          const target = e.target as Node | null;
+          if (!target) return;
+          if (popover.contains(target) || anchor?.contains(target)) return;
+          dismissPicker('outside');
+        };
+        this.boundMissionOutsideHandler = outsideHandler;
+        window.setTimeout(() => {
+          if (this.ctx.isDestroyed || this.missionPresetPopover !== popover) return;
+          popover.focus({ preventScroll: true });
+          if (this.boundMissionOutsideHandler === outsideHandler) {
+            document.addEventListener('click', outsideHandler);
+          }
+        }, 0);
+      })
+      .catch((err) => {
+        const superseded = openToken !== this.missionPopoverOpenToken;
+        if (!superseded) this.missionPopoverOpening = false;
+        if (superseded || trigger === 'auto' || this.ctx.isDestroyed) {
+          console.warn('[mission-picker] failed to load popover module', err);
+          return;
+        }
+        reportOpenFailure('mission-picker')(err);
       });
-    });
-
-    this.boundMissionOutsideHandler = (e: MouseEvent) => {
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (popover.contains(target) || anchor?.contains(target)) return;
-      dismissMissionPresetPrompt();
-      this.renderMissionPresetControl();
-      this.closeMissionPresetPopover();
-    };
-    window.setTimeout(() => {
-      if (this.missionPresetPopover === popover) {
-        popover.focus({ preventScroll: true });
-      }
-      if (this.boundMissionOutsideHandler) {
-        document.addEventListener('click', this.boundMissionOutsideHandler);
-      }
-    }, 0);
   }
 
   private closeMissionPresetPopover(): void {
+    this.missionPopoverOpenToken += 1;
+    this.missionPopoverOpening = false;
     if (this.boundMissionOutsideHandler) {
       document.removeEventListener('click', this.boundMissionOutsideHandler);
       this.boundMissionOutsideHandler = null;
     }
-    if (this.boundMissionKeydownHandler && this.missionPresetPopover) {
-      this.missionPresetPopover.removeEventListener('keydown', this.boundMissionKeydownHandler);
-      this.boundMissionKeydownHandler = null;
-    }
     const hadFocus = this.missionPresetPopover?.contains(document.activeElement) ?? false;
-    this.missionPresetPopover?.remove();
+    this.destroyMissionPresetPopover?.();
+    this.destroyMissionPresetPopover = null;
     this.missionPresetPopover = null;
     const trigger = document.getElementById('missionPresetBtn');
     trigger?.setAttribute('aria-expanded', 'false');
     // Removing the popover while focus was inside it drops focus to <body>;
-    // hand it back to whichever control opened it. Falling back to the desktop
-    // trigger keeps the pre-existing behavior when no opener was recorded.
+    // hand it back to whichever visible control opened it.
     const opener = this.missionPresetReturnFocus;
     this.missionPresetReturnFocus = null;
-    if (hadFocus) (opener?.isConnected ? opener : trigger)?.focus();
+    if (hadFocus) {
+      const canFocusOpener = Boolean(opener?.isConnected && (opener.getClientRects?.().length ?? 1) > 0);
+      if (canFocusOpener) {
+        opener?.focus();
+      } else if (!this.ctx.isMobile) {
+        trigger?.focus();
+      }
+    }
   }
 
   private getMissionDefaultLayers(): MapLayers {
@@ -1070,14 +1914,60 @@ export class EventHandlerManager implements AppModule {
     return layers;
   }
 
-  private persistMissionPanelOrder(panelOrder: string[]): void {
-    saveToStorage(this.ctx.PANEL_ORDER_KEY, panelOrder);
-    saveToStorage(this.ctx.PANEL_ORDER_KEY + '-bottom-set', []);
+  /** False when the browser refused the order. */
+  private persistMissionPanelOrder(panelOrder: string[], bottomPanelIds: string[] = []): boolean {
+    const saved = saveLiveLayout(this.ctx, { order: panelOrder, bottomSet: bottomPanelIds });
     try {
       localStorage.removeItem(this.ctx.PANEL_ORDER_KEY + '-bottom');
     } catch {
       // Storage can be unavailable; the current session still applies the in-memory order.
     }
+    return saved;
+  }
+
+  private readStoredPanelIds(key: string): string[] | null {
+    // Another window's tab: this window's own order is only on its screen.
+    if (this.ctx.liveLayout?.isForeign()) return null;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return null;
+      return parsed.filter((value): value is string => typeof value === 'string');
+    } catch {
+      return null;
+    }
+  }
+
+  private snapshotEffectiveBottomPanelIds(): string[] {
+    const bottomSet = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
+    if (bottomSet) return bottomSet;
+    const legacyBottom = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY + '-bottom');
+    if (legacyBottom) return legacyBottom;
+    const bottomGrid = document.getElementById('mapBottomGrid');
+    if (!bottomGrid) return [];
+    return Array.from(bottomGrid.children)
+      .map((el) => (el as HTMLElement).dataset?.panel)
+      .filter((key): key is string => Boolean(key && key !== 'map'));
+  }
+
+  private snapshotLivePanelOrder(): string[] {
+    const stored = this.readStoredPanelIds(this.ctx.PANEL_ORDER_KEY);
+    if (stored && stored.length > 0) return stored;
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const containerId of ['panelsGrid', 'mapBottomGrid']) {
+      const container = document.getElementById(containerId);
+      if (!container) continue;
+      for (const el of Array.from(container.children)) {
+        const key = (el as HTMLElement).dataset?.panel;
+        if (!key || key === 'map' || seen.has(key)) continue;
+        seen.add(key);
+        ids.push(key);
+      }
+    }
+    if (ids.length > 0) return ids;
+    return Object.keys(this.ctx.panelSettings).filter((key) => key !== 'map');
   }
 
   private scheduleMissionDataRefresh(): void {
@@ -1094,11 +1984,12 @@ export class EventHandlerManager implements AppModule {
     const sourceIds = LAYER_TO_SOURCE[layer];
     if (sourceIds) {
       for (const sourceId of sourceIds) {
-        dataFreshness.setEnabled(sourceId, enabled);
+        dataFreshness.setMapLayerEnabled(sourceId, enabled);
       }
     }
 
     if (layer === 'ais') {
+      dataFreshness.setEnabled('ais', isAisConfigured());
       if (enabled) {
         this.ctx.map?.setLayerLoading('ais', true);
         initAisStream();
@@ -1135,25 +2026,64 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
-  private applyMissionPreset(presetId: MissionPresetId): void {
-    const applied = applyMissionPresetToState(
-      presetId,
-      this.ctx.panelSettings,
-      this.getMissionDefaultLayers(),
-      SITE_VARIANT,
-    );
+  private limitMissionPanels(panelSettings: Record<string, PanelConfig>): Record<string, PanelConfig> {
+    if (isProUser() || (!isProTierResolved() && this.callbacks.isFreeTierFallbackActive?.() !== true)) {
+      return panelSettings;
+    }
+    return enforceFreePanelLimit(panelSettings, false);
+  }
+
+  private applyMissionPreset(presetId: MissionPresetId, source: 'user' | 'agent' = 'user'): boolean {
+    const focusPreset = getMissionPreset(presetId);
+    const canFocus = this.callbacks.canUseFocus?.() === true;
+    if (focusPreset?.requiresFocus && !canFocus) {
+      // Refused before anything changes: the layout, the stored preset and the
+      // picker stay as they were, and the gate says which plans include it.
+      this.closeMissionPresetPopover();
+      this.callbacks.showFocusGate?.();
+      return false;
+    }
+    let applied: ReturnType<typeof applyMissionPresetToState>;
+    try {
+      applied = applyMissionPresetToState(
+        presetId,
+        this.ctx.panelSettings,
+        this.getMissionDefaultLayers(),
+        SITE_VARIANT,
+      );
+    } catch {
+      showToast('This mission is not available on this dashboard.');
+      return false;
+    }
+    const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const mapLayers = this.filterMissionLayersForCurrentRenderer(applied.mapLayers);
     const previousMapLayers = { ...this.ctx.mapLayers };
 
-    this.ctx.panelSettings = applied.panelSettings;
+    const panelSettings = this.limitMissionPanels(applied.panelSettings);
+    this.ctx.panelSettings = panelSettings;
     this.ctx.mapLayers = mapLayers;
-    saveToStorage(STORAGE_KEYS.panels, applied.panelSettings);
+    const panelsSaved = saveLivePanels(this.ctx, panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, mapLayers);
-    this.persistMissionPanelOrder(applied.panelOrder);
+    const orderSaved = this.persistMissionPanelOrder(applied.panelOrder);
     saveMissionPreset(applied.preset.id);
+    trackMissionSelected(applied.preset.id, source);
+    if (source === 'user') {
+      this.maybeShowWorkspaceSavePill('mission-preset');
+    }
+    if (source === 'agent') {
+      // An agent-applied preset mounts panels the user never asked to see.
+      // Suppress the panel-view records those mounts trigger (same rule the
+      // WebMCP search flows apply via search-selection-dispatcher) so the
+      // funnel's denominator stays human.
+      for (const [key, cfg] of Object.entries(panelSettings)) {
+        if (cfg?.enabled) suppressNextAgentPanelView(key);
+      }
+    }
 
     this.applyPanelSettings();
     this.callbacks.applySavedPanelOrder?.(applied.panelOrder);
+    this.showPanelsFromTop();
     this.ctx.unifiedSettings?.refreshPanelToggles();
     this.ctx.map?.setLayers(mapLayers);
     this.applyMissionMapLayerTransitions(previousMapLayers, mapLayers);
@@ -1163,12 +2093,183 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast(`Mission preset applied: ${applied.preset.label}`);
+    const showAppliedUndoToast = () => {
+      if (this.ctx.isDestroyed) return;
+      this.showMissionUndoToast(`Mission preset applied: ${applied.preset.label}`, priorSnapshot, priorTabId);
+      if (!panelsSaved || !orderSaved) this.reportPanelsNotSaved();
+    };
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
+    // A mission about countries asks which ones. Never from an agent (it must
+    // not open a dialog the user did not ask for), and never for a plan that
+    // cannot set a focus: Track a Country still applies for those. Defer the
+    // Undo toast until the focus dialog closes so its timer does not expire
+    // behind the modal overlay.
+    if (source === 'user' && applied.preset.asksForCountries && canFocus && this.callbacks.promptForFocus) {
+      this.callbacks.promptForFocus(showAppliedUndoToast);
+    } else {
+      showAppliedUndoToast();
+    }
+    return true;
+  }
+
+  private showMissionUndoToast(
+    message: string,
+    priorSnapshot: MissionDashboardSnapshot,
+    priorTabId: string | null,
+  ): void {
+    const runUndo = () => {
+      if (this.ctx.isDestroyed) return;
+      if ((this.callbacks.getActiveTabId?.() ?? null) !== priorTabId) {
+        showToast('Switch back to the original tab to undo', 8000, { label: 'Undo', onClick: runUndo });
+        return;
+      }
+      if (this.restoreMissionDashboardState(priorSnapshot)) showToast('Previous layout restored');
+      else this.reportPanelsNotSaved();
+    };
+    showToast(message, 8000, {
+      label: 'Undo',
+      onClick: runUndo,
+    });
+  }
+
+  /**
+   * WebMCP entry: open the mission picker without applying a preset.
+   * Anchors to the visible trigger for the current viewport.
+   */
+  openMissionPresetPickerForWebMcp(): boolean {
+    if (this.ctx.isDestroyed) return false;
+    const mobile = this.ctx.isMobile;
+    const anchor = document.getElementById(mobile ? 'mobileMenuMission' : 'missionPresetBtn');
+    void this.openMissionPresetPopover(anchor, mobile, 'agent');
+    return this.missionPresetPopover !== null || this.missionPopoverOpening;
+  }
+
+  /**
+   * WebMCP entry: apply a bundled mission preset through the same path as the
+   * visible mission control. Snapshots prior dashboard state and restores it
+   * if the commit throws before completion.
+   */
+  applyMissionPresetForWebMcp(presetId: MissionPresetId): {
+    changed: boolean;
+    priorPresetId: string | null;
+  } {
+    if (this.ctx.isDestroyed) {
+      throw new Error('Dashboard is no longer available.');
+    }
+
+    const snapshot = this.snapshotMissionDashboardState();
+    try {
+      if (!this.applyMissionPreset(presetId, 'agent')) {
+        // Refused (the focus gate, or a variant that lacks it): not a no-op success.
+        throw new Error('Mission preset was not applied.');
+      }
+      const nextPresetId = loadStoredMissionPreset()?.id ?? null;
+      const mapState = this.ctx.map?.getState();
+      const nextMapCenter = publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href);
+      const mapCenterChanged = snapshot.mapCenter?.lat !== nextMapCenter?.lat
+        || snapshot.mapCenter?.lon !== nextMapCenter?.lon;
+      const changed = snapshot.presetId !== nextPresetId
+        || JSON.stringify(snapshot.panelSettings) !== JSON.stringify(this.ctx.panelSettings)
+        || JSON.stringify(snapshot.mapLayers) !== JSON.stringify(this.ctx.mapLayers)
+        || snapshot.mapView !== (mapState?.view ?? snapshot.mapView)
+        || snapshot.mapZoom !== (mapState?.zoom ?? snapshot.mapZoom)
+        || mapCenterChanged
+        || snapshot.timeRange !== (mapState?.timeRange ?? snapshot.timeRange);
+      return { changed, priorPresetId: snapshot.presetId };
+    } catch (error) {
+      this.restoreMissionDashboardState(snapshot);
+      throw error;
+    }
+  }
+
+  private snapshotMissionDashboardState(): MissionDashboardSnapshot {
+    const mapState = this.ctx.map?.getState();
+    const hasTabFocus = typeof this.callbacks.getActiveTabFocus === 'function';
+    const tabFocus = hasTabFocus ? (this.callbacks.getActiveTabFocus?.() ?? null) : null;
+    return {
+      panelSettings: structuredClone(this.ctx.panelSettings),
+      mapLayers: { ...this.ctx.mapLayers },
+      panelOrder: this.snapshotLivePanelOrder(),
+      bottomPanelIds: this.snapshotEffectiveBottomPanelIds(),
+      presetId: loadStoredMissionPreset()?.id ?? null,
+      mapView: (mapState?.view ?? 'global') as MapView,
+      mapZoom: mapState?.zoom ?? 2,
+      mapCenter: publishedMapCentre(this.ctx.map?.getCenter?.() ?? null, window.location.href),
+      timeRange: mapState?.timeRange ?? '7d',
+      hasTabFocus,
+      tabFocus: tabFocus ? structuredClone(tabFocus) : null,
+    };
+  }
+
+  /** False when the browser refused to save the restored layout. */
+  private restoreMissionDashboardState(snapshot: MissionDashboardSnapshot): boolean {
+    if (this.missionDataRefreshTimer) {
+      window.clearTimeout(this.missionDataRefreshTimer);
+      this.missionDataRefreshTimer = null;
+    }
+    const previousMapLayers = { ...this.ctx.mapLayers };
+    this.ctx.panelSettings = this.limitMissionPanels(structuredClone(snapshot.panelSettings));
+    this.ctx.mapLayers = { ...snapshot.mapLayers };
+    const panelsSaved = saveLivePanels(this.ctx, this.ctx.panelSettings);
+    saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
+    const orderSaved = this.persistMissionPanelOrder(snapshot.panelOrder, snapshot.bottomPanelIds);
+    if (snapshot.presetId) {
+      saveMissionPreset(snapshot.presetId as MissionPresetId);
+    } else {
+      clearMissionPreset();
+    }
+    this.applyPanelSettings();
+    this.callbacks.applySavedPanelOrder?.(snapshot.panelOrder, snapshot.bottomPanelIds);
+    this.ctx.unifiedSettings?.refreshPanelToggles();
+    this.ctx.map?.setLayers(this.ctx.mapLayers);
+    this.applyMissionMapLayerTransitions(previousMapLayers, this.ctx.mapLayers);
+    this.ctx.map?.setView(snapshot.mapView, snapshot.mapZoom);
+    if (snapshot.mapCenter) {
+      this.ctx.map?.setCenter?.(snapshot.mapCenter.lat, snapshot.mapCenter.lon, snapshot.mapZoom);
+    }
+    this.ctx.map?.setTimeRange(snapshot.timeRange as '1h' | '6h' | '24h' | '48h' | '7d' | 'all');
+    this.callbacks.mountLiveNewsIfReady?.();
+    this.callbacks.syncDataFreshnessWithLayers();
+    if (snapshot.hasTabFocus) {
+      this.callbacks.restoreActiveTabFocus?.(snapshot.tabFocus ? structuredClone(snapshot.tabFocus) : null);
+    }
+    this.syncUrlState();
+    this.renderMissionPresetControl();
+    return panelsSaved && orderSaved;
+  }
+
+  /**
+   * A mission apply or reset replaces the panel layout, so the old scroll
+   * position points into a different list. Start the new layout at its first
+   * panel: the grid scrolls on desktop. On mobile the main column scrolls and
+   * the sticky category bar covers its top, so when the user is scrolled into
+   * the panels, the first panel the bar's filter shows is brought up to just
+   * below the bar (the second half of MobilePanelNav.scrollToPanels). When the
+   * bar isn't stuck yet, the user is above the panels, which a layout change
+   * doesn't move, so the view stays where it is rather than scrolling the map
+   * out of sight.
+   */
+  private showPanelsFromTop(): void {
+    const grid = document.getElementById('panelsGrid');
+    if (!grid) return;
+    grid.scrollTop = 0;
+    const first = grid.querySelector<HTMLElement>(':scope > [data-panel]:not(.hidden):not(.mobile-cat-hidden)');
+    if (!first) return;
+    const bar = document.querySelector<HTMLElement>('.mobile-panel-nav');
+    const scroller = bar?.parentElement;
+    if (!bar || !scroller) {
+      if (first.getBoundingClientRect().top < 0) first.scrollIntoView({ block: 'start' });
+      return;
+    }
+    const target = scroller.scrollTop + first.getBoundingClientRect().top
+      - scroller.getBoundingClientRect().top - bar.getBoundingClientRect().height;
+    if (scroller.scrollTop > target) scroller.scrollTop = Math.max(0, target);
   }
 
   private resetMissionPreset(): void {
+    const priorSnapshot = this.snapshotMissionDashboardState();
+    const priorTabId = this.callbacks.getActiveTabId?.() ?? null;
     const reset = resetMissionPresetState(
       this.ctx.panelSettings,
       this.getMissionDefaultLayers(),
@@ -1177,15 +2278,17 @@ export class EventHandlerManager implements AppModule {
     const mapLayers = this.filterMissionLayersForCurrentRenderer(reset.mapLayers);
     const previousMapLayers = { ...this.ctx.mapLayers };
 
-    this.ctx.panelSettings = reset.panelSettings;
+    const panelSettings = this.limitMissionPanels(reset.panelSettings);
+    this.ctx.panelSettings = panelSettings;
     this.ctx.mapLayers = mapLayers;
-    saveToStorage(STORAGE_KEYS.panels, reset.panelSettings);
+    const panelsSaved = saveLivePanels(this.ctx, panelSettings);
     saveToStorage(STORAGE_KEYS.mapLayers, mapLayers);
-    this.persistMissionPanelOrder(reset.panelOrder);
+    const orderSaved = this.persistMissionPanelOrder(reset.panelOrder);
     clearMissionPreset();
 
     this.applyPanelSettings();
     this.callbacks.applySavedPanelOrder?.(reset.panelOrder);
+    this.showPanelsFromTop();
     this.ctx.unifiedSettings?.refreshPanelToggles();
     this.ctx.map?.setLayers(mapLayers);
     this.applyMissionMapLayerTransitions(previousMapLayers, mapLayers);
@@ -1195,7 +2298,8 @@ export class EventHandlerManager implements AppModule {
     this.callbacks.syncDataFreshnessWithLayers();
     this.scheduleMissionDataRefresh();
     this.syncUrlState();
-    showToast('Mission preset reset');
+    this.showMissionUndoToast('Mission preset reset', priorSnapshot, priorTabId);
+    if (!panelsSaved || !orderSaved) this.reportPanelsNotSaved();
     this.renderMissionPresetControl();
     this.closeMissionPresetPopover();
   }
@@ -1246,23 +2350,24 @@ export class EventHandlerManager implements AppModule {
 
     // Skip the immediate sync only when applyInitialUrlState() will start an
     // async flyTo that makes getCenter() return stale intermediate coordinates.
-    // Two cases qualify:
-    //   (a) lat+lon pair  → setCenter() flyTo; both must be present since
-    //       applyInitialUrlState only calls setCenter when both exist.
-    //   (b) bare zoom     → setZoom() animated zoom (no view preset).
-    //
-    // view is intentionally excluded: all renderers set this.state.view
-    // synchronously at the top of setView(), so the debounced read is always
-    // correct regardless of renderer. The initial Globe/SVG view is applied
-    // before this listener is installed, so neither can rely on that earlier
-    // state change to drive the URL write; they need the immediate debounce.
-    const { view, lat, lon, zoom, chokepoint } = this.ctx.initialUrlState ?? {};
-    const urlHasAsyncFlyTo =
-      (lat !== undefined && lon !== undefined) ||   // setCenter → flyTo (requires both)
-      (!view && zoom !== undefined) ||              // zoom-only → setZoom animated
-      chokepoint !== undefined;                     // chokepoint opens after renderer readiness
-    if (!urlHasAsyncFlyTo) {
+    // The cases, and why `view` alone is not one, are documented on the
+    // predicate in src/utils/urlState.ts.
+    if (urlHasAsyncFlyTo(this.ctx.initialUrlState)) {
+      // Keep the deep-link coordinates out of the URL until an animated
+      // renderer has reached them. SVG applies viewport changes synchronously,
+      // and may finish before this listener is attached, so this settled write
+      // is also what preserves its initial lat/lon URL state.
+      void this.ctx.map.whenViewportSettled().then(() => {
+        this.urlStateSyncReady = true;
+        if (!this.ctx.isDestroyed) this.debouncedUrlSync();
+      }).catch(() => {
+        // A superseding interaction or renderer switch owns the newer state;
+        // its normal state-change listener will sync that viewport.
+        this.urlStateSyncReady = true;
+      });
+    } else {
       this.debouncedUrlSync();
+      this.urlStateSyncReady = true;
     }
   }
 
@@ -1270,26 +2375,56 @@ export class EventHandlerManager implements AppModule {
     this.debouncedUrlSync();
   }
 
+  /**
+   * For map changes that also fire during boot, such as the deep link's time
+   * range. Until setupUrlStateSync() has run and any deep-link flyTo has
+   * settled, a write would record the map mid-flight; the settled write then
+   * carries the current state, time range included.
+   */
+  syncUrlStateIfStarted(): void {
+    if (this.urlStateSyncReady) this.debouncedUrlSync();
+  }
+
   syncUrlStateNow(): void {
     this.debouncedUrlSync.cancel();
     this.writeUrlState();
   }
 
+  private layerStorageFailed = false;
+
   applyMapLayerChange(layer: keyof MapLayers, enabled: boolean, source: 'user' | 'programmatic'): void {
     console.log(`[App.onLayerChange] ${layer}: ${enabled} (${source})`);
-    if (!isAgentAnalyticsSuppressed()) trackMapLayerToggle(layer, enabled, source);
+    if (!isAgentAnalyticsSuppressed()) {
+      trackMapLayerToggle(layer, enabled, source);
+      if (source === 'user') {
+        this.maybeShowWorkspaceSavePill('toggle');
+      }
+    }
     this.ctx.mapLayers[layer] = enabled;
-    saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
+    const saved = saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
+    if (source === 'user' || this.layerStorageFailed) {
+      const persisted = saved && loadFromStorage<Partial<MapLayers>>(STORAGE_KEYS.mapLayers, {})[layer] === enabled;
+      if (source === 'user' && !persisted && !this.layerStorageFailed) {
+        showToast(t('components.intelligenceFindings.breakingAlertsNotSaved', {
+          defaultValue: "Couldn't save. Allow site data for this site or free up browser storage, then try again.",
+        }));
+        enqueueSentryCall(s => s.captureMessage('Map layer preference not saved', {
+          level: 'warning', tags: { stage: saved ? 'readback' : 'write' },
+        }));
+      }
+      this.layerStorageFailed = !persisted;
+    }
     this.syncUrlState();
 
     const sourceIds = LAYER_TO_SOURCE[layer];
     if (sourceIds) {
       for (const sourceId of sourceIds) {
-        dataFreshness.setEnabled(sourceId, enabled);
+        dataFreshness.setMapLayerEnabled(sourceId, enabled);
       }
     }
 
     if (layer === 'ais') {
+      dataFreshness.setEnabled('ais', isAisConfigured());
       if (enabled) {
         this.ctx.map?.setLayerLoading('ais', true);
         initAisStream();
@@ -1318,16 +2453,24 @@ export class EventHandlerManager implements AppModule {
     const center = this.ctx.map.getCenter();
     const baseUrl = `${window.location.origin}${window.location.pathname}`;
     const briefPage = this.ctx.countryBriefPage;
-    const isCountryVisible = briefPage?.isVisible() ?? false;
+    // A loading or error panel is visible with a placeholder code such as
+    // `__loading__`, which is not a country.
+    const code = briefPage?.getCode();
+    const isCountryVisible = (briefPage?.isVisible() ?? false) && !!code && !code.startsWith('__');
+    // A deep-linked brief loads a lazy chunk and its data first; until it
+    // shows, keep its country in the URL so a refresh or copied link keeps it.
+    const pending = isCountryVisible ? null : this.ctx.pendingCountryBrief;
     return buildMapUrl(baseUrl, {
       view: state.view,
       zoom: state.zoom,
-      center,
+      // A claimed centre (a satellite lookup's point, or the located device position) stays out of copied links.
+      center: isOrbitalLookupOpen() ? null : publishedMapCentre(center, window.location.href),
       timeRange: state.timeRange,
       layers: state.layers,
-      country: isCountryVisible ? (briefPage?.getCode() ?? undefined) : undefined,
-      expanded: isCountryVisible && briefPage?.getIsMaximized?.() ? true : undefined,
-      chokepoint: !isCountryVisible ? (this.ctx.activeChokepoint ?? undefined) : undefined,
+      country: isCountryVisible ? code : pending?.code,
+      expanded: (isCountryVisible ? briefPage?.getIsMaximized?.() : pending?.expanded) ? true : undefined,
+      chokepoint: !isCountryVisible && !pending ? (this.ctx.activeChokepoint ?? undefined) : undefined,
+      investigation: this.ctx.activeInvestigationOverlayId ?? undefined,
     });
   }
 
@@ -1336,7 +2479,7 @@ export class EventHandlerManager implements AppModule {
     const state = this.ctx.map.getState();
     return buildEmbedMapUrl(`${window.location.origin}/embed`, {
       layers: state.layers,
-      center: this.ctx.map.getCenter(),
+      center: publishedMapCentre(this.ctx.map.getCenter(), window.location.href),
       zoom: state.zoom,
       theme: getCurrentTheme(),
       variant: SITE_VARIANT as EmbedVariant,
@@ -1358,6 +2501,10 @@ export class EventHandlerManager implements AppModule {
     dialog.className = 'embed-modal';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
+    // Generated snippets only; nothing is typed here, so a reload loses nothing.
+    // The outer overlay is role="presentation"; this inner element is the one
+    // the reload guard sees.
+    declareOverlay(dialog, { reload: 'safe' });
     dialog.setAttribute('aria-labelledby', 'embedModalTitle');
 
     const header = document.createElement('div');
@@ -1379,26 +2526,43 @@ export class EventHandlerManager implements AppModule {
     preview.referrerPolicy = 'strict-origin-when-cross-origin';
     preview.src = embedUrl;
 
-    const label = document.createElement('label');
-    label.className = 'embed-snippet-label';
-    label.htmlFor = 'embedSnippetTextarea';
-    label.textContent = 'Iframe snippet';
+    const tiers = document.createElement('div');
+    tiers.className = 'embed-modal-tiers';
 
-    const textarea = document.createElement('textarea');
-    textarea.className = 'embed-snippet-textarea';
-    textarea.id = 'embedSnippetTextarea';
-    textarea.readOnly = true;
-    textarea.value = snippet;
+    // The free tier stays available to everyone, signed out included: it is a
+    // supported product surface, not a trial, so it is never gated here.
+    tiers.appendChild(this.buildEmbedTier({
+      id: 'embedSnippetTextarea',
+      title: 'Free — no key needed',
+      detail: 'Conflicts, earthquakes and weather, refreshed hourly. Anyone can publish this, '
+        + 'signed in or not.',
+      snippet,
+    }));
 
-    const actions = document.createElement('div');
-    actions.className = 'embed-modal-actions';
-    const copyButton = document.createElement('button');
-    copyButton.className = 'embed-copy-btn';
-    copyButton.type = 'button';
-    copyButton.textContent = 'Copy snippet';
-    actions.append(copyButton);
+    // The keyed tier is offered only to an account that can actually mint a
+    // key. Showing it to everyone else would be an upsell wearing a snippet.
+    if (hasEmbedAccessForAccount(getAuthState().user?.role)) {
+      const state = this.ctx.map?.getState();
+      tiers.appendChild(this.buildEmbedTier({
+        id: 'embedKeyedSnippetTextarea',
+        title: 'With your embed key',
+        detail: 'All fourteen layers at this exact view, refreshed every 10 minutes instead of '
+          + `hourly. Replace ${EMBED_KEY_PLACEHOLDER} with a key from Settings → Embeds; it is `
+          + 'meant to sit in your page HTML, unlike an API key.',
+        snippet: buildEmbedLoaderSnippet({
+          src: `${window.location.origin}/embed.js`,
+          panel: 'map',
+          layerIds: state ? embedLayerIdsFromMapLayers(state.layers) : undefined,
+          center: this.ctx.map?.getCenter(),
+          zoom: state?.zoom,
+          theme: getCurrentTheme(),
+          variant: SITE_VARIANT as EmbedVariant,
+        }),
+        manageKeysLabel: 'Manage embed keys',
+      }));
+    }
 
-    dialog.append(header, preview, label, textarea, actions);
+    dialog.append(header, preview, tiers);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
 
@@ -1406,21 +2570,83 @@ export class EventHandlerManager implements AppModule {
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) this.closeEmbedDialog();
     });
+    this.boundEmbedModalKeydownHandler = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') this.closeEmbedDialog();
+    };
+    document.addEventListener('keydown', this.boundEmbedModalKeydownHandler);
+    const firstSnippet = dialog.querySelector<HTMLTextAreaElement>('.embed-snippet-textarea');
+    firstSnippet?.focus();
+    firstSnippet?.select();
+  }
+
+  /**
+   * One snippet block: label, one-line explanation of what this tier gives,
+   * the textarea, and its own copy button.
+   *
+   * Built per tier rather than once because the two forms are not variants of
+   * each other — a keyless iframe and a keyed script loader differ in what
+   * they render, how often, and whether they carry a credential. Presenting
+   * them side by side with their differences spelled out is the point.
+   */
+  private buildEmbedTier(options: {
+    id: string;
+    title: string;
+    detail: string;
+    snippet: string;
+    manageKeysLabel?: string;
+  }): HTMLElement {
+    const section = document.createElement('section');
+    section.className = 'embed-modal-tier';
+
+    const label = document.createElement('label');
+    label.className = 'embed-snippet-label';
+    label.htmlFor = options.id;
+    label.textContent = options.title;
+
+    const detail = document.createElement('p');
+    detail.className = 'embed-tier-detail';
+    detail.textContent = options.detail;
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'embed-snippet-textarea';
+    textarea.id = options.id;
+    textarea.readOnly = true;
+    textarea.value = options.snippet;
+
+    const actions = document.createElement('div');
+    actions.className = 'embed-modal-actions';
+
+    if (options.manageKeysLabel) {
+      const manageButton = document.createElement('button');
+      manageButton.className = 'embed-manage-keys-btn';
+      manageButton.type = 'button';
+      manageButton.textContent = options.manageKeysLabel;
+      manageButton.addEventListener('click', () => {
+        // Closing first keeps two overlays off the screen at once, and the
+        // settings modal owns its own history entry on mobile.
+        this.closeEmbedDialog();
+        void this.ctx.unifiedSettings?.open('embeds');
+      });
+      actions.appendChild(manageButton);
+    }
+
+    const copyButton = document.createElement('button');
+    copyButton.className = 'embed-copy-btn';
+    copyButton.type = 'button';
+    copyButton.textContent = 'Copy snippet';
     copyButton.addEventListener('click', async () => {
       try {
-        await this.copyToClipboard(snippet);
+        await this.copyToClipboard(options.snippet);
         copyButton.textContent = 'Copied!';
       } catch (error) {
         console.warn('Failed to copy embed snippet:', error);
         copyButton.textContent = 'Copy failed';
       }
     });
-    this.boundEmbedModalKeydownHandler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') this.closeEmbedDialog();
-    };
-    document.addEventListener('keydown', this.boundEmbedModalKeydownHandler);
-    textarea.focus();
-    textarea.select();
+    actions.appendChild(copyButton);
+
+    section.append(label, detail, textarea, actions);
+    return section;
   }
 
   private closeEmbedDialog(): void {
@@ -1432,18 +2658,8 @@ export class EventHandlerManager implements AppModule {
   }
 
   private async copyToClipboard(text: string): Promise<void> {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand('copy');
-    document.body.removeChild(textarea);
+    const copied = await copyText(text);
+    if (!copied) throw new Error('Copy failed');
   }
 
   private platformLabel(p: Platform): string {
@@ -1488,7 +2704,7 @@ export class EventHandlerManager implements AppModule {
       dropdown.querySelectorAll<HTMLAnchorElement>('.dl-dd-btn').forEach(a => {
         a.addEventListener('click', (e) => {
           e.preventDefault();
-          const plat = new URL(a.href, location.origin).searchParams.get('platform') || 'unknown';
+          const plat = new URLSearchParams(a.search).get('platform') || 'unknown';
           trackDownloadClicked(plat);
           window.open(a.href, '_blank', 'noopener,noreferrer');
           dropdown.classList.remove('open');
@@ -1553,7 +2769,7 @@ export class EventHandlerManager implements AppModule {
     a.rel = 'noopener';
     a.addEventListener('click', (e) => {
       e.preventDefault();
-      const plat = new URL(btn.href, location.origin).searchParams.get('platform') || 'unknown';
+      const plat = new URLSearchParams(a.search).get('platform') || 'unknown';
       trackDownloadClicked(plat);
       window.open(btn.href, '_blank', 'noopener,noreferrer');
     });
@@ -1606,26 +2822,48 @@ export class EventHandlerManager implements AppModule {
   private async navigateToVariant(
     variant: string,
     options: { href?: string; isLocalDev: boolean },
-  ): Promise<void> {
+  ): Promise<'reload' | 'assign' | 'blocked'> {
     trackVariantSwitch(SITE_VARIANT, variant);
     await this.exitFullscreenForNavigation();
 
     if (this.ctx.isDesktopApp || options.isLocalDev) {
       if (stageVariantSelection(SITE_VARIANT, variant, writeStorageValue)) {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          withoutVariantScopedUrlState(window.location.href),
+        );
         window.location.reload();
+        return 'reload';
       }
-      return;
+      return 'blocked';
     }
 
     const target = options.href || VARIANT_META[variant]?.url;
-    if (!target) return;
+    if (!target) return 'blocked';
     try {
       const parsed = new URL(target, window.location.href);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'blocked';
       window.location.href = parsed.toString();
+      return 'assign';
     } catch {
-      return;
+      return 'blocked';
     }
+  }
+
+  public async navigateToVisibleVariant(
+    variant: string,
+  ): Promise<'none' | 'reload' | 'assign' | 'blocked' | 'unavailable'> {
+    if (variant === SITE_VARIANT) return 'none';
+    const link = this.ctx.container.querySelector<HTMLAnchorElement>(
+      `.variant-option[data-variant="${variant}"]`,
+    );
+    if (!link) return 'unavailable';
+    const isLocalDev = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    return this.navigateToVariant(variant, {
+      href: link.href,
+      isLocalDev,
+    });
   }
 
   toggleFullscreen(): void {
@@ -1650,8 +2888,9 @@ export class EventHandlerManager implements AppModule {
   startHeaderClock(): void {
     const el = document.getElementById('headerClock');
     if (!el) return;
+    const format = headerClockFormatter(getCurrentLanguage(), getLocale());
     const tick = () => {
-      el.textContent = new Date().toUTCString().replace('GMT', 'UTC');
+      el.textContent = format(new Date());
     };
     tick();
     this.clockIntervalId = setInterval(tick, 1000);
@@ -1662,6 +2901,8 @@ export class EventHandlerManager implements AppModule {
       .then(({ StatusPanel }) => {
         if (this.ctx.isDestroyed) return;
         this.ctx.statusPanel = new StatusPanel();
+        // A digest that landed before this chunk loaded reported to nobody.
+        if (this.ctx.digestCoverage) this.ctx.statusPanel.updateDigestCoverage(this.ctx.digestCoverage);
       })
       .catch((err) => {
         console.error('[status-panel] failed to lazy-load StatusPanel', err);
@@ -1671,20 +2912,43 @@ export class EventHandlerManager implements AppModule {
   setupPizzIntIndicator(): void {
     if (SITE_VARIANT !== 'full') return;
 
-    this.ctx.pizzintIndicator = new PizzIntIndicator();
-    const headerLeft = this.ctx.container.querySelector('.header-left');
-    if (headerLeft) {
-      headerLeft.appendChild(this.ctx.pizzintIndicator.getElement());
-    }
+    void import('@/components/PizzIntIndicator')
+      .then(({ PizzIntIndicator }) => {
+        if (this.ctx.isDestroyed) return;
+        this.ctx.pizzintIndicator = new PizzIntIndicator();
+        const headerLeft = this.ctx.container.querySelector('.header-left');
+        if (headerLeft) {
+          headerLeft.appendChild(this.ctx.pizzintIndicator.getElement());
+        }
+        // Replay any PizzINT reading that completed before the indicator chunk loaded.
+        const latest = this.ctx.pizzintLatest;
+        if (latest?.kind === 'data') {
+          this.ctx.pizzintIndicator.show();
+          this.ctx.pizzintIndicator.updateStatus(latest.status);
+          this.ctx.pizzintIndicator.updateTensions(latest.tensions);
+        } else if (latest?.kind === 'error') {
+          this.ctx.pizzintIndicator.hide();
+        }
+      })
+      .catch((err) => {
+        console.warn('[PizzIntIndicator] Failed to load:', err);
+      });
   }
 
   setupLlmStatusIndicator(): void {
     if (!isDesktopRuntime()) return;
-    this.ctx.llmStatusIndicator = new LlmStatusIndicator();
-    const headerRight = this.ctx.container.querySelector('.header-right');
-    if (headerRight) {
-      headerRight.appendChild(this.ctx.llmStatusIndicator.getElement());
-    }
+    void import('@/components/LlmStatusIndicator')
+      .then(({ LlmStatusIndicator }) => {
+        if (this.ctx.isDestroyed) return;
+        this.ctx.llmStatusIndicator = new LlmStatusIndicator();
+        const headerRight = this.ctx.container.querySelector('.header-right');
+        if (headerRight) {
+          headerRight.appendChild(this.ctx.llmStatusIndicator.getElement());
+        }
+      })
+      .catch((err) => {
+        console.warn('[LlmStatusIndicator] Failed to load:', err);
+      });
   }
 
   setupExportPanel(): void {
@@ -1861,16 +3125,25 @@ export class EventHandlerManager implements AppModule {
     this.ctx.unifiedSettings = new LazyUnifiedSettings({
       getPanelSettings: () => this.ctx.panelSettings,
       savePanelSettings: (panels: Record<string, PanelConfig>) => {
+        let enabledChangedCount = 0;
         Object.entries(panels).forEach(([key, nextConfig]) => {
           const current = this.ctx.panelSettings[key];
           if (!current) {
             this.ctx.panelSettings[key] = { ...nextConfig };
-            trackPanelToggled(key, nextConfig.enabled);
+            const defaultEnabled =
+              Boolean(ALL_PANELS[key])
+              && isPanelInVariantDefaults(key)
+              && getEffectivePanelConfig(key, SITE_VARIANT).enabled;
+            if (nextConfig.enabled !== defaultEnabled) {
+              trackPanelToggled(key, nextConfig.enabled);
+              enabledChangedCount += 1;
+            }
             return;
           }
           const enabledChanged = current.enabled !== nextConfig.enabled;
           if (enabledChanged) {
             trackPanelToggled(key, nextConfig.enabled);
+            enabledChangedCount += 1;
           }
           Object.assign(current, nextConfig);
           if (nextConfig.fontScale === undefined) delete current.fontScale;
@@ -1878,9 +3151,12 @@ export class EventHandlerManager implements AppModule {
           // survive a settings-driven toggle. Re-apply through the owner helper.
           if (enabledChanged) userSetPanelEnabled(current, nextConfig.enabled);
         });
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
+        this.savePanelsForUser();
         this.applyPanelSettings();
         this.callbacks.updateSearchIndex();
+        for (let i = 0; i < enabledChangedCount; i += 1) {
+          this.maybeShowWorkspaceSavePill('toggle');
+        }
       },
       getDisabledSources: () => this.ctx.disabledSources,
       toggleSource: (name: string) => {
@@ -1889,7 +3165,7 @@ export class EventHandlerManager implements AppModule {
           const allSources = this.getAllSourceNames();
           const currentlyEnabled = allSources.filter(n => !this.ctx.disabledSources.has(n)).length;
           if (currentlyEnabled + 1 > FREE_MAX_SOURCES) {
-            this.showToast(t('modals.settingsWindow.freeSourceLimit', { max: String(FREE_MAX_SOURCES) }));
+            showToast(t('modals.settingsWindow.freeSourceLimit', { max: String(FREE_MAX_SOURCES) }), 3000);
             return;
           }
         }
@@ -1898,9 +3174,7 @@ export class EventHandlerManager implements AppModule {
         } else {
           this.ctx.disabledSources.add(name);
         }
-        if (this.transferSourceGateOwnershipToUser([name])) {
-          saveToStorage(STORAGE_KEYS.disabledFeeds, Array.from(this.ctx.disabledSources));
-        }
+        this.persistSourcePreferences([name]);
       },
       setSourcesEnabled: (names: string[], enabled: boolean) => {
         if (enabled && !isProUser()) {
@@ -1908,7 +3182,7 @@ export class EventHandlerManager implements AppModule {
           const currentlyEnabled = allSources.filter(n => !this.ctx.disabledSources.has(n)).length;
           const wouldEnable = names.filter(n => this.ctx.disabledSources.has(n) && allSources.includes(n)).length;
           if (currentlyEnabled + wouldEnable > FREE_MAX_SOURCES) {
-            this.showToast(t('modals.settingsWindow.freeSourceLimit', { max: String(FREE_MAX_SOURCES) }));
+            showToast(t('modals.settingsWindow.freeSourceLimit', { max: String(FREE_MAX_SOURCES) }), 3000);
             return;
           }
         }
@@ -1916,15 +3190,13 @@ export class EventHandlerManager implements AppModule {
           if (enabled) this.ctx.disabledSources.delete(name);
           else this.ctx.disabledSources.add(name);
         }
-        if (this.transferSourceGateOwnershipToUser(names)) {
-          saveToStorage(STORAGE_KEYS.disabledFeeds, Array.from(this.ctx.disabledSources));
-        }
+        this.persistSourcePreferences(names);
       },
       getAllSourceNames: () => this.getAllSourceNames(),
       // Sources are applied to ctx.disabledSources on click, but DataLoader
       // only re-reads that set when a load runs — so before this, a source
       // toggle first showed up at RefreshScheduler's `news` tick,
-      // REFRESH_INTERVALS.feeds = 20 minutes away, or on reload (#6380).
+      // the next REFRESH_INTERVALS.feeds tick, or on reload (#6380).
       //
       // No invalidateNewsHydration() here, deliberately: DataLoader's news gate
       // keys its work-list signature on ctx.disabledSources
@@ -1937,17 +3209,36 @@ export class EventHandlerManager implements AppModule {
       onSourcesChanged: () => { void this.callbacks.loadAllData(); },
       getLocalizedPanelName: (key: string, fallback: string) => this.getLocalizedPanelName(key, fallback),
       resetLayout: () => {
+        const reset = resetMissionPresetState(
+          this.ctx.panelSettings,
+          this.getMissionDefaultLayers(),
+          SITE_VARIANT,
+        );
+        for (const panel of Object.values(reset.panelSettings)) delete panel.fontScale;
+        // First: the reload below would bring the old panels back without their order and sizes.
+        if (!saveLivePanels(this.ctx, reset.panelSettings)) {
+          this.reportPanelsNotSaved();
+          return;
+        }
         clearPanelSpans();
         clearPanelColSpans();
-        for (const panel of Object.values(this.ctx.panelSettings)) delete panel.fontScale;
-        saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
-        removeStorageValue(this.ctx.PANEL_ORDER_KEY);
-        removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom');
-        removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
+        this.ctx.panelSettings = reset.panelSettings;
+        this.ctx.mapLayers = reset.mapLayers;
+        saveToStorage(STORAGE_KEYS.mapLayers, reset.mapLayers);
+        saveToStorage(STORAGE_KEYS.mapLayerGateOwnership, []);
+        clearMissionPreset();
+        // A refused save leaves another tab's order in these keys.
+        if (!this.ctx.liveLayout?.isForeign()) {
+          removeStorageValue(this.ctx.PANEL_ORDER_KEY);
+          removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom');
+          removeStorageValue(this.ctx.PANEL_ORDER_KEY + '-bottom-set');
+        }
         removeStorageValue('map-height');
+        removeStorageValue('map-height-mode');
         removeStorageValue('map-split-height');
         removeStorageValue('map-col-width');
         removeStorageValue('map-side');
+        window.history.replaceState(null, '', withoutVariantScopedUrlState(window.location.href));
         window.location.reload();
       },
       isDesktopApp: this.ctx.isDesktopApp,
@@ -1995,8 +3286,8 @@ export class EventHandlerManager implements AppModule {
     // avatar menu, keeping account and subscription actions in one place.
     const widget = new AuthHeaderWidget(
       () => modal.open(),
-      () => this.ctx.unifiedSettings?.open('settings'),
-      () => this.ctx.unifiedSettings?.open('billing'),
+      () => this.ctx.unifiedSettings?.open(),
+      () => this.ctx.unifiedSettings?.open('account'),
     );
     this.ctx.authHeaderWidget = widget;
     const mount = document.getElementById('authWidgetMount');
@@ -2124,6 +3415,8 @@ export class EventHandlerManager implements AppModule {
   }
 
   setupPanelViewTracking(): void {
+    this.panelViewObserver?.disconnect();
+    this.panelViewMutationObserver?.disconnect();
     const viewedPanels = new Set<string>();
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -2137,25 +3430,25 @@ export class EventHandlerManager implements AppModule {
         }
       }
     }, { threshold: 0.3 });
+    this.panelViewObserver = observer;
 
     const grid = document.getElementById('panelsGrid');
     if (grid) {
-      for (const child of Array.from(grid.children)) {
-        if ((child as HTMLElement).dataset.panel) {
-          observer.observe(child);
+      const observeGridPanels = () => {
+        for (const child of Array.from(grid.children)) {
+          if ((child as HTMLElement).dataset.panel) {
+            observer.observe(child);
+          }
         }
-      }
+      };
+      observeGridPanels();
+      // Panels mounted after boot (mission apply, add-panel, tab switch) must
+      // join the funnel denominator too; observe() is idempotent, so a bulk
+      // re-scan per childList change is cheap and cannot double-count.
+      const lateMounts = new MutationObserver(() => observeGridPanels());
+      lateMounts.observe(grid, { childList: true });
+      this.panelViewMutationObserver = lateMounts;
     }
-  }
-
-  showToast(msg: string): void {
-    document.querySelector('.toast-notification')?.remove();
-    const el = document.createElement('div');
-    el.className = 'toast-notification';
-    el.textContent = msg;
-    document.body.appendChild(el);
-    requestAnimationFrame(() => el.classList.add('visible'));
-    setTimeout(() => { el.classList.remove('visible'); setTimeout(() => el.remove(), 300); }, 3000);
   }
 
   shouldShowIntelligenceNotifications(): boolean {
@@ -2168,10 +3461,15 @@ export class EventHandlerManager implements AppModule {
     const resizeHandle = document.getElementById('mapResizeHandle');
     if (!mapSection || !resizeHandle || !mapContainer) return;
 
-    const isSplit = () => window.innerWidth >= SPLIT_LAYOUT_MIN_WIDTH;
+    const isSplit = () => isSplitLayoutViewport(window);
     // Split mode sizes #mapContainer, stacked mode sizes #mapSection — two
     // different elements, so each mode keeps its own storage key (#6417).
     const getHeightKey = () => (isSplit() ? 'map-split-height' : 'map-height');
+    const saveHeight = (key: string, value: string) => {
+      // New stacked edits must never be mistaken for pre-split-key preferences.
+      if (key === 'map-height') writeStorageValue('map-height-mode', 'stacked');
+      writeStorageValue(key, value);
+    };
     const readSavedHeight = (): { value: string | null; sourceKey: string } => {
       const key = getHeightKey();
       const value = readStorageValue(key);
@@ -2180,7 +3478,8 @@ export class EventHandlerManager implements AppModule {
       // restore below completes the migration by writing the split key.
       const canUseLegacySplitHeight = this.ctx.isDesktopApp
         || window.innerWidth >= LEGACY_WEB_SPLIT_LAYOUT_MIN_WIDTH;
-      if (value === null && isSplit() && canUseLegacySplitHeight) {
+      if (value === null && isSplit() && canUseLegacySplitHeight
+        && readStorageValue('map-height-mode') !== 'stacked') {
         return { value: readStorageValue('map-height'), sourceKey: 'map-height' };
       }
       return { value, sourceKey: key };
@@ -2240,7 +3539,7 @@ export class EventHandlerManager implements AppModule {
         // legacy shared key — writing the mode key completes the migration
         // so stacked-mode edits stop steering split restores.
         if (clamped !== numeric || sourceKey !== getHeightKey()) {
-          writeStorageValue(getHeightKey(), `${clamped}px`);
+          saveHeight(getHeightKey(), `${clamped}px`);
         }
       } else {
         removeStorageValue(sourceKey);
@@ -2252,7 +3551,7 @@ export class EventHandlerManager implements AppModule {
     let isResizing = false;
     let startY = 0;
     let startHeight = 0;
-    // Captured at mousedown so a viewport crossing 900px mid-drag cannot
+    // Captured at mousedown so a viewport crossing the breakpoint mid-drag cannot
     // switch the resized element or the storage key under the drag.
     let dragTarget: HTMLElement | null = null;
     let dragKey = 'map-height';
@@ -2264,7 +3563,7 @@ export class EventHandlerManager implements AppModule {
       this.ctx.map?.resize();
       mapSection.classList.remove('resizing');
       document.body.style.cursor = '';
-      writeStorageValue(dragKey, (dragTarget ?? getTarget()).style.height);
+      saveHeight(dragKey, (dragTarget ?? getTarget()).style.height);
       dragTarget = null;
       syncHeightSeparatorAria();
     };
@@ -2321,7 +3620,7 @@ export class EventHandlerManager implements AppModule {
 
         target.classList.remove('map-section-smooth');
         target.removeEventListener('transitionend', onEnd);
-        writeStorageValue(heightKey, `${finalHeight}px`);
+        saveHeight(heightKey, `${finalHeight}px`);
         this.ctx.map?.setIsResizing(false);
         this.ctx.map?.resize();
         syncHeightSeparatorAria();
@@ -2343,7 +3642,7 @@ export class EventHandlerManager implements AppModule {
       if (isSplit()) target.style.flex = 'none';
       target.style.height = `${newHeight}px`;
       this.ctx.map?.resize();
-      writeStorageValue(getHeightKey(), `${newHeight}px`);
+      saveHeight(getHeightKey(), `${newHeight}px`);
       syncHeightSeparatorAria();
     });
 
@@ -2437,6 +3736,7 @@ export class EventHandlerManager implements AppModule {
     // Set only by applyDrag: a zero-movement press/tap must not persist the
     // container-clamped application back over the raw stored preference.
     let dragMoved = false;
+    let dragStartPct = '';
 
     this.boundMapWidthEndResizeHandler = () => {
       activeTouchId = null;
@@ -2448,7 +3748,10 @@ export class EventHandlerManager implements AppModule {
       document.body.classList.remove('map-width-resizing');
       widthHandle.classList.remove('resizing');
       const current = mainContent.style.getPropertyValue('--map-col-width');
-      if (current && dragMoved) writeStorageValue('map-col-width', current);
+      if (current && dragMoved) {
+        writeStorageValue('map-col-width', current);
+        if (Number.parseFloat(current).toFixed(1) !== dragStartPct) trackLayoutCustomized('map-divider');
+      }
       dragMoved = false;
       syncMapColNarrowState();
       syncWidthSeparatorAria();
@@ -2461,7 +3764,8 @@ export class EventHandlerManager implements AppModule {
       activeDragSource = source;
       startX = clientX;
       startTotalWidth = mainContent.offsetWidth;
-      startColPx = startTotalWidth * (getCurrentWidthPercent() / 100);
+      dragStartPct = getCurrentWidthPercent().toFixed(1);
+      startColPx = startTotalWidth * (Number(dragStartPct) / 100);
       dragSign = isMapVisuallyRight() ? -1 : 1;
       this.ctx.map?.setIsResizing(true);
       document.body.classList.add('map-width-resizing');
@@ -2497,11 +3801,13 @@ export class EventHandlerManager implements AppModule {
       if (arrow === 0) return;
       e.preventDefault();
       const step = isMapVisuallyRight() ? -arrow : arrow;
-      const newPct = clampMapColWidthPercent(getCurrentWidthPercent() + step, mainContent.offsetWidth);
+      const currentPct = getCurrentWidthPercent();
+      const newPct = clampMapColWidthPercent(currentPct + step, mainContent.offsetWidth);
       const value = `${newPct.toFixed(1)}%`;
       mainContent.style.setProperty('--map-col-width', value);
       this.ctx.map?.resize();
       writeStorageValue('map-col-width', value);
+      if (newPct.toFixed(1) !== currentPct.toFixed(1)) trackLayoutCustomized('map-divider');
       syncMapColNarrowState();
       syncWidthSeparatorAria();
     });
@@ -2606,6 +3912,7 @@ export class EventHandlerManager implements AppModule {
   private setupMapDimensionToggle(): void {
     const toggle = document.getElementById('mapDimensionToggle');
     if (!toggle) return;
+    let latestSwitch = 0;
     toggle.querySelectorAll<HTMLButtonElement>('.map-dim-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.mode;
@@ -2613,18 +3920,11 @@ export class EventHandlerManager implements AppModule {
         const isGlobe = mode === 'globe';
         const alreadyGlobe = this.ctx.map?.isGlobeMode() ?? false;
         if (isGlobe === alreadyGlobe) return;
-        toggle.querySelectorAll('.map-dim-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        saveToStorage(STORAGE_KEYS.mapMode, isGlobe ? 'globe' : 'flat');
-        if (isGlobe) {
-          this.ctx.map?.switchToGlobe();
-        } else {
-          this.ctx.map?.switchToFlat();
-        }
-        if (this.ctx.mapLayers.resilienceScore && !this.ctx.map?.isDeckGLActive?.()) {
-          this.ctx.mapLayers = { ...this.ctx.mapLayers, resilienceScore: false };
-          saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
-        }
+        const thisSwitch = ++latestSwitch;
+        void applyVisibleMapDimension(this.ctx, isGlobe ? '3d' : '2d').then((result) => {
+          if (thisSwitch !== latestSwitch || this.ctx.isDestroyed || !result.fellBack) return;
+          showOpenFailure(result.fallbackError);
+        });
       });
     });
   }
@@ -2640,41 +3940,57 @@ export class EventHandlerManager implements AppModule {
       isFullscreen = !isFullscreen;
       mapSection.classList.toggle('live-news-fullscreen', isFullscreen);
       document.body.classList.toggle('live-news-fullscreen-active', isFullscreen);
+      document.body.classList.toggle('map-fullscreen-active', isFullscreen);
       setTrustedHtml(btn, trustedHtml(isFullscreen ? shrinkSvg : expandSvg, "legacy direct innerHTML migration"));
       btn.title = isFullscreen ? 'Exit fullscreen' : 'Fullscreen';
+      this.mobilePrimaryNav.syncMapFullscreen(isFullscreen);
       this.syncMapAfterLayoutChange();
     };
 
     btn.addEventListener('click', toggle);
+    this.exitMapFullscreen = () => {
+      if (isFullscreen) toggle();
+    };
     this.boundMapFullscreenEscHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isFullscreen) toggle();
+      // The orbital full view raises the map and owns Escape while it is open; it lowers the map itself on leaving.
+      // Overlays opened over the fullscreen map close on the same Escape, so the map stays fullscreen.
+      if (e.key !== 'Escape' || !isFullscreen || document.body.classList.contains('orbital-full-view')) return;
+      if (document.querySelector('.map-context-menu, .imagery-evidence-sheet, .country-deep-dive.active, .layer-help-popup')) return;
+      toggle();
     };
     document.addEventListener('keydown', this.boundMapFullscreenEscHandler);
   }
 
   getLocalizedPanelName(panelKey: string, fallback: string): string {
-    if (panelKey === 'runtime-config') {
-      return t('modals.runtimeConfig.title');
-    }
-    const key = panelKey.replace(/-([a-z])/g, (_match, group: string) => group.toUpperCase());
-    const lookup = `panels.${key}`;
-    const localized = t(lookup);
-    return localized === lookup ? fallback : localized;
+    return getPanelDisplayName(panelKey, fallback);
   }
 
-  private transferSourceGateOwnershipToUser(names: Iterable<string>): boolean {
-    const gateOwned = new Set(
+  private persistSourcePreferences(names: Iterable<string>): void {
+    const persistedGateOwned = new Set(
       loadFromStorage<string[]>(STORAGE_KEYS.sourceGateOwnership, []),
     );
-    const nextGateOwned = releaseSourceGateOwnership(gateOwned, names);
-    if (nextGateOwned.size === gateOwned.size) return true;
-    // A deliberate source preference can only outlive the gate safely after
-    // ownership transfers. If this sidecar write fails, keep the live toggle
-    // for the session but do not persist a preference Pro could later undo.
-    return writeStorageValue(
-      STORAGE_KEYS.sourceGateOwnership,
-      JSON.stringify([...nextGateOwned]),
-    );
+    const pending = this.ctx.pendingSourcePreferences;
+    const gateOwned = pending?.gateOwned ?? persistedGateOwned;
+    const edits = new Map(pending?.edits);
+    const editedNames = [...names];
+    for (const name of editedNames) edits.set(name, this.ctx.disabledSources.has(name));
+    const nextGateOwned = releaseSourceGateOwnership(gateOwned, editedNames);
+    this.ctx.pendingSourcePreferences = {
+      gateOwned: nextGateOwned,
+      baselineGateOwned: pending?.baselineGateOwned ?? persistedGateOwned,
+      fallbackDisabledSources: pending?.fallbackDisabledSources,
+      edits,
+      migrationMarkers: pending?.migrationMarkers ?? [],
+    };
+    if (!stringSetsEqual(persistedGateOwned, nextGateOwned)
+      && !writeStorageValue(STORAGE_KEYS.sourceGateOwnership, JSON.stringify([...nextGateOwned]))) return;
+    if (!saveToStorage(STORAGE_KEYS.disabledFeeds, [...this.ctx.disabledSources])) return;
+    this.ctx.pendingSourcePreferences.baselineGateOwned = nextGateOwned;
+    this.ctx.pendingSourcePreferences.fallbackDisabledSources = undefined;
+    for (const marker of pending?.migrationMarkers ?? []) {
+      if (!writeStorageValue(marker, 'done')) return;
+    }
+    this.ctx.pendingSourcePreferences = undefined;
   }
 
   getAllSourceNames(): string[] {
@@ -2701,5 +4017,9 @@ export class EventHandlerManager implements AppModule {
    */
   applyPanelSettings(): void {
     this.callbacks.applyPanelSettings();
+  }
+
+  private maybeShowWorkspaceSavePill(kind: 'toggle' | 'mission-preset'): void {
+    this.softWallController.maybeShowWorkspaceSavePill(kind);
   }
 }

@@ -43,14 +43,16 @@
 //   node scripts/trigger-railway-deploys.mjs --only seed-earthquakes,seed-aviation
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter as PATH_DELIMITER, join as joinPath } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   DEFAULT_CONCURRENCY,
   mapWithConcurrency,
+  readAllDeployments,
   readArgument,
-  readDeployments,
   readDeploymentsForFleet,
   readEnvironmentConfig,
   resolveEnvironmentId,
@@ -63,7 +65,6 @@ import {
   IN_FLIGHT_STATUSES,
   REJECTED_STATUS,
   RUNNING_STATUSES,
-  createFleetAccumulator,
   isKnownStatus,
   newestRunning,
   orderByRecency,
@@ -91,6 +92,7 @@ const RESULT_STATUS_VERSION = 1;
 
 export const MUTATION_MIN_TTL_MS = 5 * 60 * 1_000;
 export const PINNED_RAILWAY_CLI = '@railway/cli@5.30.1';
+const PINNED_RAILWAY_CLI_VERSION = PINNED_RAILWAY_CLI.slice(PINNED_RAILWAY_CLI.lastIndexOf('@') + 1);
 const NPM_INSTALL_ENV_KEYS = Object.freeze([
   'CI',
   'HOME',
@@ -142,8 +144,19 @@ export const FAILING_ACQUIRE_DEFERRALS = new Set([
 // a build that is failing for a real reason and bury the alarm under a loop.
 // A service that records a tick per cron run — a 15-minute cron is 4/hour —
 // pushes a failure out of a 50-record window in half a day. 200 covers roughly
-// two days of the busiest cron in the fleet while staying one CLI call.
+// two days of the busiest cron in the fleet. Railway can return fewer rows per
+// request, so the direct reads page to this depth.
 export const DEFAULT_DEPLOYMENT_WINDOW = 200;
+
+// Time from script start in which deployment histories may be read. The workflow
+// job stops at 13 minutes, and a job stopped during planning keeps the lease and
+// writes no result. A service still unread at this point is reported, not deployed.
+export const PLANNING_READ_BUDGET_MS = 8 * 60 * 1000;
+
+// Time from script start in which a planned service may still be re-read and
+// deployed. Past it, the run stops deploying and records its result; the
+// remaining minutes cover job setup, one last deploy call and that record.
+export const REFRESH_READ_BUDGET_MS = 10 * 60 * 1000;
 
 // For ordinary planning, a build that is queued, running, finished or failed
 // for the head commit means Railway has taken it. A controller-authorized
@@ -482,18 +495,104 @@ export function createGitHubCliEnv(env = process.env) {
   return selectEnvironment(env, GITHUB_CLI_ENV_KEYS);
 }
 
-export function installPinnedRailwayCli({ spawn = spawnSync, env = process.env } = {}) {
-  const result = spawn('npm', ['install', '--global', PINNED_RAILWAY_CLI], {
+// The npm package's postinstall downloads the binary from GitHub releases,
+// which answered 502/504 for hours on 2026-11-08 and failed nine monitor runs
+// in a row. A retry rides out a short outage; a long one still fails. A
+// healthy install takes ~3 s, so 50 s per attempt bounds a hung download
+// without starving the steps that run after the install. The `railway
+// --version` check after each install is local and takes about a second, so
+// it gets a short bound of its own.
+export const RAILWAY_CLI_INSTALL_POLICY = Object.freeze({
+  attemptTimeoutMs: 50_000,
+  checkTimeoutMs: 10_000,
+  retryDelaysMs: Object.freeze([10_000, 30_000]),
+});
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function lastOutputLine(result) {
+  // npm ends every failure with a "A complete log of this run can be found
+  // in: ..." footer; the actionable line is the thrown `Error:` above it.
+  const lines = `${result.stderr ?? ''}\n${result.stdout ?? ''}`
+    .split('\n').map((line) => line.trim()).filter(Boolean)
+    .filter((line) => !/A complete log of this run can be found/i.test(line));
+  return lines.find((line) => /\bError:/.test(line))
+    ?? lines.findLast((line) => /error/i.test(line))
+    ?? lines.at(-1)
+    ?? '';
+}
+
+export function installPinnedRailwayCli({
+  spawn = spawnSync,
+  env = process.env,
+  retryDelaysMs = RAILWAY_CLI_INSTALL_POLICY.retryDelaysMs,
+  sleep = sleepSync,
+  readLink = readlinkSync,
+  removeFile = (file) => rmSync(file, { force: true }),
+  log = (message) => console.warn(message),
+} = {}) {
+  const attempts = retryDelaysMs.length + 1;
+  const options = {
     encoding: 'utf8',
     maxBuffer: 8 * 1024 * 1024,
-    timeout: 2 * 60 * 1_000,
+    timeout: RAILWAY_CLI_INSTALL_POLICY.attemptTimeoutMs,
     env: createRailwayCliInstallEnv(env),
-  });
-  if (result.signal) throw new Error('pinned Railway CLI installation timed out');
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`pinned Railway CLI installation failed (${result.status})`);
+  };
+  const checkOptions = { ...options, timeout: RAILWAY_CLI_INSTALL_POLICY.checkTimeoutMs };
+  let failure;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (attempt > 1) {
+      sleep(retryDelaysMs[attempt - 2]);
+      // A failed postinstall rolls back the package but leaves its global bin
+      // link. The retry then exits 0 without marking bin/railway.js
+      // executable, so every later `railway` call fails with EACCES
+      // (2026-11-30). `npm uninstall` and `--force` both keep the link, so
+      // delete it. Find it on PATH, where `railway` resolves, rather than via
+      // `npm prefix`, whose output npm redacts when the path holds a UUID.
+      removeRailwayCliLinks(options.env.PATH, { readLink, removeFile });
+    }
+    failure = installFailure(spawn('npm', ['install', '--global', PINNED_RAILWAY_CLI], options))
+      // npm's exit status alone does not prove the CLI runs; check it here so
+      // a broken install is retried instead of failing every later step.
+      ?? installedCliFailure(spawn('railway', ['--version'], checkOptions));
+    if (!failure) return;
+    log(`Railway CLI install attempt ${attempt}/${attempts} failed: ${failure.message}`);
   }
+  throw failure;
+}
+
+function removeRailwayCliLinks(searchPath = '', { readLink, removeFile }) {
+  for (const dir of searchPath.split(PATH_DELIMITER).filter(Boolean)) {
+    const link = joinPath(dir, 'railway');
+    let target;
+    try {
+      target = readLink(link);
+    } catch {
+      continue; // Absent, or a real file rather than an npm link.
+    }
+    if (/[\\/]@railway[\\/]cli[\\/]bin[\\/]railway\.js$/.test(target)) removeFile(link);
+  }
+}
+
+function installFailure(result) {
+  if (result.signal) return new Error('pinned Railway CLI installation timed out');
+  if (result.error) return result.error;
+  if (result.status === 0) return null;
+  const detail = lastOutputLine(result);
+  return new Error(`pinned Railway CLI installation failed (${result.status})${detail ? `: ${detail}` : ''}`);
+}
+
+function installedCliFailure(result) {
+  if (result.signal || result.error || result.status !== 0) {
+    const detail = result.signal ? 'timed out'
+      : result.error?.message || lastOutputLine(result) || `exit ${result.status}`;
+    return new Error(`installed Railway CLI did not run: ${detail}`);
+  }
+  const reported = String(result.stdout ?? '').trim();
+  if (reported.split(/\s+/).includes(PINNED_RAILWAY_CLI_VERSION)) return null;
+  return new Error(`installed Railway CLI reported "${reported}", expected ${PINNED_RAILWAY_CLI_VERSION}`);
 }
 
 export function runGitHubApi(path, env, { spawn = spawnSync, attempts = 3 } = {}) {
@@ -502,6 +601,10 @@ export function runGitHubApi(path, env, { spawn = spawnSync, attempts = 3 } = {}
   }
   const githubEnv = createGitHubCliEnv(env);
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (attempt > 1) {
+      const delayMs = Math.min(1_000, 100 * 2 ** (attempt - 2)) * (0.5 + Math.random() * 0.5);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+    }
     const result = spawn('gh', ['api', path], {
       encoding: 'utf8',
       maxBuffer: 4 * 1024 * 1024,
@@ -949,11 +1052,12 @@ function printReport(plans, summary, headSha, { dryRun, elapsedMs }) {
   }
 }
 
-async function buildDeployPlanningContext({
+export async function buildDeployPlanningContext({
   environment,
   window,
   concurrency,
   headSha,
+  runStartedAt,
   retryFailedHead = false,
 }) {
   const projectId = process.env.RAILWAY_PROJECT_ID;
@@ -984,25 +1088,21 @@ async function buildDeployPlanningContext({
     fetchMissing: (sha) => runGit(['fetch', '--quiet', '--no-tags', 'origin', sha]),
   });
 
-  let headCommittedAt = Number.NEGATIVE_INFINITY;
-  try {
-    headCommittedAt = Number(runGit(['show', '-s', '--format=%ct', headSha])) * 1000;
-  } catch {
-    // Unknown head time means page to the service-coverage rule alone.
-  }
+  const readHistory = (service, deadline) => (
+    readAllDeployments(service, environmentId, { maxRecords: window, deadline })
+  );
+  const planningDeadlineAt = runStartedAt + PLANNING_READ_BUDGET_MS;
+  // No fleet stream here. Without the Viewer's active deployments it must reach
+  // every service's newest running build, and on 2026-12-30 it read its full
+  // 5,000 records without doing so. Reading all 96 services directly took 59 s.
   const histories = await readDeploymentsForFleet({
     services: repositoryServices,
     environment,
-    environmentId,
     window,
     concurrency,
-    notBefore: headCommittedAt,
-    accumulatorFactory: createFleetAccumulator,
-    onRoute: (route) => {
-      console.error(route.route === 'fleet'
-        ? `Read ${repositoryServices.length} service histories in ${route.pages} fleet page(s) (${route.records} records), ${route.fellBack} direct fallback(s).`
-        : `Reading service histories one at a time: ${route.reason}`);
-    },
+    deadlineAt: planningDeadlineAt,
+    monotonicNow: () => performance.now(),
+    readDirect: (service) => readHistory(service, planningDeadlineAt),
   });
 
   const planFor = (service, deployments, readError = null) => planServiceDeploy({
@@ -1034,7 +1134,7 @@ async function buildDeployPlanningContext({
       if (!service || service.name !== plan.service) {
         throw new Error('planned Railway service no longer matches the live fleet');
       }
-      return planFor(service, await readDeployments(service, environment, window));
+      return planFor(service, await readHistory(service, runStartedAt + REFRESH_READ_BUDGET_MS));
     },
   };
 }
@@ -1062,6 +1162,7 @@ async function main() {
   // HEAD default would deploy an unmerged branch, or uncommitted-adjacent work,
   // straight to production.
   const startedAt = Date.now();
+  const runStartedAt = performance.now();
   const headSha = readArgument(process.argv, '--head', null) ?? runGit(['rev-parse', 'origin/main']);
   // And whatever was passed must actually be on main. A SHA that is not reachable
   // from origin/main has not been through the gates this workflow exists to honour.
@@ -1077,7 +1178,7 @@ async function main() {
   }
 
   if (dryRun) {
-    const context = await buildDeployPlanningContext({ environment, window, concurrency, headSha });
+    const context = await buildDeployPlanningContext({ environment, window, concurrency, headSha, runStartedAt });
     const summary = summarizeDeployPlan(context.plans);
     const elapsedMs = Date.now() - startedAt;
     if (asJson) console.log(JSON.stringify({
@@ -1128,6 +1229,7 @@ async function main() {
           window,
           concurrency,
           headSha,
+          runStartedAt,
           // This capability comes from the immutable admitted hold. Watchdog
           // recovery IDs do not authorize replacing a failed deployment.
           retryFailedHead,

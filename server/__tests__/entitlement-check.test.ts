@@ -29,6 +29,9 @@ import {
   getEntitlements,
   classifyBillingVerification,
   getBillingVerificationDenial,
+  isTerminalBillingStatus,
+  PAYMENT_FAILED_MESSAGE,
+  TERMINAL_BILLING_STATUSES,
   __negativeCacheMaxEntriesForTests,
   __negativeCacheSizeForTests,
   __negativeCacheTtlMsForTests,
@@ -56,6 +59,10 @@ function makeEntitlements(tier: number, planKey = "free") {
       // _getEntitlementsImpl (round-2 P2-cache fix), so test fixtures
       // must include it to be considered fresh.
       mcpAccess: tier >= 1,
+      // Partner embed access is also part of the persisted cache schema.
+      // Legacy rows without the boolean must reload through Convex before any
+      // authorization decision, including short-lived verification markers.
+      embedAccess: tier >= 1,
       // Plan 2026-07-25-001 U1 added dataExport. Mirrors the catalog for the
       // tiers this factory can express — Pro Business also exports at tier 1,
       // but it is not reachable through a tier-only fixture. Deliberately NOT
@@ -69,7 +76,13 @@ function makeEntitlements(tier: number, planKey = "free") {
       planLimits: {
         apiRequestsPerDay: tier >= 2 ? 1_000 : 0,
         apiBurstRequestsPerMinute: tier >= 2 ? 60 : 0,
-        mcpCallsPerDay: tier >= 1 ? 50 : 0,
+        // Third field to join the cache-staleness gate, for the same reason as
+        // the two above. A tier-2 apiAccess plan carrying a NUMERIC
+        // mcpCallsPerDay is a pre-marker row by construction: the catalog gives
+        // every apiAccess plan, Enterprise included, the shared-budget marker.
+        // A tier-only factory reaches those plans at tier >= 2, so they take
+        // the marker here.
+        mcpCallsPerDay: tier >= 2 ? "shared-api-budget" : (tier >= 1 ? 50 : 0),
         dashboardAiCallsPerDay: tier >= 1 ? 500 : 0,
         mcpBurstRequestsPerMinute: tier >= 1 ? 60 : 0,
       },
@@ -127,6 +140,39 @@ async function withConvexEntitlementFetch<T>(
   }
 }
 
+function withoutEmbedAccess(entitlements: ReturnType<typeof makeEntitlements>) {
+  const { embedAccess: _embedAccess, ...features } = entitlements.features;
+  return { ...entitlements, features };
+}
+
+async function withCachedEntitlementResponse<T>(
+  cached: unknown,
+  payload: unknown,
+  run: (fetchMock: ReturnType<typeof vi.fn>) => Promise<T>,
+): Promise<T> {
+  const originalSiteUrl = process.env.CONVEX_SITE_URL;
+  const originalSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
+  process.env.CONVEX_SITE_URL = "https://example-deployment.convex.site";
+  process.env.CONVEX_SERVER_SHARED_SECRET = "test-secret";
+  vi.mocked(getCachedJson).mockResolvedValueOnce(cached);
+  const fetchMock = vi.fn().mockResolvedValue(
+    new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    return await run(fetchMock);
+  } finally {
+    if (originalSiteUrl === undefined) delete process.env.CONVEX_SITE_URL;
+    else process.env.CONVEX_SITE_URL = originalSiteUrl;
+    if (originalSecret === undefined) delete process.env.CONVEX_SERVER_SHARED_SECRET;
+    else process.env.CONVEX_SERVER_SHARED_SECRET = originalSecret;
+    vi.unstubAllGlobals();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -139,6 +185,23 @@ describe("gateway entitlement check", () => {
     "/api/market/v1/backtest-stock",
     "/api/market/v1/list-stored-stock-backtests",
   ])("getRequiredTier returns 1 for %s (regression-lock against tier-2 revert)", (path) => {
+    expect(getRequiredTier(path)).toBe(1);
+  });
+
+  // The seven routes closed by the #6436-#6449 gating pass. Each shipped
+  // ungated because its originating issue scoped ingestion + exposure and never
+  // named an access tier; an anonymous wms_ session read full payloads from all
+  // seven in production. Pinned by path so a revert has to delete a named test,
+  // not just drop a line from a 37-entry object literal.
+  test.each([
+    "/api/market/v1/get-physical-premiums",
+    "/api/market/v1/get-physical-divergence-index",
+    "/api/supply-chain/v1/get-mineral-production",
+    "/api/military/v1/get-defense-industrial-base",
+    "/api/supply-chain/v1/get-country-vulnerabilities",
+    "/api/supply-chain/v1/get-chokepoint-dependencies",
+    "/api/supply-chain/v1/list-vulnerability-rankings",
+  ])("getRequiredTier returns 1 for newly gated %s (#6436-#6449)", (path) => {
     expect(getRequiredTier(path)).toBe(1);
   });
 
@@ -259,12 +322,7 @@ describe("gateway entitlement check", () => {
     );
   });
 
-  test("an unconfigured backend still returns null — the gateway's fail-open exception depends on it", async () => {
-    // The one null that survives #5619. server/gateway.ts distinguishes it with
-    // isEntitlementBackendConfigured() and serves wm_-key traffic fail-open,
-    // because 503ing a missing env var turns a config regression into a
-    // fleet-wide API outage. Returning a marker here would silently delete that
-    // exception (the gateway would answer the billing 503 first).
+  test("an unconfigured backend returns null without attempting a lookup", async () => {
     const site = process.env.CONVEX_SITE_URL;
     const secret = process.env.CONVEX_SERVER_SHARED_SECRET;
     delete process.env.CONVEX_SITE_URL;
@@ -407,7 +465,151 @@ describe("gateway entitlement check", () => {
     });
   });
 
-  test("serves a short-lived verification marker from Redis without another Convex request", async () => {
+  test("payment_failed is a terminal 403 that points at the billing portal", async () => {
+    const result = await withConvexEntitlementResponse(
+      {
+        ...makeEntitlements(0),
+        validUntil: 0,
+        billingStatus: "payment_failed",
+      },
+      () => checkEntitlement("test-user", "/api/market/v1/analyze-stock", {}),
+    );
+
+    expect(result?.status).toBe(403);
+    expect(result?.headers.get("X-Billing-Verification")).toBe("payment_failed");
+    expect(result?.headers.get("Retry-After")).toBeNull();
+    expect(await result?.json()).toMatchObject({
+      error: PAYMENT_FAILED_MESSAGE,
+      code: "payment_failed",
+    });
+  });
+
+  test("a payment_failed marker is cached for the terminal 60 seconds, not a retry delay", async () => {
+    await withConvexEntitlementResponse(
+      { ...makeEntitlements(0), validUntil: 0, billingStatus: "payment_failed", retryAfterSeconds: 3 },
+      async () => {
+        await getEntitlements("test-user-payment-failed-ttl");
+      },
+    );
+    expect(vi.mocked(setCachedJson).mock.calls.at(-1)?.[2]).toBe(60);
+  });
+
+  test.each([
+    ["paid", 1, "pro_monthly", true],
+    ["free", 0, "free", false],
+  ] as const)(
+    "legacy %s cache row without embedAccess reloads and rewrites the canonical shape",
+    async (_label, tier, planKey, expectedEmbedAccess) => {
+      const canonical = makeEntitlements(tier, planKey);
+      const legacy = withoutEmbedAccess(canonical);
+
+      await withCachedEntitlementResponse(
+        legacy,
+        canonical,
+        async (fetchMock) => {
+          const result = await getEntitlements(`legacy-embed-${planKey}`);
+
+          expect(fetchMock).toHaveBeenCalledTimes(1);
+          expect(result?.features.embedAccess).toBe(expectedEmbedAccess);
+          expect(setCachedJson).toHaveBeenLastCalledWith(
+            `entitlements:test:legacy-embed-${planKey}`,
+            canonical,
+            900,
+            true,
+          );
+        },
+      );
+    },
+  );
+
+  test("legacy billing-status marker without embedAccess reloads before the marker cache return", async () => {
+    const marker = {
+      ...makeEntitlements(1, "pro_monthly"),
+      billingStatus: "renewal_verification_pending" as const,
+      retryAfterSeconds: 11,
+    };
+    const legacyMarker = {
+      ...withoutEmbedAccess(makeEntitlements(1, "pro_monthly")),
+      billingStatus: marker.billingStatus,
+      retryAfterSeconds: marker.retryAfterSeconds,
+    };
+
+    await withCachedEntitlementResponse(
+      legacyMarker,
+      marker,
+      async (fetchMock) => {
+        const result = await getEntitlements("legacy-embed-billing-marker");
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(result?.features.embedAccess).toBe(true);
+        expect(setCachedJson).toHaveBeenLastCalledWith(
+          "entitlements:test:legacy-embed-billing-marker",
+          marker,
+          11,
+          true,
+        );
+      },
+    );
+  });
+
+  test("a billing-status marker without travelRiskAssessment reloads only when the travel shape is required", async () => {
+    const legacyMarker = {
+      ...makeEntitlements(1, "pro_business_monthly"),
+      billingStatus: "renewal_verification_pending" as const,
+      retryAfterSeconds: 11,
+    };
+    const current = {
+      ...legacyMarker,
+      features: { ...legacyMarker.features, travelRiskAssessment: true },
+    };
+
+    await withCachedEntitlementResponse(legacyMarker, current, async (fetchMock) => {
+      const served = await getEntitlements("travel-shape-marker-default");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(served?.features.travelRiskAssessment).toBeUndefined();
+    });
+
+    await withCachedEntitlementResponse(legacyMarker, current, async (fetchMock) => {
+      const reloaded = await getEntitlements("travel-shape-marker-required", { requireTravelRiskShape: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(reloaded?.features.travelRiskAssessment).toBe(true);
+    });
+  });
+
+  test("legacy renewal-freshness marker without embedAccess reloads before the marker cache return", async () => {
+    const marker = {
+      ...makeEntitlements(0),
+      validUntil: 0,
+      renewalVerificationFreshness: {
+        status: "not_applicable" as const,
+        checkedAt: Date.now(),
+      },
+    };
+    const legacyMarker = {
+      ...withoutEmbedAccess(makeEntitlements(0)),
+      validUntil: 0,
+      renewalVerificationFreshness: marker.renewalVerificationFreshness,
+    };
+
+    await withCachedEntitlementResponse(
+      legacyMarker,
+      marker,
+      async (fetchMock) => {
+        const result = await getEntitlements("legacy-embed-renewal-marker");
+
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(result?.features.embedAccess).toBe(false);
+        expect(setCachedJson).toHaveBeenLastCalledWith(
+          "entitlements:test:legacy-embed-renewal-marker",
+          marker,
+          60,
+          true,
+        );
+      },
+    );
+  });
+
+  test("serves a current-shape billing marker from Redis without another Convex request", async () => {
     vi.mocked(getCachedJson).mockResolvedValueOnce({
       ...makeEntitlements(0),
       validUntil: 0,
@@ -431,7 +633,7 @@ describe("gateway entitlement check", () => {
     }
   });
 
-  test("serves a recent not-applicable freshness marker without another Convex request", async () => {
+  test("serves a current-shape renewal-freshness marker without another Convex request", async () => {
     vi.mocked(getCachedJson).mockResolvedValueOnce({
       ...makeEntitlements(0),
       validUntil: 0,
@@ -676,6 +878,66 @@ describe("gateway entitlement check", () => {
     }
   });
 
+  test("a pre-deploy Enterprise entry with a numeric MCP ceiling is stale and refetches", async () => {
+    // Before the catalog moved Enterprise onto the shared-budget marker, its
+    // entries carried apiAccess with a numeric mcpCallsPerDay (100k REST,
+    // 25k MCP). Served from cache, such an entry resolves the old dedicated
+    // MCP ceiling until it ages out, so it must reload like any pre-marker row.
+    const preDeploy = makeEntitlements(3, "enterprise");
+    preDeploy.features.planLimits = {
+      ...preDeploy.features.planLimits,
+      apiRequestsPerDay: 100_000,
+      mcpCallsPerDay: 25_000,
+      dashboardAiCallsPerDay: 25_000,
+    };
+
+    const result = await withCachedEntitlementResponse(
+      preDeploy,
+      makeEntitlements(3, "enterprise"),
+      async (fetchMock) => {
+        const entitlements = await getEntitlements("user_enterprise_pre_deploy");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        return entitlements;
+      },
+    );
+
+    expect(result?.planKey).toBe("enterprise");
+    expect(result?.features.planLimits?.mcpCallsPerDay).toBe("shared-api-budget");
+  });
+
+  test("a current Enterprise entry with the shared-budget marker is served from cache", async () => {
+    const enterprise = makeEntitlements(3, "enterprise");
+    vi.mocked(getCachedJson).mockResolvedValueOnce(enterprise);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await getEntitlements("user_enterprise_cached");
+
+      expect(result?.planKey).toBe("enterprise");
+      expect(fetchMock).toHaveBeenCalledTimes(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a pre-marker API-tier entry with a numeric MCP limit is still stale", async () => {
+    const preMarker = makeEntitlements(2, "api_starter");
+    preMarker.features.planLimits = { ...preMarker.features.planLimits, mcpCallsPerDay: 1_000 };
+    vi.mocked(getCachedJson).mockResolvedValueOnce(preMarker);
+
+    const result = await withConvexEntitlementResponse(
+      makeEntitlements(2, "api_starter"),
+      async () => {
+        const entitlements = await getEntitlements("user_pre_marker");
+        expect(fetch).toHaveBeenCalledTimes(1);
+        return entitlements;
+      },
+    );
+
+    expect(result?.features.planLimits?.mcpCallsPerDay).toBe("shared-api-budget");
+  });
+
   test("#6105 cache: entry WITHOUT planLimits.dashboardAiCallsPerDay is stale and refetches", async () => {
     // A row cached before the dashboard-AI dimension shipped already satisfies
     // the mcpAccess check, so without this gate it would be served as fresh --
@@ -861,7 +1123,7 @@ describe("classifyBillingVerification (#5622)", () => {
     expect(denial?.code).toBe("entitlement_verification_unavailable");
   });
 
-  test("a provider-confirmed lapse is the only terminal member", () => {
+  test("a provider-confirmed lapse is terminal", () => {
     expect(classifyBillingVerification({ billingStatus: "subscription_lapsed" })).toEqual({
       retryable: false,
       code: "subscription_lapsed",
@@ -869,6 +1131,28 @@ describe("classifyBillingVerification (#5622)", () => {
       message: "Subscription lapsed",
       status: 403,
     });
+  });
+
+  test("a paused subscription is terminal and names the billing portal, not a renewal retry", () => {
+    expect(classifyBillingVerification({ billingStatus: "payment_failed", retryAfterSeconds: 3 })).toEqual({
+      retryable: false,
+      code: "payment_failed",
+      retryAfterSeconds: 0,
+      message: PAYMENT_FAILED_MESSAGE,
+      status: 403,
+    });
+    // api/_user-api-key.test.mjs pins the same text for that file's own copy.
+    expect(PAYMENT_FAILED_MESSAGE).toBe(
+      "Payment failed. Update your payment method at https://www.worldmonitor.app/dashboard?billing=portal to restore access.",
+    );
+  });
+
+  test("terminality is exactly the two provider-confirmed states", () => {
+    expect(TERMINAL_BILLING_STATUSES).toEqual(["subscription_lapsed", "payment_failed"]);
+    for (const status of TERMINAL_BILLING_STATUSES) expect(isTerminalBillingStatus(status)).toBe(true);
+    for (const status of ["renewal_verification_pending", "renewal_verification_failed", "entitlement_verification_unavailable", undefined]) {
+      expect(isTerminalBillingStatus(status)).toBe(false);
+    }
   });
 
   test.each([
@@ -1250,5 +1534,55 @@ describe("getEntitlements surfaces apiDailyAllowance (#3199 U2)", () => {
       if (originalSecret === undefined) delete process.env.CONVEX_SERVER_SHARED_SECRET;
       else process.env.CONVEX_SERVER_SHARED_SECRET = originalSecret;
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #10451 — travelRiskAssessment is opt-in to the cache-shape gate
+// ---------------------------------------------------------------------------
+
+describe("getEntitlements requireTravelRiskShape (#10451)", () => {
+  const legacyBusiness = makeEntitlements(1, "pro_business_monthly");
+  const canonicalBusiness = {
+    ...legacyBusiness,
+    features: { ...legacyBusiness.features, travelRiskAssessment: true },
+  };
+
+  test("an ordinary read keeps serving a cached row that predates the flag", async () => {
+    await withCachedEntitlementResponse(legacyBusiness, canonicalBusiness, async (fetchMock) => {
+      const result = await getEntitlements("travel-legacy-ordinary");
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result?.features.travelRiskAssessment).toBeUndefined();
+    });
+  });
+
+  test("a travel-risk read reloads a cached row that predates the flag", async () => {
+    await withCachedEntitlementResponse(legacyBusiness, canonicalBusiness, async (fetchMock) => {
+      const result = await getEntitlements("travel-legacy-shape", { requireTravelRiskShape: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result?.features.travelRiskAssessment).toBe(true);
+    });
+  });
+
+  test("a travel-risk read serves a cached row that already carries the flag", async () => {
+    await withCachedEntitlementResponse(canonicalBusiness, canonicalBusiness, async (fetchMock) => {
+      const result = await getEntitlements("travel-current-shape", { requireTravelRiskShape: true });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result?.features.travelRiskAssessment).toBe(true);
+    });
+  });
+});
+
+describe("getEntitlements bypassCache", () => {
+  test("reads directly from Convex without writing stale state back into Redis", async () => {
+    const freeRow = makeEntitlements(0, "free");
+    const mockSet = vi.mocked(setCachedJson);
+    mockSet.mockClear();
+    await withCachedEntitlementResponse(makeEntitlements(1, "pro_monthly"), freeRow, async (fetchMock) => {
+      const result = await getEntitlements("bypass-read-only-user", { bypassCache: true });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(result?.planKey).toBe("free");
+      expect(mockSet).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,5 +1,4 @@
-import { query } from '../client.js';
-import type { CanonicalProduct, RetailerProduct } from '../models.js';
+import { query, type QueryExecutor } from '../client.js';
 
 export async function upsertRetailerProduct(input: {
   retailerId: string;
@@ -10,8 +9,8 @@ export async function upsertRetailerProduct(input: {
   rawSizeText?: string | null;
   imageUrl?: string | null;
   categoryText?: string | null;
-}): Promise<string> {
-  const result = await query<{ id: string }>(
+}, execute: QueryExecutor): Promise<string> {
+  const result = await execute<{ id: string }>(
     `INSERT INTO retailer_products
        (retailer_id, retailer_sku, source_url, raw_title, raw_brand, raw_size_text,
         image_url, category_text, first_seen_at, last_seen_at)
@@ -22,7 +21,7 @@ export async function upsertRetailerProduct(input: {
            raw_size_text = EXCLUDED.raw_size_text,
            image_url = EXCLUDED.image_url,
            category_text = EXCLUDED.category_text,
-           last_seen_at = NOW()
+           last_seen_at = clock_timestamp()
      RETURNING id`,
     [
       input.retailerId,
@@ -36,22 +35,6 @@ export async function upsertRetailerProduct(input: {
     ],
   );
   return result.rows[0].id;
-}
-
-export async function getRetailerProductsByRetailer(retailerId: string): Promise<RetailerProduct[]> {
-  const result = await query<RetailerProduct>(
-    `SELECT * FROM retailer_products WHERE retailer_id = $1 AND active = true`,
-    [retailerId],
-  );
-  return result.rows;
-}
-
-export async function getCanonicalProducts(marketCode?: string): Promise<CanonicalProduct[]> {
-  const result = await query<CanonicalProduct>(
-    `SELECT * FROM canonical_products WHERE active = true ORDER BY canonical_name`,
-    [],
-  );
-  return result.rows;
 }
 
 export async function upsertCanonicalProduct(input: {

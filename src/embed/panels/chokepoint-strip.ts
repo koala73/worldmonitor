@@ -3,6 +3,9 @@ import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import type { ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { buildWorldMonitorAttributionUrl } from '@/embed/embed-url';
 import { createKeyedEmbedFetch } from '@/embed/embed-fetch';
+import type { EmbedCredential } from '@/embed/embed-credential';
+import { chokepointCoverageWarning, observedChokepointStatus } from '@/services/supply-chain/chokepoint-coverage';
+import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status-color';
 
 const STRIP_ORDER = [
   'hormuz_strait',
@@ -21,19 +24,12 @@ function shortName(id: string): string {
     case 'suez': return t('components.chokepointStrip.shortName.suez');
     case 'bab_el_mandeb': return t('components.chokepointStrip.shortName.babElMandeb');
     case 'bosphorus': return t('components.chokepointStrip.shortName.bosphorus');
-    case 'dover_strait': return t('components.chokepointStrip.shortName.danishStraits');
+    case 'dover_strait': return t('components.chokepointStrip.shortName.doverStrait');
     case 'panama': return t('components.chokepointStrip.shortName.panama');
     default: return '';
   }
 }
 
-function statusColor(status: string): string {
-  const s = (status || '').toLowerCase();
-  if (s.includes('closed') || s.includes('critical')) return '#e74c3c';
-  if (s.includes('disrupted') || s.includes('high')) return '#e67e22';
-  if (s.includes('restricted') || s.includes('elevated') || s.includes('medium')) return '#f39c12';
-  return '#2ecc71';
-}
 
 function formatFlow(cp: ChokepointInfo): string {
   const est = cp.flowEstimate;
@@ -52,8 +48,8 @@ function getReferrerHost(): string | null {
   }
 }
 
-export async function mountEmbedChokepointStrip(root: HTMLElement, apiKey: string): Promise<void> {
-  const client = new SupplyChainServiceClient('', { fetch: createKeyedEmbedFetch(apiKey) });
+export async function mountEmbedChokepointStrip(root: HTMLElement, credential: EmbedCredential): Promise<void> {
+  const client = new SupplyChainServiceClient('', { fetch: createKeyedEmbedFetch(credential) });
   const data = await client.getChokepointStatus({});
   if (!data.chokepoints?.length) {
     throw new Error('chokepoint_unavailable');
@@ -72,17 +68,26 @@ export async function mountEmbedChokepointStrip(root: HTMLElement, apiKey: strin
   heading.textContent = t('components.chokepointStrip.title');
   wrap.appendChild(heading);
 
+  const coverageText = chokepointCoverageWarning(data);
+  if (coverageText) {
+    const warning = document.createElement('div');
+    warning.className = 'wm-embed-cp-warning';
+    warning.textContent = coverageText;
+    wrap.appendChild(warning);
+  }
+
   const strip = document.createElement('div');
   strip.className = 'wm-embed-cp-strip';
   for (const cp of ordered) {
     const chip = document.createElement('div');
     chip.className = 'wm-embed-cp-chip';
     chip.dataset.cp = cp.id;
-    chip.title = `${cp.name} - ${cp.status || t('components.chokepointStrip.unknown')}`;
+    const status = observedChokepointStatus(cp);
+    chip.title = `${cp.name} - ${status || t('components.chokepointStrip.unknown')}`;
 
     const dot = document.createElement('div');
     dot.className = 'wm-embed-cp-dot';
-    dot.style.background = statusColor(cp.status);
+    dot.style.background = chokepointStatusColor(status);
     chip.appendChild(dot);
 
     const body = document.createElement('div');
@@ -90,7 +95,7 @@ export async function mountEmbedChokepointStrip(root: HTMLElement, apiKey: strin
     const name = document.createElement('div');
     name.className = 'wm-embed-cp-name';
     name.textContent = shortName(cp.id) || cp.name;
-    if (cp.activeWarnings > 0) {
+    if (cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0) {
       const warn = document.createElement('span');
       warn.className = 'wm-embed-cp-warn';
       warn.textContent = String(cp.activeWarnings);

@@ -126,7 +126,7 @@ export class CascadePanel extends Panel {
     return `
       <div class="cascade-selector">
         <div class="panel-tabs" role="radiogroup" aria-label="Infrastructure type filter">${filterButtons}</div>
-        <select class="cascade-select" aria-label="${t('components.cascade.selectInfrastructureHint')}" ${nodes.length === 0 ? 'disabled' : ''}>
+        <select class="cascade-select panel-select" aria-label="${t('components.cascade.selectInfrastructureHint')}" ${nodes.length === 0 ? 'disabled' : ''}>
           <option value="">${t('components.cascade.selectPrompt', { type: selectedType })}</option>
           ${nodeOptions}
         </select>
@@ -140,11 +140,14 @@ export class CascadePanel extends Panel {
   private renderCascadeResult(): string {
     if (!this.cascadeResult) return '';
 
-    const { source, countriesAffected, redundancies } = this.cascadeResult;
+    const { source, countriesAffected, redundancies, dataQuality } = this.cascadeResult;
+    const estimateHtml = dataQuality?.estimated
+      ? `<div class="cascade-estimate-note" role="note">${t('components.cascade.estimateNote')}</div>`
+      : '';
 
     const countriesHtml = countriesAffected.length > 0
       ? countriesAffected.map(c => `
-          <div class="cascade-country" style="border-left: 3px solid ${this.getImpactColor(c.impactLevel)}">
+          <div class="cascade-country" style="border-left: 2px solid ${this.getImpactColor(c.impactLevel)}">
             <span class="cascade-emoji">${this.getImpactEmoji(c.impactLevel)}</span>
             <span class="cascade-country-name">${escapeHtml(c.countryName)}</span>
             <span class="cascade-impact">${t(`components.cascade.impactLevels.${c.impactLevel}`)}</span>
@@ -160,6 +163,7 @@ export class CascadePanel extends Panel {
           ${redundancies.map(r => `
             <div class="cascade-redundancy">
               <span class="cascade-redundancy-name">${escapeHtml(r.name)}</span>
+              ${r.avoidsCutZone === false ? `<span class="cascade-redundancy-zone">${t('components.cascade.sharesCutZone')}</span>` : ''}
               <span class="cascade-redundancy-capacity">${Math.round(r.capacityShare * 100)}%</span>
             </div>
           `).join('')}
@@ -179,6 +183,7 @@ export class CascadePanel extends Panel {
           <div class="cascade-countries">${countriesHtml}</div>
         </div>
         ${redundanciesHtml}
+        ${estimateHtml}
       </div>
     `;
   }
@@ -257,25 +262,8 @@ export class CascadePanel extends Panel {
     }
   }
 
-  public selectNode(nodeId: string): void {
-    this.selectedNode = nodeId;
-    const nodeType = nodeId.split(':')[0] as NodeFilter;
-    if (['cable', 'pipeline', 'port', 'chokepoint'].includes(nodeType)) {
-      this.filter = nodeType;
-    }
-    this.runAnalysis();
-  }
-
   public onSelect(callback: (nodeId: string | null) => void): void {
     this.onSelectCallback = callback;
-  }
-
-  public getSelectedNode(): string | null {
-    return this.selectedNode;
-  }
-
-  public getCascadeResult(): CascadeResult | null {
-    return this.cascadeResult;
   }
 
   public refresh(): void {

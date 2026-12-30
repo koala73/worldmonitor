@@ -37,7 +37,8 @@
 // resources/read response shape (per MCP spec):
 //   { contents: [{ uri, mimeType, text }] }
 // where `text` is the JSON-stringified payload INCLUDING `cached_at` and
-// `stale`. mimeType is `application/json` for every resource here.
+// `stale`. mimeType is `application/json` for every data resource here; the
+// static agent guide is `text/markdown`.
 
 import type {
   McpAccessClass,
@@ -48,20 +49,16 @@ import type {
 } from '../types';
 import { TOOL_REGISTRY, toolAccess } from '../registry/index';
 import { dispatchToolsCall } from '../dispatch';
+import type { McpUsage } from '../usage';
 import { evaluateFreshness } from '../freshness';
-import { resolveDailyLimit } from '../quota';
+import type { McpBudget } from '../quota';
+import { readAccountAllowance } from '../_account-allowance';
+import { markMcpEligibleUserInRedis } from '../../_mcp-eligible-user';
 import { rpcError, rpcOk, withMcpNoStore } from '../rpc';
 import { readJsonFromUpstash } from '../../_upstash-json.js';
-import {
-  FREE_ACCOUNT_CALLS_PER_DAY,
-  FREE_ACCOUNT_IDLE_GAP_MS,
-  FREE_ACCOUNT_REQUESTS_PER_DAY,
-  freeAccountCallsKey,
-  freeAccountLastActivityKey,
-  freeAccountRequestsKey,
-} from '../free-account-allowance';
-import { dailyCounterKey } from '../../../server/_shared/pro-mcp-token';
+import { isAppOwnedRedisKey } from '../../_redis-key-ownership.js';
 import { CHOKEPOINT_SLUGS } from './slugs';
+import { AGENT_GUIDE, AGENT_GUIDE_RESOURCE_URI } from '../constants';
 
 // ---------------------------------------------------------------------------
 // Public resource freshness reader
@@ -77,7 +74,9 @@ import { CHOKEPOINT_SLUGS } from './slugs';
 const MARKET_FRESHNESS_CHECK = { key: 'seed-meta:market:stocks', maxStaleMin: 30 } as const;
 
 async function readMarketFreshness(): Promise<string> {
-  const meta = await readJsonFromUpstash(MARKET_FRESHNESS_CHECK.key).catch(() => null);
+  // Seeder-owned seed-meta (#7674): the seeder fleet stamps it bare, so the
+  // probe reads raw in every environment.
+  const meta = await readJsonFromUpstash(MARKET_FRESHNESS_CHECK.key, 3_000, true).catch(() => null);
   const { cached_at, stale } = evaluateFreshness([MARKET_FRESHNESS_CHECK], [meta]);
   return JSON.stringify({ cached_at, stale });
 }
@@ -93,6 +92,15 @@ export const PUBLIC_RESOURCE_REGISTRY: PublicResourceDef[] = [
     mimeType: 'application/json',
     read: readMarketFreshness,
   },
+  {
+    // The full agent guide behind the 2 KB server instructions (see
+    // SERVER_INSTRUCTIONS_MAX_BYTES). Static documentation: no data, no auth.
+    uri: AGENT_GUIDE_RESOURCE_URI,
+    name: 'Agent Guide',
+    description: 'Full usage guide for this server: which tool fits which question, availability flags, access and weight metering, JMESPath limits, webcam and market-data semantics, and content-safety rules. Static text, anonymous and quota-free.',
+    mimeType: 'text/markdown',
+    read: async () => AGENT_GUIDE,
+  },
 ];
 
 // Account-specific status is deliberately separate from the anonymous public
@@ -104,7 +112,7 @@ export const MCP_ALLOWANCE_RESOURCE_URI = 'worldmonitor://account/mcp-allowance'
 export const ACCOUNT_RESOURCE_LIST_RESPONSE = [{
   uri: MCP_ALLOWANCE_RESOURCE_URI,
   name: 'MCP Allowance Status',
-  description: 'Current authenticated account MCP usage, remaining daily calls, UTC reset time, and free-account request-window status when applicable. Reading this resource consumes no allowance.',
+  description: 'Current authenticated account MCP usage, remaining daily units, UTC reset time, and free-account request-window status when applicable. Reading this resource consumes no allowance.',
   mimeType: 'application/json',
   _meta: { 'worldmonitor/access': 'free-account' as const },
 }];
@@ -113,45 +121,16 @@ export function isAccountResourceUri(uri: unknown): boolean {
   return uri === MCP_ALLOWANCE_RESOURCE_URI;
 }
 
-// A pipeline is not a Redis transaction. Read all three free-account keys in
-// one read-only Lua command so the resource cannot expose an impossible
-// snapshot while a concurrent allowance reservation is committing.
-const READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT = `
-local calls = redis.call('GET', KEYS[1])
-local requests = redis.call('GET', KEYS[2])
-local activityPttl = redis.call('PTTL', KEYS[3])
-return {calls or false, requests or false, activityPttl}
-`;
-
-function redisInteger(raw: unknown, missingValue?: number): number | null {
-  if (raw === null || raw === undefined) return missingValue ?? null;
-  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
-  if (typeof raw === 'string' && raw.trim() === '') return null;
-  const parsed = Number(raw);
-  return Number.isSafeInteger(parsed) ? parsed : null;
-}
-
-function countFromRedis(raw: unknown, limit: number | null): number | null {
-  const used = redisInteger(raw, 0);
-  if (used === null || used < 0) return null;
-  return limit === null ? used : Math.min(used, limit);
-}
-
-function hasRedisResult(entry: unknown): entry is { result: unknown; error?: unknown } {
-  return typeof entry === 'object'
-    && entry !== null
-    && Object.prototype.hasOwnProperty.call(entry, 'result');
-}
-
 /** Quota-exempt authenticated resources/read handler for current allowance. */
 export async function buildAccountAllowanceResourceResponse(
   context: McpAuthContext,
   deps: McpHandlerDeps,
   body: { id?: unknown; params?: unknown },
   corsHeaders: Record<string, string>,
-  mcpDailyLimit?: number | null,
+  budget?: McpBudget,
   freeAccountAllowance = false,
   nowMs = Date.now(),
+  opts?: { paymentFailed?: boolean; informOnly?: boolean },
 ): Promise<Response> {
   const id = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -162,110 +141,14 @@ export async function buildAccountAllowanceResourceResponse(
     return rpcError(id, -32002, 'Account allowance status requires a user-bound credential.', corsHeaders);
   }
 
-  const now = new Date(nowMs);
-  const resetsAt = new Date(Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate() + 1,
-  )).toISOString();
-  const limit = freeAccountAllowance
-    ? FREE_ACCOUNT_CALLS_PER_DAY
-    : resolveDailyLimit(mcpDailyLimit);
-
-  const commands: Array<Array<string | number>> = freeAccountAllowance
-    ? [[
-        'EVAL',
-        READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT,
-        3,
-        freeAccountCallsKey(context.userId, nowMs),
-        freeAccountRequestsKey(context.userId, nowMs),
-        freeAccountLastActivityKey(context.userId, nowMs),
-      ]]
-    : [['GET', dailyCounterKey(context.userId, now)]];
-
-  let result: Array<{ result?: unknown; error?: unknown }> | null;
-  try {
-    result = await deps.redisPipeline(commands);
-  } catch {
-    result = null;
+  const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance, nowMs, opts);
+  if (!allowance) return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
+  if (allowance.upgradeOffer) {
+    const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
+    await marker(context.userId).catch(() => undefined);
   }
-  const firstResult = Array.isArray(result) ? result[0] : undefined;
-  if (
-    !Array.isArray(result)
-    || result.length < commands.length
-    || !hasRedisResult(firstResult)
-    || result.some((entry) => entry?.error !== undefined && entry?.error !== null)
-  ) {
-    return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
-  }
-
-  let used: number | null = null;
-  let requestWindows: {
-    used: number;
-    limit: number;
-    remaining: number;
-    idleGapMs: number;
-    active: boolean;
-    expiresAt: string | null;
-  } | null = null;
-
-  if (freeAccountAllowance) {
-    const tuple = firstResult.result;
-    if (!Array.isArray(tuple) || tuple.length !== 3) {
-      return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
-    }
-    const [rawCalls, rawRequests, rawActivityPttl] = tuple;
-    const callsMissing = rawCalls === null;
-    const requestsMissing = rawRequests === null;
-    const storedCalls = redisInteger(rawCalls, 0);
-    const storedRequests = redisInteger(rawRequests, 0);
-    const rawPttl = redisInteger(rawActivityPttl);
-    if (
-      rawCalls === undefined
-      || rawRequests === undefined
-      || storedCalls === null
-      || storedCalls < 0
-      || storedRequests === null
-      || storedRequests < 0
-      || callsMissing !== requestsMissing
-      || storedRequests > storedCalls
-      || rawPttl === null
-      || rawPttl < -2
-      || rawPttl === -1
-      || (rawPttl > 0 && storedCalls === 0)
-    ) {
-      return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
-    }
-    used = Math.min(storedCalls, FREE_ACCOUNT_CALLS_PER_DAY);
-    const requestUsed = Math.min(storedRequests, FREE_ACCOUNT_REQUESTS_PER_DAY);
-    const pttl = rawPttl > 0 ? rawPttl : null;
-    requestWindows = {
-      used: requestUsed,
-      limit: FREE_ACCOUNT_REQUESTS_PER_DAY,
-      remaining: Math.max(0, FREE_ACCOUNT_REQUESTS_PER_DAY - requestUsed),
-      idleGapMs: FREE_ACCOUNT_IDLE_GAP_MS,
-      active: pttl !== null,
-      expiresAt: pttl === null ? null : new Date(nowMs + pttl).toISOString(),
-    };
-  } else {
-    used = countFromRedis(firstResult.result, limit);
-    if (used === null) {
-      return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
-    }
-  }
-
-  const remaining = limit === null ? null : Math.max(0, limit - used);
-
-  const text = JSON.stringify({
-    access: freeAccountAllowance ? 'free-account' : 'subscription',
-    used,
-    limit,
-    remaining,
-    resetsAt,
-    requestWindows,
-  });
   return rpcOk(id, {
-    contents: [{ uri: MCP_ALLOWANCE_RESOURCE_URI, mimeType: 'application/json', text }],
+    contents: [{ uri: MCP_ALLOWANCE_RESOURCE_URI, mimeType: 'application/json', text: JSON.stringify(allowance) }],
   }, corsHeaders);
 }
 
@@ -304,7 +187,7 @@ export const TEMPLATE_RESOURCE_REGISTRY: TemplateResourceDef[] = [
   {
     uriTemplate: 'worldmonitor://chokepoints/{slug}/status',
     name: 'Chokepoint Status',
-    description: 'Maritime chokepoint transit summary: today total / tanker / cargo counts, week-over-week change, risk level, incident count, disruption percentage, and risk narrative. URI param {slug} is one of the hand-curated kebab-case identifiers (suez, strait-of-malacca, strait-of-hormuz, bab-el-mandeb, panama-canal, taiwan-strait, cape-of-good-hope, strait-of-gibraltar, bosphorus, korea-strait, dover-strait, kerch-strait, lombok-strait).',
+    description: 'Maritime chokepoint transit summary: today total / tanker / cargo counts, week-over-week change, risk level, incident count, and disruption percentage. Generated riskSummary and riskReportAction prose is withheld as empty strings; this does not indicate low risk. URI param {slug} is one of the hand-curated kebab-case identifiers (suez, strait-of-malacca, strait-of-hormuz, bab-el-mandeb, panama-canal, taiwan-strait, cape-of-good-hope, strait-of-gibraltar, bosphorus, korea-strait, dover-strait, kerch-strait, lombok-strait).',
     mimeType: 'application/json',
     tool: 'get_chokepoint_status',
     paramExtractor: (uri: string) => {
@@ -350,6 +233,26 @@ export const TEMPLATE_RESOURCE_REGISTRY: TemplateResourceDef[] = [
         };
       }
       return { ok: true, args: { symbols: [symbol], asset_class: ['equity', 'commodity', 'crypto', 'gulf', 'etf', 'sectors'] } };
+    },
+  },
+  {
+    uriTemplate: 'worldmonitor://investigations/{id}',
+    name: 'Living Investigation Dossier',
+    description: 'Full public living investigation dossier with two-sided thesis vs. null-hypothesis evidence citations, tripwire deadline/status, linked zero-day sensor summary, Brier calibration baseline, and human/agent vote tallies. URI param {id} is the public investigation identifier (3-128 lowercase alphanumeric, dash, or underscore characters).',
+    mimeType: 'application/json',
+    tool: 'get_investigation',
+    freshnessWrap: { seedMetaKey: 'seed-meta:investigations:index', maxStaleMin: 60 },
+    paramExtractor: (uri: string) => {
+      if (!uri.startsWith('worldmonitor://investigations/')) return null;
+      const m = /^worldmonitor:\/\/investigations\/([a-z0-9][a-z0-9_-]{2,127})$/i.exec(uri);
+      const investigationId = m?.[1];
+      if (!investigationId) {
+        return {
+          ok: false,
+          reason: 'Expected worldmonitor://investigations/{id} where {id} matches ^[a-z0-9][a-z0-9_-]{2,127}$.',
+        };
+      }
+      return { ok: true, args: { investigation_id: investigationId.toLowerCase() } };
     },
   },
 ];
@@ -420,6 +323,7 @@ export function isPublicResourceUri(uri: unknown): boolean {
 export async function buildPublicResourceResponse(
   body: { id?: unknown; params?: unknown },
   corsHeaders: Record<string, string>,
+  { agentGuide }: { agentGuide?: string } = {},
 ): Promise<Response> {
   const outerId = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -437,7 +341,7 @@ export async function buildPublicResourceResponse(
   // runtime. The current reader (readMarketFreshness) already catches internally.
   let text: string;
   try {
-    text = await def.read();
+    text = agentGuide && def.uri === AGENT_GUIDE_RESOURCE_URI ? agentGuide : await def.read();
   } catch {
     return rpcError(outerId, -32603, 'Internal error: resource reader failed', corsHeaders);
   }
@@ -482,11 +386,17 @@ export async function buildResourceResponse(
   // Forwarded verbatim to the dispatcher so a template read is capped at the
   // caller's PLAN allowance, exactly like the equivalent tools/call. Dropping
   // it here would reopen the quota asymmetry this path exists to close.
-  mcpDailyLimit?: number | null,
+  budget?: McpBudget,
   freeAccountAllowance?: boolean,
   // Forwarded so a denial raised inside the dispatcher carries the same
   // WWW-Authenticate as the equivalent tools/call (#6716).
   resourceMetadataUrl?: string,
+  // Forwarded so a quota denial names the same upgrade plan (#9144).
+  planKey?: string,
+  // Forwarded so the request's wm_api_usage row records the tool outcome (#9431).
+  usage?: McpUsage,
+  // Forwarded so a paused subscriber's denial names the billing portal (#11213).
+  paymentFailed?: boolean,
 ): Promise<Response> {
   const outerId = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -538,9 +448,15 @@ export async function buildResourceResponse(
     innerBody,
     corsHeaders,
     ctx,
-    mcpDailyLimit,
+    budget,
     freeAccountAllowance,
     resourceMetadataUrl,
+    undefined,
+    planKey,
+    usage,
+    undefined,
+    undefined,
+    paymentFailed,
   );
 
   // Parse the dispatched body. dispatched.json() is safe — the dispatcher
@@ -610,7 +526,11 @@ export async function buildResourceResponse(
       wrappedText = innerText;
     } else {
       const { seedMetaKey, maxStaleMin } = matched.def.freshnessWrap;
-      const meta = await readJsonFromUpstash(seedMetaKey).catch(() => null);
+      const meta = await readJsonFromUpstash(
+        seedMetaKey,
+        3_000,
+        !isAppOwnedRedisKey(seedMetaKey),
+      ).catch(() => null);
       const { cached_at, stale } = evaluateFreshness(
         [{ key: seedMetaKey, maxStaleMin }],
         [meta],

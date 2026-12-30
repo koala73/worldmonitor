@@ -16,8 +16,9 @@
  * snapshot does not carry reach this seam. Keeping the seam narrow means the
  * handler's budget, ordering, and caching rules stay provider-agnostic.
  *
- * Outcomes are distinct (`ok` / `not_found` / `rate_limited` / `error`) so the
- * handler caches only definitive not-found and never caches provider errors.
+ * Outcomes are distinct (`ok` / `not_found` / `forbidden` / `rate_limited` /
+ * `error`) so the handler caches only a definitive not-found or refusal and
+ * never caches provider errors.
  */
 import { CHROME_UA, finnhubGate } from '../../../_shared/constants';
 import stocksConfig from '../../../../shared/stocks.json';
@@ -37,6 +38,8 @@ export interface ProviderQuote {
 export type QuoteProviderOutcome =
   | { status: 'ok'; quote: ProviderQuote }
   | { status: 'not_found' }
+  /** The provider refuses this symbol (outside the plan). `message` names both. */
+  | { status: 'forbidden'; message: string }
   | { status: 'rate_limited' }
   | { status: 'error'; message: string };
 
@@ -123,7 +126,10 @@ export class FinnhubQuoteProvider implements MarketQuoteProvider {
       });
 
       if (resp.status === 429) return { status: 'rate_limited' };
-      if (!resp.ok) return { status: 'error', message: `HTTP ${resp.status}` };
+      // Finnhub answers 403 for a symbol outside the plan. 401 is a bad key,
+      // which fails every symbol, so it stays a retryable error.
+      if (resp.status === 403) return { status: 'forbidden', message: `${this.name} HTTP 403 for ${symbol}` };
+      if (!resp.ok) return { status: 'error', message: `${this.name} HTTP ${resp.status} for ${symbol}` };
 
       let data: { c?: number; dp?: number; h?: number; l?: number };
       try {
@@ -132,10 +138,13 @@ export class FinnhubQuoteProvider implements MarketQuoteProvider {
         return { status: 'error', message: 'malformed JSON' };
       }
 
-      // Finnhub answers an unknown ticker with an all-zero quote rather than a
-      // 404, so a non-positive last price is the only "no such symbol" signal
-      // available here.
-      if (!Number.isFinite(data.c) || (data.c as number) <= 0) return { status: 'not_found' };
+      // Missing/invalid prices are provider failures, not proof that the ticker
+      // is unknown. Only the zero-price response may enter the negative cache.
+      if (!data || typeof data !== 'object' || !Number.isFinite(data.c) || (data.c as number) < 0) {
+        return { status: 'error', message: 'invalid quote payload' };
+      }
+      // Finnhub answers an unknown ticker with an all-zero quote rather than a 404.
+      if (data.c === 0) return { status: 'not_found' };
 
       return {
         status: 'ok',
@@ -185,7 +194,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
       });
 
       if (resp.status === 429) return { status: 'rate_limited' };
-      if (!resp.ok) return { status: 'error', message: `HTTP ${resp.status}` };
+      if (!resp.ok) return { status: 'error', message: `${this.name} HTTP ${resp.status} for ${symbol}` };
 
       let json: {
         'Global Quote'?: Record<string, string>;
@@ -220,10 +229,17 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
       }
 
       const gq = json['Global Quote'];
-      if (!gq || typeof gq !== 'object') return { status: 'not_found' };
+      if (!gq || typeof gq !== 'object' || Array.isArray(gq)) {
+        return { status: 'error', message: 'invalid quote payload' };
+      }
+      // An empty quote is AV's unknown-symbol response. A missing envelope or
+      // a nonempty quote with a broken price must remain retryable instead.
+      if (Object.keys(gq).length === 0) return { status: 'not_found' };
 
       const price = parseFloat(gq['05. price'] ?? '');
-      if (!Number.isFinite(price) || price <= 0) return { status: 'not_found' };
+      if (!Number.isFinite(price) || price <= 0) {
+        return { status: 'error', message: 'invalid quote payload' };
+      }
 
       const changePctRaw = (gq['10. change percent'] ?? '').replace('%', '');
       const changePct = parseFloat(changePctRaw);
@@ -248,6 +264,7 @@ export class AlphaVantageQuoteProvider implements MarketQuoteProvider {
  * has answered. A definitive cascade result:
  *   - `ok` from any provider wins immediately
  *   - `not_found` only if every serviceable provider agrees
+ *   - `forbidden` if every serviceable provider refused or did not find it
  *   - `rate_limited` if no provider succeeded and any provider was throttled
  *   - otherwise the last `error`
  *
@@ -275,6 +292,7 @@ export class CascadeQuoteProvider implements MarketQuoteProvider {
     }
 
     let notFoundCount = 0;
+    let forbidden: QuoteProviderOutcome | null = null;
     let sawRateLimited = false;
     let lastError: QuoteProviderOutcome | null = null;
 
@@ -290,6 +308,12 @@ export class CascadeQuoteProvider implements MarketQuoteProvider {
         notFoundCount += 1;
         continue;
       }
+      if (outcome.status === 'forbidden') {
+        notFoundCount += 1;
+        forbidden = outcome;
+        console.warn(`[quote-provider] ${outcome.message}; trying next`);
+        continue;
+      }
       if (outcome.status === 'rate_limited') {
         sawRateLimited = true;
         console.warn(`[quote-provider] ${provider.name} rate-limited for ${symbol}; trying next`);
@@ -300,10 +324,10 @@ export class CascadeQuoteProvider implements MarketQuoteProvider {
       if (signal?.aborted) break;
     }
 
-    // Only a unanimous not_found is definitive — the handler negative-caches it
-    // for 15m. A mixed not_found + rate_limited/error must NOT cache: the
-    // second provider never confirmed the symbol is missing.
-    if (notFoundCount === candidates.length) return { status: 'not_found' };
+    // Only a unanimous not_found/forbidden is definitive — the handler
+    // negative-caches it for 15m. A mixed not_found + rate_limited/error must
+    // NOT cache: the second provider never confirmed the symbol is missing.
+    if (notFoundCount === candidates.length) return forbidden ?? { status: 'not_found' };
     if (sawRateLimited) return { status: 'rate_limited' };
     return lastError ?? { status: 'error', message: 'all providers failed' };
   }

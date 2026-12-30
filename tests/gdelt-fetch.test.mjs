@@ -6,6 +6,7 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 
 import {
   _PROXY_DEFAULTS,
@@ -14,13 +15,14 @@ import {
   resolveGdeltProxy,
   resolveGdeltProxyRoute,
 } from '../scripts/_gdelt-fetch.mjs';
-import { curlFetch } from '../scripts/_seed-utils.mjs';
+import { curlFetch, resolveProxy } from '../scripts/_seed-utils.mjs';
 
 const URL = 'https://api.gdeltproject.org/api/v2/doc/doc?query=climate&mode=ArtList&format=json';
 const PAYLOAD = { articles: [{ url: 'https://example.com/x', title: 'foo' }] };
 const savedProxyEnv = {
   GDELT_PROXY_URL: process.env.GDELT_PROXY_URL,
   PROXY_URL: process.env.PROXY_URL,
+  PROXY_ALLOW_INSECURE_HTTP: process.env.PROXY_ALLOW_INSECURE_HTTP,
 };
 
 function setProxyEnv(values = {}) {
@@ -106,6 +108,70 @@ test('curlFetch applies its caller timeout to curl and leaves a bounded process 
   assert.deepEqual(JSON.parse(result), PAYLOAD);
 });
 
+test('curlFetch forwards an explicit maxBuffer to execFileSync', () => {
+  let invocation;
+  curlFetch(URL, null, {}, {
+    maxBuffer: 20 * 2 ** 20,
+    exec: (_command, _args, options) => {
+      invocation = options;
+      return `${JSON.stringify(PAYLOAD)}\n200`;
+    },
+  });
+  assert.equal(invocation.maxBuffer, 20 * 2 ** 20);
+});
+
+test('curlFetch default maxBuffer rejects a body larger than 1 MiB, and a raised buffer accepts it', async () => {
+  // curlFetch uses execFileSync, so the HTTP server must live in another
+  // process. A same-process server cannot answer while curl is running.
+  const child = spawn(process.execPath, ['-e', `
+    const http = require('node:http');
+    const body = 'x'.repeat(2000000);
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end(body);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      process.stdout.write(String(server.address().port));
+    });
+  `], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error('local HTS fixture server did not start')), 5_000);
+      child.stdout.on('data', (chunk) => {
+        buf += chunk;
+        const parsed = Number(buf);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          clearTimeout(timer);
+          resolve(parsed);
+        }
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on('exit', (code) => {
+        if (!buf) {
+          clearTimeout(timer);
+          reject(new Error(`local HTS fixture server exited ${code}`));
+        }
+      });
+    });
+    const localUrl = `http://127.0.0.1:${port}/hts-notes`;
+    assert.throws(
+      () => curlFetch(localUrl, null, {}, { timeoutMs: 10_000 }),
+      /curl failed/,
+    );
+    const got = curlFetch(localUrl, null, {}, {
+      timeoutMs: 10_000,
+      maxBuffer: 20 * 2 ** 20,
+    });
+    assert.equal(got.length, 2_000_000);
+  } finally {
+    child.kill('SIGTERM');
+  }
+});
+
 test('curlFetch keeps the 15-second ceiling for callers that do not override it', () => {
   let invocation;
   curlFetch(URL, null, {}, {
@@ -118,6 +184,50 @@ test('curlFetch keeps the 15-second ceiling for callers that do not override it'
   const maxTimeIndex = invocation.args.indexOf('--max-time');
   assert.equal(invocation.args[maxTimeIndex + 1], '15');
   assert.equal(invocation.options.timeout, 20_000);
+});
+
+test('curlFetch preserves proxy TLS from configuration through the curl invocation', () => {
+  for (const raw of [
+    'https://user:pass@proxy.test:8443',
+    'user:pass@proxy.test:8443',
+    'proxy.test:8443:user:pass',
+  ]) {
+    let proxyUrl;
+    curlFetch(URL, resolveProxy(raw), {}, {
+      exec: (_command, args) => {
+        proxyUrl = args[args.indexOf('-x') + 1];
+        return '{}\n200';
+      },
+    });
+    assert.equal(proxyUrl, 'https://user:pass@proxy.test:8443');
+  }
+  let proxyUrl;
+  curlFetch(URL, 'user:pass@proxy.test:8443', {}, {
+    exec: (_command, args) => {
+      proxyUrl = args[args.indexOf('-x') + 1];
+      return '{}\n200';
+    },
+  });
+  assert.equal(proxyUrl, 'https://user:pass@proxy.test:8443');
+});
+
+test('curlFetch rejects plain HTTP proxies before execution unless explicitly allowed', () => {
+  const proxy = resolveProxy('http://user:pass@proxy.test:8080');
+  assert.equal(proxy, 'http://user:pass@proxy.test:8080');
+  let calls = 0;
+  const exec = (_command, args) => {
+    calls += 1;
+    assert.equal(args[args.indexOf('-x') + 1], proxy);
+    return '{}\n200';
+  };
+  for (const value of ['', '0', 'true']) {
+    process.env.PROXY_ALLOW_INSECURE_HTTP = value;
+    assert.throws(() => curlFetch(URL, proxy, {}, { exec }), /PROXY_ALLOW_INSECURE_HTTP=1/);
+  }
+  assert.equal(calls, 0);
+  process.env.PROXY_ALLOW_INSECURE_HTTP = '1';
+  assert.equal(curlFetch(URL, proxy, {}, { exec }), '{}');
+  assert.equal(calls, 1);
 });
 
 test('PROXY_URL remains the compatibility route when GDELT_PROXY_URL is absent', async () => {

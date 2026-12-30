@@ -1,11 +1,15 @@
 import type { MilitaryVessel, MilitaryVesselCluster, USNIFleetReport, USNIVesselEntry } from '@/types';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import { getRpcBaseUrl } from '@/services/rpc-client';
+import { publicRpcFetch } from '@/services/public-rpc-fetch';
+import type { BreakerDataState } from '@/utils/circuit-breaker';
 import { createCircuitBreaker } from '@/utils';
 import { getUSNIRegionApproxCoords, getUSNIRegionCoords, HULL_HOMEPORT } from '@/config/military';
 import type { GetUSNIFleetReportResponse } from '@/generated/client/worldmonitor/military/v1/service_client';
 import { MilitaryServiceClient } from '@/services/generated-rpc-clients';
 
-const client = new MilitaryServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
+// Every caller gets the same report, so read the shared public URL that the CDN can serve.
+const client = new MilitaryServiceClient(getRpcBaseUrl(), { fetch: publicRpcFetch });
 
 const breaker = createCircuitBreaker<USNIFleetReport | null>({
   name: 'USNI Fleet Tracker',
@@ -15,7 +19,7 @@ const breaker = createCircuitBreaker<USNIFleetReport | null>({
   persistCache: true,
 });
 
-function mapProtoToReport(resp: GetUSNIFleetReportResponse): USNIFleetReport | null {
+export function mapProtoToReport(resp: GetUSNIFleetReportResponse): USNIFleetReport | null {
   const r = resp.report;
   if (!r) return null;
 
@@ -47,12 +51,25 @@ function mapProtoToReport(resp: GetUSNIFleetReportResponse): USNIFleetReport | n
   };
 }
 
-export async function fetchUSNIFleetReport(): Promise<USNIFleetReport | null> {
-  return breaker.execute(async () => {
+export async function fetchUSNIFleetObservation(): Promise<{ report: USNIFleetReport | null; dataState: BreakerDataState }> {
+  let completed: USNIFleetReport | null | undefined;
+  let completedAt: number | null = null;
+  const report = await breaker.execute(async () => {
     const resp = await client.getUSNIFleetReport({ forceRefresh: false });
-    if (resp.error && !resp.report) return null;
-    return mapProtoToReport(resp);
+    completed = resp.error && !resp.report ? null : mapProtoToReport(resp);
+    completedAt = Date.now();
+    return completed;
   }, null, { shouldCache: (result) => result !== null });
+  const dataState: BreakerDataState = report === null
+    ? { mode: 'unavailable', timestamp: null, offline: breaker.getDataState().offline }
+    : report === completed
+      ? { mode: 'live', timestamp: completedAt, offline: false }
+      : { mode: 'cached', timestamp: null, offline: breaker.getDataState().offline };
+  return { report, dataState };
+}
+
+export async function fetchUSNIFleetReport(): Promise<USNIFleetReport | null> {
+  return (await fetchUSNIFleetObservation()).report;
 }
 
 function normalizeHull(hull: string | undefined): string {
@@ -249,15 +266,14 @@ function buildUSNIClusters(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
   for (const [name, groupVessels] of regionGroups) {
     if (groupVessels.length < 2) continue;
 
-    const avgLat = groupVessels.reduce((s, v) => s + v.lat, 0) / groupVessels.length;
-    const avgLon = groupVessels.reduce((s, v) => s + v.lon, 0) / groupVessels.length;
+    const anchor = pickClusterAnchor(groupVessels);
     const hasCarrier = groupVessels.some((v) => v.vesselType === 'carrier');
 
     clusters.push({
       id: `usni-cluster-${name.toLowerCase().replace(/\s+/g, '-')}`,
       name: hasCarrier ? `${name} CSG` : `${name} Naval Group`,
-      lat: avgLat,
-      lon: avgLon,
+      lat: anchor.lat,
+      lon: anchor.lon,
       vesselCount: groupVessels.length,
       vessels: groupVessels,
       region: groupVessels[0]?.usniRegion || name,
@@ -266,8 +282,4 @@ function buildUSNIClusters(vessels: MilitaryVessel[]): MilitaryVesselCluster[] {
   }
 
   return clusters;
-}
-
-export function getUSNIFleetStatus(): string {
-  return breaker.getStatus();
 }

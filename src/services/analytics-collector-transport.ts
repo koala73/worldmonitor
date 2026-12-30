@@ -27,7 +27,10 @@
  *     awaited response — see `withCollectorDeadline` and `CollectorFailure.raced`.
  */
 
+import { hasCollectorReceipt, withoutCheckoutEntry } from '../../shared/collector-receipt';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+import { hasNativeAbortSignalAny, hasNativeAbortSignalTimeout } from '@/services/timeout-signal';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import {
   extractCollectorFailureMetadata,
   isBotFilteredBody,
@@ -89,6 +92,28 @@ export type CollectorFailure = {
    *    when the bug is fixed (#6288).
    */
   raced?: boolean;
+  /**
+   * This overflow happened while the page was INACTIVE — the #6968
+   * visibility hold, not a parked transport.
+   *
+   * Only ever set on `kind: 'queue-overflow'`. `drainCollectorRequestQueue`
+   * deliberately dispatches nothing while the page is hidden, so a page that
+   * is hidden from install (session restore, prerender, a background-opened
+   * tab) fills the queue with NOTHING in flight and rejects every later
+   * write until it is focused or unloaded. That population is what kept
+   * WORLDMONITOR-YD firing at its pre-fix rate after #6288 (#6947): the
+   * module-owned deadline releases a parked transport, but here no transport
+   * ever ran, so no deadline fix can drain the queue. The state is by
+   * design and self-heals — visibilitychange→visible pumps the queue, and
+   * pagehide flushes it — which is exactly why it must not share a Sentry
+   * signature with the parked-latch incident that alarm exists to page on.
+   *
+   * A MARKER rather than a `kind`, like `raced` and `botFiltered`: every
+   * delivery policy (retry refusal, durable markers, health cohorts) keeps
+   * treating it as the dropped write it is; only the Sentry grouping and
+   * tags read it.
+   */
+  hiddenHold?: boolean;
 };
 
 export type CollectorRequestType = 'event' | 'identify';
@@ -169,18 +194,18 @@ export class CollectorDeliveryError extends Error {
  *
  * The original error is retained on `cause` so failure classification stays
  * exact — `collectorFailureFromError` unwraps it rather than flattening every
- * wrapped timeout into `network`.
+ * wrapped timeout into `network`. A class-field write after `super()` throws
+ * `TypeError: Cannot add property cause, object is not extensible` when `Error`
+ * returned a non-extensible instance (WORLDMONITOR-12E). `name` stays on the
+ * prototype for the same reason.
  */
 export class CollectorTransportError extends Error {
-  readonly cause: unknown;
-
   constructor(cause: unknown) {
     const detail = cause instanceof Error ? cause.message : String(cause);
-    super(`Umami collector beacon transport rejected: ${detail}`);
-    this.name = 'CollectorTransportError';
-    this.cause = cause;
+    super(`Umami collector beacon transport rejected: ${detail}`, { cause });
   }
 }
+CollectorTransportError.prototype.name = 'CollectorTransportError';
 
 /**
  * Depth of the serialization queue in front of the single in-flight slot.
@@ -252,8 +277,6 @@ const RETRYABLE_CRITICAL_EVENT_STATUSES = new Set([408, 425, 429]);
  */
 const RETRYABLE_IDENTITY_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 
-/** Fields Umami returns on a genuine write. Mirrors the CI monitor's receipt check. */
-const WRITE_RECEIPT_FIELDS = ['cache', 'sessionId', 'visitId'] as const;
 
 type CollectorRequest = {
   input: RequestInfo | URL;
@@ -286,9 +309,9 @@ const DEFAULT_COLLECTOR_HEALTH_ENDPOINT = '/api/analytics-health';
 const COLLECTOR_HEALTH_REPORT_TIMEOUT_MS = 2_000;
 let collectorHealthEndpoint = DEFAULT_COLLECTOR_HEALTH_ENDPOINT;
 
-async function sendCollectorHealthReport(
+async function sendCollectorHealthPayload(
   endpoint: string,
-  report: CollectorHealthReport,
+  payload: CollectorHealthReport | { reports: CollectorHealthReport[] },
 ): Promise<boolean> {
   if (typeof globalThis.fetch !== 'function') return false;
   // Bound through the same compatibility path as the collector write itself
@@ -306,7 +329,7 @@ async function sendCollectorHealthReport(
       credentials: 'omit',
       keepalive: true,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(report),
+      body: JSON.stringify(payload),
     }, COLLECTOR_HEALTH_REPORT_TIMEOUT_MS);
     const response = await Promise.race([globalThis.fetch(endpoint, bound.init), bound.deadline]);
     return response.ok;
@@ -317,8 +340,10 @@ async function sendCollectorHealthReport(
   }
 }
 
-let collectorHealthReporter: CollectorHealthReporter = (report) =>
-  sendCollectorHealthReport(collectorHealthEndpoint, report);
+const defaultCollectorHealthReporter: CollectorHealthReporter = (report) =>
+  sendCollectorHealthPayload(collectorHealthEndpoint, report);
+
+let collectorHealthReporter: CollectorHealthReporter = defaultCollectorHealthReporter;
 
 const collectorRequestQueue: CollectorRequest[] = [];
 let collectorRequestInFlight = false;
@@ -421,8 +446,7 @@ export function configureCollectorTransport(options: {
   isCriticalEventName = options.isCriticalEvent;
   onCollectorOutcome = options.onOutcome;
   collectorHealthEndpoint = options.healthEndpoint ?? DEFAULT_COLLECTOR_HEALTH_ENDPOINT;
-  collectorHealthReporter = options.reportEnvironmentHealth
-    ?? ((report) => sendCollectorHealthReport(collectorHealthEndpoint, report));
+  collectorHealthReporter = options.reportEnvironmentHealth ?? defaultCollectorHealthReporter;
 }
 
 export function _setCollectorHealthReporterForTesting(reporter: CollectorHealthReporter): void {
@@ -503,10 +527,7 @@ export async function inspectCollectorResponse(response: Response): Promise<Coll
   } catch {
     receipt = null;
   }
-  const hasReceipt = receipt !== null && WRITE_RECEIPT_FIELDS.every(
-    (field) => typeof receipt?.[field] === 'string' && (receipt[field] as string).trim() !== '',
-  );
-  if (!hasReceipt) {
+  if (!hasCollectorReceipt(receipt)) {
     return {
       kind: 'missing-receipt',
       status: response.status,
@@ -703,6 +724,20 @@ function buildCollectorHealthReport(
   return { cohort, writes, manualTimeoutWrites, failures, failureKind, bucket };
 }
 
+/** Matches MAX_COUNTER_DELTA in api/analytics-health.js so one oversized cohort cannot fail valid cohorts in a batch. */
+const MAX_HEALTH_COUNTER_DELTA = 600;
+
+function isWithinHealthReportBounds(report: CollectorHealthReport): boolean {
+  return (
+    report.writes >= 1
+    && report.writes <= MAX_HEALTH_COUNTER_DELTA
+    && report.manualTimeoutWrites >= 0
+    && report.manualTimeoutWrites <= report.writes
+    && report.failures >= 0
+    && report.failures <= report.writes
+  );
+}
+
 /**
  * Publish each cohort's unreported window delta. Rollover sends the completed
  * window; pagehide sends a short session's current window. Healthy deltas carry
@@ -710,9 +745,32 @@ function buildCollectorHealthReport(
  */
 function reportPendingCollectorHealthDeltas(): void {
   const cohorts: CollectorHealthCohort[] = ['event', 'critical-event', 'identify'];
+  const reports: CollectorHealthReport[] = [];
   for (const cohort of cohorts) {
     const report = buildCollectorHealthReport(cohort, 'none', true);
-    if (!report) continue;
+    if (report) reports.push(report);
+  }
+  if (reports.length === 0) return;
+  if (collectorHealthReporter === defaultCollectorHealthReporter) {
+    const batchable = reports.filter(isWithinHealthReportBounds);
+    const individual = reports.filter((r) => !isWithinHealthReportBounds(r));
+    if (batchable.length > 1) {
+      try {
+        void Promise.resolve(sendCollectorHealthPayload(collectorHealthEndpoint, { reports: batchable })).catch(() => {});
+      } catch {
+        // Best effort. The next window starts independently.
+      }
+      for (const report of individual) {
+        try {
+          void Promise.resolve(collectorHealthReporter(report)).catch(() => {});
+        } catch {
+          // Best effort. The next window starts independently.
+        }
+      }
+      return;
+    }
+  }
+  for (const report of reports) {
     try {
       void Promise.resolve(collectorHealthReporter(report)).catch(() => {});
     } catch {
@@ -794,6 +852,11 @@ function emitCollectorFailureToSentry(
         failure.kind,
         String(failure.status ?? 'none'),
         ...(failure.raced ? ['raced'] : []),
+        // A designed visibility hold (#6968) and a parked transport are the
+        // same `kind` but different incidents (#6947) — same reasoning as
+        // the raced segment above. The hold self-heals on focus/unload; the
+        // parked latch is the incident WORLDMONITOR-YD exists to page on.
+        ...(failure.hiddenHold ? ['hidden-hold'] : []),
       ],
       tags: {
         kind: 'analytics_collector_write_failed',
@@ -802,8 +865,14 @@ function emitCollectorFailureToSentry(
         requestType: request.requestType,
         healthCohort: cohort,
         raced: String(failure.raced ?? false),
+        hiddenHold: String(failure.hiddenHold ?? false),
         timeoutMechanism: request.timeoutMechanism,
         visibilityAtSend: request.visibilityAtSend ?? 'unknown',
+        // Visibility when the failure was RECORDED. visibilityAtSend is set
+        // at dispatch, which a queue-overflow never reaches — its absence is
+        // why #6947 needed a forensic build_sha reconstruction instead of a
+        // tag query.
+        pageVisibility: collectorVisibilityState(),
       },
       extra: diagnostics,
     }));
@@ -1039,17 +1108,18 @@ function withManualAbort(
 function getIntendedCollectorTimeoutMechanism(
   init: RequestInit | undefined,
 ): CollectorTimeoutMechanism {
-  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
-    return 'manual';
-  }
-  return init?.signal && typeof AbortSignal.any !== 'function' ? 'manual' : 'native';
+  if (!hasNativeAbortSignalTimeout()) return 'manual';
+  return init?.signal && !hasNativeAbortSignalAny() ? 'manual' : 'native';
 }
 
 function withRequestAbort(
   init: RequestInit | undefined,
   timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): AbortBoundInit {
-  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
+  // The dashboard installs fallbacks for both on old engines
+  // (bootstrap/abort-signal-fallbacks.ts); those take the manual path here
+  // so the timeout marker keeps reporting what the engine supports.
+  if (!hasNativeAbortSignalTimeout()) {
     return withManualAbort(init, timeoutMs);
   }
   const existing = init?.signal;
@@ -1060,7 +1130,7 @@ function withRequestAbort(
       timeoutMechanism: 'native',
     };
   }
-  if (typeof AbortSignal.any === 'function') {
+  if (hasNativeAbortSignalAny()) {
     return {
       init: { ...init, signal: AbortSignal.any([existing, AbortSignal.timeout(timeoutMs)]) },
       cleanup: () => {},
@@ -1175,6 +1245,15 @@ function resumeCollectorLatchDeadlines(): void {
 }
 
 async function runCollectorRequest(request: CollectorRequest, generation: number): Promise<void> {
+  // A write queued before the user opted out of product analytics must not
+  // leave afterwards, whether the queue drains or is flushed on unload. It is
+  // dropped without an outcome so it never counts as a delivery failure.
+  if (isAnalyticsOptedOut()) {
+    const optedOut = new DOMException('Product analytics is turned off', 'AbortError');
+    request.reject(optedOut);
+    request.rejectDelivery(optedOut);
+    return;
+  }
   let timeoutBoundInit: TimeoutBoundInit | undefined;
   try {
     // The re-entrancy guard must cover ONLY the synchronous call into the
@@ -1192,7 +1271,7 @@ async function runCollectorRequest(request: CollectorRequest, generation: number
       request.timeoutMechanism = timeoutBoundInit.timeoutMechanism;
       pausableCollectorDeadlines.add(timeoutBoundInit);
       deadline = timeoutBoundInit.deadline;
-      responsePromise = request.originalFetch(request.input, timeoutBoundInit.init);
+      responsePromise = request.originalFetch(request.input, withoutCheckoutEntry(timeoutBoundInit.init));
     } finally {
       collectorDispatchDepth -= 1;
     }
@@ -1300,7 +1379,13 @@ function flushCollectorQueueForUnload(): void {
 }
 
 function rejectOverflow(request: CollectorRequest): void {
-  const failure: CollectorFailure = { kind: 'queue-overflow' };
+  const failure: CollectorFailure = {
+    kind: 'queue-overflow',
+    // While the page is inactive the queue holds by design (#6968) — see the
+    // hiddenHold docblock. Read at rejection time: what matters is whether
+    // dispatch was gated when this entry was turned away.
+    ...(collectorPageActive ? {} : { hiddenHold: true }),
+  };
   recordCollectorOutcome(request, failure);
   const error = new CollectorDeliveryError(failure);
   request.reject(error);
@@ -1525,7 +1610,7 @@ export function resetCollectorTransportForTesting(): void {
   collectorFetchWrapper = null;
   pausableCollectorDeadlines.clear();
   collectorHealthEndpoint = DEFAULT_COLLECTOR_HEALTH_ENDPOINT;
-  collectorHealthReporter = (report) => sendCollectorHealthReport(collectorHealthEndpoint, report);
+  collectorHealthReporter = defaultCollectorHealthReporter;
   collectorSentryEnqueue = enqueueSentryCall;
   collectorOutcomeObserverForTesting = null;
   resetCollectorHealthWindow(0);

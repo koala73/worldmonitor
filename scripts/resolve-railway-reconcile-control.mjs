@@ -19,7 +19,13 @@ import {
   readRepositoryServices,
   resolveEnvironmentId,
 } from './railway-cli.mjs';
-import { IN_FLIGHT_STATUSES, isKnownStatus } from './railway-deployments.mjs';
+import {
+  FAILED_STATUSES,
+  IN_FLIGHT_STATUSES,
+  REJECTED_STATUS,
+  RUNNING_STATUSES,
+  isKnownStatus,
+} from './railway-deployments.mjs';
 
 export const RECOVERY_PROTOCOL_VERSION = 1;
 export const TARGET_WORKFLOW = 'railway-deploy-trigger.yml';
@@ -36,6 +42,10 @@ export const RECOVERY_GITHUB_MAX_PAGES = 10;
 export const RECOVERY_GITHUB_MAX_REQUESTS = 100;
 export const RECOVERY_GITHUB_REQUEST_TIMEOUT_MS = 10_000;
 export const PROVIDER_PROOF_BUDGET_MS = 35 * 60 * 1000;
+
+// Deployments in these statuses have no work left. Reading everything else
+// keeps an unrecognized status in the proof, where it fails closed.
+const SETTLED_STATUSES = Object.freeze([...RUNNING_STATUSES, ...FAILED_STATUSES, REJECTED_STATUS]);
 
 const API_VERSION = '2026-03-10';
 const DECISIONS = new Set([
@@ -482,14 +492,17 @@ function titleContainsIdentifier(title, identifier) {
   return typeof title === 'string' && title.split(/[^A-Za-z0-9._:-]+/).includes(identifier);
 }
 
-function assertTargetWorkflowRun(run, request) {
+function assertTargetWorkflowRun(run, request, repository) {
   const workflowPath = `.github/workflows/${TARGET_WORKFLOW}`;
   const path = typeof run?.path === 'string' ? run.path : '';
   const pathMatches = path === workflowPath || path === `${workflowPath}@refs/heads/main`;
   const targetHead = run?.head_sha;
   const targetHeadIsValid = typeof targetHead === 'string' && /^[0-9a-f]{40}$/.test(targetHead);
   if (!pathMatches || !['workflow_run', 'workflow_dispatch'].includes(run?.event)
-    || run?.head_branch !== 'main' || !targetHeadIsValid) {
+    || run?.head_branch !== 'main' || !targetHeadIsValid
+    || run?.repository?.full_name !== repository
+    || run?.head_repository?.full_name !== repository
+    || run?.head_repository?.fork !== false) {
     fail(
       'TARGET_RUN_IDENTITY_MISMATCH',
       'the evidence-bound run is not an allowed exact target workflow run on main',
@@ -556,14 +569,24 @@ async function collectGitHubProof(request, githubClient, observedAt) {
       await githubClient.readTargetRun(targetId),
     ].map((run) => [numericId(run.id, 'workflowRunId'), run])).values()];
   }
-  const matching = runs.filter((run) => numericId(run.id, 'workflowRunId') === targetId
-    || titleContainsIdentifier(run.display_title, request.priorId));
+  const matching = runs.filter((run) => {
+    if (numericId(run.id, 'workflowRunId') === targetId) return true;
+    const workflowPath = `.github/workflows/${TARGET_WORKFLOW}`;
+    return titleContainsIdentifier(run.display_title, request.priorId)
+      && run.event === 'workflow_dispatch'
+      && run.head_branch === 'main'
+      && /^[0-9a-f]{40}$/i.test(run.head_sha ?? '')
+      && (run.path === workflowPath || run.path === `${workflowPath}@refs/heads/main`)
+      && run.repository?.full_name === githubClient.repository
+      && run.head_repository?.full_name === githubClient.repository
+      && run.head_repository?.fork === false;
+  });
   if (targetId !== null && !matching.some((run) => numericId(run.id, 'workflowRunId') === targetId)) {
     fail('TARGET_RUN_NOT_FOUND', 'the evidence-bound target run was not found in complete workflow history');
   }
   if (targetId !== null) {
     const target = matching.find((run) => numericId(run.id, 'workflowRunId') === targetId);
-    assertTargetWorkflowRun(target, request);
+    assertTargetWorkflowRun(target, request, githubClient.repository);
     if (request.evidence.targetRunAttempt
       > requireAttempt(target.run_attempt, 'workflowRunAttempt')) {
       fail('TARGET_RUN_ATTEMPT_MISMATCH', 'the evidence-bound run attempt is outside the complete attempt history');
@@ -935,33 +958,40 @@ export async function verifyNoActiveRailwayDeployments({
       );
     }
   };
+  // The row count of a plain list proves nothing: Railway returned 100 rows for
+  // a limit of 1,000 on 2026-12-30. Page every unsettled deployment to the end
+  // instead. That is usually one empty page, where a full history is thousands
+  // of rows per service.
+  const readUnsettled = async (service) => {
+    remainingMs();
+    try {
+      const unsettled = await readAllDeploymentsImpl(service, environmentId, {
+        excludeStatuses: SETTLED_STATUSES,
+        deadline: proofDeadline,
+        now: monotonicNow,
+      });
+      if (!Array.isArray(unsettled)) throw new Error('unsettled deployment history was malformed');
+      return unsettled;
+    } catch (cause) {
+      fail(
+        'PROVIDER_EVIDENCE_INCOMPLETE',
+        `Railway deployment history did not prove exhaustion for ${service.name}`,
+        { cause },
+      );
+    }
+  };
+  let environmentId;
+  try {
+    environmentId = resolveEnvironmentIdImpl(environment, undefined, {
+      timeoutMs: Math.min(RAILWAY_CALL_TIMEOUT_MS, remainingMs()),
+    });
+  } catch (cause) {
+    fail('PROVIDER_EVIDENCE_INCOMPLETE', 'Railway environment id was unreadable', { cause });
+  }
   let checked = 0;
-  let environmentId = null;
   for (let index = 0; index < services.length; index += 8) {
     const batch = services.slice(index, index + 8);
-    const boundedHistories = await Promise.all(batch.map(readBounded));
-    const histories = await Promise.all(boundedHistories.map(async (deployments, offset) => {
-      if (!Array.isArray(deployments)) {
-        fail('PROVIDER_EVIDENCE_UNREADABLE', 'Railway deployment history was malformed');
-      }
-      if (deployments.length < 1000) return deployments;
-      remainingMs();
-      environmentId ??= resolveEnvironmentIdImpl(environment);
-      try {
-        const complete = await readAllDeploymentsImpl(batch[offset], environmentId, {
-          deadline: proofDeadline,
-          now: monotonicNow,
-        });
-        if (!Array.isArray(complete)) throw new Error('complete deployment history was malformed');
-        return complete;
-      } catch (cause) {
-        fail(
-          'PROVIDER_EVIDENCE_INCOMPLETE',
-          `Railway deployment history did not prove exhaustion for ${batch[offset].name}`,
-          { cause },
-        );
-      }
-    }));
+    const histories = await Promise.all(batch.map(readUnsettled));
     histories.forEach((deployments, offset) => {
       assertInactive(deployments, batch[offset]);
       checked += 1;

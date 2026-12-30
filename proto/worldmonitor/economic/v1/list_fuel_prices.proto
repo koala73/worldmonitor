@@ -5,6 +5,10 @@ package worldmonitor.economic.v1;
 import "sebuf/http/annotations.proto";
 
 message FuelPrice {
+  // Both prices are per litre (#11877). The local_price unit lives in this
+  // detached comment because public/openapi.json is at its byte budget.
+
+  // USD/litre
   double usd_price = 1;
   double local_price = 2;
   string grade = 3;

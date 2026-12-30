@@ -6,10 +6,10 @@
  *   aviation:delays:intl:v3      — AviationStack per-airport delay aggregates (56 intl)
  *   aviation:delays:faa:v1       — FAA ASWS XML delays (30 US)
  *   aviation:notam:closures:v2   — ICAO NOTAM closures (60 global)
- *   aviation:news::24:v1         — RSS news prewarmer (list-aviation-news.ts cache)
+ *   aviation:news:feeds:v2         — RSS news prewarmer (list-aviation-news.ts cache)
  *
  * Also publishes notifications for new severe/major airport disruptions and new
- * NOTAM closures via the standard wm:events:queue LPUSH + wm:notif:scan-dedup SETNX.
+ * NOTAM closures via the standard wm:events:queue + wm:notif:scan-dedup claim-and-push.
  * Prev-alerted state is persisted to Redis so short-lived cron invocations don't
  * re-notify on every tick.
  *
@@ -24,6 +24,8 @@
  * hosts the /aviationstack live proxy for user-triggered flight lookups.
  */
 
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -32,22 +34,30 @@ import {
   CHROME_UA,
   runSeed,
   writeExtraKeyWithMeta,
+  writeExtraKeyWithMetaAtomically,
   writeSeedMeta,
   extendExistingTtl,
   acquireLockSafely,
   releaseLock,
   getRedisCredentials,
   readCanonicalValue,
+  markPreservableFetchFailure,
+  httpsProxyFetchRaw,
+  resolveProxyForConnect,
+  redactProxyCredentials,
 } from './_seed-utils.mjs';
 import notificationDedup from './shared/notification-dedup.cjs';
 import countryNameMap from './shared/country-name-to-iso2.cjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { airportNotifyLocation } from './lib/airport-notify-location.mjs';
+import { NARROW_CLOSURE_TEXT, NMS_ACTIVATION_KEY, NMS_CLOSURES_KEY, isFreshNmsClosures, mergeClosureSources } from './lib/nms-notam.mjs';
+import { aviationHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 const {
+  CLAIM_AND_PUSH_NOTIFICATION_SCRIPT,
   buildDedupMaterial,
-  classifySetNxResult,
   recordDedupOutcome,
+  releaseFailOpenFallback,
 } = notificationDedup;
 const { countryNameToIso2 } = countryNameMap;
 
@@ -58,7 +68,7 @@ loadEnvFile(import.meta.url);
 const INTL_KEY         = 'aviation:delays:intl:v3';
 const FAA_KEY          = 'aviation:delays:faa:v1';
 const NOTAM_KEY        = 'aviation:notam:closures:v2';
-const NEWS_KEY         = 'aviation:news::24:v1';
+export const NEWS_KEY  = 'aviation:news:feeds:v2';
 // Page-load hydration aggregate. Health (api/health.js BOOTSTRAP_KEYS.flightDelays)
 // reads STRLEN here, and its record count from BOOTSTRAP_META_KEY below — which
 // must be written from THIS payload, not from a contributing source's own count
@@ -78,8 +88,14 @@ export const BOOTSTRAP_META_KEY = 'seed-meta:aviation:delays-bootstrap';
 
 const INTL_TTL      = 10_800; // 3h — survives ~5 consecutive missed 30min cron ticks
 const FAA_TTL       = 7_200;  // 2h
+// Must equal api/health.js SEED_META.faaDelays.maxStaleMin: after a failed FAA
+// fetch, last-good delays serve only until health would call them stale.
+const FAA_MAX_STALE_MIN = 90;
 const NOTAM_TTL     = 7_200;  // 2h
-const NEWS_TTL      = 2_400;  // 40min
+// Must equal api/health.js SEED_META.notamClosures.maxStaleMin: last-good
+// closures stop being retained once health would call them stale.
+const NOTAM_MAX_STALE_MIN = 240;
+export const NEWS_TTL = 2_400;  // 40min
 const BOOTSTRAP_TTL = 7_200;  // 2h — matches FAA/NOTAM; survives ~4 missed cron ticks
 
 function nonNegativeEnv(name, fallback, max = Number.POSITIVE_INFINITY) {
@@ -111,18 +127,21 @@ const FAA_META_KEY   = 'seed-meta:aviation:faa';
 const NOTAM_META_KEY = 'seed-meta:aviation:notam';
 
 // Notification dedup state (persisted so cron runs don't spam on every tick)
-const AVIATION_PREV_ALERTED_KEY = 'notifications:dedup:aviation:prev-alerted:v1';
-const NOTAM_PREV_CLOSED_KEY     = 'notam:prev-closed-state:v1';
+export const AVIATION_PREV_ALERTED_KEY = 'notifications:dedup:aviation:prev-alerted:v1';
+// Separate from the AviationStack key: each source overwrites its prev-state
+// with only its own alerts, so a shared key would re-alert the other source.
+const FAA_PREV_ALERTED_KEY      = 'notifications:dedup:aviation:faa:prev-alerted:v1';
+export const NOTAM_PREV_CLOSED_KEY     = 'notam:prev-closed-state:v1';
 const PREV_STATE_TTL            = 86_400; // 24h — longer than any realistic cron cadence
 
 // ─── Unified airport registry ────────────────────────────────────────────────
-// Each row declares: iata, icao, name, city, country, region, lat, lon (where
-// known), and which data sources cover it:
+// Each row declares: iata, icao, name, city, country, region, lat, lon, and
+// which data sources cover it:
 //   'aviationstack' — AviationStack /v1/flights?dep_iata={iata}
 //   'faa'           — FAA ASWS XML filter matches this IATA
 //   'notam'         — ICAO NOTAM list includes this ICAO
-// lat/lon/city are only required for rows with 'aviationstack' (feed the
-// AirportDelayAlert envelope).
+// Every row needs real lat/lon: each one becomes a map marker, and a missing
+// position used to publish at 0,0 (tests/aviation-airport-coordinates.test.mjs).
 
 // Keep this provider contract narrow and evidence-backed: these are individual
 // hubs AviationStack is expected to return, not a claim that every airport in
@@ -148,6 +167,9 @@ export const AIRPORTS = [
   { iata: 'BOG', icao: 'SKBO', name: 'El Dorado International',   city: 'Bogotá',       country: 'Colombia', lat: 4.7016,   lon: -74.1469, region: 'americas', sources: ['aviationstack', 'notam'] },
   { iata: 'SCL', icao: 'SCEL', name: 'Arturo Merino Benítez',     city: 'Santiago',     country: 'Chile',    lat: -33.3930, lon: -70.7858, region: 'americas', sources: ['aviationstack', 'notam'] },
 
+  // Americas NOTAM-only
+  { iata: 'LIM', icao: 'SPJC', name: 'Jorge Chávez International', city: 'Lima', country: 'Peru', lat: -12.0219, lon: -77.1143, region: 'americas', sources: ['notam'] },
+
   // ── Americas — FAA + NOTAM (US only; many dual-covered with AviationStack too for intl flights) ──
   { iata: 'ATL', icao: 'KATL', name: 'Hartsfield–Jackson Atlanta',            city: 'Atlanta',       country: 'USA', lat: 33.6407, lon: -84.4277, region: 'americas', sources: ['faa', 'notam'] },
   { iata: 'ORD', icao: 'KORD', name: "Chicago O'Hare",                         city: 'Chicago',       country: 'USA', lat: 41.9742, lon: -87.9073, region: 'americas', sources: ['faa', 'notam'] },
@@ -156,29 +178,29 @@ export const AIRPORTS = [
   { iata: 'LAX', icao: 'KLAX', name: 'Los Angeles International',             city: 'Los Angeles',   country: 'USA', lat: 33.9416, lon: -118.4085, region: 'americas', sources: ['faa', 'notam'] },
   { iata: 'JFK', icao: 'KJFK', name: 'John F. Kennedy International',         city: 'New York',      country: 'USA', lat: 40.6413, lon: -73.7781, region: 'americas', sources: ['faa', 'notam'] },
   { iata: 'SFO', icao: 'KSFO', name: 'San Francisco International',           city: 'San Francisco', country: 'USA', lat: 37.6213, lon: -122.3790, region: 'americas', sources: ['faa', 'notam'] },
-  { iata: 'SEA', icao: 'KSEA', name: 'Seattle–Tacoma International',          city: 'Seattle',       country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'LAS', icao: 'KLAS', name: 'Harry Reid International',              city: 'Las Vegas',     country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'MCO', icao: 'KMCO', name: 'Orlando International',                 city: 'Orlando',       country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'EWR', icao: 'KEWR', name: 'Newark Liberty International',          city: 'Newark',        country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'CLT', icao: 'KCLT', name: 'Charlotte Douglas International',       city: 'Charlotte',     country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'PHX', icao: 'KPHX', name: 'Phoenix Sky Harbor International',      city: 'Phoenix',       country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'IAH', icao: 'KIAH', name: 'George Bush Intercontinental',          city: 'Houston',       country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'MIA', icao: 'KMIA', name: 'Miami International',                   city: 'Miami',         country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'BOS', icao: 'KBOS', name: 'Logan International',                   city: 'Boston',        country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'MSP', icao: 'KMSP', name: 'Minneapolis–Saint Paul International',  city: 'Minneapolis',   country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'DTW', icao: 'KDTW', name: 'Detroit Metropolitan',                  city: 'Detroit',       country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'FLL', icao: 'KFLL', name: 'Fort Lauderdale–Hollywood',             city: 'Fort Lauderdale', country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'PHL', icao: 'KPHL', name: 'Philadelphia International',            city: 'Philadelphia',  country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'LGA', icao: 'KLGA', name: 'LaGuardia',                             city: 'New York',      country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'BWI', icao: 'KBWI', name: 'Baltimore/Washington International',    city: 'Baltimore',     country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'SLC', icao: 'KSLC', name: 'Salt Lake City International',          city: 'Salt Lake City', country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'SAN', icao: 'KSAN', name: 'San Diego International',               city: 'San Diego',     country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'IAD', icao: 'KIAD', name: 'Washington Dulles International',       city: 'Washington',    country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'DCA', icao: 'KDCA', name: 'Ronald Reagan Washington National',     city: 'Washington',    country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'MDW', icao: 'KMDW', name: 'Chicago Midway International',          city: 'Chicago',       country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'TPA', icao: 'KTPA', name: 'Tampa International',                   city: 'Tampa',         country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'HNL', icao: 'PHNL', name: 'Daniel K. Inouye International',        city: 'Honolulu',      country: 'USA', region: 'americas', sources: ['faa'] },
-  { iata: 'PDX', icao: 'KPDX', name: 'Portland International',                city: 'Portland',      country: 'USA', region: 'americas', sources: ['faa'] },
+  { iata: 'SEA', icao: 'KSEA', name: 'Seattle–Tacoma International',          city: 'Seattle',       country: 'USA', lat: 47.4502, lon: -122.3088, region: 'americas', sources: ['faa'] },
+  { iata: 'LAS', icao: 'KLAS', name: 'Harry Reid International',              city: 'Las Vegas',     country: 'USA', lat: 36.0840, lon: -115.1537, region: 'americas', sources: ['faa'] },
+  { iata: 'MCO', icao: 'KMCO', name: 'Orlando International',                 city: 'Orlando',       country: 'USA', lat: 28.4312, lon: -81.3081, region: 'americas', sources: ['faa'] },
+  { iata: 'EWR', icao: 'KEWR', name: 'Newark Liberty International',          city: 'Newark',        country: 'USA', lat: 40.6895, lon: -74.1745, region: 'americas', sources: ['faa'] },
+  { iata: 'CLT', icao: 'KCLT', name: 'Charlotte Douglas International',       city: 'Charlotte',     country: 'USA', lat: 35.2140, lon: -80.9431, region: 'americas', sources: ['faa'] },
+  { iata: 'PHX', icao: 'KPHX', name: 'Phoenix Sky Harbor International',      city: 'Phoenix',       country: 'USA', lat: 33.4373, lon: -112.0078, region: 'americas', sources: ['faa'] },
+  { iata: 'IAH', icao: 'KIAH', name: 'George Bush Intercontinental',          city: 'Houston',       country: 'USA', lat: 29.9902, lon: -95.3368, region: 'americas', sources: ['faa'] },
+  { iata: 'MIA', icao: 'KMIA', name: 'Miami International',                   city: 'Miami',         country: 'USA', lat: 25.7959, lon: -80.2870, region: 'americas', sources: ['faa'] },
+  { iata: 'BOS', icao: 'KBOS', name: 'Logan International',                   city: 'Boston',        country: 'USA', lat: 42.3656, lon: -71.0096, region: 'americas', sources: ['faa'] },
+  { iata: 'MSP', icao: 'KMSP', name: 'Minneapolis–Saint Paul International',  city: 'Minneapolis',   country: 'USA', lat: 44.8848, lon: -93.2223, region: 'americas', sources: ['faa'] },
+  { iata: 'DTW', icao: 'KDTW', name: 'Detroit Metropolitan',                  city: 'Detroit',       country: 'USA', lat: 42.2162, lon: -83.3554, region: 'americas', sources: ['faa'] },
+  { iata: 'FLL', icao: 'KFLL', name: 'Fort Lauderdale–Hollywood',             city: 'Fort Lauderdale', country: 'USA', lat: 26.0742, lon: -80.1506, region: 'americas', sources: ['faa'] },
+  { iata: 'PHL', icao: 'KPHL', name: 'Philadelphia International',            city: 'Philadelphia',  country: 'USA', lat: 39.8744, lon: -75.2424, region: 'americas', sources: ['faa'] },
+  { iata: 'LGA', icao: 'KLGA', name: 'LaGuardia',                             city: 'New York',      country: 'USA', lat: 40.7769, lon: -73.8740, region: 'americas', sources: ['faa'] },
+  { iata: 'BWI', icao: 'KBWI', name: 'Baltimore/Washington International',    city: 'Baltimore',     country: 'USA', lat: 39.1774, lon: -76.6684, region: 'americas', sources: ['faa'] },
+  { iata: 'SLC', icao: 'KSLC', name: 'Salt Lake City International',          city: 'Salt Lake City', country: 'USA', lat: 40.7899, lon: -111.9791, region: 'americas', sources: ['faa'] },
+  { iata: 'SAN', icao: 'KSAN', name: 'San Diego International',               city: 'San Diego',     country: 'USA', lat: 32.7338, lon: -117.1933, region: 'americas', sources: ['faa'] },
+  { iata: 'IAD', icao: 'KIAD', name: 'Washington Dulles International',       city: 'Washington',    country: 'USA', lat: 38.9531, lon: -77.4565, region: 'americas', sources: ['faa'] },
+  { iata: 'DCA', icao: 'KDCA', name: 'Ronald Reagan Washington National',     city: 'Washington',    country: 'USA', lat: 38.8512, lon: -77.0402, region: 'americas', sources: ['faa'] },
+  { iata: 'MDW', icao: 'KMDW', name: 'Chicago Midway International',          city: 'Chicago',       country: 'USA', lat: 41.7868, lon: -87.7522, region: 'americas', sources: ['faa'] },
+  { iata: 'TPA', icao: 'KTPA', name: 'Tampa International',                   city: 'Tampa',         country: 'USA', lat: 27.9755, lon: -82.5332, region: 'americas', sources: ['faa'] },
+  { iata: 'HNL', icao: 'PHNL', name: 'Daniel K. Inouye International',        city: 'Honolulu',      country: 'USA', lat: 21.3187, lon: -157.9225, region: 'americas', sources: ['faa'] },
+  { iata: 'PDX', icao: 'KPDX', name: 'Portland International',                city: 'Portland',      country: 'USA', lat: 45.5898, lon: -122.5951, region: 'americas', sources: ['faa'] },
 
   // ── Europe — AviationStack + NOTAM ──
   { iata: 'LHR', icao: 'EGLL', name: 'London Heathrow',               city: 'London',     country: 'UK',      lat: 51.4700, lon: -0.4543, region: 'europe', sources: ['aviationstack', 'notam'] },
@@ -201,6 +223,8 @@ export const AIRPORTS = [
   { iata: 'OSL', icao: 'ENGM', name: 'Oslo Gardermoen',      city: 'Oslo',      country: 'Norway',  lat: 60.1939, lon: 11.1004, region: 'europe', sources: ['notam'] },
   { iata: 'ARN', icao: 'ESSA', name: 'Stockholm Arlanda',    city: 'Stockholm', country: 'Sweden',  lat: 59.6519, lon: 17.9186, region: 'europe', sources: ['notam'] },
   { iata: 'HEL', icao: 'EFHK', name: 'Helsinki-Vantaa',      city: 'Helsinki',  country: 'Finland', lat: 60.3172, lon: 24.9633, region: 'europe', sources: ['notam'] },
+  { iata: 'LGW', icao: 'EGKK', name: 'London Gatwick',             city: 'London', country: 'UK',     lat: 51.1537, lon: -0.1821, region: 'europe', sources: ['notam'] },
+  { iata: 'SVO', icao: 'UUEE', name: 'Sheremetyevo International', city: 'Moscow', country: 'Russia', lat: 55.9736, lon: 37.4125, region: 'europe', sources: ['notam'] },
 
   // ── APAC — AviationStack + NOTAM ──
   { iata: 'HND', icao: 'RJTT', name: 'Tokyo Haneda',                 city: 'Tokyo',        country: 'Japan',       lat: 35.5494, lon: 139.7798, region: 'apac', sources: ['aviationstack', 'notam'] },
@@ -215,6 +239,13 @@ export const AIRPORTS = [
   { iata: 'KUL', icao: 'WMKK', name: 'Kuala Lumpur International',   city: 'Kuala Lumpur', country: 'Malaysia',    lat: 2.7456,  lon: 101.7099, region: 'apac', sources: ['aviationstack', 'notam'] },
   { iata: 'TPE', icao: 'RCTP', name: 'Taiwan Taoyuan International', city: 'Taipei',       country: 'Taiwan',      lat: 25.0797, lon: 121.2342, region: 'apac', sources: ['aviationstack'] },
   { iata: 'MNL', icao: 'RPLL', name: 'Ninoy Aquino International',   city: 'Manila',       country: 'Philippines', lat: 14.5086, lon: 121.0197, region: 'apac', sources: ['aviationstack'] },
+  // APAC NOTAM-only
+  { iata: 'MEL', icao: 'YMML', name: 'Melbourne Airport',            city: 'Melbourne', country: 'Australia',   lat: -37.6690, lon: 144.8410, region: 'apac', sources: ['notam'] },
+  { iata: 'CGK', icao: 'WIII', name: 'Soekarno-Hatta International', city: 'Jakarta',   country: 'Indonesia',   lat: -6.1256,  lon: 106.6558, region: 'apac', sources: ['notam'] },
+  { iata: 'AKL', icao: 'NZAA', name: 'Auckland Airport',             city: 'Auckland',  country: 'New Zealand', lat: -37.0082, lon: 174.7850, region: 'apac', sources: ['notam'] },
+  { iata: 'KHI', icao: 'OPKC', name: 'Jinnah International',         city: 'Karachi',   country: 'Pakistan',    lat: 24.9065,  lon: 67.1610, region: 'apac', sources: ['notam'] },
+  { iata: 'ISB', icao: 'OPIS', name: 'Islamabad International',      city: 'Islamabad', country: 'Pakistan',    lat: 33.5605,  lon: 72.8526, region: 'apac', sources: ['notam'] },
+  { iata: 'LHE', icao: 'OPLA', name: 'Allama Iqbal International',   city: 'Lahore',    country: 'Pakistan',    lat: 31.5216,  lon: 74.4036, region: 'apac', sources: ['notam'] },
 
   // ── MENA — AviationStack + NOTAM ──
   { iata: 'DXB', icao: 'OMDB', name: 'Dubai International',          city: 'Dubai',       country: 'UAE',         lat: 25.2532, lon: 55.3657, region: 'mena', sources: ['aviationstack', 'notam'] },
@@ -242,7 +273,20 @@ export const AIRPORTS = [
   { iata: 'BND', icao: 'OIKB', name: 'Bandar Abbas International',    city: 'Bandar Abbas', country: 'Iran',         lat: 27.2181, lon: 56.3778, region: 'mena', sources: ['notam'] },
   { iata: 'TUN', icao: 'DTTA', name: 'Tunis–Carthage',                city: 'Tunis',        country: 'Tunisia',      lat: 36.8510, lon: 10.2272, region: 'mena', sources: ['notam'] },
   { iata: 'ALG', icao: 'DAAG', name: 'Houari Boumediene',             city: 'Algiers',      country: 'Algeria',      lat: 36.6910, lon: 3.2154, region: 'mena', sources: ['notam'] },
-  { iata: 'TIP', icao: 'HLLT', name: 'Tripoli International',         city: 'Tripoli',      country: 'Libya',        lat: 32.8951, lon: 13.2760, region: 'mena', sources: ['notam'] },
+  { iata: 'MJI', icao: 'HLLM', name: 'Mitiga International',          city: 'Tripoli',      country: 'Libya',        lat: 32.8951, lon: 13.2760, region: 'mena', sources: ['notam'] },
+  { iata: 'THR', icao: 'OIII', name: 'Mehrabad International',      city: 'Tehran',   country: 'Iran',   lat: 35.6892, lon: 51.3134, region: 'mena', sources: ['notam'] },
+  { iata: 'IFN', icao: 'OIFM', name: 'Isfahan International',       city: 'Isfahan',  country: 'Iran',   lat: 32.7508, lon: 51.8613, region: 'mena', sources: ['notam'] },
+  { iata: 'BSR', icao: 'ORMM', name: 'Basra International',         city: 'Basra',    country: 'Iraq',   lat: 30.5491, lon: 47.6622, region: 'mena', sources: ['notam'] },
+  { iata: 'EBL', icao: 'ORER', name: 'Erbil International',         city: 'Erbil',    country: 'Iraq',   lat: 36.2376, lon: 43.9632, region: 'mena', sources: ['notam'] },
+  { iata: 'NJF', icao: 'ORNI', name: 'Al Najaf International',      city: 'Najaf',    country: 'Iraq',   lat: 31.9900, lon: 44.4040, region: 'mena', sources: ['notam'] },
+  { iata: 'ALP', icao: 'OSAP', name: 'Aleppo International',        city: 'Aleppo',   country: 'Syria',  lat: 36.1807, lon: 37.2244, region: 'mena', sources: ['notam'] },
+  { iata: 'SAH', icao: 'OYSN', name: "Sana'a International",        city: "Sana'a",   country: 'Yemen',  lat: 15.4763, lon: 44.2197, region: 'mena', sources: ['notam'] },
+  { iata: 'ADE', icao: 'OYAA', name: 'Aden International',          city: 'Aden',     country: 'Yemen',  lat: 12.8295, lon: 45.0288, region: 'mena', sources: ['notam'] },
+  { iata: 'DWC', icao: 'OMDW', name: 'Al Maktoum International',    city: 'Dubai',    country: 'UAE',    lat: 24.8960, lon: 55.1614, region: 'mena', sources: ['notam'] },
+  { iata: 'SAW', icao: 'LTFJ', name: 'Sabiha Gökçen International', city: 'Istanbul', country: 'Turkey', lat: 40.8986, lon: 29.3092, region: 'mena', sources: ['notam'] },
+  { iata: 'ESB', icao: 'LTAC', name: 'Esenboğa International',      city: 'Ankara',   country: 'Turkey', lat: 40.1281, lon: 32.9951, region: 'mena', sources: ['notam'] },
+  { iata: 'ADB', icao: 'LTBJ', name: 'Adnan Menderes Airport',      city: 'Izmir',    country: 'Turkey', lat: 38.2924, lon: 27.1570, region: 'mena', sources: ['notam'] },
+  { iata: 'AYT', icao: 'LTAI', name: 'Antalya Airport',             city: 'Antalya',  country: 'Turkey', lat: 36.8987, lon: 30.8005, region: 'mena', sources: ['notam'] },
 
   // ── Africa — AviationStack + NOTAM ──
   { iata: 'JNB', icao: 'FAOR', name: "O.R. Tambo International",      city: 'Johannesburg', country: 'South Africa', lat: -26.1392, lon: 28.2460, region: 'africa', sources: ['aviationstack', 'notam'] },
@@ -252,17 +296,21 @@ export const AIRPORTS = [
   { iata: 'CPT', icao: 'FACT', name: 'Cape Town International',       city: 'Cape Town',    country: 'South Africa', lat: -33.9715, lon: 18.6021, region: 'africa', sources: ['aviationstack'] },
   // Africa NOTAM-only
   { iata: 'GBE', icao: 'FBSK', name: 'Sir Seretse Khama International', city: 'Gaborone',    country: 'Botswana',    lat: -24.5553, lon: 25.9183, region: 'africa', sources: ['notam'] },
+  { iata: 'ACC', icao: 'DGAA', name: 'Kotoka International',         city: 'Accra',         country: 'Ghana',     lat: 5.6052,   lon: -0.1668, region: 'africa', sources: ['notam'] },
+  { iata: 'DAR', icao: 'HTDA', name: 'Julius Nyerere International', city: 'Dar es Salaam', country: 'Tanzania',  lat: -6.8781,  lon: 39.2026, region: 'africa', sources: ['notam'] },
+  { iata: 'MRU', icao: 'FIMP', name: 'Sir Seewoosagur Ramgoolam',    city: 'Mauritius',     country: 'Mauritius', lat: -20.4302, lon: 57.6836, region: 'africa', sources: ['notam'] },
+  { iata: 'BEN', icao: 'HLLB', name: 'Benina International',         city: 'Benghazi',      country: 'Libya',     lat: 32.0968,  lon: 20.2695, region: 'africa', sources: ['notam'] },
+  { iata: 'KRT', icao: 'HSSK', name: 'Khartoum International',       city: 'Khartoum',      country: 'Sudan',     lat: 15.5895,  lon: 32.5532, region: 'africa', sources: ['notam'] },
 ];
 
 // Derived per-source views (built once at module load)
-const AVIATIONSTACK_LIST = AIRPORTS.filter(a => a.sources.includes('aviationstack'));
+export const AVIATIONSTACK_LIST = AIRPORTS.filter(a => a.sources.includes('aviationstack'));
 const FAA_LIST           = AIRPORTS.filter(a => a.sources.includes('faa')).map(a => a.iata);
 const NOTAM_LIST         = AIRPORTS.filter(a => a.sources.includes('notam')).map(a => a.icao);
 const AVIATIONSTACK_IATAS = new Set(AVIATIONSTACK_LIST.map(a => a.iata));
 const FAA_IATAS = new Set(FAA_LIST);
 
-// iata → aviationstack-enriched meta (for building AirportDelayAlert envelopes
-// with coordinates — aviationstack rows are the only ones with lat/lon).
+// iata → aviationstack-enriched meta (for building AirportDelayAlert envelopes).
 const AIRPORT_META = Object.fromEntries(AVIATIONSTACK_LIST.map(a => [a.iata, a]));
 
 // iata → FAA-row meta (icao/name/city/country for alert envelopes). NOTAM-
@@ -300,11 +348,15 @@ const SEVERITY_MAP = {
 
 const AVIATION_BATCH_CONCURRENCY = 10;
 const AVIATION_MIN_FLIGHTS_FOR_CLOSURE = 10;
-const RESOLVED_STATUSES = new Set(['cancelled', 'landed', 'active', 'arrived', 'diverted']);
+// Universal aviation delay threshold (FAA/Eurocontrol/ICAO): departures within
+// 14 minutes of schedule are on-time; normal pushback/taxi deltas must not
+// inflate delayedFlightsPct (#11890).
+const AVIATION_MIN_DELAY_MINUTES = 15;
+const DEPARTED_STATUSES = new Set(['landed', 'active', 'arrived', 'diverted']);
 
-// ─── Inline Upstash helpers (LPUSH + SETNX + GET/SET) ────────────────────────
+// ─── Inline Upstash helpers (EVAL + LPUSH + GET/SET) ─────────────────────────
 // These aren't in _seed-utils.mjs (which focuses on SET/GET/EXPIRE). Pattern
-// mirrors ais-relay.cjs upstashLpush/upstashSetNx/upstashSet/upstashGet so the
+// mirrors ais-relay.cjs upstashEval/upstashLpush/upstashSet/upstashGet so the
 // notification queue + prev-state reads speak the same wire protocol.
 
 async function upstashCommand(cmd) {
@@ -315,7 +367,7 @@ async function upstashCommand(cmd) {
     body: JSON.stringify(cmd),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!resp.ok) throw new Error(`Upstash ${cmd[0]} failed: HTTP ${resp.status}`);
+  if (!resp.ok) throw Object.assign(new Error(`Upstash ${cmd[0]} failed: HTTP ${resp.status}`), { status: resp.status });
   return resp.json();
 }
 
@@ -344,12 +396,34 @@ async function upstashSet(key, value, ttlSeconds) {
   } catch { return false; }
 }
 
-async function upstashSetNx(key, value, ttlSeconds) {
+// Queue the event and claim its dedup key in one step, so a held key always
+// means the event was queued. The token makes the second attempt safe when the
+// first one ran but its reply was lost. 'error' means Redis refused the script
+// both times and nobody holds the key; 'unknown' means it may have run.
+async function upstashClaimAndPush(dedupKey, msg, ttlSeconds) {
+  const token = randomUUID();
+  const command = ['EVAL', CLAIM_AND_PUSH_NOTIFICATION_SCRIPT, '2', dedupKey, 'wm:events:queue', msg, String(ttlSeconds), token];
+  let refusals = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { result } = await upstashCommand(command);
+      if (result === 'OK') return 'new';
+      if (result === 'DUP') return 'duplicate';
+    } catch (e) {
+      // docker/redis-rest-proxy.mjs answers 500 to a script it does not allow.
+      // A gateway error (502 and up) says nothing about whether Redis ran it.
+      if (e?.status && e.status < 502) refusals++;
+    }
+  }
+  if (refusals < 2) return 'unknown';
+  // The proxy also answers 500 when Redis ran the script and the reply was lost.
+  // The key tells the two apart.
   try {
-    const serialized = typeof value === 'string' ? value : JSON.stringify(value);
-    const result = await upstashCommand(['SET', key, serialized, 'NX', 'EX', String(ttlSeconds)]);
-    return classifySetNxResult(result?.result);
-  } catch { return 'error'; }
+    const { result: held } = await upstashCommand(['GET', dedupKey]);
+    if (held === null) return 'error';
+    if (held === undefined) return 'unknown';
+    return held === token ? 'new' : 'duplicate';
+  } catch { return 'unknown'; }
 }
 
 async function upstashLpush(key, value) {
@@ -368,9 +442,13 @@ async function upstashDel(key) {
 }
 
 // ─── Notification publishing ─────────────────────────────────────────────────
-// Mirrors ais-relay.cjs::publishNotificationEvent: LPUSH the event onto
-// wm:events:queue, guarded by a SETNX dedup key (TTL = dedupTtl). On LPUSH
-// failure, rollback the dedup key so the next run can retry.
+// Mirrors ais-relay.cjs::publishNotificationEvent: one EVAL queues the event on
+// wm:events:queue and claims its dedup key (TTL = dedupTtl). If Redis refuses
+// that EVAL, high and critical events are pushed first and claimed after. If it does not
+// answer, nothing more is pushed: the next run asks again, and the key tells it
+// whether the event was queued. Returns 'queued' when this call queued the event,
+// 'duplicate' when an earlier one did, and false when it is not known to be
+// queued; callers retry on false (#12806).
 
 function notifyHash(str) {
   let h = 0;
@@ -379,34 +457,43 @@ function notifyHash(str) {
 }
 
 async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800 }) {
+  if (!notificationDedup.notificationQueueingEnabled()) return false;
   try {
     const variantSuffix = variant ? `:${variant}` : '';
     const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);
     const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifyHash(dedupMaterial)}`;
-    const dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
+    const normalizedSeverity = notificationDedup.normalizeNotificationSeverity(severity);
+    const msg = JSON.stringify({ eventType, payload, severity: normalizedSeverity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
+    const dedupResult = await upstashClaimAndPush(dedupKey, msg, dedupTtl);
+    if (dedupResult === 'unknown') {
+      console.warn(`[Notify] No answer from Redis for ${eventType}, retrying next run: ${String(payload.title ?? '').slice(0, 60)}`);
+      return false;
+    }
     const dedupDecision = recordDedupOutcome(dedupResult, {
       surface: 'seed-aviation',
       eventType,
-      severity,
+      severity: normalizedSeverity,
       fallbackKey: dedupKey,
       fallbackTtlSeconds: dedupTtl,
       emitTelemetry: ({ line }) => console.warn(line),
     });
     if (!dedupDecision.shouldPublish) {
-      if (!dedupDecision.isDuplicate) return;
+      if (!dedupDecision.isDuplicate) return false;
       console.log(`[Notify] Dedup hit — ${eventType}: ${String(payload.title ?? '').slice(0, 60)}`);
-      return;
+      return 'duplicate';
     }
-    const msg = JSON.stringify({ eventType, payload, severity: dedupDecision.severity, ...(variant ? { variant } : {}), publishedAt: Date.now() });
-    const ok = await upstashLpush('wm:events:queue', msg);
-    if (ok) {
+    const pushedDirectly = dedupResult !== 'new' && await upstashLpush('wm:events:queue', msg);
+    if (pushedDirectly) await upstashSet(dedupKey, '1', dedupTtl);
+    if (dedupResult === 'new' || pushedDirectly) {
       console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
-    } else {
-      console.warn(`[Notify] LPUSH failed for ${eventType} — rolling back dedup key`);
-      await upstashDel(dedupKey);
+      return 'queued';
     }
+    console.warn(`[Notify] LPUSH failed for ${eventType}`);
+    releaseFailOpenFallback(dedupKey);
+    return false;
   } catch (e) {
     console.warn(`[Notify] publishNotificationEvent error (${eventType}):`, e?.message || e);
+    return false;
   }
 }
 
@@ -414,13 +501,102 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
 
 const AVIATIONSTACK_URL = 'https://api.aviationstack.com/v1/flights';
 
-function aviationDetermineSeverity(avgDelay, delayedPct) {
-  if (avgDelay >= 60 || (delayedPct && delayedPct >= 60)) return 'severe';
-  if (avgDelay >= 45 || (delayedPct && delayedPct >= 45)) return 'major';
-  if (avgDelay >= 30 || (delayedPct && delayedPct >= 30)) return 'moderate';
-  if (avgDelay >= 15 || (delayedPct && delayedPct >= 15)) return 'minor';
+// Each sweep's page per hub doubles as that hub's departure board, so
+// list-airport-flights can serve departures without a paid call of its own.
+// The request path asks for the same `dep_iata` + `limit=100` page; keep the
+// key, TTL and row fields in lockstep with DEPARTURE_BOARD_* in
+// server/worldmonitor/aviation/v1/list-airport-flights.ts.
+const DEPARTURE_BOARD_TTL = INTL_TTL;
+
+export function departureBoardKey(iata) {
+  return `aviation:avstack:departures:v1:${iata}`;
+}
+
+const BOARD_FIELDS = {
+  airline: ['iata', 'icao', 'name'],
+  departure: ['iata', 'icao', 'airport', 'timezone', 'scheduled', 'estimated', 'actual', 'gate', 'terminal', 'delay'],
+  arrival: ['iata', 'icao', 'airport', 'timezone', 'scheduled', 'estimated', 'actual'],
+  aircraft: ['icao24', 'iata'],
+};
+const CODESHARE_FIELDS = ['flight_iata', 'airline_iata', 'airline_icao', 'airline_name'];
+
+function pick(source, fields) {
+  if (!source || typeof source !== 'object') return undefined;
+  const out = {};
+  for (const field of fields) if (source[field] != null) out[field] = source[field];
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+// Keeps only the fields the request path's normalizer reads: about half the
+// bytes of a raw page, which matters at 56 boards per sweep.
+export function trimBoardRows(rows) {
+  return rows.map((row) => {
+    const out = {};
+    if (row?.flight_status != null) out.flight_status = row.flight_status;
+    const flight = pick(row?.flight, ['iata']);
+    const codeshared = pick(row?.flight?.codeshared, CODESHARE_FIELDS);
+    if (flight || codeshared) out.flight = { ...flight, ...(codeshared ? { codeshared } : {}) };
+    for (const [section, fields] of Object.entries(BOARD_FIELDS)) {
+      const picked = pick(row?.[section], fields);
+      if (picked) out[section] = picked;
+    }
+    return out;
+  });
+}
+
+// One SET per board: a full sweep is ~3.4 MB, too large for one pipeline body.
+// A failed write only costs the request path a paid call, so it never fails
+// the intl publish.
+export async function writeDepartureBoards(boards, fetchFn = (...args) => globalThis.fetch(...args)) {
+  if (boards.length === 0) return;
+  const { url, token } = getRedisCredentials();
+  const results = await Promise.allSettled(boards.map(async ({ iata, fetchedAt, rows }) => {
+    const resp = await fetchFn(`${url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': CHROME_UA },
+      body: JSON.stringify([['SET', departureBoardKey(iata), JSON.stringify({ fetchedAt, rows }), 'EX', DEPARTURE_BOARD_TTL]]),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    // Upstash reports a rejected command inside an HTTP 200 body.
+    const [reply] = await resp.json();
+    if (reply?.result !== 'OK') throw new Error(reply?.error || 'SET not acknowledged');
+  }));
+  const failed = results.filter((r) => r.status === 'rejected').length;
+  console.log(`[Intl] departure boards written: ${boards.length - failed}/${boards.length}`);
+}
+
+// Delay severity from the average delay of the delayed flights, with the
+// delayed share only able to lift a band when the delays themselves are
+// material and the sample is big enough to mean something (#10873, #3936).
+// The old rule let the share alone reach 'severe' (a critical notification):
+// "GRU: Avg 28min delay, 100% delayed" and "BOG: 20 min delay" both went out
+// as critical. Severe now needs an hour's average delay on at least
+// AVIATION_SEVERE_MIN_DELAYED_PCT of flights (a handful of very late flights,
+// "URC: Avg 144min delay, 7% delayed", is major); major needs 45 minutes, or
+// 30 minutes on most flights. A sample under AVIATION_MIN_FLIGHTS_FOR_CLOSURE
+// flights is capped at moderate.
+const AVIATION_SEVERE_MIN_DELAYED_PCT = 20;
+export function aviationDetermineSeverity(avgDelay, delayedPct, sampleSize = AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
+  const enoughFlights = sampleSize >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE;
+  const pct = Number.isFinite(delayedPct) ? delayedPct : 0;
+  if (enoughFlights && avgDelay >= 60 && pct >= AVIATION_SEVERE_MIN_DELAYED_PCT) return 'severe';
+  if (enoughFlights && (avgDelay >= 45 || (avgDelay >= 30 && pct >= 60))) return 'major';
+  if (avgDelay >= 30 || (avgDelay >= 15 && pct >= 45)) return 'moderate';
+  if (avgDelay >= 15 || (enoughFlights && pct >= 30)) return 'minor';
   return 'normal';
 }
+
+// AviationStack answers a rejected key with HTTP 401/403 or one of these error
+// codes. They are configuration errors, not provider outages, so they must not
+// ride out on last-good with exit 0 (see fetchIntl).
+const AVIATIONSTACK_AUTH_ERROR_CODES = new Set([
+  'invalid_access_key',
+  'missing_access_key',
+  'inactive_user',
+  'function_access_restricted',
+  'https_access_restricted',
+]);
 
 async function fetchAviationStackSingle(
   apiKey,
@@ -429,8 +605,11 @@ async function fetchAviationStackSingle(
   logger = console,
 ) {
   const { iata } = airport;
-  const today = new Date().toISOString().slice(0, 10);
-  const url = `${AVIATIONSTACK_URL}?access_key=${apiKey}&dep_iata=${iata}&flight_date=${today}&limit=100`;
+  // No flight_date: AviationStack then answers for the hub's local day, which a
+  // UTC date misses whenever the two differ (HND before 09:00 local got the
+  // previous evening). It is also the exact query list-airport-flights issues,
+  // so this page can stand in for that paid call.
+  const url = `${AVIATIONSTACK_URL}?access_key=${apiKey}&dep_iata=${iata}&limit=100`;
   try {
     const resp = await fetchFn(url, {
       headers: { 'User-Agent': CHROME_UA },
@@ -438,15 +617,30 @@ async function fetchAviationStackSingle(
     });
     if (!resp.ok) {
       logger.warn(`[Aviation] ${iata}: HTTP ${resp.status}`);
-      return { iata, status: 'failed', alert: null, flightCount: 0 };
+      const authFailed = resp.status === 401 || resp.status === 403;
+      return { iata, status: 'failed', alert: null, flightCount: 0, authFailed };
     }
     const json = await resp.json();
     if (json.error) {
       logger.warn(`[Aviation] ${iata}: ${json.error.message}`);
-      return { iata, status: 'failed', alert: null, flightCount: 0 };
+      const authFailed = AVIATIONSTACK_AUTH_ERROR_CODES.has(json.error.code);
+      return { iata, status: 'failed', alert: null, flightCount: 0, authFailed };
     }
-    const flights = Array.isArray(json?.data) ? json.data : [];
+    const rows = Array.isArray(json?.data) ? json.data : [];
+    const flights = operatingFlights(rows);
     if (flights.length === 0) {
+      const dataType = json.data === undefined ? 'missing'
+        : json.data === null ? 'null' : Array.isArray(json.data) ? 'array' : typeof json.data;
+      const pagination = Object.fromEntries(['limit', 'offset', 'count', 'total'].map(key => {
+        const value = json.pagination?.[key];
+        return [key, Number.isSafeInteger(value) && value >= 0 ? value : null];
+      }));
+      logger.warn(JSON.stringify({
+        event: 'aviationstack_omission', iata, requestLimit: 100,
+        httpStatus: resp.status, dataType,
+        rawCount: Array.isArray(json.data) ? json.data.length : null,
+        operatingCount: flights.length, pagination,
+      }));
       logger.warn(`[Aviation] ${iata}: provider omitted hub (0 flight records)`);
       return { iata, status: 'omitted', alert: null, flightCount: 0 };
     }
@@ -456,10 +650,55 @@ async function fetchAviationStackSingle(
       status: alert ? 'disruption' : 'normal',
       alert,
       flightCount: flights.length,
+      board: { iata, fetchedAt: Date.now(), rows: trimBoardRows(rows) },
     };
   } catch (err) {
     logger.warn(`[Aviation] ${iata}: fetch error: ${err?.message || err}`);
     return { iata, status: 'failed', alert: null, flightCount: 0 };
+  }
+}
+
+// A codeshare row repeats its operating flight under another airline's number,
+// so rows count once per operating flight. The operating row is often not on
+// the page, and late pages can hold codeshares only, so a codeshare stands in.
+function operatingFlights(rows) {
+  const seen = new Set();
+  const operatingFirst = [...rows.filter(f => !f?.flight?.codeshared), ...rows.filter(f => f?.flight?.codeshared)];
+  return operatingFirst.filter(f => {
+    const shared = f?.flight?.codeshared;
+    const number = shared ? shared.flight_iata : f?.flight?.iata;
+    if (!number) return !shared;
+    const key = `${String(number).toUpperCase()} ${f?.departure?.scheduled ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+const zoneFormats = new Map();
+
+// AviationStack writes departure times as the airport's local wall clock with
+// a "+00:00" suffix, so the wall clock is read in the departure time zone.
+function departureMs(departure) {
+  const wall = Date.parse(departure?.scheduled ?? '');
+  const zone = departure?.timezone;
+  if (!Number.isFinite(wall) || !zone) return wall;
+  try {
+    if (!zoneFormats.has(zone)) {
+      zoneFormats.set(zone, new Intl.DateTimeFormat('en-US', {
+        timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: 'numeric', minute: 'numeric', second: 'numeric',
+      }));
+    }
+    const offsetAt = (at) => {
+      const p = Object.fromEntries(zoneFormats.get(zone).formatToParts(at).map(({ type, value }) => [type, Number(value)]));
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - at;
+    };
+    // The offset at the wall clock read as UTC can be the other side of a
+    // clock change, so take it again at the first estimate of the departure.
+    return wall - offsetAt(wall - offsetAt(wall));
+  } catch {
+    return wall;
   }
 }
 
@@ -468,23 +707,54 @@ function aviationAggregateFlights(iata, flights) {
   const meta = AIRPORT_META[iata];
   if (!meta) return null;
 
-  let delayed = 0, cancelled = 0, totalDelay = 0, resolved = 0;
+  // The cancellation rate is measured over flights that were due by now
+  // (scheduled departure passed, or already departed), so future 'scheduled'
+  // rows do not dilute a mid-day closure (#1209). It must not be measured over
+  // "resolved" rows: AviationStack's first page for a busy hub is the day's
+  // LATEST departures, so a page with no departed flight left only advance
+  // cancellations as "resolved" — cancelled/cancelled = 100%, and RUH read as
+  // closed (22/22) after it reopened. Delays are counted over the same flights
+  // as the denominator; counting every row against a resolved-only total once
+  // reported "179% delayed". Too few due flights → the whole page, which only
+  // shows a closure: advance cancellations in the day's last hours are schedule
+  // changes, and RUH read "67% flights cancelled" from one such page. Delays
+  // are likewise gated on `fromDue`: during night curfews or before the morning
+  // wave, AviationStack populates departure.delay on future scheduled rows
+  // (with estimated === scheduled and no actuals), turning quiet hubs into
+  // false alerts (#11890).
+  const now = Date.now();
+  const page = { flights: 0, cancelled: 0, delayed: 0, totalDelay: 0 };
+  const dueOnly = { flights: 0, cancelled: 0, delayed: 0, totalDelay: 0 };
   for (const f of flights) {
-    if (RESOLVED_STATUSES.has(f.flight_status || '')) resolved++;
-    if (f.flight_status === 'cancelled') cancelled++;
-    if (f.departure?.delay && f.departure.delay > 0) {
-      delayed++;
-      totalDelay += f.departure.delay;
+    const status = f.flight_status || '';
+    const scheduledAt = departureMs(f.departure);
+    const isDue = DEPARTED_STATUSES.has(status) || (Number.isFinite(scheduledAt) && scheduledAt <= now);
+    const delay = f.departure?.delay >= AVIATION_MIN_DELAY_MINUTES ? f.departure.delay : 0;
+    for (const bucket of isDue ? [page, dueOnly] : [page]) {
+      bucket.flights++;
+      if (status === 'cancelled') bucket.cancelled++;
+      if (delay >= AVIATION_MIN_DELAY_MINUTES) {
+        bucket.delayed++;
+        bucket.totalDelay += delay;
+      }
     }
   }
 
-  const total = resolved >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE ? resolved : flights.length;
-  const cancelledPct = (cancelled / total) * 100;
+  const fromDue = dueOnly.flights >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE;
+  const sample = fromDue ? dueOnly : page;
+  const { flights: total, cancelled, delayed, totalDelay } = sample;
+  const closed = cancelled / total >= 0.8 && total >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE;
+  // get-airport-ops-summary rebuilds the cancellation rate from the alert, so
+  // cancellations that set no level here are not reported either.
+  const cancelledCount = fromDue || closed ? cancelled : 0;
+  const cancelledPct = (cancelledCount / total) * 100;
   const delayedPct = (delayed / total) * 100;
-  const avgDelay = delayed > 0 ? Math.round(totalDelay / delayed) : 0;
+  // Classify on the exact average; round only for display (59.5 min is not an hour).
+  const exactAvgDelay = delayed > 0 ? totalDelay / delayed : 0;
+  const avgDelay = Math.round(exactAvgDelay);
 
   let severity, delayType, reason;
-  if (cancelledPct >= 80 && total >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
+  if (closed) {
     severity = 'severe'; delayType = 'closure';
     reason = 'Airport closure / airspace restrictions';
   } else if (cancelledPct >= 50 && total >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
@@ -496,9 +766,9 @@ function aviationAggregateFlights(iata, flights) {
   } else if (cancelledPct >= 10 && total >= AVIATION_MIN_FLIGHTS_FOR_CLOSURE) {
     severity = 'minor'; delayType = 'general';
     reason = `${Math.round(cancelledPct)}% flights cancelled`;
-  } else if (avgDelay > 0) {
-    severity = aviationDetermineSeverity(avgDelay, delayedPct);
-    delayType = avgDelay >= 60 ? 'ground_delay' : 'general';
+  } else if (fromDue && avgDelay > 0) {
+    severity = aviationDetermineSeverity(exactAvgDelay, delayedPct, total);
+    delayType = exactAvgDelay >= 60 ? 'ground_delay' : 'general';
     reason = `Avg ${avgDelay}min delay, ${Math.round(delayedPct)}% delayed`;
   } else {
     return null;
@@ -518,7 +788,7 @@ function aviationAggregateFlights(iata, flights) {
     severity: SEVERITY_MAP[severity] || 'FLIGHT_DELAY_SEVERITY_NORMAL',
     avgDelayMinutes: avgDelay,
     delayedFlightsPct: Math.round(delayedPct),
-    cancelledFlights: cancelled,
+    cancelledFlights: cancelledCount,
     totalFlights: total,
     reason,
     source: 'FLIGHT_DELAY_SOURCE_AVIATIONSTACK',
@@ -534,13 +804,14 @@ export async function seedIntlDelays({
 } = {}) {
   if (!apiKey) {
     logger.log('[Intl] No AVIATIONSTACK_API key — skipping');
-    return { alerts: [], coverage: [], healthy: false, skipped: true };
+    return { alerts: [], coverage: [], boards: [], healthy: false, skipped: true };
   }
 
   const t0 = Date.now();
   const alerts = [];
   const coverage = [];
-  let succeeded = 0, failed = 0, omitted = 0;
+  const boards = [];
+  let succeeded = 0, failed = 0, omitted = 0, authFailed = 0;
 
   for (let i = 0; i < airports.length; i += AVIATION_BATCH_CONCURRENCY) {
     const chunk = airports.slice(i, i + AVIATION_BATCH_CONCURRENCY);
@@ -556,10 +827,12 @@ export async function seedIntlDelays({
           flightCount: r.value.flightCount,
           updatedAt: Date.now(),
         });
+        if (r.value.authFailed) authFailed++;
         if (r.value.status === 'failed') failed++;
         else if (r.value.status === 'omitted') omitted++;
         else succeeded++;
         if (r.value.alert) alerts.push(r.value.alert);
+        if (r.value.board) boards.push(r.value.board);
       } else {
         failed++;
         coverage.push({ iata: chunk[j].iata, status: 'failed', flightCount: 0, updatedAt: Date.now() });
@@ -570,7 +843,7 @@ export async function seedIntlDelays({
   const unavailable = failed + omitted;
   const healthy = airports.length < 5 || unavailable <= succeeded;
   logger.log(`[Intl] ${alerts.length} alerts (${succeeded} covered, ${omitted} omitted, ${failed} failed, healthy: ${healthy}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { alerts, coverage, healthy, skipped: false };
+  return { alerts, coverage, boards, healthy, skipped: false, authFailed };
 }
 
 export async function runChinaAviationStackSmoke({
@@ -618,7 +891,20 @@ function faaSeverityFromAvg(avgDelay) {
   return 'normal';
 }
 
-function parseFaaXml(text) {
+// FAA durations are prose ("2 hours and 18 minutes", "45 minutes", "1 hour").
+// parseInt alone reads "3 hours and 1 minute" as 3 minutes.
+export function parseFaaDurationMinutes(s, fallback) {
+  if (!s) return fallback;
+  const h = s.match(/(\d+)\s*hours?/i);
+  const m = s.match(/(\d+)\s*min/i);
+  if (!h && !m) {
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  return (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0);
+}
+
+export function parseFaaXml(text) {
   const delays = new Map();
   const parseTag = (xml, tag) => {
     const re = new RegExp(`<${tag}>(.*?)</${tag}>`, 'gs');
@@ -635,7 +921,7 @@ function parseFaaXml(text) {
   for (const gd of parseTag(text, 'Ground_Delay')) {
     const arpt = getVal(gd, 'ARPT');
     if (arpt) {
-      delays.set(arpt, { airport: arpt, reason: getVal(gd, 'Reason') || 'Ground delay', avgDelay: parseInt(getVal(gd, 'Avg') || '30', 10), type: 'ground_delay' });
+      delays.set(arpt, { airport: arpt, reason: getVal(gd, 'Reason') || 'Ground delay', avgDelay: parseFaaDurationMinutes(getVal(gd, 'Avg'), 30), type: 'ground_delay' });
     }
   }
   for (const gs of parseTag(text, 'Ground_Stop')) {
@@ -649,14 +935,17 @@ function parseFaaXml(text) {
     if (arpt) {
       const existing = delays.get(arpt);
       if (!existing || existing.type !== 'ground_stop') {
-        const min = parseInt(getVal(d, 'Min') || '15', 10);
-        const max = parseInt(getVal(d, 'Max') || '30', 10);
+        const min = parseFaaDurationMinutes(getVal(d, 'Min'), 15);
+        const max = parseFaaDurationMinutes(getVal(d, 'Max'), 30);
         delays.set(arpt, { airport: arpt, reason: getVal(d, 'Reason') || 'Delays', avgDelay: Math.round((min + max) / 2), type: parseDelayTypeFromReason(getVal(d, 'Reason') || '') });
       }
     }
   }
   for (const ac of parseTag(text, 'Airport')) {
     const arpt = getVal(ac, 'ARPT');
+    // The FAA lists LAX, SAN and LAS here all year for a NOTAM that only
+    // closes them to non-scheduled transient GA. Airline service runs.
+    if (NARROW_CLOSURE_TEXT.test(getVal(ac, 'Reason').toUpperCase())) continue;
     if (arpt && FAA_LIST.includes(arpt)) {
       delays.set(arpt, { airport: arpt, reason: 'Airport closure', avgDelay: 120, type: 'ground_stop' });
     }
@@ -664,16 +953,7 @@ function parseFaaXml(text) {
   return delays;
 }
 
-async function seedFaaDelays() {
-  const t0 = Date.now();
-  const resp = await fetch(FAA_URL, {
-    headers: { Accept: 'application/xml', 'User-Agent': CHROME_UA },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!resp.ok) throw new Error(`FAA HTTP ${resp.status}`);
-  const xml = await resp.text();
-  const faaDelays = parseFaaXml(xml);
-
+export function buildFaaAlerts(faaDelays) {
   const alerts = [];
   for (const iata of FAA_LIST) {
     const d = faaDelays.get(iata);
@@ -686,7 +966,7 @@ async function seedFaaDelays() {
       name: meta?.name ?? iata,
       city: meta?.city ?? '',
       country: meta?.country ?? 'USA',
-      location: { latitude: 0, longitude: 0 }, // FAA rows have no lat/lon in the registry
+      location: { latitude: meta.lat, longitude: meta.lon },
       region: 'AIRPORT_REGION_AMERICAS',
       delayType: `FLIGHT_DELAY_TYPE_${d.type.toUpperCase()}`,
       severity: `FLIGHT_DELAY_SEVERITY_${faaSeverityFromAvg(d.avgDelay).toUpperCase()}`,
@@ -699,7 +979,66 @@ async function seedFaaDelays() {
       updatedAt: Date.now(),
     });
   }
-  console.log(`[FAA] ${alerts.length} alerts in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  return alerts;
+}
+
+// The whole body must be one well-formed AIRPORT_STATUS_INFORMATION element,
+// optionally after an XML declaration. Even a quiet feed has it (with just
+// Update_Time), so an HTML page, a body cut off before the closing tag, or one
+// with an unclosed element inside is a failure and not "no delays".
+export function isFaaStatusXml(text) {
+  const body = (text || '').trim().replace(/^<\?xml[^>]*\?>\s*/i, '');
+  return /^<AIRPORT_STATUS_INFORMATION[\s>]/.test(body)
+    && body.endsWith('</AIRPORT_STATUS_INFORMATION>')
+    && XMLValidator.validate(body) === true;
+}
+
+function describeFetchError(err) {
+  const cause = err?.cause?.code || err?.cause?.message;
+  return `${err?.message || err}${cause ? ` (${cause})` : ''}`;
+}
+
+// nasstatus.faa.gov sits behind Akamai, which refuses some egress IPs: Railway
+// saw "fetch failed" on 15 of 16 ticks from 2026-11-25 19:33Z to 02:33Z, and a
+// blocked IP can also get the "Access Denied" page as a 403 or a 200. Any
+// direct failure is retried once through the seeders' residential proxy.
+export async function fetchFaaStatusXml({
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  proxyAuth = resolveProxyForConnect(),
+  proxyFetchRaw = httpsProxyFetchRaw,
+} = {}) {
+  let directError;
+  try {
+    const resp = await fetchImpl(FAA_URL, {
+      headers: { Accept: 'application/xml', 'User-Agent': CHROME_UA },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await resp.text();
+    if (!resp.ok) directError = `HTTP ${resp.status}`;
+    else if (!isFaaStatusXml(text)) directError = 'not FAA status XML';
+    else return { xml: text, via: 'direct' };
+  } catch (err) {
+    directError = describeFetchError(err);
+  }
+  if (!proxyAuth) throw new Error(`FAA direct: ${directError}; no proxy configured`);
+  let proxyError;
+  try {
+    const { buffer } = await proxyFetchRaw(FAA_URL, proxyAuth, { accept: 'application/xml', timeoutMs: 20_000 });
+    const text = buffer.toString('utf8');
+    if (isFaaStatusXml(text)) return { xml: text, via: 'proxy', directError };
+    proxyError = 'not FAA status XML';
+  } catch (err) {
+    proxyError = redactProxyCredentials(describeFetchError(err));
+  }
+  throw new Error(`FAA direct: ${directError}; proxy: ${proxyError}`);
+}
+
+async function seedFaaDelays() {
+  const t0 = Date.now();
+  const { xml, via, directError } = await fetchFaaStatusXml();
+  if (directError) console.warn(`[FAA] direct fetch failed (${directError}) — used proxy`);
+  const alerts = buildFaaAlerts(parseFaaXml(xml));
+  console.log(`[FAA] ${alerts.length} alerts via ${via} in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   return { alerts };
 }
 
@@ -708,61 +1047,45 @@ async function seedFaaDelays() {
 const ICAO_NOTAM_URL = 'https://dataservices.icao.int/api/notams-realtime-list';
 const NOTAM_CLOSURE_QCODES = new Set(['FA', 'AH', 'AL', 'AW', 'AC', 'AM']);
 // Restrictions: NOTAM Q-codes RA (restricted area) and RO (overfly prohibited)
-// + restricted code45s and text patterns. Mirrors NOTAM_RESTRICTION_QCODES +
-// the restriction-text regex in server/worldmonitor/aviation/v1/_shared.ts:29,
-// :440-444 — keep in lockstep so seeded NOTAM data matches the live RPC's
-// classifier.
 const NOTAM_RESTRICTION_QCODES = new Set(['RA', 'RO']);
 
-// Returns: Array of NOTAMs on success, null on quota exhaustion, [] on other errors.
-async function fetchIcaoNotams() {
-  const apiKey = process.env.ICAO_API_KEY;
-  if (!apiKey) return [];
+// Returns the NOTAM array only for a real JSON-array answer. Every other outcome
+// — quota ("Reach call limit"), non-2xx (the retired route answers 404 "Invalid
+// API Call"), an HTML challenge, bad or non-array JSON, a timeout, a network
+// error — throws, so the side-car keeps last-good instead of publishing an
+// empty closure list as a fresh observation.
+async function fetchIcaoNotams(apiKey) {
   const locations = NOTAM_LIST.join(',');
-  const url = `${ICAO_NOTAM_URL}?api_key=${apiKey}&format=json&locations=${locations}`;
-  try {
-    const resp = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(30_000),
-    });
-    const body = await resp.text();
-    if (/reach call limit/i.test(body) || /quota.?exceed/i.test(body)) {
-      console.warn('[NOTAM] ICAO quota exhausted ("Reach call limit")');
-      return null;
-    }
-    if (!resp.ok) {
-      console.warn(`[NOTAM] ICAO HTTP ${resp.status}`);
-      return [];
-    }
-    const ct = resp.headers.get('content-type') || '';
-    if (ct.includes('text/html')) {
-      console.warn('[NOTAM] ICAO returned HTML (challenge page)');
-      return [];
-    }
-    try {
-      const data = JSON.parse(body);
-      return Array.isArray(data) ? data : [];
-    } catch {
-      console.warn('[NOTAM] Invalid JSON from ICAO');
-      return [];
-    }
-  } catch (err) {
-    console.warn(`[NOTAM] Fetch error: ${err?.message || err}`);
-    return [];
+  const url = `${ICAO_NOTAM_URL}?api_key=${encodeURIComponent(apiKey)}&format=json&locations=${locations}`;
+  const resp = await fetch(url, {
+    headers: { 'User-Agent': CHROME_UA },
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = await resp.text();
+  if (/reach call limit/i.test(body) || /quota.?exceed/i.test(body)) {
+    throw new Error(`ICAO quota exhausted (HTTP ${resp.status} "Reach call limit")`);
   }
+  if (!resp.ok) throw new Error(`ICAO HTTP ${resp.status}: ${body.slice(0, 120)}`);
+  const ct = resp.headers.get('content-type') || '';
+  if (ct.includes('text/html')) throw new Error('ICAO returned HTML (challenge page)');
+  let data;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    throw new Error('ICAO returned invalid JSON');
+  }
+  if (!Array.isArray(data)) throw new Error(`ICAO returned non-array JSON: ${body.slice(0, 120)}`);
+  return data;
 }
 
 async function seedNotamClosures() {
-  if (!process.env.ICAO_API_KEY) {
+  const apiKey = process.env.ICAO_API_KEY;
+  if (!apiKey) {
     console.log('[NOTAM] No ICAO_API_KEY — skipping');
-    return { closedIcaos: [], restrictedIcaos: [], reasons: {}, quotaExhausted: false, skipped: true };
+    return { closedIcaos: [], restrictedIcaos: [], reasons: {}, skipped: true };
   }
   const t0 = Date.now();
-  const notams = await fetchIcaoNotams();
-  if (notams === null) {
-    // Quota exhausted — don't blank the key; signal upstream to touch TTL.
-    return { closedIcaos: [], restrictedIcaos: [], reasons: {}, quotaExhausted: true, skipped: false };
-  }
+  const notams = await fetchIcaoNotams(apiKey);
 
   const now = Math.floor(Date.now() / 1000);
   const closedSet = new Set();
@@ -795,7 +1118,7 @@ async function seedNotamClosures() {
   const closedIcaos = [...closedSet];
   const restrictedIcaos = [...restrictedSet];
   console.log(`[NOTAM] ${notams.length} raw NOTAMs, ${closedIcaos.length} closures, ${restrictedIcaos.length} restrictions in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { closedIcaos, restrictedIcaos, reasons, quotaExhausted: false, skipped: false };
+  return { closedIcaos, restrictedIcaos, reasons, skipped: false };
 }
 
 // ─── Section 4: Aviation RSS news prewarmer ──────────────────────────────────
@@ -812,29 +1135,32 @@ const AVIATION_RSS_FEEDS = [
   { url: 'https://www.aviationweek.com/rss',      name: 'Aviation Week' },
 ];
 
+const xmlParser = new XMLParser({ ignoreAttributes: true });
+
 function parseRssItems(xml, sourceName) {
   try {
-    const items = [];
-    const itemRegex = /<item[\s>]([\s\S]*?)<\/item>/gi;
-    let match;
-    while ((match = itemRegex.exec(xml)) !== null) {
-      const block = match[1];
-      const title = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() || '';
-      const link = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i)?.[1]?.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() || '';
-      const pubDate = block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i)?.[1]?.trim() || '';
-      const desc = block.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1]?.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim() || '';
-      if (title && link) items.push({ title, link, pubDate, description: desc, _source: sourceName });
-    }
-    return items.slice(0, 30);
+      const parsed = xmlParser.parse(xml);
+      const channel = parsed?.rss?.channel ?? parsed?.feed ?? {};
+      const rawItems = Array.isArray(channel.item) ? channel.item
+          : channel.item ? [channel.item]
+              : Array.isArray(channel.entry) ? channel.entry
+                  : channel.entry ? [channel.entry] : [];
+
+      // Bound matching text and serialized records: 270 x 3KiB stays below the local cache limit.
+      return rawItems.slice(0, 30).map((item) => ({
+          title: String(item?.title ?? '').trim().slice(0, 512),
+          link: typeof (item?.link ?? item?.guid) === 'string' ? (item.link ?? item.guid).trim() : '',
+          pubDate: String(item?.pubDate ?? item?.published ?? item?.updated ?? '').trim().slice(0, 128),
+          description: String(item?.description ?? item?.summary ?? item?.content ?? '').trim().slice(0, 2048),
+          _source: sourceName,
+      })).filter(item => item.link.length > 0 && item.link.length <= 2048 && new TextEncoder().encode(JSON.stringify(item)).byteLength <= 3072);
   } catch {
-    return [];
+      return [];
   }
 }
 
-async function seedAviationNews() {
+export async function seedAviationNews() {
   const t0 = Date.now();
-  const now = Date.now();
-  const cutoff = now - 24 * 60 * 60 * 1000;
   const allItems = [];
   await Promise.allSettled(
     AVIATION_RSS_FEEDS.map(async (feed) => {
@@ -850,28 +1176,35 @@ async function seedAviationNews() {
     }),
   );
 
-  const items = allItems.map((item) => {
-    let publishedAt = 0;
-    if (item.pubDate) try { publishedAt = new Date(item.pubDate).getTime(); } catch { /* skip */ }
-    if (publishedAt && publishedAt < cutoff) return null;
-    const snippet = (item.description || '').replace(/<[^>]+>/g, '').slice(0, 200);
-    return {
-      id: Buffer.from(item.link).toString('base64').slice(0, 32),
-      title: item.title, url: item.link, sourceName: item._source,
-      publishedAt: publishedAt || now, snippet, matchedEntities: [], imageUrl: '',
-    };
-  }).filter(Boolean).sort((a, b) => b.publishedAt - a.publishedAt);
-  console.log(`[News] ${items.length} articles from ${AVIATION_RSS_FEEDS.length} feeds in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { items };
+  console.log(`[News] ${allItems.length} articles from ${AVIATION_RSS_FEEDS.length} feeds in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  return { items: allItems };
 }
 
 // ─── Section 5: Notification dispatch ────────────────────────────────────────
 // Aviation: new entries into severe/major state trigger an aviation_closure notification.
+// FAA reasons are terse ("equipment / outage"), so the title names the program.
+const FAA_DELAY_TYPE_LABEL = {
+  FLIGHT_DELAY_TYPE_GROUND_STOP: 'Ground stop',
+  FLIGHT_DELAY_TYPE_GROUND_DELAY: 'Ground delay program',
+};
+function faaNotifyReason(a) {
+  const label = FAA_DELAY_TYPE_LABEL[a.delayType];
+  if (!label || /clos/i.test(a.reason)) return a.reason;
+  return `${label}: ${a.reason}`;
+}
+const severeBand = a => (a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ? 'critical' : 'high');
+// notification-relay delivers only critical events to realtime rules, and a
+// ground stop halts every departure, so it is critical whatever its delay band.
+const faaBand = a => (a.delayType === 'FLIGHT_DELAY_TYPE_GROUND_STOP' ? 'critical' : severeBand(a));
+export const AVIATION_NOTIFY_SOURCES = {
+  intl: { prevKey: AVIATION_PREV_ALERTED_KEY, source: 'AviationStack', reason: a => a.reason, band: severeBand },
+  faa: { prevKey: FAA_PREV_ALERTED_KEY, source: 'FAA', reason: faaNotifyReason, band: faaBand },
+};
 // NOTAM:    new ICAOs in the closed-set trigger a notam_closure notification.
 // Both sources persist their prev-state to Redis so short-lived cron runs don't
 // spam on every tick.
 
-async function dispatchAviationNotifications(alerts) {
+export async function dispatchAviationNotifications(alerts, notifySource, coverage = []) {
   const severeAlerts = alerts.filter(a =>
     a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' || a.severity === 'FLIGHT_DELAY_SEVERITY_MAJOR',
   );
@@ -879,18 +1212,17 @@ async function dispatchAviationNotifications(alerts) {
   // Diffing by airport alone would filter a MAJOR->SEVERE escalation for an
   // already-alerted airport out HERE — before the severity-aware coalesce key is
   // ever reached — so the escalation would never publish (PR #4985 review P1).
-  const aviationSeverityBand = a => (a.severity === 'FLIGHT_DELAY_SEVERITY_SEVERE' ? 'critical' : 'high');
+  const aviationSeverityBand = notifySource.band;
   const aviationAlertKey = a => `${a.iata}:${aviationSeverityBand(a)}`;
-  const currentKeys = new Set(severeAlerts.filter(a => a.iata).map(aviationAlertKey));
-  const prev = await upstashGet(AVIATION_PREV_ALERTED_KEY);
-  const prevSet = new Set(Array.isArray(prev) ? prev : []);
-  const newAlerts = severeAlerts.filter(a => a.iata && !prevSet.has(aviationAlertKey(a)));
+  const byKey = new Map();
+  for (const a of severeAlerts) if (a.iata && !byKey.has(aviationAlertKey(a))) byKey.set(aviationAlertKey(a), a);
+  // A sweep can publish with some hubs unanswered. Those hubs have no alert row,
+  // which does not mean their disruption ended.
+  const unanswered = new Set(coverage.filter(hub => hub.status === 'failed' || hub.status === 'omitted').map(hub => hub.iata));
+  const isUnobserved = key => unanswered.has(key.split(':')[0]);
 
-  // Persist current set for next tick's diff (24h TTL guards restarts).
-  // Keyed by airport+severity so a later band change is seen as a new state.
-  await upstashSet(AVIATION_PREV_ALERTED_KEY, [...currentKeys], PREV_STATE_TTL);
-
-  for (const a of newAlerts.slice(0, 3)) {
+  await alertNewDisruptions(notifySource.prevKey, [...byKey.keys()], isUnobserved, (key) => {
+    const a = byKey.get(key);
     const severity = aviationSeverityBand(a);
     // Alert rows carry the registry's country NAME ('Brazil', 'China');
     // normalize so country-scoped rules can filter (#5359 — GRU/HKG/KUL/CAN
@@ -906,11 +1238,11 @@ async function dispatchAviationNotifications(alerts) {
     // read as a data-quality bug in cron logs rather than silent non-matching.
     const site = airportNotifyLocation(a);
     if (site.lat === undefined) console.warn(`[Notify] aviation_closure ${a.iata}: no coordinates on the alert row — publishing unlocated (invisible to proximity rules)`);
-    await publishNotificationEvent({
+    return publishNotificationEvent({
       eventType: 'aviation_closure',
       payload: {
-        title: `${a.iata}${a.city ? ` (${a.city})` : ''}: ${a.reason || 'Airport disruption'}`,
-        source: 'AviationStack',
+        title: `${a.iata}${a.city ? ` (${a.city})` : ''}: ${notifySource.reason(a) || 'Airport disruption'}`,
+        source: notifySource.source,
         ...(countryCode ? { countryCode } : {}),
         ...site,
         // Coalesce by airport + severity band: repeated same-band disruptions
@@ -924,17 +1256,11 @@ async function dispatchAviationNotifications(alerts) {
       variant: undefined,
       dedupTtl: 14_400, // 4h
     });
-  }
+  });
 }
 
-async function dispatchNotamNotifications(closedIcaos, reasons) {
-  const prev = await upstashGet(NOTAM_PREV_CLOSED_KEY);
-  const prevSet = new Set(Array.isArray(prev) ? prev : []);
-  const newClosures = closedIcaos.filter(icao => !prevSet.has(icao));
-
-  await upstashSet(NOTAM_PREV_CLOSED_KEY, closedIcaos, PREV_STATE_TTL);
-
-  for (const icao of newClosures.slice(0, 3)) {
+export async function dispatchNotamNotifications(closedIcaos, reasons, sourceByIcao = {}, isUnobserved = () => false) {
+  await alertNewDisruptions(NOTAM_PREV_CLOSED_KEY, closedIcaos, isUnobserved, (icao) => {
     // NOTAM rows are keyed by ICAO; resolve country through the airport
     // registry so country-scoped rules can filter (#5359). Same miss-warn
     // rationale as dispatchAviationNotifications above.
@@ -944,11 +1270,11 @@ async function dispatchNotamNotifications(closedIcaos, reasons) {
     // Same miss-warn rationale as countryCode above.
     const site = airportNotifyLocation(airport);
     if (site.lat === undefined) console.warn(`[Notify] notam_closure ${icao}: no coordinates in the airport registry — publishing unlocated (invisible to proximity rules)`);
-    await publishNotificationEvent({
+    return publishNotificationEvent({
       eventType: 'notam_closure',
       payload: {
         title: `NOTAM: ${icao} — ${reasons[icao] || 'Airport closure'}`,
-        source: 'ICAO NOTAM',
+        source: sourceByIcao[icao] || 'ICAO NOTAM',
         coalesceKey: `notam:closure:${icao}`,
         ...(countryCode ? { countryCode } : {}),
         ...site,
@@ -957,7 +1283,74 @@ async function dispatchNotamNotifications(closedIcaos, reasons) {
       variant: undefined,
       dedupTtl: 21_600, // 6h
     });
+  });
+}
+
+const MAX_ALERTS_PER_RUN = 3;
+// Saved beside the alerted identities for one that ended. If it returns while its
+// dedup key is still held, that key belongs to the earlier occurrence, so the
+// return is not recorded as alerted and alerts once the key expires.
+const ENDED_PREFIX = 'ended:';
+
+// Alert the identities in `current` that have not alerted yet, and save which
+// have. One whose publish failed, or that is past the per-run cap, is not saved
+// and is tried on the next run (#12806).
+async function alertNewDisruptions(prevKey, current, isUnobserved, publish) {
+  const active = new Set(current);
+  if (!notificationDedup.notificationQueueingEnabled()) return forgetEndedDisruptions(prevKey, active, isUnobserved);
+  const saved = await readAlertedState(prevKey);
+  if (!saved) return;
+  const next = carryAlertedState(saved, active, isUnobserved);
+  let attempts = 0;
+  for (const key of active) {
+    if (next.has(key)) continue;
+    if (attempts >= MAX_ALERTS_PER_RUN) break;
+    const outcome = await publish(key);
+    // A held key sends nothing, so it does not use up the cap.
+    if (outcome !== 'duplicate') attempts++;
+    else if (next.has(ENDED_PREFIX + key)) continue;
+    if (!outcome) continue;
+    next.add(key);
+    next.delete(ENDED_PREFIX + key);
   }
+  // Without this write, a closure that returned stays marked as ended and alerts a
+  // second time once its dedup key expires, so try twice.
+  const state = [...next];
+  if (!await upstashSet(prevKey, state, PREV_STATE_TTL)) await upstashSet(prevKey, state, PREV_STATE_TTL);
+}
+
+// Keep what is still active and what this run could not observe; mark the rest
+// as ended.
+function carryAlertedState(saved, active, isUnobserved) {
+  return new Set([...saved].map(key => (
+    key.startsWith(ENDED_PREFIX) || active.has(key) || isUnobserved(key) ? key : ENDED_PREFIX + key
+  )));
+}
+
+// The identities already alerted, or null when Redis could not be read. The
+// caller then skips the run: treating a failed read as "nothing alerted yet"
+// would repeat every open closure whose dedup key has expired.
+async function readAlertedState(prevKey) {
+  let raw;
+  try {
+    ({ result: raw } = await upstashCommand(['GET', prevKey]));
+    if (raw === undefined) throw new Error('no result in the reply');
+  } catch (e) {
+    console.warn(`[Notify] could not read ${prevKey}, alerts wait for the next run:`, e?.message || e);
+    return null;
+  }
+  let prev = null;
+  try { prev = JSON.parse(raw); } catch { /* unreadable value: start over */ }
+  return new Set(Array.isArray(prev) ? prev : []);
+}
+
+// Notifications are off (#12779). Mark disruptions that ended, so one that returns
+// after re-enabling alerts again; keep the active ones, so they do not repeat.
+// Nothing is added: a closure nobody was alerted to is still owed an alert.
+async function forgetEndedDisruptions(prevKey, active, isUnobserved) {
+  const saved = await readAlertedState(prevKey);
+  if (!saved?.size) return;
+  await upstashSet(prevKey, [...carryAlertedState(saved, active, isUnobserved)], PREV_STATE_TTL);
 }
 
 // ─── Page-load bootstrap aggregate ───────────────────────────────────────────
@@ -1011,6 +1404,16 @@ function buildUnknownOpsAlert(airport) {
     reason: 'Coverage unavailable',
     source: 'FLIGHT_DELAY_SOURCE_UNSPECIFIED',
     updatedAt: Date.now(),
+  };
+}
+
+const NOTAM_OPEN_REASON = 'Open';
+
+// The NOTAM feed carries this airport's NOTAMs and none closes or restricts it.
+function buildNotamOpenAlert(airport) {
+  return {
+    ...buildNotamAlert(airport, NOTAM_OPEN_REASON, 'normal', 'general'),
+    id: `notam-open-${airport.iata}`,
   };
 }
 
@@ -1160,6 +1563,7 @@ export function buildDelaysBootstrapPayload({
   const closedIcaos = Array.isArray(notamPayload?.closedIcaos) ? notamPayload.closedIcaos : [];
   const restrictedIcaos = Array.isArray(notamPayload?.restrictedIcaos) ? notamPayload.restrictedIcaos : [];
   const reasons = (notamPayload?.reasons && typeof notamPayload.reasons === 'object') ? notamPayload.reasons : {};
+  const notamCoveredIcaos = new Set(Array.isArray(notamPayload?.coveredIcaos) ? notamPayload.coveredIcaos : []);
 
   const allAlerts = [...faaAlerts, ...intlAlerts];
   const existingIatas = new Set(allAlerts.map(a => a.iata));
@@ -1188,6 +1592,8 @@ export function buildDelaysBootstrapPayload({
         airport,
         isFaaCovered ? 'FLIGHT_DELAY_SOURCE_FAA' : 'FLIGHT_DELAY_SOURCE_AVIATIONSTACK',
       ));
+    } else if (notamCoveredIcaos.has(airport.icao)) {
+      allAlerts.push(buildNotamOpenAlert(airport));
     } else {
       allAlerts.push(buildUnknownOpsAlert(airport));
     }
@@ -1266,48 +1672,152 @@ async function runFaaSideCar() {
     try {
       const faa = await seedFaaDelays();
       if (faa?.alerts) {
-        await writeExtraKeyWithMeta(FAA_KEY, faa, FAA_TTL, faa.alerts.length, FAA_META_KEY);
+        // One transaction: a failed seed-meta write must not leave the new data
+        // behind for the failure path to treat as the previous snapshot.
+        await writeExtraKeyWithMetaAtomically({
+          key: FAA_KEY, data: faa, ttlSeconds: FAA_TTL, recordCount: faa.alerts.length, metaKey: FAA_META_KEY,
+        });
         console.log(`[FAA] wrote ${faa.alerts.length} alerts to ${FAA_KEY}`);
+        try { await dispatchAviationNotifications(faa.alerts, AVIATION_NOTIFY_SOURCES.faa); }
+        catch (e) { console.warn(`[FAA] notify error: ${e?.message || e}`); }
       }
     } catch (err) {
-      console.warn(`[FAA] fetch/write error: ${err?.message || err} — extending TTL`);
-      try { await extendExistingTtl([FAA_KEY, FAA_META_KEY], FAA_TTL); } catch {}
+      console.warn(`[FAA] fetch/write error: ${err?.message || err}`);
+      await preserveLastGoodFaa();
     }
   });
 }
 
+// Failure path for the FAA side-car. Last-good delays keep serving only for
+// what is left of the health budget: re-extending by the full FAA_TTL on every
+// failed tick showed 2026-11-25's 19:01Z ground delays as live for 7 hours.
+// seed-meta is not touched, so health ages it into STALE_SEED on time. Past the
+// budget the key is deleted: it may still hold up to FAA_TTL from its last
+// write, and the bootstrap aggregate would keep re-dating those delays.
+async function preserveLastGoodFaa() {
+  let ageMin = null;
+  try {
+    const fetchedAt = (await upstashGet(FAA_META_KEY))?.fetchedAt;
+    if (typeof fetchedAt === 'number' && Number.isFinite(fetchedAt)) ageMin = (Date.now() - fetchedAt) / 60_000;
+  } catch { /* unknown age — treat as out of budget */ }
+  const age = ageMin === null ? 'unknown age' : `${Math.round(ageMin)}min old`;
+  const remainingSec = ageMin === null ? 0 : Math.floor((FAA_MAX_STALE_MIN - ageMin) * 60);
+  const withinBudget = remainingSec > 0;
+  if (withinBudget) {
+    // extendExistingTtl answers false, not a throw, when the EXPIRE fails or the
+    // key is gone. Without the shorter expiry the key keeps its write TTL, so it
+    // is deleted rather than reported as bounded.
+    let bounded = false;
+    try { bounded = await extendExistingTtl([FAA_KEY], Math.min(remainingSec, FAA_TTL)); } catch {}
+    if (bounded) {
+      console.warn(`[FAA] kept last-good delays (${age}) for ${Math.round(remainingSec / 60)}min more; seed-meta not refreshed`);
+      return;
+    }
+  }
+  // upstashDel answers false for both an absent key and a failed command.
+  const outcome = (await upstashDel(FAA_KEY)) ? 'deleted them' : 'none deleted (absent or DEL failed)';
+  console.warn(withinBudget
+    ? `[FAA] could not shorten last-good delays (${age}) to the budget; ${outcome}`
+    : `[FAA] last-good delays (${age}) are past maxStaleMin ${FAA_MAX_STALE_MIN}; ${outcome}`);
+}
+
+// Failure path for the NOTAM side-car. seed-meta:aviation:notam.fetchedAt is the
+// last HEALTHY fetch, never the last attempt: it is not rewritten here (and its
+// TTL is not touched, so it cannot be shortened into an early miss), so
+// api/health.js notamClosures ages into STALE_SEED once maxStaleMin passes. The
+// last-good closure list keeps serving only while it is inside that same budget;
+// past it, the data key is left to expire rather than presenting days-old
+// closures as current. Mirrors runSeed's graceful-failure contract.
+async function preserveLastGoodNotam(reason) {
+  let ageMin = null;
+  try {
+    const fetchedAt = (await upstashGet(NOTAM_META_KEY))?.fetchedAt;
+    if (typeof fetchedAt === 'number' && Number.isFinite(fetchedAt)) ageMin = (Date.now() - fetchedAt) / 60_000;
+  } catch { /* unknown age — treat as out of budget */ }
+  if (ageMin !== null && ageMin <= NOTAM_MAX_STALE_MIN) {
+    try { await extendExistingTtl([NOTAM_KEY], NOTAM_TTL); } catch {}
+    console.warn(`[NOTAM] ${reason} — kept last-good closures (${Math.round(ageMin)}min old); seed-meta not refreshed`);
+  } else {
+    const age = ageMin === null ? 'unknown age' : `${Math.round(ageMin)}min old`;
+    console.warn(`[NOTAM] ${reason} — last-good closures (${age}) are past maxStaleMin ${NOTAM_MAX_STALE_MIN}; letting them expire`);
+  }
+}
+
+// FAA NMS closures (scripts/seed-notam-nms.mjs) cover every aerodrome NMS
+// reports, foreign ones included. A snapshot older than its own freshness
+// budget is not a current observation and is ignored.
+async function loadNmsClosures() {
+  try {
+    const snapshot = await upstashGetUnwrapped(NMS_CLOSURES_KEY);
+    return isFreshNmsClosures(snapshot, Date.now()) ? snapshot : null;
+  } catch {
+    return null;
+  }
+}
+
+// An unreadable marker counts as activated: holding last-good is the safe miss.
+async function isNmsActivated() {
+  try {
+    // upstashGet swallows read errors as null; EXISTS through upstashCommand
+    // throws, so an unreadable marker reaches the catch.
+    const res = await upstashCommand(['EXISTS', NMS_ACTIVATION_KEY]);
+    return res?.result !== 0;
+  } catch {
+    return true;
+  }
+}
+
+const NOTAM_SOURCE_LABELS = { nms: 'FAA NMS NOTAM', icao: 'ICAO NOTAM' };
+
 async function runNotamSideCar() {
   await withLock('aviation:notam', async () => {
+    let icao = null;
+    let icaoError = null;
     try {
-      const notam = await seedNotamClosures();
-      if (notam.skipped) return; // no ICAO_API_KEY
-      if (notam.quotaExhausted) {
-        // ICAO quota exhausted ("Reach call limit") — preserve the last known
-        // closure list by refreshing the data-key TTL + writing fresh meta
-        // with quotaExhausted=true. Keeps api/health.js (maxStaleMin: 240)
-        // green through the 24h backoff window. Matches pre-strip
-        // ais-relay.cjs:2805-2808 byte-for-byte.
-        try { await extendExistingTtl([NOTAM_KEY], NOTAM_TTL); } catch {}
-        try {
-          await upstashSet(NOTAM_META_KEY, { fetchedAt: Date.now(), recordCount: 0, quotaExhausted: true }, 604_800);
-        } catch (e) { console.warn(`[NOTAM] meta write error: ${e?.message || e}`); }
-        console.log(`[NOTAM] ICAO quota exhausted — extended data TTL + wrote fresh meta (quotaExhausted=true)`);
-        return;
-      }
-      await writeExtraKeyWithMeta(
+      const result = await seedNotamClosures();
+      if (!result.skipped) icao = result;
+    } catch (err) {
+      icaoError = err;
+    }
+    const nms = await loadNmsClosures();
+    if (!nms && await isNmsActivated()) {
+      // NMS is the primary source once activated. Publishing ICAO alone would
+      // present a partial (today: empty) list as current and reset the
+      // prev-closed state, so every standing closure re-notifies on recovery.
+      const icaoStatus = icaoError ? `ICAO fetch failed: ${icaoError?.message || icaoError}` : 'ICAO alone is partial';
+      await preserveLastGoodNotam(`FAA NMS closures are not current (${icaoStatus})`);
+      return;
+    }
+    if (!icao && !nms) {
+      if (icaoError) await preserveLastGoodNotam(`ICAO fetch failed: ${icaoError?.message || icaoError}`);
+      return; // no source configured
+    }
+    if (icaoError) console.warn(`[NOTAM] ICAO fetch failed: ${icaoError?.message || icaoError} — publishing FAA NMS closures alone`);
+    // NMS first: its classifier is stricter, so its reason text wins.
+    const notam = mergeClosureSources(
+      [{ label: NOTAM_SOURCE_LABELS.nms, snapshot: nms }, { label: NOTAM_SOURCE_LABELS.icao, snapshot: icao }],
+      NOTAM_LIST,
+    );
+    try {
+      const metaWritten = await writeExtraKeyWithMeta(
         NOTAM_KEY,
-        { closedIcaos: notam.closedIcaos, restrictedIcaos: notam.restrictedIcaos, reasons: notam.reasons },
+        { closedIcaos: notam.closedIcaos, restrictedIcaos: notam.restrictedIcaos, reasons: notam.reasons, coveredIcaos: notam.coveredIcaos },
         NOTAM_TTL,
         notam.closedIcaos.length + notam.restrictedIcaos.length,
         NOTAM_META_KEY,
       );
+      if (!metaWritten) throw new Error(`${NOTAM_META_KEY} write returned a non-OK response`);
       console.log(`[NOTAM] wrote ${notam.closedIcaos.length} closures + ${notam.restrictedIcaos.length} restrictions to ${NOTAM_KEY}`);
-      try { await dispatchNotamNotifications(notam.closedIcaos, notam.reasons); }
-      catch (e) { console.warn(`[NOTAM] notify error: ${e?.message || e}`); }
     } catch (err) {
-      console.warn(`[NOTAM] fetch/write error: ${err?.message || err} — extending TTL`);
-      try { await extendExistingTtl([NOTAM_KEY, NOTAM_META_KEY], NOTAM_TTL); } catch {}
+      await preserveLastGoodNotam(`write error: ${err?.message || err}`);
+      return;
     }
+    // With ICAO down, FAA NMS speaks only for the airports it covers. A closure
+    // saved for any other airport was not observed in this run.
+    const nmsCovered = new Set(notam.coveredIcaos);
+    const isUnobserved = icao => Boolean(icaoError) && !nmsCovered.has(icao);
+    try { await dispatchNotamNotifications(notam.closedIcaos, notam.reasons, notam.sourceByIcao, isUnobserved); }
+    catch (e) { console.warn(`[NOTAM] notify error: ${e?.message || e}`); }
   });
 }
 
@@ -1330,9 +1840,10 @@ async function runNewsSideCar() {
 // contract-mode envelope, retry-on-throw, graceful TTL-extend on failure,
 // seed-meta freshness. When intl is unhealthy we throw to force runSeed into
 // its catch path — which extends the INTL_KEY + seed-meta:aviation:intl TTLs
-// and exits 0 without touching afterPublish. Consumers keep serving the
-// last-good snapshot. FAA/NOTAM/news already ran via their side-cars and are
-// independent — an intl outage does NOT freeze their freshness.
+// and exits 0 only for a provider outage while Redis confirms last-good
+// retention within maxStaleMin, without touching afterPublish. FAA/NOTAM/news
+// already ran via their side-cars and are independent — an intl outage does
+// NOT freeze their freshness.
 
 // Quota guard: returns true when the last successful intl publish is younger
 // than INTL_MIN_REFRESH_MIN, meaning we can serve last-good and skip the paid
@@ -1450,12 +1961,19 @@ export async function reserveAviationStackBudget(count) {
   }
 }
 
-async function fetchIntl() {
+export async function fetchIntl({ writeBoards = writeDepartureBoards } = {}) {
   const result = await seedIntlDelays();
+  // Hubs that answered are good boards even when the sweep as a whole is not.
+  try { await writeBoards(result.boards); }
+  catch (err) { console.warn(`[Intl] departure board write failed: ${err?.message || err}`); }
+  // ~3.4 MB of rows has no business riding through runSeed into afterPublish.
+  delete result.boards;
   if (!result.healthy || result.skipped) {
     const why = result.skipped
       ? 'no AVIATIONSTACK_API key'
-      : 'systemic fetch failure (failures > successes)';
+      : result.authFailed > 0
+        ? `AviationStack rejected the key on ${result.authFailed} airport(s)`
+        : 'systemic fetch failure (failures > successes)';
     // nonRetryable is load-bearing for the budget cap. Without it, runSeed's
     // withRetry re-runs fetchIntl up to 4x on an unhealthy tick, and EACH run
     // sweeps the FULL airport list again — so a degraded upstream costs up to
@@ -1466,7 +1984,31 @@ async function fetchIntl() {
     // reservation. We lose nothing: the seeder already re-runs every cron tick.
     const err = new Error(`intl unpublishable: ${why}`);
     err.nonRetryable = true;
+    // Only a real provider outage may ride out on last-good with exit 0. A
+    // missing or rejected key is a configuration error and must keep crashing
+    // the cron.
+    if (!result.skipped && !(result.authFailed > 0)) markPreservableFetchFailure(err);
     throw err;
+  }
+
+  // A globally healthy sweep can miss required China hubs. Retry only those
+  // hubs once before the publish starts the 55-minute gate, never the full
+  // paid sweep. Reserve the extra calls against the same monthly ceiling.
+  const unavailableHubs = CHINA_AVIATIONSTACK_HUBS.filter((hub) => result.coverage.some(
+    (row) => row.iata === hub.iata && ['failed', 'omitted'].includes(row.status),
+  ));
+  if (unavailableHubs.length > 0 && await reserveAviationStackBudget(unavailableHubs.length)) {
+    const retry = await seedIntlDelays({ airports: unavailableHubs });
+    try { await writeBoards(retry.boards); }
+    catch (err) { console.warn(`[Intl] departure board write failed: ${err?.message || err}`); }
+    const recovered = new Map(retry.coverage
+      .filter((row) => row.status === 'normal' || row.status === 'disruption')
+      .map((row) => [row.iata, row]));
+    // Keep the original observations and alerts for every other airport. A
+    // failed retry must not manufacture coverage or refresh old timestamps.
+    result.coverage = result.coverage.map((row) => recovered.get(row.iata) ?? row);
+    result.alerts.push(...retry.alerts);
+    console.log(`[Intl] China hub retry: ${recovered.size}/${unavailableHubs.length} recovered`);
   }
   return result;
 }
@@ -1485,12 +2027,12 @@ export function publishTransform(data) {
   };
 }
 
-async function afterPublishIntl(data) {
+export async function afterPublishIntl(data) {
   // CONTRACT: runSeed forwards the RAW fetchIntl() result here, NOT the
   // publishTransform()'d shape. fetchIntl returns seedIntlDelays' output
   // ({ alerts, coverage, healthy, skipped, ... }). Keep the bootstrap's intl
   // envelope in lockstep with INTL_KEY so provider omissions stay observable.
-  try { await dispatchAviationNotifications(data.alerts); }
+  try { await dispatchAviationNotifications(data.alerts, AVIATION_NOTIFY_SOURCES.intl, data.coverage); }
   catch (e) { console.warn(`[Intl] notify error: ${e?.message || e}`); }
   // Refresh the page-load bootstrap with this-tick intl. The pre-runSeed call
   // in main() already wrote a bootstrap using last-good intl; this overwrite
@@ -1567,9 +2109,10 @@ async function main() {
     schemaVersion: 3,
     declareRecords,
     publishTransform,
-    afterPublish: afterPublishIntl,
+    afterPublish: withHistoryAfterPublish(afterPublishIntl, aviationHistoryAfterPublish),
     maxStaleMin: 90,
     zeroIsValid: true,
+    allowPreservedFetchFailure: true,
   });
 }
 

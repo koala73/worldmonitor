@@ -6,7 +6,7 @@ import { imfWeoContentMeta, IMF_WEO_MAX_CONTENT_AGE_MIN } from './_imf-weo-conte
 loadEnvFile(import.meta.url);
 
 const CANONICAL_KEY = 'resilience:recovery:fiscal-space:v1';
-const CACHE_TTL = 35 * 24 * 3600;
+const CACHE_TTL = 95 * 24 * 3600;
 
 // Two-floor validation thresholds for the seeded payload. Exported so
 // tests assert the production values directly rather than introspecting

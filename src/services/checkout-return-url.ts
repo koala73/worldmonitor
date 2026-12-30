@@ -1,4 +1,6 @@
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { CHECKOUT_ATTEMPT_PARAM, CHECKOUT_RETURN_SOURCE_PARAM } from '../../shared/checkout-attribution';
+import { DESKTOP_CHECKOUT_HANDOFF } from '../../shared/desktop-checkout-handoff';
 
 const DASHBOARD_PATH = '/dashboard';
 
@@ -11,18 +13,20 @@ const DASHBOARD_PATH = '/dashboard';
 export const CHECKOUT_RETURN_PARAM = 'wm_checkout';
 export const CHECKOUT_RETURN_MARKER = 'return';
 /** Optional provenance for returns that cross the desktop WebView boundary. */
-export const CHECKOUT_SOURCE_PARAM = 'wm_src';
-export const DESKTOP_CHECKOUT_SOURCE = 'desktop';
+export const CHECKOUT_SOURCE_PARAM = CHECKOUT_RETURN_SOURCE_PARAM;
+export const DESKTOP_CHECKOUT_SOURCE = DESKTOP_CHECKOUT_HANDOFF;
 
 export type CheckoutReturnSource = typeof DESKTOP_CHECKOUT_SOURCE;
 
 export function buildDashboardCheckoutReturnUrl(
   origin: string,
   source?: CheckoutReturnSource,
+  returnId?: string,
 ): string {
   const url = new URL(DASHBOARD_PATH, origin);
   url.searchParams.set(CHECKOUT_RETURN_PARAM, CHECKOUT_RETURN_MARKER);
   if (source) url.searchParams.set(CHECKOUT_SOURCE_PARAM, source);
+  else if (returnId) url.searchParams.set(CHECKOUT_ATTEMPT_PARAM, returnId);
   return url.toString();
 }
 

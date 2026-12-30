@@ -12,7 +12,7 @@ import {
   type OverlayCloseOrigin,
   type OverlayId,
 } from '@/utils/overlay-history';
-import { reconcileOverlayForTab } from '@/app/mobile-overlay-reconcile';
+import { overlayTab, reconcileOverlayForTab } from '@/app/mobile-overlay-reconcile';
 
 type MobilePrimaryNavCallbacks = {
   openSearch(options: { replaceOverlayId?: OverlayId; historyPending: true }): void;
@@ -31,6 +31,7 @@ export class MobilePrimaryNav {
   private unsubscribeAuth: (() => void) | null = null;
   private unsubscribeHistory: (() => void) | null = null;
   private activeTab = 'today';
+  private mapFullscreen = false;
 
   constructor(
     private readonly ctx: AppContext,
@@ -41,9 +42,9 @@ export class MobilePrimaryNav {
     this.setupTabBar();
     this.setupMenu();
     this.unsubscribeHistory = overlayHistory.subscribe((top) => {
-      if (top === 'search' || top === 'search-pending') this.setActive('search');
-      else if (top === 'menu' || top === 'region' || top === 'settings' || top === 'settings-pending') this.setActive('more');
-      else if (!top && (this.activeTab === 'search' || this.activeTab === 'more')) this.setActive('today');
+      const tab = overlayTab(top);
+      if (tab) this.setActive(tab);
+      else if (!top && (this.activeTab === 'search' || this.activeTab === 'more')) this.setActive(this.restingTab());
     });
   }
 
@@ -52,7 +53,7 @@ export class MobilePrimaryNav {
     const fallback = document.getElementById('mobileAuthFallback') as HTMLButtonElement | null;
     const openAuth = () => {
       this.closeMenu();
-      modal.open();
+      return modal.open();
     };
     fallback?.addEventListener('click', openAuth, { signal: this.listeners.signal });
     if (!mobileMount) return;
@@ -65,6 +66,13 @@ export class MobilePrimaryNav {
     };
     renderPending(getAuthState().isPending);
     this.unsubscribeAuth = subscribeAuthState((state) => renderPending(state.isPending));
+  }
+
+  /** Follows map fullscreen however it was toggled (tab, map button or Escape). */
+  syncMapFullscreen(isFullscreen: boolean): void {
+    this.mapFullscreen = isFullscreen;
+    if (isFullscreen) this.setActive('map');
+    else if (this.activeTab === 'map') this.setActive('today');
   }
 
   updateThemeItem(): void {
@@ -130,7 +138,6 @@ export class MobilePrimaryNav {
       switch (tab) {
         case 'today':
           this.exitMap();
-          this.collapseMap();
           document.getElementById('main')?.scrollTo({ top: 0, behavior: 'smooth' });
           break;
         case 'map': {
@@ -151,7 +158,6 @@ export class MobilePrimaryNav {
         }
         case 'alerts': {
           this.exitMap();
-          this.collapseMap();
           const panel = document.querySelector<HTMLElement>(
             '#panelsGrid [data-panel="strategic-risk"]:not(.hidden), #panelsGrid [data-panel="oref-sirens"]:not(.hidden), #panelsGrid [data-panel="intel"]:not(.hidden)',
           );
@@ -298,7 +304,9 @@ export class MobilePrimaryNav {
       dismiss: (id) => overlayHistory.dismiss(id),
       settingsHasPendingChanges: () => this.ctx.unifiedSettings?.hasPendingChanges() ?? false,
       closeSettings: () => this.ctx.unifiedSettings?.close(),
-      setActive: (nextTab) => this.setActive(nextTab),
+      // Closing Search or More by re-tapping its tab lands on the screen still
+      // showing: Map while the map is fullscreen, otherwise Today.
+      setActive: (nextTab) => this.setActive(nextTab === 'today' ? this.restingTab() : nextTab),
     });
   }
 
@@ -308,11 +316,9 @@ export class MobilePrimaryNav {
     }
   }
 
-  private collapseMap(): void {
-    const mapSection = document.getElementById('mapSection');
-    if (mapSection && !mapSection.classList.contains('collapsed')) {
-      document.querySelector<HTMLButtonElement>('.map-collapse-btn')?.click();
-    }
+  /** The tab for the screen left showing once an overlay closes. */
+  private restingTab(): 'map' | 'today' {
+    return this.mapFullscreen ? 'map' : 'today';
   }
 
   private setActive(tab: string): void {

@@ -17,9 +17,11 @@ import {
   WILDFIRE_CWFIS_SOURCE,
   compactWildfireDashboardPayload,
 } from '../scripts/_wildfire-dashboard.mjs';
+import { assembleBootstrapTierPayload } from '../scripts/publish-bootstrap-tiers.mjs';
 import { MAX_PAYLOAD_BYTES, runSeed } from '../scripts/_seed-utils.mjs';
 import { buildEnvelope, unwrapEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import type { FireDetection } from '../src/generated/server/worldmonitor/wildfire/v1/service_server';
+import { withSeedLockFence } from './helpers/seed-lock-fence.mjs';
 
 const REGIONS = ['Ukraine', 'Russia', 'Iran', 'Israel/Gaza', 'Syria', 'Taiwan', 'North Korea', 'Saudi Arabia', 'Turkey'];
 const SATELLITES = ['VIIRS_SNPP_NRT', 'VIIRS_NOAA20_NRT', 'VIIRS_NOAA21_NRT'];
@@ -54,7 +56,7 @@ describe('wildfire dashboard payload cap', () => {
 
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = withSeedLockFence(async (input) => {
       const key = decodeURIComponent(new URL(String(input)).pathname.replace('/get/', ''));
       requestedKeys.push(key);
       const value = key === 'wildfire:fires-bootstrap:v1'
@@ -63,7 +65,7 @@ describe('wildfire dashboard payload cap', () => {
           ? { fetchedAt: 1_783_500_000_000 }
           : null;
       return Response.json({ result: value == null ? null : JSON.stringify(value) });
-    };
+    });
 
     try {
       const response = await listFireDetections({} as never, {});
@@ -97,7 +99,7 @@ describe('wildfire dashboard payload cap', () => {
 
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = withSeedLockFence(async (input) => {
       const key = decodeURIComponent(new URL(String(input)).pathname.replace('/get/', ''));
       requestedKeys.push(key);
       const value = key === 'wildfire:fires:v1'
@@ -106,7 +108,7 @@ describe('wildfire dashboard payload cap', () => {
           ? { fetchedAt: 1_783_600_000_000 }
           : null;
       return Response.json({ result: value == null ? null : JSON.stringify(value) });
-    };
+    });
 
     try {
       const response = await listFireDetections({} as never, {});
@@ -191,6 +193,38 @@ describe('wildfire dashboard payload cap', () => {
     assert.equal(compacted.fireDetections.length, WILDFIRE_DASHBOARD_DETECTION_LIMIT);
     assert.deepEqual(compacted.pagination, { nextCursor: '', totalCount: WILDFIRE_DASHBOARD_DETECTION_LIMIT + 1 });
     assert.equal(payload.fireDetections.length, WILDFIRE_DASHBOARD_DETECTION_LIMIT + 1);
+  });
+
+  it('preserves valid totals and floors invalid totals at the input count on repeated compaction', () => {
+    const fireDetections = [fireDetection(1), fireDetection(2)];
+    for (const [totalCount, expected] of [
+      [undefined, 2], [null, 2], [-1, 2], [1, 2], [NaN, 2], [Infinity, 2],
+      ['invalid', 2], [2, 2], [20_442, 20_442], ['20442', 20_442],
+    ]) {
+      const payload = { fireDetections, pagination: { nextCursor: '', totalCount } };
+      for (const compact of [compactWildfireDashboardPayload, compactWildfireBootstrapPayload]) {
+        const first = compact(payload);
+        const second = compact(first);
+        assert.equal(first.pagination.totalCount, expected);
+        assert.deepEqual(second, first);
+        assert.equal(payload.pagination.totalCount, totalCount);
+      }
+    }
+  });
+
+  it('measures the preserved total when trimming an already compacted payload to a byte budget', () => {
+    const payload = {
+      fireDetections: [fireDetection(1), fireDetection(2)],
+      pagination: { nextCursor: '', totalCount: 20_442 },
+    };
+    const measureBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+    const maxBytes = measureBytes(payload) - 1;
+    for (const compact of [compactWildfireDashboardPayload, compactWildfireBootstrapPayload]) {
+      const compacted = compact(payload, WILDFIRE_DASHBOARD_DETECTION_LIMIT, { maxBytes, measureBytes });
+      assert.equal(compacted.fireDetections.length, 1);
+      assert.equal(compacted.pagination.totalCount, 20_442);
+      assert.ok(measureBytes(compacted) <= maxBytes);
+    }
   });
 
   it('keeps bootstrap and RPC caps in ranking parity', () => {
@@ -393,7 +427,7 @@ describe('canonical wildfire payload cap (#5866)', () => {
 
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = withSeedLockFence(async (input) => {
       const key = decodeURIComponent(new URL(String(input)).pathname.replace('/get/', ''));
       const value = key === 'wildfire:fires:v1'
         ? { ...canonical, dataAvailable: true }
@@ -401,7 +435,7 @@ describe('canonical wildfire payload cap (#5866)', () => {
           ? { fetchedAt: 1_785_416_460_000 }
           : null;
       return Response.json({ result: value == null ? null : JSON.stringify(value) });
-    };
+    });
 
     try {
       const response = await listFireDetections({} as never, {});
@@ -442,7 +476,7 @@ describe('canonical wildfire payload cap (#5866)', () => {
 
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
-    globalThis.fetch = async (input, init) => {
+    globalThis.fetch = withSeedLockFence(async (input, init) => {
       const url = String(input);
       const body = init?.body == null ? null : JSON.parse(String(init.body));
       calls.push({ url, body });
@@ -459,7 +493,7 @@ describe('canonical wildfire payload cap (#5866)', () => {
         if (body[0] === 'DEL' && typeof body[1] === 'string') values.delete(body[1]);
       }
       return Response.json({ result: 'OK' });
-    };
+    });
     process.exit = ((code = 0) => {
       const error = new Error(`__test_exit__:${code}`) as Error & { exitCode: number };
       error.exitCode = code;
@@ -515,6 +549,20 @@ describe('canonical wildfire payload cap (#5866)', () => {
       assert.deepEqual(canonical.pagination, { nextCursor: '', totalCount: FIRMS_PEAK_DETECTIONS });
       assert.equal(bootstrap.fireDetections.length, WILDFIRE_DASHBOARD_DETECTION_LIMIT);
       assert.deepEqual(bootstrap.pagination, { nextCursor: '', totalCount: FIRMS_PEAK_DETECTIONS });
+      const published = await assembleBootstrapTierPayload({ wildfires: bootstrapKey }, {
+        env: { UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'test-token' },
+        fetchFn: async (_input, init) => {
+          assert.deepEqual(JSON.parse(String(init.body)), [['GET', bootstrapKey]]);
+          return Response.json([{ result: JSON.stringify(bootstrapEnvelope) }]);
+        },
+      });
+      const redisFallback = compactWildfireBootstrapPayload(bootstrap);
+      for (const response of [published.data.wildfires, redisFallback]) {
+        assert.deepEqual(response.fireDetections, bootstrap.fireDetections);
+        assert.equal(response.pagination.totalCount, FIRMS_PEAK_DETECTIONS);
+        assert.equal(resolveFireDetectionTotalCount(response), FIRMS_PEAK_DETECTIONS);
+      }
+      assert.deepEqual(published.missing, []);
       assert.equal(canonicalEnvelope._seed.recordCount, WILDFIRE_CANONICAL_DETECTION_LIMIT);
       assert.equal(bootstrapEnvelope._seed.recordCount, WILDFIRE_DASHBOARD_DETECTION_LIMIT);
       assert.ok(
@@ -763,7 +811,7 @@ describe('tagged FIRMS+CWFIS payload cap', () => {
 
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
-    globalThis.fetch = async (input, init) => {
+    globalThis.fetch = withSeedLockFence(async (input, init) => {
       const url = String(input);
       const body = init?.body == null ? null : JSON.parse(String(init.body));
       calls.push({ url, body });
@@ -779,7 +827,7 @@ describe('tagged FIRMS+CWFIS payload cap', () => {
         if (body[0] === 'DEL' && typeof body[1] === 'string') values.delete(body[1]);
       }
       return Response.json({ result: 'OK' });
-    };
+    });
     process.exit = ((code = 0) => {
       const error = new Error(`__test_exit__:${code}`) as Error & { exitCode: number };
       error.exitCode = code;

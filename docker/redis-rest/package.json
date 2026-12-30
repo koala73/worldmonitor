@@ -1,0 +1,9 @@
+{
+  "name": "worldmonitor-redis-rest",
+  "private": true,
+  "description": "Runtime dependencies of docker/Dockerfile.redis-rest (the self-hosted Upstash-compatible REST proxy). Installed with npm ci --ignore-scripts from the committed lockfile.",
+  "type": "module",
+  "dependencies": {
+    "redis": "4.7.1"
+  }
+}

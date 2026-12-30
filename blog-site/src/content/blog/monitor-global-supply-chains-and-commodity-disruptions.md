@@ -6,10 +6,10 @@ keywords: "supply chain monitoring tool, commodity price dashboard, supply chain
 audience: "Supply chain managers, commodity traders, logistics professionals, procurement teams, risk analysts"
 heroImage: "/blog/images/blog/monitor-global-supply-chains-and-commodity-disruptions.jpg"
 pubDate: "2026-02-26"
-modifiedDate: "2026-07-22"
+modifiedDate: "2026-09-10"
 ---
 
-In March 2021, the Ever Given blocked the Suez Canal for six days. Global trade lost an estimated $9.6 billion per day. Most supply chain teams learned about it from Twitter.
+In March 2021, the Ever Given blocked the [Suez Canal](https://www.worldmonitor.app/chokepoints/suez-canal/) for six days. Global trade lost an estimated $9.6 billion per day. Most supply chain teams learned about it from Twitter.
 
 The companies that recovered fastest were the ones that already had multi-source monitoring in place: ship positions, port congestion data, commodity prices, and alternative route analysis, all visible before the situation hit mainstream news.
 
@@ -19,9 +19,9 @@ World Monitor's Commodity Monitor (commodity.worldmonitor.app) gives every suppl
 
 Modern supply chains are global, interconnected, and fragile. A single disruption can cascade across industries:
 
-- A drought in Taiwan affects semiconductor fabrication water supply
-- A coup in Niger disrupts uranium supply for European nuclear plants
-- Houthi attacks in the Red Sea force rerouting around the Cape of Good Hope
+- A drought in [Taiwan](https://www.worldmonitor.app/countries/taiwan/) affects semiconductor fabrication water supply
+- A coup in [Niger](https://www.worldmonitor.app/countries/niger/) disrupts uranium supply for European nuclear plants
+- Houthi attacks in the [Red Sea](https://www.worldmonitor.app/crises/red-sea-security/) force rerouting around the [Cape of Good Hope](https://www.worldmonitor.app/chokepoints/cape-of-good-hope/)
 - A port strike in Montreal affects grain exports to North Africa
 - GPS jamming in the Baltic disrupts automated shipping navigation
 
@@ -76,10 +76,10 @@ Click any exchange for trading hours, primary instruments, and current market st
 
 ## Strategic Ports Under Watch
 
-Maritime chokepoints and major ports are the pressure points of global trade. World Monitor maps its **strategic-port registry** with:
+[Maritime chokepoints](https://www.worldmonitor.app/chokepoints/) and major ports are the pressure points of global trade. World Monitor maps its **strategic-port registry** with:
 
 - Current operational status
-- Geographic chokepoint proximity (Suez, Strait of Hormuz, Malacca, Panama Canal)
+- Geographic [chokepoint](/blog/posts/what-is-a-maritime-chokepoint/) proximity (Suez, Strait of Hormuz, Malacca, Panama Canal)
 - Connection to commodity supply chains
 - Regional conflict exposure
 
@@ -103,7 +103,7 @@ World Monitor maps the physical infrastructure that global trade depends on:
 **Pipelines:**
 
 - Major oil and gas pipelines worldwide
-- Route visualization through conflict zones
+- Route visualization through [conflict zones](/blog/posts/track-global-conflicts-in-real-time/)
 - Proximity alerts when pipeline routes cross escalating hotspots
 
 **Undersea Cables:**
@@ -120,7 +120,7 @@ The mining layer maps active mining operations for critical minerals alongside:
 
 - Operating companies
 - Mineral type (lithium, cobalt, rare earth, copper)
-- Country risk via CII (Country Instability Index)
+- Country risk via CII (Country [Instability Index](/blog/posts/country-instability-index-methodology-explained/))
 - Proximity to conflict zones
 
 When a country's CII starts climbing, supply chain teams can proactively assess which critical mineral supply lines are at risk.
@@ -145,7 +145,7 @@ Supply chains don't just face geopolitical risk. Environmental events are equall
 - **[USGS](https://earthquake.usgs.gov/) Earthquakes (M4.5+):** Automatic alerts for seismic events near industrial infrastructure
 - **[NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) (VIIRS):** Satellite-detected fires that could affect agricultural regions or industrial facilities
 - **NASA EONET:** Volcanic eruptions, floods, and severe storms
-- **Cloudflare Radar:** Internet outages that disrupt digital supply chains
+- **Cloudflare Radar:** [Internet outages](https://www.worldmonitor.app/tools/internet-outages/) that disrupt digital supply chains
 
 All of these layer onto the same map as your commodity and infrastructure data. For more on these capabilities, see [natural disaster monitoring with World Monitor](/blog/posts/natural-disaster-monitoring-earthquakes-fires-volcanoes/).
 
@@ -207,4 +207,4 @@ Yes. The Country Instability Index (CII), conflict layers, and Infrastructure Ca
 
 ---
 
-**Start monitoring at [commodity.worldmonitor.app](https://commodity.worldmonitor.app). Free real-time intelligence for supply chain professionals.**
+**Start monitoring at [commodity.worldmonitor.app](https://commodity.worldmonitor.app/dashboard). Free real-time intelligence for supply chain professionals.**

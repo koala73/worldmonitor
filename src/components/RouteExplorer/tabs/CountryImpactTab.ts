@@ -64,13 +64,14 @@ export class CountryImpactTab {
     if (!data) { this.renderPlaceholder(); return; }
     if (data.comtradeSource === 'missing') { this.renderMissing(); return; }
     if (data.comtradeSource === 'empty') { this.renderEmpty(); return; }
+    if (data.comtradeSource === 'unavailable') { this.renderUnavailable(); return; }
     if (data.comtradeSource === 'lazy') { this.renderLazy(); return; }
     this.renderData(data);
   }
 
   public updateResilience(resilience: ResilienceScoreResponse | null): void {
     this.resilience = resilience;
-    if (this.data && this.data.comtradeSource !== 'missing' && this.data.comtradeSource !== 'empty' && this.data.comtradeSource !== 'lazy') {
+    if (this.data && this.data.comtradeSource !== 'missing' && this.data.comtradeSource !== 'empty' && this.data.comtradeSource !== 'unavailable' && this.data.comtradeSource !== 'lazy') {
       this.updateResilienceSlot(this.data);
     }
   }
@@ -98,6 +99,14 @@ export class CountryImpactTab {
       '<h3>Loading trade data</h3>' +
       '<p>WorldMonitor is fetching trade data for this destination for the first time. ' +
       'Try again in a few seconds.</p>' +
+      '</div>', "legacy direct innerHTML migration"));
+  }
+
+  private renderUnavailable(): void {
+    setTrustedHtml(this.element, trustedHtml('<div class="re-tab__empty">' +
+      '<h3>Trade data unavailable</h3>' +
+      '<p>Bilateral trade data for this destination is temporarily unavailable. ' +
+      'Please try again later.</p>' +
       '</div>', "legacy direct innerHTML migration"));
   }
 

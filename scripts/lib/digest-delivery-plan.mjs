@@ -19,7 +19,7 @@ function clusterIdForRawStory(story) {
   return typeof story?.hash === 'string' ? story.hash : '';
 }
 
-function briefStoriesToFormatterShape(briefStories) {
+function briefStoriesToFormatterShape(briefStories, corroborationByClusterId) {
   return briefStories.map((story) => ({
     title: typeof story?.headline === 'string' ? story.headline : '',
     severity: typeof story?.threatLevel === 'string' ? story.threatLevel : 'high',
@@ -29,7 +29,20 @@ function briefStoriesToFormatterShape(briefStories) {
     phase: 'sustained',
     // Formatters do not render this field, but downstream card identity does.
     hash: typeof story?.clusterId === 'string' ? story.clusterId : '',
+    // Set on a story a localized brief had to leave in English.
+    ...(story?.lang === 'en' ? { lang: 'en' } : {}),
+    // #9213: a BriefStory does not carry the verdict; its raw story does.
+    ...(corroborationByClusterId.get(story?.clusterId) ? { corroboration: corroborationByClusterId.get(story.clusterId) } : {}),
   }));
+}
+
+function corroborationsByClusterId(rawStories) {
+  const byClusterId = new Map();
+  for (const story of rawStories) {
+    const clusterId = clusterIdForRawStory(story);
+    if (clusterId && story?.corroboration && !byClusterId.has(clusterId)) byClusterId.set(clusterId, story.corroboration);
+  }
+  return byClusterId;
 }
 
 function normalizeRawStoryForCooldown(story) {
@@ -57,12 +70,24 @@ function sourceCountsByClusterId(rawStories) {
   return sourceCountByClusterId;
 }
 
-export function buildDigestDeliveryPlan({ briefStories, rawStories }) {
+export function buildDigestDeliveryPlan({ briefStories, rawStories, localizedBriefStories }) {
   const raw = Array.isArray(rawStories) ? rawStories : [];
   const hasBriefStories = Array.isArray(briefStories) && briefStories.length > 0;
+  const corroborations = hasBriefStories ? corroborationsByClusterId(raw) : null;
+  const canonicalFormatterStories = hasBriefStories
+    ? briefStoriesToFormatterShape(briefStories, corroborations)
+    : raw;
+  // Localized stories only drive channel bodies; cooldown, the delivered log
+  // and the webhook keep the canonical English copies.
+  const useLocalized = hasBriefStories
+    && Array.isArray(localizedBriefStories)
+    && localizedBriefStories.length === briefStories.length;
 
   return {
-    formatterStories: hasBriefStories ? briefStoriesToFormatterShape(briefStories) : raw,
+    formatterStories: useLocalized
+      ? briefStoriesToFormatterShape(localizedBriefStories, corroborations)
+      : canonicalFormatterStories,
+    canonicalFormatterStories,
     cooldownIterableStories: hasBriefStories
       ? briefStories
       : raw.map(normalizeRawStoryForCooldown),

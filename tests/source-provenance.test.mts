@@ -24,6 +24,7 @@ import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import * as sourceProvenance from '../src/config/source-provenance.ts';
 import { CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS } from '../shared/source-provenance-declarations';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -67,16 +68,19 @@ let renderer: {
   renderPrimarySourceProvenance: (sourceName: string) => {
     riskBadge: string;
     tierBadge: string;
+    facts: string;
   };
-  renderCorroboratingSourceRisk: (sourceName: string) => string;
+  getCorroboratingSourceRiskBadge: (sourceName: string) => { className: string; title: string; label: string } | null;
   renderCredibilityBadge: (
     sourceName: string,
-    item?: { credibilityScore?: number; corroborationCount?: number },
+    item?: { credibilityScore?: number; corroborationCount?: number; credibilityUnassessed?: boolean },
   ) => string;
+  itemAttribution: (item: { source: string; publisher?: string; originPublisher?: string }) => { publisher: string; provenanceName: string; viaFeed: string | null };
 };
 
 before(async () => {
-  feeds = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  const feedsBundle = await bundleFeedsModule<FeedsModule>({ repoRoot, tempDir });
+  feeds = { ...feedsBundle, ...sourceProvenance } as FeedsModule;
   renderer = await bundleFeedsModule<typeof renderer>({
     repoRoot,
     tempDir,
@@ -129,7 +133,8 @@ describe('source provenance defaults (#5390)', () => {
       const badge = feeds.describePropagandaBadge(risk, feeds.getSourceType(name));
       assert.ok(badge);
       assert.equal(badge!.risk, 'high');
-      assert.equal(badge!.label, 'Official Government Source');
+      assert.equal(badge!.label, 'Official Government Source: China');
+      assert.doesNotMatch(badge!.title, /State-affiliated/);
       assert.doesNotMatch(badge!.label, /State Media/);
       assert.equal(feeds.getSourceTierBadgeTitle(feeds.getSourceType(name)), 'Official Government Source');
       assert.notEqual(feeds.getSourceType(name), 'wire');
@@ -230,7 +235,7 @@ describe('source provenance defaults (#5390)', () => {
     assert.match(reviewedWire.tierBadge, /Wire Service - Highest reliability/);
     assert.match(reviewedWire.tierBadge, />★ Wire</);
 
-    assert.match(renderer.renderCorroboratingSourceRisk('Fars News'), />\?</);
+    assert.equal(renderer.getCorroboratingSourceRiskBadge('Fars News')?.label, '?');
   });
 
   it('renders existing badge CSS on Telegram channel labels (#6600)', () => {
@@ -249,6 +254,40 @@ describe('source provenance defaults (#5390)', () => {
     assert.match(dd.riskBadge, />! Caution</);
     assert.doesNotMatch(dd.riskBadge, /State Media/);
     assert.equal(dd.tierBadge, '');
+  });
+});
+
+describe('provenance facts beside the risk badge (#6419)', () => {
+  it('renders perspective labels on reviewed-low sources that carry no risk badge', () => {
+    const meduza = renderer.renderPrimarySourceProvenance('Meduza');
+    assert.equal(meduza.riskBadge, '');
+    assert.match(meduza.facts, /<span class="provenance-fact perspective" title="[^"]*not judged neutral[^"]*">Anti-Kremlin<\/span>/);
+    assert.deepEqual(
+      [renderer.getCorroboratingSourceRiskBadge('Meduza')?.className, renderer.getCorroboratingSourceRiskBadge('Meduza')?.label],
+      ['provenance-fact-marker', '◐'],
+    );
+  });
+
+  it('names the state on the risk badge even when a note fills the badge title', () => {
+    const voa = renderer.renderPrimarySourceProvenance('Voice of America');
+    assert.match(voa.riskBadge, />! Caution: USA</);
+    assert.match(voa.riskBadge, /title="Caution\. State-affiliated: USA\. Perspective: none recorded\. US government-funded\."/);
+    assert.equal(voa.facts, '', 'the badge carries the state, so no duplicate chip');
+    assert.equal(
+      renderer.getCorroboratingSourceRiskBadge('Voice of America')?.title,
+      'Caution. State-affiliated: USA. Perspective: none recorded. US government-funded.',
+    );
+  });
+
+  it('renders a state chip for an affiliated source rated low, which has no risk badge', () => {
+    const cna = renderer.renderPrimarySourceProvenance('CNA');
+    assert.equal(cna.riskBadge, '');
+    assert.match(cna.facts, /class="provenance-fact state"[^>]*>State-affiliated: Singapore</);
+  });
+
+  it('renders no facts for a reviewed source with none recorded', () => {
+    assert.equal(renderer.renderPrimarySourceProvenance('Reuters').facts, '');
+    assert.equal(renderer.getCorroboratingSourceRiskBadge('Reuters'), null);
   });
 });
 
@@ -271,6 +310,41 @@ describe('renderCredibilityBadge (#6597)', () => {
     const html = renderer.renderCredibilityBadge('RT');
     assert.match(html, /CRED \d+/);
     assert.ok(html.includes('band-low'));
+  });
+});
+
+describe('search feed attribution (#11266)', () => {
+  it('credits the named outlet and keeps the search label as a via note', () => {
+    assert.deepEqual(
+      renderer.itemAttribution({ source: 'Bloomberg Crypto', publisher: 'Yahoo Finance' }),
+      { publisher: 'Yahoo Finance', provenanceName: 'Yahoo Finance', viaFeed: 'Bloomberg Crypto' },
+    );
+    assert.deepEqual(
+      renderer.itemAttribution({ source: 'Africa News', publisher: 'IQAir' }),
+      { publisher: 'IQAir', provenanceName: 'IQAir', viaFeed: 'Africa News' },
+    );
+  });
+
+  it('shows the aggregator spelling but looks provenance up under the curated name', () => {
+    assert.deepEqual(
+      renderer.itemAttribution({ source: 'Trade & Tariffs', publisher: 'The New York Times', originPublisher: 'New York Times' }),
+      { publisher: 'The New York Times', provenanceName: 'New York Times', viaFeed: 'Trade & Tariffs' },
+    );
+  });
+
+  it('keeps the feed label when the publisher is the same newsroom or absent', () => {
+    assert.deepEqual(
+      renderer.itemAttribution({ source: 'Bloomberg Markets', publisher: 'Bloomberg' }),
+      { publisher: 'Bloomberg Markets', provenanceName: 'Bloomberg Markets', viaFeed: null },
+    );
+    assert.deepEqual(renderer.itemAttribution({ source: 'Reuters World' }), { publisher: 'Reuters World', provenanceName: 'Reuters World', viaFeed: null });
+  });
+
+  it('shows unknown credibility instead of a fallback score for an unassessed publisher', () => {
+    const html = renderer.renderCredibilityBadge('IQAir', { credibilityScore: 29, credibilityUnassessed: true });
+    assert.ok(html.includes('CRED ?'));
+    assert.ok(!html.includes('CRED 29'));
+    assert.ok(renderer.renderCredibilityBadge('Reuters', { credibilityScore: 80 }).includes('CRED 80'));
   });
 });
 

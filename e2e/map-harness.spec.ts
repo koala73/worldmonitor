@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { evidenceScreenshot } from './evidence-screenshot';
 
 type LayerSnapshot = { id: string; dataCount: number };
 type OverlaySnapshot = {
@@ -215,8 +216,6 @@ const prepareVisualScenario = async (
 };
 
 test.describe('DeckGL map harness', () => {
-  test.describe.configure({ retries: 1 });
-
   test('serves requested runtime variant for this test run', async ({ page }) => {
     await waitForHarnessReady(page);
 
@@ -239,6 +238,33 @@ test.describe('DeckGL map harness', () => {
     expect(runtimeVariant).toBe(expectedVariant);
   });
 
+  test('opens the localized layer warning only when the visitor adds a layer past the threshold', async ({ page }) => {
+    await waitForHarnessReady(page);
+
+    const warning = page.locator('.layer-warn-dialog');
+    const checked = page.locator('.deckgl-layer-toggles .layer-toggle input:checked');
+    // The layers a page starts with are a baseline, not an increase.
+    await expect(warning).toHaveCount(0);
+    // Variants with 13 or fewer picker layers cannot pass the threshold.
+    if (await checked.count() <= 13) return;
+
+    // Toggles are hidden in deterministic mode, so drive them from the page.
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('.deckgl-layer-toggles .layer-toggle input:checked');
+      input?.click();
+      input?.click();
+    });
+
+    await expect(warning).toBeVisible();
+    await expect(warning.locator('.layer-warn-text strong')).toHaveText('Performance notice');
+    await expect(warning.locator('.layer-warn-text p')).toHaveText(
+      'Enabling more than 13 layers may impact rendering performance and frame rate.',
+    );
+    await expect(warning.locator('.layer-warn-dismiss span')).toHaveText("Don't show this again");
+    await expect(warning.locator('.layer-warn-ok')).toHaveText('Got it');
+    await expect(warning).not.toContainText('undefined');
+  });
+
   test('boots without deck assertions or unhandled runtime errors', async ({
     page,
   }) => {
@@ -258,7 +284,11 @@ test.describe('DeckGL map harness', () => {
       }
     });
 
+    const workerReady = page.waitForEvent('worker', {
+      predicate: (worker) => worker.url().includes('maplibre-gl-worker'),
+    }).then((worker) => worker.evaluate(() => typeof self.addEventListener));
     await waitForHarnessReady(page);
+    expect(await workerReady).toBe('function');
     await page.waitForTimeout(1000);
 
     const unexpectedPageErrors = pageErrors.filter(
@@ -331,7 +361,8 @@ test.describe('DeckGL map harness', () => {
         return await page.evaluate(() => {
           const w = window as HarnessWindow;
           const layers = w.__mapHarness?.getDeckLayerSnapshot() ?? [];
-          return layers.find((layer) => layer.id === 'datacenter-clusters-layer')?.dataCount ?? 0;
+          // Data centers draw as power-sized circles at every zoom, with no count clusters.
+          return layers.find((layer) => layer.id === 'datacenters-layer')?.dataCount ?? 0;
         });
       }, { timeout: 20000 })
       .toBeGreaterThan(0);
@@ -503,6 +534,23 @@ test.describe('DeckGL map harness', () => {
 
   test('matches golden screenshots per layer and zoom', async ({ page }) => {
     test.setTimeout(180_000);
+
+    // These are overlay goldens. Live provider tiles/labels and live RainViewer
+    // radar made them depend on network timing and real-time weather.
+    await page.addInitScript(() => {
+      localStorage.setItem('wm-map-provider', 'carto');
+      localStorage.setItem('wm-map-theme:carto', 'dark-matter');
+    });
+    await page.route('https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json', route => route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#0b100d' } }],
+      },
+    }));
+    await page.route('https://api.rainviewer.com/public/weather-maps.json', route => route.fulfill({
+      json: { host: 'https://tilecache.rainviewer.com', radar: { past: [] } },
+    }));
 
     await waitForHarnessReady(page);
 
@@ -758,4 +806,47 @@ test.describe('DeckGL map harness', () => {
     expect(afterTransform).not.toBeNull();
     expect(afterTransform).not.toBe(beforeTransform);
   });
+});
+
+test('military bases retain the current viewport after reverse RPC completion', async ({ page }, testInfo) => {
+  const requests: import('@playwright/test').Route[] = [];
+  await page.route('**/api/military/v1/list-military-bases**', async (route) => { requests.push(route); });
+  await page.goto('/tests/map-harness.html?serverBases=1');
+  await expect.poll(() => page.evaluate(() => (window as HarnessWindow).__mapHarness?.ready)).toBe(true);
+  await expect(page.locator('.layer-warn-dialog')).toHaveCount(0);
+  await page.evaluate(() => {
+    const harness = (window as HarnessWindow).__mapHarness!;
+    harness.setLayersForSnapshot(['bases']);
+    harness.setCamera({ lon: 15, lat: 42, zoom: 5 });
+  });
+  await expect.poll(() => requests.length).toBeGreaterThan(0);
+  const first = requests.length - 1;
+  const box = await page.locator('.maplibregl-canvas').boundingBox();
+  if (!box) throw new Error('Map canvas missing');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 240, box.y + box.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(() => requests.length).toBeGreaterThan(first + 1);
+  const current = requests.length - 1;
+  const respond = async (index: number, count: number) => {
+    const request = requests[index]!.request();
+    const url = new URL(request.url());
+    const params = request.method() === 'POST' ? request.postDataJSON() : Object.fromEntries(url.searchParams);
+    const lat = (Number(params.sw_lat ?? 0) + Number(params.ne_lat ?? 0)) / 2;
+    const lon = (Number(params.sw_lon ?? 0) + Number(params.ne_lon ?? 0)) / 2;
+    await requests[index]!.fulfill({ json: {
+      bases: Array.from({ length: count }, (_, i) => ({ id: `fixture-${index}-${i}`, name: `Controlled base ${i + 1}`, latitude: lat + i * 0.2, longitude: lon + i * 0.2, type: 'us', countryIso2: 'US' })),
+      clusters: [], totalInView: count, truncated: false,
+    } });
+  };
+  await respond(current, 2);
+  const count = () => page.evaluate(() => (window as HarnessWindow).__mapHarness!.getLayerDataCount('bases-layer'));
+  await expect.poll(count).toBe(2);
+  await evidenceScreenshot(page, { path: testInfo.outputPath('current-viewport-controlled-bases.png') });
+  await respond(first, 1);
+  // Allow the older response and the next render frames to complete.
+  await page.waitForTimeout(350);
+  expect(await count()).toBe(2);
+  await evidenceScreenshot(page, { path: testInfo.outputPath('after-older-response.png') });
 });

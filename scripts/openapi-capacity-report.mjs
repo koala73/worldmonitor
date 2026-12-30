@@ -393,10 +393,31 @@ function transformEngagement(bundle) {
       ...bundle.schemaStats,
       engaged: engaged(bundle.schemaStats?.replacedRefs),
     },
+    sharedSchemaSubtrees: {
+      ...bundle.schemaSubtreeStats,
+      engaged: engaged(bundle.schemaSubtreeStats?.replacedRefs),
+    },
+    chinaDateSchemas: {
+      ...bundle.chinaDateStats,
+      engaged: engaged(bundle.chinaDateStats?.replacedRefs),
+    },
+    int64Schemas: {
+      ...bundle.int64Stats,
+      engaged: engaged(bundle.int64Stats?.replacedRefs),
+    },
+    responseHeaders: {
+      ...bundle.headerStats,
+      engaged: engaged(bundle.headerStats?.replacedRefs),
+    },
     sharedParameters: { ...bundle.paramStats, engaged: engaged(bundle.paramStats?.replacedRefs) },
     unreachableSchemas: {
       ...bundle.unreachableStats,
       engaged: engaged(bundle.unreachableStats?.dropped),
+    },
+    compactComponentKeys: {
+      renamed: bundle.compactKeyStats?.renamed ?? 0,
+      rewrittenRefs: bundle.compactKeyStats?.rewrittenRefs ?? 0,
+      engaged: engaged(bundle.compactKeyStats?.rewrittenRefs),
     },
   };
 }
@@ -405,6 +426,8 @@ function transformEngagement(bundle) {
  * Turn a built bundle into the capacity report.
  *
  * @param {{ spec: object, bytes: number, stats: object, schemaStats: object,
+ *   schemaSubtreeStats: object,
+ *   chinaDateStats: object, int64Stats: object, headerStats: object,
  *   paramStats: object, unreachableStats: object }} bundle
  */
 export function buildCapacityReport(bundle, {

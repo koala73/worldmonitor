@@ -205,17 +205,39 @@ const SEEDERS = [
   ['WsbTickers', "'seed-meta:intelligence:wsb-tickers'", 'WSB_TICKERS_INTERVAL_MS', 'seedWsbTickers'],
   ['ClimateNewsSeed', "'relay:heartbeat:climate-news'", 'CLIMATE_NEWS_SEED_INTERVAL_MS', 'seedClimateNews'],
   ['ChokepointFlows', "'relay:heartbeat:chokepoint-flows'", 'CHOKEPOINT_FLOWS_SEED_INTERVAL_MS', 'seedChokepointFlows'],
+  ['AuYieldFallback', "'seed-meta:economic:yield-curve-au'", 'AU_YIELD_CHECK_INTERVAL_MS', 'seedAuYieldCurve'],
   ['PizzINT', "'seed-meta:intelligence:pizzint'", 'PIZZINT_SEED_INTERVAL_MS', 'seedPizzint'],
   ['DodoPrices', "'seed-meta:product-catalog'", 'DODO_PRICE_SEED_INTERVAL_MS', 'seedDodoPrices'],
   ['Transit', "'seed-meta:supply_chain:chokepoint_transits'", 'CHOKEPOINT_TRANSIT_INTERVAL_MS', 'seedChokepointTransits'],
+  ['AisGaps', "'seed-meta:maritime:ais-gaps'", 'AIS_GAPS_SEED_INTERVAL_MS', 'seedAisGaps'],
   ['TransitSummary', "'seed-meta:supply_chain:transit-summaries'", 'TRANSIT_SUMMARY_INTERVAL_MS', 'seedTransitSummaries'],
   ['Cyber', "'seed-meta:cyber:threats'", 'CYBER_SEED_INTERVAL_MS', 'seedCyberThreats'],
+  ['MiddleEastStrikes', 'middleEastStrikes.SEED_META_KEY', 'MIDDLE_EAST_STRIKES_INTERVAL_MS', 'seedMiddleEastStrikes'],
+  ['MiddleEastStrikesV2', 'middleEastStrikesV2.SEED_META_KEY', 'MIDDLE_EAST_STRIKES_INTERVAL_MS', 'seedMiddleEastStrikesV2'],
 ];
 
 for (const [label, metaKey, intervalConst, seedFn] of SEEDERS) {
   test(`${label} boot seed is scheduled through startBootSeedLoop(${intervalConst}, ${seedFn})`, () => {
     const call = `startBootSeedLoop('${label}', ${metaKey}, ${intervalConst}, ${seedFn},`;
     assert.ok(relaySource.includes(call), `expected boot-seed wiring: ${call}`);
+  });
+}
+
+// The air traffic loop runs on bin boundaries instead (a restart must still fill
+// the current bin). Its boot guard is the per-bin skip: a tick reads the bin's
+// stored point and returns before any OpenSky fetch when the bin is already ok.
+test('air traffic ticks skip a bin already recorded before fetching', () => {
+  const body = relaySource.slice(relaySource.indexOf('async function seedTrafficSeries('));
+  const skip = body.indexOf('if (isOkAirTrafficPoint(existing?.[0]?.result))');
+  const fetchAttempt = body.indexOf('await attempt(fetchedAt)');
+  assert.ok(skip > 0 && fetchAttempt > skip, 'the skip check runs before the first fetch');
+});
+
+for (const [label, seedFn] of [['AirTraffic', 'seedAirTrafficPoint'], ['AirTrafficWingbits', 'seedWingbitsTrafficPoint']]) {
+  test(`${label} runs through the shared skip-then-fetch tick on the bin scheduler`, () => {
+    const fn = relaySource.slice(relaySource.indexOf(`function ${seedFn}()`)).split('\n}')[0];
+    assert.match(fn, /(?:return|await|=) seedTrafficSeries\(/, `${seedFn} delegates to seedTrafficSeries`);
+    assert.ok(relaySource.includes(`runAirTrafficLoop(${seedFn}, '${label}').catch(`), 'the loop is started on the bin scheduler');
   });
 }
 
@@ -284,4 +306,44 @@ test('bootSeedDelayMs fails open and keys on fetchedAt (source contract)', () =>
   assert.doesNotMatch(delayFnText, /catch \(e\)/);
   assert.match(loopFnText, /setTimeout\(\(\) => \{/);
   assert.match(loopFnText, /\.finally\(startInterval\)/);
+});
+
+test('cable warm-ping reports confirmed empty only for a snapshot generated during the ping', async () => {
+  const now = Date.UTC(2026, 11, 15);
+  const fn = extractFunction(relaySource, 'async function seedCableHealthWarmPing()');
+  for (const [data, expected] of [
+    [{ generatedAt: 0, cables: {} }, /unavailable/],
+    [{ generatedAt: now }, /unavailable/],
+    [{ generatedAt: now + 1, cables: {} }, /unavailable/],
+    [{ generatedAt: now - 90 * 60_000, cables: {} }, /unavailable/],
+    [{ generatedAt: now - 30 * 60_000, cables: {} }, /retained: 0 cables/],
+    [{ generatedAt: now - 1, cables: {} }, /retained: 0 cables/],
+    [{ generatedAt: now, cables: {} }, /OK: confirmed empty/],
+    [{ generatedAt: now, cables: { a: {} } }, /OK: 1 cables/],
+  ]) {
+    const messages = [];
+    const capture = message => messages.push(message);
+    const run = new Function('fetch', 'console', 'Date', 'warmPingHeaders', 'CABLE_HEALTH_RPC_URL', 'fetchWarmPing',
+      `return (${fn})();`);
+    await run(async () => Response.json(data), { log: capture, warn: capture }, class extends Date {
+      static now() { return now; }
+    }, () => ({}), 'test', (_label, request) => request());
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], expected);
+  }
+});
+
+test('navigation gaps share the NGA diagnostic tag without skipping disruption checks', async () => {
+  const fn = extractFunction(relaySource, 'async function seedChokepointWarmPing()');
+  const data = { chokepoints: [{ navigationalWarningsAvailable: false }, { navigationalWarningsAvailable: true }] };
+  const messages = [];
+  let checked;
+  const run = new Function('fetch', 'console', 'warmPingHeaders', 'CHOKEPOINT_RPC_URL',
+    'RELAY_NOTIFICATIONS_ENABLED', 'publishChokepointDisruptionAlerts', 'upstashGet', 'upstashSet', 'publishNotificationEvent', 'fetchWarmPing',
+    `return (${fn})();`);
+  await run(async () => Response.json(data), { warn: message => messages.push(message) }, () => ({}), 'test',
+    true, async payload => { checked = payload; return { stateWritten: true }; },
+    null, null, null, (_label, request) => request());
+  assert.deepEqual(checked, data);
+  assert.match(messages[0], /\[nga\].*1\/2/);
 });

@@ -16,7 +16,9 @@ import type { BriefEnvelope } from '../../shared/brief-envelope.js';
  * - `shareUrl`: absolute URL that the Share button will invoke via
  *   `navigator.share` / clipboard fallback. Derived server-side by
  *   the per-user magazine route so the click handler makes no
- *   network calls and does not require Clerk session context. When
+ *   network calls and does not require Clerk session context. The
+ *   route passes it only when the brief's owner is on Pro, the same
+ *   gate as POST /api/brief/share-url. When
  *   omitted (or empty) the Share button is suppressed entirely
  *   (graceful degrade if BRIEF_SHARE_SECRET is unconfigured). Always
  *   ignored under publicMode.
@@ -35,6 +37,11 @@ export interface RenderBriefMagazineOptions {
    * NOT pass this; the public mirror has no recipient identity.
    */
   followedCountries?: readonly string[];
+  /**
+   * Which self-hosted font file set to link, from briefFontPlatform(user-agent) in
+   * brief-font-platform.js. Unknown or missing values use the 'plain' set.
+   */
+  fontPlatform?: string;
 }
 
 export function renderBriefMagazine(
@@ -50,3 +57,11 @@ export function renderBriefMagazine(
  * preview never points at an envelope the renderer will reject.
  */
 export function assertBriefEnvelope(envelope: unknown): asserts envelope is BriefEnvelope;
+
+/**
+ * Pick the envelope a private reader should render: the localized
+ * sibling (v5) when it validates and matches the canonical envelope's
+ * issuedAt and story clusterId order, otherwise the canonical one.
+ * Never throws.
+ */
+export function selectBriefEnvelope<T>(canonical: T, localized: unknown): T;

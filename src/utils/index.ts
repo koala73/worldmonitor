@@ -1,17 +1,33 @@
+const relativeTimeFormatCache = new Map<string, Intl.RelativeTimeFormat>();
+
+function getRelativeTimeFormat(lang: string): Intl.RelativeTimeFormat {
+  let rtf = relativeTimeFormatCache.get(lang);
+  if (!rtf) {
+    rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+    relativeTimeFormatCache.set(lang, rtf);
+  }
+  return rtf;
+}
+
 export function formatTime(date: Date): string {
   const now = new Date();
-  const diff = Math.floor((now.getTime() - date.getTime()) / 1000);
+  // A feed's clock can run ahead: the server keeps items dated up to an hour from
+  // now. They are out already, so they read "now", not "in 2,700 seconds".
+  const diff = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
   // Script-sensitive, so the full tag: Intl renders zh as Simplified, which put
   // 分钟/小时/上周 in front of Traditional readers on every timestamped item.
   const lang = getCurrentLanguageTag();
 
   // Safe fallback if Intl is not available (though it is in all modern browsers)
   try {
-    const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+    const rtf = getRelativeTimeFormat(lang);
 
+    // Pick the unit after rounding, so 59.5 minutes reads "1 hour ago", not "60 minutes ago"
     if (diff < 60) return rtf.format(-Math.round(diff), 'second');
-    if (diff < 3600) return rtf.format(-Math.round(diff / 60), 'minute');
-    if (diff < 86400) return rtf.format(-Math.round(diff / 3600), 'hour');
+    const minutes = Math.round(diff / 60);
+    if (minutes < 60) return rtf.format(-minutes, 'minute');
+    const hours = Math.round(diff / 3600);
+    if (hours < 24) return rtf.format(-hours, 'hour');
     return rtf.format(-Math.round(diff / 86400), 'day');
   } catch (e) {
     if (diff < 60) return 'Just now';
@@ -21,49 +37,7 @@ export function formatTime(date: Date): string {
   }
 }
 
-// Live feeds occasionally omit numeric fields (undefined) rather than sending
-// null, and `null`/NaN/Infinity slip through call-site `!` assertions on
-// `number | null` fields. Shared guard so every formatter renders the
-// unavailable state instead of throwing or emitting misleading output
-// (WORLDMONITOR-SH).
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-export function formatPrice(price: number | null | undefined): string {
-  if (!isFiniteNumber(price)) return '--';
-  if (price >= 1000) {
-    return `$${price.toLocaleString(undefined, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    })}`;
-  }
-  return `$${price.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
-export function formatChange(change: number | null | undefined): string {
-  if (!isFiniteNumber(change)) return '--';
-  const sign = change >= 0 ? '+' : '';
-  return `${sign}${change.toFixed(2)}%`;
-}
-
-export function getChangeClass(change: number | null | undefined): string {
-  if (!isFiniteNumber(change)) return '';
-  return change >= 0 ? 'up' : 'down';
-}
-
-export function getHeatmapClass(change: number | null | undefined): string {
-  if (!isFiniteNumber(change)) return '';
-  const abs = Math.abs(change);
-  const direction = change >= 0 ? 'up' : 'down';
-
-  if (abs >= 2) return `${direction}-3`;
-  if (abs >= 1) return `${direction}-2`;
-  return `${direction}-1`;
-}
+export { formatChange, formatCommodityPrice, formatPrice, formatQuotePrice, getChangeClass, getHeatmapClass } from './market-format';
 
 export function debounce<T extends (...args: unknown[]) => void>(
   fn: T,
@@ -136,15 +110,17 @@ export function loadFromStorage<T>(key: string, defaultValue: T): T {
   return defaultValue;
 }
 
-export function saveToStorage<T>(key: string, value: T): void {
+export function saveToStorage<T>(key: string, value: T): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch (e) {
     if (isQuotaError(e)) {
       markStorageQuotaExceeded();
     } else {
       console.warn(`Failed to save ${key} to storage:`, e);
     }
+    return false;
   }
 }
 
@@ -152,8 +128,8 @@ export function generateId(): string {
   return `id-${crypto.randomUUID()}`;
 }
 
-/** Breakpoint (px): below this width the app uses the simplified mobile layout. Must match CSS @media (max-width: …). */
-export const MOBILE_BREAKPOINT_PX = 768;
+import { MOBILE_BREAKPOINT_PX } from './breakpoints';
+export { MOBILE_BREAKPOINT_PX };
 
 /** True when viewport is below mobile breakpoint. Touch-capable notebooks keep desktop layout. */
 export function isMobileDevice(): boolean {
@@ -189,14 +165,15 @@ export function shuffle<T>(arr: T[]): T[] {
 }
 
 export { proxyUrl, fetchWithProxy, hasNoStoreCacheDirective, rssProxyUrl } from './proxy';
-export { buildMapUrl, parseMapUrlState } from './urlState';
+export { buildMapUrl, isDashboardPath, parseMapUrlState, readDashboardSearchQuery, urlHasAsyncFlyTo, withMapCentreOf, withUrlFragment, withoutVariantScopedUrlState } from './urlState';
+export { DASHBOARD_SEARCH_QUERY_MAX_CHARS } from './urlState';
 export { withTimeout, TimeoutError } from './with-timeout';
 export type { ParsedMapUrlState } from './urlState';
 export { CircuitBreaker, createCircuitBreaker, getCircuitBreakerStatus, getCircuitBreakerCooldownInfo } from './circuit-breaker';
 export type { CircuitBreakerOptions } from './circuit-breaker';
 export * from './analysis-constants';
 export { getCSSColor, invalidateColorCache } from './theme-colors';
-export { getStoredTheme, getCurrentTheme, setTheme, applyStoredTheme, getThemePreference, setThemePreference } from './theme-manager';
+export { getCurrentTheme, setTheme, applyStoredTheme, getThemePreference, setThemePreference } from './theme-manager';
 export type { Theme, ThemePreference } from './theme-manager';
 export { toFlagEmoji } from './country-flag';
 export { showToast } from './toast';

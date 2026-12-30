@@ -13,7 +13,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import wgiIndicatorKeys from '../shared/wgi-indicator-keys.json' with { type: 'json' };
+import wgiIndicatorKeys from '../scripts/shared/wgi-indicator-keys.json' with { type: 'json' };
 
 const scriptMod = await import('../scripts/compare-resilience-current-vs-proposed.mjs');
 const registryMod = await import('../server/worldmonitor/resilience/v1/_indicator-registry.ts');
@@ -179,6 +179,32 @@ test('applyExtractionRule — missing values return null (pairwise-drop contract
   assert.equal(applyExtractionRule(rule, {}, 'AE'), null);
   assert.equal(applyExtractionRule(rule, { staticRecord: null }, 'AE'), null);
   assert.equal(applyExtractionRule(rule, { staticRecord: { iea: null } }, 'AE'), null);
+});
+
+test('displacement extraction prefers the UTC year and falls back to the previous year', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-01T00:30:00Z') });
+  const currentKey = 'displacement:summary:v1:2027';
+  const previousKey = 'displacement:summary:v1:2026';
+  const previous = { summary: { countries: [] } };
+  const current = { summary: { countries: [] } };
+  const reads = [];
+  const reader = async (key) => {
+    if (key.startsWith('displacement:')) reads.push(key);
+    return key === previousKey ? previous : null;
+  };
+
+  assert.equal((await readExtractionSources('FR', reader)).displacement, previous);
+  assert.deepEqual(reads, [currentKey, previousKey]);
+  reads.length = 0;
+  const sources = await readExtractionSources('FR', (key) => {
+    if (key === currentKey) {
+      reads.push(key);
+      return current;
+    }
+    return reader(key);
+  });
+  assert.equal(sources.displacement, current);
+  assert.deepEqual(reads, [currentKey]);
 });
 
 test('education extractor reads the canonical Redis payload and maps countries', async () => {

@@ -12,13 +12,22 @@ import { TRUSTED_USER_ID_HEADER } from '../server/_shared/mcp-internal-hmac.ts';
 import { mapErrorToResponse } from '../server/error-mapper.ts';
 import {
   backtestStock,
+  simulateEvaluation,
   stockBacktestCacheKey,
   STOCK_BACKTEST_ENGINE_VERSION,
   STOCK_BACKTEST_RATING_BASIS,
 } from '../server/worldmonitor/market/v1/backtest-stock.ts';
 import { listStoredStockBacktests } from '../server/worldmonitor/market/v1/list-stored-stock-backtests.ts';
+import { storeStockBacktestSnapshot } from '../server/worldmonitor/market/v1/premium-stock-store.ts';
 import { ApiError } from '../src/generated/server/worldmonitor/market/v1/service_server.ts';
+import type { BacktestStockResponse } from '../src/generated/server/worldmonitor/market/v1/service_server.ts';
+import { STOCK_ANALYSIS_PRO_LIMIT } from '../src/services/stock-analysis-targets.ts';
+import {
+  getMissingOrStaleStoredStockBacktests,
+  hasFreshStoredStockBacktests,
+} from '../src/services/stock-backtest.ts';
 import { MarketServiceClient } from '../src/generated/client/worldmonitor/market/v1/service_client.ts';
+import { validationFailure } from './helpers/validation-failure.mts';
 
 const originalFetch = globalThis.fetch;
 const originalRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
@@ -236,6 +245,7 @@ describe('backtestStock handler', () => {
     assert.match(response.evaluations[0]?.analysisId || '', /^ledger:v3-technical-only:/);
     assert.match(response.latestSignal, /buy/i);
     assert.match(response.summary, /technical-only signal/i);
+    assert.match(response.summary, /each scored over the next 10 trading days/);
     assert.match(response.summary, /fundamentals are not included/i);
     assert.equal(response.ratingBasis, STOCK_BACKTEST_RATING_BASIS);
     assert.equal(response.engineVersion, STOCK_BACKTEST_ENGINE_VERSION);
@@ -291,6 +301,14 @@ describe('server-backed stored stock backtests', () => {
 
     assert.equal(stored.items.length, 1);
     assert.equal(stored.items[0]?.symbol, 'AAPL');
+    assert.equal(response.name, 'Apple');
+    assert.equal(stored.items[0]?.name, 'AAPL');
+    const snapshotKey = [...redisFetch.redis.keys()].find(key => key.includes('stock-backtest-store:'))!;
+    const snapshot = JSON.parse(redisFetch.redis.get(snapshotKey)!);
+    assert.equal(snapshot.name, 'AAPL');
+    redisFetch.redis.set(snapshotKey, JSON.stringify({ ...snapshot, name: '<img src=x>' }));
+    const legacy = await listStoredStockBacktests({} as never, { symbols: ['AAPL'], evalWindowDays: 10 });
+    assert.equal(legacy.items[0]?.name, 'AAPL');
     assert.equal(stored.items[0]?.latestSignal, response.latestSignal);
     assert.equal(stored.items[0]?.ratingBasis, 'technical_only');
     assert.equal(stored.items[0]?.engineVersion, 'v3-technical-only');
@@ -682,7 +700,7 @@ describe('backtestStock provider-work quota', () => {
     assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey(eligibleUserId)), '1');
   });
 
-  it('refunds a definitive invalid Yahoo symbol', async () => {
+  it('charges a definitive invalid Yahoo symbol, because Yahoo was still called', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
     const redisFetch = createRedisAwareBacktestFetch({
@@ -704,10 +722,65 @@ describe('backtestStock provider-work quota', () => {
 
     assert.equal(response.available, false);
     assert.equal(redisFetch.yahooCallCount(), 1);
-    assert.equal(
-      Number(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')) || '0'),
-      0,
+    assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')), '1');
+  });
+
+  it('stops a caller rotating invalid symbols once the daily budget is spent', async () => {
+    // Each new made-up symbol misses the 120s negative cache and reaches
+    // Yahoo. Refunding those calls let one account drive Yahoo at the route
+    // cap all day while its counter stayed at zero.
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    const redisFetch = createRedisAwareBacktestFetch({
+      chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } },
+    });
+    globalThis.fetch = redisFetch.fetch;
+    redisFetch.redis.set(
+      backtestStockProviderQuotaKey('user_pro'),
+      String(BACKTEST_STOCK_DAILY_PROVIDER_QUOTA_LIMIT - 2),
     );
+
+    for (const symbol of ['ZZQ0001', 'ZZQ0002']) {
+      const response = await backtestStock(makeBacktestCtx('user_pro'), { symbol, name: symbol, evalWindowDays: 10 });
+      assert.equal(response.available, false);
+    }
+    assert.equal(redisFetch.yahooCallCount(), 2);
+
+    await assert.rejects(
+      () => backtestStock(makeBacktestCtx('user_pro'), { symbol: 'ZZQ0003', name: 'ZZQ0003', evalWindowDays: 10 }),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.statusCode, 429);
+        assert.equal(error.message, BACKTEST_STOCK_PROVIDER_QUOTA_EXCEEDED_MESSAGE);
+        return true;
+      },
+    );
+    assert.equal(redisFetch.yahooCallCount(), 2, 'the over-budget request must not reach Yahoo');
+  });
+
+  it('charges every symbol Yahoo answers without usable history', async () => {
+    // An `unavailable` answer (a 4xx that is not a definitive not-found)
+    // throws out of the fetcher. The old catch-path refund gave the same
+    // rotation bypass as invalid symbols, and Redis never caches the miss.
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    const redisFetch = createRedisAwareBacktestFetch({ chart: { result: null } });
+    let yahooAttempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('query1.finance.yahoo.com')) {
+        yahooAttempts += 1;
+        return new Response(JSON.stringify({ chart: { result: null, error: { code: 'Bad Request', description: 'Invalid input' } } }), { status: 400 });
+      }
+      return redisFetch.fetch(input, init);
+    }) as typeof fetch;
+
+    for (const symbol of ['ZZ^BAD1', 'ZZ^BAD2', 'ZZ^BAD3']) {
+      const response = await backtestStock(makeBacktestCtx('user_pro'), { symbol, name: symbol, evalWindowDays: 10 });
+      assert.equal(response.available, false);
+    }
+    assert.equal(yahooAttempts, 3);
+    assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')), '3');
   });
 
   it('does not consume the provider-work budget without a trusted user id', async () => {
@@ -730,16 +803,20 @@ describe('backtestStock provider-work quota', () => {
     );
   });
 
-  it('rolls back the reservation when Yahoo work throws after a cache miss', async () => {
+  it('keeps a transient Yahoo outage out of the negative cache', async () => {
+    // A short Yahoo blip (502) must not become a shared 120s cached lie of
+    // `available: false`: only invalid-symbol / insufficient-history may be
+    // negatively cached. The fetcher now throws on `unavailable` so
+    // `cacheFetcherErrors: false` keeps the outage out of Redis.
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
-    const redisFetch = createRedisAwareBacktestFetch(mockChartPayload());
+    const redisFetch = createRedisAwareBacktestFetch({ chart: { result: null } });
     let yahooAttempts = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('query1.finance.yahoo.com')) {
         yahooAttempts += 1;
-        throw new Error('yahoo unavailable');
+        return new Response('gateway blip', { status: 502 });
       }
       return redisFetch.fetch(input, init);
     }) as typeof fetch;
@@ -753,9 +830,47 @@ describe('backtestStock provider-work quota', () => {
     assert.equal(response.available, false);
     assert.equal(yahooAttempts, 1);
     assert.equal(
-      Number(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')) || '0'),
+      [...redisFetch.redis.values()].filter((value) => value.includes('__WM_NEG__')).length,
       0,
+      'a transient Yahoo failure must not write a negative sentinel',
     );
+    assert.ok(
+      ![...redisFetch.redis.keys()].some((key) => key.startsWith('market:backtest:')),
+      'a transient Yahoo failure must not write the shared backtest entry',
+    );
+    // Yahoo was contacted, so the outage attempt still spends its unit: a
+    // refund here would let callers keep hammering Yahoo while it throttles
+    // or fails. The client does not auto-retry, so a legitimate user pays one
+    // unit per manual attempt.
+    assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')), '1');
+  });
+});
+
+describe('simulateEvaluation', () => {
+  const analysis = {
+    analysisId: 'a1', analysisAt: 1, signal: 'Buy', signalScore: 70,
+    currentPrice: 100, stopLoss: 95, takeProfit: 110,
+  } as unknown as Parameters<typeof simulateEvaluation>[0];
+  const bar = (low: number, high: number, close: number) => ({ timestamp: 0, open: close, high, low, close, volume: 1 });
+
+  it('scores direction on the window close independently of the stopped trade return', () => {
+    const evaluation = simulateEvaluation(analysis, [bar(94, 101, 96), bar(97, 104, 104)]);
+    assert.equal(evaluation?.outcome, 'stop_loss');
+    assert.equal(evaluation?.simulatedReturnPct, -5);
+    assert.equal(evaluation?.directionCorrect, true);
+  });
+
+  it('marks a long signal wrong when the window closes below entry even after a take-profit exit', () => {
+    const evaluation = simulateEvaluation(analysis, [bar(99, 111, 108), bar(90, 100, 92)]);
+    assert.equal(evaluation?.outcome, 'take_profit');
+    assert.equal(evaluation?.simulatedReturnPct, 10);
+    assert.equal(evaluation?.directionCorrect, false);
+  });
+
+  it('does not count a window close flat to the rounded entry price as a directional hit', () => {
+    const evaluation = simulateEvaluation(analysis, [bar(99, 101, 100.004)]);
+    assert.equal(evaluation?.outcome, 'window_close');
+    assert.equal(evaluation?.directionCorrect, false);
   });
 });
 
@@ -773,6 +888,7 @@ describe('technical-only backtest disclosure', () => {
     assert.match(panelSource, /technical signal model/i);
     assert.match(panelSource, /Point-in-time fundamentals are not included/i);
     assert.match(panelSource, /ratingBasis === 'technical_only'/);
+    assert.doesNotMatch(panelSource, /fmtPct\((?:i|item)\.(?:winRate|directionAccuracy)\)/);
     assert.match(storeSource, /market:stock-backtest-store:v3:/);
     assert.match(storeSource, /market:stock-analysis-ledger:index:v2:/);
     assert.match(storeSource, /market:stock-analysis-ledger:item:v2:/);
@@ -835,5 +951,65 @@ describe('MarketServiceClient listStoredStockBacktests', () => {
     assert.match(requestedUrl, /\/api\/market\/v1\/list-stored-stock-backtests\?/);
     assert.match(requestedUrl, /symbols=MSFT&symbols=NVDA/);
     assert.match(requestedUrl, /eval_window_days=7/);
+  });
+});
+
+function storedBacktest(symbol: string): BacktestStockResponse {
+  return {
+    available: true,
+    symbol,
+    name: symbol,
+    display: symbol,
+    currency: 'USD',
+    evalWindowDays: 10,
+    evaluationsRun: 1,
+    actionableEvaluations: 1,
+    winRate: 1,
+    directionAccuracy: 1,
+    avgSimulatedReturnPct: 1,
+    cumulativeSimulatedReturnPct: 1,
+    latestSignal: 'Buy',
+    latestSignalScore: 70,
+    summary: 'ok',
+    generatedAt: new Date().toISOString(),
+    evaluations: [],
+    engineVersion: 'v3-technical-only',
+    ratingBasis: 'technical_only',
+  };
+}
+
+describe('stored stock backtest batch cap', () => {
+  it('returns every stored symbol when the request is larger than the old 8-symbol slice', async () => {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    globalThis.fetch = createRedisAwareBacktestFetch({}).fetch;
+
+    const symbols = Array.from({ length: 9 }, (_, index) => `B${String(index).padStart(2, '0')}`);
+    for (const symbol of symbols) {
+      await storeStockBacktestSnapshot(storedBacktest(symbol));
+    }
+
+    const stored = await listStoredStockBacktests({} as never, {
+      symbols,
+      evalWindowDays: 10,
+    });
+
+    assert.deepEqual(stored.items.map((item) => item.symbol).sort(), [...symbols].sort());
+  });
+
+  it('rejects a symbol list above the Pro watchlist cap instead of slicing it', async () => {
+    const symbols = Array.from({ length: STOCK_ANALYSIS_PRO_LIMIT + 1 }, (_, index) => `C${index}`);
+    await assert.rejects(
+      () => listStoredStockBacktests({} as never, { symbols, evalWindowDays: 10 }),
+      validationFailure('symbols', /at most/),
+    );
+  });
+});
+
+describe('stored stock backtest freshness keys', () => {
+  it('matches server-uppercased tickers against mixed-case watchlist symbols', () => {
+    const item = storedBacktest('AAPL');
+    assert.equal(hasFreshStoredStockBacktests([item], ['aapl']), true);
+    assert.deepEqual(getMissingOrStaleStoredStockBacktests([item], ['aapl', 'msft']), ['msft']);
   });
 });

@@ -2,9 +2,8 @@
  * Slot B regression tests: NWS event-family coalesce.
  *
  * Verifies the contract that adjacent-zone NWS alerts (same VTEC family)
- * collapse to one notification per user. Source-grep tests because the
- * relay scripts are runtime side-effect modules with no exports — the same
- * pattern used by tests/notification-relay-effective-sensitivity.test.mjs.
+ * collapse to one notification per user. The relay wiring checks are
+ * source-grep tests.
  *
  * The VTEC parser (deriveWeatherCoalesceKey) and the notification family/slot
  * selection live in scripts/_weather-alert-select.mjs and are imported and
@@ -42,7 +41,7 @@ describe('notification-relay checkDedup — Slot B coalesce key', () => {
   it('checkDedup signature accepts an optional coalesceKey parameter', () => {
     assert.match(
       relaySrc,
-      /async function checkDedup\(userId,\s*eventType,\s*title,\s*coalesceKey\)/,
+      /async function checkDedup\(userId,\s*eventType,\s*title,\s*coalesceKey[,)]/,
       'checkDedup must take coalesceKey as the 4th parameter',
     );
   });
@@ -59,7 +58,7 @@ describe('notification-relay checkDedup — Slot B coalesce key', () => {
   it('both checkDedup call sites pass event.payload?.coalesceKey through', () => {
     // The held-event path AND the realtime path must thread coalesceKey, otherwise
     // one branch silently misses the coalesce. (Half-defense regression.)
-    const callSites = relaySrc.match(/checkDedup\(rule\.userId,\s*event\.eventType,\s*event\.payload\?\.title\s*\?\?\s*'',\s*coalesceKey\)/g);
+    const callSites = relaySrc.match(/checkDedup\(rule\.userId,\s*event\.eventType,\s*event\.payload\?\.title\s*\?\?\s*'',\s*coalesceKey[,)]/g);
     assert.ok(
       callSites && callSites.length >= 2,
       `expected ≥2 checkDedup call sites threading coalesceKey, found ${callSites?.length ?? 0}`,
@@ -85,13 +84,13 @@ describe('notification-relay checkDedup — SETNX transport outcomes', () => {
       UPSTASH_REDIS_REST_TOKEN: process.env.UPSTASH_REDIS_REST_TOKEN,
       CONVEX_URL: process.env.CONVEX_URL,
       CONVEX_SITE_URL: process.env.CONVEX_SITE_URL,
-      RELAY_SHARED_SECRET: process.env.RELAY_SHARED_SECRET,
+      CONVEX_NOTIFICATION_RELAY_SECRET: process.env.CONVEX_NOTIFICATION_RELAY_SECRET,
     };
     process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.example.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
     process.env.CONVEX_URL = 'https://example.convex.cloud';
     process.env.CONVEX_SITE_URL = 'https://example.convex.site';
-    process.env.RELAY_SHARED_SECRET = 'secret';
+    process.env.CONVEX_NOTIFICATION_RELAY_SECRET = 'secret';
     delete require.cache[require.resolve(relayPath)];
 
     const originalLoad = Module._load;
@@ -237,7 +236,7 @@ describe('shared notification-dedup helper — SETNX failure policy', () => {
     assert.ok(!line.includes('title'), 'telemetry marker must not include alert titles');
   });
 
-  it('all notification publishers consume the shared SETNX classification helper', () => {
+  it('all notification publishers consume the shared dedup helper', () => {
     assert.match(
       notificationDedupSrc,
       /module\.exports\s*=\s*\{[\s\S]*classifySetNxResult[\s\S]*recordDedupOutcome[\s\S]*\}/,
@@ -255,8 +254,8 @@ describe('shared notification-dedup helper — SETNX failure policy', () => {
     );
     assert.match(
       seedAviationSrc,
-      /classifySetNxResult[\s\S]*recordDedupOutcome/,
-      'seed-aviation.mjs must use the shared SETNX classifier and outcome recorder',
+      /CLAIM_AND_PUSH_NOTIFICATION_SCRIPT[\s\S]*recordDedupOutcome/,
+      'seed-aviation.mjs must use the shared claim-and-push script and outcome recorder',
     );
     assert.match(
       regionalAlertEmitterSrc,
@@ -293,18 +292,16 @@ describe('market alert producer — asset-family coalesce key', () => {
   it('defines a stable market alert coalesce helper', () => {
     assert.match(
       aisRelaySrc,
-      /function marketAlertCoalesceKey\(assetClass,\s*identifier,\s*direction,\s*severity\)/,
+      /function marketAlertCoalesceKey\(assetClass,\s*identifier,\s*direction,\s*severity,\s*session\)/,
       'market alerts must build hidden family keys rather than deduping on the rounded subject',
     );
     assert.match(
       aisRelaySrc,
-      /return `market:\$\{assetClass\}:\$\{stableIdentifier\}:\$\{direction\}:\$\{severity\}`/,
+      /return `market:\$\{assetClass\}:\$\{stableIdentifier\}:\$\{direction\}:\$\{severity\}\$\{sessionSuffix\}`/,
       'market coalesce key must separate asset class, instrument, direction, and severity band',
     );
-    // Lock the normalization line itself so a source change (dropping the
-    // 'unknown' fallback or the trim/lowercase) is caught — the behavioral test
-    // below re-derives this logic inline, so without this assertion the two
-    // could drift together silently. PR #4985 review finding #4.
+    // Lock the normalization line itself so dropping the fallback or
+    // trim/lowercase normalization is caught. PR #4985 review finding #4.
     assert.match(
       aisRelaySrc,
       /const stableIdentifier = String\(identifier \|\| 'unknown'\)\.trim\(\)\.toLowerCase\(\)/,
@@ -313,7 +310,7 @@ describe('market alert producer — asset-family coalesce key', () => {
   });
 
   it('all market_alert publishers pass coalesceKey through the payload', () => {
-    const marketBlocks = [...aisRelaySrc.matchAll(/eventType:\s*'market_alert'[\s\S]*?dedupTtl:\s*3600,/g)].map(m => m[0]);
+    const marketBlocks = [...aisRelaySrc.matchAll(/eventType:\s*'market_alert'[\s\S]*?dedupTtl:\s*notifyPolicy\.marketMoveDedupTtlSeconds\('\w+'\),/g)].map(m => m[0]);
     assert.equal(marketBlocks.length, 3, 'expected equity, commodity, and crypto market_alert producers');
     for (const block of marketBlocks) {
       assert.match(
@@ -322,19 +319,6 @@ describe('market alert producer — asset-family coalesce key', () => {
         `market_alert block must pass coalesceKey:\n${block}`,
       );
     }
-  });
-
-  it('rounded percent changes within the same critical commodity surge collapse to one family', () => {
-    const coalesce = (assetClass, identifier, direction, severity) =>
-      `market:${assetClass}:${String(identifier || 'unknown').trim().toLowerCase()}:${direction}:${severity}`;
-    const coffee11 = coalesce('commodity', 'KC=F', 'surge', 'critical');
-    const coffee13 = coalesce('commodity', 'KC=F', 'surge', 'critical');
-    assert.equal(coffee11, coffee13, 'Coffee +11% and +13% critical surge must share one dedup family');
-    assert.notEqual(
-      coffee11,
-      coalesce('commodity', 'KC=F', 'surge', 'high'),
-      'a high-to-critical threshold crossing may notify as a severity upgrade',
-    );
   });
 });
 
@@ -357,34 +341,6 @@ describe('seed-aviation publishNotificationEvent — Slot B publisher dedup', ()
       seedAviationSrc,
       /coalesceKey:\s*`notam:closure:\$\{icao\}`/,
       'NOTAM closure notifications must coalesce by ICAO closure family',
-    );
-  });
-
-  it('aviation prev-state diff keys on airport + severity so escalations survive the upstream filter', () => {
-    // P1 (PR #4985 review): the coalesce key is severity-aware, but the upstream
-    // prevSet diff must use the SAME identity — else a MAJOR->SEVERE escalation
-    // for an already-alerted airport is filtered by !prevSet.has(a.iata) BEFORE
-    // the severity-aware coalesce key is ever reached, so the escalation never
-    // publishes.
-    assert.match(
-      seedAviationSrc,
-      /const aviationAlertKey = a => `\$\{a\.iata\}:\$\{aviationSeverityBand\(a\)\}`/,
-      'aviation must build an airport+severity identity matching the coalesce key',
-    );
-    assert.match(
-      seedAviationSrc,
-      /const newAlerts = severeAlerts\.filter\(a => a\.iata && !prevSet\.has\(aviationAlertKey\(a\)\)\)/,
-      'newAlerts must diff by airport+severity identity, not iata alone',
-    );
-    assert.match(
-      seedAviationSrc,
-      /new Set\(severeAlerts\.filter\(a => a\.iata\)\.map\(aviationAlertKey\)\)/,
-      'persisted prev-state must store the same airport+severity identity for next tick',
-    );
-    assert.doesNotMatch(
-      seedAviationSrc,
-      /!prevSet\.has\(a\.iata\)\)/,
-      'the airport-only prevSet filter (which drops escalations) must be gone',
     );
   });
 });
@@ -485,7 +441,7 @@ describe('ais-relay weather publisher — coalesceKey threading', () => {
     // collided on SET NX (#7243).
     assert.match(
       aisRelaySrc,
-      /coalesceKey\s*=\s*weatherAlertFamilyKey\(a\)/,
+      /coalesceKey\s*=\s*notifyPolicy\.weatherAlertCoalesceKey\(weatherAlertFamilyKey\(a\),\s*a\.severity\)/,
       'weather publisher must key dedup on the same family key the selector partitions by',
     );
     assert.match(

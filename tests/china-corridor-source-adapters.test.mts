@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { PORTWATCH_CONTENT_FRESHNESS_BUDGET_MINUTES } from '../scripts/_portwatch-content-freshness.mjs';
+import { CHINA_COVERAGE_ENTRIES } from '../scripts/china-coverage-manifest.mjs';
 import { buildChinaCorridorSourceBundle } from '../server/worldmonitor/supply-chain/v1/china-corridor-source-adapters.ts';
 
 const ASSESSED_AT = '2026-07-25T12:00:00.000Z';
@@ -15,6 +16,19 @@ const justPastBudgetIso = new Date(assessedAtMs - BUDGET_MS - 1).toISOString();
 const frozenPastBudgetIso = new Date(assessedAtMs - BUDGET_MS - 36 * HOUR_MS).toISOString();
 
 describe('China corridor source adapters (#5578)', () => {
+  it('keeps CCFI transport fresh through three missed shipping ticks and warns before expiry', () => {
+    const entry = CHINA_COVERAGE_ENTRIES.find((row) => row.id === 'supply-chain.ccfi');
+    assert.equal(entry?.transport.maxAgeMin, 1140);
+    for (const [ageMin, expected] of [[720, 'fresh'], [1080, 'fresh'], [1140, 'fresh'], [1141, 'stale']] as const) {
+      const bundle = buildChinaCorridorSourceBundle({
+        shipping: { indices: [{ indexId: 'CCFI', currentValue: 900, unit: 'index' }] },
+        shippingMeta: { fetchedAt: assessedAtMs - ageMin * MINUTE_MS },
+      }, ASSESSED_AT);
+      const signal = bundle.families.trade.signals.find((row) => row.selectorId === 'supply_chain:shipping:v2:CCFI');
+      assert.equal(signal?.transportFreshness, expected, `CCFI at ${ageMin} minutes`);
+    }
+  });
+
   it('preserves missing PortWatch metrics instead of manufacturing zero values', () => {
     const bundle = buildChinaCorridorSourceBundle({
       portwatchChina: {
@@ -28,6 +42,24 @@ describe('China corridor source adapters (#5578)', () => {
     assert.equal(signal?.selectorId, 'port1188');
     assert.deepEqual(signal?.metrics, {});
     assert.equal(JSON.stringify(signal).includes('"tankerCalls30d":0'), false);
+  });
+
+  it('drops the port trend when the prior 30-day window had no calls', () => {
+    const bundle = buildChinaCorridorSourceBundle({
+      portwatchChina: {
+        fetchedAt: '2026-07-25T11:00:00.000Z',
+        ports: [
+          { portId: 'port1188', portName: 'Shanghai', tankerCalls30d: 423, prevTankerCalls30d: 486, trendDelta: -13 },
+          { portId: 'port1225', portName: 'Ningbo', tankerCalls30d: 5, prevTankerCalls30d: 0, trendDelta: 0 },
+        ],
+      },
+      portwatchMeta: FRESH_META,
+    }, ASSESSED_AT);
+
+    const byPort = new Map(bundle.families.port.signals.map((signal) => [signal.selectorId, signal]));
+    assert.equal(byPort.get('port1188')?.metrics.trendDelta, -13);
+    assert.equal(byPort.get('port1225')?.metrics.tankerCalls30d, 5);
+    assert.equal('trendDelta' in (byPort.get('port1225')?.metrics ?? {}), false);
   });
 
   // #6060: the gate must age CONTENT, not retrieval. The seeder force-refetches
@@ -56,7 +88,30 @@ describe('China corridor source adapters (#5578)', () => {
       'stale',
       'a fresh retrieval of frozen upstream content is not current',
     );
-    assert.equal(signal?.observationTime, frozenPastBudgetIso);
+    assert.equal(signal?.observationTime, '2026-07-17T00:00:00.000Z');
+    assert.equal(signal?.observationTimePrecision, 'day');
+  });
+
+  // #11270: the content clock advances to refresh time when new upstream data
+  // lands, so showing it as the observation time reports today for data
+  // PortWatch dated days earlier.
+  it('reports the upstream asof day as observation time, not the refresh that found it', () => {
+    const bundle = buildChinaCorridorSourceBundle({
+      portwatchChina: {
+        fetchedAt: '2026-07-25T00:04:20.684Z',
+        asof: '2026-07-21',
+        contentAsOfChangedAt: Date.parse('2026-07-25T00:04:20.684Z'),
+        ports: [{ portId: 'port1188', portName: 'Shanghai', trendDelta: 2 }],
+      },
+      portwatchMeta: FRESH_META,
+    }, ASSESSED_AT);
+
+    const signal = bundle.families.port.signals[0];
+    assert.equal(signal?.observationTime, '2026-07-21T00:00:00.000Z');
+    assert.equal(signal?.observationTimePrecision, 'day');
+    assert.equal(signal?.retrievalTime, '2026-07-25T11:30:00.000Z');
+    assert.equal(signal?.contentFreshness, 'current');
+    assert.equal(signal?.availability, 'available');
   });
 
   it('keeps the content-budget boundary consistent for corridor consumers', () => {

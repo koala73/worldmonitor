@@ -37,6 +37,7 @@ export interface GetChokepointStatusResponse {
   chokepoints: ChokepointInfo[];
   fetchedAt: string;
   upstreamUnavailable: boolean;
+  aisSources: string[];
 }
 
 export interface ChokepointInfo {
@@ -57,6 +58,10 @@ export interface ChokepointInfo {
   transitSummary?: TransitSummary;
   flowEstimate?: FlowEstimate;
   warRiskTier: WarRiskTier;
+  navigationalWarningsAvailable: boolean;
+  aisSnapshotAvailable: boolean;
+  liveMonitor?: ChokepointLiveMonitor;
+  aisCoverageGap: boolean;
 }
 
 export interface DirectionalDwt {
@@ -78,6 +83,13 @@ export interface TransitSummary {
   riskSummary: string;
   riskReportAction: string;
   dataAvailable: boolean;
+  todayCountsAvailable: boolean;
+  officialLatestDate: string;
+  officialLatestTotal: number;
+  officialAvg7d?: number;
+  baselineAvgDaily: number;
+  baselineFrom: string;
+  baselineTo: string;
 }
 
 export interface TransitDayCount {
@@ -105,6 +117,15 @@ export interface FlowEstimate {
   source: FlowSource;
   hazardAlertLevel: string;
   hazardAlertName: string;
+  latestDate: string;
+}
+
+export interface ChokepointLiveMonitor {
+  in24h: number;
+  out24h: number;
+  oil7d: number;
+  bypass7d: number;
+  darkOut: number;
 }
 
 export interface GetChokepointHistoryRequest {
@@ -292,12 +313,14 @@ export interface GetCountryCostShockResponse {
 
 export interface GetCountryProductsRequest {
   iso2: string;
+  hs4?: string;
 }
 
 export interface GetCountryProductsResponse {
   iso2: string;
   products: CountryProduct[];
   fetchedAt: string;
+  evidence?: CountryProductEvidence;
 }
 
 export interface CountryProduct {
@@ -306,6 +329,11 @@ export interface CountryProduct {
   totalValue: number;
   topExporters: ProductExporter[];
   year: number;
+  denominatorBasis?: string;
+  fetchedAt?: string;
+  partnerBasis?: string;
+  omittedPartnerCount?: number;
+  omittedPartnerShare?: number;
 }
 
 export interface ProductExporter {
@@ -313,6 +341,31 @@ export interface ProductExporter {
   partnerIso2: string;
   value: number;
   share: number;
+  netWeightKg?: number;
+  netWeightEstimated?: boolean;
+  quantity?: number;
+  quantityUnitCode?: number;
+  scale?: ExporterScale;
+}
+
+export interface ExporterScale {
+  worldExportsUsd: number;
+  worldExportsKg?: number;
+  rank: number;
+  year: number;
+  reporterCount: number;
+  unrankedReporterCount?: number;
+}
+
+export interface CountryProductEvidence {
+  state: string;
+  source: string;
+  requestedHs4s: string[];
+  missingHs4s: string[];
+  lastAttemptAt: string;
+  lastAttemptState: string;
+  recoveredHs4s: string[];
+  worldExportsFetchedAt?: string;
 }
 
 export interface GetMultiSectorCostShockRequest {
@@ -487,6 +540,7 @@ export interface PipelineEvidence {
   lastEvidenceUpdate: string;
   classifierVersion: string;
   classifierConfidence: number;
+  lifecycleState: string;
 }
 
 export interface OperatorStatement {
@@ -548,6 +602,7 @@ export interface StorageFacilityEntry {
   inService: number;
   evidence?: StorageEvidence;
   publicBadge: string;
+  cropHalfSizeKm?: number;
 }
 
 export interface StorageLatLon {
@@ -684,6 +739,7 @@ export interface EnergyDisruptionEntry {
   classifierConfidence: number;
   lastEvidenceUpdate: string;
   countries: string[];
+  assetName: string;
 }
 
 export interface EnergyDisruptionSource {
@@ -701,6 +757,179 @@ export interface GetChinaCorridorControlTowersResponse {
   payloadJson: string;
   generatedAt: string;
   upstreamUnavailable: boolean;
+}
+
+export interface GetCountryVulnerabilitiesRequest {
+  iso2: string;
+}
+
+export interface GetCountryVulnerabilitiesResponse {
+  iso2: string;
+  country: string;
+  vulnerabilities: CommodityVulnerability[];
+  generatedAt: string;
+  methodologyVersion: string;
+  upstreamUnavailable: boolean;
+}
+
+export interface CommodityVulnerability {
+  countryIso2: string;
+  countryName: string;
+  commodityId: string;
+  commodity: string;
+  score?: number;
+  band: string;
+  components?: VulnerabilityComponents;
+  coverage: string[];
+  state: string;
+  reasons: string[];
+  methodologyVersion: string;
+}
+
+export interface VulnerabilityComponents {
+  sourceConcentration?: VulnerabilitySourceConcentration;
+  transitExposure?: VulnerabilityTransitExposure;
+  buffer?: VulnerabilityBuffer;
+}
+
+export interface VulnerabilitySourceConcentration {
+  value?: number;
+  importHhi?: number;
+  mineHhi?: number;
+  refineryHhi?: number;
+  productionHhi?: number;
+  productionCoverage: string;
+  coverage: string;
+  inputs: VulnerabilityInput[];
+}
+
+export interface VulnerabilityInput {
+  sourceKey: string;
+  sourceName: string;
+  sourceUrl: string;
+  value?: number;
+  year?: number;
+  fetchedAt: string;
+  stale: boolean;
+  detail: string;
+}
+
+export interface VulnerabilityTransitExposure {
+  value?: number;
+  chokepoints: VulnerabilityTransitRoute[];
+}
+
+export interface VulnerabilityTransitRoute {
+  id: string;
+  name: string;
+  transitShare?: number;
+  weightedTransitShare?: number;
+  status: string;
+  inputs: VulnerabilityInput[];
+}
+
+export interface VulnerabilityBuffer {
+  state: string;
+  vulnerability?: number;
+  kind: string;
+  inputs: VulnerabilityInput[];
+}
+
+export interface GetChokepointDependenciesRequest {
+  chokepointId: string;
+  pageSize: number;
+}
+
+export interface GetChokepointDependenciesResponse {
+  chokepointId: string;
+  chokepoint: string;
+  dependencies: ChokepointDependency[];
+  generatedAt: string;
+  methodologyVersion: string;
+  upstreamUnavailable: boolean;
+}
+
+export interface ChokepointDependency {
+  countryIso2: string;
+  countryName: string;
+  commodityId: string;
+  commodity: string;
+  transitShare?: number;
+  weightedTransitShare?: number;
+  score?: number;
+  band: string;
+  state: string;
+  reasons: string[];
+  methodologyVersion: string;
+}
+
+export interface ListVulnerabilityRankingsRequest {
+  commodityId: string;
+  band: string;
+  state: string;
+  pageSize: number;
+}
+
+export interface ListVulnerabilityRankingsResponse {
+  vulnerabilities: CommodityVulnerability[];
+  generatedAt: string;
+  methodologyVersion: string;
+  upstreamUnavailable: boolean;
+}
+
+export interface GetHormuzMonitorRequest {
+}
+
+export interface GetHormuzMonitorResponse {
+  lastPoll: string;
+  fetchedAt: string;
+  calls: FujairahCall[];
+  stsTransfers: GulfStsTransfer[];
+  recentCrossings: StraitCrossing[];
+  upstreamUnavailable: boolean;
+}
+
+export interface FujairahCall {
+  mmsi: string;
+  vesselName: string;
+  vesselType: string;
+  flag: string;
+  dwt: number;
+  estBarrels: number;
+  durationHours: number;
+  lat: number;
+  lon: number;
+  sanctioned: boolean;
+  status: string;
+}
+
+export interface GulfStsTransfer {
+  vesselAName: string;
+  vesselBName: string;
+  vesselAFlag: string;
+  vesselBFlag: string;
+  estBarrels: number;
+  durationHours: number;
+  closestKm: number;
+  lat: number;
+  lon: number;
+  sanctioned: boolean;
+  status: string;
+}
+
+export interface StraitCrossing {
+  strait: string;
+  vesselName: string;
+  mmsi: string;
+  flag: string;
+  direction: string;
+  vesselType: string;
+  dwt: number;
+  transitPath: string;
+  gapHours: number;
+  estBarrels: number;
+  sanctioned: boolean;
+  timestamp: string;
 }
 
 export type CorridorStatus = "CORRIDOR_STATUS_UNSPECIFIED" | "CORRIDOR_STATUS_ACTIVE" | "CORRIDOR_STATUS_PROPOSED" | "CORRIDOR_STATUS_UNAVAILABLE";
@@ -780,6 +1009,10 @@ export interface SupplyChainServiceHandler {
   getFuelShortageDetail(ctx: ServerContext, req: GetFuelShortageDetailRequest): Promise<GetFuelShortageDetailResponse>;
   listEnergyDisruptions(ctx: ServerContext, req: ListEnergyDisruptionsRequest): Promise<ListEnergyDisruptionsResponse>;
   getChinaCorridorControlTowers(ctx: ServerContext, req: GetChinaCorridorControlTowersRequest): Promise<GetChinaCorridorControlTowersResponse>;
+  getCountryVulnerabilities(ctx: ServerContext, req: GetCountryVulnerabilitiesRequest): Promise<GetCountryVulnerabilitiesResponse>;
+  getChokepointDependencies(ctx: ServerContext, req: GetChokepointDependenciesRequest): Promise<GetChokepointDependenciesResponse>;
+  listVulnerabilityRankings(ctx: ServerContext, req: ListVulnerabilityRankingsRequest): Promise<ListVulnerabilityRankingsResponse>;
+  getHormuzMonitor(ctx: ServerContext, req: GetHormuzMonitorRequest): Promise<GetHormuzMonitorResponse>;
 }
 
 export function createSupplyChainServiceRoutes(
@@ -816,7 +1049,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -853,7 +1086,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -900,7 +1133,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -937,7 +1170,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -986,7 +1219,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1023,7 +1256,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1071,7 +1304,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1120,7 +1353,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1169,7 +1402,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1187,6 +1420,7 @@ export function createSupplyChainServiceRoutes(
           const params = url.searchParams;
           const body: GetCountryProductsRequest = {
             iso2: params.get("iso2") ?? "",
+            hs4: params.get("hs4") ?? "",
           };
           if (options?.validateRequest) {
             const bodyViolations = options.validateRequest("getCountryProducts", body);
@@ -1216,7 +1450,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1265,7 +1499,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1313,7 +1547,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1363,7 +1597,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1412,7 +1646,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1459,7 +1693,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1506,7 +1740,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1553,7 +1787,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1600,7 +1834,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1649,7 +1883,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1696,7 +1930,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1745,7 +1979,7 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },
@@ -1782,7 +2016,189 @@ export function createSupplyChainServiceRoutes(
           if (options?.onError) {
             return options.onError(err, req);
           }
-          const message = err instanceof Error ? err.message : String(err);
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/supply-chain/v1/get-country-vulnerabilities",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: GetCountryVulnerabilitiesRequest = {
+            iso2: params.get("iso2") ?? "",
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("getCountryVulnerabilities", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.getCountryVulnerabilities(ctx, body);
+          return new Response(JSON.stringify(result as GetCountryVulnerabilitiesResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/supply-chain/v1/get-chokepoint-dependencies",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: GetChokepointDependenciesRequest = {
+            chokepointId: params.get("chokepointId") ?? "",
+            pageSize: Number(params.get("pageSize") ?? "0"),
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("getChokepointDependencies", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.getChokepointDependencies(ctx, body);
+          return new Response(JSON.stringify(result as GetChokepointDependenciesResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/supply-chain/v1/list-vulnerability-rankings",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const url = new URL(req.url, "http://localhost");
+          const params = url.searchParams;
+          const body: ListVulnerabilityRankingsRequest = {
+            commodityId: params.get("commodityId") ?? "",
+            band: params.get("band") ?? "",
+            state: params.get("state") ?? "",
+            pageSize: Number(params.get("pageSize") ?? "0"),
+          };
+          if (options?.validateRequest) {
+            const bodyViolations = options.validateRequest("listVulnerabilityRankings", body);
+            if (bodyViolations) {
+              throw new ValidationError(bodyViolations);
+            }
+          }
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.listVulnerabilityRankings(ctx, body);
+          return new Response(JSON.stringify(result as ListVulnerabilityRankingsResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
+          return new Response(JSON.stringify({ message }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      },
+    },
+    {
+      method: "GET",
+      path: "/api/supply-chain/v1/get-hormuz-monitor",
+      handler: async (req: Request): Promise<Response> => {
+        try {
+          const pathParams: Record<string, string> = {};
+          const body = {} as GetHormuzMonitorRequest;
+
+          const ctx: ServerContext = {
+            request: req,
+            pathParams,
+            headers: Object.fromEntries(req.headers.entries()),
+          };
+
+          const result = await handler.getHormuzMonitor(ctx, body);
+          return new Response(JSON.stringify(result as GetHormuzMonitorResponse), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch (err: unknown) {
+          if (err instanceof ValidationError) {
+            return new Response(JSON.stringify({ violations: err.violations }), {
+              status: 400,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          if (options?.onError) {
+            return options.onError(err, req);
+          }
+          const message = "Internal server error";
           return new Response(JSON.stringify({ message }), {
             status: 500,
             headers: { "Content-Type": "application/json" },

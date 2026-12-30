@@ -1,16 +1,7 @@
-/**
- * Every variant a user can switch to. One desktop binary ships and switches
- * between all of these in-app (#5908), so this list is also the set
- * `/api/download` accepts — `tests/desktop-one-binary-model.test.mjs` fails if
- * the two drift apart.
- */
-export const SITE_VARIANTS = ['full', 'tech', 'finance', 'happy', 'commodity', 'energy'] as const;
+import { isDesktopRuntime } from '@/config/desktop-runtime';
 
-export type SiteVariant = (typeof SITE_VARIANTS)[number];
-
-export function isSiteVariant(value: string | null | undefined): value is SiteVariant {
-  return typeof value === 'string' && (SITE_VARIANTS as readonly string[]).includes(value);
-}
+import { isSiteVariant } from '../../shared/site-variants';
+export { SITE_VARIANTS, isSiteVariant, type SiteVariant } from '../../shared/site-variants';
 
 const buildVariant = (() => {
   try {
@@ -31,14 +22,21 @@ function loadStoredVariant(): string | null {
 export const SITE_VARIANT: string = (() => {
   if (typeof window === 'undefined') return buildVariant;
 
-  const isTauri = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
-  if (isTauri) {
+  // Same detector the in-app variant switcher writes through
+  // (src/app/event-handlers.ts, isDesktopRuntime). A raw bridge-globals check
+  // here answered "web" during desktop:dev early boot and in
+  // VITE_DESKTOP_RUNTIME=1 browser builds, so the switcher stored a variant
+  // this read then ignored (#5912).
+  if (isDesktopRuntime()) {
     const stored = loadStoredVariant();
     if (isSiteVariant(stored)) return stored;
     return buildVariant;
   }
 
-  const h = location.hostname;
+  // window.location, not bare `location`: node-based tests stub `window`
+  // without a global `location`, and this module must stay importable there.
+  const h = window.location?.hostname;
+  if (!h) return buildVariant;
   if (h.startsWith('tech.')) return 'tech';
   if (h.startsWith('finance.')) return 'finance';
   if (h.startsWith('happy.')) return 'happy';

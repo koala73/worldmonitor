@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package worldmonitor.investigations.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+
+// InvestigationVoteTallies separates human and agent curation tallies for an
+// investigation so automated votes never skew human signal metrics.
+message InvestigationVoteTallies {
+  int32 human_signal = 1;
+  int32 human_slop = 2;
+  int32 agent_signal = 3;
+  int32 agent_slop = 4;
+}
+
+// SubscribeInvestigationTripwireRequest follows or unfollows threshold alerts
+// for a single living investigation.
+message SubscribeInvestigationTripwireRequest {
+  string investigation_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 3,
+    (buf.validate.field).string.max_len = 128
+  ];
+  bool subscribed = 2;
+  string client_request_id = 3 [(buf.validate.field).string.max_len = 128];
+}
+
+// SubscribeInvestigationTripwireResponse reports updated subscription state and
+// active quota usage.
+message SubscribeInvestigationTripwireResponse {
+  string investigation_id = 1;
+  bool subscribed = 2;
+  int32 active_subscription_count = 3;
+  int32 max_subscriptions = 4;
+  bool idempotent = 5;
+}
+
+// VoteInvestigationRequest submits or toggles the caller's Signal-vs-Slop
+// curation vote for an investigation.
+message VoteInvestigationRequest {
+  string investigation_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 3,
+    (buf.validate.field).string.max_len = 128
+  ];
+  // Must be "signal" or "slop".
+  string verdict = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 4,
+    (buf.validate.field).string.max_len = 16
+  ];
+  string reason_code = 3 [(buf.validate.field).string.max_len = 64];
+  string client_request_id = 4 [(buf.validate.field).string.max_len = 128];
+}
+
+// VoteInvestigationResponse returns the recorded vote and refreshed aggregate
+// tallies.
+message VoteInvestigationResponse {
+  string investigation_id = 1;
+  string verdict = 2;
+  string voter_kind = 3;
+  InvestigationVoteTallies tallies = 4;
+  bool idempotent = 5;
+}
+
+// PinInvestigationRequest pins or unpins an investigation to the caller's
+// synced workspace preferences.
+message PinInvestigationRequest {
+  string investigation_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 3,
+    (buf.validate.field).string.max_len = 128
+  ];
+  bool pinned = 2;
+  string variant = 3 [(buf.validate.field).string.max_len = 32];
+  string client_request_id = 4 [(buf.validate.field).string.max_len = 128];
+}
+
+// PinInvestigationResponse returns the updated pinned investigation list.
+message PinInvestigationResponse {
+  string investigation_id = 1;
+  bool pinned = 2;
+  repeated string pinned_investigation_ids = 3;
+  bool idempotent = 4;
+}
+
+// UserInvestigationVote summarizes one vote previously cast by the caller.
+message UserInvestigationVote {
+  string investigation_id = 1;
+  string verdict = 2;
+  string voter_kind = 3;
+  int64 updated_at = 4 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}
+
+// GetInvestigationUserStateRequest fetches the authenticated user's pinned
+// investigations, followed tripwires, and recorded votes.
+message GetInvestigationUserStateRequest {
+  // Optional dashboard variant key ("full", "tech", "finance", "commodity", "energy", or "happy").
+  string variant = 1 [
+    (buf.validate.field).string.max_len = 32,
+    (sebuf.http.query) = {name: "variant"}
+  ];
+}
+
+// GetInvestigationUserStateResponse returns account-private War Room state.
+message GetInvestigationUserStateResponse {
+  repeated string pinned_investigation_ids = 1;
+  repeated string subscribed_investigation_ids = 2;
+  int32 max_subscriptions = 3;
+  repeated UserInvestigationVote votes = 4;
+}

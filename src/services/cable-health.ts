@@ -5,7 +5,9 @@ import { createCircuitBreaker } from '@/utils';
 import { InfrastructureServiceClient } from '@/services/generated-rpc-clients';
 
 const client = new InfrastructureServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) });
-const breaker = createCircuitBreaker<GetCableHealthResponse>({ name: 'Cable Health', cacheTtlMs: 10 * 60 * 1000, persistCache: true });
+const breaker = createCircuitBreaker<GetCableHealthResponse>({
+  name: 'Cable Health', cacheTtlMs: 10 * 60 * 1000, persistCache: true,
+});
 const emptyFallback: GetCableHealthResponse = { generatedAt: 0, cables: {} };
 
 // ---- Proto enum -> frontend string adapter ----
@@ -22,11 +24,11 @@ function toRecord(proto: ProtoCableHealthRecord): CableHealthRecord {
     status: STATUS_REVERSE[proto.status] || 'unknown',
     score: proto.score,
     confidence: proto.confidence,
-    lastUpdated: proto.lastUpdated ? new Date(proto.lastUpdated).toISOString() : new Date().toISOString(),
+    lastUpdated: proto.lastUpdated ? new Date(proto.lastUpdated).toISOString() : '',
     evidence: proto.evidence.map((e) => ({
       source: e.source,
       summary: e.summary,
-      ts: e.ts ? new Date(e.ts).toISOString() : new Date().toISOString(),
+      ts: e.ts ? new Date(e.ts).toISOString() : '',
     })),
   };
 }
@@ -36,27 +38,79 @@ function toRecord(proto: ProtoCableHealthRecord): CableHealthRecord {
 let cachedResponse: CableHealthResponse | null = null;
 let cacheExpiry = 0;
 const LOCAL_CACHE_MS = 60_000;
+const CABLE_HEALTH_REQUEST_TIMEOUT_MS = 20_000;
+const HISTORY_MS = 24 * 60 * 60 * 1000;
+export const CABLE_HEALTH_MAX_AGE_MS = 90 * 60 * 1000;
 
-// ---- Public API ----
+function isValidSnapshot(response: GetCableHealthResponse): boolean {
+  if (!response) return false;
+  const age = Date.now() - response.generatedAt;
+  return !!response.cables && typeof response.cables === 'object' && !Array.isArray(response.cables)
+    && Number.isFinite(response.generatedAt) && response.generatedAt > 0
+    && age >= 0 && age < HISTORY_MS
+    && Object.values(response.cables).every((record) => record && typeof record === 'object'
+      && typeof record.lastUpdated === 'number' && Number.isFinite(new Date(record.lastUpdated).getTime())
+      && Array.isArray(record.evidence)
+      && record.evidence.every((e) => e && typeof e === 'object'
+        && typeof e.source === 'string' && typeof e.summary === 'string'
+        && typeof e.ts === 'number' && Number.isFinite(new Date(e.ts).getTime())));
+}
 
-export async function fetchCableHealth(): Promise<CableHealthResponse> {
-  const now = Date.now();
-  if (cachedResponse && now < cacheExpiry) return cachedResponse;
+function isUsableResponse(response: GetCableHealthResponse): boolean {
+  return isValidSnapshot(response) && Date.now() - response.generatedAt < CABLE_HEALTH_MAX_AGE_MS;
+}
 
-  const resp = await breaker.execute(async () => {
-    return client.getCableHealth({});
-  }, emptyFallback, { shouldCache: (r) => Object.keys(r.cables).length > 0 });
-
+function toResponse(resp: GetCableHealthResponse): CableHealthResponse {
   const cables: Record<string, CableHealthRecord> = {};
   for (const [id, proto] of Object.entries(resp.cables)) {
     cables[id] = toRecord(proto);
   }
 
-  const result: CableHealthResponse = {
-    generatedAt: resp.generatedAt ? new Date(resp.generatedAt).toISOString() : new Date().toISOString(),
+  return {
+    generatedAt: new Date(resp.generatedAt).toISOString(),
     cables,
   };
+}
 
+export function getLastCableIncident(cableId: string) {
+  if (!cachedResponse || retainedResponse()) return;
+  const snapshot = Date.parse(cachedResponse.generatedAt);
+  const record = cachedResponse.cables[cableId];
+  if (snapshot > Date.now() || Date.now() - snapshot >= HISTORY_MS || !record || !['fault', 'degraded'].includes(record.status)) return;
+  const evidence = record.evidence.find(e => e.source === 'NGA' && Date.parse(e.ts) > 0 && Date.parse(e.ts) <= snapshot);
+  if (evidence) return { ...evidence, expiresAt: snapshot + CABLE_HEALTH_MAX_AGE_MS, historyUntil: snapshot + HISTORY_MS };
+}
+
+function retainedResponse(): CableHealthResponse | null {
+  if (!cachedResponse) return null;
+  const age = Date.now() - Date.parse(cachedResponse.generatedAt);
+  return age >= 0 && age < CABLE_HEALTH_MAX_AGE_MS ? cachedResponse : null;
+}
+
+// ---- Public API ----
+
+export async function fetchCableHealth(): Promise<CableHealthResponse> {
+  const now = Date.now();
+  const retained = retainedResponse();
+  if (retained && now < cacheExpiry) return retained;
+
+  const resp = await breaker.execute(async () => {
+    const response = await client.getCableHealth({}, { signal: AbortSignal.timeout(CABLE_HEALTH_REQUEST_TIMEOUT_MS) });
+    if (!isUsableResponse(response)) throw new Error('Cable health unavailable');
+    return response;
+  }, emptyFallback, {
+    // Keep dated history through reloads. Only a current snapshot can satisfy a health request.
+    shouldCache: isValidSnapshot, forceRefresh: !retained, staleRefreshMode: 'await',
+  });
+
+  if (!isUsableResponse(resp)) {
+    const lastGood = retainedResponse();
+    if (lastGood) return lastGood;
+    if (isValidSnapshot(resp)) cachedResponse = toResponse(resp);
+    throw new Error('Cable health unavailable');
+  }
+
+  const result = toResponse(resp);
   cachedResponse = result;
   cacheExpiry = now + LOCAL_CACHE_MS;
 
@@ -64,9 +118,9 @@ export async function fetchCableHealth(): Promise<CableHealthResponse> {
 }
 
 export function getCableHealthRecord(cableId: string): CableHealthRecord | undefined {
-  return cachedResponse?.cables[cableId];
+  return retainedResponse()?.cables[cableId];
 }
 
 export function getCableHealthMap(): Record<string, CableHealthRecord> {
-  return cachedResponse?.cables ?? {};
+  return retainedResponse()?.cables ?? {};
 }

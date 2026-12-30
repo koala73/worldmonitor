@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardProBuiltOutput, shouldSkipProBuiltOutput } from './_lib/pro-built-output.mjs';
 import { describe, it } from 'node:test';
+import { glossaryHead } from '../blog-site/src/lib/glossary-head.ts';
+import { VARIANT_META } from '../src/config/variant-meta.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -30,7 +32,6 @@ describe('reported landing-page SEO metadata', () => {
     const blogIndex = source('blog-site/src/pages/index.astro');
     const authorPage = source('blog-site/src/pages/authors/elie-habib.astro');
     const glossaryIndex = source('blog-site/src/pages/glossary/index.astro');
-    const glossaryTerm = source('blog-site/src/pages/glossary/[slug].astro');
 
     const blogTitle = blogIndex.match(/metaTitle="([^"]+)"/)?.[1];
     const blogDescription = blogIndex.match(/<Base\s+[\s\S]*?description="([^"]+)"/)?.[1];
@@ -41,9 +42,9 @@ describe('reported landing-page SEO metadata', () => {
     assertDescription('blog index', blogDescription);
     assertDescription('Elie Habib author archive', authorDescription);
     assertDescription('glossary index', glossaryDescription);
-    assert.match(
-      glossaryTerm,
-      /const metaTitle = term\.abbr[\s\S]*?\$\{term\.abbr\} Definition \| World Monitor/,
+    assert.equal(
+      glossaryHead({ term: 'Country Instability Index', abbr: 'CII', short: 'Short.' }).title,
+      'CII Definition | World Monitor',
       'abbreviated glossary terms must use compact definition titles',
     );
   });
@@ -75,34 +76,109 @@ describe('reported landing-page SEO metadata', () => {
     assertDescription('Chinese sandbox', sandboxDescription);
   });
 
+  // The hydrated app rewrites the title and description from the locale file,
+  // and the English prerender keeps the template's head and JSON-LD as
+  // authored, so the two sources must agree on every tag a search result, a
+  // share card or the WebPage node is built from.
+  it('keeps the homepage snippet brand-first, bounded, and identical on every emission', () => {
+    const welcomeHtml = source('pro-test/welcome.html');
+    const welcomeLocale = JSON.parse(source('pro-test/src/locales/en.json')).welcome.meta;
+    const expectedTitle = 'World Monitor: Free Live Geopolitical Intelligence Dashboard';
+    const expectedDescription = 'Monitor the situation live: World Monitor is a free real-time map of wars and conflicts, shipping, flights, markets and cyber, with an API and MCP server.';
+
+    assert.match(welcomeLocale.title, /^World Monitor: /, 'the homepage title must lead with the brand');
+    assertTitle('homepage locale', welcomeLocale.title);
+    assertDescription('homepage locale', welcomeLocale.description);
+    assert.ok(
+      welcomeLocale.description.length <= 155,
+      `homepage description must be at most 155 characters, got ${welcomeLocale.description.length}`,
+    );
+    assert.equal(welcomeLocale.title, expectedTitle);
+    assert.equal(welcomeLocale.ogTitle, expectedTitle);
+    assert.equal(welcomeLocale.description, expectedDescription);
+    assert.equal(welcomeLocale.ogDescription, expectedDescription);
+
+    const decode = (value) => value?.replaceAll('&amp;', '&');
+    const meta = (attr, key) => decode(
+      welcomeHtml.match(new RegExp(`<meta ${attr}="${key}" content="([^"]+)"`))?.[1],
+    );
+    assert.equal(decode(welcomeHtml.match(/<title>([^<]+)<\/title>/)?.[1]), expectedTitle);
+    assert.equal(meta('property', 'og:title'), expectedTitle);
+    assert.equal(meta('name', 'twitter:title'), expectedTitle);
+    assert.equal(meta('name', 'description'), expectedDescription);
+    assert.equal(meta('property', 'og:description'), expectedDescription);
+    assert.equal(meta('name', 'twitter:description'), expectedDescription);
+
+    const webPage = [...welcomeHtml.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+      .map((match) => JSON.parse(match[1]))
+      .find((node) => node['@type'] === 'WebPage');
+    assert.equal(webPage?.name, expectedTitle);
+    assert.equal(webPage?.description, expectedDescription);
+
+    // The paragraph after the H1 is the slogan, so speakable must name the
+    // definition paragraph by class rather than by position.
+    assert.match(welcomeHtml, /"cssSelector": \["h1", "\.welcome-seo-summary"\]/);
+    assert.match(
+      source('pro-test/src/welcome/Hero.tsx'),
+      /<p className="welcome-seo-summary[^"]*">\{t\('welcome\.hero\.whatIsBody'/,
+    );
+  });
+
+  // Every locale serves its own welcome title and description, so the search
+  // snippet limits apply to each one, and a key left in English is a missed
+  // translation the EN baseline would otherwise mark as current.
+  //
+  // The localized snippets still translate the English that preceded the
+  // current one. The baseline was advanced without retranslating them so an
+  // English-only snippet test stays English, which means translate-locales
+  // reports them fresh. To retranslate, delete the four `welcome.meta.*`
+  // entries from scripts/locale-baselines/pro-test.json and run it.
+  it('keeps every localized homepage title and description translated and bounded', () => {
+    const dir = resolve(root, 'pro-test/src/locales');
+    const welcome = (file) => JSON.parse(readFileSync(resolve(dir, file), 'utf8')).welcome;
+    const en = welcome('en.json');
+    const translatedKeys = [
+      ['meta', 'title'],
+      ['meta', 'description'],
+      ['hero', 'headline1'],
+      ['hero', 'headline2'],
+      ['hero', 'sub'],
+      ['hero', 'whatIsBestFor'],
+    ];
+    const locales = readdirSync(dir).filter((file) => file.endsWith('.json') && file !== 'en.json');
+    assert.ok(locales.length >= 20, 'expected the welcome locales');
+    for (const file of locales) {
+      const { meta, hero } = welcome(file);
+      assertTitle(`${file} homepage`, meta.title);
+      assert.ok(meta.description.length <= 160, `${file} description must be at most 160 characters, got ${meta.description.length}`);
+      assert.equal(meta.ogTitle, meta.title, `${file} og:title must match the title`);
+      assert.equal(meta.ogDescription, meta.description, `${file} og:description must match the description`);
+      for (const [group, key] of translatedKeys) {
+        const value = welcome(file)[group][key];
+        assert.notEqual(value, en[group][key], `${file} welcome.${group}.${key} is still English`);
+      }
+      for (const value of [meta.title, meta.description, hero.headline1, hero.headline2, hero.sub]) {
+        assert.doesNotMatch(value, /[，。、：；！？]\s/, `${file} has a space after full-width punctuation: ${value}`);
+      }
+    }
+  });
+
   it('keeps full and variant dashboard descriptions bounded and synchronized', () => {
-    const variantMetaSource = source('src/config/variant-meta.ts');
-    const middlewareSource = source('middleware.ts');
     const indexHtml = source('index.html');
     const variants = ['full', 'tech', 'finance', 'commodity', 'happy', 'energy'];
 
     for (const variant of variants) {
-      const block = variantMetaSource.match(
-        new RegExp(`${variant}: \\{([\\s\\S]*?)\\n  \\},`),
-      )?.[1];
-      const description = block?.match(/^\s+description: '([^']+)'/m)?.[1];
-      assertDescription(`${variant} variant`, description);
-
-      if (variant === 'full') continue;
-      const middlewareBlock = middlewareSource.match(
-        new RegExp(`${variant}: \\{([\\s\\S]*?)\\n  \\},`),
-      )?.[1];
-      const middlewareDescription = middlewareBlock?.match(/^\s+description: '([^']+)'/m)?.[1];
-      assert.equal(
-        middlewareDescription,
-        description,
-        `${variant} crawler metadata must match src/config/variant-meta.ts`,
-      );
+      assertDescription(`${variant} variant`, VARIANT_META[variant].description);
     }
 
     const fullDescription = indexHtml.match(/<meta name="description" content="([^"]+)"/)?.[1];
-    const fullBlock = variantMetaSource.match(/full: \{([\s\S]*?)\n {2}\},/)?.[1];
-    const expectedFullDescription = fullBlock?.match(/^\s+description: '([^']+)'/m)?.[1];
-    assert.equal(fullDescription, expectedFullDescription, 'index.html must use the full variant description');
+    assert.equal(fullDescription, VARIANT_META.full.description, 'index.html must use the full variant description');
+  });
+
+  it('keeps every variant dashboard title within 60 characters and free of em dashes', () => {
+    for (const [variant, meta] of Object.entries(VARIANT_META)) {
+      assertTitle(`${variant} variant`, meta.title);
+      assert.equal(meta.title.includes('\u2014'), false, `${variant} title includes an em dash`);
+    }
   });
 });

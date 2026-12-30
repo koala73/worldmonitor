@@ -7,7 +7,7 @@
  * naming rule, the underscore is documentation that this isn't a public
  * action/query/mutation).
  *
- * Two API quirks are encoded here so both callers behave identically:
+ * Three API quirks are encoded here so both callers behave identically:
  *
  *   1. Resend's `POST /contacts` accepts a `segments: [{ id }]` body but
  *      DOES NOT apply that field on the duplicate-shaped 422 path. So a
@@ -21,7 +21,19 @@
  *   2. The 422 duplicate-error shape is heuristically matched on `name`
  *      and `message` because Resend doesn't pin the field — see
  *      `isDuplicateContactError` below.
+ *
+ *   3. A duplicate contact can be globally unsubscribed. Read its contact
+ *      state before attaching it to a segment, and fail closed if that
+ *      state is absent or malformed.
+ *
+ *   4. A contact on a reserved test domain is not sent to Resend. One
+ *      such address makes `POST /broadcasts/{id}/send` return 422
+ *      validation_error and Resend sends nothing. Callers count
+ *      `skippedReserved` and continue.
  */
+
+import { fetchResendWithRateLimitRetry } from "../lib/resendEmail";
+import { reservedTestEmailDomain } from "./_reservedTestEmail";
 
 export const RESEND_API_BASE = "https://api.resend.com";
 export const USER_AGENT =
@@ -49,23 +61,35 @@ export function isDuplicateContactError(body: unknown): boolean {
   return false;
 }
 
+function parseContactUnsubscribed(body: unknown): boolean | null {
+  if (!body || typeof body !== "object") return null;
+  const { unsubscribed } = body as { unsubscribed?: unknown };
+  return typeof unsubscribed === "boolean" ? unsubscribed : null;
+}
+
 export type UpsertOutcome =
   | { kind: "created" }
   | { kind: "linkedExisting" }
   | { kind: "alreadyInSegment" }
+  | { kind: "unsubscribed" }
+  | { kind: "skippedReserved"; domain: string }
   | { kind: "failed"; reason: string };
 
 /**
- * Two-step contact-to-segment upsert that guarantees the contact ends up
- * in `segmentId` regardless of pre-existing global state. See file
- * docstring for the API quirk this works around.
+ * Two-step contact-to-segment upsert. A globally unsubscribed existing
+ * contact returns `unsubscribed` without being attached to `segmentId`.
+ * See the file docstring for the API quirks this handles.
  */
 export async function upsertContactToSegment(
   apiKey: string,
   email: string,
   segmentId: string,
 ): Promise<UpsertOutcome> {
+  const reservedDomain = reservedTestEmailDomain(email);
+  if (reservedDomain) return { kind: "skippedReserved", domain: reservedDomain };
+
   const createRes = await fetch(`${RESEND_API_BASE}/contacts`, {
+    signal: AbortSignal.timeout(10_000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -75,7 +99,6 @@ export async function upsertContactToSegment(
     body: JSON.stringify({
       email,
       segments: [{ id: segmentId }],
-      unsubscribed: false,
     }),
   });
 
@@ -86,14 +109,45 @@ export async function upsertContactToSegment(
     if (!isDuplicateContactError(createBody)) {
       return {
         kind: "failed",
-        reason: `POST /contacts 422 (non-duplicate): ${JSON.stringify(createBody)}`,
+        reason: "POST /contacts 422 (non-duplicate)",
       };
     }
 
-    // Contact exists globally — attach to our segment explicitly.
+    // Contact exists globally. Read its consent state before attaching it
+    // to our segment. Resend documents the contact lookup by email.
+    const contactRes = await fetch(
+      `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`,
+      {
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "User-Agent": USER_AGENT,
+        },
+      },
+    );
+    if (!contactRes.ok) {
+      return {
+        kind: "failed",
+        reason: `GET /contacts/{email} ${contactRes.status}`,
+      };
+    }
+    const contactBody = await contactRes.json().catch(() => null);
+    const unsubscribed = parseContactUnsubscribed(contactBody);
+    if (unsubscribed === null) {
+      return {
+        kind: "failed",
+        reason: "GET /contacts/{email} response missing boolean unsubscribed",
+      };
+    }
+    if (unsubscribed) return { kind: "unsubscribed" };
+
+    // The globally subscribed contact can be attached to our segment. Resend
+    // does not document a conditional attach, so this cannot be atomic with
+    // a later provider-side consent change.
     const addRes = await fetch(
       `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}/segments/${encodeURIComponent(segmentId)}`,
       {
+        signal: AbortSignal.timeout(10_000),
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -110,21 +164,19 @@ export async function upsertContactToSegment(
       if (isDuplicateContactError(addBody)) return { kind: "alreadyInSegment" };
       return {
         kind: "failed",
-        reason: `POST /contacts/{email}/segments/{id} 422 (non-duplicate): ${JSON.stringify(addBody)}`,
+        reason: "POST /contacts/{email}/segments/{id} 422 (non-duplicate)",
       };
     }
 
-    const addText = await addRes.text().catch(() => "<no body>");
     return {
       kind: "failed",
-      reason: `POST /contacts/{email}/segments/{id} ${addRes.status}: ${addText}`,
+      reason: `POST /contacts/{email}/segments/{id} ${addRes.status}`,
     };
   }
 
-  const createText = await createRes.text().catch(() => "<no body>");
   return {
     kind: "failed",
-    reason: `POST /contacts ${createRes.status}: ${createText}`,
+    reason: `POST /contacts ${createRes.status}`,
   };
 }
 
@@ -140,7 +192,8 @@ export async function createSegment(
   apiKey: string,
   name: string,
 ): Promise<string> {
-  const res = await fetch(`${RESEND_API_BASE}/segments`, {
+  const res = await fetchResendWithRateLimitRetry(() => fetch(`${RESEND_API_BASE}/segments`, {
+    signal: AbortSignal.timeout(10_000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -148,7 +201,7 @@ export async function createSegment(
       "User-Agent": USER_AGENT,
     },
     body: JSON.stringify({ name }),
-  });
+  }));
 
   if (!res.ok) {
     const body = await res.text().catch(() => "<no body>");
@@ -164,4 +217,62 @@ export async function createSegment(
     );
   }
   return json.id;
+}
+
+export class ResendContactError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Delete the global Resend contact for an address, which also removes it from
+ * every segment. Retries HTTP 429 in-band via `fetchResendWithRateLimitRetry`
+ * (honoring `Retry-After`) so burst rate limits resolve without dropping to the
+ * outer backoff ladder; other failures throw so the caller owns retry/backoff.
+ * A contact Resend does not hold (404) is already gone.
+ *
+ * Every broadcast pipeline creates contacts from `normalizedEmail` (trimmed,
+ * lowercased), so the caller passes the same spelling.
+ */
+export async function deleteResendContact(
+  apiKey: string,
+  email: string,
+): Promise<"deleted" | "missing"> {
+  const res = await fetchResendWithRateLimitRetry(() =>
+    fetch(
+      `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`,
+      {
+        signal: AbortSignal.timeout(10_000),
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "User-Agent": USER_AGENT,
+        },
+      },
+    ),
+  );
+  const retryAfterHeader = res.headers?.get?.("retry-after");
+  const retryAfterSeconds =
+    retryAfterHeader === null || retryAfterHeader === undefined
+      ? Number.NaN
+      : Number(retryAfterHeader);
+  const retryAfterMs =
+    res.status === 429 && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
+      ? Math.ceil(retryAfterSeconds * 1_000)
+      : undefined;
+  await res.body?.cancel().catch(() => undefined);
+  if (res.status === 404) return "missing";
+  if (!res.ok) {
+    throw new ResendContactError(
+      `RESEND_CONTACT_DELETE_FAILED:${res.status}`,
+      res.status,
+      retryAfterMs,
+    );
+  }
+  return "deleted";
 }

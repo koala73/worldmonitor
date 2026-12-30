@@ -373,6 +373,98 @@ describe("push-phase CAS mutations", () => {
     const run = await readWaveRun(t, "run-1");
     expect(run!.failedCount).toBe(1);
   });
+
+  test("_markContactSuppressed finishes a remote unsubscribe without counting a failure", async () => {
+    const t = convexTest(schema, modules);
+    const [first] = await setupPushing(t);
+    const contactId = await findContactId(t, "run-1", first!);
+
+    const r = await t.mutation(internal.broadcast.waveRuns._markContactSuppressed, {
+      contactId,
+      runId: "run-1",
+      normalizedEmail: first!,
+    });
+
+    expect(r).toMatchObject({ ok: true });
+    const run = await readWaveRun(t, "run-1");
+    expect(run!.status).toBe("pushing");
+    expect(run!.pushedCount).toBe(0);
+    expect(run!.failedCount).toBe(0);
+    expect(run!.suppressedCount).toBe(1);
+    const contacts = await readContacts(t, "run-1");
+    const suppressed = contacts.find((c) => c.normalizedEmail === first);
+    expect(suppressed?.status).toBe("suppressed");
+    expect(suppressed?.suppressedAt).toEqual(expect.any(Number));
+
+    const second = await t.mutation(internal.broadcast.waveRuns._markContactSuppressed, {
+      contactId,
+      runId: "run-1",
+      normalizedEmail: first!,
+    });
+    expect(second).toMatchObject({ ok: false, reason: "not-pending" });
+  });
+
+  test("_markContactFailed excludes remote unsubscribes from the failure-rate denominator", async () => {
+    const t = convexTest(schema, modules);
+    const emails = await setupPushing(t, 20);
+
+    for (const email of emails.slice(0, 19)) {
+      await t.mutation(internal.broadcast.waveRuns._markContactSuppressed, {
+        contactId: await findContactId(t, "run-1", email),
+        runId: "run-1",
+        normalizedEmail: email,
+      });
+    }
+
+    const last = emails[19]!;
+    const failed = await t.mutation(internal.broadcast.waveRuns._markContactFailed, {
+      contactId: await findContactId(t, "run-1", last),
+      runId: "run-1",
+      normalizedEmail: last,
+      failedReason: "Resend 500",
+    });
+
+    expect(failed).toMatchObject({ ok: true, runFailed: true });
+    const run = await readWaveRun(t, "run-1");
+    expect(run).toMatchObject({
+      status: "failed",
+      failedCount: 1,
+      suppressedCount: 19,
+    });
+  });
+
+  test("_markContactSuppressed trips the threshold when it shrinks the eligible denominator", async () => {
+    const t = convexTest(schema, modules);
+    const emails = await setupPushing(t, 20);
+    const first = emails[0]!;
+    const second = emails[1]!;
+
+    const failed = await t.mutation(internal.broadcast.waveRuns._markContactFailed, {
+      contactId: await findContactId(t, "run-1", first),
+      runId: "run-1",
+      normalizedEmail: first,
+      failedReason: "Resend 500",
+    });
+    expect(failed).toMatchObject({ ok: true, runFailed: false });
+
+    const suppressed = await t.mutation(
+      internal.broadcast.waveRuns._markContactSuppressed,
+      {
+        contactId: await findContactId(t, "run-1", second),
+        runId: "run-1",
+        normalizedEmail: second,
+      },
+    );
+
+    expect(suppressed).toMatchObject({ ok: true, runFailed: true });
+    const run = await readWaveRun(t, "run-1");
+    expect(run).toMatchObject({
+      status: "failed",
+      failureSubstatus: "batch-failure-rate-exceeded",
+      failedCount: 1,
+      suppressedCount: 1,
+    });
+  });
 });
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -530,6 +622,9 @@ describe("operator recovery", () => {
     await t.mutation(internal.broadcast.waveRuns._claimWaveRunLease, {
       waveLabel: "pro-launch-wave-4", runId: "run-1", requestedCount: 100, batchSize: 50,
     });
+    await t.mutation(internal.broadcast.waveRuns._markPickFailed, {
+      runId: "run-1", substatus: "persist-failed", error: "synthetic terminal failure",
+    });
     const r = await t.mutation(internal.broadcast.waveRuns.discardWaveRun, {
       runId: "run-1", reason: "operator decision",
     });
@@ -616,6 +711,9 @@ describe("_listInFlightWaveRuns + cleanup", () => {
     });
     await t.mutation(internal.broadcast.waveRuns._persistPickedBatch, {
       runId: "run-1", contacts: ["a@t", "b@t", "c@t"],
+    });
+    await t.mutation(internal.broadcast.waveRuns._markPickFailed, {
+      runId: "run-1", substatus: "persist-failed", error: "synthetic terminal failure",
     });
     const r = await t.mutation(
       internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts,
@@ -792,6 +890,9 @@ describe("review-fix 2: unstamp on discard", () => {
     expect(stampedBefore.filter((r) => r.proLaunchWave === "pro-launch-wave-4")).toHaveLength(2);
 
     // Cleanup should unstamp the 2 pushed contacts and delete all 3 wavePickedContacts rows.
+    await t.mutation(internal.broadcast.waveRuns._markPickFailed, {
+      runId: "run-1", substatus: "persist-failed", error: "synthetic terminal failure",
+    });
     const r = await t.mutation(
       internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts,
       { runId: "run-1" },
@@ -836,6 +937,9 @@ describe("review-fix 2: unstamp on discard", () => {
       await ctx.db.patch(reg!._id, { proLaunchWave: "pro-launch-wave-5" });
     });
     // Cleanup run-1 — must leave the wave-5 stamp alone.
+    await t.mutation(internal.broadcast.waveRuns._markPickFailed, {
+      runId: "run-1", substatus: "persist-failed", error: "synthetic terminal failure",
+    });
     const r = await t.mutation(
       internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts,
       { runId: "run-1" },
@@ -867,6 +971,9 @@ describe("review-fix 2: unstamp on discard", () => {
     await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
       contactId: await findContactId(t, "run-1", "a@t"),
       runId: "run-1", normalizedEmail: "a@t", waveLabel: "pro-launch-wave-4",
+    });
+    await t.mutation(internal.broadcast.waveRuns._markPickFailed, {
+      runId: "run-1", substatus: "persist-failed", error: "synthetic terminal failure",
     });
     // Operator discard — flips the run to failed/discarded-by-operator and
     // schedules cleanup (we exercise the cleanup mutation directly here
@@ -979,15 +1086,19 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
         createdAt: oldTime,
         updatedAt: oldTime,
       });
+      // The scan skips a run with nothing left to clean.
+      await ctx.db.insert("wavePickedContacts", {
+        runId: `run-${substatus}`, normalizedEmail: "picked@example.com", status: "pushed",
+      });
     });
   }
 
   test("auto-cleanup INCLUDES discarded-by-operator runs", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "discarded-by-operator");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).toContain("run-discarded-by-operator");
   });
@@ -995,9 +1106,9 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
   test("auto-cleanup INCLUDES batch-failure-rate-exceeded (24h safety net)", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "batch-failure-rate-exceeded");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).toContain("run-batch-failure-rate-exceeded");
   });
@@ -1005,9 +1116,9 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
   test("auto-cleanup EXCLUDES recoverable create-broadcast-failed", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "create-broadcast-failed");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     // Operator may yet run resumeFinalizeWaveRun; cleanup would unstamp
     // pushed contacts and a subsequent successful send would re-stamp them
@@ -1018,9 +1129,9 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
   test("auto-cleanup EXCLUDES recoverable send-broadcast-failed", async () => {
     const t = convexTest(schema, modules);
     await setupOldFailedRun(t, "send-broadcast-failed");
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).not.toContain("run-send-broadcast-failed");
   });
@@ -1038,10 +1149,13 @@ describe("review-fix 5: cleanup excludes recoverable failures", () => {
         pushedCount: 0, failedCount: 0, batchSize: 50,
         createdAt: oldTime, updatedAt: oldTime,
       });
+      await ctx.db.insert("wavePickedContacts", {
+        runId: "run-no-substatus", normalizedEmail: "picked@example.com", status: "pushed",
+      });
     });
-    const candidates = await t.query(
+    const { runIds: candidates } = await t.query(
       internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+      { cursor: null },
     );
     expect(candidates).not.toContain("run-no-substatus");
   });
@@ -1217,5 +1331,27 @@ describe("review-fix 6: terminal-CAS on finalize failure / recovery", () => {
     ).rejects.toThrow(/failureSubstatus.*<none>|only applies to send-broadcast-failed/);
     const config = await readConfig(t);
     expect(config!.currentTier).toBe(0); // NOT advanced
+  });
+});
+
+describe("usable recipients before finalize", () => {
+  test.each([0, 99])("stops a drained wave with %i pushed recipients before provider access", async (pushedCount) => {
+    const t = convexTest(schema, modules);
+    await seedRampConfig(t);
+    await t.mutation(internal.broadcast.waveRuns._claimWaveRunLease, {
+      waveLabel: "small-wave", runId: "small", requestedCount: 100, batchSize: 100,
+    });
+    await t.run(async ctx => {
+      const run = await ctx.db.query("waveRuns").first();
+      await ctx.db.patch(run!._id, { status: "pushing", segmentId: "segment", totalCount: 100,
+        pushedCount, suppressedCount: 100 - pushedCount });
+    });
+    const result = await t.action(internal.broadcast.waveRuns.finalizeWaveAction, { runId: "small" });
+    expect(result).toEqual({ ok: false, reason: "pool-too-small" });
+    expect(await readWaveRun(t, "small")).toMatchObject({ status: "failed", failureSubstatus: "pool-too-small" });
+    expect(await readConfig(t)).toMatchObject({ active: false, currentTier: 0 });
+    expect((await readConfig(t))!.pendingRunId).toBeUndefined();
+    const status = await t.query(internal.broadcast.waveRuns.getWaveRunStatus, { runId: "small" });
+    expect(status!.suppressedCount).toBe(100 - pushedCount);
   });
 });

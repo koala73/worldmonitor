@@ -6,6 +6,7 @@ import { ApiError } from '../src/generated/server/worldmonitor/infrastructure/v1
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRateLimitForTest as resetServerRateLimit } from '../server/_shared/rate-limit.ts';
 import { reverseGeocode } from '../server/worldmonitor/infrastructure/v1/reverse-geocode.ts';
+import { mapErrorToResponse } from '../server/error-mapper.ts';
 import edgeReverseGeocode from '../api/reverse-geocode.js';
 import { __resetRateLimitForTest as resetEdgeRateLimit } from '../api/_rate-limit.js';
 import { GEOCODE_CACHE_DECIMALS, geocodeCacheCell, geocodeCacheKey } from '../shared/geocode-cache-key.js';
@@ -21,7 +22,13 @@ import {
 
 const originalEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
-const context = {} as ServerContext;
+const context = {
+  request: new Request('https://worldmonitor.app/api/infrastructure/v1/reverse-geocode', {
+    headers: { 'x-real-ip': '203.0.113.7' },
+  }),
+  pathParams: {},
+  headers: {},
+} as ServerContext;
 
 function restoreEnv(): void {
   for (const key of Object.keys(process.env)) {
@@ -40,6 +47,7 @@ function json(value: unknown): Response {
 interface LimiterWire {
   keys: string[];
   limit: number;
+  windowMs: number;
 }
 
 function readLimiterWire(init?: RequestInit): LimiterWire | null {
@@ -53,6 +61,7 @@ function readLimiterWire(init?: RequestInit): LimiterWire | null {
   return {
     keys: rest.slice(0, numKeys).filter((key): key is string => typeof key === 'string'),
     limit: Number(rest[numKeys]),
+    windowMs: Number(rest[numKeys + 2]),
   };
 }
 
@@ -85,6 +94,58 @@ afterEach(() => {
 });
 
 describe('reverse-geocode shared cache contract', () => {
+  for (const failure of ['fetch', 'json', 'http']) {
+    it(`returns a fixed error for ${failure} failures and permits recovery`, async () => {
+      configurePreviewRedis();
+      let fail = true;
+      let writes = 0;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/get/')) return json({ result: null });
+        if (url.endsWith('/pipeline')) return allowLimiter(init);
+        if (url === 'https://redis.example.test/') {
+          writes++;
+          return json({ result: 'OK' });
+        }
+        assert.match(url, /^https:\/\/nominatim\.openstreetmap\.org\/reverse\?/);
+        if (fail) {
+          if (failure === 'fetch') throw new Error('synthetic private transport detail');
+          if (failure === 'json') return new Response('synthetic private response body');
+          return new Response('synthetic provider failure', { status: 503 });
+        }
+        return json({ address: { country: 'Canada', country_code: 'ca' } });
+      }) as typeof fetch;
+      assert.deepEqual(await reverseGeocode(context, { lat: 49, lon: -97 }), {
+        country: '', code: '', displayName: '', error: 'Nominatim request failed',
+      });
+      assert.equal(writes, 0);
+      fail = false;
+      assert.deepEqual(await reverseGeocode(context, { lat: 49, lon: -97 }), {
+        country: 'Canada', code: 'CA', displayName: 'Canada', error: '',
+      });
+      assert.equal(writes, 1);
+    });
+  }
+
+  it('returns a fixed edge error for Nominatim HTTP failures', async () => {
+    configurePreviewRedis();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/get/')) return json({ result: null });
+      if (url.endsWith('/pipeline')) return allowLimiter(init);
+      if (url === 'https://redis.example.test/') return json({ result: 'OK' });
+      assert.match(url, /^https:\/\/nominatim\.openstreetmap\.org\/reverse\?/);
+      return new Response('synthetic provider failure', { status: 503 });
+    }) as typeof fetch;
+
+    const response = await edgeReverseGeocode(new Request(
+      'https://worldmonitor.app/api/reverse-geocode?lat=49&lon=-97',
+      { headers: { Origin: 'https://worldmonitor.app', 'x-real-ip': '198.51.100.40' } },
+    ));
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: 'Nominatim request failed' });
+  });
+
   it('reads the edge route deployment-scoped key in preview and normalizes its value', async () => {
     configurePreviewRedis();
     const urls: string[] = [];
@@ -285,6 +346,103 @@ describe('reverse-geocode shared cache contract', () => {
     assert.equal(nominatimCalls, 1, 'only the first aggregate cache miss may reach Nominatim');
   });
 
+  it('caps one client\'s provider lookups so it cannot hold the shared bucket', async () => {
+    configurePreviewRedis();
+    // Stateful limiter: every bucket keeps a hit count and enforces the limit
+    // the caller sent. The global provider bucket is never exhausted here, as
+    // if each request arrived in its own second, so only a per-client budget
+    // can stop one caller from taking every provider slot.
+    const hits = new Map<string, number>();
+    const providerBucketCallers: string[] = [];
+    const missLimits = new Set<string>();
+    let nominatimCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test/get/')) return json({ result: null });
+      if (url === 'https://redis.example.test/pipeline') {
+        const wire = readLimiterWire(init);
+        if (!wire) {
+          const commands = JSON.parse(String(init?.body)) as unknown[];
+          return json(commands.map(() => ({ result: 'OK' })));
+        }
+        const key = wire.keys[0] ?? '';
+        if (key.includes('rl:scope:reverse-geocode-miss:')) missLimits.add(`${wire.limit}/${wire.windowMs}`);
+        if (key.includes('rl:scope:reverse-geocode:global')) {
+          providerBucketCallers.push(key);
+          return limiterReply(0, 1);
+        }
+        const used = (hits.get(key) ?? 0) + 1;
+        hits.set(key, used);
+        return limiterReply(wire.limit - used, wire.limit);
+      }
+      if (url === 'https://redis.example.test/') return json({ result: 'OK' });
+      if (url.startsWith('https://nominatim.openstreetmap.org/reverse?')) {
+        nominatimCalls += 1;
+        return json({ address: { country: 'United States', country_code: 'us' } });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const waited: Promise<unknown>[] = [];
+    const edgeCtx = { waitUntil: (promise: Promise<unknown>) => { waited.push(promise); } };
+    const edgeMiss = (ip: string, n: number) => edgeReverseGeocode(new Request(
+      `https://worldmonitor.app/api/reverse-geocode?lat=10.${String(n).padStart(3, '0')}&lon=20.000`,
+      { headers: { Origin: 'https://worldmonitor.app', 'x-real-ip': ip } },
+    ), edgeCtx);
+
+    const attacker = '198.51.100.20';
+    const statuses: number[] = [];
+    for (let n = 0; n < 20; n++) statuses.push((await edgeMiss(attacker, n)).status);
+    await Promise.all(waited);
+    const allowed = statuses.filter((status) => status === 200).length;
+    assert.equal(allowed, 10, `one IP got ${allowed} provider lookups; the per-client cap is 10 per minute, far below the 60/min global budget`);
+    assert.deepEqual(statuses.slice(allowed), Array(20 - allowed).fill(429));
+    assert.equal(nominatimCalls, allowed);
+    assert.equal(
+      providerBucketCallers.length,
+      allowed,
+      'a request over the per-client cap must not consume a global provider slot',
+    );
+
+    const victim = await edgeMiss('198.51.100.21', 99);
+    assert.equal(victim.status, 200, 'another client must still reach the provider');
+
+    // The gateway RPC shares the per-client budget, so the attacker cannot
+    // double its share by alternating routes.
+    const gatewayContext = {
+      request: new Request('https://worldmonitor.app/api/infrastructure/v1/reverse-geocode', {
+        headers: { 'x-real-ip': attacker },
+      }),
+      pathParams: {},
+      headers: {},
+    } as ServerContext;
+    const gatewayDenial = await reverseGeocode(gatewayContext, { lat: 11.5, lon: 21.5 }).then(
+      () => assert.fail('the gateway RPC must share the exhausted per-client budget'),
+      (error: unknown) => error,
+    );
+    assert.ok(gatewayDenial instanceof ApiError && gatewayDenial.statusCode === 429);
+    const gatewayResponse = mapErrorToResponse(gatewayDenial, new Request('https://worldmonitor.app/'));
+    const retryAfter = Number(gatewayResponse.headers.get('Retry-After'));
+    assert.ok(retryAfter >= 1 && retryAfter <= 60, `gateway 429 must carry Retry-After within the window, got ${retryAfter}`);
+    assert.deepEqual(
+      [...missLimits],
+      ['10/60000'],
+      'both routes must enforce the same 10-per-60-second per-client miss limit',
+    );
+
+    // A gateway caller with a stamped principal (API key, MCP, batch fan-out)
+    // is charged on its own bucket, not on whatever IP the request arrived from.
+    const principalContext = {
+      request: new Request('https://worldmonitor.app/api/infrastructure/v1/reverse-geocode', {
+        headers: { 'x-real-ip': attacker, 'x-wm-rl-principal': 'api_key:user_reverse_geocode' },
+      }),
+      pathParams: {},
+      headers: {},
+    } as ServerContext;
+    const principalResult = await reverseGeocode(principalContext, { lat: 12.5, lon: 22.5 });
+    assert.equal(principalResult.code, 'US');
+  });
+
   it('fails closed on a gateway cache miss when limiter storage is unavailable', async () => {
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -337,6 +495,33 @@ describe('reverse-geocode cache identity helper', () => {
 });
 
 describe('browser reverse-geocode memoization', () => {
+  for (const failure of [502, 500, 429, 503, 'network', 'json', 'malformed', 'error'] as const) {
+    it(`retries after ${failure} instead of caching a missing country`, async () => {
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls++;
+        if (calls > 1) return json({ country: 'Canada', code: 'CA' });
+        if (typeof failure === 'number') return new Response('', { status: failure });
+        if (failure === 'network') throw new Error('offline');
+        if (failure === 'json') return new Response('{');
+        if (failure === 'error') return json({ country: '', code: '', error: 'unavailable' });
+        return json({});
+      }) as typeof fetch;
+      assert.equal(await reverseGeocodeBrowser(49, -97), null);
+      assert.equal((await reverseGeocodeBrowser(49, -97))?.code, 'CA');
+      assert.equal((await reverseGeocodeBrowser(49, -97))?.code, 'CA');
+      assert.equal(calls, 2, 'successful retry is memoized');
+    });
+  }
+
+  it('memoizes a successful empty country result', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => { calls++; return json({ country: '', code: '', error: '' }); }) as typeof fetch;
+    assert.equal(await reverseGeocodeBrowser(0, 0), null);
+    assert.equal(await reverseGeocodeBrowser(0, 0), null);
+    assert.equal(calls, 1);
+  });
+
   it('does not reuse a former 0.1-degree cell across a country border', async () => {
     const urls: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -364,5 +549,36 @@ describe('browser reverse-geocode memoization', () => {
       displayName: 'Manitoba, Canada',
     });
     assert.equal(urls.length, 2, 'each side of the border must miss the in-memory cell cache');
+  });
+
+  it('does not memoize retryable HTTP failures or thrown fetches', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) return new Response('bad gateway', { status: 502 });
+      if (calls === 2) throw new Error('network down');
+      return json({ country: 'Canada', code: 'CA', displayName: 'Canada' });
+    }) as typeof fetch;
+
+    assert.equal(await reverseGeocodeBrowser(10.123, 20.456), null);
+    assert.equal(await reverseGeocodeBrowser(10.123, 20.456), null);
+    assert.deepEqual(await reverseGeocodeBrowser(10.123, 20.456), {
+      country: 'Canada',
+      code: 'CA',
+      displayName: 'Canada',
+    });
+    assert.equal(calls, 3);
+  });
+
+  it('still memoizes a genuine 200 with no country', async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return json({ country: '', code: '' });
+    }) as typeof fetch;
+
+    assert.equal(await reverseGeocodeBrowser(1.234, 2.345), null);
+    assert.equal(await reverseGeocodeBrowser(1.234, 2.345), null);
+    assert.equal(calls, 1);
   });
 });

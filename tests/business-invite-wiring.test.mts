@@ -12,11 +12,26 @@ import { describe, it } from 'node:test';
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
 describe('App.ts accept-business-invite URL flow wiring', () => {
-  it('reads both URL params and only proceeds when both are present', async () => {
+  it('captures the invite at the start of init(), before the auth subscription and the map URL sync', async () => {
+    // The map URL sync rewrites the query string from map state shortly after
+    // boot. Reading the params at sign-in time lost every invite whose
+    // recipient signed up after landing (no new account had ever accepted one).
     const src = await read('src/App.ts');
-    assert.match(src, /new URLSearchParams\(window\.location\.search\)\.get\('accept-business-invite'\)/);
-    assert.match(src, /new URLSearchParams\(window\.location\.search\)\.get\('token'\)/);
-    assert.match(src, /if \(businessInviteGrantId && businessInviteToken\) \{/);
+    const initAt = src.indexOf('public async init(');
+    const captureAt = src.indexOf('captureBusinessInviteFromUrl();', initAt);
+    const subscribeAt = src.indexOf('this.unsubFreeTier = subscribeAuthState(', initAt);
+    const urlSyncAt = src.indexOf('this.eventHandlers.setupUrlStateSync();', initAt);
+    assert.ok(initAt >= 0 && captureAt > initAt, 'init() must capture the invite');
+    assert.ok(subscribeAt > captureAt, 'capture must run before the auth subscription can fire');
+    assert.ok(urlSyncAt > captureAt, 'capture must run before the map URL sync rewrites the query string');
+    const beforeCapture = src.slice(initAt, captureAt).replace(/^\s*\/\/.*$/gm, '');
+    assert.doesNotMatch(beforeCapture, /\bawait\b/, 'no await may run between init() start and the capture');
+  });
+
+  it('accepts the captured invite rather than re-reading the URL at sign-in', async () => {
+    const src = await read('src/App.ts');
+    assert.doesNotMatch(src, /\.get\('accept-business-invite'\)/, 'App.ts must not read the invite params from the live URL');
+    assert.match(src, /const pendingBusinessInvite = loadPendingBusinessInvite\(\);\s*\n\s*if \(pendingBusinessInvite\) \{/);
   });
 
   it('waits for Convex auth before calling acceptBusinessInvite, and bails without side effects if it times out', async () => {
@@ -33,18 +48,30 @@ describe('App.ts accept-business-invite URL flow wiring', () => {
     const src = await read('src/App.ts');
     assert.match(
       src,
-      /await settleAccountOperation\(\s*userId,\s*'accepting the Business Pro seat invite',\s*\(\) => client\.mutation\(/,
+      /await settleAccountOperation\(\s*userId,\s*operation,\s*\(\) => \(isEnterpriseInvite\s*\?\s*client\.mutation\(api\.enterpriseSeats\.acceptInvite,[\s\S]{0,300}?: client\.mutation\(api\.payments\.businessSeats\.acceptBusinessInvite,/,
     );
     assert.match(
       src,
-      /assertAccountStillCurrent\(userId, 'accepting the Business Pro seat invite'\);\s*\n\s*showToast\('Pro seat activated'\)/,
+      /assertAccountStillCurrent\(userId, operation\);\s*\n\s*this\.panelLayout\.reloadTeamDashboards\(\);\s*\n\s*showToast\(isEnterpriseInvite \? 'You have joined the Enterprise account' : 'Pro seat activated'\)/,
       'a late A mutation must not show its success toast after Clerk selects B',
     );
     assert.match(
       src,
-      /\} catch \(err\) \{\s*\n\s*if \(!isAccountStillCurrent\(userId\)\) return;/,
+      /\} catch \(err\) \{\s*\n\s*const kind = businessInviteErrorKind\(err\);\s*\n\s*failureKind = kind;\s*\n\s*if \(!isAccountStillCurrent\(userId\)\) return;/,
       'errors from a departed account must stay silent in the new account UI',
     );
+  });
+
+  it('reloads team dashboards once an accepted invite put this tab on a team', async () => {
+    const src = await read('src/App.ts');
+    assert.match(
+      src,
+      /assertAccountStillCurrent\(userId, operation\);\s*\n\s*this\.panelLayout\.reloadTeamDashboards\(\);/,
+      'a "no team" answer otherwise stands for minutes after joining',
+    );
+    const layout = await read('src/app/panel-layout.ts');
+    assert.match(layout, /reloadTeamDashboards\(\): void \{\s*\n\s*void this\.team\.reload\(\{ fresh: true \}\);/);
+    assert.match(layout, /this\.team\.setPrincipal\(state\.user\?\.id \?\? null, getEntitlementState\(\)\?\.planKey \?\? null\);/);
   });
 
   it('bails silently when the Convex client/api failed to load', async () => {
@@ -64,11 +91,14 @@ describe('App.ts accept-business-invite URL flow wiring', () => {
       ['INVITE_EXPIRED', 'This invite has expired'],
       ['BUSINESS_NOT_ACTIVE', 'The Business plan that sent this invite is no longer active'],
       ['INVITE_ALREADY_USED', 'This invite has already been used'],
+      // convex/enterpriseSeats.ts:acceptInvite
+      ['CONTRACT_ENDED', 'The Enterprise contract that sent this invite has ended'],
+      ['ALREADY_MEMBER_OF_ANOTHER_ACCOUNT', 'This account already belongs to another Enterprise account'],
     ];
     for (const [kind, toastMessage] of expectedBranches) {
       assert.match(
         src,
-        new RegExp(`msg\\.includes\\('${kind}'\\)`),
+        new RegExp(`kind === '${kind}'`),
         `missing error-kind branch for ${kind}`,
       );
       assert.match(
@@ -79,26 +109,99 @@ describe('App.ts accept-business-invite URL flow wiring', () => {
     }
     // Generic fallback for any unrecognized error kind.
     assert.match(src, /showToast\('Could not accept invite'\)/);
-    // Success toast on the happy path.
-    assert.match(src, /showToast\('Pro seat activated'\)/);
+    // Success toast on the happy path, per invite kind.
+    assert.match(src, /'You have joined the Enterprise account' : 'Pro seat activated'/);
   });
 
-  it('always clears the invite URL params in a finally block once the try/catch runs, so a page refresh does not retry', async () => {
+  it('settles the invite in a finally block through keepInviteAfterAttempt', async () => {
     const src = await read('src/App.ts');
     assert.match(
       src,
-      /\} finally \{\s*\n\s*\/\/ Clear the invite params from the URL so a refresh does not retry\.\s*\n\s*const url = new URL\(window\.location\.href\);\s*\n\s*url\.searchParams\.delete\('accept-business-invite'\);\s*\n\s*url\.searchParams\.delete\('token'\);\s*\n\s*window\.history\.replaceState\(\{\}, '', url\.toString\(\)\);\s*\n\s*\}/,
-      'URL param cleanup must run in a finally block around the accept mutation, covering both success and failure',
+      /\} finally \{[\s\S]{0,400}?const keep = keepInviteAfterAttempt\(\{\s*\n\s*accepted: acceptedByServer,\s*\n\s*accountChanged: !isAccountStillCurrent\(userId\),\s*\n\s*errorKind: failureKind,\s*\n\s*\}\);\s*\n\s*if \(!keep\) clearPendingBusinessInvite\(pendingBusinessInvite\);/,
+      'cleanup must run in a finally block and defer the keep/clear decision to keepInviteAfterAttempt',
+    );
+    assert.match(
+      src,
+      /\.then\(\(result\) => \{\s*\n\s*acceptedByServer = true;/,
+      'acceptance must be recorded inside the operation, before settleAccountOperation can throw on an account switch',
+    );
+    assert.match(
+      src,
+      /failureKind = kind;\s*\n\s*if \(!isAccountStillCurrent\(userId\)\) return;/,
+      'the failure must be recorded before the departed-account early return',
     );
   });
 
   it('grantId is typed at the Convex-client boundary rather than cast through `api as any`', async () => {
     const src = await read('src/App.ts');
-    assert.match(src, /grantId: businessInviteGrantId as Id<'businessProGrants'>/);
+    assert.match(src, /grantId: pendingBusinessInvite\.grantId as Id<'businessProGrants'>/);
     assert.doesNotMatch(
       src,
       /\(api as any\)\.payments\.businessSeats/,
       'businessSeats calls must use the typed api object, not an any-cast escape hatch',
+    );
+  });
+});
+
+describe('Business seats surface defers to the server verdict', () => {
+  // The server scans EVERY subscription row for a covering api_business one
+  // (getCoveringBusinessSubscription, convex/payments/businessSeats.ts) and
+  // reports the outcome as listSeats' `businessSubscriptionId`. The client
+  // cannot reproduce that from getSubscription(), which exposes a single
+  // display row chosen by a sort ranking active < on_hold < ended — so an
+  // owner whose Business row is outranked by another subscription would be
+  // told they own no seats while the server still authorizes them.
+  //
+  // Source-text locks because both files are DOM modules that cannot be
+  // imported under `tsx --test`; the rendered behaviour is covered by
+  // tests/dom/business-seats-coverage-gate.test.mts.
+  const SEAT_GATE_FILES = [
+    'src/components/UnifiedSettings.ts',
+    'src/components/BusinessSeatsSection.ts',
+  ];
+
+  for (const file of SEAT_GATE_FILES) {
+    it(`${file} never re-derives seat ownership from the display row`, async () => {
+      const src = await read(file);
+      assert.doesNotMatch(
+        src,
+        /planKey === 'api_business'/,
+        `${file} must not decide seat ownership from the display subscription's plan; `
+          + 'the server reports it via listSeats.businessSubscriptionId',
+      );
+    });
+  }
+
+  it('BusinessSeatsSection renders only on the server-reported subscription id', async () => {
+    const src = await read('src/components/BusinessSeatsSection.ts');
+    assert.match(
+      src,
+      /this\.businessSubscriptionId = result\.businessSubscriptionId;/,
+      'the server verdict must be captured from the listSeats result',
+    );
+    assert.match(
+      src,
+      /if \(typeof this\.businessSubscriptionId !== 'string'\) return '';/,
+      'rendering must gate on the captured server verdict',
+    );
+  });
+
+  it('BusinessSeatsSection keeps a confirmed owner visible across a failed refresh', async () => {
+    const src = await read('src/components/BusinessSeatsSection.ts');
+    const loadBody = src.slice(src.indexOf('async load('), src.indexOf('renderInPlace()'));
+    assert.doesNotMatch(
+      loadBody,
+      /catch[\s\S]*this\.businessSubscriptionId = (undefined|null)/,
+      'a transient listSeats failure must not clear a previously confirmed owner verdict',
+    );
+  });
+
+  it('UnifiedSettings asks for seats whenever the account has any subscription', async () => {
+    const src = await read('src/components/UnifiedSettings.ts');
+    assert.match(
+      src,
+      /if \(getSubscription\(\) !== null\) \{\s*\n\s*void this\.businessSeatsSection\.load\(\);/,
+      'the load pre-filter must be subscription presence, not the display row plan/status',
     );
   });
 });

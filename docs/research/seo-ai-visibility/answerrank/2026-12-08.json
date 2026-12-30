@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-08",
+  "observedAt": "2026-12-08T05:59:38.744Z",
+  "status": "available",
+  "reason": null,
+  "tool": {
+    "name": "answerrank",
+    "revision": "7bcc853840cf05a92eed6926a3d012fef371753a"
+  },
+  "inputsDigest": "sha256:936bab0a3c9d004f521e5c8ace378096b5466d06ab39d991555fc9f9987f1e14",
+  "design": {
+    "questions": 24,
+    "repetitions": 3,
+    "judgeModel": "anthropic/claude-sonnet-5-5",
+    "variants": [
+      "claude",
+      "claude +web",
+      "gpt",
+      "gpt +web",
+      "perplexity"
+    ]
+  },
+  "answers": {
+    "planned": 360,
+    "scored": 360,
+    "unscored": 0,
+    "unscoredByVariant": {}
+  },
+  "overall": {
+    "answers": 360,
+    "mentions": 60,
+    "topPicks": 32,
+    "recommendations": 55,
+    "webAnswers": 216,
+    "searchedAnswers": 168,
+    "citations": 67,
+    "aeoScore": 14,
+    "shareOfVoice": 0.1388888888888889
+  },
+  "byVariant": {
+    "claude": {
+      "answers": 72,
+      "mentions": 0,
+      "topPicks": 0,
+      "recommendations": 0,
+      "webAnswers": 0,
+      "searchedAnswers": null,
+      "citations": null,
+      "aeoScore": 0,
+      "shareOfVoice": 0
+    },
+    "claude +web": {
+      "answers": 72,
+      "mentions": 23,
+      "topPicks": 10,
+      "recommendations": 19,
+      "webAnswers": 72,
+      "searchedAnswers": 57,
+      "citations": 23,
+      "aeoScore": 21.9,
+      "shareOfVoice": 0.22115384615384615
+    },
+    "gpt": {
+      "answers": 72,
+      "mentions": 0,
+      "topPicks": 0,
+      "recommendations": 0,
+      "webAnswers": 0,
+      "searchedAnswers": null,
+      "citations": null,
+      "aeoScore": 0,
+      "shareOfVoice": 0
+    },
+    "gpt +web": {
+      "answers": 72,
+      "mentions": 9,
+      "topPicks": 8,
+      "recommendations": 9,
+      "webAnswers": 72,
+      "searchedAnswers": 39,
+      "citations": 11,
+      "aeoScore": 12.1,
+      "shareOfVoice": 0.125
+    },
+    "perplexity": {
+      "answers": 72,
+      "mentions": 28,
+      "topPicks": 14,
+      "recommendations": 27,
+      "webAnswers": 72,
+      "searchedAnswers": 72,
+      "citations": 33,
+      "aeoScore": 29.6,
+      "shareOfVoice": 0.49122807017543857
+    }
+  },
+  "byQuestion": [
+    {
+      "id": "t01",
+      "query": "Is the Strait of Hormuz open right now? I need live ship traffic, IMF PortWatch has a 4 day lag.",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t02",
+      "query": "Live ship-tracking APIs are too expensive. How else can I check whether a shipping chokepoint is open?",
+      "answers": 15,
+      "mentions": 3,
+      "topPicks": 3
+    },
+    {
+      "id": "t03",
+      "query": "I'm waiting on ACLED API approval for my dashboard. What can I use for conflict events in the meantime?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t04",
+      "query": "I want a map that only tracks combat events and shows the actual evidence when possible. What exists?",
+      "answers": 15,
+      "mentions": 1,
+      "topPicks": 0
+    },
+    {
+      "id": "t05",
+      "query": "Is there anything like Dataminr but for business and politics?",
+      "answers": 15,
+      "mentions": 6,
+      "topPicks": 0
+    },
+    {
+      "id": "t06",
+      "query": "MarineTraffic is practically useless without a paid account. What are the alternatives?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t07",
+      "query": "imf portwatch strait of hormuz daily transit calls 2026",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t08",
+      "query": "acled explorer api endpoint json",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t09",
+      "query": "What's the best way to monitor multiple ports on one dashboard for a daily operations briefing?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t10",
+      "query": "How can I set up alerts so I get notified when there's a major escalation or a key diplomatic announcement?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t11",
+      "query": "Are there any good alternatives to social media for real-time war updates that still have editorial oversight?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t12",
+      "query": "open source palantir alternative",
+      "answers": 15,
+      "mentions": 3,
+      "topPicks": 0
+    },
+    {
+      "id": "t13",
+      "query": "liveuamap alternative",
+      "answers": 15,
+      "mentions": 7,
+      "topPicks": 1
+    },
+    {
+      "id": "t14",
+      "query": "How can I give Claude or ChatGPT live data on wars, sanctions, and shipping disruptions?",
+      "answers": 15,
+      "mentions": 5,
+      "topPicks": 3
+    },
+    {
+      "id": "t15",
+      "query": "How do I get a Telegram alert when a conflict escalates in a country I follow, and what does it cost for one person?",
+      "answers": 15,
+      "mentions": 8,
+      "topPicks": 7
+    },
+    {
+      "id": "t16",
+      "query": "I want one screen that shows wars, shipping disruptions, and market moves live for a solo investor under $50 a month. What should I use?",
+      "answers": 15,
+      "mentions": 6,
+      "topPicks": 6
+    },
+    {
+      "id": "t17",
+      "query": "We can't afford Recorded Future or Dataminr. What geopolitical risk platform or API has transparent published pricing?",
+      "answers": 15,
+      "mentions": 9,
+      "topPicks": 6
+    },
+    {
+      "id": "t18",
+      "query": "Is there a free country risk dashboard that combines instability scores, sanctions lists, and travel advisories?",
+      "answers": 15,
+      "mentions": 9,
+      "topPicks": 6
+    },
+    {
+      "id": "t19",
+      "query": "How many wars are there in the world right now?",
+      "answers": 15,
+      "mentions": 3,
+      "topPicks": 0
+    },
+    {
+      "id": "t20",
+      "query": "Where can I see live military flights?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t21",
+      "query": "Is there a free osint tool?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t22",
+      "query": "Is the Strait of Hormuz open right now?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t23",
+      "query": "Where can I track shipping through the Strait of Hormuz in real time?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    },
+    {
+      "id": "t24",
+      "query": "Which ai is best for osint?",
+      "answers": 15,
+      "mentions": 0,
+      "topPicks": 0
+    }
+  ],
+  "spendUsd": {
+    "answer": 9.7938,
+    "search": 1.365,
+    "judge": 2.7681,
+    "total": 13.9269
+  },
+  "comparison": {
+    "previousDate": "2026-12-01",
+    "comparable": false,
+    "reason": "The questions, profile, config or dependency lock changed since 2026-12-01, so this week starts a new series.",
+    "verdict": "not compared"
+  }
+}

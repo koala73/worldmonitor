@@ -18,7 +18,18 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { deriveActivationAccountKey } from '../shared/activation-account-key.ts';
+import { afterEach, describe, it } from 'node:test';
+// A successful web redirect holds the checkout guard until the page leaves
+// or a 15 s timer fires. Return the buyer from the back-forward cache after
+// each test so that timer never outlives it.
+type PageShowListener = (event: { persisted: boolean }) => void;
+const pageShowListeners = new Set<PageShowListener>();
+afterEach(() => {
+  for (const fn of [...pageShowListeners]) fn({ persisted: true });
+  pageShowListeners.clear();
+});
+
 import { build, type Plugin } from 'esbuild';
 
 interface CapturedReport {
@@ -75,8 +86,12 @@ function installBrowserGlobals(): void {
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (type: string, fn: PageShowListener) => {
+        if (type === 'pageshow') pageShowListeners.add(fn);
+      },
+      removeEventListener: (type: string, fn: PageShowListener) => {
+        if (type === 'pageshow') pageShowListeners.delete(fn);
+      },
       setInterval: () => 1,
       clearInterval: () => {},
       location: {
@@ -146,23 +161,30 @@ const stubSources: Record<string, string> = {
       });
     }
   `,
-  'dodopayments-checkout': `
-    export const DodoPayments = {
-      Initialize() {},
-      Checkout: { isOpen: () => false, close: () => {}, open: () => {} },
-    };
-  `,
   './billing': `
     export const openBillingPortal = async () => {};
     export const prereserveBillingPortalTab = () => null;
+    export const requestProBusinessUpgrade = async () => { throw new Error('stub'); };
+    export const requestProAnnualSwitch = async () => { throw new Error('stub'); };
+    export const requestApiStarterSwitch = async () => { throw new Error('stub'); };
   `,
   './clerk': `
     export const getCurrentClerkUser = () => globalThis.__xvHarness.currentUser;
     export const getClerkToken = async () => 'tok_test';
     export const openSignIn = () => globalThis.__xvHarness.checkoutEffects.push('openSignIn');
+    export const initClerk = async () => {};
+    export const isClerkAuthEnabled = () => true;
+    export const isClerkReady = () => true;
+    export const getClerkHydrationError = () => null;
   `,
   './analytics': `
-    export const trackCheckoutStart = () => {};
+    export const trackCheckoutHandoff = () => {};
+    export const isAnalyticsHeldForAccountRestore = () => false;
+    export const trackCheckoutStart = (_productId, _authed, surface, _attribution, context) => (
+      context ?? { eventSurface: surface, origin: { kind: 'dashboard' } }
+    );
+    export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutEntitlementTimeout = () => {};
   `,
   // #5911 pulled the desktop detector into checkout.ts (desktop routes
   // checkout to the OS browser). Stubbed so these web-path suites STATE their
@@ -171,12 +193,8 @@ const stubSources: Record<string, string> = {
     export const isDesktopRuntime = () => false;
   `,
   './auth-state': `
+    export const getAuthState = () => ({ user: globalThis.__xvHarness.currentUser, isPending: false });
     export const subscribeAuthState = () => () => {};
-  `,
-  './checkout-attempt': `
-    export const saveCheckoutAttempt = () => globalThis.__xvHarness.checkoutEffects.push('saveCheckoutAttempt');
-    export const loadCheckoutAttempt = () => null;
-    export const clearCheckoutAttempt = () => {};
   `,
   './checkout-error-toast': `
     export const showCheckoutErrorToast = (message) => globalThis.__xvHarness.toastMessages.push(message);
@@ -184,20 +202,25 @@ const stubSources: Record<string, string> = {
   './entitlements': `
     export const isEntitled = () => false;
     export const onEntitlementChange = () => () => {};
+    export const getEntitlementState = () => null;
+    export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
     export const CLASSIC_AUTO_DISMISS_MS = 5000;
     export const EXTENDED_UNLOCK_TIMEOUT_MS = 30000;
     export const ENTITLEMENT_POLL_MS = 1000;
     export const LATE_ACTIVATION_GRACE_MS = 300000;
+    export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
+    export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
+    export const setCheckoutActivationPending = () => {};
   `,
   './referral-capture': `
     export const loadActiveReferral = () => null;
     // Re-exported real, never faked: startCheckout gates its outgoing
     // referral on this, so a stub that always returns true would make any
     // referral assertion in this harness vacuous (#6493).
-    export { isAffiliateCode } from './src/services/referral-capture.ts';
+    export { isAffiliateCode, clearReferralOnAttribution } from './src/services/referral-capture.ts';
   `,
   './checkout-duplicate-dialog': `
     export const showDuplicateSubscriptionDialog = () => {};
@@ -207,11 +230,6 @@ const stubSources: Record<string, string> = {
   `,
   './checkout-plan-names': `
     export const resolvePlanDisplayName = () => 'Pro';
-  `,
-  './entitlement-watchdog': `
-    export function createEntitlementWatchdog() {
-      return { start: () => {}, stop: () => {}, isActive: () => false };
-    }
   `,
 };
 
@@ -230,7 +248,10 @@ const harnessPlugin: Plugin = {
   },
 };
 
-async function loadCheckoutModule(): Promise<{ startCheckout: (productId: string) => Promise<boolean> }> {
+type CheckoutArgs = Parameters<typeof import('../src/services/checkout.ts').startCheckout>;
+async function loadCheckoutModule(): Promise<{
+  startCheckout(productId: string, options?: CheckoutArgs[1], behavior?: CheckoutArgs[2]): Promise<boolean>;
+}> {
   const result = await build({
     absWorkingDir: process.cwd(),
     stdin: {
@@ -270,21 +291,59 @@ describe('signed-out checkout production wiring', () => {
   it('persists intent and attempt before opening inline sign-in', async () => {
     resetHarness('', {}, null);
     const checkout = await loadCheckoutModule();
+    const onAttemptSaved = () => globalThis.__xvHarness.checkoutEffects.push('notifyRetry');
 
     assert.equal(
       await checkout.startCheckout(
         'prod_monthly',
         undefined,
-        { fallbackToPricingPage: false },
+        { fallbackToPricingPage: false, onAttemptSaved },
       ),
       false,
     );
     assert.deepEqual(globalThis.__xvHarness.checkoutEffects, [
       'session:wm-pending-checkout',
-      'saveCheckoutAttempt',
+      'session:wm-last-checkout-attempt',
+      'notifyRetry',
       'openSignIn',
     ]);
   });
+});
+
+it('keeps the original payment return and retry target when the second checkout is blocked', async () => {
+  resetHarness(JSON.stringify({ error: 'PAYMENT_IN_PROGRESS', pendingPayment: { planKey: 'pro_monthly' } }), {}, undefined, 409);
+  const checkout = await loadCheckoutModule();
+  const key = 'wm-last-checkout-attempt';
+  const original = {
+    version: 2, productId: 'prod_monthly', returnId: 'original', buyerKey: deriveActivationAccountKey('user_1'),
+    startedAt: Date.now() - 1000, context: { eventSurface: 'dashboard', origin: { kind: 'dashboard' } },
+  };
+  sessionStorage.setItem(key, JSON.stringify(original));
+  let retryTarget;
+  assert.equal(await checkout.startCheckout('prod_yearly', undefined, {
+    fallbackToPricingPage: false, onAttemptSaved: attempt => { retryTarget = attempt; },
+  }), false);
+  assert.equal(globalThis.__xvHarness.fetchCalls, 1);
+  assert.deepEqual(JSON.parse(sessionStorage.getItem(key)!), original);
+  assert.deepEqual(retryTarget, original);
+});
+
+it('keeps retry ownership on the last saved attempt when a storage write fails', async (t) => {
+  resetHarness('unreadable');
+  const checkout = await loadCheckoutModule();
+  const key = 'wm-last-checkout-attempt';
+  sessionStorage.setItem(key, 'previous');
+  const write = t.mock.method(sessionStorage, 'setItem', () => { throw new Error('Quota exceeded'); });
+  const onAttemptSaved = t.mock.fn();
+  const behavior = { fallbackToPricingPage: false, onAttemptSaved };
+  assert.equal(await checkout.startCheckout('prod_monthly', undefined, behavior), false);
+  assert.equal(globalThis.__xvHarness.fetchCalls, 1);
+  assert.equal(sessionStorage.getItem(key), 'previous');
+  assert.equal(onAttemptSaved.mock.callCount(), 0);
+  write.mock.restore();
+  assert.equal(await checkout.startCheckout('prod_monthly', undefined, behavior), false);
+  assert.equal(onAttemptSaved.mock.callCount(), 1);
+  assert.equal(sessionStorage.getItem(key), JSON.stringify(onAttemptSaved.mock.calls[0].arguments[0]));
 });
 
 describe('create-checkout 200 with an unparsable body (WORLDMONITOR-XV)', () => {
@@ -511,5 +570,58 @@ describe('create-checkout provider cooldown', () => {
     );
     assert.equal(globalThis.__xvHarness.fetchCalls, 1, 'cooldown click must stay local');
     assert.match(globalThis.__xvHarness.toastMessages.at(-1) ?? '', /wait 10 seconds/i);
+  });
+
+  it('honours the idempotency conflict cooldown without calling the buyer rate limited', async () => {
+    // The transport replays with the SAME Idempotency-Key, so a retry that
+    // races a still-running first attempt gets 409 `idempotency_conflict` with
+    // `Retry-After: 2`. That wait was previously discarded: the classifier
+    // populated retryAfterSeconds only for 429, so the caller had nothing to
+    // set a cooldown from and an immediate re-click went back into the same
+    // lock. The Cloudflare 52x widening makes the race reachable, since those
+    // statuses mean the origin DID receive the request.
+    resetHarness(
+      JSON.stringify({
+        error: 'idempotency_conflict',
+        message: 'A request with this Idempotency-Key is still being processed. Retry shortly.',
+      }),
+      { 'retry-after': '2' },
+      { id: 'user_1', email: 'pro@example.com' },
+      409,
+    );
+    const checkout = await loadCheckoutModule();
+
+    assert.equal(
+      await checkout.startCheckout('prod_monthly', undefined, { fallbackToPricingPage: false }),
+      false,
+    );
+    assert.equal(globalThis.__xvHarness.fetchCalls, 1);
+
+    const report = soleReport();
+    assert.equal(report.tags?.code, 'service_unavailable');
+    assert.equal(report.extra?.retryAfterSeconds, 2, 'the wait must survive classification');
+
+    // Copy stays honest: a conflict is not a rate limit, and the buyer is not
+    // told the product is unavailable either.
+    const toast = globalThis.__xvHarness.toastMessages.at(-1) ?? '';
+    assert.doesNotMatch(toast, /rate limited/i);
+    assert.doesNotMatch(toast, /isn't available/i);
+
+    // The cooldown holds: a second click is absorbed locally rather than
+    // hitting the edge and drawing the same conflict again.
+    assert.equal(
+      await checkout.startCheckout('prod_monthly', undefined, { fallbackToPricingPage: false }),
+      false,
+    );
+    assert.equal(globalThis.__xvHarness.fetchCalls, 1, 'cooldown click must stay local');
+
+    // And the blocked click must not acquire rate-limit wording on the way out.
+    // The pre-flight gate replays a synthesized error to explain the wait, and
+    // it synthesized a 429 unconditionally — so honouring the conflict's
+    // Retry-After would have reintroduced the false message one click later,
+    // in the one place the first assertion above cannot see.
+    const blockedToast = globalThis.__xvHarness.toastMessages.at(-1) ?? '';
+    assert.doesNotMatch(blockedToast, /rate limited/i);
+    assert.match(blockedToast, /temporarily unavailable/i);
   });
 });

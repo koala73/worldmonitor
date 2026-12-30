@@ -7,131 +7,159 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 4867348
+    "raw": 2164157
   },
   "chunks": {
+    "LiveBriefCard": {
+      "raw": 4525,
+      "files": 1
+    },
+    "PlanComparisonTable": {
+      "raw": 5893,
+      "files": 1
+    },
+    "PricingConversation": {
+      "raw": 5977,
+      "files": 1
+    },
     "ar": {
-      "raw": 52377,
+      "raw": 62240,
       "files": 1
     },
     "bg": {
-      "raw": 60725,
-      "files": 1
-    },
-    "clerk": {
-      "raw": 2997340,
+      "raw": 72024,
       "files": 1
     },
     "cs": {
-      "raw": 38956,
+      "raw": 46074,
       "files": 1
     },
     "de": {
-      "raw": 38637,
+      "raw": 46173,
       "files": 1
     },
     "el": {
-      "raw": 61757,
+      "raw": 75607,
       "files": 1
     },
     "es": {
-      "raw": 40523,
+      "raw": 47755,
       "files": 1
     },
     "fa": {
-      "raw": 40957,
+      "raw": 67348,
       "files": 1
     },
     "fr": {
-      "raw": 42382,
+      "raw": 49924,
       "files": 1
     },
     "hi": {
-      "raw": 66499,
+      "raw": 86165,
       "files": 1
     },
     "hr": {
-      "raw": 38398,
+      "raw": 45038,
       "files": 1
     },
     "hu": {
-      "raw": 42424,
+      "raw": 49840,
+      "files": 1
+    },
+    "id": {
+      "raw": 45261,
       "files": 1
     },
     "index": {
-      "raw": 516147,
+      "raw": 440615,
       "files": 2
     },
     "it": {
-      "raw": 39017,
+      "raw": 45897,
       "files": 1
     },
     "ja": {
-      "raw": 45338,
+      "raw": 55496,
       "files": 1
     },
     "ko": {
-      "raw": 39656,
+      "raw": 48180,
       "files": 1
     },
     "nl": {
-      "raw": 37666,
+      "raw": 44574,
       "files": 1
     },
     "pl": {
-      "raw": 39503,
+      "raw": 46702,
+      "files": 1
+    },
+    "plan-review": {
+      "raw": 5865,
       "files": 1
     },
     "pt": {
-      "raw": 39918,
+      "raw": 47008,
       "files": 1
     },
     "ro": {
-      "raw": 40487,
+      "raw": 47816,
       "files": 1
     },
     "ru": {
-      "raw": 61306,
+      "raw": 73424,
       "files": 1
     },
     "sentry": {
-      "raw": 86676,
+      "raw": 82772,
+      "files": 1
+    },
+    "sign-up-escape-funnel": {
+      "raw": 1454,
+      "files": 1
+    },
+    "story-dedupe": {
+      "raw": 12472,
       "files": 1
     },
     "sv": {
-      "raw": 37705,
+      "raw": 44477,
       "files": 1
     },
     "sw": {
-      "raw": 39585,
+      "raw": 46808,
+      "files": 1
+    },
+    "teasers": {
+      "raw": 9517,
       "files": 1
     },
     "th": {
-      "raw": 76743,
+      "raw": 93663,
       "files": 1
     },
     "tr": {
-      "raw": 39986,
+      "raw": 47377,
       "files": 1
     },
     "uk": {
-      "raw": 40684,
+      "raw": 71183,
       "files": 1
     },
     "vi": {
-      "raw": 48357,
+      "raw": 56337,
       "files": 1
     },
     "welcome": {
-      "raw": 49777,
+      "raw": 50570,
       "files": 1
     },
     "zh": {
-      "raw": 33890,
+      "raw": 41029,
       "files": 1
     },
     "zh-TW": {
-      "raw": 33932,
+      "raw": 41077,
       "files": 1
     }
   }

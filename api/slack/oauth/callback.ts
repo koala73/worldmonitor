@@ -13,6 +13,8 @@ export const config = { runtime: 'edge' };
 
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../_sentry-edge.js';
+import { callbackMatchesBrowser, parseChannelOAuthState } from '../../../server/_shared/channel-oauth-state';
+import { checkFailClosedScopedIpRateLimit } from '../../../server/_shared/rate-limit';
 
 const SLACK_CLIENT_ID = process.env.SLACK_CLIENT_ID ?? '';
 const SLACK_CLIENT_SECRET = process.env.SLACK_CLIENT_SECRET ?? '';
@@ -20,12 +22,13 @@ const SLACK_REDIRECT_URI = process.env.SLACK_REDIRECT_URI ?? '';
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL ?? '';
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN ?? '';
 const CONVEX_SITE_URL = process.env.CONVEX_SITE_URL ?? (process.env.CONVEX_URL ?? '').replace('.convex.cloud', '.convex.site');
-const RELAY_SHARED_SECRET = process.env.RELAY_SHARED_SECRET ?? '';
+const CONVEX_TENANT_RELAY_SECRET = process.env.CONVEX_TENANT_RELAY_SECRET ?? '';
 const NOTIFICATION_ENCRYPTION_KEY = process.env.NOTIFICATION_ENCRYPTION_KEY ?? '';
-// Use '*' targetOrigin so the message is delivered regardless of which WM subdomain or
-// preview URL the opener is running on. There are no secrets in the payload (channelName,
-// teamName are not sensitive), and the frontend listener already validates e.origin.
-const APP_ORIGIN = '*';
+// Errors carry only an error code and can be sent before the state (and so
+// the opener's origin) is known, so they go to any opener. A success carries
+// the channel and workspace names and goes only to the app origin that
+// started the flow (server/_shared/channel-oauth-state.ts).
+const ANY_OPENER = '*';
 
 // AES-256-GCM: matches crypto.cjs decrypt format
 // v1:<base64(iv[12] | tag[16] | ciphertext)>
@@ -82,11 +85,12 @@ async function publishWelcome(userId: string, channelType: string): Promise<void
     // keeps that chain pending until Sentry delivery completes.
     await captureSilentError(err, {
       tags: { route: 'api/slack/oauth/callback', step: 'publish-welcome' },
+      fingerprint: ['api/slack/oauth/callback', 'publish-welcome', err instanceof Error ? err.name : 'Error'],
     });
   }
 }
 
-function htmlResponse(script: string, body: string, status = 200): Response {
+function htmlResponse(script: string, body: string, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(
     `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Slack OAuth</title></head><body>
 <p style="font-family:system-ui;padding:20px">${body}</p>
@@ -94,7 +98,7 @@ function htmlResponse(script: string, body: string, status = 200): Response {
 (function(){try{${script}}catch(e){}})();
 </script>
 </body></html>`,
-    { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+    { status, headers: { 'Content-Type': 'text/html; charset=utf-8', ...extraHeaders } },
   );
 }
 
@@ -104,20 +108,21 @@ function safeJsonInScript(data: unknown): string {
   return JSON.stringify(data).replace(/<\//g, '<\\/');
 }
 
-function postAndClose(data: Record<string, unknown>): Response {
+function postAndClose(data: Record<string, unknown>, openerOrigin: string): Response {
   const msg = safeJsonInScript(data);
   return htmlResponse(
-    `window.opener&&window.opener.postMessage(${msg},'${APP_ORIGIN}');window.close();`,
+    `window.opener&&window.opener.postMessage(${msg},${safeJsonInScript(openerOrigin)});window.close();`,
     'Connected to Slack. You can close this window.',
   );
 }
 
-function errorAndClose(error: string, status = 200): Response {
+function errorAndClose(error: string, status = 200, extraHeaders: Record<string, string> = {}): Response {
   const msg = safeJsonInScript({ type: 'wm:slack_error', error });
   return htmlResponse(
-    `window.opener&&window.opener.postMessage(${msg},'${APP_ORIGIN}');window.close();`,
+    `window.opener&&window.opener.postMessage(${msg},'${ANY_OPENER}');window.close();`,
     `Slack connection failed: ${escapeHtml(error)}. You can close this window.`,
     status,
+    extraHeaders,
   );
 }
 
@@ -130,26 +135,44 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   if (errorParam) return errorAndClose(errorParam);
   if (!code || !state) return errorAndClose('missing_params');
 
-  if (!UPSTASH_URL || !SLACK_CLIENT_ID || !SLACK_CLIENT_SECRET || !CONVEX_SITE_URL || !RELAY_SHARED_SECRET || !NOTIFICATION_ENCRYPTION_KEY) {
+  if (!UPSTASH_URL || !SLACK_CLIENT_ID || !SLACK_CLIENT_SECRET || !CONVEX_SITE_URL || !CONVEX_TENANT_RELAY_SECRET || !NOTIFICATION_ENCRYPTION_KEY) {
     return errorAndClose('misconfigured');
+  }
+
+  // Anyone can call this with a made-up state, so bound the GETDELs a stranger
+  // can trigger per IP, like api/channel-oauth-bind.ts earlier in this flow.
+  // Fail closed for the same reason it does.
+  const admission = await checkFailClosedScopedIpRateLimit(req, 'slack-oauth-callback', 30, '60 s', {});
+  if (admission) {
+    const forwarded: Record<string, string> = { 'Cache-Control': 'no-store' };
+    for (const name of ['Retry-After', 'X-RateLimit-Mode']) {
+      const value = admission.headers.get(name);
+      if (value) forwarded[name] = value;
+    }
+    return errorAndClose(admission.status === 429 ? 'rate_limited' : 'service_unavailable', admission.status, forwarded);
   }
 
   // Validate and consume state
   const stateKey = `wm:slack:oauth:${state}`;
-  let userId: string | null;
+  let rawState: string | null;
   try {
-    userId = await upstashGetDel(stateKey);
+    rawState = await upstashGetDel(stateKey);
   } catch (error) {
     console.error('[slack-oauth] state store unavailable:', error instanceof Error ? error.message : error);
-    await captureSilentError(error, { tags: { route: 'api/slack/oauth/callback', step: 'state-consume' }, ctx });
+    await captureSilentError(error, { tags: { route: 'api/slack/oauth/callback', step: 'state-consume' }, fingerprint: ['api/slack/oauth/callback', 'state-consume', error instanceof Error ? error.name : 'Error'], ctx });
     return errorAndClose('service_unavailable', 503);
   }
-  if (!userId) return errorAndClose('invalid_state');
+  const oauthState = parseChannelOAuthState(rawState);
+  if (!oauthState) return errorAndClose('invalid_state');
+  // The state is single-use and already consumed: a link forwarded to another
+  // browser cannot attach that browser's channel to the starter's account.
+  if (!(await callbackMatchesBrowser('slack', req, oauthState))) return errorAndClose('browser_mismatch');
+  const { userId, openerOrigin } = oauthState;
 
   // Exchange code for token
   const tokenRes = await fetch('https://slack.com/api/oauth.v2.access', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'worldmonitor-edge/1.0' },
     body: new URLSearchParams({
       client_id: SLACK_CLIENT_ID,
       client_secret: SLACK_CLIENT_SECRET,
@@ -161,8 +184,8 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
 
   if (!tokenRes?.ok) return errorAndClose('token_exchange_failed');
 
-  const tokenData = await tokenRes.json() as {
-    ok: boolean;
+  const tokenData = await tokenRes.json().catch(() => null) as {
+    ok?: boolean;
     error?: string;
     incoming_webhook?: {
       url: string;
@@ -171,8 +194,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       configuration_url: string;
     };
     team?: { id: string; name: string };
-  };
+  } | null;
 
+  if (!tokenData) return errorAndClose('token_exchange_failed');
   if (!tokenData.ok) return errorAndClose(tokenData.error ?? 'slack_error');
   if (!tokenData.incoming_webhook?.url) return errorAndClose('no_webhook');
 
@@ -187,7 +211,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Store via Convex relay
   const convexRes = await fetch(`${CONVEX_SITE_URL}/relay/notification-channels`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SHARED_SECRET}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CONVEX_TENANT_RELAY_SECRET}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     body: JSON.stringify({
       action: 'set-slack-oauth',
       userId,
@@ -201,13 +225,13 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
 
   if (!convexRes?.ok) return errorAndClose('storage_failed');
 
-  const stored = await convexRes.json() as { ok: boolean; isNew?: boolean };
-  console.log(`[slack-oauth] Convex set-slack-oauth: isNew=${stored.isNew}`);
-  if (stored.isNew) ctx.waitUntil(publishWelcome(userId, 'slack'));
+  const stored = await convexRes.json().catch(() => null) as { ok?: boolean; isNew?: boolean } | null;
+  console.log(`[slack-oauth] Convex set-slack-oauth: isNew=${stored?.isNew}`);
+  if (stored?.isNew) ctx.waitUntil(publishWelcome(userId, 'slack'));
 
   return postAndClose({
     type: 'wm:slack_connected',
     channelName: tokenData.incoming_webhook.channel,
     teamName: tokenData.team?.name ?? '',
-  });
+  }, openerOrigin);
 }

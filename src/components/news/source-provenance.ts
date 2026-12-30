@@ -1,19 +1,26 @@
 import {
+  PERSPECTIVE_LABEL_CAVEAT,
+  composeProvenanceSummary,
   computeCredibilityScore,
   describePropagandaBadge,
+  getProvenanceFacts,
   getSourcePropagandaRisk,
   getSourceTier,
   getSourceTierBadgeTitle,
   getSourceType,
+  resolveRegisteredTelegramSourceName,
   resolveTelegramSourceName,
-} from '@/config/feeds';
+} from '@/config/source-provenance';
+import type { PropagandaRisk } from '@/types';
 import { escapeHtml } from '@/utils/sanitize';
+import { publisherFamilyFor } from '../../../shared/publisher-families.js';
 
-export { resolveTelegramSourceName };
+export { resolveRegisteredTelegramSourceName, resolveTelegramSourceName };
 
 export interface PrimarySourceProvenanceHtml {
   riskBadge: string;
   tierBadge: string;
+  facts: string;
 }
 
 export interface SourceProvenanceBadge {
@@ -25,6 +32,7 @@ export interface SourceProvenanceBadge {
 export interface PrimarySourceProvenanceBadges {
   risk: SourceProvenanceBadge | null;
   tier: SourceProvenanceBadge | null;
+  facts: SourceProvenanceBadge[];
 }
 
 /**
@@ -34,7 +42,8 @@ export interface PrimarySourceProvenanceBadges {
  */
 export function getPrimarySourceProvenanceBadges(sourceName: string): PrimarySourceProvenanceBadges {
   const sourceType = getSourceType(sourceName);
-  const riskDescription = describePropagandaBadge(getSourcePropagandaRisk(sourceName), sourceType);
+  const profile = getSourcePropagandaRisk(sourceName);
+  const riskDescription = describePropagandaBadge(profile, sourceType);
   const risk = riskDescription
     ? {
       className: `propaganda-badge ${riskDescription.risk}`,
@@ -53,7 +62,14 @@ export function getPrimarySourceProvenanceBadges(sourceName: string): PrimarySou
     }
     : null;
 
-  return { risk, tier: tierBadge };
+  const factTitle = `${composeProvenanceSummary(profile, sourceType)} ${PERSPECTIVE_LABEL_CAVEAT}`;
+  const facts = getProvenanceFacts(profile, sourceType).map((fact) => ({
+    className: `provenance-fact ${fact.kind}`,
+    title: factTitle,
+    label: fact.label,
+  }));
+
+  return { risk, tier: tierBadge, facts };
 }
 
 export function resolveCredibilityScore(
@@ -76,12 +92,40 @@ export function resolveCredibilityScore(
  */
 export function renderCredibilityBadge(
   sourceName: string,
-  item?: { credibilityScore?: number; corroborationCount?: number },
+  item?: { credibilityScore?: number; corroborationCount?: number; credibilityUnassessed?: boolean },
 ): string {
+  if (item?.credibilityUnassessed === true) {
+    return '<span class="credibility-score-badge band-unknown" title="Credibility unknown: this publisher has no reviewed tier or risk profile.">CRED ?</span>';
+  }
   const score = resolveCredibilityScore(sourceName, item);
   const band = score < 40 ? 'low' : score < 70 ? 'medium' : 'high';
   const title = `Credibility ${score}/100 — source reliability, not newsworthiness. State-controlled media scores low even when the story is highly newsworthy.`;
   return `<span class="credibility-score-badge band-${band}" title="${escapeHtml(title)}">CRED ${score}</span>`;
+}
+
+export interface ItemAttribution {
+  /** The outlet to credit, as the aggregator names it. */
+  publisher: string;
+  /** The reviewed name to look up provenance and credibility for. */
+  provenanceName: string;
+  /** The search feed that found the item, when it is not the publisher. */
+  viaFeed: string | null;
+}
+
+/** Credit the outlet a search feed names, keeping the feed label as a separate "via" note. */
+export function itemAttribution(item: { source: string; publisher?: string; originPublisher?: string }): ItemAttribution {
+  const publisher = item.publisher?.trim();
+  const provenanceName = item.originPublisher || publisher;
+  if (!publisher || !provenanceName || publisherFamilyFor(provenanceName) === publisherFamilyFor(item.source)) {
+    return { publisher: item.source, provenanceName: item.source, viaFeed: null };
+  }
+  return { publisher, provenanceName, viaFeed: item.source };
+}
+
+export function renderViaFeedLabel(viaFeed: string | null): string {
+  return viaFeed
+    ? `<span class="item-feed-label" title="Search feed: it collects stories from many publishers">via ${escapeHtml(viaFeed)}</span>`
+    : '';
 }
 
 /**
@@ -90,24 +134,64 @@ export function renderCredibilityBadge(
  * constructing the full virtualized NewsPanel component.
  */
 export function renderPrimarySourceProvenance(sourceName: string): PrimarySourceProvenanceHtml {
-  const { risk, tier } = getPrimarySourceProvenanceBadges(sourceName);
+  const { risk, tier, facts } = getPrimarySourceProvenanceBadges(sourceName);
   return {
     riskBadge: risk
-      ? `<span class="${risk.className}" title="${escapeHtml(risk.title)}">${risk.label}</span>`
+      ? `<span class="${risk.className}" title="${escapeHtml(risk.title)}">${escapeHtml(risk.label)}</span>`
       : '',
     tierBadge: tier
       ? `<span class="${tier.className}" title="${escapeHtml(tier.title)}">${tier.label}</span>`
       : '',
+    facts: facts
+      .map((fact) => `<span class="${fact.className}" title="${escapeHtml(fact.title)}">${escapeHtml(fact.label)}</span>`)
+      .join(''),
   };
 }
 
-/** Render the compact risk marker shown for corroborating sources. */
-export function renderCorroboratingSourceRisk(sourceName: string): string {
-  const description = describePropagandaBadge(
-    getSourcePropagandaRisk(sourceName),
-    getSourceType(sourceName),
-  );
-  return description
-    ? `<span class="propaganda-badge ${description.risk}" title="${escapeHtml(description.title)}">${description.shortLabel}</span>`
-    : '';
+/** A corroborating source's risk marker, ranked so a publisher with several feeds shows its most severe. */
+export interface CorroboratingRiskBadge extends SourceProvenanceBadge {
+  readonly severity: number;
+}
+
+/** State media above caution above unreviewed above a reviewed government marker above a perspective fact. */
+const RISK_SEVERITY: Readonly<Record<PropagandaRisk | 'fact', number>> = {
+  high: 4,
+  medium: 3,
+  unknown: 2,
+  low: 1,
+  fact: 0,
+};
+
+/** The compact risk marker shown beside a corroborating source; null when there is nothing to disclose. */
+export function getCorroboratingSourceRiskBadge(sourceName: string): CorroboratingRiskBadge | null {
+  const profile = getSourcePropagandaRisk(sourceName);
+  const sourceType = getSourceType(sourceName);
+  const description = describePropagandaBadge(profile, sourceType);
+  if (description) {
+    return {
+      className: `propaganda-badge ${description.risk}`,
+      title: description.title,
+      label: description.shortLabel,
+      severity: RISK_SEVERITY[description.risk],
+    };
+  }
+  if (getProvenanceFacts(profile, sourceType).length > 0) {
+    return {
+      className: 'provenance-fact-marker',
+      title: `${composeProvenanceSummary(profile, sourceType)} ${PERSPECTIVE_LABEL_CAVEAT}`,
+      label: '◐',
+      severity: RISK_SEVERITY.fact,
+    };
+  }
+  return null;
+}
+
+/** The most severe marker among a publisher's feeds; the first seen wins a tie. */
+export function mostSevereRiskBadge(sourceNames: readonly string[]): CorroboratingRiskBadge | null {
+  let worst: CorroboratingRiskBadge | null = null;
+  for (const name of sourceNames) {
+    const badge = getCorroboratingSourceRiskBadge(name);
+    if (badge && (worst === null || badge.severity > worst.severity)) worst = badge;
+  }
+  return worst;
 }

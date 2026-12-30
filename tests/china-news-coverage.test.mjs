@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   CHINA_NEWS_SOURCE_NAMES,
   buildChinaNewsCoverage,
 } from '../scripts/_china-news-coverage.mjs';
-import { preserveChinaNewsCoverageInLkg } from '../scripts/seed-insights.mjs';
+import { preserveChinaNewsCoverageInLkg, warmDigestCache } from '../scripts/seed-insights.mjs';
 
 const GENERATED_AT = '2026-07-14T12:00:00.000Z';
 
@@ -82,4 +83,46 @@ test('LKG global brief preservation still publishes fresh China source evidence'
     chinaNewsCoverage,
   });
   assert.deepEqual(existing, { status: 'ok', topStories: [{ primaryTitle: 'Last-known-good brief' }] });
+});
+
+test('Xinhua feed queries a domain Google News still indexes', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../scripts/shared/news-catalog.json', import.meta.url), 'utf8'));
+  const feeds = JSON.stringify(catalog).match(/"name":"Xinhua","url":"[^"]+"/g) ?? [];
+  assert.equal(feeds.length, 1, 'expected one Xinhua catalog entry');
+  const query = new URL(feeds[0].slice('"name":"Xinhua","url":"'.length, -1)).searchParams.get('q');
+  // Probed 2026-12-04: `site:xinhuanet.com OR Xinhua when:1d` returned 0 items
+  // while `site:news.cn OR Xinhua when:1d` returned 100. An empty Xinhua feed
+  // marks China coverage partial and raises CHINA_DEGRADED (WORLDMONITOR-1D6 is
+  // the Sentry issue). Xinhua's English site is english.news.cn.
+  assert.equal(query, 'site:news.cn OR Xinhua when:1d');
+});
+
+test('warmDigestCache rejects cross-language fallback responses so China coverage stays unavailable', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    generatedAt: GENERATED_AT,
+    categories: { politics: { items: [{ title: 'English story', link: 'https://en/1' }] } },
+    feedStatuses: {},
+  }), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Digest-Fallback-Lang': 'en',
+    },
+  });
+  try {
+    const zhDigest = await warmDigestCache('zh');
+    assert.equal(zhDigest, null);
+    const coverage = buildChinaNewsCoverage({
+      en: { generatedAt: GENERATED_AT, feedStatuses: {} },
+      zh: zhDigest,
+    });
+    assert.deepEqual(coverage.sources, [
+      { source: 'Xinhua', status: 'available', observedAt: GENERATED_AT },
+      { source: 'MIIT (China)', status: 'unavailable', reason: 'digest_unavailable' },
+      { source: 'MOFCOM (China)', status: 'unavailable', reason: 'digest_unavailable' },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

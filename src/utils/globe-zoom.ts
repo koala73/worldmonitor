@@ -14,6 +14,12 @@ const GLOBE_ZOOM_ANCHORS = [
   { zoom: 10, altitude: 0.01 },
 ] as const;
 
+/**
+ * The deepest zoom the globe's 4096-pixel textures hold (#11884): about 11 texels a degree, so
+ * past zoom 4 one texel spans several screen pixels and the land draws as blocks.
+ */
+export const GLOBE_TEXTURE_MAX_ZOOM = 4;
+
 const MIN_ZOOM = GLOBE_ZOOM_ANCHORS[0].zoom;
 const MAX_ZOOM = GLOBE_ZOOM_ANCHORS[GLOBE_ZOOM_ANCHORS.length - 1]!.zoom;
 

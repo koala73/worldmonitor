@@ -1,35 +1,60 @@
+import { reportOpenFailure } from '@/services/open-failure';
+import { countrySignalsFromMilitary, recoverCountrySignals } from '@/services/country-signals';
+import { getPanelDisplayName } from '@/services/panel-display-name';
+import { CountrySectionError } from '@/services/country-brief-error';
+import { COUNTRY_ACTIVITY_BOUNDS, isCountryActivityCoordinate, projectCountryMilitaryActivity, projectCountryMilitarySignalCounts } from '@/services/country-military-activity';
+import { CountryBriefController, projectChinaCountrySummary } from '@/components/CountryBriefController';
+import { createWebsiteCountryBriefSource } from '@/services/country-brief-source';
+import { hasTemporalBaselineSnapshot } from '@/services/temporal-baseline';
+import { isBriefAviationDisruption } from '@/services/country-aviation-context';
+import type { AirportDelayAlert } from '@/services/aviation';
+import { withTimeout } from '@/utils/with-timeout';
+import { hasPlottableCoords } from '@/utils/plottable-coords';
 import type { AppContext, AppModule, CountryBriefSignals } from '@/app/app-context';
+import type { CountrySignalCounts } from '@/types';
 import { getSignalAggregator } from '@/app/lazy-services';
 import type { CountrySignalCluster } from '@/services/signal-aggregator';
-import { getRpcBaseUrl } from '@/services/rpc-client';
-import { getCountryDefenseIndustrialBase } from '@/services/defense-industrial';
-import { publicRpcFetch } from '@/services/public-rpc-fetch';
 import { premiumFetch } from '@/services/premium-fetch';
-import { IS_EMBEDDED_PREVIEW } from '@/utils/embedded-preview';
-import type { TimelineEvent } from '@/components/CountryTimeline';
-import { CountryTimeline } from '@/components/CountryTimeline';
 import type {
   CountryDeepDiveEconomicIndicator,
   CountryDeepDiveMilitarySummary,
   CountryDeepDiveSignalDetails,
   ChinaCountrySummaryData,
+  CountryIntelData,
 } from '@/components/CountryBriefPanel';
 import { reverseGeocode } from '@/utils/reverse-geocode';
 import { yieldToMain } from '@/utils/after-paint';
 import { effectivePubDateMs } from '@/services/feed-date';
+import type { CountryCoverageEvent } from '@/services/country-coverage';
+import { resolveCountryCode } from '../../shared/country-code-resolve';
+import { reconcileCountryTimelineIncidents } from '../../shared/country-timeline-events';
+import { loadHostCountryMilitaryActivity } from '@/services/country-military-activity';
+import type { QualifiedCountrySignals } from '../../shared/country-signal-observations';
 import {
+  COUNTRY_ALIASES,
+  countryTermIndex,
+  escapeRegExp,
+  firstMentionPosition,
+  getCountryHeadlineContextTerms,
+  getCountryHeadlineNames,
+  getCountrySearchTerms,
+  getOtherCountryTerms,
+  isCountryHeadline,
+  isCountryMentioned,
+} from '../../shared/country-headline-match';
+import {
+  canonicalizeCountryCode,
   getCountryAtCoordinates,
+  getCountryNearCoordinates,
   getCountryCentroid,
   hasCountryGeometry,
-  isCoordinateInCountry,
+  isCountryGeometryLoaded,
   ME_STRIKE_BOUNDS,
-  iso3ToIso2Code,
-  nameToCountryCode,
+  preloadCountryGeometry,
 } from '@/services/country-geometry';
 import { getCountryData, TIER1_COUNTRIES, type CountryScore } from '@/services/country-instability';
 import { getCachedCountryScore, normalizeCiiCountryCode } from '@/services/cached-risk-scores';
 import { dataFreshness } from '@/services/data-freshness';
-import { fetchCountryMarkets } from '@/services/prediction';
 import { collectStoryData } from '@/services/story-data';
 // StoryModal is lazy-imported at its call site (below), and its render path
 // lazy-imports story-renderer, so both stay off the eager boot graph.
@@ -37,39 +62,48 @@ import { collectStoryData } from '@/services/story-data';
 // remaining StoryModal eager edge. The modal opens on user interaction
 // (post-paint), so the import() latency is hidden.
 
-import { hasPremiumAccess } from '@/services/panel-gating';
+import { hasPremiumAccess, readClientEntitlementBelief } from '@/services/panel-gating';
 import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import { showMapContextMenu } from '@/components/MapContextMenu';
+import { onEntitlementChange } from '@/services/entitlements';
+import { showMapContextMenu, type MapContextMenuItem } from '@/components/MapContextMenu';
+import { MapLocateControl } from '@/components/MapLocateControl';
+import { claimMapUrlCentre, releaseMapUrlCentreOnUserMove } from '@/app/orbital-map-focus';
 import { BETA_MODE } from '@/config/beta';
 import { mlWorker } from '@/services/ml-worker';
 import { isHeadlineMemoryEnabled } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
+import { copyText } from '@/utils/copy-text';
 import { trackCountrySelected, trackCountryBriefOpened } from '@/services/analytics';
-import { toApiUrl } from '@/services/runtime';
+import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
 import { raceWebMcpAbort, throwIfWebMcpAborted } from '@/services/webmcp';
 import type { StrategicPosturePanel } from '@/components/StrategicPosturePanel';
 import type { NewsItem } from '@/types';
 import {
+  briefContextHeadlines,
   buildBriefSourceContextLines,
   collectBriefSources,
   type BriefSource,
 } from '@/utils/brief-sources';
-import { getNearbyInfrastructure, preloadInfrastructureTables } from '@/services/related-assets';
-import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
+import type { IntelBriefEvidence } from '@/utils/format-intel-brief';
+import { preloadInfrastructureTables } from '@/services/related-assets';
+import { preloadMilitaryBases } from '@/services/military-base-config';
 import { toFlagEmoji } from '@/utils/country-flag';
-import { iso2ToIso3, iso2ToComtradeReporterCode } from '@/utils/country-codes';
-import { buildDependencyGraph } from '@/services/infrastructure-cascade';
+import type { DependencyGraph } from '@/services/infrastructure-cascade';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
-import { fetchMultiSectorExposure, fetchCountryProducts, fetchMultiSectorCostShock } from '@/services/supply-chain';
-import { getImfCountryBundle, buildImfEconomicIndicators, type ImfCountryBundle } from '@/services/imf-country-data';
-import { getChinaDecisionSignalsData } from '@/services/china-decision-signals';
-import { EconomicServiceClient, IntelligenceServiceClient, MarketServiceClient, MilitaryServiceClient, TradeServiceClient } from '@/services/generated-rpc-clients';
-import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-signals';
+import { buildImfEconomicIndicators, type ImfCountryBundle } from '@/services/imf-country-data';
+import { CHINA_DECISION_SIGNAL_GROUP_IDS } from '../../shared/china-decision-signal-manifest';
+import { showToast as showGlobalToast } from '@/utils/toast';
+import { vesselTypeLabel } from '@/utils/vessel-type-label';
+import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
+import { orbitalMapViewFor, setOrbitalMapView } from '@/app/orbital-map-focus';
 
 // Iran-events domain sunset (war ended 2026-07). Default OFF: no strikes in the
 // country deep-dive or the AI brief. Set VITE_ENABLE_IRAN_ATTACKS=true to restore.
 // Guarded with the client-runtime check so node:test never dereferences import.meta.env.
 const IRAN_ATTACKS_ENABLED = typeof window !== 'undefined' && import.meta.env.VITE_ENABLE_IRAN_ATTACKS === 'true';
+
+type MilitarySignalField = 'militaryFlights' | 'militaryVessels' | 'militaryFlightsInCountry' | 'militaryVesselsInCountry';
+type WebsiteCountrySignals = Omit<CountryBriefSignals, MilitarySignalField> & Pick<CountrySignalCounts, MilitarySignalField>;
 
 type IntlDisplayNamesCtor = new (
   locales: string | string[],
@@ -90,16 +124,20 @@ type CountryStockSnapshot = {
 type CountryIntelBriefResult = {
   brief: string;
   sources: BriefSource[];
+  evidence: IntelBriefEvidence[];
   generatedAt?: string | number;
   cached?: boolean;
+  accessNotice?: CountryIntelData['accessNotice'];
 };
 
 type PendingCountryBriefRequest = {
   token: number;
   owner: 'human' | 'agent';
+  /** Set by a map click or map menu: closing the brief returns focus here. */
+  returnTarget?: HTMLElement;
 };
 
-type CountryBriefOpenOptions = {
+export type CountryBriefOpenOptions = {
   maximize?: boolean;
   trackAnalytics?: boolean;
   /** Acknowledges that the requested country page is visibly presented. */
@@ -116,11 +154,47 @@ type CountryBriefOpenOptions = {
   owner?: 'agent' | 'human';
 };
 
+type CountryPresentation = {
+  page: NonNullable<AppContext['countryBriefPage']>;
+  code: string;
+  score: CountryScore | null;
+  stock: CountryStockSnapshot | null;
+  imf: ImfCountryBundle | null;
+  refreshGeneration: number;
+  signalDetailsPending: boolean;
+  briefAccessNotice?: CountryIntelData['accessNotice'];
+  briefAccessRevision?: number;
+  /** The brief fell back to signal rows and there were none, so a refresh may still fill it. */
+  emptySignalBrief?: boolean;
+};
+
+const AVIATION_SIGNAL_TIMEOUT_MS = 2500;
+/** Town scale: the share grid's 0.01° cell stays well inside the view. */
+const LOCATE_ZOOM = 9;
+// About 5 km: absorbs simplified coastlines without crossing a strait into the neighbour of an outline-less state like Singapore.
+const LOCATE_COAST_TOLERANCE_DEG = 0.05;
+
+// The timeline (and the d3 modules it draws with) renders only inside an open
+// country brief, so it loads on the first mount instead of with the dashboard.
+let countryTimelineModule: Promise<typeof import('@/components/CountryTimeline')> | null = null;
+function loadCountryTimeline(): Promise<typeof import('@/components/CountryTimeline')> {
+  countryTimelineModule ??= import('@/components/CountryTimeline').catch((error: unknown) => {
+    countryTimelineModule = null;
+    throw error;
+  });
+  return countryTimelineModule;
+}
+
 export class CountryIntelManager implements AppModule {
   private ctx: AppContext;
   private briefRequestToken = 0;
+  // Bumped on every timeline mount and teardown so a timeline chunk that
+  // resolves late cannot mount over a newer brief or a closed page.
+  private timelineMountToken = 0;
   private pendingBriefRequest: PendingCountryBriefRequest | null = null;
+  private mapReturnTarget: HTMLElement | null = null;
   private visibleBriefOwner: PendingCountryBriefRequest['owner'] | null = null;
+  private briefStateListener: ((state: { visible: boolean; maximized: boolean }) => void) | null = null;
   private frameworkUnsubscribe: (() => void) | null = null;
   private _fwDebounce: ReturnType<typeof setTimeout> | null = null;
   // Re-fire PRO-gated country sections on false→true entitlement transition.
@@ -130,8 +204,23 @@ export class CountryIntelManager implements AppModule {
   // entitlement so unrelated auth events (session refresh, prefs sync)
   // don't re-hammer fetchProSections.
   private authUnsubscribe: (() => void) | null = null;
+  private orbitalRouteUnsubscribe: (() => void) | null = null;
+  private locateControl: MapLocateControl | null = null;
+  private orbitalEvidenceUnsubscribe: (() => void) | null = null;
+  private orbitalMapFocusUnsubscribe: (() => void) | null = null;
+  private entitlementUnsubscribe: (() => void) | null = null;
   private lastHadPremium = false;
+  private briefAccessRevision = 0;
+  private currentCountryPresentation: CountryPresentation | null = null;
+  private countryController: CountryBriefController | null = null;
+  private qualifiedSource = createWebsiteCountryBriefSource();
+  private qualifiedMilitary: { code: string; page: NonNullable<AppContext['countryBriefPage']>; presentation: CountryPresentation | null; revision: number | undefined; signal: AbortSignal; promise: ReturnType<typeof loadHostCountryMilitaryActivity> } | null = null;
+  private qualifiedSignals: QualifiedCountrySignals | null = null;
+  private qualifiedMilitarySummary: { code: string; page: NonNullable<AppContext['countryBriefPage']>; value: CountryDeepDiveMilitarySummary; signalCounts: Pick<CountrySignalCounts, MilitarySignalField> } | null = null;
+  private countryControllerPage: AppContext['countryBriefPage'] = null;
   private countryBriefPageLoading: Promise<boolean> | null = null;
+  private currentCoverageEvents: CountryCoverageEvent[] = [];
+  private coverageAbortController: AbortController | null = null;
 
   constructor(ctx: AppContext) {
     this.ctx = ctx;
@@ -139,6 +228,18 @@ export class CountryIntelManager implements AppModule {
 
   async init(): Promise<void> {
     await this.setupCountryIntel();
+    this.initBriefListeners();
+    this.orbitalMapFocusUnsubscribe = setOrbitalMapView(orbitalMapViewFor(() => this.ctx.map));
+    this.orbitalRouteUnsubscribe = watchOrbitalRoute(() => this.ctx.map);
+    this.orbitalEvidenceUnsubscribe = watchOrbitalEvidence(() => this.ctx.map);
+  }
+
+  /**
+   * Wires brief-only listeners (framework change, auth/entitlement transitions).
+   * Called by init() on direct construction and by CountryIntelLazyManager
+   * after the chunk is lazily loaded.
+   */
+  initBriefListeners(): void {
     this.frameworkUnsubscribe = subscribeFrameworkChange('country-brief', () => {
       const page = this.ctx.countryBriefPage;
       if (!page?.isVisible()) return;
@@ -151,25 +252,49 @@ export class CountryIntelManager implements AppModule {
       }, 400);
     });
 
-    this.lastHadPremium = hasPremiumAccess(getAuthState());
-    this.authUnsubscribe = subscribeAuthState(() => {
-      const nowPremium = hasPremiumAccess(getAuthState());
-      if (nowPremium && !this.lastHadPremium) {
-        // Entitlement just resolved — refetch PRO sections for whatever
-        // country the user is currently viewing. No current country =
-        // nothing to retry; the next country open will pick up the new
-        // entitlement naturally.
-        const openCode = this.ctx.countryBriefPage?.getCode();
-        if (openCode) this.fetchProSections(openCode);
+    let previousAuth = getAuthState();
+    let previousBelief = readClientEntitlementBelief(previousAuth);
+    this.lastHadPremium = hasPremiumAccess(previousAuth);
+    const syncPremiumAccess = () => {
+      const auth = getAuthState();
+      const belief = readClientEntitlementBelief(auth);
+      const premium = hasPremiumAccess(auth);
+      const accessChanged = auth.user?.id !== previousAuth.user?.id
+        || auth.isPending !== previousAuth.isPending || premium !== this.lastHadPremium
+        || belief.authRole !== previousBelief.authRole || belief.entitlementTier !== previousBelief.entitlementTier;
+      previousAuth = auth;
+      previousBelief = belief;
+      this.handlePremiumAccessTransition(premium);
+
+      if (accessChanged) {
+        this.briefAccessRevision++;
+        this.refreshBriefForAccessChange();
       }
-      this.lastHadPremium = nowPremium;
-    });
+    };
+    this.authUnsubscribe = subscribeAuthState(syncPremiumAccess);
+    this.entitlementUnsubscribe = onEntitlementChange(syncPremiumAccess);
   }
 
   destroy(): void {
+    this.locateControl?.destroy();
+    this.locateControl = null;
+    this.orbitalRouteUnsubscribe?.();
+    this.orbitalRouteUnsubscribe = null;
+    this.orbitalEvidenceUnsubscribe?.();
+    this.orbitalEvidenceUnsubscribe = null;
+    this.orbitalMapFocusUnsubscribe?.();
+    this.orbitalMapFocusUnsubscribe = null;
+    this.currentCountryPresentation = null;
     this.briefRequestToken++;
+    this.countryController?.dispose();
+    this.countryController = null;
+    // Drop the handle without aborting in-flight body reads. WebKit rejects
+    // those as unhandled `AbortError: Fetch is aborted` on panel teardown
+    // (WORLDMONITOR-132) even when the coverage promise chain catches AbortError.
+    this.coverageAbortController = null;
     this.pendingBriefRequest = null;
     if (this._fwDebounce) { clearTimeout(this._fwDebounce); this._fwDebounce = null; }
+    this.timelineMountToken++;
     this.ctx.countryTimeline?.destroy();
     this.ctx.countryTimeline = null;
     this.ctx.countryBriefPage = null;
@@ -178,11 +303,50 @@ export class CountryIntelManager implements AppModule {
     this.frameworkUnsubscribe = null;
     this.authUnsubscribe?.();
     this.authUnsubscribe = null;
+    this.entitlementUnsubscribe?.();
+    this.entitlementUnsubscribe = null;
+  }
+
+  private handlePremiumAccessTransition(nowPremium: boolean): void {
+    if (nowPremium === this.lastHadPremium) return;
+    this.lastHadPremium = nowPremium;
+    this.qualifiedSignals = null;
+    this.qualifiedMilitary = null;
+    this.qualifiedMilitarySummary = null;
+    this.qualifiedSource.clearLoadedData();
+
+    const page = this.ctx.countryBriefPage;
+    const openCode = page?.getCode();
+    if (!page?.isVisible() || !openCode || openCode === '__loading__' || openCode === '__error__') return;
+
+    page.syncCountryPremiumSectionsAccess?.(nowPremium);
+    page.clearQualifiedCountrySignals?.();
+    if (!nowPremium) {
+      const summary = this.buildMilitarySummary(openCode, page.getName() ?? openCode);
+      page.updateMilitaryActivity?.(summary);
+      const latest = page.getSignalCounts?.();
+      if (latest) page.updateSignals?.({ ...latest, ...this.getQualifiedMilitaryCounts(openCode) }, summary.coverageNotes);
+    }
+    this.getCountryController(page).refreshPremium();
+    this.refreshOpenBrief();
+  }
+
+  private refreshBriefForAccessChange(): void {
+    const presentation = this.currentCountryPresentation;
+    if (!presentation?.briefAccessNotice || this.pendingBriefRequest
+      || presentation.briefAccessRevision === this.briefAccessRevision
+      || !this.isCurrentPresentation(presentation)) return;
+
+    const { page, code } = presentation;
+    void this.openCountryBriefByCode(code, page.getName() ?? code, {
+      owner: this.visibleBriefOwner ?? 'human',
+      trackAnalytics: false,
+    })
+      .catch(err => this.handleCountryBriefOpenError(err));
   }
 
   private handleCountryBriefOpenError(err: unknown): void {
     console.error('[CountryBrief] Failed to open country brief:', err);
-    this.ctx.map?.setRenderPaused(false);
     this.showToast('Country brief failed to open. Please try again.');
   }
 
@@ -203,9 +367,25 @@ export class CountryIntelManager implements AppModule {
     ) {
       return null;
     }
-    const request = { token: ++this.briefRequestToken, owner };
+    const request: PendingCountryBriefRequest = { token: ++this.briefRequestToken, owner };
+    // The map hands its focus target to the request it starts, so the target
+    // survives the brief module's first load and dies with the request.
+    if (owner === 'human' && this.mapReturnTarget) request.returnTarget = this.mapReturnTarget;
+    this.abortCountryCoverage();
     this.pendingBriefRequest = request;
     return request;
+  }
+
+  private abortCountryCoverage(): void {
+    this.coverageAbortController?.abort();
+    this.coverageAbortController = null;
+  }
+
+  private startCountryCoverageRequest(): AbortSignal {
+    this.abortCountryCoverage();
+    const controller = new AbortController();
+    this.coverageAbortController = controller;
+    return controller.signal;
   }
 
   private clearBriefRequest(request: PendingCountryBriefRequest): void {
@@ -216,16 +396,49 @@ export class CountryIntelManager implements AppModule {
     return request.token === this.briefRequestToken;
   }
 
+  /**
+   * The brief returns focus to whatever was focused when it opened. A map
+   * click leaves focus on an earlier control (a layer toggle, or `main`), so
+   * hand focus to the map first: closing the brief then returns to the map.
+   */
+  private focusMapForBrief(): HTMLElement | null {
+    const container = document.getElementById('mapContainer');
+    if (!container) return null;
+    if (!container.hasAttribute('tabindex')) container.tabIndex = -1;
+    // A plain div cannot carry a name; as a group it can, and -1 keeps it out of the Tab order.
+    if (!container.hasAttribute('role')) container.setAttribute('role', 'group');
+    if (!container.hasAttribute('aria-label')) container.setAttribute('aria-label', getPanelDisplayName('map'));
+    container.focus({ preventScroll: true });
+    this.ctx.countryBriefPage?.returnFocusTo?.(container);
+    return container;
+  }
+
+  /**
+   * Opens a brief from the map. The open claims its request before its first
+   * await, so the map target is offered only to that claim and never to a
+   * later request from another entry point.
+   */
+  private openFromMap(open: () => Promise<void>): void {
+    this.openFromMapWithTarget(this.focusMapForBrief(), open);
+  }
+
+  openFromMapWithTarget(target: HTMLElement | null, open: () => Promise<void>): void {
+    this.mapReturnTarget = target;
+    try {
+      void open().catch((err) => this.handleCountryBriefOpenError(err));
+    } finally {
+      this.mapReturnTarget = null;
+    }
+  }
+
   private async setupCountryIntel(): Promise<void> {
     if (!this.ctx.map) return;
     this.ctx.map.onCountryClicked((countryClick) => {
       if (countryClick.code && countryClick.name) {
         trackCountrySelected(countryClick.code, countryClick.name, 'map');
-        void this.openCountryBriefByCode(countryClick.code, countryClick.name)
-          .catch((err) => this.handleCountryBriefOpenError(err));
+        this.openFromMap(() => this.openCountryBriefByCode(countryClick.code!, countryClick.name!));
       } else {
-        void this.openCountryBrief(countryClick.lat, countryClick.lon)
-          .catch((err) => this.handleCountryBriefOpenError(err));
+        this.openFromMap(() => this.openCountryBrief(countryClick.lat, countryClick.lon));
       }
     });
 
@@ -234,23 +447,106 @@ export class CountryIntelManager implements AppModule {
       if (payload.countryCode && payload.countryName) {
         items.push({
           label: t('contextMenu.openCountryBrief'),
-          action: () => {
-            void this.openCountryBriefByCode(payload.countryCode!, payload.countryName!)
-              .catch((err) => this.handleCountryBriefOpenError(err));
-          },
+          action: () => this.openFromMap(() => this.openCountryBriefByCode(payload.countryCode!, payload.countryName!)),
         });
       } else {
         items.push({
           label: t('contextMenu.openCountryBrief'),
-          action: () => {
-            void this.openCountryBrief(payload.lat, payload.lon)
-              .catch((err) => this.handleCountryBriefOpenError(err));
-          },
+          action: () => this.openFromMap(() => this.openCountryBrief(payload.lat, payload.lon)),
         });
       }
-      items.push({ label: t('contextMenu.copyCoordinates'), action: () => navigator.clipboard.writeText(`${payload.lat.toFixed(5)}, ${payload.lon.toFixed(5)}`).catch(() => {}) });
+      items.push({
+        label: t('contextMenu.satellitePasses'),
+        action: () => {
+          this.closeBriefForSatelliteSheet();
+          void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
+            openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map))
+            .catch(reportOpenFailure('orbital-watch'));
+        },
+      });
+      items.push({
+        label: t('contextMenu.copyCoordinates'),
+        action: () => { void copyText(`${payload.lat.toFixed(5)}, ${payload.lon.toFixed(5)}`); },
+      });
       showMapContextMenu(payload.screenX, payload.screenY, items);
     });
+
+    const map = this.ctx.map;
+    this.locateControl?.destroy();
+    this.locateControl = new MapLocateControl({
+      centre: (point) => {
+        // The URL sync would write the user's own position into the address bar,
+        // which shared links and analytics read. Keep the previous centre there
+        // until the map's centre actually leaves the located point.
+        // A globe or WebGL flight still reads a centre short of the point, so the
+        // claim cannot judge the centre until the flight has landed or stopped.
+        let token: number | null = null;
+        let landed = false;
+        claimMapUrlCentre(
+          () => token === null || map.isViewportActionCurrent(token),
+          { point, read: () => (landed ? map.getCenter() : null) },
+        );
+        token = map.setCenter(point.lat, point.lon, LOCATE_ZOOM);
+        const land = () => { landed = true; };
+        map.whenViewportSettled(token).then(land, land);
+        releaseMapUrlCentreOnUserMove(document.getElementById('mapContainer'));
+      },
+      actions: (point) => this.locatedActions(point),
+    });
+    map.addMapControl(this.locateControl.element);
+  }
+
+  /**
+   * The locate menu. The point is the user's own position cut to the share grid, so
+   * the country comes from the local outlines only, never the reverse-geocode API.
+   */
+  // The satellite sheet docks where the brief does and both close on Escape, so only one stays open.
+  private closeBriefForSatelliteSheet(): void {
+    if (this.ctx.countryBriefPage?.isVisible()) this.ctx.countryBriefPage.hide();
+  }
+
+  private async locatedActions(point: { lat: number; lon: number }): Promise<MapContextMenuItem[]> {
+    const items: MapContextMenuItem[] = [];
+    // A failed outline load must read as "location unavailable", not as "no country here".
+    await preloadCountryGeometry();
+    // The loader catches its own fetch failure and resolves with no outlines.
+    if (!isCountryGeometryLoaded()) throw new Error('country outlines unavailable');
+    const country = getCountryNearCoordinates(point.lat, point.lon, LOCATE_COAST_TOLERANCE_DEG);
+    if (country) items.push({
+      label: t('contextMenu.openCountryBrief'),
+      action: () => {
+        void this.openCountryBriefByCode(country.code, country.name)
+          .catch((err) => this.handleCountryBriefOpenError(err));
+      },
+    });
+    items.push({
+      label: t('contextMenu.imageryEvidenceHere'),
+      action: () => {
+        this.closeBriefForSatelliteSheet();
+        void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
+          openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }))
+          .catch(reportOpenFailure('orbital-watch'));
+      },
+    });
+    return items;
+  }
+
+  private getCountryController(page: NonNullable<AppContext['countryBriefPage']>): CountryBriefController {
+    if (!this.countryController || this.countryControllerPage !== page) {
+      this.countryController?.dispose();
+      this.countryController = new CountryBriefController(this.qualifiedSource, page);
+      this.countryControllerPage = page;
+    }
+    return this.countryController;
+  }
+
+  /**
+   * Listen to the brief's open/close/maximize state. The page is a lazy chunk
+   * created on first open, so the listener is held here and attached then.
+   */
+  onBriefStateChange(cb: (state: { visible: boolean; maximized: boolean }) => void): void {
+    this.briefStateListener = cb;
+    this.ctx.countryBriefPage?.onStateChange?.(cb);
   }
 
   private async ensureCountryBriefPage(): Promise<boolean> {
@@ -270,43 +566,17 @@ export class CountryIntelManager implements AppModule {
     const { CountryDeepDivePanel } = await import('@/components/CountryDeepDivePanel');
     if (this.ctx.isDestroyed || !this.ctx.map) return false;
     this.ctx.countryBriefPage = new CountryDeepDivePanel(this.ctx.map);
-    this.ctx.countryBriefPage.setShareStoryHandler((code, name) => {
-      this.ctx.countryBriefPage?.hide();
-      void this.openCountryStory(code, name).catch((err) => {
-        console.error('[CountryStory] Failed to open story:', err);
-        this.showToast('Country story failed to open. Please try again.');
-      });
-    });
-    this.ctx.countryBriefPage.setExportImageHandler(async (code, name) => {
-      try {
-        const aggregator = await getSignalAggregator();
-        const signals = await this.getCountrySignals(code, name);
-        const cluster = aggregator.getCountryClusters().find(c => c.country === code);
-        const regional = aggregator.getRegionalConvergence().filter(r => r.countries.includes(code));
-        const convergence = cluster ? {
-          score: cluster.convergenceScore,
-          signalTypes: [...cluster.signalTypes],
-          regionalDescriptions: regional.map(r => r.description),
-        } : null;
-        const posturePanel = this.ctx.panels['strategic-posture'] as StrategicPosturePanel | undefined;
-        const postures = posturePanel?.getPostures() || [];
-        const data = collectStoryData(code, name, this.ctx.latestClusters, postures, this.ctx.latestPredictions, signals, convergence);
-        const { renderStoryToCanvas } = await import('@/services/story-renderer');
-        const canvas = await renderStoryToCanvas(data);
-        const dataUrl = canvas.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = dataUrl;
-        a.download = `country-brief-${code.toLowerCase()}-${Date.now()}.png`;
-        a.click();
-      } catch (err) {
-        console.error('[CountryBrief] Image export failed:', err);
-      }
-    });
+    this.getCountryController(this.ctx.countryBriefPage);
+    if (this.briefStateListener) this.ctx.countryBriefPage.onStateChange?.(this.briefStateListener);
 
     this.ctx.countryBriefPage.onClose(() => {
+      this.currentCountryPresentation = null;
       this.briefRequestToken++;
+      this.countryController?.dispose();
+      // Keep the controller for the next open to cancel; closing must not
+      // interrupt WebKit body reads.
       this.ctx.map?.clearCountryHighlight();
-      this.ctx.map?.setRenderPaused(false);
+      this.timelineMountToken++;
       this.ctx.countryTimeline?.destroy();
       this.ctx.countryTimeline = null;
     });
@@ -322,7 +592,7 @@ export class CountryIntelManager implements AppModule {
       const page = this.ctx.countryBriefPage;
       if (!page) return;
       page.showLoading();
-      this.ctx.map?.setRenderPaused(true);
+      if (request.returnTarget) page.returnFocusTo?.(request.returnTarget);
 
       const localGeo = getCountryAtCoordinates(lat, lon);
       if (localGeo) {
@@ -335,7 +605,6 @@ export class CountryIntelManager implements AppModule {
       if (!this.isCurrentBriefRequest(request)) return;
       if (!geo) {
         page.hide();
-        this.ctx.map?.setRenderPaused(false);
         return;
       }
 
@@ -351,6 +620,9 @@ export class CountryIntelManager implements AppModule {
     opts?: CountryBriefOpenOptions,
   ): Promise<void> {
     throwIfWebMcpAborted(opts?.signal);
+    // Reject a code with no country before claiming, so it cannot supersede a
+    // pending valid open and strand its loading shell.
+    if (!canonicalizeCountryCode(code)) return;
     const requestOwner = opts?.owner ?? (opts?.signal ? 'agent' : 'human');
     const request = this.claimBriefRequest(requestOwner);
     if (!request) return;
@@ -367,6 +639,7 @@ export class CountryIntelManager implements AppModule {
     const token = request.token;
     let pageShown = false;
     let showedLoading = loadingAlreadyShown;
+    let presentationStarted = false;
 
     try {
       throwIfWebMcpAborted(opts?.signal);
@@ -375,6 +648,12 @@ export class CountryIntelManager implements AppModule {
       if (token !== this.briefRequestToken || this.ctx.isDestroyed) return;
       const page = this.ctx.countryBriefPage;
       if (!page) return;
+      // Map GeoJSON can still stamp Taiwan as CN-TW; APIs require ISO alpha-2.
+      code = canonicalizeCountryCode(code);
+      if (!code) {
+        if (showedLoading) page.hide();
+        return;
+      }
       const hasVisibleBrief = this.hasVisibleRealCountryBrief();
       // An agent open must not replace visible state while it works. Ownership
       // is explicit because shipping WebMCP browsers omit the target signal.
@@ -383,25 +662,38 @@ export class CountryIntelManager implements AppModule {
         if (!showedLoading) page.showLoading();
         showedLoading = true;
       }
-      if (!loadingAlreadyShown) this.ctx.map?.setRenderPaused(true);
+      // Now that the brief is open, even on the module's first load, it takes
+      // the map as its return target, whatever took focus while it loaded. A
+      // coordinate open already handed it over with its loading brief; doing it
+      // again after geocoding would pull focus from whatever the user opened since.
+      if (request.returnTarget && !loadingAlreadyShown) page.returnFocusTo?.(request.returnTarget);
       if (opts?.trackAnalytics !== false) trackCountryBriefOpened(code);
 
       const canonicalName = TIER1_COUNTRIES[code] || CountryIntelManager.resolveCountryName(code);
       if (canonicalName !== code) country = canonicalName;
       const isChina = code.toUpperCase() === 'CN';
 
-      const scoreCode = normalizeCiiCountryCode(code);
-      const score = getCachedCountryScore(scoreCode);
-
-      const signals = await raceWebMcpAbort(
+      let signals = await raceWebMcpAbort(
         this.getCountrySignals(code, country),
         opts?.signal,
       );
       throwIfWebMcpAborted(opts?.signal);
       if (token !== this.briefRequestToken || this.ctx.isDestroyed || this.ctx.countryBriefPage !== page) return;
 
+      const score = getCachedCountryScore(normalizeCiiCountryCode(code));
+      this.qualifiedSource.clearLoadedData();
+      this.qualifiedMilitary = null;
+      this.qualifiedMilitarySummary = null;
+      signals = { ...signals, ...this.getQualifiedMilitaryCounts(code) };
+      presentationStarted = true;
       page.show(country, code, score, signals);
       pageShown = true;
+      const presentation: CountryPresentation = {
+        page, code, score, stock: null, imf: null, refreshGeneration: 0, signalDetailsPending: true,
+      };
+      this.currentCountryPresentation = presentation;
+      const signalGeneration = presentation.refreshGeneration;
+      this.currentCoverageEvents = [];
       this.visibleBriefOwner = request.owner;
       this.clearBriefRequest(request);
       // Agent selection needs to acknowledge the visible UI transition, not
@@ -418,37 +710,12 @@ export class CountryIntelManager implements AppModule {
         this.ctx.countryBriefPage.updateChinaCountrySummary?.(data);
       };
       if (isChina) {
-        getChinaDecisionSignalsData().then((snapshot) => {
+        import('@/services/china-decision-signals').then(({ getChinaDecisionSignalsData }) => getChinaDecisionSignalsData()).then((snapshot) => {
           if (
             token !== this.briefRequestToken
             || this.ctx.countryBriefPage?.getCode()?.toUpperCase() !== 'CN'
           ) return;
-          updateChinaSummary({
-            groups: snapshot.groups.map((group) => ({
-              id: group.id,
-              state: group.state,
-              signals: group.items.map((item) => {
-                const translation = item.metadata.translation as { state?: unknown } | null;
-                const supersession = item.metadata.supersession as { state?: unknown } | null;
-                return {
-                  label: item.label,
-                  value: item.summary,
-                  source: `${item.sourceName} · ${item.publisherType.replace(/_/g, ' ')}`,
-                  sourceUrl: item.sourceUrl ?? undefined,
-                  observedAt: item.observedAt ?? undefined,
-                  publishedAt: item.publishedAt ?? undefined,
-                  effectiveAt: item.effectiveAt ?? undefined,
-                  status: typeof supersession?.state === 'string' ? supersession.state : undefined,
-                  translationState: typeof translation?.state === 'string' ? translation.state.replace(/_/g, ' ') : undefined,
-                  publisherType: item.publisherType,
-                  lineageId: item.lineageId,
-                  provenance: item.provenance,
-                  stale: item.stale,
-                };
-              }),
-              unavailableReason: group.reason ?? undefined,
-            })),
-          });
+          updateChinaSummary(projectChinaCountrySummary(snapshot));
         }).catch(() => {
           updateChinaSummary({
             groups: CHINA_DECISION_SIGNAL_GROUP_IDS.map((id) => ({
@@ -479,306 +746,122 @@ export class CountryIntelManager implements AppModule {
           }
         });
       }
-      try {
-        const signalDetails = await this.buildSignalDetails(code);
-        if (token === this.briefRequestToken && this.ctx.countryBriefPage?.getCode() === code) {
-          page.updateSignalDetails?.(signalDetails);
-        }
-      } catch (err) {
-        console.warn('[CountryBrief] signal details unavailable:', err);
-      }
-      if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
-      page.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
-      page.updateEconomicIndicators?.(this.buildEconomicIndicators(code, score, null));
-
-      const marketClient = new MarketServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof globalThis.fetch>) => globalThis.fetch(...args) });
-      const stockPromise = marketClient.getCountryStockIndex({ countryCode: code.toUpperCase() })
-        .then((resp) => ({
-          available: resp.available,
-          code: resp.code,
-          symbol: resp.symbol,
-          indexName: resp.indexName,
-          price: String(resp.price),
-          weekChangePercent: String(resp.weekChangePercent),
-          currency: resp.currency,
-          fetchedAt: resp.fetchedAt,
+      const { stockPromise } = this.getCountryController(page).hydrate(code, country, {
+        stock: stock => {
+          if (!this.isCurrentPresentation(presentation)) return;
+          presentation.stock = stock;
+          this.renderCountryEconomics(presentation);
+        },
+        imf: bundle => {
+          if (!this.isCurrentPresentation(presentation)) return;
+          presentation.imf = bundle;
+          this.renderCountryEconomics(presentation);
+        },
+      });
+      const militarySummary = this.buildMilitarySummary(code, country);
+      page.updateMilitaryActivity?.(militarySummary);
+      // Nothing here needs the signal reads below, which can take seconds.
+      let filteredNews = this.getLoadedCountryNews(country, code);
+      let countryHeadlines: NewsItem[] = [];
+      let drawnNews: string | undefined;
+      const drawNews = () => {
+        const items = [...filteredNews, ...countryHeadlines];
+        // A copy of every field, because fields such as `threat` change in place.
+        const next = JSON.stringify(items);
+        if (next === drawnNews) return;
+        drawnNews = next;
+        page.updateNews(items);
+      };
+      drawNews();
+      const countrySearchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
+      const coverageSignal = this.startCountryCoverageRequest();
+      void import('@/services/country-coverage')
+        .then(({ fetchCountryCoverage }) => fetchCountryCoverage(country, countrySearchTerms, {
+          signal: coverageSignal,
+          countryCode: code,
+          headlineNames: CountryIntelManager.getCountryHeadlineNames(country, code),
+          headlineContextTerms: CountryIntelManager.getCountryHeadlineContextTerms(code),
+          isCountryHeadline: title => CountryIntelManager.isCountryHeadline(title, country, code),
         }))
-        .catch(() => ({ available: false as const, code: '', symbol: '', indexName: '', price: '0', weekChangePercent: '0', currency: '', fetchedAt: '' }));
-
-      let latestStock: CountryStockSnapshot | null = null;
-      let latestImf: ImfCountryBundle | null = null;
-      const imfPromise = getImfCountryBundle(code);
-
-      stockPromise.then((stock) => {
-        latestStock = stock;
-        if (this.ctx.countryBriefPage?.getCode() !== code) return;
-        this.ctx.countryBriefPage.updateStock(stock);
-        this.ctx.countryBriefPage.updateEconomicIndicators?.(this.buildEconomicIndicators(code, score, stock, latestImf));
-      });
-
-      // IMF WEO bundle (issue #3027): macro / growth / labor / external from
-      // the SDMX-3.0 seeded keys. Tolerant: missing data leaves card unchanged.
-      imfPromise.then((bundle) => {
-        latestImf = bundle;
-        if (this.ctx.countryBriefPage?.getCode() !== code) return;
-        this.ctx.countryBriefPage.updateEconomicIndicators?.(this.buildEconomicIndicators(code, score, latestStock, bundle));
-      }).catch(() => { /* non-fatal */ });
-
-      fetchCountryMarkets(country)
-        .then((markets) => {
-          if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateMarkets(markets);
+        .then((coverage) => {
+          if (
+            coverageSignal.aborted
+            || token !== this.briefRequestToken
+            || this.ctx.countryBriefPage?.getCode() !== code
+          ) return;
+          countryHeadlines = coverage.headlines.filter(item => (
+            CountryIntelManager.isCountryHeadline(item.title, country, code)
+          ));
+          drawNews();
+          this.currentCoverageEvents = coverage.timelineEvents.filter(event => CountryIntelManager.isCountryMentioned(event.label, country, code));
+          void this.mountCountryTimeline(code, country, this.currentCoverageEvents);
         })
-        .catch(() => {
-          if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateMarkets([]);
+        .catch((error) => {
+          if (
+            coverageSignal.aborted
+            || (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')
+          ) return;
+          console.warn('[CountryBrief] country coverage fetch failed:', error);
         });
 
-      const searchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
-      const otherCountryTerms = CountryIntelManager.getOtherCountryTerms(code);
-      const matchingNews = this.ctx.allNews.filter((n) => {
-        const t = n.title.toLowerCase();
-        return CountryIntelManager.firstMentionPosition(t, searchTerms) !== Infinity;
-      });
-      const filteredNews = matchingNews.filter((n) => {
-        const t = n.title.toLowerCase();
-        const ourPos = CountryIntelManager.firstMentionPosition(t, searchTerms);
-        const otherPos = CountryIntelManager.firstMentionPosition(t, otherCountryTerms);
-        return ourPos !== Infinity && (otherPos === Infinity || ourPos <= otherPos);
-      }).sort((a, b) => {
-        const severityDelta = this.newsSeverityRank(b) - this.newsSeverityRank(a);
-        if (severityDelta !== 0) return severityDelta;
-        return effectivePubDateMs(b) - effectivePubDateMs(a);
-      });
-      page.updateNews(filteredNews.slice(0, 10));
+      if (getCountryCentroid(code, ME_STRIKE_BOUNDS)) page.updateInfrastructure(code);
+      const openedWithOutline = isCountryGeometryLoaded();
+      let outlineFailed = false;
+      const drawPlaces = () => {
+        void Promise.all([
+          preloadCountryGeometry(),
+          preloadMilitaryBases().catch(() => []),
+          preloadInfrastructureTables().catch(() => {}),
+        ])
+          .then(() => {
+            if (this.ctx.countryBriefPage?.getCode() === code) {
+              this.ctx.countryBriefPage.updateInfrastructure(code);
+              this.ctx.countryBriefPage.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
+            }
+          })
+          .catch(() => {});
+        if (openedWithOutline) return;
+        // Events placed only by coordinates need the country outline.
+        void preloadCountryGeometry()
+          .then(() => {
+            outlineFailed = !isCountryGeometryLoaded();
+            if (!outlineFailed && this.isCurrentPresentation(presentation)) return this.refreshOpenTimeline();
+          })
+          .catch(() => {});
+      };
+      void this.mountCountryTimeline(code, country);
+      drawPlaces();
 
-      page.updateInfrastructure(code);
-      void Promise.all([
-        preloadMilitaryBases().catch(() => []),
-        preloadInfrastructureTables().catch(() => {}),
-      ])
-        .then(() => {
-          if (this.ctx.countryBriefPage?.getCode() === code) {
-            this.ctx.countryBriefPage.updateInfrastructure(code);
-            this.ctx.countryBriefPage.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
+      if (signalGeneration === presentation.refreshGeneration) {
+        page.updateSignals?.({ ...signals, ...this.getQualifiedMilitaryCounts(code) }, militarySummary.coverageNotes);
+        try {
+          const signalDetails = await this.buildSignalDetails(code);
+          if (token === this.briefRequestToken && this.isCurrentPresentation(presentation) && signalGeneration === presentation.refreshGeneration) {
+            presentation.signalDetailsPending = false;
+            if (signalDetails) page.updateSignalDetails?.(signalDetails);
+            if (this.qualifiedSignals?.countryCode === code) page.updateQualifiedCountrySignals?.(this.qualifiedSignals);
           }
-        })
-        .catch(() => {});
-
-      const intelClient = new IntelligenceServiceClient(getRpcBaseUrl(), {
-        fetch: (...args: Parameters<typeof globalThis.fetch>) => globalThis.fetch(...args),
-      });
-      const militaryClient = new MilitaryServiceClient(getRpcBaseUrl(), {
-        fetch: publicRpcFetch,
-      });
-      void getCountryDefenseIndustrialBase(code, militaryClient)
-        .then((industrial) => {
-          if (token === this.briefRequestToken && this.ctx.countryBriefPage?.getCode() === code) {
-            this.ctx.countryBriefPage.updateDefenseIndustrialBase?.(industrial.available ? industrial : null);
+        } catch (err) {
+          console.warn('[CountryBrief] signal details unavailable:', err);
+          if (token === this.briefRequestToken && this.isCurrentPresentation(presentation) && signalGeneration === presentation.refreshGeneration) {
+            presentation.signalDetailsPending = false;
+            page.setSectionFailure?.('signals', 'unavailable', 'Aggregate severity and recent high-severity observations are unavailable.');
           }
-        })
-        .catch(() => {
-          if (token === this.briefRequestToken && this.ctx.countryBriefPage?.getCode() === code) {
-            this.ctx.countryBriefPage.updateDefenseIndustrialBase?.(null);
-          }
-        });
-      intelClient.getCountryFacts({ countryCode: code.toUpperCase() })
-        .then((facts) => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateCountryFacts?.({
-            headOfState: facts.headOfState,
-            headOfStateTitle: facts.headOfStateTitle,
-            wikipediaSummary: facts.wikipediaSummary,
-            wikipediaThumbnailUrl: facts.wikipediaThumbnailUrl,
-            population: Number(facts.population),
-            capital: facts.capital,
-            languages: facts.languages,
-            currencies: facts.currencies,
-            areaSqKm: facts.areaSqKm,
-            countryName: facts.countryName,
-          });
-        })
-        .catch(() => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateCountryFacts?.({
-            headOfState: '', headOfStateTitle: '', wikipediaSummary: '',
-            wikipediaThumbnailUrl: '', population: 0, capital: '',
-            languages: [], currencies: [], areaSqKm: 0, countryName: '',
-          });
-        });
-
-      intelClient.getCountryEnergyProfile({ countryCode: code.toUpperCase() })
-        .then((profile) => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateEnergyProfile?.({
-            mixAvailable: profile.mixAvailable,
-            mixYear: profile.mixYear,
-            coalShare: profile.coalShare,
-            gasShare: profile.gasShare,
-            oilShare: profile.oilShare,
-            nuclearShare: profile.nuclearShare,
-            renewShare: profile.renewShare,
-            windShare: profile.windShare,
-            solarShare: profile.solarShare,
-            hydroShare: profile.hydroShare,
-            importShare: profile.importShare,
-            gasStorageAvailable: profile.gasStorageAvailable,
-            gasStorageFillPct: profile.gasStorageFillPct,
-            gasStorageChange1d: profile.gasStorageChange1d,
-            gasStorageTrend: profile.gasStorageTrend,
-            gasStorageDate: profile.gasStorageDate,
-            electricityAvailable: profile.electricityAvailable,
-            electricityPriceMwh: profile.electricityPriceMwh,
-            electricitySource: profile.electricitySource,
-            electricityDate: profile.electricityDate,
-            jodiOilAvailable: profile.jodiOilAvailable,
-            jodiOilDataMonth: profile.jodiOilDataMonth,
-            gasolineDemandKbd: profile.gasolineDemandKbd,
-            gasolineImportsKbd: profile.gasolineImportsKbd,
-            dieselDemandKbd: profile.dieselDemandKbd,
-            dieselImportsKbd: profile.dieselImportsKbd,
-            jetDemandKbd: profile.jetDemandKbd,
-            jetImportsKbd: profile.jetImportsKbd,
-            lpgDemandKbd: profile.lpgDemandKbd,
-            lpgImportsKbd: profile.lpgImportsKbd,
-            crudeImportsKbd: profile.crudeImportsKbd,
-            jodiGasAvailable: profile.jodiGasAvailable,
-            jodiGasDataMonth: profile.jodiGasDataMonth,
-            gasTotalDemandTj: profile.gasTotalDemandTj,
-            gasLngImportsTj: profile.gasLngImportsTj,
-            gasPipeImportsTj: profile.gasPipeImportsTj,
-            gasLngShare: profile.gasLngShare,
-            ieaStocksAvailable: profile.ieaStocksAvailable,
-            ieaStocksDataMonth: profile.ieaStocksDataMonth,
-            ieaDaysOfCover: profile.ieaDaysOfCover,
-            ieaNetExporter: profile.ieaNetExporter,
-            ieaBelowObligation: profile.ieaBelowObligation,
-            emberFossilShare: profile.emberFossilShare,
-            emberRenewShare: profile.emberRenewShare,
-            emberNuclearShare: profile.emberNuclearShare,
-            emberCoalShare: profile.emberCoalShare,
-            emberGasShare: profile.emberGasShare,
-            emberDemandTwh: profile.emberDemandTwh,
-            emberDataMonth: profile.emberDataMonth,
-            emberAvailable: profile.emberAvailable,
-            sprRegime: profile.sprRegime,
-            sprCapacityMb: profile.sprCapacityMb,
-            sprOperator: profile.sprOperator,
-            sprIeaMember: profile.sprIeaMember,
-            sprStockholdingModel: profile.sprStockholdingModel,
-            sprNote: profile.sprNote,
-            sprSource: profile.sprSource,
-            sprAsOf: profile.sprAsOf,
-            sprAvailable: profile.sprAvailable,
-          });
-        })
-        .catch(() => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateEnergyProfile?.({
-            mixAvailable: false, mixYear: 0, coalShare: 0, gasShare: 0, oilShare: 0,
-            nuclearShare: 0, renewShare: 0, windShare: 0, solarShare: 0, hydroShare: 0,
-            importShare: 0, gasStorageAvailable: false, gasStorageFillPct: 0,
-            gasStorageChange1d: 0, gasStorageTrend: '', gasStorageDate: '', electricityAvailable: false,
-            electricityPriceMwh: 0, electricitySource: '', electricityDate: '',
-            jodiOilAvailable: false, jodiOilDataMonth: '', gasolineDemandKbd: 0,
-            gasolineImportsKbd: 0, dieselDemandKbd: 0, dieselImportsKbd: 0,
-            jetDemandKbd: 0, jetImportsKbd: 0, lpgDemandKbd: 0, lpgImportsKbd: 0,
-            crudeImportsKbd: 0, jodiGasAvailable: false, jodiGasDataMonth: '',
-            gasTotalDemandTj: 0, gasLngImportsTj: 0, gasPipeImportsTj: 0,
-            gasLngShare: 0, ieaStocksAvailable: false, ieaStocksDataMonth: '',
-            ieaDaysOfCover: 0, ieaNetExporter: false, ieaBelowObligation: false,
-            emberFossilShare: 0, emberRenewShare: 0, emberNuclearShare: 0,
-            emberCoalShare: 0, emberGasShare: 0, emberDemandTwh: 0,
-            emberDataMonth: '', emberAvailable: false,
-            sprRegime: 'unknown', sprCapacityMb: 0, sprOperator: '', sprIeaMember: false,
-            sprStockholdingModel: '', sprNote: '', sprSource: '', sprAsOf: '',
-            sprAvailable: false,
-          });
-        });
-
-      intelClient.getCountryPortActivity({ countryCode: code.toUpperCase() })
-        .then((activity) => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateMaritimeActivity?.({
-            available: activity.available,
-            ports: (activity.ports ?? []).map((p) => ({
-              portId: p.portId,
-              portName: p.portName,
-              lat: p.lat,
-              lon: p.lon,
-              tankerCalls30d: p.tankerCalls30d,
-              trendDeltaPct: p.trendDeltaPct,
-              importTankerDwt: p.importTankerDwt,
-              exportTankerDwt: p.exportTankerDwt,
-              anomalySignal: p.anomalySignal,
-            })),
-            fetchedAt: activity.fetchedAt,
-          });
-        })
-        .catch(() => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateMaritimeActivity?.({ available: false, ports: [], fetchedAt: '' });
-        });
-
-      // Fetch multi-sector exposure (all 10 seeded HS2 codes in parallel)
-      const sectorExposurePromise = fetchMultiSectorExposure(code);
-      sectorExposurePromise
-        .then((sectors) => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          if (sectors.length === 0) {
-            this.ctx.countryBriefPage.updateTradeExposure?.(null);
-            if (hasPremiumAccess(getAuthState())) this.ctx.countryBriefPage.updateMultiSectorCostShock?.(null);
-            return;
-          }
-          // Build a synthetic compat response from sector data (no extra fetch needed)
-          const top = sectors[0]!;
-          const syntheticResponse = {
-            iso2: code,
-            hs2: top.hs2,
-            exposures: sectors.slice(0, 3).map(s => ({
-              chokepointId: s.primaryChokepointId,
-              chokepointName: s.primaryChokepointName,
-              exposureScore: s.exposureScore,
-              coastSide: '',
-              shockSupported: s.hs2 === '27',
-            })),
-            primaryChokepointId: top.primaryChokepointId,
-            vulnerabilityIndex: top.vulnerabilityIndex,
-            fetchedAt: new Date().toISOString(),
-          };
-          this.ctx.countryBriefPage.updateTradeExposure?.(syntheticResponse, sectors);
-
-          // Trigger multi-sector cost shock calculator from the same primary chokepoint.
-          if (hasPremiumAccess(getAuthState()) && top.primaryChokepointId) {
-            fetchMultiSectorCostShock(code, top.primaryChokepointId, 30).then(multi => {
-              if (this.ctx.countryBriefPage?.getCode() !== code) return;
-              this.ctx.countryBriefPage.updateMultiSectorCostShock?.(multi);
-            }).catch(() => {
-              if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateMultiSectorCostShock?.(null);
-            });
-          } else if (hasPremiumAccess(getAuthState())) {
-            this.ctx.countryBriefPage.updateMultiSectorCostShock?.(null);
-          }
-        })
-        .catch(() => {
-          if (this.ctx.countryBriefPage?.getCode() !== code) return;
-          this.ctx.countryBriefPage.updateTradeExposure?.(null);
-          if (hasPremiumAccess(getAuthState())) this.ctx.countryBriefPage.updateMultiSectorCostShock?.(null);
-        });
-
-      if (hasPremiumAccess(getAuthState())) {
-        this.fetchProSections(code);
+        }
       }
+      if (!this.isCurrentPresentation(presentation)) return;
+      this.renderCountryEconomics(presentation);
+      if (outlineFailed) drawPlaces();
 
-      this.mountCountryTimeline(code, country);
+      // News can load, or change severity, during the signal reads; nothing else redraws it.
+      filteredNews = this.getLoadedCountryNews(country, code);
+      drawNews();
 
       try {
         const context: Record<string, unknown> = {};
-        if (score) {
-          context.score = score.score;
-          context.level = score.level;
-          context.trend = score.trend;
-          context.components = score.components;
-          context.change24h = score.change24h;
-        }
+        // Loads beside the awaits below; the brief prompt reads it synchronously.
+        const infrastructureGraph = import('@/services/infrastructure-cascade')
+          .then((m) => m.buildDependencyGraph, () => null);
         Object.assign(context, signals);
 
         const aggregator = await getSignalAggregator();
@@ -803,29 +886,51 @@ export class CountryIntelManager implements AppModule {
         }
 
         const groundingNews = filteredNews.slice(0, 15);
-        let briefSources = collectBriefSources(groundingNews, 6);
-        const headlines = groundingNews.map((n) => n.title);
+        const briefSources = collectBriefSources(groundingNews, 6);
+        const headlines = briefContextHeadlines(groundingNews);
         if (headlines.length) context.headlines = headlines;
         if (briefSources.length) context.briefSources = briefSources;
         const briefHeadlines = (context.headlines as string[] | undefined) || [];
 
         const stockData = await stockPromise;
         if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
-        if (stockData.available) {
-          const pct = parseFloat(stockData.weekChangePercent);
-          context.stockIndex = `${stockData.indexName}: ${stockData.price} (${pct >= 0 ? '+' : ''}${stockData.weekChangePercent}% week)`;
+        if (stockData?.available) {
+          context.stockIndex = this.formatStockIndex(stockData);
         }
 
         let briefText = '';
         let briefResult: CountryIntelBriefResult | null = null;
         try {
-          let contextSnapshot = this.buildBriefContextSnapshot(country, code, score, signals, context);
+          // Temporal feed can arrive after the initial signal snapshot; re-read
+          // so chips, prompt, and fallback lines share one fresh observation set.
+          const [nextSignals, buildDependencyGraph] = await Promise.all([
+            this.getCountrySignals(code, country),
+            infrastructureGraph,
+          ]);
+          signals = nextSignals;
+          if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
+          if (!this.isCurrentPresentation(presentation)) return;
+          const currentScore = presentation.score;
+          if (signalGeneration === presentation.refreshGeneration) {
+            this.commitCountryScore(presentation, currentScore, signals);
+          }
+          Object.assign(context, signals);
+          if (currentScore) {
+            context.score = currentScore.score;
+            context.level = currentScore.level;
+            context.trend = currentScore.trend;
+            context.components = currentScore.components;
+            context.change24h = currentScore.change24h;
+          }
+
+          let contextSnapshot = this.buildBriefContextSnapshot(country, code, currentScore, signals, context, buildDependencyGraph);
 
           if (isHeadlineMemoryEnabled() && mlWorker.isAvailable && mlWorker.isModelLoaded('embeddings') && briefHeadlines.length > 0) {
             try {
               const results = await mlWorker.vectorStoreSearch(briefHeadlines.slice(0, 3), 5, 0.3);
               if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
-              if (results.length > 0) {
+              // Asked again: it may have been turned off in another tab meanwhile.
+              if (results.length > 0 && isHeadlineMemoryEnabled()) {
                 const historical = results.map(r =>
                   `- ${r.text} (${new Date(r.pubDate).toISOString().slice(0, 10)})`
                 ).join('\n').slice(0, 350);
@@ -836,20 +941,23 @@ export class CountryIntelManager implements AppModule {
           }
 
           const countryFw = getActiveFrameworkForPanel('country-brief');
+          // A denial can arrive after a sign-in or an entitlement change.
+          presentation.briefAccessRevision = this.briefAccessRevision;
           briefResult = await this.fetchCountryIntelBrief(code, contextSnapshot, countryFw?.systemPromptAppend ?? '');
-          if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
           briefText = briefResult.brief;
-          if (briefResult.sources.length > 0) {
-            briefSources = briefResult.sources;
-          }
         } catch { /* server unreachable */ }
+        if (!this.isCurrentBriefRequest(request) || !this.isCurrentPresentation(presentation)) return;
 
+        const accessNotice = briefResult?.accessNotice;
+        presentation.briefAccessNotice = accessNotice;
+        presentation.emptySignalBrief = false;
         if (briefText) {
           this.ctx.countryBriefPage?.updateBrief({
             brief: briefText,
             country,
             code,
-            sources: briefSources,
+            sources: briefResult?.sources ?? [],
+            evidence: briefResult?.evidence,
             generatedAt: briefResult?.generatedAt,
             cached: briefResult?.cached,
           });
@@ -864,37 +972,25 @@ export class CountryIntelManager implements AppModule {
                 : `Summarize the current situation in ${country} based on these headlines: ${briefHeadlines.slice(0, 8).join('. ')}`;
 
               const [summary] = await mlWorker.summarize([prompt], BETA_MODE ? 'summarization-beta' : undefined);
-              if (token !== this.briefRequestToken || this.ctx.countryBriefPage?.getCode() !== code) return;
               if (summary && summary.length > 20) fallbackBrief = summary;
             } catch { /* T5 failed */ }
           }
+          if (!this.isCurrentBriefRequest(request) || !this.isCurrentPresentation(presentation)) return;
 
           if (fallbackBrief) {
-            this.ctx.countryBriefPage?.updateBrief({ brief: fallbackBrief, country, code, fallback: true, sources: briefSources });
+            this.ctx.countryBriefPage?.updateBrief({ brief: fallbackBrief, country, code, fallback: true, accessNotice, sources: briefSources });
           } else {
-            const lines: string[] = [];
-            if (score) lines.push(t('countryBrief.fallback.instabilityIndex', { score: String(score.score), level: t(`countryBrief.levels.${score.level}`), trend: t(`countryBrief.trends.${score.trend}`) }));
-            if (signals.protests > 0) lines.push(t('countryBrief.fallback.protestsDetected', { count: String(signals.protests) }));
-            if (signals.militaryFlights > 0) lines.push(t('countryBrief.fallback.aircraftTracked', { count: String(signals.militaryFlights) }));
-            if (signals.militaryVessels > 0) lines.push(t('countryBrief.fallback.vesselsTracked', { count: String(signals.militaryVessels) }));
-            if (signals.activeStrikes > 0) lines.push(t('countryBrief.fallback.activeStrikes', { count: String(signals.activeStrikes) }));
-            if (signals.travelAdvisoryMaxLevel === 'do-not-travel') lines.push(`⚠️ Travel advisory: Do Not Travel (${signals.travelAdvisories} source${signals.travelAdvisories > 1 ? 's' : ''})`);
-            else if (signals.travelAdvisoryMaxLevel === 'reconsider') lines.push(`⚠️ Travel advisory: Reconsider Travel (${signals.travelAdvisories} source${signals.travelAdvisories > 1 ? 's' : ''})`);
-            if (signals.outages > 0) lines.push(t('countryBrief.fallback.internetOutages', { count: String(signals.outages) }));
-            if (signals.criticalNews > 0) lines.push(`🚨 Critical headlines in scope: ${signals.criticalNews}`);
-            if (signals.cyberThreats > 0) lines.push(`🛡️ Cyber threat indicators: ${signals.cyberThreats}`);
-            if (signals.aisDisruptions > 0) lines.push(`🚢 Maritime AIS disruptions: ${signals.aisDisruptions}`);
-            if (signals.satelliteFires > 0) lines.push(`🔥 Satellite fire detections: ${signals.satelliteFires}`);
-            if (signals.radiationAnomalies > 0) lines.push(`☢️ Radiation anomalies: ${signals.radiationAnomalies}`);
-            if (signals.temporalAnomalies > 0) lines.push(`⏱️ Temporal anomaly alerts: ${signals.temporalAnomalies}`);
-            if (signals.thermalEscalations > 0) lines.push(`🌡️ Thermal escalation clusters: ${signals.thermalEscalations}`);
-            if (signals.earthquakes > 0) lines.push(t('countryBrief.fallback.recentEarthquakes', { count: String(signals.earthquakes) }));
-            if (signals.orefHistory24h > 0) lines.push(`🚨 Sirens in past 24h: ${signals.orefHistory24h}`);
-            if (context.stockIndex) lines.push(t('countryBrief.fallback.stockIndex', { value: context.stockIndex }));
+            const lines = this.buildFallbackSignalLines(presentation.score, signals, country, context);
             if (lines.length > 0) {
-              this.ctx.countryBriefPage?.updateBrief({ brief: lines.join('\n'), country, code, fallback: true });
+              this.ctx.countryBriefPage?.updateBrief({ brief: lines.join('\n'), country, code, fallback: true, signalRows: true, accessNotice });
             } else {
-              this.ctx.countryBriefPage?.updateBrief({ brief: '', country, code, error: 'No AI service available. Configure GROQ_API_KEY in Settings for full briefs.' });
+              presentation.emptySignalBrief = true;
+              // Only the desktop app has a Settings field for the key; web
+              // visitors get the page's neutral "unavailable" text.
+              this.ctx.countryBriefPage?.updateBrief({
+                brief: '', country, code, accessNotice,
+                error: isDesktopRuntime() ? 'No AI service available. Configure OPENROUTER_API_KEY in Settings for full briefs.' : undefined,
+              });
             }
           }
         }
@@ -929,15 +1025,18 @@ export class CountryIntelManager implements AppModule {
       if (!pageShown) {
         const activePage = this.ctx.countryBriefPage;
         const activeCode = activePage?.getCode();
-        if (showedLoading && activePage?.isVisible() && (activeCode === '__loading__' || activeCode === '__error__')) activePage.hide();
-        if (!this.hasVisibleRealCountryBrief()) this.ctx.map?.setRenderPaused(false);
+        // show() can throw after it replaces the loading shell, including a
+        // same-country reopen that never set __loading__ or __error__ (#9710).
+        const failedPresentation = presentationStarted && !!activePage?.isVisible();
+        const failedLoadingShell = showedLoading
+          && !!activePage?.isVisible()
+          && (activeCode === '__loading__' || activeCode === '__error__');
+        if (failedPresentation || failedLoadingShell) activePage?.hide();
         this.showToast('Country brief failed to open. Please try again.');
       }
     } finally {
       this.clearBriefRequest(request);
-      if (!pageShown && token === this.briefRequestToken && !this.hasVisibleRealCountryBrief()) {
-        this.ctx.map?.setRenderPaused(false);
-      }
+      if (this.isCurrentBriefRequest(request) && !opts?.signal?.aborted) this.refreshBriefForAccessChange();
     }
   }
 
@@ -948,158 +1047,117 @@ export class CountryIntelManager implements AppModule {
     return !!activeCode && activeCode !== '__loading__' && activeCode !== '__error__';
   }
 
-  private fetchProSections(code: string): void {
-    // /pro live-preview iframe can't carry a Clerk session, so every pro
-    // section call would 401. Skip the RPCs entirely so the embedded
-    // preview doesn't spam the parent /pro console with expected failures.
-    if (IS_EMBEDDED_PREVIEW) return;
-
-    const rpcBase = getRpcBaseUrl();
-    // Pro-section endpoints (national-debt, regional briefs, comtrade flows)
-    // are premium-gated — premiumFetch injects the Clerk bearer / API key so
-    // signed-in pro users actually get data instead of 401.
-    const economicClient = new EconomicServiceClient(rpcBase, { fetch: premiumFetch });
-    const intelClientPro = new IntelligenceServiceClient(rpcBase, { fetch: premiumFetch });
-    const tradeClient = new TradeServiceClient(rpcBase, { fetch: premiumFetch });
-    const iso3 = iso2ToIso3(code);
-
-    economicClient.getNationalDebt({}).then(resp => {
-      if (this.ctx.countryBriefPage?.getCode() !== code) return;
-      const entry = iso3 ? resp.entries?.find(e => e.iso3 === iso3) : null;
-      this.ctx.countryBriefPage.updateNationalDebt?.(entry ? {
-        debtToGdp: entry.debtToGdp,
-        debtUsd: entry.debtUsd,
-        annualGrowth: entry.annualGrowth,
-        source: entry.source,
-      } : null);
-    }).catch(() => {
-      if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateNationalDebt?.(null);
+  private getLoadedCountryNews(country: string, code: string): NewsItem[] {
+    return this.ctx.allNews.filter((item) => (
+      CountryIntelManager.isCountryHeadline(item.title, country, code)
+    )).sort((a, b) => {
+      const severityDelta = this.newsSeverityRank(b) - this.newsSeverityRank(a);
+      if (severityDelta !== 0) return severityDelta;
+      return effectivePubDateMs(b) - effectivePubDateMs(a);
     });
-
-    intelClientPro.getCountryRisk({ countryCode: code.toUpperCase() }).then(resp => {
-      if (this.ctx.countryBriefPage?.getCode() !== code) return;
-      this.ctx.countryBriefPage.updateSanctionsPressure?.(resp.sanctionsCount > 0 ? {
-        entryCount: resp.sanctionsCount,
-        sanctionsActive: resp.sanctionsActive,
-      } : null);
-    }).catch(() => {
-      if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateSanctionsPressure?.(null);
-    });
-
-    const unCode = iso2ToComtradeReporterCode(code);
-    // Trade RPCs (listComtradeFlows + getTariffTrends) are PRO-gated and
-    // 401 for anonymous/free users. Mirror the hasPremiumAccess() guard
-    // already used above for the other premium country-brief cards so we
-    // don't spray the console with 401s on every country click.
-    const hasPremium = hasPremiumAccess(getAuthState());
-    if (unCode && hasPremium) {
-      tradeClient.listComtradeFlows({ reporterCode: unCode, cmdCode: '', anomaliesOnly: false }).then(resp => {
-        if (this.ctx.countryBriefPage?.getCode() !== code) return;
-        const topFlows = (resp.flows || [])
-          .sort((a, b) => b.tradeValueUsd - a.tradeValueUsd)
-          .slice(0, 5)
-          .map(f => ({ partnerName: f.partnerName, cmdDesc: f.cmdDesc, tradeValueUsd: f.tradeValueUsd, yoyChange: f.yoyChange }));
-        this.ctx.countryBriefPage.updateComtradeFlows?.(topFlows.length > 0 ? topFlows : null);
-      }).catch(() => {
-        if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateComtradeFlows?.(null);
-      });
-
-      tradeClient.getTariffTrends({ reportingCountry: unCode, productSector: '', years: 10, partnerCountry: '' }).then(resp => {
-        if (this.ctx.countryBriefPage?.getCode() !== code) return;
-        const pts = resp.datapoints || [];
-        const latest = pts[pts.length - 1];
-        this.ctx.countryBriefPage.updateTariffTrends?.(latest ? {
-          currentRate: resp.effectiveTariffRate?.tariffRate ?? latest.tariffRate,
-          trend: pts.length >= 2 && pts[pts.length - 1]!.tariffRate > pts[pts.length - 2]!.tariffRate ? 'rising' : 'falling',
-          datapoints: pts.map(p => ({ year: p.year, tariffRate: p.tariffRate })),
-        } : null);
-      }).catch(() => {
-        if (this.ctx.countryBriefPage?.getCode() === code) this.ctx.countryBriefPage.updateTariffTrends?.(null);
-      });
-    } else {
-      this.ctx.countryBriefPage?.updateComtradeFlows?.(null);
-      this.ctx.countryBriefPage?.updateTariffTrends?.(null);
-    }
-
-    fetchCountryProducts(code).then(resp => {
-      if (this.ctx.countryBriefPage?.getCode() !== code) return;
-      this.ctx.countryBriefPage.updateProductImports?.(resp.products.length > 0 ? resp : null);
-    }).catch(() => {
-      if (this.ctx.countryBriefPage?.getCode() === code) {
-        this.ctx.countryBriefPage.updateProductImports?.(null);
-      }
-    });
-
-    // Housing cycle tile — BIS WS_SPP (residential), WS_CPP (commercial), WS_DSR.
-    // All three keys are seeded by the bis-extended cron and exposed via the
-    // public bootstrap endpoint, so one scoped bootstrap call covers the tile.
-    this.fetchHousingCycle(code);
   }
 
-  private fetchHousingCycle(code: string): void {
-    const page = this.ctx.countryBriefPage;
-    if (!page?.updateHousingCycle) return;
-    const keys = 'bisDsr,bisPropertyResidential,bisPropertyCommercial';
-    fetch(toApiUrl(`/api/bootstrap?keys=${keys}`), {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal: page.signal,
-    }).then(async resp => {
-      if (!resp.ok) return null;
-      return resp.json() as Promise<{ data?: {
-        bisDsr?: { entries?: Array<{ countryCode: string; dsrPct: number; change: number | null; period: string }> };
-        bisPropertyResidential?: { entries?: Array<{ countryCode: string; indexValue: number; qoqChange: number | null; yoyChange: number | null; period: string }> };
-        bisPropertyCommercial?: { entries?: Array<{ countryCode: string; indexValue: number; qoqChange: number | null; yoyChange: number | null; period: string }> };
-      } }>;
-    }).then(body => {
-      if (!body || this.ctx.countryBriefPage?.getCode() !== code) return;
-      const pick = <T extends { countryCode: string }>(arr: T[] | undefined, cc: string): T | null =>
-        arr?.find(e => e?.countryCode === cc) ?? null;
-      // Euro area (XM) fallback for EU countries that BIS only publishes as a bloc aggregate.
-      const EURO_AREA = new Set(['DE', 'FR', 'IT', 'ES', 'NL', 'BE', 'AT', 'IE', 'PT', 'GR', 'FI', 'SK', 'SI', 'LV', 'LT', 'EE', 'CY', 'MT', 'LU', 'HR']);
-      const fallbackCC = EURO_AREA.has(code) ? 'XM' : null;
-      const res = pick(body.data?.bisPropertyResidential?.entries, code) ?? (fallbackCC ? pick(body.data?.bisPropertyResidential?.entries, fallbackCC) : null);
-      const com = pick(body.data?.bisPropertyCommercial?.entries, code) ?? (fallbackCC ? pick(body.data?.bisPropertyCommercial?.entries, fallbackCC) : null);
-      const dsr = pick(body.data?.bisDsr?.entries, code) ?? (fallbackCC ? pick(body.data?.bisDsr?.entries, fallbackCC) : null);
-      this.ctx.countryBriefPage?.updateHousingCycle?.({
-        residential: res ? { indexValue: res.indexValue, qoqChange: res.qoqChange, yoyChange: res.yoyChange, period: res.period } : null,
-        commercial: com ? { indexValue: com.indexValue, qoqChange: com.qoqChange, yoyChange: com.yoyChange, period: com.period } : null,
-        dsr: dsr ? { dsrPct: dsr.dsrPct, change: dsr.change, period: dsr.period } : null,
-      });
-    }).catch(() => {
-      if (this.ctx.countryBriefPage?.getCode() === code) {
-        this.ctx.countryBriefPage.updateHousingCycle?.(null);
-      }
-    });
+  private isCurrentPresentation(presentation: CountryPresentation): boolean {
+    return this.currentCountryPresentation === presentation
+      && !this.ctx.isDestroyed
+      && this.ctx.countryBriefPage === presentation.page
+      && presentation.page.isVisible()
+      && presentation.page.getCode() === presentation.code;
+  }
+
+  private renderCountryEconomics(presentation: CountryPresentation): void {
+    presentation.page.updateEconomicIndicators?.(this.buildEconomicIndicators(
+      presentation.code, presentation.score, presentation.stock, presentation.imf,
+    ));
+  }
+
+  private commitCountryScore(presentation: CountryPresentation, score: CountryScore | null, signals: WebsiteCountrySignals): void {
+    if (!this.isCurrentPresentation(presentation)) return;
+    presentation.score = score;
+    presentation.page.updateScore?.(score, { ...signals, ...this.getQualifiedMilitaryCounts(presentation.code) });
+    this.renderCountryEconomics(presentation);
   }
 
   refreshOpenBrief(): void {
+    const presentation = this.currentCountryPresentation;
+    if (!presentation || !this.isCurrentPresentation(presentation)) return;
+    const { page, code } = presentation;
+    this.qualifiedSource.clearLoadedData();
+    this.qualifiedMilitary = null;
+    const name = TIER1_COUNTRIES[code] ?? CountryIntelManager.resolveCountryName(code);
+    const generation = ++presentation.refreshGeneration;
+    void this.getCountrySignals(code, name)
+      .then(async (signals) => {
+        if (!this.isCurrentPresentation(presentation) || generation !== presentation.refreshGeneration) return;
+        const score = getCachedCountryScore(normalizeCiiCountryCode(code));
+        this.commitCountryScore(presentation, score, signals);
+        presentation.signalDetailsPending = true;
+        page.updateSignals?.({ ...signals, ...this.getQualifiedMilitaryCounts(code) }, this.buildMilitarySummary(code, name).coverageNotes);
+        // Signal-row assessments embed temporal status inline; refresh that copy
+        // when chips change so unavailable/zero/global context stays consistent.
+        // Local-model prose also carries the Fallback badge but is left alone.
+        const showsSignalRows = page.isSignalRowsBrief?.() === true;
+        if (showsSignalRows || presentation.emptySignalBrief) {
+          const { stock } = presentation;
+          const lines = this.buildFallbackSignalLines(score, signals, name, stock?.available ? { stockIndex: this.formatStockIndex(stock) } : {});
+          // Rows that cleared must go too; an already empty brief has nothing to redraw.
+          if (showsSignalRows || lines.length > 0) {
+            presentation.emptySignalBrief = lines.length === 0;
+            page.updateBrief({ brief: lines.join('\n'), country: name, code, fallback: true, signalRows: true, accessNotice: presentation.briefAccessNotice });
+          }
+        }
+        try {
+          const details = await this.buildSignalDetails(code);
+          if (this.isCurrentPresentation(presentation) && generation === presentation.refreshGeneration) {
+            presentation.signalDetailsPending = false;
+            if (details) page.updateSignalDetails?.(details);
+            if (this.qualifiedSignals?.countryCode === code) page.updateQualifiedCountrySignals?.(this.qualifiedSignals);
+          }
+        } catch (err) {
+          console.warn('[CountryBrief] signal details unavailable:', err);
+          if (this.isCurrentPresentation(presentation) && generation === presentation.refreshGeneration) {
+            presentation.signalDetailsPending = false;
+            page.setSectionFailure?.('signals', 'unavailable', 'Aggregate severity and recent high-severity observations are unavailable.');
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn('[CountryBrief] refreshOpenBrief signal fetch failed:', err);
+        if (this.isCurrentPresentation(presentation) && generation === presentation.refreshGeneration && presentation.signalDetailsPending) {
+          presentation.signalDetailsPending = false;
+          page.setSectionFailure?.('signals', 'unavailable', 'Aggregate severity and recent high-severity observations are unavailable.');
+        }
+      });
+  }
+
+  refreshOpenMilitaryActivity(): void {
     const page = this.ctx.countryBriefPage;
     if (!page?.isVisible()) return;
     const code = page.getCode();
     if (!code || code === '__loading__' || code === '__error__') return;
-    const name = TIER1_COUNTRIES[code] ?? CountryIntelManager.resolveCountryName(code);
-    const scoreCode = normalizeCiiCountryCode(code);
-    const score = getCachedCountryScore(scoreCode);
-    void this.getCountrySignals(code, name)
-      .then((signals) => {
-        if (page.isVisible() && page.getCode() === code) page.updateScore?.(score, signals);
-      })
-      .catch((err) => {
-        console.warn('[CountryBrief] refreshOpenBrief signal fetch failed:', err);
-      });
+    const country = page.getName() ?? TIER1_COUNTRIES[code] ?? CountryIntelManager.resolveCountryName(code);
+    page.updateMilitaryActivity?.(this.buildMilitarySummary(code, country));
+  }
+
+  refreshOpenTimeline(): Promise<void> {
+    const page = this.ctx.countryBriefPage;
+    if (!page?.isVisible()) return Promise.resolve();
+    const code = page.getCode();
+    if (!code || code === '__loading__' || code === '__error__') return Promise.resolve();
+    const country = page.getName() ?? CountryIntelManager.resolveCountryName(code);
+    return this.mountCountryTimeline(code, country, this.currentCoverageEvents);
   }
 
   private async fetchCountryIntelBrief(code: string, contextSnapshot: string, framework = ''): Promise<CountryIntelBriefResult> {
     const lang = getCurrentLanguage();
     const params = new URLSearchParams({ country_code: code, lang });
     const trimmed = contextSnapshot.trim();
-    if (trimmed.length > 0) {
-      // 3800 chars ≈ ~950 tokens; raised from 2200 to include infra context. Monitor p95 LLM latency if timeouts increase.
+    const effectiveFramework = framework.slice(0, 2000);
+    if (effectiveFramework && trimmed.length > 0) {
       params.set('context', trimmed.slice(0, 3800));
     }
-    if (framework) {
-      params.set('framework', framework.slice(0, 2000));
+    if (effectiveFramework) {
+      params.set('framework', effectiveFramework);
     }
 
     const resp = await premiumFetch(toApiUrl(`/api/intelligence/v1/get-country-intel-brief?${params.toString()}`), {
@@ -1107,34 +1165,99 @@ export class CountryIntelManager implements AppModule {
       headers: { Accept: 'application/json' },
       signal: this.ctx.countryBriefPage?.signal,
     });
-    if (!resp.ok) return { brief: '', sources: [] };
+    if (!resp.ok) {
+      let accessNotice: CountryIntelBriefResult['accessNotice'];
+      if (!isDesktopRuntime() && (resp.status === 401 || resp.status === 403)) {
+        const { classifyDenialResponse, reconcileSessionDenial } = await import('@/services/premium-denial');
+        const denial = await classifyDenialResponse(resp, readClientEntitlementBelief(getAuthState()));
+        if (denial) {
+          const auth = getAuthState();
+          const verdict = reconcileSessionDenial(denial, auth.user !== null || auth.isPending);
+          accessNotice = verdict === 'sign_in_required' ? 'sign-in'
+            : verdict === 'upgrade_required' ? 'pro' : 'unavailable';
+        }
+      }
+      return { brief: '', sources: [], evidence: [], accessNotice };
+    }
 
     const body = (await resp.json()) as {
       brief?: string;
       sources?: BriefSource[];
+      evidence?: unknown;
       generatedAt?: string | number;
       cached?: boolean;
     };
     return {
       brief: typeof body.brief === 'string' ? body.brief.trim() : '',
       sources: collectBriefSources(body.sources ?? [], 6),
+      evidence: Array.isArray(body.evidence)
+        ? body.evidence.filter((item): item is IntelBriefEvidence =>
+          !!item && typeof item === 'object' && typeof (item as IntelBriefEvidence).id === 'string')
+        : [],
       generatedAt: body.generatedAt,
       cached: body.cached,
     };
+  }
+
+
+  private formatStockIndex(stock: CountryStockSnapshot): string {
+    return `${stock.indexName}: ${stock.price} (${parseFloat(stock.weekChangePercent) >= 0 ? '+' : ''}${stock.weekChangePercent}% week)`;
+  }
+
+  private buildFallbackSignalLines(
+    score: CountryScore | null,
+    signals: WebsiteCountrySignals,
+    _country: string,
+    context: Record<string, unknown>,
+  ): string[] {
+    const lines: string[] = [];
+    if (score) {
+      lines.push(t('countryBrief.fallback.instabilityIndex', {
+        score: String(score.score),
+        level: t(`countryBrief.levels.${score.level}`),
+        trend: t(`countryBrief.trends.${score.trend}`),
+      }));
+    }
+    if (signals.protests > 0) lines.push(t('countryBrief.fallback.protestsDetected', { count: String(signals.protests) }));
+    if ((signals.militaryFlights ?? 0) > 0) lines.push(t('countryBrief.fallback.aircraftTracked', { count: String(signals.militaryFlights) }));
+    if ((signals.militaryVessels ?? 0) > 0) lines.push(t('countryBrief.fallback.vesselsTracked', { count: String(signals.militaryVessels) }));
+    if (signals.activeStrikes > 0) lines.push(t('countryBrief.fallback.activeStrikes', { count: String(signals.activeStrikes) }));
+    if (signals.travelAdvisoryMaxLevel === 'do-not-travel') {
+      lines.push(`⚠️ Travel advisory: Do Not Travel (${signals.travelAdvisories} source${signals.travelAdvisories > 1 ? 's' : ''})`);
+    } else if (signals.travelAdvisoryMaxLevel === 'reconsider') {
+      lines.push(`⚠️ Travel advisory: Reconsider Travel (${signals.travelAdvisories} source${signals.travelAdvisories > 1 ? 's' : ''})`);
+    }
+    if (signals.outages > 0) lines.push(t('countryBrief.fallback.internetOutages', { count: String(signals.outages) }));
+    if (signals.criticalNews > 0) lines.push(`🚨 Critical headlines in scope: ${signals.criticalNews}`);
+    if (signals.cyberThreats > 0) lines.push(`🛡️ Cyber threat indicators: ${signals.cyberThreats}`);
+    if (signals.aisDisruptions > 0) lines.push(`🚢 Maritime AIS disruptions: ${signals.aisDisruptions}`);
+    if (signals.satelliteFires > 0) lines.push(`🔥 Satellite fire detections: ${signals.satelliteFires}`);
+    if (signals.radiationAnomalies > 0) lines.push(`☢️ Radiation anomalies: ${signals.radiationAnomalies}`);
+    if ((signals.temporalAnomalies ?? 0) > 0) lines.push(`⏱️ Observed country temporal anomalies: ${signals.temporalAnomalies}`);
+    if (signals.thermalEscalations > 0) lines.push(`🌡️ Thermal escalation clusters: ${signals.thermalEscalations}`);
+    if (signals.earthquakes > 0) lines.push(t('countryBrief.fallback.recentEarthquakes', { count: String(signals.earthquakes) }));
+    if (signals.orefHistory24h > 0) lines.push(`🚨 Sirens in past 24h: ${signals.orefHistory24h}`);
+    if (typeof context.stockIndex === 'string' && context.stockIndex) {
+      lines.push(t('countryBrief.fallback.stockIndex', { value: context.stockIndex }));
+    }
+    // A missing input qualifies the findings above; alone it is not a finding.
+    if (lines.length > 0 && signals.temporalAnomalies === null) lines.push('⏱️ Country temporal anomaly observations unavailable.');
+    return lines;
   }
 
   private buildBriefContextSnapshot(
     country: string,
     code: string,
     score: CountryScore | null,
-    signals: CountryBriefSignals,
+    signals: WebsiteCountrySignals,
     context: Record<string, unknown>,
+    buildDependencyGraph: (() => DependencyGraph) | null,
   ): string {
     const lines: string[] = [];
     lines.push(`Country: ${country} (${code})`);
 
     // Infrastructure grounding must appear early so it survives the context char limit
-    const infraContext = this.buildInfrastructureContext(code);
+    const infraContext = buildDependencyGraph ? this.buildInfrastructureContext(code, buildDependencyGraph) : '';
     if (infraContext) lines.push(infraContext);
 
     const briefSources = collectBriefSources(
@@ -1152,7 +1275,8 @@ export class CountryIntelManager implements AppModule {
     }
 
     lines.push(
-      `Signals: critical_news=${signals.criticalNews}, protests=${signals.protests}, active_strikes=${signals.activeStrikes}, military_flights=${signals.militaryFlights}, military_vessels=${signals.militaryVessels}, outages=${signals.outages}, aviation_disruptions=${signals.aviationDisruptions}, travel_advisories=${signals.travelAdvisories}, oref_sirens=${signals.orefSirens}, oref_24h=${signals.orefHistory24h}, gps_jamming_hexes=${signals.gpsJammingHexes}, ais_disruptions=${signals.aisDisruptions}, satellite_fires=${signals.satelliteFires}, radiation_anomalies=${signals.radiationAnomalies}, temporal_anomalies=${signals.temporalAnomalies}, cyber_threats=${signals.cyberThreats}, earthquakes=${signals.earthquakes}, conflict_events=${signals.conflictEvents}, thermal_escalations=${signals.thermalEscalations}`,
+      `Signals: critical_news=${signals.criticalNews}, protests=${signals.protests}, active_strikes=${signals.activeStrikes}, military_flights=${signals.militaryFlights}, military_vessels=${signals.militaryVessels}, outages=${signals.outages}, aviation_disruptions=${signals.aviationDisruptions}, travel_advisories=${signals.travelAdvisories}, oref_sirens=${signals.orefSirens}, oref_24h=${signals.orefHistory24h}, gps_jamming_hexes=${signals.gpsJammingHexes}, ais_disruptions=${signals.aisDisruptions}, satellite_fires=${signals.satelliteFires}, radiation_anomalies=${signals.radiationAnomalies}, temporal_anomalies=${signals.temporalAnomalies ?? 'unavailable'}, cyber_threats=${signals.cyberThreats}, earthquakes=${signals.earthquakes}, conflict_events=${signals.conflictEvents}, thermal_escalations=${signals.thermalEscalations}`,
+      `Temporal counts are observed signals, not source coverage. Global context: temporal_anomalies=${signals.globalTemporalAnomalies ?? 'unavailable'}; these global observations are not attributed to ${country} and must not be included in its counts.`,
     );
 
     if (signals.travelAdvisoryMaxLevel) {
@@ -1165,7 +1289,7 @@ export class CountryIntelManager implements AppModule {
     }
 
     if (signals.displacementOutflow > 0) {
-      lines.push(`Displacement outflow: ${signals.displacementOutflow.toLocaleString()} persons`);
+      lines.push(`Displacement outflow: ${signals.displacementOutflow.toLocaleString('en-US')} persons`);
     }
     if (signals.climateStress > 0) {
       lines.push(`Climate stress: ${Math.round(signals.climateStress)}/100`);
@@ -1196,7 +1320,7 @@ export class CountryIntelManager implements AppModule {
     return lines.join('\n');
   }
 
-  private buildInfrastructureContext(code: string): string {
+  private buildInfrastructureContext(code: string, buildDependencyGraph: () => DependencyGraph): string {
     try {
       const graph = buildDependencyGraph();
       const countryId = `country:${code}`;
@@ -1253,14 +1377,19 @@ export class CountryIntelManager implements AppModule {
     }
   }
 
-  private mountCountryTimeline(code: string, country: string): void {
+  private mountCountryTimeline(
+    code: string,
+    country: string,
+    coverageEvents: CountryCoverageEvent[] = [],
+  ): Promise<void> {
+    const token = ++this.timelineMountToken;
     this.ctx.countryTimeline?.destroy();
     this.ctx.countryTimeline = null;
 
     const mount = this.ctx.countryBriefPage?.getTimelineMount();
-    if (!mount) return;
+    if (!mount) return Promise.resolve();
 
-    const events: TimelineEvent[] = [];
+    const structuredEvents: CountryCoverageEvent[] = [];
     const countryLower = country.toLowerCase();
     const hasGeoShape = hasCountryGeometry(code) || !!CountryIntelManager.COUNTRY_BOUNDS[code];
     const inCountry = (lat: number, lon: number) => hasGeoShape && this.isInCountry(lat, lon, code);
@@ -1269,7 +1398,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.intelligenceCache.protests?.events) {
       for (const e of this.ctx.intelligenceCache.protests.events) {
         if (e.country?.toLowerCase() === countryLower || inCountry(e.lat, e.lon)) {
-          events.push({
+          structuredEvents.push({
             timestamp: new Date(e.time).getTime(),
             lane: 'protest',
             label: e.title || `${e.eventType} in ${e.city || e.country}`,
@@ -1282,7 +1411,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.intelligenceCache.earthquakes) {
       for (const eq of this.ctx.intelligenceCache.earthquakes) {
         if (inCountry(eq.location?.latitude ?? 0, eq.location?.longitude ?? 0) || eq.place?.toLowerCase().includes(countryLower)) {
-          events.push({
+          structuredEvents.push({
             timestamp: eq.occurredAt,
             lane: 'natural',
             label: `M${eq.magnitude.toFixed(1)} ${eq.place}`,
@@ -1295,7 +1424,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.intelligenceCache.military) {
       for (const f of this.ctx.intelligenceCache.military.flights) {
         if (hasGeoShape ? this.isInCountry(f.lat, f.lon, code) : f.operatorCountry?.toUpperCase() === code) {
-          events.push({
+          structuredEvents.push({
             timestamp: new Date(f.lastSeen).getTime(),
             lane: 'military',
             label: `${f.callsign} (${f.aircraftModel || f.aircraftType})`,
@@ -1305,10 +1434,10 @@ export class CountryIntelManager implements AppModule {
       }
       for (const v of this.ctx.intelligenceCache.military.vessels) {
         if (hasGeoShape ? this.isInCountry(v.lat, v.lon, code) : v.operatorCountry?.toUpperCase() === code) {
-          events.push({
+          structuredEvents.push({
             timestamp: new Date(v.lastAisUpdate).getTime(),
             lane: 'military',
-            label: `${v.name} (${v.vesselType})`,
+            label: `${v.name} (${vesselTypeLabel(v)})`,
             severity: v.isDark ? 'high' : 'low',
           });
         }
@@ -1318,7 +1447,7 @@ export class CountryIntelManager implements AppModule {
     const ciiData = getCountryData(code);
     if (ciiData?.conflicts) {
       for (const c of ciiData.conflicts) {
-        events.push({
+        structuredEvents.push({
           timestamp: new Date(c.time).getTime(),
           lane: 'conflict',
           label: `${c.eventType}: ${c.location || c.country}`,
@@ -1330,7 +1459,7 @@ export class CountryIntelManager implements AppModule {
     for (const e of this.getCountryStrikes(code, hasGeoShape)) {
       const rawTs = Number(e.timestamp) || 0;
       const ts = rawTs < 1e12 ? rawTs * 1000 : rawTs;
-      events.push({
+      structuredEvents.push({
         timestamp: ts,
         lane: 'conflict',
         label: e.title || `Strike: ${e.locationName}`,
@@ -1338,19 +1467,52 @@ export class CountryIntelManager implements AppModule {
       });
     }
 
-    this.ctx.countryTimeline = new CountryTimeline(mount);
-    this.ctx.countryTimeline.render(events.filter(e => e.timestamp >= sevenDaysAgo));
+    const isVisibleEvent = (event: CountryCoverageEvent): boolean => (
+      Number.isFinite(event.timestamp) && event.timestamp >= sevenDaysAgo
+    );
+    const events = reconcileCountryTimelineIncidents(
+      coverageEvents.filter(isVisibleEvent),
+      structuredEvents.filter(isVisibleEvent),
+    );
+    return loadCountryTimeline().then(({ CountryTimeline }) => {
+      if (token !== this.timelineMountToken) return;
+      this.ctx.countryTimeline = new CountryTimeline(mount);
+      this.ctx.countryTimeline.render(events);
+    }).catch((error: unknown) => {
+      console.warn('[CountryBrief] country timeline failed to load:', error);
+    });
   }
 
-  async getCountrySignals(code: string, country: string): Promise<CountryBriefSignals> {
+  async getCountrySignals(code: string, country: string): Promise<WebsiteCountrySignals> {
     const countryLower = country.toLowerCase();
     const hasGeoShape = hasCountryGeometry(code) || !!CountryIntelManager.COUNTRY_BOUNDS[code];
     // The signal-aggregator chunk is lazy-loaded; if it fails to load we still
     // render the brief from the independent intelligence caches below rather
     // than aborting the whole open. Only the cluster-derived counts degrade.
     let clusters: CountrySignalCluster[] = [];
+    let clustersAvailable = false;
+    // The aviation read never rejects and does not need the aggregator, so it
+    // starts now instead of waiting behind the aggregator chunk.
+    const aviationDisruptionsPending = this.countryAviationDisruptions(code, country);
+    // Fetch Ukraine sirens on-demand when opening the UA brief so the siren chip
+    // works even when the opt-in Ukraine Sirens panel is disabled, bounded to a
+    // short deadline so a slow siren endpoint never blocks opening the brief.
+    const ukraineAlertsPending = code === 'UA'
+      ? import('@/services/ukraine-alerts')
+        .then(async ({ fetchUkraineAlerts }) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2_500);
+          try {
+            return await fetchUkraineAlerts({ signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
+        })
+        .catch(() => null)
+      : Promise.resolve(null);
     try {
       clusters = (await getSignalAggregator()).getCountryClusters();
+      clustersAvailable = true;
     } catch (err) {
       console.warn('[CountryBrief] signal clusters unavailable, degrading:', err);
     }
@@ -1374,13 +1536,8 @@ export class CountryIntelManager implements AppModule {
       ? globalCluster.signals.filter((s) => s.type === 'temporal_anomaly').length
       : 0;
 
-    const searchTerms = CountryIntelManager.getCountrySearchTerms(country, code);
-    const otherCountryTerms = CountryIntelManager.getOtherCountryTerms(code);
     const criticalNews = this.ctx.latestClusters.filter((cluster) => {
-      const title = cluster.primaryTitle.toLowerCase();
-      const ourPos = CountryIntelManager.firstMentionPosition(title, searchTerms);
-      const otherPos = CountryIntelManager.firstMentionPosition(title, otherCountryTerms);
-      if (ourPos === Infinity || (otherPos !== Infinity && otherPos < ourPos)) return false;
+      if (!CountryIntelManager.isCountryHeadline(cluster.primaryTitle, country, code)) return false;
       return cluster.isAlert || cluster.threat?.level === 'critical' || cluster.threat?.level === 'high';
     }).length;
 
@@ -1391,30 +1548,19 @@ export class CountryIntelManager implements AppModule {
       ).length;
     }
 
-    let militaryFlights = 0;
-    let militaryVessels = 0;
-    let militaryFlightsInCountry = 0;
-    let militaryVesselsInCountry = 0;
-    if (this.ctx.intelligenceCache.military) {
-      militaryFlights = this.ctx.intelligenceCache.military.flights.filter((f) =>
-        hasGeoShape ? this.isNearCountry(f.lat, f.lon, code) : f.operatorCountry?.toUpperCase() === code
-      ).length;
-      militaryVessels = this.ctx.intelligenceCache.military.vessels.filter((v) =>
-        hasGeoShape ? this.isNearCountry(v.lat, v.lon, code) : v.operatorCountry?.toUpperCase() === code
-      ).length;
-      militaryFlightsInCountry = this.ctx.intelligenceCache.military.flights.filter((f) =>
-        hasGeoShape ? this.isInCountry(f.lat, f.lon, code) : f.operatorCountry?.toUpperCase() === code
-      ).length;
-      militaryVesselsInCountry = this.ctx.intelligenceCache.military.vessels.filter((v) =>
-        hasGeoShape ? this.isInCountry(v.lat, v.lon, code) : v.operatorCountry?.toUpperCase() === code
-      ).length;
-    }
+    const military = this.getQualifiedMilitaryCounts(code);
 
     let outages = 0;
     if (this.ctx.intelligenceCache.outages) {
-      outages = this.ctx.intelligenceCache.outages.filter((o) =>
-        o.country?.toLowerCase() === countryLower || (hasGeoShape && this.isInCountry(o.lat, o.lon, code))
-      ).length;
+      outages = this.ctx.intelligenceCache.outages.filter((o) => {
+        const outageCountry = o.country?.trim();
+        if (outageCountry) {
+          if (outageCountry.toLowerCase() === countryLower) return true;
+          const outageCode = resolveCountryCode(outageCountry);
+          if (outageCode) return outageCode === code;
+        }
+        return hasGeoShape && hasPlottableCoords(o.lat, o.lon) && this.isInCountry(o.lat, o.lon, code);
+      }).length;
     }
 
     let earthquakes = 0;
@@ -1427,13 +1573,7 @@ export class CountryIntelManager implements AppModule {
 
     const activeStrikes = this.getCountryStrikes(code, hasGeoShape).length;
 
-    let aviationDisruptions = 0;
-    if (this.ctx.intelligenceCache.flightDelays) {
-      aviationDisruptions = this.ctx.intelligenceCache.flightDelays.filter(d =>
-        (d.severity === 'major' || d.severity === 'severe' || d.delayType === 'closure') &&
-        (hasGeoShape ? this.isInCountry(d.lat, d.lon, code) : d.country?.toLowerCase() === countryLower)
-      ).length;
-    }
+    const aviationDisruptions = (await aviationDisruptionsPending).length;
 
     const ciiData = getCountryData(code);
     const isTier1 = !!TIER1_COUNTRIES[code];
@@ -1443,6 +1583,21 @@ export class CountryIntelManager implements AppModule {
     if (code === 'IL' && this.ctx.intelligenceCache.orefAlerts) {
       orefSirens = this.ctx.intelligenceCache.orefAlerts.alertCount;
       orefHistory24h = this.ctx.intelligenceCache.orefAlerts.historyCount24h;
+    }
+
+    let ukraineSirens: number | null = 0;
+    if (code === 'UA') {
+      const liveUkraineAlerts = await ukraineAlertsPending;
+      if (liveUkraineAlerts) {
+        const alertList = Array.isArray(liveUkraineAlerts.alerts) ? liveUkraineAlerts.alerts : [];
+        this.ctx.intelligenceCache.ukraineAlerts = {
+          alertCount: alertList.length,
+          available: Boolean(liveUkraineAlerts.available),
+        };
+        ukraineSirens = liveUkraineAlerts.available ? alertList.length : null;
+      } else {
+        ukraineSirens = null;
+      }
     }
 
     let travelAdvisories = 0;
@@ -1462,7 +1617,7 @@ export class CountryIntelManager implements AppModule {
     if (this.ctx.cyberThreatsCache) {
       cyberThreats = this.ctx.cyberThreatsCache.filter((threat) => {
         if (threat.country && threat.country.length === 2) return threat.country.toUpperCase() === code;
-        return hasGeoShape && this.isInCountry(threat.lat, threat.lon, code);
+        return hasGeoShape && hasPlottableCoords(threat.lat, threat.lon) && this.isInCountry(threat.lat!, threat.lon!, code);
       }).length;
     }
 
@@ -1482,15 +1637,13 @@ export class CountryIntelManager implements AppModule {
     return {
       criticalNews,
       protests,
-      militaryFlights,
-      militaryVessels,
-      militaryFlightsInCountry,
-      militaryVesselsInCountry,
+      ...military,
       outages,
       aisDisruptions: signalTypeCounts.aisDisruptions,
       satelliteFires: signalTypeCounts.satelliteFires,
       radiationAnomalies: signalTypeCounts.radiationAnomalies,
-      temporalAnomalies: signalTypeCounts.temporalAnomalies > 0 ? signalTypeCounts.temporalAnomalies : globalTemporalAnomalies,
+      temporalAnomalies: clustersAvailable && hasTemporalBaselineSnapshot() ? signalTypeCounts.temporalAnomalies : null,
+      globalTemporalAnomalies: clustersAvailable && hasTemporalBaselineSnapshot() ? globalTemporalAnomalies : null,
       cyberThreats,
       earthquakes,
       displacementOutflow: ciiData?.displacementOutflow ?? 0,
@@ -1498,6 +1651,7 @@ export class CountryIntelManager implements AppModule {
       conflictEvents: ciiData?.conflicts?.length ?? 0,
       activeStrikes,
       orefSirens,
+      ukraineSirens,
       orefHistory24h,
       aviationDisruptions,
       travelAdvisories,
@@ -1510,6 +1664,30 @@ export class CountryIntelManager implements AppModule {
     };
   }
 
+  /**
+   * Airport closures and severe or major disruptions in this country. The
+   * flight-delay cache is filled only while the Aviation map layer is on, so a
+   * brief opened with the layer off reads the same bootstrap snapshot through
+   * the aviation service instead of reporting zero. The read is bounded: the
+   * brief waits on these signals before it shows.
+   */
+  private async countryAviationDisruptions(code: string, country: string): Promise<AirportDelayAlert[]> {
+    let delays = this.ctx.intelligenceCache.flightDelays;
+    if (!delays) {
+      try {
+        const { fetchFlightDelays } = await import('@/services/aviation');
+        delays = await withTimeout(fetchFlightDelays(), AVIATION_SIGNAL_TIMEOUT_MS, 'country-aviation-disruptions');
+      } catch (err) {
+        console.warn('[CountryBrief] airport disruptions unavailable:', err);
+        return [];
+      }
+    }
+    const countryLower = country.toLowerCase();
+    const hasGeoShape = hasCountryGeometry(code) || !!CountryIntelManager.COUNTRY_BOUNDS[code];
+    return delays.filter(d => isBriefAviationDisruption(d)
+      && (hasGeoShape ? this.isInCountry(d.lat, d.lon, code) : d.country?.toLowerCase() === countryLower));
+  }
+
   private newsSeverityRank(item: NewsItem): number {
     const level = item.threat?.level;
     if (level === 'critical') return 5;
@@ -1520,77 +1698,115 @@ export class CountryIntelManager implements AppModule {
     return 1;
   }
 
-  private async buildSignalDetails(code: string): Promise<CountryDeepDiveSignalDetails> {
-    const cluster = (await getSignalAggregator()).getCountryClusters().find((entry) => entry.country === code);
-    if (!cluster) {
-      return { critical: 0, high: 0, medium: 0, low: 0, recentHigh: [] };
-    }
-
-    const details: CountryDeepDiveSignalDetails = {
-      critical: 0,
-      high: 0,
-      medium: 0,
-      low: 0,
-      recentHigh: [],
-    };
-
-    const rankedSignals = [...cluster.signals]
-      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-
-    for (const signal of rankedSignals) {
-      const severity = this.normalizeSignalSeverity(signal.type, signal.severity);
-      if (severity === 'critical') details.critical += 1;
-      else if (severity === 'high') details.high += 1;
-      else if (severity === 'medium') details.medium += 1;
-      else details.low += 1;
-    }
-
-    details.recentHigh = rankedSignals
-      .map((signal) => ({
-        type: this.mapSignalType(signal.type),
-        severity: this.normalizeSignalSeverity(signal.type, signal.severity),
-        description: signal.title,
-        timestamp: signal.timestamp,
-      }))
-      .filter((signal) => signal.severity === 'critical' || signal.severity === 'high')
-      .slice(0, 3);
-
-    return details;
+  private async buildSignalDetails(code: string): Promise<CountryDeepDiveSignalDetails | null> {
+    const value = await this.loadQualifiedCountrySignals(code);
+    return value.details;
   }
 
-  private buildMilitarySummary(code: string, country: string): CountryDeepDiveMilitarySummary {
-    const hasGeoShape = hasCountryGeometry(code) || !!CountryIntelManager.COUNTRY_BOUNDS[code];
-    const flights = this.ctx.intelligenceCache.military?.flights ?? [];
-    const vessels = this.ctx.intelligenceCache.military?.vessels ?? [];
+  private getQualifiedMilitaryCounts(code: string): Pick<CountrySignalCounts, MilitarySignalField> {
+    const owner = this.qualifiedMilitarySummary;
+    return owner?.code === code && owner.page === this.ctx.countryBriefPage
+      ? owner.signalCounts
+      : { militaryFlights: null, militaryFlightsInCountry: null, militaryVessels: null, militaryVesselsInCountry: null };
+  }
 
-    const flightsInCountry = flights.filter((flight) =>
-      hasGeoShape ? this.isInCountry(flight.lat, flight.lon, code) : this.sameCountry(code, country, flight.operatorCountry)
-    );
-    const ownFlights = flightsInCountry.filter((flight) => this.sameCountry(code, country, flight.operatorCountry)).length;
-    const foreignFlights = Math.max(0, flightsInCountry.length - ownFlights);
+  private async loadQualifiedCountrySignals(code: string): Promise<QualifiedCountrySignals> {
+    const page = this.ctx.countryBriefPage;
+    if (!page || !page.isVisible() || page.getCode() !== code) throw new DOMException('Country view changed', 'AbortError');
+    const signal = page.signal;
+    const country = page.getName() ?? CountryIntelManager.resolveCountryName(code);
+    const presentation = this.currentCountryPresentation;
+    const revision = presentation?.refreshGeneration;
+    if (!this.qualifiedMilitary || this.qualifiedMilitary.code !== code || this.qualifiedMilitary.page !== page || this.qualifiedMilitary.signal !== signal || this.qualifiedMilitary.revision !== revision || this.qualifiedMilitary.presentation !== presentation) {
+      if (this.qualifiedSignals?.countryCode !== code) this.qualifiedSignals = null;
+      const promise = loadHostCountryMilitaryActivity(this.qualifiedSource, code, country, signal);
+      const request = { code, page, signal, presentation, revision, promise };
+      this.qualifiedMilitary = request;
+      const current = () => this.qualifiedMilitary === request && !signal.aborted && !this.ctx.isDestroyed
+        && this.ctx.countryBriefPage === page && page.signal === signal && page.isVisible() && page.getCode() === code
+        && this.currentCountryPresentation === presentation && revision === presentation?.refreshGeneration;
+      const publish = (summary: CountryDeepDiveMilitarySummary, counts: Pick<CountrySignalCounts, MilitarySignalField>, denied: readonly MilitarySignalField[]) => {
+        if (!current()) return;
+        const owner = this.qualifiedMilitarySummary;
+        const prior = owner?.code === code && owner.page === page ? owner : null;
+        const next = { ...counts };
+        for (const field of denied) next[field] = null;
+        const recovered = recoverCountrySignals(countrySignalsFromMilitary(code, next), prior ? countrySignalsFromMilitary(code, prior.signalCounts) : null, denied);
+        const retained = recovered.notes.length > 0;
+        const flightDenied = denied.includes('militaryFlights') || denied.includes('militaryFlightsInCountry');
+        const vesselDenied = denied.includes('militaryVessels') || denied.includes('militaryVesselsInCountry');
+        const foreignFlights = flightDenied ? null : summary.foreignFlights ?? (retained ? prior?.value.foreignFlights ?? null : null);
+        const retainCombinedPresence = retained && !denied.length && Object.values(next).every(count => count === null);
+        const value = { ...summary,
+          ownFlights: flightDenied ? null : summary.ownFlights ?? (retained ? prior?.value.ownFlights ?? null : null),
+          foreignFlights,
+          nearbyVessels: vesselDenied ? null : summary.nearbyVessels ?? (retained ? prior?.value.nearbyVessels ?? null : null),
+          foreignPresence: summary.foreignPresence === true || (foreignFlights ?? 0) > 0 ? true
+            : denied.length ? null : summary.foreignPresence ?? (retainCombinedPresence ? prior?.value.foreignPresence ?? null : null),
+          coverage: retained || denied.length ? 'partial' as const : summary.coverage,
+          coverageNotes: [...new Set([...(summary.coverageNotes ?? []), ...(retained ? prior?.value.coverageNotes ?? [] : []), ...recovered.notes])],
+        };
+        const signalCounts = { militaryFlights: recovered.signals.militaryFlights, militaryFlightsInCountry: recovered.signals.militaryFlightsInCountry,
+          militaryVessels: recovered.signals.militaryVessels, militaryVesselsInCountry: recovered.signals.militaryVesselsInCountry };
+        this.qualifiedMilitarySummary = { code, page, value, signalCounts };
+        page.updateMilitaryActivity?.(value);
+        const latest = page.getSignalCounts?.();
+        if (latest) page.updateSignals?.({ ...latest, ...signalCounts }, value.coverageNotes);
+      };
+      void promise.then(summary => publish(summary, summary.signalCounts, summary.deniedSignalFields), error => {
+        publish({ ownFlights: null, foreignFlights: null, nearbyVessels: null, nearestBases: projectCountryMilitaryActivity(code, country, null, null).nearestBases, foreignPresence: null,
+          coverage: 'partial', coverageNotes: ['Military observations could not be loaded. Retry or refresh to recover them.'] },
+        { militaryFlights: null, militaryFlightsInCountry: null, militaryVessels: null, militaryVesselsInCountry: null },
+        error instanceof CountrySectionError && error.state === 'locked' ? ['militaryFlights', 'militaryFlightsInCountry', 'militaryVessels', 'militaryVesselsInCountry'] : []);
+      });
+    }
+    const request = this.qualifiedMilitary;
+    const previous = this.qualifiedSignals;
+    const { loadQualifiedCountrySignals } = await import('@/services/country-signal-projection');
+    signal.throwIfAborted();
+    const value = await loadQualifiedCountrySignals(this.qualifiedSource, code, signal, request.promise, previous);
+    if (this.qualifiedMilitary === request && !signal.aborted && !this.ctx.isDestroyed && this.ctx.countryBriefPage === page
+      && page.signal === signal && page.isVisible() && page.getCode() === code && this.currentCountryPresentation === presentation && revision === presentation?.refreshGeneration) {
+      this.qualifiedSignals = value;
+    }
+    return value;
+  }
 
-    const vesselsInCountry = vessels.filter((vessel) =>
-      hasGeoShape ? this.isInCountry(vessel.lat, vessel.lon, code) : this.sameCountry(code, country, vessel.operatorCountry)
-    );
-    const foreignVessels = vesselsInCountry.filter((vessel) => !this.sameCountry(code, country, vessel.operatorCountry)).length;
+  selectCountryMilitary(code: string, country: string) {
+    const cached = this.ctx.intelligenceCache.military;
+    const flightState = cached?.flightDataState;
+    const vesselState = cached?.vesselDataState;
+    const flights = flightState && flightState.mode !== 'unavailable' ? cached!.flights : null;
+    const vessels = vesselState && vesselState.mode !== 'unavailable' ? cached!.vessels : null;
+    const flightConfirmed = flightState?.mode === 'live' && !flightState.offline;
+    const vesselConfirmed = vesselState?.mode === 'live' && !vesselState.offline && cached?.vesselNegativeEvidenceConfirmed === true;
+    const summary = projectCountryMilitaryActivity(code, country, flights, vessels);
+    const signalCounts = projectCountryMilitarySignalCounts(code, flights, vessels);
+    if (!flightConfirmed) {
+      if (summary.ownFlights === 0) summary.ownFlights = null;
+      if (summary.foreignFlights === 0) summary.foreignFlights = null;
+      if (signalCounts.militaryFlights === 0) signalCounts.militaryFlights = null;
+      if (signalCounts.militaryFlightsInCountry === 0) signalCounts.militaryFlightsInCountry = null;
+    }
+    if (!vesselConfirmed) {
+      if (summary.nearbyVessels === 0) summary.nearbyVessels = null;
+      if (signalCounts.militaryVessels === 0) signalCounts.militaryVessels = null;
+      if (signalCounts.militaryVesselsInCountry === 0) signalCounts.militaryVesselsInCountry = null;
+    }
+    if (summary.foreignPresence === false && (!flightConfirmed || !vesselConfirmed)) summary.foreignPresence = null;
+    const coverageNotes = [flightConfirmed
+      ? 'Flight counts use the current supplied sample. Country-empty observations are zero.'
+      : flights
+        ? 'Flight counts are previous cached observations. A previous empty sample does not confirm current absence.'
+        : 'Military flight observations unavailable or unconfirmed. This is not zero activity.',
+      ...(cached?.vesselCoverageNotes ?? []),
+      ...(vesselConfirmed ? [] : ['Military vessel coverage is partial, unavailable or cached. Positive observations remain supported; current absence is unconfirmed.']),
+    ];
+    return { signalCounts, summary: { ...summary, coverageNotes, coverage: flightConfirmed && vesselConfirmed ? 'complete' as const : 'partial' as const } };
+  }
 
-    const centroid = getCountryCentroid(code, CountryIntelManager.COUNTRY_BOUNDS);
-    const nearbyBases = centroid
-      ? getNearbyInfrastructure(centroid.lat, centroid.lon, ['base']).slice(0, 3).map((base) => ({
-        id: base.id,
-        name: base.name,
-        distanceKm: base.distanceKm,
-        country: getCachedMilitaryBases().find((entry) => entry.id === base.id)?.country,
-      }))
-      : [];
-
-    return {
-      ownFlights,
-      foreignFlights,
-      nearbyVessels: vesselsInCountry.length,
-      nearestBases: nearbyBases,
-      foreignPresence: foreignFlights > 0 || foreignVessels > 0,
-    };
+  private buildMilitarySummary(code: string, _country: string): CountryDeepDiveMilitarySummary {
+    return this.qualifiedMilitarySummary?.code === code && this.qualifiedMilitarySummary.page === this.ctx.countryBriefPage ? this.qualifiedMilitarySummary.value : { ownFlights: null, foreignFlights: null, nearbyVessels: null, nearestBases: [], foreignPresence: null, coverage: 'partial', coverageNotes: ['Qualified country military observations are loading.'] };
   }
 
   private buildEconomicIndicators(
@@ -1629,7 +1845,7 @@ export class CountryIntelManager implements AppModule {
         label: 'Instability Regime',
         value: `${score.score}/100 (${score.level})`,
         trend,
-        source: 'CII',
+        source: 'Country Instability Index',
       });
     }
 
@@ -1658,49 +1874,6 @@ export class CountryIntelManager implements AppModule {
     return indicators.slice(0, 6);
   }
 
-  private sameCountry(code: string, country: string, raw: string | undefined): boolean {
-    if (!raw) return false;
-    const normalized = raw.trim();
-    if (!normalized) return false;
-
-    const upper = normalized.toUpperCase();
-    if (upper === code) return true;
-    if (upper.length === 3) {
-      const iso2 = iso3ToIso2Code(upper);
-      if (iso2 === code) return true;
-    }
-
-    const fromName = nameToCountryCode(normalized.toLowerCase());
-    if (fromName === code) return true;
-
-    const countryLower = country.toLowerCase();
-    const rawLower = normalized.toLowerCase();
-    return rawLower === countryLower || CountryIntelManager.countryTermIndex(rawLower, countryLower) !== -1;
-  }
-
-  private mapSignalType(type: string): CountryDeepDiveSignalDetails['recentHigh'][number]['type'] {
-    if (type === 'military_flight' || type === 'military_vessel') return 'MILITARY';
-    if (type === 'protest') return 'PROTEST';
-    if (type === 'internet_outage') return 'OUTAGE';
-    if (type === 'satellite_fire') return 'DISASTER';
-    if (type === 'radiation_anomaly') return 'DISASTER';
-    if (type === 'ais_disruption') return 'OUTAGE';
-    if (type === 'active_strike') return 'MILITARY';
-    if (type === 'temporal_anomaly') return 'CYBER';
-    return 'OTHER';
-  }
-
-  private normalizeSignalSeverity(
-    type: string,
-    severity: 'low' | 'medium' | 'high',
-  ): CountryDeepDiveSignalDetails['recentHigh'][number]['severity'] {
-    if (type === 'active_strike' && severity === 'high') return 'critical';
-    if (type === 'radiation_anomaly' && severity === 'high') return 'critical';
-    if (severity === 'high') return 'high';
-    if (severity === 'medium') return 'medium';
-    return 'low';
-  }
-
   async openCountryStory(code: string, name: string): Promise<void> {
     if (!dataFreshness.hasSufficientData() || this.ctx.latestClusters.length === 0) {
       this.showToast('Data still loading — try again in a moment');
@@ -1708,8 +1881,13 @@ export class CountryIntelManager implements AppModule {
     }
     const posturePanel = this.ctx.panels['strategic-posture'] as StrategicPosturePanel | undefined;
     const postures = posturePanel?.getPostures() || [];
-    const aggregator = await getSignalAggregator();
-    const signals = await this.getCountrySignals(code, name);
+    // getCountrySignals waits on the aggregator chunk too, but it also starts
+    // the aviation read; awaiting both together lets that read overlap.
+    const [aggregator, countrySignals] = await Promise.all([
+      getSignalAggregator(),
+      this.getCountrySignals(code, name),
+    ]);
+    const signals = { ...countrySignals, ...this.selectCountryMilitary(code, name).signalCounts };
     const cluster = aggregator.getCountryClusters().find(c => c.country === code);
     const regional = aggregator.getRegionalConvergence().filter(r => r.countries.includes(code));
     const convergence = cluster ? {
@@ -1725,13 +1903,7 @@ export class CountryIntelManager implements AppModule {
   }
 
   showToast(msg: string): void {
-    document.querySelector('.toast-notification')?.remove();
-    const el = document.createElement('div');
-    el.className = 'toast-notification';
-    el.textContent = msg;
-    document.body.appendChild(el);
-    requestAnimationFrame(() => el.classList.add('visible'));
-    setTimeout(() => { el.classList.remove('visible'); setTimeout(() => el.remove(), 300); }, 3000);
+    showGlobalToast(msg, 3000);
   }
 
   private getCountryStrikes(code: string, hasGeoShape: boolean): typeof this.ctx.intelligenceCache.iranEvents & object {
@@ -1746,105 +1918,47 @@ export class CountryIntelManager implements AppModule {
   }
 
   private isInCountry(lat: number, lon: number, code: string): boolean {
-    const precise = isCoordinateInCountry(lat, lon, code);
-    if (precise === true) return true;
-    // When precise geometry returns false (coastal/polygon precision) or null (not loaded),
-    // fall through to bounding box — matches CII's coordsToBoundsCountry fallback
-    const b = CountryIntelManager.COUNTRY_BOUNDS[code];
-    if (!b) return false;
-    return lat >= b.s && lat <= b.n && lon >= b.w && lon <= b.e;
+    return isCountryActivityCoordinate(lat, lon, code);
   }
 
-  // Near = bounding-box padded by ~2° (~220 km). Captures vessels/aircraft in
-  // adjacent waters/airspace so the risk chip reflects proximity, not just
-  // strict territory. See issue #2972 bug 2.
-  private static readonly NEAR_BUFFER_DEG = 2;
-  private isNearCountry(lat: number, lon: number, code: string): boolean {
-    if (this.isInCountry(lat, lon, code)) return true;
-    const b = CountryIntelManager.COUNTRY_BOUNDS[code];
-    if (!b) return false;
-    const pad = CountryIntelManager.NEAR_BUFFER_DEG;
-    return lat >= b.s - pad && lat <= b.n + pad && lon >= b.w - pad && lon <= b.e + pad;
-  }
+  static COUNTRY_BOUNDS = COUNTRY_ACTIVITY_BOUNDS;
 
-  static COUNTRY_BOUNDS: Record<string, { n: number; s: number; e: number; w: number }> = {
-    ...ME_STRIKE_BOUNDS,
-    CN: { n: 53.6, s: 18.2, e: 134.8, w: 73.5 }, TW: { n: 25.3, s: 21.9, e: 122, w: 120 },
-    JP: { n: 45.5, s: 24.2, e: 153.9, w: 122.9 }, KR: { n: 38.6, s: 33.1, e: 131.9, w: 124.6 },
-    KP: { n: 43.0, s: 37.7, e: 130.7, w: 124.2 }, IN: { n: 35.5, s: 6.7, e: 97.4, w: 68.2 },
-    PK: { n: 37, s: 24, e: 77, w: 61 }, AF: { n: 38.5, s: 29.4, e: 74.9, w: 60.5 },
-    UA: { n: 52.4, s: 44.4, e: 40.2, w: 22.1 }, RU: { n: 82, s: 41.2, e: 180, w: 19.6 },
-    BY: { n: 56.2, s: 51.3, e: 32.8, w: 23.2 }, PL: { n: 54.8, s: 49, e: 24.1, w: 14.1 },
-    EG: { n: 31.7, s: 22, e: 36.9, w: 25 }, LY: { n: 33, s: 19.5, e: 25, w: 9.4 },
-    SD: { n: 22, s: 8.7, e: 38.6, w: 21.8 }, US: { n: 49, s: 24.5, e: -66.9, w: -125 },
-    GB: { n: 58.7, s: 49.9, e: 1.8, w: -8.2 }, DE: { n: 55.1, s: 47.3, e: 15.0, w: 5.9 },
-    FR: { n: 51.1, s: 41.3, e: 9.6, w: -5.1 }, TR: { n: 42.1, s: 36, e: 44.8, w: 26 },
-    BR: { n: 5.3, s: -33.8, e: -34.8, w: -73.9 },
-  };
-
-  static COUNTRY_ALIASES: Record<string, string[]> = {
-    IL: ['israel', 'israeli', 'gaza', 'hamas', 'hezbollah', 'netanyahu', 'idf', 'west bank', 'tel aviv', 'jerusalem'],
-    IR: ['iran', 'iranian', 'tehran', 'persian', 'irgc', 'khamenei'],
-    RU: ['russia', 'russian', 'moscow', 'kremlin', 'putin', 'ukraine war'],
-    UA: ['ukraine', 'ukrainian', 'kyiv', 'zelensky', 'zelenskyy'],
-    CN: ['china', 'chinese', 'beijing', 'taiwan strait', 'south china sea', 'xi jinping'],
-    TW: ['taiwan', 'taiwanese', 'taipei'],
-    KP: ['north korea', 'pyongyang', 'kim jong'],
-    KR: ['south korea', 'seoul'],
-    SA: ['saudi', 'riyadh', 'mbs'],
-    SY: ['syria', 'syrian', 'damascus', 'assad'],
-    YE: ['yemen', 'houthi', 'sanaa'],
-    IQ: ['iraq', 'iraqi', 'baghdad'],
-    AF: ['afghanistan', 'afghan', 'kabul', 'taliban'],
-    PK: ['pakistan', 'pakistani', 'islamabad'],
-    IN: ['india', 'indian', 'new delhi', 'modi'],
-    EG: ['egypt', 'egyptian', 'cairo', 'suez'],
-    LB: ['lebanon', 'lebanese', 'beirut'],
-    TR: ['turkey', 'turkish', 'ankara', 'erdogan', 'türkiye'],
-    US: ['united states', 'american', 'washington', 'pentagon', 'white house'],
-    GB: ['united kingdom', 'british', 'london', 'uk '],
-    BR: ['brazil', 'brazilian', 'brasilia', 'lula', 'bolsonaro'],
-    AE: ['united arab emirates', 'uae', 'emirati', 'dubai', 'abu dhabi'],
-  };
-
-  private static otherCountryTermsCache: Map<string, string[]> = new Map();
+  // The alias table and the matching rules moved to
+  // shared/country-headline-match.ts (#7526) so the country-coverage RPC can
+  // match headlines the way this panel does — server/ may not import src/app/.
+  // These stay as static delegates so no call site changed.
+  static readonly COUNTRY_ALIASES: Record<string, string[]> = COUNTRY_ALIASES;
 
   static escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return escapeRegExp(value);
   }
 
   static countryTermIndex(text: string, term: string): number {
-    const normalizedTerm = term.trim().toLowerCase();
-    if (!normalizedTerm) return -1;
-    const match = new RegExp(`(^|[^a-z0-9])${CountryIntelManager.escapeRegExp(normalizedTerm)}(?=$|[^a-z0-9])`, 'i').exec(text);
-    return match ? match.index + (match[1] ?? '').length : -1;
+    return countryTermIndex(text, term);
   }
 
   static firstMentionPosition(text: string, terms: string[]): number {
-    let earliest = Infinity;
-    for (const term of terms) {
-      const idx = CountryIntelManager.countryTermIndex(text, term);
-      if (idx !== -1 && idx < earliest) earliest = idx;
-    }
-    return earliest;
+    return firstMentionPosition(text, terms);
   }
 
   static getOtherCountryTerms(code: string): string[] {
-    const cached = CountryIntelManager.otherCountryTermsCache.get(code);
-    if (cached) return cached;
+    return getOtherCountryTerms(code);
+  }
 
-    const dedup = new Set<string>();
-    Object.entries(CountryIntelManager.COUNTRY_ALIASES).forEach(([countryCode, aliases]) => {
-      if (countryCode === code) return;
-      aliases.forEach((alias) => {
-        const normalized = alias.toLowerCase();
-        if (normalized.trim().length > 0) dedup.add(normalized);
-      });
-    });
+  static isCountryHeadline(title: string, country: string, code: string): boolean {
+    return isCountryHeadline(title, country, code);
+  }
 
-    const terms = [...dedup];
-    CountryIntelManager.otherCountryTermsCache.set(code, terms);
-    return terms;
+  static isCountryMentioned(title: string, country: string, code: string): boolean {
+    return isCountryMentioned(title, country, code);
+  }
+
+  static getCountryHeadlineNames(country: string, code: string): string[] {
+    return getCountryHeadlineNames(country, code);
+  }
+
+  static getCountryHeadlineContextTerms(code: string): string[] {
+    return getCountryHeadlineContextTerms(code);
   }
 
   static resolveCountryName(code: string): string {
@@ -1864,10 +1978,7 @@ export class CountryIntelManager implements AppModule {
   }
 
   static getCountrySearchTerms(country: string, code: string): string[] {
-    const aliases = CountryIntelManager.COUNTRY_ALIASES[code];
-    if (aliases) return aliases;
-    if (/^[A-Z]{2}$/i.test(country.trim())) return [];
-    return [country.toLowerCase()];
+    return getCountrySearchTerms(country, code);
   }
 
   static toFlagEmoji(code: string): string {

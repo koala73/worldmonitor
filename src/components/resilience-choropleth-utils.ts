@@ -1,5 +1,4 @@
 import type { ResilienceRankingItem } from '@/services/resilience';
-import type { MapLayers } from '@/types';
 import { getResilienceVisualLevel, hasScoredResilienceOverall } from './resilience-widget-utils';
 
 export type ResilienceChoroplethLevel = 'very_low' | 'low' | 'moderate' | 'high' | 'very_high' | 'insufficient_data';
@@ -91,26 +90,4 @@ export function buildResilienceChoroplethMap(
   return scores;
 }
 
-type ChoroplethToggleState = Pick<MapLayers, 'ciiChoropleth' | 'resilienceScore'>;
-
-export function normalizeExclusiveChoropleths(
-  layers: MapLayers,
-  previousLayers?: ChoroplethToggleState | null,
-): MapLayers {
-  if (!layers.resilienceScore || !layers.ciiChoropleth) {
-    return { ...layers };
-  }
-
-  const resilienceJustEnabled = layers.resilienceScore && !(previousLayers?.resilienceScore ?? false);
-  const ciiJustEnabled = layers.ciiChoropleth && !(previousLayers?.ciiChoropleth ?? false);
-
-  if (resilienceJustEnabled && !ciiJustEnabled) {
-    return { ...layers, ciiChoropleth: false };
-  }
-  if (ciiJustEnabled && !resilienceJustEnabled) {
-    return { ...layers, resilienceScore: false };
-  }
-
-  // Both newly enabled (e.g. bookmark restore): CII is the established layer, keep it
-  return { ...layers, resilienceScore: false };
-}
+export { normalizeExclusiveChoropleths } from './exclusive-choropleths';

@@ -2,8 +2,11 @@
 //
 // Shape contract: one Redis payload at resilience:food-stocks:v1 keyed by ISO-2
 // (plus `_world`). Each country holds per-commodity balances whose clock is the
-// marketing-year label, never a calendar year. FAOSTAT may fill production for
-// countries PSD does not cover; it never overwrites PSD and never invents stocks.
+// marketing-year label, never a calendar year. FAOSTAT Food Balances may fill a
+// production and domestic-supply pair when PSD has no complete country balance
+// and no valid USDA stock evidence. The fallback never invents stocks.
+
+import { GDELT_FIPS_TO_ISO2 } from './_gdelt-country-codes.mjs';
 
 export const FOOD_STOCKS_CANONICAL_KEY = 'resilience:food-stocks:v1';
 export const FOOD_STOCKS_WORLD_KEY = '_world';
@@ -19,12 +22,12 @@ export const FOOD_STOCKS_MAX_CONTENT_AGE_MIN = 120 * 24 * 60;
 export const FOOD_STOCKS_TTL_SECONDS = 90 * 24 * 3600;
 
 export const PSD_COMMODITIES = {
-  wheat: { slug: 'wheat', code: '0410000', name: 'Wheat', unit: '1000 MT', faostatItem: 15 },
-  corn: { slug: 'corn', code: '0440000', name: 'Corn', unit: '1000 MT', faostatItem: 56 },
-  rice: { slug: 'rice', code: '0422110', name: 'Rice, Milled', unit: '1000 MT', faostatItem: 27 },
-  soybeans: { slug: 'soybeans', code: '2222000', name: 'Oilseed, Soybean', unit: '1000 MT', faostatItem: 236 },
-  barley: { slug: 'barley', code: '0430000', name: 'Barley', unit: '1000 MT', faostatItem: 44 },
-  palmOil: { slug: 'palmOil', code: '4243000', name: 'Oil, Palm', unit: '1000 MT', faostatItem: 257 },
+  wheat: { slug: 'wheat', code: '0410000', name: 'Wheat', unit: '1000 MT', faostatBalanceItem: 2511 },
+  corn: { slug: 'corn', code: '0440000', name: 'Corn', unit: '1000 MT', faostatBalanceItem: 2514 },
+  rice: { slug: 'rice', code: '0422110', name: 'Rice, Milled', unit: '1000 MT', faostatBalanceItem: 2807 },
+  soybeans: { slug: 'soybeans', code: '2222000', name: 'Oilseed, Soybean', unit: '1000 MT', faostatBalanceItem: 2555 },
+  barley: { slug: 'barley', code: '0430000', name: 'Barley', unit: '1000 MT', faostatBalanceItem: 2513 },
+  palmOil: { slug: 'palmOil', code: '4243000', name: 'Oil, Palm', unit: '1000 MT', faostatBalanceItem: 2577 },
 };
 
 export const PSD_ATTRIBUTES = {
@@ -73,12 +76,50 @@ export function parseMarketingYearStart(label) {
   return Number.isInteger(start) ? start : null;
 }
 
+// USDA FAS PSD uses FIPS 10-4 country codes plus legacy FIPS codes retained in
+// PSD (Benin=DM, Guinea=GU, Panama=PN, Serbia=RB, Zimbabwe=RH, UAE=TC,
+// Falkland Islands=FA, U.S. Virgin Islands=VO). Regional aggregates (E4 EU) and
+// historical/catch-all codes (ZZ Other, UR USSR) are intentionally absent so
+// normalizePsdCountryCode drops them rather than storing non-ISO keys.
+const USDA_PSD_LEGACY_FIPS_OVERRIDES = {
+  DM: 'BJ',
+  FA: 'FK',
+  GU: 'GN',
+  PN: 'PA',
+  RB: 'RS',
+  RH: 'ZW',
+  TC: 'AE',
+  VO: 'VI',
+};
+
+export const USDA_PSD_COUNTRY_TO_ISO2 = Object.freeze({
+  ...GDELT_FIPS_TO_ISO2,
+  ...USDA_PSD_LEGACY_FIPS_OVERRIDES,
+});
+
 export function normalizePsdCountryCode(code) {
   const raw = String(code ?? '').trim();
   if (!raw) return null;
   const upper = raw.toUpperCase();
   // Live api.fas.usda.gov world rows use "00"; older fixtures and mocks use 0 / "0".
   if (upper === 'WORLD' || upper === 'WLD' || /^0+$/.test(raw)) return FOOD_STOCKS_WORLD_KEY;
+  if (Object.hasOwn(USDA_PSD_COUNTRY_TO_ISO2, upper)) return USDA_PSD_COUNTRY_TO_ISO2[upper];
+  return null;
+}
+
+function normalizeIso2CountryCode(code) {
+  const raw = String(code ?? '').trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  if (/^[A-Z]{2}$/.test(upper)) return upper;
+  return null;
+}
+
+function normalizeSnapshotCountryCode(code) {
+  const raw = String(code ?? '').trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  if (upper === 'WORLD' || upper === 'WLD' || upper === '_WORLD') return FOOD_STOCKS_WORLD_KEY;
   if (/^[A-Z]{2}$/.test(upper)) return upper;
   return null;
 }
@@ -228,54 +269,63 @@ function faostatRows(input) {
 }
 
 /**
- * Add FAOSTAT production for countries PSD missed. A null/Error fill is a
- * no-op so a failed FAOSTAT stage cannot damage the PSD snapshot.
+ * Add one FAOSTAT Food Balances pair when PSD has no complete country balance
+ * and no valid USDA stock evidence. A PSD row with finite endingStocks or
+ * stocksToUseRatio is kept even if production is missing. A null or Error fill
+ * is a no-op, so a failed FAOSTAT stage cannot damage the PSD snapshot.
  *
  * @param {Array<Record<string, unknown>>} psdRecords
  * @param {Array<Record<string, unknown>> | Error | null} faostatRecords
  * @param {{ commodity: string }} opts
  */
-export function applyFaostatProductionFill(psdRecords, faostatRecords, opts) {
-  const base = Array.isArray(psdRecords) ? psdRecords.slice() : [];
+export function applyFaostatFoodBalanceFill(psdRecords, faostatRecords, opts) {
+  let base = Array.isArray(psdRecords) ? psdRecords.slice() : [];
   const fill = faostatRows(faostatRecords);
   if (!fill) return base;
 
   const commodity = opts?.commodity;
-  const covered = new Set(
-    base.filter((rec) => rec.commodity === commodity).map((rec) => rec.countryCode),
+  const protectedPsd = new Set(
+    base
+      .filter((rec) => rec.commodity === commodity
+        && ((Number.isFinite(rec.production)
+          && rec.production >= 0
+          && Number.isFinite(rec.consumption)
+          && rec.consumption > 0)
+          || Number.isFinite(rec.endingStocks)
+          || Number.isFinite(rec.stocksToUseRatio)))
+      .map((rec) => rec.countryCode),
   );
-  const fallbackYear = base
-    .filter((rec) => rec.commodity === commodity)
-    .map((rec) => rec.marketingYear)
-    .sort()
-    .at(-1) ?? formatMarketingYear(new Date().getUTCFullYear() - 1);
+
+  const replacements = new Map();
 
   for (const row of fill) {
-    const countryCode = normalizePsdCountryCode(row?.countryCode);
+    const countryCode = normalizeIso2CountryCode(row?.countryCode);
     const rowCommodity = row?.commodity || commodity;
     if (!countryCode || rowCommodity !== commodity) continue;
-    if (covered.has(countryCode)) continue;
-    const production = finiteOrNull(Number(row?.production));
-    if (production == null) continue;
-    covered.add(countryCode);
-    base.push({
+    if (protectedPsd.has(countryCode)) continue;
+    const production = finiteOrNull(row?.production);
+    const consumption = finiteOrNull(row?.consumption);
+    const marketingYear = formatMarketingYear(row?.calendarYear);
+    if (production == null || production < 0 || consumption == null || consumption <= 0 || !marketingYear) continue;
+    replacements.set(countryCode, {
       countryCode,
       commodity,
-      marketingYear:
-        formatMarketingYear(row?.marketingYear)
-        || formatMarketingYear(row?.calendarYear)
-        || fallbackYear,
+      marketingYear,
       production,
-      consumption: null,
+      consumption,
       imports: null,
       exports: null,
       endingStocks: null,
       stocksToUseRatio: null,
-      totalUse: 0,
+      totalUse: consumption,
       unit: PSD_COMMODITIES[commodity]?.unit ?? '1000 MT',
       source: 'faostat',
     });
   }
+
+  if (replacements.size === 0) return base;
+  base = base.filter((rec) => rec.commodity !== commodity || !replacements.has(rec.countryCode));
+  base.push(...replacements.values());
   return base;
 }
 
@@ -339,7 +389,7 @@ export function assembleFoodStocksSnapshot(records) {
   /** @type {Map<string, Record<string, ReturnType<typeof toCommodityPayload>>>} */
   const byCountry = new Map();
   for (const rec of records) {
-    const countryCode = normalizePsdCountryCode(rec.countryCode) || rec.countryCode;
+    const countryCode = normalizeSnapshotCountryCode(rec.countryCode);
     if (!countryCode || !rec.commodity || !rec.marketingYear) continue;
     if (!byCountry.has(countryCode)) byCountry.set(countryCode, {});
     const existing = byCountry.get(countryCode)[rec.commodity];
@@ -388,7 +438,7 @@ export function marketingYearEndMs(label, commoditySlug) {
  *    docs/solutions/design-patterns/multi-source-freshness-clock-must-reduce-with-min.md
  *    describes ("which single upstream can stop publishing without changing
  *    newestItemAt?").
- *  - `_world` only, because it is provably PSD-sourced: applyFaostatProductionFill
+ *  - `_world` only, because it is provably PSD-sourced: applyFaostatFoodBalanceFill
  *    skips already-covered countries and resolveIso2 has no WORLD mapping, so no
  *    FAOSTAT row can normalize into it. FAOSTAT rows carry a marketing year
  *    derived from a CALENDAR year 1-3 years back, so reducing over the whole

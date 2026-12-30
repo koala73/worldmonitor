@@ -1,43 +1,51 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cache_bounds;
+mod clerk_relay;
+mod desktop_sign_in;
+#[cfg(target_os = "linux")]
+mod webkit_sandbox;
 
 use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use hmac::{Hmac, Mac};
 use keyring::Entry;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::Sha256;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use cache_bounds::validate_cache_write_sizes;
+use clerk_relay::{ClerkClientToken, ClerkFapiRequest, ClerkFapiResponse};
 
 const DEFAULT_LOCAL_API_PORT: u16 = 46123;
 const SIDECAR_PORT_RECOVERY_TIMEOUT_MS: u64 = 30_000;
 const MAX_LOCAL_API_PROXY_BYTES: usize = 16 * 1024 * 1024;
 const KEYRING_SERVICE: &str = "world-monitor";
+const SECRETS_VAULT_KEYRING_ACCOUNT: &str = "secrets-vault";
+const CLERK_CLIENT_KEYRING_ACCOUNT: &str = "clerk-client";
+const CLERK_RELAY_WINDOWS: [&str; 1] = ["main"];
 const LOCAL_API_LOG_FILE: &str = "local-api.log";
 const DESKTOP_LOG_FILE: &str = "desktop.log";
 const MENU_FILE_SETTINGS_ID: &str = "file.settings";
 const MENU_HELP_GITHUB_ID: &str = "help.github";
 #[cfg(feature = "devtools")]
 const MENU_HELP_DEVTOOLS_ID: &str = "help.devtools";
-const TRUSTED_WINDOWS: [&str; 3] = ["main", "settings", "live-channels"];
+const TRUSTED_WINDOWS: [&str; 2] = ["main", "settings"];
 const SECRET_MANAGEMENT_WINDOWS: [&str; 2] = ["main", "settings"];
-const DESKTOP_SHARED_SECRET_KEY: &str = "WM_DESKTOP_SHARED_SECRET";
-const BUILD_TIME_SIDECAR_ENV_KEYS: [&str; 2] = ["CONVEX_URL", DESKTOP_SHARED_SECRET_KEY];
-const SUPPORTED_SECRET_KEYS: [&str; 30] = [
-    "GROQ_API_KEY",
+const BUILD_TIME_SIDECAR_ENV_KEYS: [&str; 1] = ["CONVEX_URL"];
+const SUPPORTED_SECRET_KEYS: [&str; 28] = [
     "OPENROUTER_API_KEY",
     "EXA_API_KEYS",
     "BRAVE_API_KEYS",
@@ -66,7 +74,6 @@ const SUPPORTED_SECRET_KEYS: [&str; 30] = [
     "WTO_API_KEY",
     "AVIATIONSTACK_API",
     "ICAO_API_KEY",
-    DESKTOP_SHARED_SECRET_KEY,
 ];
 
 struct LocalApiState {
@@ -85,9 +92,46 @@ impl Default for LocalApiState {
             http_client: reqwest::Client::builder()
                 .use_native_tls()
                 .pool_max_idle_per_host(2)
+                .connect_timeout(std::time::Duration::from_secs(5))
+                .timeout(std::time::Duration::from_secs(120))
                 .build()
                 .unwrap_or_default(),
         }
+    }
+}
+
+impl LocalApiState {
+    fn live_port(&self) -> Result<u16, String> {
+        let mut child_slot = self
+            .child
+            .lock()
+            .map_err(|_| "Failed to lock local API state".to_string())?;
+        match child_slot.as_mut() {
+            None => self.clear_recorded_port(),
+            Some(child) => match child.try_wait() {
+                Ok(None) => self
+                    .port
+                    .lock()
+                    .map_err(|_| "Failed to lock local API port".to_string())?
+                    .ok_or_else(|| "Local API sidecar is not ready".to_string()),
+                Ok(Some(_)) => {
+                    *child_slot = None;
+                    self.clear_recorded_port()
+                }
+                Err(_) => Self::refuse_unverified_child(),
+            },
+        }
+    }
+
+    fn clear_recorded_port(&self) -> Result<u16, String> {
+        if let Ok(mut port_slot) = self.port.lock() {
+            *port_slot = None;
+        }
+        Err("Local API sidecar is not ready".to_string())
+    }
+
+    fn refuse_unverified_child() -> Result<u16, String> {
+        Err("Local API sidecar is not ready".to_string())
     }
 }
 
@@ -95,6 +139,8 @@ impl Default for LocalApiState {
 /// repeated macOS Keychain prompts (each `Entry::get_password()` triggers one).
 struct SecretsCache {
     secrets: Mutex<HashMap<String, String>>,
+    /// Logged to desktop.log once the app handle exists.
+    load_warning: Option<String>,
 }
 
 /// In-memory mirror of persistent-cache.json. The file can grow to 10+ MB,
@@ -108,11 +154,175 @@ struct PersistentCache {
     flush_scheduled: Mutex<bool>,
 }
 
+/// Where the secrets vault currently lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VaultStorage {
+    /// The platform store: macOS Keychain, Windows Credential Manager, or the
+    /// Linux Secret Service.
+    SecretStore,
+    /// The Linux kernel session keyring, used only when the Secret Service is
+    /// unreachable. It does not survive a reboot.
+    SessionKeyring,
+}
+
+struct VaultRead {
+    json: Option<String>,
+    storage: VaultStorage,
+    /// Never contains secret values, only keyring error text.
+    warning: Option<String>,
+}
+
+/// True when the keyring error means no Secret Service provider is reachable
+/// over D-Bus (for example no gnome-keyring or KWallet on a minimal desktop).
+fn is_secret_service_unavailable(err: &keyring::Error) -> bool {
+    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(error) = current {
+        let message = error.to_string().to_ascii_lowercase();
+        if message.contains("no dbus session or secret service provider found")
+            || (message.contains("dbus")
+                && (message.contains("not activatable")
+                    || message.contains("not provided by any .service files")
+                    || message.contains("serviceunknown")
+                    || message.contains("has no owner")
+                    || message.contains("unable to autolaunch a dbus-daemon")
+                    || message.contains("failed to connect to socket")))
+        {
+            return true;
+        }
+        current = error.source();
+    }
+    false
+}
+
+/// The kernel keyring entry that stands in for the Secret Service. It links
+/// into the session and per-user persistent keyrings, so it lasts for the
+/// login session (and briefly after logout) but never survives a reboot.
+#[cfg(target_os = "linux")]
+fn session_keyring_entry(account: &str) -> Option<Entry> {
+    keyring::keyutils::KeyutilsCredential::new_with_target(None, KEYRING_SERVICE, account)
+        .map(|credential| Entry::new_with_credential(Box::new(credential)))
+        .map_err(|err| eprintln!("[tauri] Linux kernel keyring unavailable: {err}"))
+        .ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn session_keyring_entry(_account: &str) -> Option<Entry> {
+    None
+}
+
+const SESSION_KEYRING_SAVE_WARNING: &str = "Secret Service is unavailable, so API keys were saved \
+to the Linux kernel session keyring. They will be lost on reboot. Install and unlock a Secret \
+Service provider (GNOME Keyring or KWallet) to keep them.";
+
+/// Called when the Secret Service is reachable. A kernel keyring vault only
+/// exists if a save failed over to it (every successful platform save deletes
+/// it), so it is always newer than the platform vault: move it back into the
+/// Secret Service so changes made during an outage, deletions included, win.
+fn reconcile_vault_json(
+    primary_json: Option<String>,
+    primary: &Entry,
+    fallback: Option<&Entry>,
+) -> VaultRead {
+    let Some((entry, json)) =
+        fallback.and_then(|entry| entry.get_password().ok().map(|json| (entry, json)))
+    else {
+        return VaultRead {
+            json: primary_json,
+            storage: VaultStorage::SecretStore,
+            warning: None,
+        };
+    };
+    let warning = match primary.set_password(&json) {
+        Ok(()) => {
+            // Both copies now match, so a failed delete is harmless.
+            let _ = entry.delete_credential();
+            None
+        }
+        Err(err) => Some(format!(
+            "Could not move API keys from the Linux kernel session keyring back to the \
+             Secret Service: {err}"
+        )),
+    };
+    VaultRead {
+        json: Some(json),
+        storage: VaultStorage::SecretStore,
+        warning,
+    }
+}
+
+fn read_vault_json(primary: &Entry, fallback: Option<&Entry>) -> VaultRead {
+    match primary.get_password() {
+        Ok(json) => reconcile_vault_json(Some(json), primary, fallback),
+        Err(keyring::Error::NoEntry) => reconcile_vault_json(None, primary, fallback),
+        Err(err) if fallback.is_some() && is_secret_service_unavailable(&err) => VaultRead {
+            json: fallback.and_then(|entry| entry.get_password().ok()),
+            storage: VaultStorage::SessionKeyring,
+            warning: Some(format!(
+                "Secret Service is unavailable ({err}); reading API keys from the Linux kernel \
+                 session keyring, which does not survive a reboot."
+            )),
+        },
+        Err(err) => VaultRead {
+            json: None,
+            storage: VaultStorage::SecretStore,
+            warning: Some(format!("Could not read API keys from the system keychain: {err}")),
+        },
+    }
+}
+
+fn write_vault_json(
+    json: &str,
+    primary: &Entry,
+    fallback: Option<&Entry>,
+) -> Result<VaultStorage, String> {
+    match primary.set_password(json) {
+        Ok(()) => {
+            if let Some(entry) = fallback {
+                // NoEntry is the normal case. A session copy that cannot be
+                // deleted would be promoted over this save on the next load
+                // (see reconcile_vault_json), so make it match instead.
+                match entry.delete_credential() {
+                    Ok(()) | Err(keyring::Error::NoEntry) => {}
+                    Err(delete_err) => {
+                        if let Err(set_err) = entry.set_password(json) {
+                            eprintln!(
+                                "[tauri] WARN: could not delete ({delete_err}) or update \
+                                 ({set_err}) the Linux kernel session keyring copy of the API \
+                                 key vault; the next launch may restore older API keys."
+                            );
+                        }
+                    }
+                }
+            }
+            Ok(VaultStorage::SecretStore)
+        }
+        Err(err) => match fallback {
+            Some(entry) if is_secret_service_unavailable(&err) => {
+                entry.set_password(json).map_err(|fallback_err| {
+                    format!(
+                        "Failed to write vault: {err}; kernel keyring fallback also failed: \
+                         {fallback_err}"
+                    )
+                })?;
+                Ok(VaultStorage::SessionKeyring)
+            }
+            _ => Err(format!("Failed to write vault: {err}")),
+        },
+    }
+}
+
 impl SecretsCache {
     fn load_from_keychain() -> Self {
         // Try consolidated vault first — single keychain prompt
-        if let Ok(entry) = Entry::new(KEYRING_SERVICE, "secrets-vault") {
-            if let Ok(json) = entry.get_password() {
+        let mut load_warning = None;
+        if let Ok(entry) = Entry::new(KEYRING_SERVICE, SECRETS_VAULT_KEYRING_ACCOUNT) {
+            let fallback = session_keyring_entry(SECRETS_VAULT_KEYRING_ACCOUNT);
+            let read = read_vault_json(&entry, fallback.as_ref());
+            if let Some(warning) = &read.warning {
+                eprintln!("[tauri] {warning}");
+            }
+            load_warning = read.warning;
+            if let Some(json) = read.json {
                 if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&json) {
                     let secrets: HashMap<String, String> = map
                         .into_iter()
@@ -123,8 +333,17 @@ impl SecretsCache {
                         .collect();
                     return SecretsCache {
                         secrets: Mutex::new(secrets),
+                        load_warning,
                     };
                 }
+            }
+            if read.storage == VaultStorage::SessionKeyring {
+                // Legacy per-key entries live in the same unreachable Secret
+                // Service, so skip the migration below.
+                return SecretsCache {
+                    secrets: Mutex::new(HashMap::new()),
+                    load_warning,
+                };
             }
         }
 
@@ -145,7 +364,7 @@ impl SecretsCache {
         // Write consolidated vault and clean up individual entries
         if !secrets.is_empty() {
             if let Ok(json) = serde_json::to_string(&secrets) {
-                if let Ok(vault_entry) = Entry::new(KEYRING_SERVICE, "secrets-vault") {
+                if let Ok(vault_entry) = Entry::new(KEYRING_SERVICE, SECRETS_VAULT_KEYRING_ACCOUNT) {
                     if vault_entry.set_password(&json).is_ok() {
                         for key in SUPPORTED_SECRET_KEYS.iter() {
                             if let Ok(entry) = Entry::new(KEYRING_SERVICE, key) {
@@ -159,6 +378,7 @@ impl SecretsCache {
 
         SecretsCache {
             secrets: Mutex::new(secrets),
+            load_warning,
         }
     }
 }
@@ -246,15 +466,13 @@ struct SecretValidationResponse {
     payload: Value,
 }
 
-fn save_vault(cache: &HashMap<String, String>) -> Result<(), String> {
+fn save_vault(cache: &HashMap<String, String>) -> Result<VaultStorage, String> {
     let json =
         serde_json::to_string(cache).map_err(|e| format!("Failed to serialize vault: {e}"))?;
-    let entry = Entry::new(KEYRING_SERVICE, "secrets-vault")
+    let entry = Entry::new(KEYRING_SERVICE, SECRETS_VAULT_KEYRING_ACCOUNT)
         .map_err(|e| format!("Keyring init failed: {e}"))?;
-    entry
-        .set_password(&json)
-        .map_err(|e| format!("Failed to write vault: {e}"))?;
-    Ok(())
+    let fallback = session_keyring_entry(SECRETS_VAULT_KEYRING_ACCOUNT);
+    write_vault_json(&json, &entry, fallback.as_ref())
 }
 
 fn generate_local_token() -> String {
@@ -275,10 +493,10 @@ fn can_manage_renderer_secrets(label: &str) -> bool {
     SECRET_MANAGEMENT_WINDOWS.contains(&label)
 }
 
-// The shared desktop secret is host-managed. All other supported vault keys
-// may be configured by the first-party main/settings renderers.
+// Every supported vault key may be configured by the first-party
+// main/settings renderers.
 fn is_renderer_managed_secret_key(key: &str) -> bool {
-    key != DESKTOP_SHARED_SECRET_KEY && SUPPORTED_SECRET_KEYS.contains(&key)
+    SUPPORTED_SECRET_KEYS.contains(&key)
 }
 
 fn require_secret_management_window(label: &str) -> Result<(), String> {
@@ -338,11 +556,7 @@ async fn send_local_api_request(
     if body.as_ref().is_some_and(|body| body.len() > MAX_LOCAL_API_PROXY_BYTES) {
         return Err("Local API request body exceeds the proxy limit".to_string());
     }
-    let port = state
-        .port
-        .lock()
-        .map_err(|_| "Failed to lock local API port".to_string())?
-        .ok_or_else(|| "Local API sidecar is not ready".to_string())?;
+    let port = state.live_port()?;
     let token = state
         .token
         .lock()
@@ -401,10 +615,326 @@ async fn proxy_local_api_request(
     send_local_api_request(&state, &request.method, &normalized_path, &request.headers, request.body).await
 }
 
+/// Holds the Clerk native-mode client token. Loaded from the keychain on first
+/// use so a signed-in user stays signed in across launches.
+struct ClerkRelayState {
+    token: tauri::async_runtime::Mutex<Option<Option<ClerkClientToken>>>,
+    http_client: reqwest::Client,
+}
+
+impl Default for ClerkRelayState {
+    fn default() -> Self {
+        Self {
+            token: tauri::async_runtime::Mutex::new(None),
+            http_client: reqwest::Client::builder()
+                .use_native_tls()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .unwrap_or_default(),
+        }
+    }
+}
+
+fn load_clerk_client_token() -> Option<ClerkClientToken> {
+    let entry = Entry::new(KEYRING_SERVICE, CLERK_CLIENT_KEYRING_ACCOUNT).ok()?;
+    let json = match entry.get_password() {
+        Ok(json) => json,
+        Err(keyring::Error::NoEntry) => return None,
+        Err(err) => {
+            eprintln!("[tauri] Could not read the saved sign-in from the system keychain: {err}");
+            return None;
+        }
+    };
+    serde_json::from_str(&json).ok()
+}
+
+fn save_clerk_client_token(token: &ClerkClientToken) -> Result<(), String> {
+    let json = serde_json::to_string(token).map_err(|e| format!("Failed to serialize Clerk client: {e}"))?;
+    Entry::new(KEYRING_SERVICE, CLERK_CLIENT_KEYRING_ACCOUNT)
+        .map_err(|e| format!("Keyring init failed: {e}"))?
+        .set_password(&json)
+        .map_err(|e| format!("Failed to store Clerk client: {e}"))
+}
+
+/// Sends one validated Frontend API request with the given client token (or
+/// none) and returns the response plus the client token Clerk sent back. It
+/// touches no stored state.
+async fn send_fapi_with_token(
+    state: &ClerkRelayState,
+    validated: clerk_relay::ValidatedRequest,
+    token: Option<&str>,
+) -> Result<(ClerkFapiResponse, Option<String>), String> {
+    let mut outbound = state.http_client.request(validated.method, validated.url);
+    if let Some(token) = token {
+        outbound = outbound.header(reqwest::header::AUTHORIZATION, token);
+    }
+    if let Some(content_type) = validated.content_type {
+        outbound = outbound.header(reqwest::header::CONTENT_TYPE, content_type);
+    }
+    if let Some(body) = validated.body {
+        outbound = outbound.body(body);
+    }
+
+    let mut response = outbound
+        .send()
+        .await
+        .map_err(|error| format!("Clerk request failed: {error}"))?;
+    let status = response.status().as_u16();
+    let header_text = |name: reqwest::header::HeaderName| {
+        response
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    };
+    let content_type = header_text(reqwest::header::CONTENT_TYPE);
+    let authorization = header_text(reqwest::header::AUTHORIZATION);
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("Failed to read Clerk response: {error}"))?
+    {
+        clerk_relay::append_capped(&mut bytes, &chunk, clerk_relay::MAX_RESPONSE_BODY_BYTES)?;
+    }
+    Ok((
+        ClerkFapiResponse {
+            status,
+            content_type,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        },
+        authorization,
+    ))
+}
+
+fn store_clerk_client_token(app: &AppHandle, slot: &mut Option<ClerkClientToken>, next: ClerkClientToken) {
+    if let Err(err) = save_clerk_client_token(&next) {
+        // The session still works for this launch; only persistence failed.
+        append_desktop_log(app, "WARN", &err);
+    }
+    *slot = Some(next);
+}
+
+/// Sends one validated Frontend API request with the stored client token and
+/// stores the token Clerk rotates in. Shared by the renderer relay command.
+async fn send_clerk_fapi_request(
+    app: &AppHandle,
+    state: &ClerkRelayState,
+    request: ClerkFapiRequest,
+) -> Result<ClerkFapiResponse, String> {
+    let validated = clerk_relay::validate_request(request)?;
+    let host = validated.url.host_str().unwrap_or_default().to_string();
+
+    // Held across the request so a rotated token from one response is never
+    // overwritten by a concurrent response that carried the older one.
+    let mut slot = state.token.lock().await;
+    let stored = slot.get_or_insert_with(load_clerk_client_token);
+    let token = clerk_relay::token_for_host(stored.as_ref(), &host).map(str::to_string);
+
+    let (response, authorization) = send_fapi_with_token(state, validated, token.as_deref()).await?;
+    if let Some(next) = clerk_relay::next_stored_token(stored.as_ref(), &host, authorization.as_deref()) {
+        store_clerk_client_token(app, stored, next);
+    }
+    Ok(response)
+}
+
+#[tauri::command]
+async fn clerk_fapi_request(
+    webview: Webview,
+    app: AppHandle,
+    request: ClerkFapiRequest,
+    state: tauri::State<'_, ClerkRelayState>,
+) -> Result<ClerkFapiResponse, String> {
+    if !CLERK_RELAY_WINDOWS.contains(&webview.label()) {
+        return Err(format!("Clerk relay not allowed from window '{}'", webview.label()));
+    }
+    send_clerk_fapi_request(&app, &state, request).await
+}
+
+#[derive(Default)]
+struct BrowserSignInState {
+    flows: Mutex<desktop_sign_in::FlowRegistry>,
+}
+
+impl BrowserSignInState {
+    fn with<T>(&self, f: impl FnOnce(&mut desktop_sign_in::FlowRegistry) -> T) -> Result<T, String> {
+        let mut flows = self.flows.lock().map_err(|_| "Sign-in state unavailable".to_string())?;
+        Ok(f(&mut flows))
+    }
+}
+
+#[derive(Deserialize)]
+struct DesktopTokenResponse {
+    ticket: Option<String>,
+    error: Option<String>,
+}
+
+fn require_relay_window(webview: &Webview) -> Result<(), String> {
+    if CLERK_RELAY_WINDOWS.contains(&webview.label()) {
+        Ok(())
+    } else {
+        Err(format!("Browser sign-in not allowed from window '{}'", webview.label()))
+    }
+}
+
+/// Step one of the browser sign-in: open www.worldmonitor.app, wait for the
+/// loopback callback, and exchange the code for a Clerk ticket. The ticket
+/// stays in Rust; `finish_desktop_browser_sign_in` redeems it. Splitting the
+/// two lets the renderer sign out an existing session only once this
+/// succeeded.
+#[tauri::command]
+async fn start_desktop_browser_sign_in(
+    webview: Webview,
+    fapi_host: String,
+    relay: tauri::State<'_, ClerkRelayState>,
+    sign_in: tauri::State<'_, BrowserSignInState>,
+) -> Result<(), String> {
+    require_relay_window(&webview)?;
+    if !desktop_sign_in::is_ticket_host(&fapi_host) {
+        return Err("unsupported_host".to_string());
+    }
+    let flag = sign_in.with(|flows| flows.begin(std::time::Instant::now()))?.map_err(str::to_string)?;
+    let result = run_browser_sign_in(&fapi_host, &flag, &relay, &sign_in).await;
+    if result.is_err() {
+        sign_in.with(|flows| flows.fail(&flag))?;
+    }
+    result
+}
+
+async fn run_browser_sign_in(
+    fapi_host: &str,
+    flag: &Arc<std::sync::atomic::AtomicBool>,
+    relay: &ClerkRelayState,
+    sign_in: &BrowserSignInState,
+) -> Result<(), String> {
+    let secrets = desktop_sign_in::FlowSecrets::generate();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|_| "listener_failed".to_string())?;
+    let port = listener.local_addr().map_err(|_| "listener_failed".to_string())?.port();
+
+    // open_in_shell keeps the Linux LD_* scrubbing. Its error text includes
+    // the URL, which carries the flow's state, so it is discarded.
+    open_in_shell(&desktop_sign_in::sign_in_url(port, &secrets.state, &secrets.challenge))
+        .map_err(|_| "browser_failed".to_string())?;
+    sign_in.with(|flows| flows.opened(std::time::Instant::now()))?;
+
+    let state_for_wait = secrets.state.clone();
+    let deadline = std::time::Instant::now() + desktop_sign_in::FLOW_TIMEOUT;
+    let flag_for_wait = flag.clone();
+    let code = tauri::async_runtime::spawn_blocking(move || {
+        desktop_sign_in::wait_for_code(&listener, &state_for_wait, deadline, &flag_for_wait)
+    })
+    .await
+    .map_err(|_| "listener_failed".to_string())?
+    .map_err(|error| match error {
+        desktop_sign_in::WaitError::Cancelled => "cancelled".to_string(),
+        desktop_sign_in::WaitError::TimedOut => "timed_out".to_string(),
+        desktop_sign_in::WaitError::Io(_) => "listener_failed".to_string(),
+    })?;
+    sign_in.with(|flows| flows.check(flag))?.map_err(str::to_string)?;
+
+    let user_agent = format!("WorldMonitor-Desktop/{} (desktop-auth)", env!("CARGO_PKG_VERSION"));
+    let exchange = relay
+        .http_client
+        .post(desktop_sign_in::TOKEN_ENDPOINT)
+        .header(reqwest::header::USER_AGENT, user_agent)
+        .json(&serde_json::json!({ "code": code, "code_verifier": secrets.verifier }))
+        .send()
+        .await
+        .map_err(|_| "network_failed".to_string())?;
+    let exchange_ok = exchange.status().is_success();
+    let token: DesktopTokenResponse = exchange.json().await.map_err(|_| "exchange_failed".to_string())?;
+    let ticket = match (exchange_ok, token.ticket, token.error) {
+        (true, Some(ticket), _) => ticket,
+        (_, _, Some(error)) => return Err(error),
+        _ => return Err("exchange_failed".to_string()),
+    };
+
+    sign_in
+        .with(|flows| flows.store_ticket(flag, fapi_host.to_string(), ticket, std::time::Instant::now()))?
+        .map_err(str::to_string)
+}
+
+/// Step two: redeem the pending ticket through the relay. Returns only the
+/// sign-in status, the new session id and the identifier.
+#[tauri::command]
+async fn finish_desktop_browser_sign_in(
+    webview: Webview,
+    app: AppHandle,
+    relay: tauri::State<'_, ClerkRelayState>,
+    sign_in: tauri::State<'_, BrowserSignInState>,
+) -> Result<desktop_sign_in::SignInOutcome, String> {
+    require_relay_window(&webview)?;
+    let (fapi_host, ticket) = sign_in
+        .with(|flows| flows.take_ticket(std::time::Instant::now()))?
+        .ok_or_else(|| "invalid_grant".to_string())?;
+    if !desktop_sign_in::is_ticket_host(&fapi_host) {
+        return Err("sign_in_refused".to_string());
+    }
+    let body = reqwest::Url::parse_with_params("http://x/", [("strategy", "ticket"), ("ticket", ticket.as_str())])
+        .map_err(|_| "exchange_failed".to_string())?
+        .query()
+        .unwrap_or_default()
+        .to_string();
+    let validated = clerk_relay::validate_request(ClerkFapiRequest {
+        host: fapi_host.clone(),
+        method: "POST".to_string(),
+        path: "/v1/client/sign_ins".to_string(),
+        content_type: Some("application/x-www-form-urlencoded".to_string()),
+        body: Some(body),
+    })?;
+
+    // Redeem on a fresh client (no token): the user's current session is
+    // never signed out, and a failure below leaves it untouched.
+    let (redeemed, new_token) = send_fapi_with_token(&relay, validated, None)
+        .await
+        .map_err(|_| "network_failed".to_string())?;
+    let outcome = desktop_sign_in::parse_sign_in_response(&redeemed.body).ok();
+    if !desktop_sign_in::adopt_redeemed_client(redeemed.status, outcome.as_ref(), new_token.as_deref()) {
+        return Err(if redeemed.status >= 400 { "sign_in_refused" } else { "exchange_failed" }.to_string());
+    }
+    let (Some(outcome), Some(new_token)) = (outcome, new_token) else {
+        return Err("exchange_failed".to_string());
+    };
+
+    let mut slot = relay.token.lock().await;
+    let stored = slot.get_or_insert_with(load_clerk_client_token);
+    let previous = clerk_relay::token_for_host(stored.as_ref(), &fapi_host).map(str::to_string);
+    store_clerk_client_token(
+        &app,
+        stored,
+        ClerkClientToken { host: fapi_host.clone(), token: new_token.trim().to_string() },
+    );
+    drop(slot);
+
+    // Best effort: end the replaced client and its sessions, as a sign-out
+    // would have. A failure only leaves that session to expire on its own.
+    if let Some(previous) = previous {
+        if let Ok(destroy) = clerk_relay::validate_request(ClerkFapiRequest {
+            host: fapi_host,
+            method: "POST".to_string(),
+            path: "/v1/client?_method=DELETE".to_string(),
+            content_type: None,
+            body: None,
+        }) {
+            let _ = send_fapi_with_token(&relay, destroy, Some(&previous)).await;
+        }
+    }
+    Ok(outcome)
+}
+
+#[tauri::command]
+fn cancel_desktop_browser_sign_in(webview: Webview, sign_in: tauri::State<'_, BrowserSignInState>) -> Result<(), String> {
+    require_relay_window(&webview)?;
+    sign_in.with(|flows| flows.cancel())
+}
+
 #[tauri::command]
 fn get_desktop_runtime_info(webview: Webview, state: tauri::State<'_, LocalApiState>) -> Result<DesktopRuntimeInfo, String> {
     require_trusted_window(webview.label())?;
-    let port = state.port.lock().ok().and_then(|g| *g);
+    let port = state.live_port().ok();
     Ok(DesktopRuntimeInfo {
         os: env::consts::OS.to_string(),
         arch: env::consts::ARCH.to_string(),
@@ -415,9 +945,7 @@ fn get_desktop_runtime_info(webview: Webview, state: tauri::State<'_, LocalApiSt
 #[tauri::command]
 fn get_local_api_port(webview: Webview, state: tauri::State<'_, LocalApiState>) -> Result<u16, String> {
     require_trusted_window(webview.label())?;
-    state.port.lock()
-        .map_err(|_| "Failed to lock port state".to_string())?
-        .ok_or_else(|| "Port not yet assigned".to_string())
+    state.live_port()
 }
 
 #[tauri::command]
@@ -437,7 +965,7 @@ fn update_renderer_secret_cache(
     cache: &SecretsCache,
     key: &str,
     value: Option<&str>,
-) -> Result<(), String> {
+) -> Result<VaultStorage, String> {
     let mut secrets = cache
         .secrets
         .lock()
@@ -452,9 +980,16 @@ fn update_renderer_secret_cache(
             proposed.remove(key);
         }
     }
-    save_vault(&proposed)?;
+    let storage = save_vault(&proposed)?;
     *secrets = proposed;
-    Ok(())
+    Ok(storage)
+}
+
+fn log_session_keyring_save(webview: &Webview, storage: VaultStorage) {
+    if storage == VaultStorage::SessionKeyring {
+        eprintln!("[tauri] {SESSION_KEYRING_SAVE_WARNING}");
+        append_desktop_log(&webview.app_handle(), "WARN", SESSION_KEYRING_SAVE_WARNING);
+    }
 }
 
 async fn sync_renderer_secret_to_sidecar(
@@ -493,7 +1028,8 @@ async fn set_secret(
         return Err(format!("Unsupported secret key: {key}"));
     }
     let value = (!value.trim().is_empty()).then(|| value.trim().to_string());
-    update_renderer_secret_cache(&cache, &key, value.as_deref())?;
+    let storage = update_renderer_secret_cache(&cache, &key, value.as_deref())?;
+    log_session_keyring_save(&webview, storage);
     sync_renderer_secret_to_sidecar(&state, &key, value.as_deref()).await;
     Ok(())
 }
@@ -509,7 +1045,8 @@ async fn delete_secret(
     if !is_renderer_managed_secret_key(&key) {
         return Err(format!("Unsupported secret key: {key}"));
     }
-    update_renderer_secret_cache(&cache, &key, None)?;
+    let storage = update_renderer_secret_cache(&cache, &key, None)?;
+    log_session_keyring_save(&webview, storage);
     sync_renderer_secret_to_sidecar(&state, &key, None).await;
     Ok(())
 }
@@ -710,6 +1247,10 @@ fn open_in_shell(arg: &str) -> Result<(), String> {
         cmd.arg(arg);
         cmd.env_remove("LD_LIBRARY_PATH");
         cmd.env_remove("LD_PRELOAD");
+        // Set for this app's own WebKit (webkit_sandbox); a browser started
+        // through xdg-open decides its own sandbox.
+        #[cfg(target_os = "linux")]
+        cmd.env_remove(webkit_sandbox::FORCE_SANDBOX_VAR);
         cmd.spawn()
             .map(|_| ())
             .map_err(|e| format!("Failed to open {}: {e}", arg))
@@ -791,77 +1332,6 @@ fn close_settings_window(webview: Webview, app: AppHandle) -> Result<(), String>
     Ok(())
 }
 
-#[tauri::command]
-async fn open_live_channels_window_command(
-    webview: Webview,
-    app: AppHandle,
-    base_url: Option<String>,
-) -> Result<(), String> {
-    require_trusted_window(webview.label())?;
-    if let Some(ref url) = base_url {
-        if !url.is_empty() {
-            let parsed = Url::parse(url).map_err(|_| "Invalid base URL".to_string())?;
-            // The live-channels webview holds trusted-window IPC privileges
-            // (persistent-cache read/write, port discovery, open_url), so its
-            // origin must be first-party — "any https" would hand those to a
-            // remote page if the main window is ever compromised.
-            let allowed = match parsed.scheme() {
-                "http" => matches!(parsed.host_str(), Some("localhost") | Some("127.0.0.1")),
-                "https" => match parsed.host_str() {
-                    Some(host) => {
-                        host == "worldmonitor.app" || host.ends_with(".worldmonitor.app")
-                    }
-                    None => false,
-                },
-                _ => false,
-            };
-            if !allowed {
-                return Err(
-                    "base_url must be worldmonitor.app (or localhost over http)".to_string(),
-                );
-            }
-        }
-    }
-    open_live_channels_window(&app, base_url)
-}
-
-#[tauri::command]
-fn close_live_channels_window(webview: Webview, app: AppHandle) -> Result<(), String> {
-    require_trusted_window(webview.label())?;
-    if let Some(window) = app.get_webview_window("live-channels") {
-        window
-            .close()
-            .map_err(|e| format!("Failed to close live channels window: {e}"))?;
-    }
-    Ok(())
-}
-
-/// Fetch JSON from Polymarket Gamma API using native TLS (bypasses Cloudflare JA3 blocking).
-/// Called from frontend when browser CORS and sidecar Node.js TLS both fail.
-#[tauri::command]
-async fn fetch_polymarket(webview: Webview, state: tauri::State<'_, LocalApiState>, path: String, params: String) -> Result<String, String> {
-    require_trusted_window(webview.label())?;
-    let allowed = ["events", "markets", "tags"];
-    let segment = path.trim_start_matches('/');
-    if !allowed.iter().any(|a| segment.starts_with(a)) {
-        return Err("Invalid Polymarket path".into());
-    }
-    let url = format!("https://gamma-api.polymarket.com/{}?{}", segment, params);
-    let resp = state.http_client
-        .get(&url)
-        .header("Accept", "application/json")
-        .timeout(std::time::Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Polymarket fetch failed: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("Polymarket HTTP {}", resp.status()));
-    }
-    resp.text()
-        .await
-        .map_err(|e| format!("Read body failed: {e}"))
-}
-
 fn open_settings_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.show();
@@ -887,44 +1357,6 @@ fn open_settings_window(app: &AppHandle) -> Result<(), String> {
     // from the settings window (macOS uses a shared app-wide menu bar instead).
     #[cfg(not(target_os = "macos"))]
     let _ = _settings_window.remove_menu();
-
-    Ok(())
-}
-
-fn open_live_channels_window(app: &AppHandle, base_url: Option<String>) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("live-channels") {
-        let _ = window.show();
-        window
-            .set_focus()
-            .map_err(|e| format!("Failed to focus live channels window: {e}"))?;
-        return Ok(());
-    }
-
-    // In dev, use the same origin as the main window (e.g. http://localhost:3001) so we don't
-    // get "connection refused" when Vite runs on a different port than devUrl.
-    let url = match base_url {
-        Some(ref origin) if !origin.is_empty() => {
-            let path = origin.trim_end_matches('/');
-            let full_url = format!("{}/live-channels.html", path);
-            WebviewUrl::External(Url::parse(&full_url).map_err(|_| "Invalid base URL".to_string())?)
-        }
-        _ => WebviewUrl::App("live-channels.html".into()),
-    };
-
-    #[allow(unused_mut)]
-    let mut channels_builder = WebviewWindowBuilder::new(app, "live-channels", url)
-        .title("Channel management - World Monitor")
-        .inner_size(680.0, 760.0)
-        .min_inner_size(520.0, 600.0)
-        .resizable(true)
-        .background_color(tauri::webview::Color(26, 28, 30, 255));
-    #[cfg(target_os = "macos")]
-    { channels_builder = channels_builder.title_bar_style(tauri::TitleBarStyle::Overlay); }
-    let _live_channels_window = channels_builder.build()
-        .map_err(|e| format!("Failed to create live channels window: {e}"))?;
-
-    #[cfg(not(target_os = "macos"))]
-    let _ = _live_channels_window.remove_menu();
 
     Ok(())
 }
@@ -989,7 +1421,7 @@ fn build_app_menu(handle: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let about_metadata = AboutMetadata {
         name: Some("World Monitor".into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
-        copyright: Some("\u{00a9} 2024-2026 Elie Habib".into()),
+        copyright: Some("\u{00a9} 2026 Elie Habib".into()),
         license: Some("AGPL-3.0-only".into()),
         credits: Some(
             "Licensed under AGPL-3.0-only.\nThird-party notices: resources/notices/THIRD-PARTY-NOTICES.md\nSource: https://github.com/koala73/worldmonitor"
@@ -1096,10 +1528,61 @@ fn sanitize_path_for_node(p: &Path) -> String {
 fn build_time_sidecar_env_value(key: &str) -> Option<&'static str> {
     match key {
         "CONVEX_URL" => option_env!("CONVEX_URL"),
-        DESKTOP_SHARED_SECRET_KEY => option_env!("WM_DESKTOP_SHARED_SECRET"),
         _ => None,
     }
     .filter(|value| !value.trim().is_empty())
+}
+
+/// Env var that tells the sidecar to read its token and secrets from stdin.
+const SIDECAR_STDIN_BOOTSTRAP_FLAG: &str = "LOCAL_API_BOOTSTRAP_STDIN";
+
+/// Inherited variables the sidecar must not see: Node and dynamic-loader
+/// overrides that would let a local caller inject code into the process that
+/// holds the keychain secrets, and stale copies of the token.
+const SIDECAR_SCRUBBED_ENV_KEYS: [&str; 13] = [
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "OPENSSL_CONF",
+    "LOCAL_API_NODE_BIN",
+    "LOCAL_API_TOKEN",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+];
+
+/// The one JSON message the sidecar reads from stdin at startup. Any process
+/// of the same OS user can read another process's environment (`ps eww`,
+/// /proc/<pid>/environ), so the token and keychain secrets go over this pipe
+/// instead of `Command::env`.
+fn sidecar_bootstrap_payload(
+    local_api_token: &str,
+    secrets: &HashMap<String, String>,
+) -> Result<Vec<u8>, String> {
+    let mut message: Map<String, Value> = secrets
+        .iter()
+        .filter(|(key, _)| SUPPORTED_SECRET_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+        .collect();
+    message.insert(
+        "LOCAL_API_TOKEN".to_string(),
+        Value::String(local_api_token.to_string()),
+    );
+    serde_json::to_vec(&Value::Object(message))
+        .map_err(|e| format!("Failed to encode sidecar bootstrap: {e}"))
+}
+
+/// Scrubs inherited overrides and tells the sidecar to expect its token and
+/// secrets on a stdin pipe. Nothing secret goes in the environment.
+fn prepare_sidecar_bootstrap_env(cmd: &mut Command) {
+    for key in SIDECAR_SCRUBBED_ENV_KEYS {
+        cmd.env_remove(key);
+    }
+    cmd.env(SIDECAR_STDIN_BOOTSTRAP_FLAG, "1").stdin(Stdio::piped());
 }
 
 fn sidecar_env_value(key: &str) -> Option<String> {
@@ -1109,19 +1592,260 @@ fn sidecar_env_value(key: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+mod secret_vault_tests {
+    use super::{
+        is_secret_service_unavailable, read_vault_json, write_vault_json, VaultStorage,
+    };
+    use keyring::mock::MockCredential;
+    use keyring::{Entry, Error};
+
+    fn mock_entry() -> Entry {
+        Entry::new_with_credential(Box::new(MockCredential::default()))
+    }
+
+    fn mock_entry_with(secret: &str) -> Entry {
+        let entry = mock_entry();
+        entry.set_password(secret).expect("seed mock entry");
+        entry
+    }
+
+    /// Mock errors are returned once, by the next call on the entry.
+    fn fail_next_call(entry: &Entry, err: Error) {
+        entry
+            .get_credential()
+            .downcast_ref::<MockCredential>()
+            .expect("mock credential")
+            .set_error(err);
+    }
+
+    fn platform_failure(message: &str) -> Error {
+        Error::PlatformFailure(message.to_string().into())
+    }
+
+    fn service_unavailable() -> Error {
+        platform_failure("DBus error: The name is not activatable")
+    }
+
+    #[test]
+    fn classifies_missing_secret_service_as_unavailable() {
+        for message in [
+            // dbus-broker (Fedora, Arch) with no provider installed
+            "DBus error: The name is not activatable",
+            // dbus-daemon (Debian, Ubuntu) with no provider installed
+            "DBus error: The name org.freedesktop.secrets was not provided by any .service files",
+            "DBus error: The name org.freedesktop.secrets has no owner",
+            // dbus-secret-service's own Unavailable variant
+            "No DBus session or Secret Service provider found",
+            // no session bus at all (headless, some Wayland sessions)
+            "DBus error: Unable to autolaunch a dbus-daemon without a $DISPLAY for X11",
+            "DBus error: Failed to connect to socket /run/user/1000/bus: No such file or directory",
+        ] {
+            assert!(
+                is_secret_service_unavailable(&platform_failure(message)),
+                "should be unavailable: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_keyring_errors_are_not_unavailable() {
+        assert!(!is_secret_service_unavailable(&Error::NoEntry));
+        assert!(!is_secret_service_unavailable(&platform_failure(
+            "Platform secure storage failure: permission denied"
+        )));
+        assert!(!is_secret_service_unavailable(&Error::NoStorageAccess(
+            "Secret Service: object locked".to_string().into()
+        )));
+    }
+
+    #[test]
+    fn read_uses_platform_store_when_available() {
+        let primary = mock_entry_with("{\"A\":\"1\"}");
+        let read = read_vault_json(&primary, Some(&mock_entry()));
+        assert_eq!(read.json.as_deref(), Some("{\"A\":\"1\"}"));
+        assert_eq!(read.storage, VaultStorage::SecretStore);
+        assert!(read.warning.is_none());
+    }
+
+    #[test]
+    fn read_falls_back_to_session_keyring_when_secret_service_is_unavailable() {
+        let primary = mock_entry();
+        fail_next_call(&primary, service_unavailable());
+        let fallback = mock_entry_with("{\"B\":\"2\"}");
+        let read = read_vault_json(&primary, Some(&fallback));
+        assert_eq!(read.json.as_deref(), Some("{\"B\":\"2\"}"));
+        assert_eq!(read.storage, VaultStorage::SessionKeyring);
+        assert!(read.warning.as_deref().unwrap_or("").contains("Secret Service"));
+    }
+
+    #[test]
+    fn read_with_unavailable_secret_service_and_empty_session_keyring_is_empty() {
+        let primary = mock_entry();
+        fail_next_call(&primary, service_unavailable());
+        let read = read_vault_json(&primary, Some(&mock_entry()));
+        assert!(read.json.is_none());
+        assert_eq!(read.storage, VaultStorage::SessionKeyring);
+    }
+
+    #[test]
+    fn read_recovers_session_keyring_vault_when_platform_store_has_no_entry() {
+        // Keys saved while the Secret Service was down are moved into it once
+        // it comes back.
+        let primary = mock_entry();
+        let fallback = mock_entry_with("{\"B\":\"2\"}");
+        let read = read_vault_json(&primary, Some(&fallback));
+        assert_eq!(read.json.as_deref(), Some("{\"B\":\"2\"}"));
+        assert_eq!(read.storage, VaultStorage::SecretStore);
+        assert_eq!(primary.get_password().unwrap(), "{\"B\":\"2\"}");
+        assert!(matches!(fallback.get_password(), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn read_prefers_newer_session_keyring_vault_over_stale_platform_vault() {
+        // The Secret Service dropped mid-session, a key was deleted (saved to
+        // the kernel keyring only), and the Secret Service is back on restart.
+        // The deleted key must not come back from the stale platform vault.
+        let primary = mock_entry_with("{\"A\":\"1\",\"B\":\"2\"}");
+        let fallback = mock_entry_with("{\"B\":\"2\"}");
+        let read = read_vault_json(&primary, Some(&fallback));
+        assert_eq!(read.json.as_deref(), Some("{\"B\":\"2\"}"));
+        assert_eq!(read.storage, VaultStorage::SecretStore);
+        assert_eq!(primary.get_password().unwrap(), "{\"B\":\"2\"}");
+        assert!(matches!(fallback.get_password(), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn read_keeps_session_keyring_vault_when_promotion_fails() {
+        let primary = mock_entry_with("{\"A\":\"1\",\"B\":\"2\"}");
+        let fallback = mock_entry_with("{\"B\":\"2\"}");
+        // get succeeds, then the promoting set fails.
+        let read = {
+            let json = primary.get_password().unwrap();
+            assert_eq!(json, "{\"A\":\"1\",\"B\":\"2\"}");
+            fail_next_call(&primary, platform_failure("permission denied"));
+            super::reconcile_vault_json(Some(json), &primary, Some(&fallback))
+        };
+        assert_eq!(read.json.as_deref(), Some("{\"B\":\"2\"}"));
+        assert_eq!(fallback.get_password().unwrap(), "{\"B\":\"2\"}");
+        assert!(read.warning.is_some());
+    }
+
+    #[test]
+    fn read_warns_without_fallback_on_other_errors() {
+        let primary = mock_entry();
+        fail_next_call(
+            &primary,
+            Error::NoStorageAccess("Secret Service: object locked".to_string().into()),
+        );
+        let fallback = mock_entry_with("{\"B\":\"2\"}");
+        let read = read_vault_json(&primary, Some(&fallback));
+        assert!(read.json.is_none());
+        assert_eq!(read.storage, VaultStorage::SecretStore);
+        assert!(read.warning.as_deref().unwrap_or("").contains("object locked"));
+    }
+
+    #[test]
+    fn write_uses_platform_store_and_clears_session_keyring_copy() {
+        let primary = mock_entry();
+        let fallback = mock_entry_with("{\"old\":\"x\"}");
+        let storage = write_vault_json("{\"A\":\"1\"}", &primary, Some(&fallback)).unwrap();
+        assert_eq!(storage, VaultStorage::SecretStore);
+        assert_eq!(primary.get_password().unwrap(), "{\"A\":\"1\"}");
+        assert!(matches!(fallback.get_password(), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn write_overwrites_session_keyring_copy_when_its_delete_fails() {
+        // A stale session copy would be promoted over the newer platform save
+        // on the next launch, so a failed delete must leave matching data.
+        let primary = mock_entry_with("{\"A\":\"1\",\"B\":\"2\"}");
+        let fallback = mock_entry_with("{\"A\":\"1\",\"B\":\"2\"}");
+        fail_next_call(&fallback, platform_failure("permission denied"));
+        let storage = write_vault_json("{\"B\":\"2\"}", &primary, Some(&fallback)).unwrap();
+        assert_eq!(storage, VaultStorage::SecretStore);
+        let read = read_vault_json(&primary, Some(&fallback));
+        assert_eq!(read.json.as_deref(), Some("{\"B\":\"2\"}"));
+        assert_eq!(primary.get_password().unwrap(), "{\"B\":\"2\"}");
+    }
+
+    #[test]
+    fn write_falls_back_to_session_keyring_when_secret_service_is_unavailable() {
+        let primary = mock_entry();
+        fail_next_call(&primary, service_unavailable());
+        let fallback = mock_entry();
+        let storage = write_vault_json("{\"A\":\"1\"}", &primary, Some(&fallback)).unwrap();
+        assert_eq!(storage, VaultStorage::SessionKeyring);
+        assert_eq!(fallback.get_password().unwrap(), "{\"A\":\"1\"}");
+        assert!(matches!(primary.get_password(), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn write_fails_on_other_errors_without_touching_session_keyring() {
+        let primary = mock_entry();
+        fail_next_call(&primary, platform_failure("permission denied"));
+        let fallback = mock_entry();
+        let err = write_vault_json("{\"A\":\"1\"}", &primary, Some(&fallback)).unwrap_err();
+        assert!(err.contains("Failed to write vault"), "{err}");
+        assert!(matches!(fallback.get_password(), Err(Error::NoEntry)));
+    }
+
+    #[test]
+    fn write_fails_when_secret_service_is_unavailable_and_no_fallback_exists() {
+        let primary = mock_entry();
+        fail_next_call(&primary, service_unavailable());
+        assert!(write_vault_json("{\"A\":\"1\"}", &primary, None).is_err());
+    }
+
+    /// Exercises the real kernel keyring on Linux CI runners.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn session_keyring_entry_round_trips_on_linux() {
+        let account = format!("secrets-vault-test-{}", std::process::id());
+        let entry = super::session_keyring_entry(&account).expect("kernel keyring available");
+        entry.set_password("{\"A\":\"1\"}").expect("write session keyring");
+        assert_eq!(entry.get_password().unwrap(), "{\"A\":\"1\"}");
+        entry.delete_credential().expect("delete session keyring entry");
+    }
+
+    /// On a Linux box without a Secret Service provider (such as a CI runner),
+    /// the real keyring error must be classified as unavailable.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn real_secret_service_failure_is_classified_on_linux() {
+        let account = format!("secrets-vault-probe-{}", std::process::id());
+        let entry = Entry::new(super::KEYRING_SERVICE, &account).expect("entry");
+        match entry.set_password("probe") {
+            Ok(()) => {
+                // A Secret Service is running here; nothing to classify.
+                let _ = entry.delete_credential();
+            }
+            Err(err) => assert!(
+                is_secret_service_unavailable(&err),
+                "unclassified Secret Service error: {err}"
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
 mod sanitize_path_tests {
     use super::{
         build_time_sidecar_env_value, can_manage_renderer_secrets, configured_renderer_secret_keys,
-        is_renderer_managed_secret_key, local_api_proxy_path_is_allowed, sanitize_path_for_node,
-        read_port_file, watch_for_late_sidecar_port, SidecarReadinessOutcome,
-        BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT, DESKTOP_SHARED_SECRET_KEY,
+        is_renderer_managed_secret_key, local_api_proxy_path_is_allowed, node_not_found_message,
+        forward_sidecar_stdout, parse_sidecar_port_line, prepare_sidecar_bootstrap_env,
+        sanitize_path_for_node, sidecar_bootstrap_payload, sidecar_port_proof,
+        wait_for_sidecar_port, LocalApiState, SidecarReadinessOutcome,
+        BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT, MAX_SIDECAR_STDOUT_LINE_BYTES,
+        SIDECAR_SCRUBBED_ENV_KEYS, SIDECAR_STDIN_BOOTSTRAP_FLAG,
         SUPPORTED_SECRET_KEYS,
     };
+    use hmac::Mac;
     use std::collections::HashMap;
     use std::fs;
+    use std::io::Write;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{mpsc, Arc, Mutex};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn delayed_sidecar_test_child() -> Child {
@@ -1143,6 +1867,16 @@ mod sanitize_path_tests {
                 .expect("system time after epoch")
                 .as_nanos()
         ))
+    }
+
+    #[test]
+    fn node_not_found_message_names_the_override_only_where_it_works() {
+        // Release builds ignore LOCAL_API_NODE_BIN (resolve_node_binary).
+        assert_eq!(
+            node_not_found_message().contains("LOCAL_API_NODE_BIN"),
+            cfg!(debug_assertions)
+        );
+        assert!(node_not_found_message().contains("Node 18+"));
     }
 
     #[test]
@@ -1179,13 +1913,62 @@ mod sanitize_path_tests {
     }
 
     #[test]
-    fn supports_desktop_shared_secret_for_keychain_injection() {
-        assert!(SUPPORTED_SECRET_KEYS.contains(&DESKTOP_SHARED_SECRET_KEY));
+    fn sidecar_bootstrap_payload_carries_token_and_secrets() {
+        let mut secrets = HashMap::new();
+        secrets.insert("OPENROUTER_API_KEY".to_string(), "or-\"key".to_string());
+        secrets.insert("GROQ_API_KEY".to_string(), "retired".to_string());
+        let payload = sidecar_bootstrap_payload("tok", &secrets).expect("encode");
+        let decoded: HashMap<String, String> =
+            serde_json::from_slice(&payload).expect("payload is a JSON string map");
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded["LOCAL_API_TOKEN"], "tok");
+        assert_eq!(decoded["OPENROUTER_API_KEY"], "or-\"key");
     }
 
     #[test]
-    fn supports_desktop_shared_secret_for_packaged_sidecar_env() {
-        assert!(BUILD_TIME_SIDECAR_ENV_KEYS.contains(&DESKTOP_SHARED_SECRET_KEY));
+    fn sidecar_env_scrub_covers_loaders_and_token() {
+        for key in [
+            "NODE_OPTIONS",
+            "OPENSSL_CONF",
+            "DYLD_INSERT_LIBRARIES",
+            "DYLD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "LOCAL_API_TOKEN",
+        ] {
+            assert!(SIDECAR_SCRUBBED_ENV_KEYS.contains(&key), "{key} must be scrubbed");
+        }
+        assert!(!SIDECAR_SCRUBBED_ENV_KEYS.contains(&SIDECAR_STDIN_BOOTSTRAP_FLAG));
+    }
+
+    #[test]
+    fn sidecar_command_env_carries_no_token_and_sets_bootstrap_flag() {
+        let mut cmd = Command::new("node");
+        prepare_sidecar_bootstrap_env(&mut cmd);
+        let envs: HashMap<String, Option<String>> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(envs.get("LOCAL_API_TOKEN"), Some(&None));
+        assert_eq!(envs.get("LD_PRELOAD"), Some(&None));
+        assert_eq!(
+            envs.get(SIDECAR_STDIN_BOOTSTRAP_FLAG),
+            Some(&Some("1".to_string()))
+        );
+        assert!(envs
+            .iter()
+            .all(|(key, value)| value.is_none() || key == SIDECAR_STDIN_BOOTSTRAP_FLAG));
+    }
+
+    #[test]
+    fn packaged_sidecar_env_only_carries_convex_url() {
+        assert_eq!(BUILD_TIME_SIDECAR_ENV_KEYS, ["CONVEX_URL"]);
+        assert!(!SUPPORTED_SECRET_KEYS.iter().any(|key| key.starts_with("WM_DESKTOP_")));
     }
 
     #[test]
@@ -1194,8 +1977,9 @@ mod sanitize_path_tests {
     }
 
     #[test]
-    fn renderer_secret_commands_cannot_manage_desktop_shared_secret() {
-        assert!(!is_renderer_managed_secret_key(DESKTOP_SHARED_SECRET_KEY));
+    fn renderer_secret_commands_cover_every_supported_key() {
+        assert!(SUPPORTED_SECRET_KEYS.iter().all(|key| is_renderer_managed_secret_key(key)));
+        assert!(!is_renderer_managed_secret_key("GROQ_API_KEY"));
     }
 
     #[test]
@@ -1207,12 +1991,12 @@ mod sanitize_path_tests {
     }
 
     #[test]
-    fn configured_secret_metadata_filters_internal_values_and_keys() {
+    fn configured_secret_metadata_filters_unknown_keys() {
         let secrets = HashMap::from([
-            ("GROQ_API_KEY".to_string(), "secret-value".to_string()),
-            (DESKTOP_SHARED_SECRET_KEY.to_string(), "internal-value".to_string()),
+            ("OPENROUTER_API_KEY".to_string(), "secret-value".to_string()),
+            ("GROQ_API_KEY".to_string(), "retired-value".to_string()),
         ]);
-        assert_eq!(configured_renderer_secret_keys(&secrets), vec!["GROQ_API_KEY"]);
+        assert_eq!(configured_renderer_secret_keys(&secrets), vec!["OPENROUTER_API_KEY"]);
     }
 
     #[test]
@@ -1243,11 +2027,129 @@ mod sanitize_path_tests {
         }
     }
 
+    const TEST_TOKEN: &str = "session-token";
+    const TEST_NONCE: &str = "launch-nonce";
+
+    fn signed_port_line(token: &str, nonce: &str, port: u16) -> String {
+        let proof: String = sidecar_port_proof(token, nonce, port)
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("WM_LOCAL_API_PORT={port} {proof}\n")
+    }
+
+    /// Feeds `stdout` through the real stdout forwarder once the returned
+    /// sender fires, the way the shell reads the sidecar's pipe, and returns
+    /// the port receiver.
+    fn sidecar_stdout(stdout: String) -> (mpsc::Sender<()>, mpsc::Receiver<u16>) {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            if release_rx.recv().is_err() {
+                return;
+            }
+            forward_sidecar_stdout(
+                std::io::Cursor::new(stdout.into_bytes()),
+                std::io::sink(),
+                TEST_TOKEN,
+                TEST_NONCE,
+                tx,
+            );
+            // Hold the pipe open like a live sidecar that says nothing more.
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        });
+        (release_tx, rx)
+    }
+
+    fn kill_test_child(child: &Arc<Mutex<Option<Child>>>) {
+        if let Some(mut child) = child.lock().expect("lock child").take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     #[test]
-    fn late_port_file_is_promoted_without_default_port_fallback() {
+    fn port_proof_matches_the_sidecar_hmac() {
+        // createHmac('sha256', 'session-token')
+        //   .update('worldmonitor-sidecar-port:launch-nonce:47555').digest('hex')
+        assert_eq!(
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 47555),
+            "WM_LOCAL_API_PORT=47555 901f6767de30a5527b85efd67f80a149acb366f24b22bef6c11c522511ef6938\n"
+        );
+    }
+
+    #[test]
+    fn port_line_needs_a_proof_for_this_token_nonce_and_port() {
+        let valid = signed_port_line(TEST_TOKEN, TEST_NONCE, 47555);
+        assert_eq!(
+            parse_sidecar_port_line(valid.as_bytes(), TEST_TOKEN, TEST_NONCE),
+            Some(47555)
+        );
+        let crlf = valid.replace('\n', "\r\n");
+        assert_eq!(
+            parse_sidecar_port_line(crlf.as_bytes(), TEST_TOKEN, TEST_NONCE),
+            Some(47555)
+        );
+
+        let proof = valid.trim_end().rsplit(' ').next().expect("proof");
+        for forged in [
+            "WM_LOCAL_API_PORT=47555\n".to_string(),
+            format!("WM_LOCAL_API_PORT=47556 {proof}\n"),
+            format!("WM_LOCAL_API_PORT=+47555 {proof}\n"),
+            format!("WM_LOCAL_API_PORT=47555 {proof} extra\n"),
+            format!("x WM_LOCAL_API_PORT=47555 {proof}\n"),
+            signed_port_line("other-token", TEST_NONCE, 47555),
+            signed_port_line(TEST_TOKEN, "earlier-nonce", 47555),
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 0),
+        ] {
+            assert_eq!(
+                parse_sidecar_port_line(forged.as_bytes(), TEST_TOKEN, TEST_NONCE),
+                None,
+                "{forged:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn port_planted_by_another_process_is_never_promoted() {
         let test_dir = unique_test_dir();
         fs::create_dir_all(&test_dir).expect("create test directory");
-        let port_file = test_dir.join("sidecar.port");
+        // Another process of the same user writes its own listener's port to
+        // the file older builds read, and forged lines into the stdout pipe.
+        fs::write(test_dir.join("sidecar.port"), "47999\n").expect("plant fake port");
+        let forged = [
+            "WM_LOCAL_API_PORT=47999\n".to_string(),
+            signed_port_line("guessed-token", TEST_NONCE, 47999),
+            signed_port_line(TEST_TOKEN, "earlier-nonce", 47999),
+        ]
+        .concat();
+        let (release, port_rx) = sidecar_stdout(forged);
+        release.send(()).expect("release forged stdout");
+        let child = delayed_sidecar_test_child();
+        let expected_pid = child.id();
+        let child = Arc::new(Mutex::new(Some(child)));
+        let port = Arc::new(Mutex::new(None));
+
+        let outcome = wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 500);
+
+        assert_eq!(outcome, SidecarReadinessOutcome::TimedOut);
+        assert_eq!(*port.lock().expect("lock port"), None);
+        kill_test_child(&child);
+        let _ = fs::remove_dir_all(test_dir);
+    }
+
+    #[test]
+    fn late_verified_port_is_promoted_without_default_port_fallback() {
+        let stdout = [
+            "[local-api] starting\n".to_string(),
+            "WM_LOCAL_API_PORT=47999\n".to_string(),
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 47555),
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 47556),
+        ]
+        .concat();
+        let (release, port_rx) = sidecar_stdout(stdout);
         let child = delayed_sidecar_test_child();
         let expected_pid = child.id();
         let child = Arc::new(Mutex::new(Some(child)));
@@ -1255,33 +2157,123 @@ mod sanitize_path_tests {
 
         // This models the initial readiness miss. The port stays absent, so no
         // bearer request can be made to DEFAULT_LOCAL_API_PORT.
-        assert_eq!(read_port_file(&port_file, 10), None);
+        assert_eq!(
+            wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 10),
+            SidecarReadinessOutcome::TimedOut
+        );
         assert_eq!(*port.lock().expect("lock port"), None);
 
-        let delayed_port_file = port_file.clone();
-        let writer = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            fs::write(delayed_port_file, "47555\n").expect("write delayed port file");
-        });
-
-        let outcome = watch_for_late_sidecar_port(
-            port_file,
-            Arc::clone(&child),
-            Arc::clone(&port),
-            expected_pid,
-            2_000,
-        );
-        writer.join().expect("join delayed port writer");
+        release.send(()).expect("release sidecar stdout");
+        let outcome = wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 2_000);
 
         assert_eq!(outcome, SidecarReadinessOutcome::Confirmed(47555));
         assert_eq!(*port.lock().expect("lock port"), Some(47555));
-        assert_ne!(*port.lock().expect("lock port"), Some(DEFAULT_LOCAL_API_PORT));
+        assert_ne!(
+            *port.lock().expect("lock port"),
+            Some(DEFAULT_LOCAL_API_PORT)
+        );
+        kill_test_child(&child);
+    }
 
-        if let Some(mut child) = child.lock().expect("lock child").take() {
+    #[test]
+    fn sidecar_stdout_reaches_the_log_after_the_port_line() {
+        let port_line = signed_port_line(TEST_TOKEN, TEST_NONCE, 47555);
+        let stdout = format!("before\n{port_line}after\nno trailing newline");
+        let (tx, rx) = mpsc::channel();
+        let mut log = Vec::new();
+
+        forward_sidecar_stdout(stdout.as_bytes(), &mut log, TEST_TOKEN, TEST_NONCE, tx);
+
+        assert_eq!(rx.try_recv(), Ok(47555));
+        assert_eq!(String::from_utf8(log).expect("utf8 log"), stdout);
+    }
+
+    /// Records the largest single write, which is the forwarder's line buffer.
+    #[derive(Default)]
+    struct LargestWrite {
+        bytes: Vec<u8>,
+        largest: usize,
+    }
+
+    impl Write for LargestWrite {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.largest = self.largest.max(buf.len());
+            self.bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn newline_free_stdout_is_read_in_bounded_pieces() {
+        // The flood is a whole number of cap-sized reads, so the signed line
+        // inside it starts a fresh read: it must still not count as a line.
+        let buried = signed_port_line(TEST_TOKEN, TEST_NONCE, 47556);
+        let port_line = signed_port_line(TEST_TOKEN, TEST_NONCE, 47555);
+        let flood = format!("{}{buried}{port_line}", "x".repeat(1 << 20));
+        let (tx, rx) = mpsc::channel();
+        let mut log = LargestWrite::default();
+
+        forward_sidecar_stdout(flood.as_bytes(), &mut log, TEST_TOKEN, TEST_NONCE, tx);
+
+        assert!(
+            log.largest <= MAX_SIDECAR_STDOUT_LINE_BYTES,
+            "buffered {} bytes in one line",
+            log.largest
+        );
+        assert_eq!(String::from_utf8(log.bytes).expect("utf8 log"), flood);
+        assert_eq!(rx.try_recv(), Ok(47555));
+        assert!(rx.try_recv().is_err());
+    }
+
+    fn state_with_sidecar(child: Option<Child>, port: Option<u16>) -> LocalApiState {
+        let state = LocalApiState::default();
+        *state.child.lock().expect("lock child") = child;
+        *state.port.lock().expect("lock port") = port;
+        state
+    }
+
+    #[test]
+    fn live_port_rejects_exited_sidecar_and_clears_recorded_port() {
+        let mut child = delayed_sidecar_test_child();
+        child.kill().expect("kill sidecar test child");
+        child.wait().expect("reap sidecar test child");
+        let state = state_with_sidecar(Some(child), Some(46123));
+
+        assert_eq!(
+            state.live_port(),
+            Err("Local API sidecar is not ready".to_string())
+        );
+        assert_eq!(*state.port.lock().expect("lock port"), None);
+    }
+
+    #[test]
+    fn live_port_rejects_missing_sidecar_and_clears_recorded_port() {
+        let state = state_with_sidecar(None, Some(46123));
+
+        assert_eq!(
+            state.live_port(),
+            Err("Local API sidecar is not ready".to_string())
+        );
+        assert_eq!(*state.port.lock().expect("lock port"), None);
+    }
+
+    #[test]
+    fn live_port_returns_recorded_port_while_sidecar_is_alive() {
+        let child = delayed_sidecar_test_child();
+        let state = state_with_sidecar(Some(child), Some(47555));
+
+        assert_eq!(state.live_port(), Ok(47555));
+        assert_eq!(*state.port.lock().expect("lock port"), Some(47555));
+
+        let mut slot = state.child.lock().expect("lock child");
+        if let Some(mut child) = slot.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let _ = fs::remove_dir_all(test_dir);
     }
 }
 
@@ -1318,7 +2310,18 @@ fn local_api_paths(app: &AppHandle) -> (PathBuf, PathBuf) {
     (sidecar_script, api_dir_root)
 }
 
+/// Release builds ignore LOCAL_API_NODE_BIN and ship their own runtime, so
+/// only development builds may point the user at that override.
+fn node_not_found_message() -> &'static str {
+    if cfg!(debug_assertions) {
+        "Node.js executable not found. Install Node 18+ or set LOCAL_API_NODE_BIN"
+    } else {
+        "Node.js executable not found. The bundled runtime is missing: reinstall World Monitor or install Node 18+"
+    }
+}
+
 fn resolve_node_binary(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
     if let Ok(explicit) = env::var("LOCAL_API_NODE_BIN") {
         let explicit_path = PathBuf::from(explicit);
         if explicit_path.is_file() {
@@ -1379,26 +2382,75 @@ fn resolve_node_binary(app: &AppHandle) -> Option<PathBuf> {
     common_locations.into_iter().find(|path| path.is_file())
 }
 
-fn read_confirmed_port_file(path: &Path) -> Option<u16> {
-    fs::read_to_string(path)
-        .ok()?
-        .trim()
-        .parse::<u16>()
-        .ok()
-        .filter(|port| *port > 0)
+const SIDECAR_PORT_LINE_PREFIX: &str = "WM_LOCAL_API_PORT=";
+const MAX_SIDECAR_STDOUT_LINE_BYTES: usize = 1024;
+
+/// HMAC-SHA256 the sidecar puts beside its bound port. Keyed by the session
+/// token, it binds the port to this launch's nonce, so a process that can
+/// write into the sidecar's stdout pipe (Linux /proc/<pid>/fd/1) cannot name
+/// its own listener, and a line from an earlier launch cannot be replayed.
+fn sidecar_port_proof(token: &str, nonce: &str, port: u16) -> Hmac<Sha256> {
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(token.as_bytes()).expect("HMAC accepts any key length");
+    mac.update(format!("worldmonitor-sidecar-port:{nonce}:{port}").as_bytes());
+    mac
 }
 
-fn read_port_file(path: &Path, timeout_ms: u64) -> Option<u16> {
-    let start = std::time::Instant::now();
-    let interval = std::time::Duration::from_millis(100);
-    let timeout = std::time::Duration::from_millis(timeout_ms);
-    while start.elapsed() < timeout {
-        if let Some(port) = read_confirmed_port_file(path) {
-            return Some(port);
-        }
-        std::thread::sleep(interval);
+fn parse_sidecar_port_line(line: &[u8], token: &str, nonce: &str) -> Option<u16> {
+    let line = std::str::from_utf8(line)
+        .ok()?
+        .trim_end_matches(['\r', '\n']);
+    let (port, proof) = line
+        .strip_prefix(SIDECAR_PORT_LINE_PREFIX)?
+        .split_once(' ')?;
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || proof.len() != 64 {
+        return None;
     }
-    None
+    let port = port.parse::<u16>().ok().filter(|port| *port > 0)?;
+    let proof = (0..proof.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(proof.get(i..i + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    sidecar_port_proof(token, nonce, port)
+        .verify_slice(&proof)
+        .ok()
+        .map(|()| port)
+}
+
+/// The sidecar blocks if nobody drains the pipe, so this keeps reading after
+/// the port is found.
+fn forward_sidecar_stdout(
+    mut stdout: impl BufRead,
+    mut log: impl Write,
+    token: &str,
+    nonce: &str,
+    port_tx: mpsc::Sender<u16>,
+) {
+    let mut port_tx = Some(port_tx);
+    let mut line = Vec::new();
+    // Set while the current line is longer than the cap: its bytes are still
+    // logged, but no part of it is parsed as the port line.
+    let mut discarding = false;
+    loop {
+        line.clear();
+        // The cap bounds memory when the pipe carries no newline.
+        match std::io::Read::take(&mut stdout, MAX_SIDECAR_STDOUT_LINE_BYTES as u64)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let ends_line = line.last() == Some(&b'\n');
+        if discarding || !ends_line && line.len() == MAX_SIDECAR_STDOUT_LINE_BYTES {
+            discarding = !ends_line;
+        } else if let Some(tx) = port_tx.as_ref() {
+            if let Some(port) = parse_sidecar_port_line(&line, token, nonce) {
+                let _ = tx.send(port);
+                port_tx = None;
+            }
+        }
+        let _ = log.write_all(&line);
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1477,13 +2529,14 @@ fn sidecar_child_outcome(
     }
 }
 
-/// Waits for a late port-file write without ever selecting the configured
-/// default port. The watcher is bound to the launched child PID so an old
-/// watcher cannot promote a port after the sidecar has been stopped or replaced.
-fn watch_for_late_sidecar_port(
-    port_file: PathBuf,
-    child: Arc<Mutex<Option<Child>>>,
-    port: Arc<Mutex<Option<u16>>>,
+/// Waits for the verified port the launched child reports on its stdout pipe,
+/// without ever selecting the configured default port. The wait is bound to
+/// the launched child PID so an old watcher cannot promote a port after the
+/// sidecar has been stopped or replaced.
+fn wait_for_sidecar_port(
+    port_rx: &mpsc::Receiver<u16>,
+    child: &Arc<Mutex<Option<Child>>>,
+    port: &Arc<Mutex<Option<u16>>>,
     expected_pid: u32,
     timeout_ms: u64,
 ) -> SidecarReadinessOutcome {
@@ -1492,31 +2545,34 @@ fn watch_for_late_sidecar_port(
     let timeout = std::time::Duration::from_millis(timeout_ms);
 
     while start.elapsed() < timeout {
-        if let Some(outcome) = sidecar_child_outcome(&child, &port, expected_pid) {
+        if let Some(outcome) = sidecar_child_outcome(child, port, expected_pid) {
             return outcome;
         }
-        if let Some(confirmed_port) = read_confirmed_port_file(&port_file) {
-            return promote_verified_sidecar_port(&child, &port, expected_pid, confirmed_port);
+        match port_rx.recv_timeout(interval.min(timeout.saturating_sub(start.elapsed()))) {
+            Ok(confirmed_port) => {
+                return promote_verified_sidecar_port(child, port, expected_pid, confirmed_port)
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // stdout closed, so the child is exiting; the next pass sees it.
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(interval),
         }
-        std::thread::sleep(interval);
     }
 
-    sidecar_child_outcome(&child, &port, expected_pid)
-        .unwrap_or(SidecarReadinessOutcome::TimedOut)
+    sidecar_child_outcome(child, port, expected_pid).unwrap_or(SidecarReadinessOutcome::TimedOut)
 }
 
 fn start_late_sidecar_port_watcher(
     app: AppHandle,
-    port_file: PathBuf,
+    port_rx: mpsc::Receiver<u16>,
     child: Arc<Mutex<Option<Child>>>,
     port: Arc<Mutex<Option<u16>>>,
     expected_pid: u32,
 ) {
     std::thread::spawn(move || {
-        match watch_for_late_sidecar_port(
-            port_file,
-            child,
-            port,
+        match wait_for_sidecar_port(
+            &port_rx,
+            &child,
+            &port,
             expected_pid,
             SIDECAR_PORT_RECOVERY_TIMEOUT_MS,
         ) {
@@ -1570,12 +2626,11 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
             script.display()
         ));
     }
-    let node_binary = resolve_node_binary(app).ok_or_else(|| {
-        "Node.js executable not found. Install Node 18+ or set LOCAL_API_NODE_BIN".to_string()
-    })?;
+    let node_binary =
+        resolve_node_binary(app).ok_or_else(|| node_not_found_message().to_string())?;
 
-    let port_file = logs_dir_path(app)?.join("sidecar.port");
-    let _ = fs::remove_file(&port_file);
+    // Older builds read the port from this file; remove any stale copy.
+    let _ = fs::remove_file(logs_dir_path(app)?.join("sidecar.port"));
 
     let log_path = sidecar_log_path(app)?;
     let log_file = OpenOptions::new()
@@ -1605,11 +2660,7 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     append_desktop_log(
         app,
         "INFO",
-        &format!(
-            "local API sidecar preferred port={} port_file={}",
-            DEFAULT_LOCAL_API_PORT,
-            port_file.display()
-        ),
+        &format!("local API sidecar preferred port={DEFAULT_LOCAL_API_PORT}"),
     );
 
     // Generate a unique token for local API auth (prevents other local processes from accessing sidecar)
@@ -1622,8 +2673,12 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     }
     let local_api_token = token_slot.clone().unwrap();
     drop(token_slot);
+    let port_nonce = generate_local_token();
 
     let mut cmd = Command::new(&node_binary);
+    prepare_sidecar_bootstrap_env(&mut cmd);
+    #[cfg(not(debug_assertions))]
+    cmd.env_remove("LOCAL_API_REMOTE_BASE");
     #[cfg(windows)]
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW — hide the node.exe console
                                     // Sanitize paths for Node.js on Windows: strip \\?\ UNC prefix and set
@@ -1641,32 +2696,29 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
         .unwrap_or_else(|_| resource_for_node.clone());
     cmd.arg(&script_for_node)
         .env("LOCAL_API_PORT", DEFAULT_LOCAL_API_PORT.to_string())
-        .env("LOCAL_API_PORT_FILE", &port_file)
+        .env("LOCAL_API_PORT_NONCE", &port_nonce)
         .env("LOCAL_API_RESOURCE_DIR", &resource_for_node)
         .env("LOCAL_API_DATA_DIR", &data_dir)
         .env("LOCAL_API_MODE", "tauri-sidecar")
         .env("LOCAL_API_CLOUD_FALLBACK", "true")
-        .env("LOCAL_API_TOKEN", &local_api_token)
-        .stdout(Stdio::from(log_file))
+        .env("LOCAL_API_APP_VERSION", env!("CARGO_PKG_VERSION"))
+        .stdout(Stdio::piped())
         .stderr(Stdio::from(log_file_err));
     if let Some(parent) = script.parent() {
         cmd.current_dir(parent);
     }
 
-    // Pass cached keychain secrets to sidecar as env vars (no keychain re-read)
-    let mut secret_count = 0u32;
+    // Hand cached keychain secrets (no keychain re-read) and the token to the
+    // sidecar over stdin once it starts. See sidecar_bootstrap_payload.
     let secrets_cache = app.state::<SecretsCache>();
-    if let Ok(secrets) = secrets_cache.secrets.lock() {
-        for (key, value) in secrets.iter() {
-            cmd.env(key, value);
-            secret_count += 1;
-        }
-    }
-    append_desktop_log(
-        app,
-        "INFO",
-        &format!("injected {secret_count} keychain secrets into sidecar env"),
-    );
+    let secrets = secrets_cache
+        .secrets
+        .lock()
+        .map(|secrets| secrets.clone())
+        .unwrap_or_default();
+    let secret_count = secrets.len();
+    let bootstrap = sidecar_bootstrap_payload(&local_api_token, &secrets)?;
+    drop(secrets);
 
     // Inject packaged secrets (CI) with runtime env fallback (dev).
     for key in BUILD_TIME_SIDECAR_ENV_KEYS {
@@ -1675,10 +2727,40 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
         }
     }
 
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch local API: {e}"))?;
+    // Write the bootstrap and close the pipe; the sidecar reads to EOF and
+    // exits if the message is missing or malformed.
+    let wrote_bootstrap = match child.stdin.take() {
+        Some(mut stdin) => stdin.write_all(&bootstrap),
+        None => Err(std::io::Error::other("sidecar stdin was not piped")),
+    };
+    drop(bootstrap);
+    if let Err(e) = wrote_bootstrap {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Failed to send bootstrap to local API: {e}"));
+    }
+    append_desktop_log(
+        app,
+        "INFO",
+        &format!("sent {secret_count} keychain secrets to sidecar over stdin"),
+    );
     let child_pid = child.id();
+    let (port_tx, port_rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        let token = local_api_token.clone();
+        std::thread::spawn(move || {
+            forward_sidecar_stdout(
+                BufReader::new(stdout),
+                log_file,
+                &token,
+                &port_nonce,
+                port_tx,
+            )
+        });
+    }
     append_desktop_log(
         app,
         "INFO",
@@ -1687,35 +2769,38 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     *slot = Some(child);
     drop(slot);
 
-    // Wait for sidecar to write confirmed port (up to 5s)
-    if let Some(confirmed_port) = read_port_file(&port_file, 5000) {
-        append_desktop_log(
+    match wait_for_sidecar_port(&port_rx, &state.child, &state.port, child_pid, 5000) {
+        SidecarReadinessOutcome::Confirmed(confirmed_port) => append_desktop_log(
             app,
             "INFO",
             &format!("sidecar confirmed port={confirmed_port}"),
-        );
-        if let Ok(mut port_slot) = state.port.lock() {
-            *port_slot = Some(confirmed_port);
-        }
-    } else {
-        // Fail CLOSED. The default port is only a guess: the sidecar moves to
-        // an ephemeral port on EADDRINUSE, and an unrelated local process may
-        // be squatting 46123. Sending LOCAL_API_TOKEN bearer traffic to an
-        // unverified listener would hand the token to whoever owns the port.
-        // Commands surface "sidecar is not ready" until the sidecar actually
-        // reports its port via the port file.
-        append_desktop_log(
+        ),
+        SidecarReadinessOutcome::Exited => append_desktop_log(
             app,
             "WARN",
-            "sidecar port file not found within timeout; refusing to target the default port unverified",
-        );
-        start_late_sidecar_port_watcher(
-            app.clone(),
-            port_file,
-            Arc::clone(&state.child),
-            Arc::clone(&state.port),
-            child_pid,
-        );
+            "sidecar exited before reporting a verified port; a later start can retry",
+        ),
+        SidecarReadinessOutcome::Replaced => (),
+        SidecarReadinessOutcome::TimedOut => {
+            // Fail CLOSED. The default port is only a guess: the sidecar moves
+            // to an ephemeral port on EADDRINUSE, and an unrelated local
+            // process may be squatting 46123. Sending LOCAL_API_TOKEN bearer
+            // traffic to an unverified listener would hand the token to
+            // whoever owns the port. Commands surface "sidecar is not ready"
+            // until the sidecar reports a verified port on its stdout pipe.
+            append_desktop_log(
+                app,
+                "WARN",
+                "sidecar did not report a verified port within timeout; refusing to target the default port unverified",
+            );
+            start_late_sidecar_port_watcher(
+                app.clone(),
+                port_rx,
+                Arc::clone(&state.child),
+                Arc::clone(&state.port),
+                child_pid,
+            );
+        }
     }
 
     Ok(())
@@ -1731,9 +2816,6 @@ fn stop_local_api(app: &AppHandle) {
         }
         if let Ok(mut port_slot) = state.port.lock() {
             *port_slot = None;
-        }
-        if let Ok(log_dir) = logs_dir_path(app) {
-            let _ = fs::remove_file(log_dir.join("sidecar.port"));
         }
     }
 }
@@ -1780,6 +2862,17 @@ fn resolve_appimage_gio_module_dir() -> Option<PathBuf> {
     }
 
     None
+}
+
+/// Where Tauri's `app_data_dir()` resolves on Linux. `main` needs it before
+/// the app, and so the path resolver, exists.
+#[cfg(target_os = "linux")]
+fn linux_app_data_dir(identifier: &str) -> Option<PathBuf> {
+    let base = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))?;
+    Some(base.join(identifier))
 }
 
 fn main() {
@@ -1863,8 +2956,7 @@ fn main() {
         // link against newer GLib symbols absent in the bundled copy, producing:
         //   "undefined symbol: g_task_set_static_name"
         // Point GIO_MODULE_DIR at the AppImage's bundled modules to isolate from
-        // host libraries.  Also disable the WebKit bubblewrap sandbox which fails
-        // inside AppImage's FUSE mount (causes blank screen on many distros).
+        // host libraries.
         if env::var_os("APPIMAGE").is_some() && env::var_os("GIO_MODULE_DIR").is_none() {
             if let Some(module_dir) = resolve_appimage_gio_module_dir() {
                 unsafe { env::set_var("GIO_MODULE_DIR", &module_dir) };
@@ -1878,17 +2970,7 @@ fn main() {
             }
         }
 
-        // WebKit2GTK's bubblewrap sandbox can fail inside an AppImage FUSE
-        // mount, causing blank white screens. Disable it when running as
-        // AppImage — the AppImage itself already provides isolation.
         if env::var_os("APPIMAGE").is_some() {
-            // WebKitGTK 2.39.3+ deprecated WEBKIT_FORCE_SANDBOX and now expects
-            // WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 instead.  Setting the
-            // old variable on newer WebKitGTK triggers a noisy deprecation
-            // warning in the system journal, so only set the new one.
-            if env::var_os("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS").is_none() {
-                unsafe { env::set_var("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1") };
-            }
             // Prevent GTK from loading host input-method modules that may
             // link against incompatible library versions.
             if env::var_os("GTK_IM_MODULE").is_none() {
@@ -1915,11 +2997,30 @@ fn main() {
         }
     }
 
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+
+    #[cfg(target_os = "linux")]
+    let webkit_sandbox_state_dir = linux_app_data_dir(&context.config().identifier);
+    #[cfg(target_os = "linux")]
+    let webkit_sandbox_decision = webkit_sandbox::decide(
+        |name| env::var_os(name),
+        &webkit_sandbox::Tools::for_this_build(env::var_os("APPIMAGE").is_some()),
+        webkit_sandbox_state_dir.as_deref(),
+        &context.package_info().version.to_string(),
+    );
+    #[cfg(target_os = "linux")]
+    if webkit_sandbox_decision == webkit_sandbox::Decision::Enable {
+        // SAFETY: called before any threads are spawned (Tauri hasn't started yet).
+        unsafe { env::set_var(webkit_sandbox::FORCE_SANDBOX_VAR, "1") };
+    }
+
+    let builder = tauri::Builder::default()
         .menu(build_app_menu)
         .on_menu_event(handle_menu_event)
         .manage(LocalApiState::default())
         .manage(SecretsCache::load_from_keychain())
+        .manage(ClerkRelayState::default())
+        .manage(BrowserSignInState::default())
         .invoke_handler(tauri::generate_handler![
             list_configured_secret_keys,
             set_secret,
@@ -1936,13 +3037,49 @@ fn main() {
             open_sidecar_log_file,
             open_settings_window_command,
             close_settings_window,
-            open_live_channels_window_command,
-            close_live_channels_window,
             open_url,
             open_youtube_login,
-            fetch_polymarket
-        ])
-        .setup(|app| {
+            clerk_fapi_request,
+            start_desktop_browser_sign_in,
+            finish_desktop_browser_sign_in,
+            cancel_desktop_browser_sign_in
+        ]);
+
+    #[cfg(target_os = "linux")]
+    let builder = {
+        let confirm_dir = webkit_sandbox_state_dir
+            .clone()
+            .filter(|_| webkit_sandbox_decision == webkit_sandbox::Decision::Enable);
+        let first_load_logged = std::sync::atomic::AtomicBool::new(false);
+        builder.on_page_load(move |webview, payload| {
+            if webview.label() != "main"
+                || payload.event() != tauri::webview::PageLoadEvent::Finished
+            {
+                return;
+            }
+            if let Some(dir) = &confirm_dir {
+                webkit_sandbox::confirm_page_loaded(dir);
+            }
+            if !first_load_logged.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                append_desktop_log(webview.app_handle(), "INFO", "Main window loaded a page");
+                eprintln!("[tauri] Main window loaded a page");
+            }
+        })
+    };
+
+    builder
+        .setup(move |app| {
+            if let Some(warning) = app.state::<SecretsCache>().load_warning.as_deref() {
+                append_desktop_log(&app.handle(), "WARN", warning);
+            }
+
+            #[cfg(target_os = "linux")]
+            {
+                let (level, message) = webkit_sandbox_decision.log_entry();
+                append_desktop_log(&app.handle(), level, &message);
+                eprintln!("[tauri] {message}");
+            }
+
             // Load persistent cache into memory (avoids 14MB file I/O on every IPC call)
             let cache_path = cache_file_path(&app.handle()).unwrap_or_default();
             app.manage(PersistentCache::load(&cache_path));
@@ -1958,7 +3095,7 @@ fn main() {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running world-monitor tauri application")
         .run(|app, event| {
             match &event {

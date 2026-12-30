@@ -8,18 +8,26 @@ import type {
   StoryMeta as ProtoStoryMeta,
   StoryPhase as ProtoStoryPhase,
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
+import { ValidationError } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import {
   cachedFetchJsonWithMeta,
+  compareAndDeleteRedisKey,
   getCachedJson,
   setCachedJson,
-  getCachedJsonBatch,
+  setCachedJsonIfAbsent,
+  getCachedJsonBatchByMget,
   readCachedJson,
   runRedisPipeline,
   runRedisTransaction,
+  type RedisTransactionTiming,
+  isRedisConfigured,
   REDIS_PIPELINE_TIMEOUT_MS,
 } from '../../../_shared/redis';
+import { decodeFeedBody } from '../../../../api/_feed-charset.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../../../api/_sentry-edge.js';
+import { RSS_BROWSER_UA, rssHostExtraHeaders } from '../../../../scripts/shared/rss-host-headers.cjs';
+import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
   filterRevokedUrls,
@@ -29,6 +37,7 @@ import {
 import {
   beginDigestAttempt,
   completeDigestAttempt,
+  deferDigestAttempt,
   publishAcceptedSnapshot,
   publishFailedAttempt,
   readAcceptedSnapshot,
@@ -39,16 +48,28 @@ import {
   type FailedDigestAttempt,
   type LastGoodRead,
 } from './_lastgood-store';
-import { markNoCacheResponse } from '../../../_shared/response-headers';
-import { sha256Hex } from '../../../_shared/hash';
-import { CHROME_UA } from '../../../_shared/constants';
+import { getEuPublicSafetySourceByUrl } from '../../../../shared/eu-public-safety-sources';
 import {
+  createRedisReportRetentionStore,
+  ingestReports,
+  parseFeedReportsForRetention,
+} from './_report-retention';
+import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
+import { DigestLifecycle, type FeedRefreshOutcome, type RefreshStage } from './digest-lifecycle';
+import { getUsageScope } from '../../../_shared/usage';
+import { sha256Hex } from '../../../_shared/hash';
+import {
+  isLinkAggregatorFeed,
   isServerFeedReachableForLanguage,
   orderServerFeedEntries,
   VARIANT_FEEDS,
   INTEL_SOURCES,
+  feedHeadlineLanguage,
+  SERVER_EDITIONS,
+  digestGateProfile,
   type ServerFeed,
 } from './_feeds';
+import { FUTURE_DATE_TOLERANCE_MS, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 import { classifyByKeyword, hasHistoricalMarker, type ThreatLevel } from './_classifier';
 import {
   buildDigestCoverage,
@@ -60,36 +81,70 @@ import {
   summarizeFeedAttempts,
   type FeedFetchAttempt,
 } from './_attempts';
+import { FeedReadMetrics } from './_feed-read-metrics';
 import {
   FORECAST_EVIDENCE_KEY,
   FORECAST_EVIDENCE_COVERAGE_KEY,
-  FORECAST_EVIDENCE_MAX_LOOKBACK_MS,
   FORECAST_EVIDENCE_TTL_S,
   accumulatorPruneBounds,
   advanceForecastEvidenceCoverage,
   buildForecastEvidenceMember,
+  buildForecastEvidenceRecordWrite,
+  forecastEvidenceLinkHost,
   evidencePruneBounds,
-  forecastEvidenceCoversWindow,
   forecastEvidenceRecordKey,
   isEligibleForecastEvidence,
   parseForecastEvidenceCoverage,
 } from '../../../../scripts/_forecast-evidence-archive.mjs';
 import { assignStoryIdentity, adoptExistingCanonical } from './dedup.mjs';
+import {
+  feedPublisherHost,
+  isPublisherLink,
+  linkHostname,
+} from '../../../../shared/publisher-link-gate.js';
+import { countryMentionTerms, mentionsCountry, normalizeMentionText } from '../../../../shared/country-mention.js';
+import { escapeRegExp } from '../../../../shared/country-headline-match';
+import COUNTRY_REGIONS from '../../../../scripts/shared/iso2-to-region.json';
+import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
 import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
+import { decodeFeedEntry, encodeFeedEntry } from '../../../../scripts/shared/rss-feed-codec.mjs';
+import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
 import { classifyFeelGood } from '../../../_shared/feelgood-classifier.js';
 import { classifyEphemeralLiveCoverage } from '../../../../shared/ephemeral-live-classifier.js';
+import { isNonEventAlertHeadline } from '../../../../shared/non-event-alert.js';
 import { deriveCoreStoryPhase } from '../../../../shared/story-phase.js';
 import { buildTickerDictionary, extractTickers } from '../../../../shared/ticker-extract.js';
 import stocksData from '../../../../shared/stocks.json';
-import { buildClassifyCacheKey } from '../../intelligence/v1/_shared';
-import { getSourceTier, hasSourceTier } from '../../../_shared/source-tiers';
+import { buildClassifyCacheKey, isValidClassifyHit } from '../../intelligence/v1/_shared';
+import { SOURCE_TIERS, declaredSourceTier, declaredSourceTierKey, getSourceTier } from '../../../_shared/source-tiers';
+import countryNewsOptIns from '../../../../shared/country-news-opt-ins.json';
+import {
+  capUncorroboratedLocalOptInScore,
+  createLocalOptInSourceSet,
+  effectiveImportanceTier,
+} from '../../../../shared/country-opt-in-alert-cap.js';
 import {
   getSourcePropagandaRisk,
   hasReviewedPropagandaRisk,
 } from '../../../../shared/source-provenance';
 import { computeCredibilityScore } from '../../../../shared/news-credibility.js';
+import {
+  STORY_CORROBORATION_FIELD,
+  STORY_LABEL_FIELD,
+  countLabels,
+  encodeStoryCorroboration,
+  encodeStoryLabel,
+  keepUnrecordedLabels,
+  labelChangeFor,
+  labelCountsCommand,
+  recordLabelChanges,
+  storyLabel,
+  type LabelChange,
+  type LabelCounts,
+  type StoryLabel,
+} from '../../../_shared/label-history';
 import {
   STORY_TRACK_KEY,
   STORY_SOURCES_KEY,
@@ -101,21 +156,312 @@ import {
   DIGEST_ACCUMULATOR_TTL,
 } from '../../../_shared/cache-keys';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
-import diplomacyKeywordsData from '../../../../shared/diplomacy-keywords.json';
+import { MAX_SOURCE_CHARS, writeHeadlineHistory } from './_headline-history';
+import diplomacyKeywordsData from '../../../../scripts/shared/diplomacy-keywords.json';
+import { normalizeFeedDateZone } from '../../../../shared/feed-date-zone.js';
+import { NEWS_LANGUAGES } from '../../../../src/shared/public-rpc-cache';
 // #6428: entity corroboration must count publishers, not feed labels.
 import {
   MIN_CORROBORATING_PUBLISHERS,
   PUBLISHER_FAMILIES,
+  PUBLISHER_FAMILY_DOMAIN_TABLE,
+  WIRE_FAMILIES,
   publisherFamilyFor,
   publisherFamilyForItem,
 } from '../../../../shared/publisher-families.js';
+import { detectSyndication } from '../../../../shared/syndication.js';
+import { wireAwareFamilyFor } from '../../../../shared/wire-reprints.js';
 
 const RSS_ACCEPT = 'application/rss+xml, application/xml, text/xml, */*';
 
-const VALID_VARIANTS = new Set(['full', 'tech', 'finance', 'happy', 'commodity']);
+export const VALID_VARIANTS = new Set<string>(SERVER_EDITIONS);
+// The one digest language set, shared with the gateway's public-shape
+// classifier so a CDN-shielded `?lang=xx&public=1` shape and the handler can
+// never disagree. Anything outside it is a 400 (#8360).
+const DIGEST_LANGUAGES = NEWS_LANGUAGES;
+const DEFAULT_DIGEST_LANG = 'en';
+const ISOLATE_FALLBACK_MAX_KEYS = 50;
 const fallbackDigestCache = new Map<string, { data: ListFeedDigestResponse; ts: number }>();
+
+/**
+ * Move an entry to the back of the insertion order so it counts as recently
+ * used. Map has no reorder primitive, so delete + re-set is the idiom.
+ *
+ * #8385 review: recency used to be bumped only when a digest was REBUILT, not
+ * when one was served from this tier. `full:en` is the hottest key and the one
+ * degraded serving depends on, but it is rebuilt rarely — so it drifted to the
+ * front of the order and was evicted first, while being read on every request.
+ */
+function touchIsolateEntry(key: string): void {
+  const entry = fallbackDigestCache.get(key);
+  if (!entry) return;
+  fallbackDigestCache.delete(key);
+  fallbackDigestCache.set(key, entry);
+}
+
+/**
+ * Evict the least-recently-used entry, never the default-language shard.
+ *
+ * #8385 review: the cap (50) is below the legitimate key space — VALID_VARIANTS
+ * x DIGEST_LANGUAGES is 135 — so ordinary multi-locale traffic, not just
+ * abuse, can cycle past it. Pinning `<variant>:en` costs one slot per variant
+ * and keeps the shard every degraded serve falls back to, which is the whole
+ * point of this tier. Raising the cap to 135 instead would mean ~17MB of 126KB
+ * snapshots resident per isolate.
+ */
+function evictOldestIsolateEntry(): void {
+  for (const key of fallbackDigestCache.keys()) {
+    if (key.endsWith(`:${DEFAULT_DIGEST_LANG}`)) continue;
+    fallbackDigestCache.delete(key);
+    return;
+  }
+  // Every resident entry is a pinned default-lang shard: drop the oldest so the
+  // cache still cannot grow without bound.
+  const oldest = fallbackDigestCache.keys().next();
+  if (!oldest.done) fallbackDigestCache.delete(oldest.value);
+}
 const ITEMS_PER_FEED = 5;
+// Full-variant entries kept past the dashboard cap, for country headlines and
+// /verify claim search. A Google News site: feed returns up to 100 entries and
+// a wire publishes fast: on 2026-10-17 AP's first 30 covered 6.6 hours, and
+// stories Google News World led with sat at AP entries 61, 92 and 95. Keeping
+// the whole feed grows the pool from about 4,400 to 8,300 headlines.
+const COUNTRY_ITEMS_PER_FEED = 100;
+// Beyond-cap fresh (<= ALERT_POOL_WINDOW_MS) items retained per English feed
+// for the alert pool (#11492), decoupling breaking-wire alert ingestion from
+// the dashboard's ITEMS_PER_FEED=5 UI cap while bounding per-feed cache size.
+const ALERT_OVERFLOW_MAX_PER_FEED = 50;
 const MAX_ITEMS_PER_CATEGORY = 20;
+function capCategory(items: ParsedItem[]): ParsedItem[] {
+  return items.slice(0, MAX_ITEMS_PER_CATEGORY);
+}
+
+// Broad policy searches also return shopping deals and unrelated agency
+// reports. The AI Policy and Regulation panel keeps headlines about a digital
+// subject or a policy action, and never consumer offers.
+const DIGITAL_SUBJECT_RE = /\b(?:ai|artificial intelligence|tech|digital|data|privacy|cyber\w*|online|internet|platforms?|apps?|software|algorithm\w*|chips?|semiconductors?|google|apple|amazon|meta|microsoft|nvidia|openai|anthropic|tiktok|social media|gdpr|telecom\w*|encryption|deepfakes?|chatbots?|bots?|crypto\w*|e-commerce|adtech|robot\w*|drones?)\b/i;
+const POLICY_ACTION_RE = /\b(?:regulat\w*|laws?|acts?|bills?|rules?|ruling|bans?|antitrust|monopoly|competition|courts?|judge|lawsuit|sues?|sued|fines?|fined|probes?|investigat\w*|polic(?:y|ies)|compliance|guidelines?|legislat\w*|congress\w*|parliament|senate|lawmakers?|governance|enforcement|oversight|executive order|white house|government|national security|consultation|copyright|export controls?|sanctions?|watchdog|regulators?)\b/i;
+const CONSUMER_OFFER_RE = /\b(?:(?:best|top|early|holiday|daily|weekend) deals|deals? of the (?:day|week)|discounts?|coupons?|promo codes?|black friday|cyber monday|prime day|on sale\b|lowest[- ]price[sd]?\b|save up to|deals?:)|\$\d[\d,.]*\s+off\b|\b\d+% off\b/i;
+
+// Google News searches match words anywhere on the page, so a site: search
+// for one desk returns that publisher's unrelated stories (#11266). Headlines
+// from those searches must name the panel's subject. Direct publisher feeds
+// are left alone: what a crypto outlet chooses to publish is editorial.
+const CENTRAL_BANK_TOPIC_RE = /\b(?:central banks?|monetary|interest rates?|rates? (?:hikes?|cuts?|decisions?|holds?|path|outlook|expectations|bets)|(?:hike|hikes|hiking|raise|raises|raising|cut|cuts|cutting|hold|holds|holding) (?:interest )?rates|inflation|disinflation|deflation|tightening|easing|stimulus|liquidity|reserves?|yield curve|bond[- ]buying|quantitative|balance sheet|policymakers?|policy committee|fpc|mpc|fomc|governor|fed|federal reserve|ecb|lagarde|boe|bank of england|bailey|boj|bank of japan|ueda|pboc|people'?s bank of china|yuan fix|reference rate|(?:loan prime|lending|benchmark) rates?|lpr|rbi|reserve bank|bank of canada|boc|bank of korea|bok|snb|swiss national bank|riksbank|norges bank|banxico|bundesbank)\b/i;
+const ENERGY_TOPIC_RE = /\b(?:energ(?:y|ies|i)|oil|oilfields?|crude|brent|wti|opec\+?|barrels?|bpd|petro\w*|ethanol|gas|natural gas|f?lng|lpg|henry hub|ttf|jkm|gasoline|diesel|fuels?|jet fuel|refiner(?:y|ies)|pipelines?|drilling|rigs?|shale|fracking|offshore|upstream|downstream|flaring|tankers?|hormuz|suez|bab el-mandeb|nord stream|druzhba|turkstream|power of siberia|power|electricity|grids?|blackouts?|utilit(?:y|ies)|nuclear|uranium|reactors?|iaea|coal|solar|wind|renewables?|hydrogen|batter(?:y|ies)|emissions|carbon|climate|mining|mines?|miners?|minerals?|metals?|copper|nickel|iron ore|lithium|cobalt|rare[- ]earths?|electric vehicles?|evs?|aramco|exxon\w*|chevron|conocophillips|equinor|gazprom|rosneft|enbridge|suncor|eia|iea)\b/i;
+const COMMODITY_TOPIC_RE = /\b(?:commodit(?:y|ies)|metals?|mining|miners?|mines?|smelt\w*|ore|iron ore|steel|gold|silver|platinum|palladium|bullion|copper|alumin(?:um|ium)|zinc|nickel|tin|lithium|cobalt|spodumene|rare[- ]earths?|critical minerals|minerals|uranium|nuclear|rhodium|lme|comex|futures|oil|crude|brent|wti|opec\+?|barrels?|bpd|exxon\w*|gas|lng|lpg|henry hub|ttf|jkm|coal|\w*fuels?|diesel|ulsd|gasoline|petro\w*|chemicals?|sulfur|cement|refiner(?:y|ies)|pipelines?|energy|platts|wheat|corn|soybeans?|grains?|sugar|coffee|cocoa|cotton|cattle|livestock|fertili[sz]ers?|potash|palm oil|hormuz|shipping|freight|tankers?)\b/i;
+const CRYPTO_TOPIC_RE = /\b(?:crypto\w*|bitcoin|btc|ether(?:eum)?|eth|blockchains?|stablecoins?|tokens?|tokeni[sz]\w*|defi|decentrali[sz]ed finance|dex(?:es)?|(?:re)?staking|mainnet|testnet|layer[- ]?2|rollups?|validators?|nfts?|non-fungible|web3|onchain|on-chain|altcoins?|memecoins?|coins?|binance|coinbase|kraken|okx|bybit|tether|usdt|usdc|circle|solana|xrp|ripple|dogecoin|cardano|uniswap|aave|chainlink|grayscale|saylor|satoshi|wallets?|digital assets?|cbdcs?|hashrate|halving|airdrops?|dao|prediction markets?|polymarket|kalshi)\b/i;
+const PRECIOUS_METALS_TOPIC_RE = /\b(?:gold|silver|platinum|palladium|rhodium|precious metals?|bullion|xau\w*|xag\w*|xpt\w*|xpd\w*|lbma|comex|gld|slv|ounces?|oz|jewel(?:le)?ry)\b/i;
+
+// A funding headline names a financing instrument and an event or amount.
+// "Raised" alone also matches dividends, guidance, charity drives and
+// people raised somewhere; "venture capital" alone matches guides.
+const FUNDING_SUBJECT_RE = /\b(?:fund(?:ing|raise)|financing|round|series [a-h]\b|(?:pre-)?seed|angel|venture|vc|backers?|backed|valuation|ipos?|s-1|safes?|\d[\d,.]*\s*(?:m|mn|mln|million|b|bn|billion)\s+raise)\b/i;
+const FUNDING_EVENT_RE = /\b(?:rais(?:es|ed|ing)|secures?|secured|lands?|landed|closes?|closed|bags?|nabs?|snags?|expands?|extends?|leads?|led|co-leads?|joins?|backs?|adds?|seeks?|eyes|launch(?:es)?|launched|announces?|ipos?|s-1|filings?)\b|(?:[$€£¥₹]|\b(?:us\$|usd|eur|gbp|rs\.?|inr)\s?)\d|\b\d[\d,.]*\s*(?:k|m|mn|mln|million|b|bn|billion|cr|crore)\b/i;
+const FUNDING_RAISE_AMOUNT_RE = /\b(?:rais(?:e|es|ed|ing)|secures?|secured|closes?|closed|lands?|landed|bags?|nabs?)\s+(?:(?:a|an|over|nearly|about|almost|more than|up to)\s+)?(?:[$€£¥₹]|(?:us\$|usd|eur|gbp|rs\.?|inr)\s?)?\d[\d,.]*\s*(?:m|mn|mln|million|b|bn|billion|cr|crore)\b/i;
+const FUNDING_CHARITY_RE = /\b(?:donors?|donations?|donat(?:e|es|ed|ing)|charit(?:y|ies|able)|shelter|fundraiser|scholarships?|bail|gofundme)\b/i;
+const FUNDING_STAGE_RE = /\b(?:series [a-h]|pre-seed|ipos?|s-1|valuation)\b/i;
+const FUNDING_GUIDE_RE = /\b(?:guides?|explained|explainer|lessons|how to|need to know|tips|to watch|in review|preferreds?)\b/i;
+// Tom's Hardware also publishes crime, policy and software stories, and its
+// whole feed lands in the hardware panel.
+const HARDWARE_TOPIC_RE = /\b(?:hardware|cpus?|gpus?|graphics(?: cards?)?|video cards?|processors?|chips?|chipsets?|chipmakers?|semiconductors?|silicon|wafers?|fabs?|foundry|tsmc|intel|amd|nvidia|qualcomm|micron|sk hynix|samsung|apple silicon|m\d|radeon|geforce|rtx|ryzen|core ultra|xeon|epyc|threadripper|memory|ram|dram|ddr\d|hbm|ssds?|hdds?|nvme|storage|hard drives?|motherboards?|pcs?|desktops?|laptops?|macbooks?|imacs?|mac mini|chromebooks?|tablets?|ipads?|monitors?|displays?|oled|keyboards?|mice|mouse|peripherals?|routers?|wi-fi|ethernet|raspberry pi|arduino|3d print(?:ers?|ing)|tool changers?|coolers?|cooling|psus?|power supply|consoles?|ps5|xbox|switch 2|handhelds?|steam deck|benchmarks?|overclock\w*|servers?|datacenters?|data centers?|supercomputers?|quantum computers?)\b/i;
+
+// The regional panels assign stories by feed, so a wire's site: search
+// ("Reuters — Jordan", "AP — Montenegro") and a keyword search bring in the
+// wire's world desk: a Hezbollah story reached the Latin America panel through
+// Reuters LatAm (#11898). Their headlines must name a country of the panel's
+// region or one of the region's places, institutions and leaders. A search of a
+// regional publisher's own site is editorial, like a direct feed: La Hora's
+// headlines rarely name Guatemala. The US panel stays ungated: its one wire
+// search asks for US stories, and those rarely name the country.
+const REGION_GATED_SITE_HOSTS: ReadonlySet<string> = new Set(['reuters.com', 'apnews.com', 'bbc.com', 'theguardian.com', 'aljazeera.com']);
+
+type RegionGateSpec = {
+  /** Display regions of scripts/shared/iso2-to-region.json. */
+  regions: readonly string[];
+  /** Countries and territories the panel covers outside those regions. */
+  extraCountries: readonly string[];
+  /** Matched on normalizeMentionText output: lowercase, no diacritics, punctuation as spaces. */
+  places: RegExp;
+  /** Matched as written, diacritics stripped, so "Petro" is not "PetroChina" or "petrol".
+   *  A name that starts lowercase also lists its sentence-initial form. */
+  leaders: RegExp;
+};
+
+const placeTerms = (terms: string) => new RegExp(`(?:^|[^a-z0-9])(?:${terms})(?=$|[^a-z0-9])`);
+const leaderTerms = (terms: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms})(?![\\p{L}\\p{N}])`, 'u');
+
+// Wire searches return US stories about Georgia even when the query names a
+// different country. For the Europe panel, require evidence of the country.
+const GEORGIA_COUNTRY_CONTEXT = countryMentionTerms('GE').coTerms?.map(term => placeTerms(escapeRegExp(term))) ?? [];
+
+const REGION_GATES: Readonly<Record<string, RegionGateSpec>> = {
+  latam: {
+    regions: ['latam'],
+    // Mexico is filed under North America; French, Dutch and British territories are missing.
+    extraCountries: ['MX', 'GF', 'GP', 'MQ', 'BQ', 'AI', 'MS', 'FK'],
+    // "Amazon" alone is also the company. countryMentionTerms has no "Dominican":
+    // it cannot tell Dominica from the Dominican Republic, and both are here.
+    places: placeTerms('latin america(?:ns?)?|latinoamerica|south america(?:ns?)?|central america(?:ns?)?|caribbean|mercosu[rl]|celac|caricom|amazon (?:rainforest|basin|river|region|forest|fires|wildfires|tribes?|deforestation)|in the amazon|amazonia|amazonas|amazonian|andes|andean|patagonia|ancient maya|maya (?:sites?|ruins?|tombs?|cooking|culture)|mayan|argentines|dominicans?|falklands|malvinas|darien gap|fidel castro|raul castro|hugo chavez|havana|caracas|bogota|medellin|buenos aires|sao paulo|rio de janeiro|brasilia|lima|quito|guayaquil|la paz|asuncion|montevideo|port au prince|santo domingo|tegucigalpa|managua|san salvador|bridgetown|port of spain|paramaribo|monterrey|guadalajara|tijuana|ciudad juarez|cancun|acapulco|sinaloa|culiacan|michoacan|jalisco|chihuahua|tamaulipas|sonora|oaxaca|chiapas|veracruz|petrobras|pemex|pdvsa|ecopetrol|ypf|codelco|embraer|banxico|copom|i?bovespa|tren de aragua|cjng|ms 13|barrio 18|farc|conmebol'),
+    leaders: leaderTerms('Lula|Bolsonaro|Sheinbaum|Lopez Obrador|AMLO|Milei|Maduro|Chavismo|Chavistas?|Petro|Bukele|Boric|Noboa|Diaz[- ]Canel|Arevalo'),
+  },
+  africa: {
+    regions: ['sub-saharan-africa'],
+    // North Africa is filed under the Middle East and North Africa; the islands under no region.
+    extraCountries: ['DZ', 'EG', 'LY', 'MA', 'TN', 'EH', 'RE', 'YT', 'SH'],
+    // "Al-Sahel" can refer to the Kuwaiti football club.
+    places: placeTerms('africa|africans?|(?<!new )guineans?|afrika|afirka|congo|congolese|rdc|ebola|bundibugyo|niger delta|springboks|africa cup|cup of nations|dangote|sandton|kony|sub saharan|(?<!al )sahel|sahara|saharan|horn of africa|great lakes region|darfur|kordofan|el fasher|tigray|amhara|oromia|kivu|goma|ituri|m23|rapid support forces|wagner group|africa corps|al shabaab|boko haram|iswap|jnim|ecowas|african union|sadc|lake chad|zanzibar|somaliland|puntland|lagos|abuja|kano|nairobi|mombasa|addis ababa|johannesburg|cape town|pretoria|durban|soweto|kinshasa|khartoum|port sudan|omdurman|juba|mogadishu|accra|dakar|bamako|timbuktu|ouagadougou|niamey|n ?djamena|luanda|harare|lusaka|kampala|kigali|bujumbura|dodoma|dar es salaam|maputo|lilongwe|windhoek|gaborone|antananarivo|freetown|monrovia|conakry|bissau|banjul|abidjan|yamoussoukro|lome|cotonou|porto novo|yaounde|douala|libreville|malabo|bangui|brazzaville|asmara|djibouti|nouakchott|anc'),
+    leaders: leaderTerms('Ramaphosa|Zuma|Malema|Tinubu|Ruto|Odinga|Museveni|Bobi Wine|Kagame|Tshisekedi|Kabila|Abiy|Traore|Goita|Tiani|Burhan|Dagalo|Hemedti|Mnangagwa|Hichilema|Lourenco|Faye|Sonko|Ouattara|Mahama|Deby|Touadera|Biya|Hassan Sheikh|Afwerki|Suluhu|Samia|Daniel Chapo|Boko|Tebboune'),
+  },
+  middleeast: {
+    regions: ['mena'],
+    extraCountries: [],
+    places: placeTerms('middle east(?:ern)?|mideast|persian gulf|arabian gulf|gulf(?! coast| of (?:mexico|america|alaska|guinea|thailand|california|finland|bothnia|riga|maine|st lawrence|saint lawrence|tonkin|carpentaria|panama|honduras|venezuela|trieste|naples|corinth|biscay))|gcc|arab(?:s|ian|ia)?|levant|gaza|gazans?|bethlehem|giza|luxor|west bank|jerusalem|tel aviv|haifa|golan|rafah|khan younis|hamas|hezbollah|houthis?|idf|irgc|opec|red sea|strait of hormuz|hormuz|kurds|kurdish|kurdistan|isis|islamic state|riyadh|jeddah|neom|dubai|abu dhabi|doha|tehran|isfahan|natanz|fordow|baghdad|basra|mosul|erbil|damascus|aleppo|idlib|beirut|amman|cairo|suez|sinai|tripoli|benghazi|algiers|tunis|rabat|casablanca|sanaa|aden|hodeidah|muscat|manama|kuwait city|mecca|medina|hajj|aramco|adnoc'),
+    leaders: leaderTerms('Gaddafi|Arafat|Ahmadinejad|Netanyahu|Khamenei|Pezeshkian|Araghchi|MBS|Mohammed bin Salman|[Bb]in Zayed|King Abdullah|Erdogan|Sisi|Assad|Sharaa|Abbas|Haftar|Dbeibah|Tebboune|Sudani|Aoun|Salam|Nasrallah|Qassem|Sinwar'),
+  },
+  asia: {
+    regions: ['east-asia', 'south-asia'],
+    // Central Asia is filed under Europe and Central Asia.
+    extraCountries: ['KZ', 'KG', 'TJ', 'TM', 'UZ'],
+    places: placeTerms('asia|asian?s?|koreans?|asia pacific|indo pacific|pacific islands?|pacific island(?:ers?|nations?)|pacific nations?|pacific leaders|south pacific|melanesia|micronesia|polynesia|asean|apec|south china sea|east china sea|taiwan strait|himalaya(?:n|s)?|kashmir|ladakh|tibet(?:an)?|xinjiang|uyghurs?|beijing|shanghai|shenzhen|guangzhou|wuhan|tokyo|osaka|okinawa|seoul|pyongyang|taipei|delhi|new delhi|mumbai|kolkata|chennai|bengaluru|bangalore|manipur|bangkok|manila|jakarta|bali|papua|hanoi|ho chi minh city|kuala lumpur|sabah|sarawak|yangon|rangoon|naypyitaw|rakhine|dhaka|kathmandu|colombo|islamabad|kabul|karachi|lahore|balochistan|khyber|ulaanbaatar|vientiane|phnom penh|dili|port moresby|bougainville|suva|apia|nuku ?alofa|honiara|majuro|funafuti|tarawa|pohnpei|chuuk|yap|kosrae|port vila|koror|sydney|melbourne|canberra|brisbane|bondi|auckland|phuket|taliban|rohingya|pla|ccp|yen|yuan|rupee|rbi|boj|tsmc|sk hynix|diwali|nikkei|sensex|nifty|kospi'),
+    leaders: leaderTerms('Xi|Xi Jinping|Li Qiang|Modi|Jaishankar|Kim Jong Un|Kim Yo Jong|Ishiba|Takaichi|Kishida|Lee Jae[- ]?[Mm]yung|Yoon|Lai Ching-te|Ferdinand Marcos|Bongbong Marcos|Duterte|Prabowo|Anwar|Min Aung Hlaing|Hun Manet|Hun Sen|Albanese|Luxon|Shehbaz|Sharif|Imran Khan|Munir|Yunus|Hasina|Dissanayake|Sharma Oli|KP Oli|Tokayev|Mirziyoyev'),
+  },
+  europe: {
+    regions: ['europe'],
+    // Turkey is filed under the Middle East and North Africa.
+    extraCountries: ['TR'],
+    places: placeTerms('europe|europeans?|england|english|scotland|scottish|(?<!new south )wales|welsh|northern ireland|north macedonian|macedonian|st peter s|sistine|eiffel|valencia|seville|tenerife|canary islands|marseille|lyon|piraeus|eu|european union|european commission|european parliament|eurozone|euro zone|ecb|nato|brussels|strasbourg|kremlin|balkans?|baltics?|nordics?|scandinavia(?:n|ns)?|schengen|caucasus|pope|popes|papal|conclave|crimea|donbas|donetsk|luhansk|kharkiv|kyiv|kiev|odesa|odessa|zaporizhzhia|kherson|moscow|st petersburg|kaliningrad|london|paris|berlin|munich|frankfurt|rome|milan|madrid|barcelona|catalonia|lisbon|athens|warsaw|prague|budapest|vienna|bucharest|sofia|belgrade|zagreb|copenhagen|stockholm|oslo|helsinki|reykjavik|tallinn|riga|vilnius|dublin|amsterdam|the hague|minsk|chisinau|transnistria|tbilisi|yerevan|baku|nagorno karabakh|podgorica|skopje|tirana|sarajevo|pristina|valletta|nicosia|andorra la vella|vaduz|bundestag|bundesbank|dax|ftse|cac 40|euro'),
+    leaders: leaderTerms('Putin|Zelensky|Zelenskiy|Zelenskyy|Macron|Merz|Scholz|Starmer|Farage|Meloni|Pedro Sanchez|Tusk|Nawrocki|Orban|Fico|Vucic|[Vv]on der Leyen|Lagarde|Kallas|Antonio Costa|Rutte|Lukashenko|Erdogan|Frederiksen|Montenegro|Mitsotakis|Le Pen|Bardella|Pope Leo'),
+  },
+};
+
+type CompiledRegion = { terms: ReturnType<typeof countryMentionTerms>[]; names: RegExp; demonyms: RegExp };
+
+// mentionsCountry compiles its patterns on every call, and most headlines these
+// searches return name no country of the region. Any name or demonym it can
+// match is in one of the two prefilters (its exclusions only remove matches),
+// so a headline neither matches is rejected without the loop. Built on first
+// use: countryMentionTerms costs a few milliseconds per region.
+function compileRegion(spec: RegionGateSpec): CompiledRegion {
+  const codes = [
+    ...Object.entries(COUNTRY_REGIONS as Record<string, string>).filter(([, region]) => spec.regions.includes(region)).map(([code]) => code),
+    ...spec.extraCountries,
+  ];
+  const terms = codes.map(code => countryMentionTerms(code));
+  const alternation = (values: string[]) => values.map(escapeRegExp).join('|');
+  return {
+    terms,
+    names: new RegExp(`(?:^|[^a-z0-9])(?:${alternation(terms.flatMap(t => t.names))})(?=$|[^a-z0-9])`),
+    demonyms: new RegExp(`(?:^|[^A-Za-z0-9])(?:${alternation(terms.flatMap(t => t.demonyms))})(?=$|[^A-Za-z0-9])`),
+  };
+}
+
+function namesRegion(spec: RegionGateSpec): (headline: string) => boolean {
+  let compiled: CompiledRegion | undefined;
+  return (headline) => {
+    const normalized = normalizeMentionText(headline);
+    if (spec.places.test(normalized)) return true;
+    if (spec.leaders.test(headline.normalize('NFKD').replace(/\p{Diacritic}/gu, ''))) return true;
+    compiled ??= compileRegion(spec);
+    if (!compiled.names.test(normalized) && !compiled.demonyms.test(headline)) return false;
+    return compiled.terms.some(terms =>
+      (terms.code !== 'GE' || GEORGIA_COUNTRY_CONTEXT.some(pattern => pattern.test(normalized)))
+      && mentionsCountry(headline, terms));
+  };
+}
+
+function searchSiteHosts(feedUrl: string): string[] {
+  const query = new URL(feedUrl).searchParams.get('q') ?? '';
+  return [...query.matchAll(/(?:^|[\s(])site:(\S+)/gi)]
+    .map(match => match[1]!.toLowerCase().replace(/^www\./, '').split('/')[0]!);
+}
+
+// A keyword search for a regional publisher's own name returns that publisher,
+// like a search of its site: Thai PBS headlines rarely name Thailand.
+const REGIONAL_PUBLISHER_NAME_QUERY_RE = /^thai pbs\b/i;
+
+function isRegionGatedSearch(feedUrl: string): boolean {
+  if (!isGoogleNewsSearch(feedUrl)) return false;
+  const hosts = searchSiteHosts(feedUrl);
+  if (hosts.length === 0) return !REGIONAL_PUBLISHER_NAME_QUERY_RE.test(new URL(feedUrl).searchParams.get('q') ?? '');
+  return hosts.every(host => REGION_GATED_SITE_HOSTS.has(host));
+}
+
+type CategoryGate = { eligible: (headline: string) => boolean; appliesTo?: (feedUrl: string) => boolean };
+const searchTopicGate = (topic: RegExp): CategoryGate => ({ eligible: (headline) => topic.test(headline), appliesTo: isGoogleNewsSearch });
+
+const CATEGORY_ELIGIBILITY: Readonly<Record<string, CategoryGate>> = {
+  policy: { eligible: (title) => POLICY_ACTION_RE.test(title) || (DIGITAL_SUBJECT_RE.test(title) && !CONSUMER_OFFER_RE.test(title)) },
+  centralbanks: searchTopicGate(CENTRAL_BANK_TOPIC_RE),
+  energy: searchTopicGate(ENERGY_TOPIC_RE),
+  'commodity-news': searchTopicGate(COMMODITY_TOPIC_RE),
+  crypto: searchTopicGate(CRYPTO_TOPIC_RE),
+  'gold-silver': searchTopicGate(PRECIOUS_METALS_TOPIC_RE),
+  funding: {
+    eligible: (headline) => !FUNDING_GUIDE_RE.test(headline)
+      && (!FUNDING_CHARITY_RE.test(headline) || FUNDING_STAGE_RE.test(headline))
+      && ((FUNDING_SUBJECT_RE.test(headline) && FUNDING_EVENT_RE.test(headline))
+        || FUNDING_RAISE_AMOUNT_RE.test(headline)),
+    appliesTo: isGoogleNewsSearch,
+  },
+  ...Object.fromEntries(Object.entries(REGION_GATES).map(([category, spec]) => [category, { eligible: namesRegion(spec), appliesTo: isRegionGatedSearch }])),
+  hardware: {
+    eligible: (headline) => HARDWARE_TOPIC_RE.test(headline),
+    appliesTo: (feedUrl) => feedPublisherHost(feedUrl) === 'tomshardware.com',
+  },
+};
+
+function isCategoryEligible(category: string, title: string, originPublisher = ''): boolean {
+  return CATEGORY_ELIGIBILITY[category]?.eligible(headlineWithoutAttribution(title, originPublisher)) ?? true;
+}
+
+function isGoogleNewsSearch(feedUrl: string): boolean {
+  try {
+    const parsed = new URL(feedUrl);
+    return parsed.hostname === 'news.google.com' && parsed.pathname.startsWith('/rss/search');
+  } catch {
+    return false;
+  }
+}
+
+// Applied while parsing, before the per-feed cap, so a rejected headline
+// neither takes a feed slot nor reaches the cached rows list-source-items reads.
+// Parsing is shared by every category that lists the URL, so a headline stays
+// when any of them accepts it, and a URL that also feeds an ungated category
+// is not gated at all.
+const FEED_ELIGIBILITY_CATEGORIES: ReadonlyMap<string, readonly string[]> = (() => {
+  const byUrl = new Map<string, Set<string> | null>();
+  for (const byCategory of Object.values(VARIANT_FEEDS)) {
+    for (const [category, feeds] of Object.entries(byCategory)) {
+      const gate = CATEGORY_ELIGIBILITY[category];
+      for (const feed of feeds) {
+        const prior = byUrl.get(feed.url);
+        if (!gate || (gate.appliesTo && !gate.appliesTo(feed.url))) byUrl.set(feed.url, null);
+        else if (prior !== null) byUrl.set(feed.url, (prior ?? new Set()).add(category));
+      }
+    }
+  }
+  return new Map([...byUrl].flatMap(([url, categories]) => (categories ? [[url, [...categories]] as const] : [])));
+})();
+
+// Bump this when regional rules change so cached rows are checked under the
+// new rules before they can be served or renewed with a 304.
+const REGIONAL_ELIGIBILITY_VERSION = 1;
+
+function regionalEligibilityVersion(feedUrl: string): number | undefined {
+  if (FEED_ELIGIBILITY_CATEGORIES.get(feedUrl)?.some(category => Object.prototype.hasOwnProperty.call(REGION_GATES, category))) {
+    return REGIONAL_ELIGIBILITY_VERSION;
+  }
+  return undefined;
+}
+
+const FEED_CAP_LEDGER_TOP = 20;
+
+// #10976: the feeds that lost the most items to ITEMS_PER_FEED, so a missed
+// story can be traced to the feed whose cap dropped it.
+function topFeedCapDrops(drops: Map<string, number>): Record<string, number> {
+  return Object.fromEntries([...drops].sort((a, b) => b[1] - a[1]).slice(0, FEED_CAP_LEDGER_TOP));
+}
 const FEED_TIMEOUT_MS = 8_000;
 // Vercel Edge functions have a 25s initial-response ceiling. The digest
 // must fail closed to the warmed in-isolate fallback before the platform does.
@@ -146,7 +492,10 @@ async function settleBeforeDeadline<T>(
   fallback: T,
 ): Promise<T> {
   const remainingMs = deadlineAt - Date.now();
-  if (remainingMs <= 0) return fallback;
+  // Past the deadline nothing is waited on, but a promise that already
+  // fulfilled still answers: its reaction runs before the resolved fallback's.
+  // A rejection answers with the fallback, as an expired deadline always did.
+  if (remainingMs <= 0) return Promise.race([promise, Promise.resolve(fallback)]).catch(() => fallback);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -160,6 +509,19 @@ async function settleBeforeDeadline<T>(
   }
 }
 
+function finishSuccessfulDigestAttempt(
+  variant: string,
+  lang: string,
+  slot: ReturnType<typeof beginDigestAttempt>,
+): null {
+  completeDigestAttempt(variant, lang, slot);
+  // Publication remains inside the shared in-flight promise. Clear the build
+  // identity before that phase starts so an outer response timeout cannot
+  // relabel a completed build as `build-error` and overwrite its canonical
+  // publication with a negative sentinel.
+  return null;
+}
+
 type DigestFeedEntry = { attemptId: string; category: string; feed: ServerFeed };
 
 /**
@@ -169,7 +531,7 @@ type DigestFeedEntry = { attemptId: string; category: string; feed: ServerFeed }
  * on the next request rather than on the next rebuild. Returns the original
  * object untouched when nothing was suppressed, so the common path stays free.
  */
-function suppressRevoked(
+export function suppressRevoked(
   data: ListFeedDigestResponse,
   revoked: ReadonlySet<string>,
 ): { data: ListFeedDigestResponse; dropped: number } {
@@ -193,7 +555,7 @@ function suppressRevoked(
     next.coverage = {
       ...next.coverage,
       itemsServed: items.length,
-      publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.source ?? ''))).size,
+      publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.publisherName || i?.source || ''))).size,
     };
   }
   return { data: next, dropped };
@@ -306,6 +668,10 @@ function markFallbackCoverageStale(
       ...fallback,
       coverage: {
         ...coverage,
+        // Snapshots accepted before the considered counts existed lack them;
+        // the schema promises served counts there, not omitted fields.
+        itemsConsidered: coverage.itemsConsidered ?? coverage.itemsServed,
+        publishersConsidered: coverage.publishersConsidered ?? coverage.publisherCount,
         state: 'stale',
         attemptedAt,
         servedStale: true,
@@ -332,7 +698,10 @@ function markFallbackCoverageStale(
       state: 'stale',
       attemptedAt,
       itemsServed: items.length,
-      publisherCount: new Set(items.map(item => publisherFamilyFor(item?.source ?? ''))).size,
+      publisherCount: new Set(items.map(item => publisherFamilyFor(item?.publisherName || item?.source || ''))).size,
+      // No record of the ranked pool survives in pre-coverage content.
+      itemsConsidered: items.length,
+      publishersConsidered: new Set(items.map(item => publisherFamilyFor(item?.publisherName || item?.source || ''))).size,
       feedTotal: 0,
       feedCompleted: 0,
       categoryTotal: Object.keys(categoryStates).length,
@@ -347,31 +716,6 @@ function markFallbackCoverageStale(
       staleReason: stale.reason,
     },
   };
-}
-
-// U3 — hard freshness floor (default 96h, env override NEWS_MAX_AGE_HOURS).
-// Items older than this are dropped before scoring. The 24h `recencyScore`
-// component already treats anything older than 24h as zero recency, so the
-// freshness floor is purely a "don't surface week-old news" guard, not a
-// scoring input.
-//
-// 2026-05-03: bumped 48 → 96 after a production incident where every
-// single-source category panel (GitHub Trending: github.blog/feed/, Product
-// Hunt: producthunt.com/feed) went UNAVAILABLE over a weekend. Both feeds
-// publish on a weekday cadence; over a Sat-Sun window their newest item
-// sits at ~50-70h old, which the 48h floor wholesale dropped → category
-// renders zero items → panel reads "UNAVAILABLE". 96h covers a Fri→Mon
-// weekend with margin so we don't flip empty on Sunday-night dashboard
-// checks. The 24h recencyScore still naturally de-ranks 48-96h items vs
-// anything fresher, so the visible-but-de-ranked outcome is correct:
-// better than "no news" but lower priority than today.
-//
-// Out-of-range / unparseable env values fall back to the default silently.
-// See R3 in docs/plans/2026-04-26-001-fix-brief-static-page-contamination-plan.md.
-function resolveMaxAgeMs(): number {
-  const raw = Number.parseInt(process.env.NEWS_MAX_AGE_HOURS ?? '', 10);
-  const hours = Number.isInteger(raw) && raw > 0 ? raw : 96;
-  return hours * 60 * 60 * 1000;
 }
 
 const LEVEL_TO_PROTO: Record<ThreatLevel, ProtoThreatLevel> = {
@@ -462,7 +806,7 @@ const ENTITY_CORROBORATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 const DIPLOMACY_SEVERITY_PROMOTION_MIN_TIER12_SOURCES = 3;
 
 
-interface ParsedItem {
+export interface ParsedItem {
   source: string;
   // Originating publisher from the RSS <source> element ('' when absent).
   // Google News feeds — which back 154 of the 366 server digest labels —
@@ -475,6 +819,14 @@ interface ParsedItem {
   originPublisherTrusted: boolean;
   title: string;
   link: string;
+  // #8398: true when `link` passed the ingest publisher gate in parseRssXml.
+  // Stamped there and nowhere else, so it always describes this item's own
+  // link. Optional: a feed row cached before the stamp shipped has none, and
+  // the relay then falls back to its family table.
+  linkVerified?: boolean;
+  // Host of a link the ingest publisher gate blanked (#8990). Internal: lets
+  // the evidence writer drop a stored link on a host the gate now rejects.
+  blankedLinkHost?: string;
   publishedAt: number;
   isAlert: boolean;
   level: ThreatLevel;
@@ -533,19 +885,22 @@ function resolveCredibilitySourceName(item: CredibilitySourceItem): string {
   const rawName = originPublisher || source;
   const family = publisherFamilyFor(rawName);
   const familyEntry = PUBLISHER_FAMILIES[family];
+  // A name with a tier is read in the tier table's spelling, so tier and risk
+  // lookups by exact key see "Times of India" for "The Times of India".
   const candidates = [
     rawName,
     familyEntry?.publisher,
     ...(familyEntry?.labels ?? []),
   ].filter((candidate): candidate is string =>
-    typeof candidate === 'string' && candidate.length > 0);
+    typeof candidate === 'string' && candidate.length > 0)
+    .map(candidate => declaredSourceTierKey(candidate) ?? candidate);
 
   // Prefer one identity reviewed by both registries so tier and risk describe
   // the same publisher; then degrade toward whichever curated signal exists.
   return candidates.find(candidate =>
-    hasReviewedPropagandaRisk(candidate) && hasSourceTier(candidate))
+    hasReviewedPropagandaRisk(candidate) && declaredSourceTier(candidate) !== null)
     ?? candidates.find(hasReviewedPropagandaRisk)
-    ?? candidates.find(hasSourceTier)
+    ?? candidates.find(candidate => declaredSourceTier(candidate) !== null)
     ?? rawName;
 }
 
@@ -589,7 +944,7 @@ function compareAnchorCandidates(a: ParsedItem, b: ParsedItem): number {
   return 0;
 }
 
-function computeItemCredibilityScore(
+export function computeItemCredibilityScore(
   item: CredibilitySourceItem,
   independentCorroborationCount: number,
 ): number {
@@ -672,17 +1027,23 @@ function entityCorroborationScore(count: number | undefined): number {
   return Math.min(Math.max(finite, 0), 5) * ENTITY_CORROBORATION_SCORE_PER_SOURCE;
 }
 
-function computeImportanceScore(
+const LOCAL_OPT_IN_SOURCES = createLocalOptInSourceSet(
+  SOURCE_TIERS,
+  countryNewsOptIns as readonly string[],
+  publisherFamilyFor,
+);
+
+export function computeImportanceScore(
   level: ThreatLevel,
   source: string,
   corroborationCount: number,
   publishedAt: number,
   context: ImportanceScoreContext = {},
 ): number {
-  const tier = getSourceTier(source);
+  const tier = effectiveImportanceTier(getSourceTier(source), source, corroborationCount, LOCAL_OPT_IN_SOURCES);
   const tierScore = tier === 1 ? 100 : tier === 2 ? 75 : tier === 3 ? 50 : 25;
   const corroborationScore = Math.min(corroborationCount, 5) * 20;
-  const ageMs = Date.now() - publishedAt;
+  const ageMs = Math.max(0, Date.now() - publishedAt);
   const recencyScore = Math.max(0, 1 - ageMs / (24 * 60 * 60 * 1000)) * 100;
   const base = Math.round(
     SEVERITY_SCORES[level] * SCORE_WEIGHTS.severity +
@@ -690,11 +1051,12 @@ function computeImportanceScore(
     corroborationScore * SCORE_WEIGHTS.corroboration +
     recencyScore * SCORE_WEIGHTS.recency,
   );
-  return Math.round(
+  const total = Math.round(
     base +
     diplomacyFlashpointBoost(context.title) +
     entityCorroborationScore(context.entityCorroborationCount),
   );
+  return capUncorroboratedLocalOptInScore(total, source, corroborationCount, LOCAL_OPT_IN_SOURCES);
 }
 
 function createTimeoutLinkedController(parentSignal: AbortSignal): {
@@ -711,7 +1073,9 @@ function createTimeoutLinkedController(parentSignal: AbortSignal): {
     controller.abort();
   }, FEED_TIMEOUT_MS);
   const onAbort = () => controller.abort();
-  parentSignal.addEventListener('abort', onAbort, { once: true });
+  // An abort event that already fired never reaches a listener added now.
+  if (parentSignal.aborted) controller.abort();
+  else parentSignal.addEventListener('abort', onAbort, { once: true });
 
   return {
     controller,
@@ -750,35 +1114,164 @@ function createTimeoutLinkedController(parentSignal: AbortSignal): {
 export function looksLikeRssXml(text: string): boolean {
   const head = text.slice(0, 2048).toLowerCase();
   if (/<!doctype\s+html|<html[\s>]/.test(head)) return false;
-  return /<rss[\s>]|<feed[\s>]|<rdf:rdf[\s>]/.test(head);
+  return isNewsSitemap(head) || /<rss[\s>]|<feed[\s>]|<rdf:rdf[\s>]/.test(head);
+}
+
+function isNewsSitemap(head: string): boolean {
+  return /<urlset\b[^<>]*\sxmlns:news=["']http:\/\/www\.google\.com\/schemas\/sitemap-news\/0\.9["']/.test(head);
+}
+
+/** HTTP validators from a direct 200, replayed as a conditional GET on refresh. */
+export interface FeedValidators {
+  etag?: string;
+  lastModified?: string;
+}
+
+interface RssTextResult {
+  text: string | null;
+  failure: FeedFetchAttempt['failure'];
+  /** True only for a 304 to a conditional request: the cached parse is still current. */
+  notModified?: boolean;
+  validators?: FeedValidators;
+}
+
+function responseValidators(resp: Response): FeedValidators | undefined {
+  const etag = resp.headers.get('etag') ?? undefined;
+  const lastModified = resp.headers.get('last-modified') ?? undefined;
+  return etag || lastModified ? { etag, lastModified } : undefined;
+}
+
+/** Mirrors `RSS_MAX_BODY_BYTES` in scripts/ais-relay.cjs (the relay leg's cap). */
+const RSS_MAX_BODY_BYTES = 5 * 1024 * 1024;
+const COMPLETE_FEED_ITEM_RE = /<\/(?:item|entry|url)>/i;
+
+// A transport can leave fetch pending after abort. Stop waiting for headers
+// on the same signal as the body reader, and discard any late response.
+async function fetchRssHeaders(url: string, headers: HeadersInit, signal: AbortSignal): Promise<Response> {
+  // Once headers arrive the bounded reader owns cancellation. Passing the
+  // deadline directly to fetch also errors its pending read on timeout.
+  const transport = new AbortController();
+  if (signal.aborted) transport.abort(signal.reason);
+  const request = fetch(url, { headers, signal: transport.signal });
+  let onAbort: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([aborted, request]);
+  } catch (error) {
+    if (signal.aborted) {
+      transport.abort(signal.reason);
+      void request.then(resp => resp.body?.cancel()).catch(() => {});
+    }
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', onAbort!);
+  }
 }
 
 async function fetchRssText(
   url: string,
   signal: AbortSignal,
-): Promise<{ text: string | null; failure: FeedFetchAttempt['failure'] }> {
+  validators?: FeedValidators,
+  mark?: (stage: RefreshStage, chars?: number) => void,
+): Promise<RssTextResult> {
   const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
 
   try {
-    const resp = await fetch(url, {
-      headers: {
-        'User-Agent': CHROME_UA,
-        'Accept': 'application/rss+xml, application/xml, text/xml, */*',
-        'Accept-Language': 'en-US,en;q=0.9',
-      },
-      signal: controller.signal,
-    });
-    if (!resp.ok) return { text: null, failure: 'direct-error' };
-    const text = await resp.text();
+    const headers: Record<string, string> = {
+      'User-Agent': RSS_BROWSER_UA,
+      'Accept': 'application/rss+xml, application/xml, text/xml, */*',
+      'Accept-Language': 'en-US,en;q=0.9',
+      ...rssHostExtraHeaders(new URL(url).hostname),
+    };
+    if (validators?.etag) headers['If-None-Match'] = validators.etag;
+    if (validators?.lastModified) headers['If-Modified-Since'] = validators.lastModified;
+    mark?.('direct_headers');
+    const resp = await fetchRssHeaders(url, headers, controller.signal);
+    if (resp.status === 304 && validators) return { text: null, failure: null, notModified: true };
+    if (!resp.ok) {
+      // The finally block clears the fetch timer. Discard the unread body
+      // now without delaying relay fallback on upstream cleanup.
+      void resp.body?.cancel().catch(() => {});
+      return { text: null, failure: 'direct-error' };
+    }
+    // Cap at 5 MiB. Archive-heavy podcast feeds and news sitemaps exceed 5 MiB
+    // while carrying their newest items in the leading KB, so keep the prefix
+    // when it contains at least one complete item instead of rejecting forever.
+    mark?.('direct_body');
+    const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
+    const text = decodeFeedBody(bytes, resp.headers.get('content-type'));
     // Defensive: upstream may return HTTP 200 with an HTML interstitial
     // (Cloudflare bot challenge, captcha page). Reject up front so the
     // caller's relay fallback fires instead of caching an empty parse.
     if (!looksLikeRssXml(text)) return { text: null, failure: 'direct-error' };
-    return { text, failure: null };
+    if (truncated) {
+      if (!COMPLETE_FEED_ITEM_RE.test(text)) {
+        console.warn(`[feed-fetch] oversized feed body exceeded ${RSS_MAX_BODY_BYTES} bytes without a complete item url=${url}`);
+        return { text: null, failure: 'direct-error' };
+      }
+      console.warn(`[feed-fetch] truncated oversized feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
+    }
+    return { text, failure: null, validators: responseValidators(resp) };
   } catch {
     return {
       text: null,
       failure: timedOut() ? 'per-feed-timeout' : signal.aborted ? 'deadline-abort' : 'direct-error',
+    };
+  } finally {
+    cleanup();
+  }
+}
+
+interface RelayTextResult {
+  text: string | null;
+  attempted: boolean;
+  status: number | null;
+  failure: FeedFetchAttempt['failure'];
+  bodyShape: 'rss' | 'html-or-empty' | 'no-relay' | 'fetch-error';
+}
+
+/** The Railway relay leg: a different IP for feeds that block Vercel. */
+async function fetchViaRelay(url: string, signal: AbortSignal, mark?: (stage: RefreshStage, chars?: number) => void): Promise<RelayTextResult> {
+  const relayBase = getRelayBaseUrl();
+  if (!relayBase) return { text: null, attempted: false, status: null, failure: null, bodyShape: 'no-relay' };
+  const relayUrl = `${relayBase}/rss?url=${encodeURIComponent(url)}`;
+  const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
+  let status: number | null = null;
+  try {
+    mark?.('relay_headers');
+    const resp = await fetchRssHeaders(relayUrl, getRelayHeaders({ Accept: RSS_ACCEPT }), controller.signal);
+    status = resp.status;
+    if (!resp.ok) {
+      void resp.body?.cancel().catch(() => {});
+      return { text: null, attempted: true, status, failure: null, bodyShape: 'fetch-error' };
+    }
+    mark?.('relay_body');
+    const { bytes, truncated } = await readBoundedResponsePrefix(resp, RSS_MAX_BODY_BYTES, controller.signal);
+    const relayText = decodeFeedBody(bytes, resp.headers.get('content-type'));
+    // Relay can also return CF-challenge HTML if the relay's IP is
+    // challenged — apply the same sniff to keep the cache clean.
+    if (!looksLikeRssXml(relayText)) {
+      return { text: null, attempted: true, status, failure: null, bodyShape: 'html-or-empty' };
+    }
+    if (truncated) {
+      if (!COMPLETE_FEED_ITEM_RE.test(relayText)) {
+        console.warn(`[feed-fetch] oversized relay feed body exceeded ${RSS_MAX_BODY_BYTES} bytes without a complete item url=${url}`);
+        return { text: null, attempted: true, status, failure: 'relay-error', bodyShape: 'fetch-error' };
+      }
+      console.warn(`[feed-fetch] truncated oversized relay feed body at ${RSS_MAX_BODY_BYTES} bytes url=${url}`);
+    }
+    return { text: relayText, attempted: true, status, failure: null, bodyShape: 'rss' };
+  } catch {
+    return {
+      text: null,
+      attempted: true,
+      status,
+      failure: timedOut() ? 'per-feed-timeout' : signal.aborted ? 'deadline-abort' : 'relay-error',
+      bodyShape: 'fetch-error',
     };
   } finally {
     cleanup();
@@ -791,14 +1284,32 @@ async function fetchRssText(
  * an unrecognized date dialect — see U2 in
  * docs/plans/2026-04-26-001-fix-brief-static-page-contamination-plan.md).
  */
-interface ParseResult {
+export type AlertOverflowItem = Pick<
+  ParsedItem,
+  'source' | 'title' | 'link' | 'linkVerified' | 'publishedAt' | 'originPublisher' | 'originPublisherTrusted' | 'lang'
+>;
+
+export interface ParseResult {
   items: ParsedItem[];
-  parsedTotal: number;     // count of <item>/<entry> blocks attempted
-  droppedUndated: number;  // count dropped because every recognized date tag was empty/unparseable/future
+  // Lightweight entries after the dashboard cap, for full-variant country snapshots.
+  countryItems?: Pick<ParsedItem, 'source' | 'title' | 'link' | 'publishedAt' | 'originPublisher' | 'originPublisherTrusted'>[];
+  // Fresh (<= ALERT_POOL_WINDOW_MS) beyond-cap English entries retained for
+  // the alert pool (#11492) without adding extra Redis reads on digest builds.
+  alertOverflowItems?: AlertOverflowItem[];
+  parsedTotal: number;     // titled blocks attempted within the dashboard cap
+  droppedUndated: number;  // dashboard entries with empty/unparseable/future dates
   droppedFeedCap?: number; // #4920: items beyond ITEMS_PER_FEED, previously uncounted
   // #7083: how the fetch leg of this attempt actually ended. Absent on
   // cache entries written before the field existed.
   attempt?: FeedFetchAttempt;
+  // When upstream last confirmed this parse (a 200 or a 304). Absent on
+  // entries written before background refresh; those simply age out.
+  fetchedAt?: number;
+  // When the feed body was last parsed in full. A 304 renews fetchedAt but not
+  // this, so the parse-time date gates still rerun at least hourly.
+  parsedAt?: number;
+  validators?: FeedValidators;
+  regionalEligibilityVersion?: number;
 }
 
 // Cache TTLs: a successful parse (parsedTotal > 0) caches for an hour to
@@ -809,101 +1320,186 @@ interface ParseResult {
 // upstream bounded while still recovering quickly when upstream heals.
 const CACHE_TTL_HEALTHY_S = 3600;
 const CACHE_TTL_EMPTY_S = 300;
+// How long a digest build leaves a feed that hung to the background probe.
+// Each probe that hangs again restarts it. Longer than CACHE_TTL_EMPTY_S, or
+// the build after every expired failure would wait out the hang itself (#12757).
+// Shorter than CACHE_TTL_HEALTHY_S, so it is gone before a healthy parse that
+// another build stored during the hang expires.
+const HUNG_FEED_TTL_S = 3000;
+const hungFeedKey = (variant: string, url: string): string => `rss:feed-hung:v1:${variant}:${url}`;
+// A 304 renews the feed entry without reparsing, but only within an hour of
+// the last full parse, so a feed entry outlives its parse by at most two
+// hours. The country pool, written only by a full parse, must last as long.
+const CACHE_TTL_COUNTRY_S = CACHE_TTL_HEALTHY_S * 2;
 
-async function fetchAndParseRss(
+// Deploy all readers before enabling writes. Turning this off leaves mixed reads intact.
+function storedFeed(entry: ParseResult) {
+  return process.env.RSS_FEED_COMPRESSION === '1' ? encodeFeedEntry(entry) : entry;
+}
+
+function retentionSource(feedUrl: string) {
+  const spec = getEuPublicSafetySourceByUrl(feedUrl);
+  return spec && process.env.LOCAL_API_MODE !== 'tauri-sidecar' && isRedisConfigured() ? spec : undefined;
+}
+
+async function retainEuPublicSafetyReports(xml: string, feedUrl: string, nowMs: number): Promise<void> {
+  const spec = retentionSource(feedUrl);
+  if (!spec) return;
+  try {
+    const parsed = parseFeedReportsForRetention(xml, spec, {
+      nowMs,
+      retainedFrom: 'beyond-feed-cap',
+    });
+    if (parsed.malformedFeed || parsed.candidates.length === 0) return;
+    const { reconciliation } = await ingestReports(
+      {
+        sourceId: spec.sourceId,
+        candidates: parsed.candidates,
+        preRejectedByReason: parsed.rejectedByReason,
+        inputCount: parsed.inputCount,
+      },
+      createRedisReportRetentionStore(),
+      { nowMs, captureOnly: true },
+    );
+    if (reconciliation.rejectedByReason.storage_budget) {
+      console.warn('[report-retention] source budget exceeded', spec.sourceId, reconciliation.rejectedByReason.storage_budget);
+    }
+  } catch (err) {
+    captureSilentError(err, {
+      tags: { operation: 'report-retention', source: spec.sourceId },
+      // Edge frames are anonymous, so without this the capture joins unrelated
+      // issues that share its stack (Sentry WORLDMONITOR-ZR).
+      fingerprint: ['report-retention', 'pre-cap-capture', err instanceof Error ? err.name : 'non-error'],
+    });
+    console.warn(`[report-retention] pre-cap capture failed source=${spec.sourceId}:`, err instanceof Error ? err.message : String(err));
+  }
+}
+
+function scheduleEuPublicSafetyRetention(xml: string, feedUrl: string, nowMs: number): void {
+  const task = retainEuPublicSafetyReports(xml, feedUrl, nowMs);
+  const ctx = getUsageScope()?.ctx;
+  if (ctx instanceof DigestLifecycle) ctx.waitUntil(task, 'retention');
+  else if (ctx) ctx.waitUntil(task);
+  else void task;
+}
+
+/**
+ * Stores a parse: digest rows under the feed key, the full variant's
+ * retained country rows under their own key (see rssFeedCountryCacheKey).
+ * Both keys go in one MULTI/EXEC: two separate writes from concurrent parses
+ * could interleave into a feed entry and a pool from different parses, and
+ * readers would then drop the pool. Returns the feed entry as stored, which is
+ * what a cache hit returns.
+ */
+async function writeFeedParse(feed: ServerFeed, variant: string, result: ParseResult, ttlSeconds: number): Promise<ParseResult> {
+  const feedKey = rssFeedCacheKey(variant, feed.url);
+  const eligibilityVersion = regionalEligibilityVersion(feed.url);
+  if (eligibilityVersion !== undefined) result.regionalEligibilityVersion = eligibilityVersion;
+  // The desktop sidecar cache is an in-process map, so the split saves no
+  // bandwidth there. Two keys would also let its LRU evict a pool while the
+  // feed entry stays. Keep the country rows inline (readers accept both forms).
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
+    await setCachedJson(feedKey, result, ttlSeconds);
+    return result;
+  }
+  const { countryItems, ...entry } = result;
+  if (!countryItems || countryItems.length === 0 || typeof entry.parsedAt !== 'number') {
+    await setCachedJson(feedKey, storedFeed(entry), ttlSeconds);
+    return entry;
+  }
+  const pool = { parsedAt: entry.parsedAt, items: countryItems };
+  const storedPool = process.env.RSS_FEED_COUNTRY_COMPRESSION === '1' ? encodeFeedEntry(pool) : pool;
+  const countryKey = rssFeedCountryCacheKey(variant, feed.url);
+  const commands = [
+    ['SET', countryKey, JSON.stringify(storedPool), 'EX', CACHE_TTL_COUNTRY_S],
+    ['SET', feedKey, JSON.stringify(storedFeed(entry)), 'EX', ttlSeconds],
+  ];
+  const results = await runRedisTransaction(commands);
+  if (results.length !== commands.length || results.some(item => item?.error)) {
+    // Nothing is cached, so the next build fetches the feed again.
+    console.warn(`[feed-cache] parse write unconfirmed variant=${variant} feed=${feed.name}`);
+  }
+  return entry;
+}
+
+/**
+ * Fetch one feed and parse it: direct, then the relay when direct is blocked,
+ * with a Cloudflare-challenge body sniff and a strict date gate.
+ *
+ * Exported since #7526 so the country-coverage RPC uses this transport instead
+ * of standing up a second RSS fetcher. Its cache key already carries the whole
+ * feed URL, so a per-country query is keyed per country for free. Note that
+ * `item.level` / `item.category` are stamped by the DIGEST classifier
+ * (`./_classifier`); a caller that must agree with the browser re-labels the
+ * title with shared/threat-keyword-classifier instead of reading those fields.
+ */
+export async function fetchAndParseRss(
   feed: ServerFeed,
   variant: string,
   signal: AbortSignal,
+  // skipHung: return a hung feed as failed and probe it in the background. For
+  // builds that read hundreds of feeds, not for a reader that needs this one.
+  opts?: { awaitRetention?: boolean; metrics?: FeedReadMetrics; skipHung?: boolean },
 ): Promise<ParseResult> {
-  // v5 cache shape: identical struct to v4 but a new prefix invalidates
-  // every pre-fix entry on deploy. v4 entries cached pre-PR contain
-  // ParsedItems without the new isEphemeralLiveCoverage field. If a cache hit
-  // returned one of those, buildStoryTrackHsetFields would write
-  // `'isEphemeralLiveCoverage', undefined ? '1' : '0'` → '0' onto the
-  // story:track:v1 row, and buildDigest's stampMissing check would treat
-  // '0' as a genuine "not ephemeral live" verdict and skip the residue catch.
-  // Live-programming teasers could then silently slip through during the 1h
-  // healthy-cache rollout window. Bumping the prefix forces cold parseRssXml
-  // runs that stamp isEphemeralLiveCoverage correctly.
-  //
-  // (Same class of cache-prefix bump as v2→v3 and v3→v4, which this codebase
-  // already established as the correct cutover pattern for parsed-cache
-  // shape changes.)
-  // v5→v6 (#4920 review): ParseResult gained droppedFeedCap; warm v5 rows
-  // lack it and would undercount the coverage ledger for their whole TTL.
-  // v6→v7: ParsedItems now stamp historical explainers using their persisted
-  // publishedAt. Digest reads deliberately trust explicit isOpinion stamps,
-  // so warm v6 rows could retain an earlier "0" verdict for one cache TTL.
-  // Force a cold parse to stamp the stable ingest-time verdict immediately.
-  // v7→v8: extend the same exclusion policy to duration-led anniversary
-  // explainers ("10 years on from …"). Warm v7 rows already carry an
-  // authoritative isOpinion="0", so force another cold parse on rollout.
-  // v8→v9 (#7083): ParseResult gained the `attempt` field. Warm v8 rows
-  // lack it, so zero-item entries could not be classified between
-  // negative-cache and fresh-failure; force a cold parse on rollout.
-  const cacheKey = `rss:feed:v9:${variant}:${feed.url}`;
+  // Cache key is rss:feed:v11 from rssFeedCacheKey in _rss-cache.ts. Digest readers must call that helper so they share one prefix.
+  const cacheKey = rssFeedCacheKey(variant, feed.url);
 
   try {
-    // Read cache unconditionally — the v5 prefix guarantees pre-fix
-    // poisoning can't reach this read, so we don't need a parsedTotal
-    // bypass. Honoring cached zero-from-zero entries IS the throttle:
-    // setCachedJson below writes them with CACHE_TTL_EMPTY_S, so the next
-    // request within 5 minutes hits cache instead of upstream. This is
-    // what the PR description claimed and what review P1 flagged was
-    // missing.
-    const cached = (await getCachedJson(cacheKey)) as ParseResult | null;
-    if (cached) {
+    // Read the cache on every call. A cached zero-item parse is the throttle.
+    // setCachedJson writes it with CACHE_TTL_EMPTY_S, so the next request
+    // within 5 minutes hits cache instead of upstream.
+    const metrics = opts?.metrics;
+    const timing = metrics?.begin();
+    const stored = await getCachedJson(cacheKey, false, timing);
+    if (metrics && timing) metrics.finish(timing, stored);
+    const decodeStart = metrics && stored && typeof stored === 'object' && 'rssGzipV1' in stored
+      ? performance.now() : undefined;
+    const cached = decodeFeedEntry(stored) as ParseResult | null;
+    if (metrics && decodeStart !== undefined) metrics.recordDecode(performance.now() - decodeStart, cached != null);
+    if (cached && (cached.items.length === 0 || cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url))) {
       if (cached.parsedTotal === 0 && cached.items.length === 0) {
         // Only a cached prior fetch failure is negative. A valid RSS body
         // can also contain no entries; preserve that successful empty result
         // so cache hits keep the normal `empty` verdict.
         return { ...cached, attempt: cachedAttemptFrom(cached.attempt) };
       }
+      // Serve the cached parse now; confirm it with upstream after the
+      // response, so the next build sees new items without this one waiting.
+      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, cached, cacheKey);
       return cached;
+    }
+
+    if (opts?.skipHung && await getCachedJson(hungFeedKey(variant, feed.url))) {
+      scheduleFeedProbe(feed, variant);
+      return {
+        items: [],
+        parsedTotal: 0,
+        droppedUndated: 0,
+        attempt: { source: 'cache', failure: 'per-feed-timeout', negativeCache: true },
+      };
     }
 
     // Try direct fetch first
     const direct = await fetchRssText(feed.url, signal);
     let text = direct.text;
-    let failure: FeedFetchAttempt['failure'] = direct.failure;
+    const failure: FeedFetchAttempt['failure'] = direct.failure;
     let source: 'direct' | 'relay' | 'both-failed' = text ? 'direct' : 'both-failed';
     let relayStatus: number | null = null;
     let relayFailure: FeedFetchAttempt['failure'] = null;
     let relayAttempted = false;
     let relayBodyShape: 'rss' | 'html-or-empty' | 'no-relay' | 'fetch-error' = 'no-relay';
 
-    // Fallback: route through Railway relay (different IP, avoids Vercel blocks)
-    if (!text) {
-      const relayBase = getRelayBaseUrl();
-      if (relayBase) {
-        relayAttempted = true;
-        relayBodyShape = 'fetch-error';
-        const relayUrl = `${relayBase}/rss?url=${encodeURIComponent(feed.url)}`;
-        const { controller, cleanup, timedOut } = createTimeoutLinkedController(signal);
-        try {
-          const resp = await fetch(relayUrl, {
-            headers: getRelayHeaders({ Accept: RSS_ACCEPT }),
-            signal: controller.signal,
-          });
-          relayStatus = resp.status;
-          if (resp.ok) {
-            const relayText = await resp.text();
-            // Relay can also return CF-challenge HTML if the relay's IP is
-            // challenged — apply the same sniff to keep the cache clean.
-            if (looksLikeRssXml(relayText)) {
-              text = relayText;
-              source = 'relay';
-              relayBodyShape = 'rss';
-            } else {
-              relayBodyShape = 'html-or-empty';
-            }
-          }
-        } catch {
-          /* relay also failed */
-          relayFailure = timedOut() ? 'per-feed-timeout' : signal.aborted ? 'deadline-abort' : 'relay-error';
-        } finally {
-          cleanup();
-        }
+    // Fallback: route through Railway relay (different IP, avoids Vercel blocks).
+    // Not once the digest deadline has passed: nothing would wait for it.
+    if (!text && !signal.aborted) {
+      const relay = await fetchViaRelay(feed.url, signal);
+      relayAttempted = relay.attempted;
+      relayBodyShape = relay.bodyShape;
+      relayStatus = relay.status;
+      relayFailure = relay.failure;
+      if (relay.text) {
+        text = relay.text;
+        source = 'relay';
       }
     }
 
@@ -934,7 +1530,23 @@ async function fetchAndParseRss(
         negativeCache: false,
       };
       const empty: ParseResult = { items: [], parsedTotal: 0, droppedUndated: 0, attempt };
-      await setCachedJson(cacheKey, empty, CACHE_TTL_EMPTY_S);
+      // Our own deadline says nothing about the feed: caching it would make
+      // the next builds serve an empty row for 5 minutes instead of fetching.
+      // Absent-only: a probe waits up to 16 s, and another build may have
+      // stored a healthy parse of this feed meanwhile.
+      if (attempt.failure !== 'deadline-abort') {
+        // A rejected compressed value would block SET NX. Remove only the
+        // original bytes, so a concurrent healthy replacement survives.
+        if (stored != null && cached === null) {
+          await compareAndDeleteRedisKey(cacheKey, JSON.stringify(stored));
+        }
+        await setCachedJsonIfAbsent(cacheKey, empty, CACHE_TTL_EMPTY_S);
+        if (failure === 'per-feed-timeout' || relayFailure === 'per-feed-timeout') {
+          await setCachedJson(hungFeedKey(variant, feed.url), 1, HUNG_FEED_TTL_S);
+        }
+      } else {
+        scheduleFeedProbe(feed, variant);
+      }
       return empty;
     }
 
@@ -951,11 +1563,24 @@ async function fetchAndParseRss(
       failure: null,
       negativeCache: false,
     };
+    result.fetchedAt = Date.now();
+    result.parsedAt = result.fetchedAt;
+    // Relay responses carry the relay's validators, not the publisher's.
+    if (source === 'direct' && direct.validators) result.validators = direct.validators;
     // Long cache only for healthy parses; short cache for zero-from-zero so
     // transient upstream issues don't sticky-fail for an hour.
     const ttl = result.parsedTotal > 0 ? CACHE_TTL_HEALTHY_S : CACHE_TTL_EMPTY_S;
-    await setCachedJson(cacheKey, result, ttl);
-    return result;
+    if (opts?.awaitRetention) {
+      const storedResult = await writeFeedParse(feed, variant, result, ttl);
+      if (result.parsedTotal > 0) {
+        await retainEuPublicSafetyReports(text, feed.url, result.fetchedAt);
+      }
+      return storedResult;
+    }
+    if (result.parsedTotal > 0) {
+      scheduleEuPublicSafetyRetention(text, feed.url, result.fetchedAt);
+    }
+    return await writeFeedParse(feed, variant, result, ttl);
   } catch {
     return {
       items: [],
@@ -966,6 +1591,291 @@ async function fetchAndParseRss(
   }
 }
 
+// A healthy parse stays servable for CACHE_TTL_HEALTHY_S, but once it is this
+// old the next build that reads it also asks upstream, after its response, for
+// anything newer. A conditional GET makes the common "nothing new" answer a
+// bodiless 304.
+export const FEED_REFRESH_AFTER_MS = 5 * 60_000;
+// One refresher per feed across concurrent builds and isolates.
+const FEED_REFRESH_LOCK_S = 120;
+// Bounds a build's background fan-out; the rest wait for a free slot.
+const FEED_REFRESH_CONCURRENCY = 20;
+// Slots open while this worker is building a digest. Twenty refreshes parsing
+// and writing beside a build doubled its stage times, and half of those builds
+// ran out of time for story adoption; builds beside at most four were unaffected.
+const FEED_REFRESH_BUILD_CONCURRENCY = 4;
+// How long a task may wait for a slot. Every queued task is held by
+// ctx.waitUntil, so an unbounded wait could keep the function alive to its
+// 300 s timeout (#12439). 60 s plus one task (at most about 30 s) stays far below it.
+const FEED_REFRESH_QUEUE_WAIT_MS = 60_000;
+
+export type { FeedRefreshOutcome } from './digest-lifecycle';
+
+/**
+ * Re-dates the entry a refresh read, only while Redis still holds that parse
+ * (shared/rss-feed-renew-script.mjs). If the entry expired during the request
+ * and a foreground fetch stored a newer parse and country pool, a blind
+ * rewrite would restore the older entry and orphan the newer pool. An entry
+ * from before the split still carries its pool inline and is renewed as it is.
+ */
+async function renewFeedEntry(cacheKey: string, renewed: ParseResult): Promise<void> {
+  const parsedAt = renewed.parsedAt;
+  if (typeof parsedAt !== 'number') {
+    await setCachedJson(cacheKey, renewed, CACHE_TTL_HEALTHY_S);
+    return;
+  }
+  // The conditional request starts inside the hour but its 304 can land
+  // later; never keep the entry past the pool its parse wrote. The expiry is
+  // absolute, so a write that reaches Redis late cannot extend it.
+  const now = Date.now();
+  const expiresAtMs = Math.min(now + CACHE_TTL_HEALTHY_S * 1000, parsedAt + CACHE_TTL_COUNTRY_S * 1000);
+  const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
+  if (ttlSeconds <= 0) return;
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
+    // The sidecar cache is synchronous, so this compare and set cannot interleave.
+    const { sidecarCacheGet, sidecarCacheSet } = await import('../../../_shared/sidecar-cache');
+    const current = sidecarCacheGet(cacheKey) as { parsedAt?: unknown } | null;
+    if (current?.parsedAt === parsedAt) sidecarCacheSet(cacheKey, renewed, ttlSeconds);
+    return;
+  }
+  await runRedisPipeline([[
+    'EVAL', RSS_FEED_RENEW_SCRIPT, 1, cacheKey,
+    String(parsedAt), JSON.stringify(storedFeed(renewed)), String(expiresAtMs),
+  ]]);
+}
+
+export function isDueForRefresh(cached: ParseResult, now: number): boolean {
+  return cached.parsedTotal > 0
+    && typeof cached.fetchedAt === 'number'
+    && now - cached.fetchedAt >= FEED_REFRESH_AFTER_MS;
+}
+
+/**
+ * Re-confirms one cached feed parse with upstream. Never replaces a healthy
+ * parse with a failure or an empty body: those leave the entry to serve until
+ * it expires, when the foreground fetch path takes over as before.
+ */
+export async function refreshFeedCache(
+  feed: ServerFeed,
+  variant: string,
+  cached: ParseResult,
+  signal: AbortSignal = AbortSignal.timeout(FEED_TIMEOUT_MS * 2),
+  mark?: (stage: RefreshStage, chars?: number) => void,
+): Promise<FeedRefreshOutcome> {
+  const cacheKey = rssFeedCacheKey(variant, feed.url);
+  mark?.('lock');
+  const locked = await setCachedJsonIfAbsent(`rss:feed-refresh-lock:v1:${variant}:${feed.url}`, 1, FEED_REFRESH_LOCK_S);
+  if (!locked) return 'locked';
+
+  // parseRssXml drops items dated too far ahead or behind *now*. An unchanged
+  // body can still change which items pass, so reparse it at least hourly, as
+  // the plain one-hour TTL used to.
+  const lastFullParse = cached.parsedAt ?? cached.fetchedAt ?? 0;
+  const conditional = Date.now() - lastFullParse < CACHE_TTL_HEALTHY_S * 1000
+    && cached.regionalEligibilityVersion === regionalEligibilityVersion(feed.url);
+  const direct = await fetchRssText(feed.url, signal, conditional ? cached.validators : undefined, mark);
+  if (direct.notModified) {
+    if (!conditional) return 'failed';
+    mark?.('renew');
+    await renewFeedEntry(cacheKey, { ...cached, fetchedAt: Date.now() });
+    return 'not-modified';
+  }
+  let text = direct.text;
+  let source: 'direct' | 'relay' = 'direct';
+  if (!text) {
+    const relay = await fetchViaRelay(feed.url, signal, mark);
+    if (!relay.text) return 'failed';
+    text = relay.text;
+    source = 'relay';
+  }
+  mark?.('parse', text.length);
+  const parsed = parseRssXml(text, feed, variant);
+  // parsedTotal counts titled entries before the date gates, so it can be
+  // positive with nothing usable. Only a parse with items replaces a healthy one.
+  if (!parsed || parsed.items.length === 0) return 'failed';
+  const now = Date.now();
+  const result: ParseResult = {
+    ...parsed,
+    attempt: { source, failure: null, negativeCache: false },
+    fetchedAt: now,
+    parsedAt: now,
+  };
+  if (source === 'direct' && direct.validators) result.validators = direct.validators;
+  mark?.('write');
+  await writeFeedParse(feed, variant, result, CACHE_TTL_HEALTHY_S);
+  mark?.('retention');
+  await retainEuPublicSafetyReports(text, feed.url, now);
+  return 'updated';
+}
+
+function feedHostForLog(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return 'invalid-url';
+  }
+}
+
+interface RefreshSlots { running: number; queue: Array<() => void> }
+const newRefreshSlots = (): RefreshSlots => ({ running: 0, queue: [] });
+// Worker-wide: a build is slowed by every refresh on its worker, whichever request started it.
+let digestBuildsRunning = 0;
+let refreshesRunningOnWorker = 0;
+const sharedRefreshSlots = newRefreshSlots();
+const refreshSlotsByRequest = new WeakMap<object, RefreshSlots>();
+
+/**
+ * Each request has its own slots and wakes only its own waiters. With one set
+ * per worker, a second request's refreshes all waited for the first request
+ * to hand over a slot. In production such a request never drained and ran
+ * into the 300 s limit (#12439).
+ */
+function requestRefreshSlots(): RefreshSlots {
+  const ctx = getUsageScope()?.ctx;
+  if (!ctx) return sharedRefreshSlots;
+  let slots = refreshSlotsByRequest.get(ctx);
+  if (!slots) {
+    slots = newRefreshSlots();
+    refreshSlotsByRequest.set(ctx, slots);
+  }
+  return slots;
+}
+
+function refreshSlotLimit(): number {
+  return digestBuildsRunning > 0 ? FEED_REFRESH_BUILD_CONCURRENCY : FEED_REFRESH_CONCURRENCY;
+}
+
+function startQueuedRefreshes(slots: RefreshSlots): void {
+  while (slots.running < refreshSlotLimit()) {
+    const next = slots.queue.shift();
+    if (!next) return;
+    slots.running += 1;
+    refreshesRunningOnWorker += 1;
+    next();
+  }
+}
+
+/**
+ * Marks a digest build on this worker. Until the last overlapping build ends,
+ * every request runs its refreshes in FEED_REFRESH_BUILD_CONCURRENCY slots.
+ * The building request then fills its slots at once, before its response is
+ * sent. Another request refills when one of its own refreshes next finishes:
+ * it always has one running while it has waiters, so nothing waits on this
+ * request to be woken.
+ */
+async function withDigestBuild<T>(build: () => Promise<T>): Promise<T> {
+  const slots = requestRefreshSlots();
+  digestBuildsRunning += 1;
+  try {
+    return await build();
+  } finally {
+    digestBuildsRunning -= 1;
+    startQueuedRefreshes(slots);
+  }
+}
+
+/**
+ * Runs a background feed task in one of the request's FEED_REFRESH_CONCURRENCY
+ * slots. A task that waits longer than FEED_REFRESH_QUEUE_WAIT_MS is dropped
+ * and resolves undefined without running: the next build that reads the feed
+ * schedules it again. A waiter is counted as running before it is woken, so
+ * the running count never passes the cap.
+ *
+ * Some tasks start while the digest is still being built. A worker pauses
+ * once its last response is sent (#12691), so work held back until then can
+ * sit unrun until the 300 s limit (#12439).
+ */
+async function withRefreshSlot<T>(
+  task: () => Promise<T>,
+  queueWaitMs = FEED_REFRESH_QUEUE_WAIT_MS,
+): Promise<T | undefined> {
+  const slots = requestRefreshSlots();
+  let deadline: { wall: number; elapsed: number } | undefined;
+  if (slots.running >= refreshSlotLimit()) {
+    deadline = { wall: Date.now() + queueWaitMs, elapsed: performance.now() + queueWaitMs };
+    const acquired = await new Promise<boolean>((resolve) => {
+      const waiter = (): void => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        const index = slots.queue.indexOf(waiter);
+        if (index >= 0) slots.queue.splice(index, 1);
+        resolve(false);
+      }, queueWaitMs);
+      slots.queue.push(waiter);
+    });
+    if (!acquired) return undefined;
+  } else {
+    slots.running += 1;
+    refreshesRunningOnWorker += 1;
+  }
+  try {
+    // A busy worker can hand off a slot before the expiry timer fires.
+    // Return through finally so the next waiter still gets the slot.
+    // The elapsed clock also catches a wall-clock rollback during that race.
+    if (deadline && (Date.now() >= deadline.wall || performance.now() >= deadline.elapsed)) return undefined;
+    return await task();
+  } finally {
+    slots.running -= 1;
+    refreshesRunningOnWorker -= 1;
+    startQueuedRefreshes(slots);
+  }
+}
+
+// One probe per feed across concurrent builds; a probe takes at most 16 s.
+const FEED_PROBE_LOCK_S = 30;
+const feedProbes = new Set<Promise<void>>();
+
+/**
+ * A feed the digest deadline cut was never judged on its own timeouts, and a
+ * feed that started late in the build is cut before them every time. Fetch it
+ * again in the background with no deadline, so its own 8 s direct and relay
+ * timers decide: a feed that hangs is cached as failed, a healthy one is
+ * cached healthy, and later builds stop waiting on it (#11134). A feed that
+ * already hung is rechecked the same way (#12757).
+ */
+function scheduleFeedProbe(feed: ServerFeed, variant: string): void {
+  const probe = withRefreshSlot(async () => {
+    const locked = await setCachedJsonIfAbsent(`rss:feed-probe-lock:v1:${variant}:${feed.url}`, 1, FEED_PROBE_LOCK_S);
+    if (locked) await fetchAndParseRss(feed, variant, new AbortController().signal, { awaitRetention: true });
+  }).catch(() => undefined);
+  feedProbes.add(probe);
+  void probe.finally(() => feedProbes.delete(probe));
+  const ctx = getUsageScope()?.ctx;
+  if (ctx instanceof DigestLifecycle) ctx.waitUntil(probe, 'probe');
+  else if (ctx) ctx.waitUntil(probe);
+}
+
+// The Redis lock only runs after slot acquisition. Avoid queuing another
+// waitUntil for the same feed in this worker while the first build owns it.
+const scheduledRefreshes = new Map<string, number>();
+
+function scheduleFeedRefresh(feed: ServerFeed, variant: string, cached: ParseResult, cacheKey: string): void {
+  const ctx = getUsageScope()?.ctx;
+  const now = Date.now();
+  if ((scheduledRefreshes.get(cacheKey) ?? 0) > now) {
+    if (ctx instanceof DigestLifecycle) ctx.recordCoalescedRefresh();
+    return;
+  }
+  // A 304 writes this snapshot back. Copy before the build labels items in place (#12282).
+  const snapshot = structuredClone(cached);
+  // A lost invocation must not suppress future builds indefinitely.
+  const until = now + FEED_REFRESH_QUEUE_WAIT_MS;
+  scheduledRefreshes.set(cacheKey, until);
+  const trace = ctx instanceof DigestLifecycle ? ctx.beginRefresh(feedHostForLog(feed.url)) : undefined;
+  const refresh = withRefreshSlot(() => refreshFeedCache(feed, variant, snapshot, undefined, trace?.mark))
+    .catch(() => 'failed' as const)
+    .finally(() => {
+      if (scheduledRefreshes.get(cacheKey) === until) scheduledRefreshes.delete(cacheKey);
+    });
+  // Update stage counts before waitUntil's settlement handler logs the drain.
+  if (trace) void refresh.then(trace.settle);
+  if (ctx instanceof DigestLifecycle) ctx.waitUntil(refresh, 'refresh');
+  else if (ctx) ctx.waitUntil(refresh);
+  else void refresh;
+}
+
 // Date-tag priority lists. RSS feeds typically carry <pubDate>; Atom carries
 // <published>/<updated>; ArXiv (and other Dublin Core dialects) carry <dc:date>
 // or <dc:Date.Issued>; some hybrid feeds emit RSS-shaped items with Atom-style
@@ -974,9 +1884,6 @@ const DATE_TAG_PRIORITY = {
   rss: ['pubDate', 'dc:date', 'dc:Date.Issued', 'published'] as const,
   atom: ['published', 'updated', 'dc:date', 'dc:Date.Issued'] as const,
 };
-
-// Future-dated guard: items > 1h ahead of now are clock-skew or malformed.
-const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
 
 // RSS <source> is upstream-provided text. Only these server-configured
 // aggregator endpoints are allowed to vouch for it as publisher provenance;
@@ -994,88 +1901,266 @@ function isTrustedOriginAggregator(feedUrl: string): boolean {
   }
 }
 
-function extractFirstDateTag(block: string, isAtom: boolean): string {
+function extractFirstDateTag(block: string, isAtom: boolean, lower = asciiLower(block)): string {
   const tags = isAtom ? DATE_TAG_PRIORITY.atom : DATE_TAG_PRIORITY.rss;
   for (const tag of tags) {
-    const value = extractTag(block, tag);
+    const value = extractTag(block, tag, lower);
     if (value) return value;
   }
   return '';
 }
 
+/** Epoch ms of a feed date that parses and is not beyond future tolerance, clamped to now. */
+function usableFeedDateMs(raw: string): number | null {
+  if (!raw) return null;
+  const ms = new Date(normalizeFeedDateZone(raw)).getTime();
+  const now = Date.now();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) return null;
+  return Math.min(ms, now);
+}
+
+/**
+ * The date of a snapshot feed's channel, read from the markup before its first
+ * item, so an item's own date is never mistaken for it.
+ */
+function channelDateMs(xml: string, xmlLower: string, isAtom: boolean): number | null {
+  const opener = isAtom ? '<entry' : '<item';
+  let end = xmlLower.indexOf(opener);
+  while (end !== -1 && !/[\s>]/.test(xmlLower[end + opener.length] ?? '')) {
+    end = xmlLower.indexOf(opener, end + 1);
+  }
+  const head = end === -1 ? xml : xml.slice(0, end);
+  const tags = isAtom ? ['updated', 'published'] : ['pubDate', 'lastBuildDate', 'dc:date'];
+  const headLower = asciiLower(head);
+  for (const tag of tags) {
+    const value = extractTag(head, tag, headLower);
+    if (value) return usableFeedDateMs(value);
+  }
+  return null;
+}
+
+function feedItemLink(block: string, lower: string, sitemap: boolean, isAtom: boolean): string {
+  if (isAtom) return block.match(/<link[^<>]+href=["']([^"']+)["']/)?.[1] ?? '';
+  return extractTag(block, sitemap ? 'loc' : 'link', lower);
+}
+
+/** True when a link's path has one of the segments, compared whole (`video`, not `videos-of-the-week`). */
+function hasExcludedPathSegment(link: string, segments: ReadonlySet<string>): boolean {
+  let path: string;
+  try {
+    path = new URL(link).pathname;
+  } catch {
+    return false;
+  }
+  return path.split('/').some(segment => segments.has(segment));
+}
+
 function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResult | null {
   const items: ParsedItem[] = [];
+  const countryItems: NonNullable<ParseResult['countryItems']> = [];
+  const alertOverflowItems: AlertOverflowItem[] = [];
+  const retainCountryItems = variant === 'full';
   let parsedTotal = 0;
   let droppedUndated = 0;
 
-  const itemRegex = /<item[\s>]([\s\S]*?)<\/item>/gi;
-  const entryRegex = /<entry[\s>]([\s\S]*?)<\/entry>/gi;
-
-  let matches = [...xml.matchAll(itemRegex)];
-  const isAtom = matches.length === 0;
-  if (isAtom) matches = [...xml.matchAll(entryRegex)];
+  const xmlLower = asciiLower(xml);
+  const sitemap = isNewsSitemap(xmlLower.slice(0, 2048));
+  let matches = scanTagBlocks(xml, xmlLower, sitemap ? 'url' : 'item');
+  const isAtom = !sitemap && matches.length === 0;
+  if (isAtom) matches = scanTagBlocks(xml, xmlLower, 'entry');
+  const excluded = feed.excludePathSegments?.length ? new Set(feed.excludePathSegments) : null;
+  {
+    // Rank every feed once by publication date, before the per-feed cap, so
+    // a fresh item cannot sit below the cap in a relevance-ordered Google News
+    // search, an editorial-order feed (NYT World) or a sitemap ordered by last
+    // modification (#10978). Undated items keep feed order after dated ones.
+    // Excluded paths, suffix-only titles, quote and section pages and
+    // headlines the feed's category rejects drop out first so they never take a slot.
+    const eligibilityCategories = FEED_ELIGIBILITY_CATEGORIES.get(feed.url);
+    const ranked = matches.flatMap((block, index) => {
+      const lower = asciiLower(block);
+      if (sitemap && !extractTag(block, 'loc', lower)) return [];
+      const title = extractTitleTag(block, sitemap ? 'news:title' : 'title', lower);
+      const originPublisher = feedItemOriginPublisher(block, lower, sitemap, isAtom);
+      if (!hasHeadlineText(title, originPublisher)) return [];
+      if (isReferencePageTitle(title, originPublisher)) return [];
+      if (eligibilityCategories && !eligibilityCategories.some(category => isCategoryEligible(category, title, originPublisher))) return [];
+      if (excluded && hasExcludedPathSegment(feedItemLink(block, lower, sitemap, isAtom), excluded)) return [];
+      const raw = sitemap ? extractTag(block, 'news:publication_date', lower) : extractFirstDateTag(block, isAtom, lower);
+      return [{ block, index, publishedAt: usableFeedDateMs(raw) ?? -Infinity }];
+    });
+    ranked.sort((a, b) => (a.publishedAt === b.publishedAt ? a.index - b.index : b.publishedAt > a.publishedAt ? 1 : -1));
+    matches = ranked.map(row => row.block);
+  }
+  const originPublisherTrusted = !isAtom && isTrustedOriginAggregator(feed.url);
+  const snapshotDateMs = feed.channelDated ? channelDateMs(xml, xmlLower, isAtom) : null;
+  const retainAlertOverflow = feedHeadlineLanguage(feed) === 'en'
+    && (originPublisherTrusted || declaredSourceTier(feed.name) !== 4);
+  const alertWindowCutoff = Date.now() - ALERT_POOL_WINDOW_MS;
 
   // #4920 coverage ledger: items beyond the per-feed cap were previously
   // dropped with no counter anywhere — fully invisible.
   const droppedFeedCap = Math.max(0, matches.length - ITEMS_PER_FEED);
 
-  for (const match of matches.slice(0, ITEMS_PER_FEED)) {
-    const block = match[1]!;
+  const parseLimit = retainCountryItems || retainAlertOverflow ? COUNTRY_ITEMS_PER_FEED : ITEMS_PER_FEED;
+  // One log line per feed for gated pool links: a deep pool can drop dozens.
+  const poolLinkDrops = new Map<string, number>();
+  for (const [index, block] of matches.slice(0, parseLimit).entries()) {
+    const blockLower = asciiLower(block);
+    const forDigest = index < ITEMS_PER_FEED;
 
-    const title = extractTag(block, 'title');
+    const title = extractTitleTag(block, sitemap ? 'news:title' : 'title', blockLower);
     if (!title) continue;
 
-    parsedTotal++;
+    if (forDigest) parsedTotal++;
 
     let link: string;
+    let blankedLinkHost = '';
     if (isAtom) {
-      const hrefMatch = block.match(/<link[^>]+href=["']([^"']+)["']/);
+      // `[^<>]+`, not `[^>]+`: an opener's scan stops at the next tag, so a
+      // run of unterminated `<link` openers no longer rescans to the end.
+      const hrefMatch = block.match(/<link[^<>]+href=["']([^"']+)["']/);
       link = hrefMatch?.[1] ?? '';
     } else {
-      link = extractTag(block, 'link');
+      link = extractTag(block, sitemap ? 'loc' : 'link', blockLower);
     }
+    // A publisher click counter carries the article URL after a `*`
+    // (redir.folha.com.br/.../*https://www1.folha.uol.com.br/...). Keep the
+    // article URL; the publisher-link gate below still checks its host.
+    link = link.replace(/^https?:\/\/[^/?#*]+\/[^*?#]*\*(?=https?:\/\/)/i, '');
     // Strip non-HTTP links (javascript:, data:, etc.) before any downstream use.
     if (!/^https?:\/\//i.test(link)) link = '';
+
+    // #8398: ingest-side publisher-link gate — an item whose link leaves its
+    // own publisher's domain is the suspicious case. The expected set is
+    // composed below (after the origin publisher is known); the check itself
+    // runs per branch so a rejected link never reaches the item builders.
+    // `link` is NOT cleared here: clearing would conflate "rejected" with
+    // "absent" for the counters below. Each branch drops-or-blanks.
 
     // Strict date gate (R2): walk the dialect-specific tag priority list and
     // require at least one non-empty, parseable, non-future timestamp. Items
     // that fail the gate are dropped — never silently stamped with Date.now()
     // (which is the bug that let static institutional pages reach the brief).
-    const pubDateStr = extractFirstDateTag(block, isAtom);
-    if (!pubDateStr) {
-      droppedUndated++;
+    // A channel-dated snapshot feed's undated item takes the channel's date,
+    // which passes the same gate.
+    const pubDateStr = sitemap ? extractTag(block, 'news:publication_date', blockLower)
+      : extractFirstDateTag(block, isAtom, blockLower);
+    const publishedAt = pubDateStr ? usableFeedDateMs(pubDateStr) : snapshotDateMs;
+    if (publishedAt === null) {
+      if (forDigest) droppedUndated++;
       continue;
     }
-    const parsedDate = new Date(pubDateStr);
-    const parsedMs = parsedDate.getTime();
-    if (Number.isNaN(parsedMs)) {
-      droppedUndated++;
+
+    const extractedOriginPublisher = feedItemOriginPublisher(block, blockLower, sitemap, isAtom);
+    // Ordinary feeds cannot vouch for RSS <source>. The country reader already
+    // ignores untrusted origin metadata, so keep those late headlines and store
+    // an empty publisher. Trusted aggregators still have the 200-character
+    // identity bound.
+    const originPublisher = originPublisherTrusted ? extractedOriginPublisher : '';
+    if (!forDigest) {
+      const wantAlertOverflow = retainAlertOverflow
+        && alertOverflowItems.length < ALERT_OVERFLOW_MAX_PER_FEED
+        && publishedAt >= alertWindowCutoff;
+      if (!retainCountryItems && !wantAlertOverflow) {
+        // Matches are sorted newest-first, so once a non-channel-dated feed
+        // ages past ALERT_POOL_WINDOW_MS (or fills its overflow cap) nothing
+        // later in the feed can qualify.
+        if (!feed.channelDated || alertOverflowItems.length >= ALERT_OVERFLOW_MAX_PER_FEED) break;
+        continue;
+      }
+
+      // #8398: beyond-cap branch (country pool + alert overflow). parseRssXml
+      // is feed-scoped (it knows `feed`), so the ingest gate runs here — the
+      // per-category assembly below is item-scoped and no longer knows which
+      // feed an item came from (it only carries `source`, the feed label). A
+      // rejected link drops the item so no hostile link reaches either pool.
+      if (
+        link &&
+        !isItemLinkAllowed(
+          link,
+          { source: feed.name, originPublisher, originPublisherTrusted },
+          feed,
+        )
+      ) {
+        const host = linkHostnameForLog(link);
+        poolLinkDrops.set(host, (poolLinkDrops.get(host) ?? 0) + 1);
+        continue;
+      }
+      if (title.length <= 1000 && link.length <= 2048 && originPublisher.length <= 200) {
+        if (retainCountryItems) {
+          countryItems.push({
+            source: feed.name, title, link, publishedAt,
+            originPublisher, originPublisherTrusted,
+          });
+        }
+        if (wantAlertOverflow) {
+          const itemCredSource = resolveCredibilitySourceName({
+            source: feed.name,
+            originPublisher,
+            originPublisherTrusted,
+          });
+          if (declaredSourceTier(itemCredSource) !== 4) {
+            const description = extractDescription(block, isAtom, title, blockLower);
+            if (
+              !classifyOpinion({ title, link, description, publishedAt })
+              && !classifyFeelGood({ title, link, description })
+              && !classifyEphemeralLiveCoverage({ title, link, description })
+              && !isNonEventAlertHeadline(title, link, originPublisher || feed.name)
+            ) {
+              alertOverflowItems.push({
+                source: feed.name,
+                title,
+                link,
+                linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+                publishedAt,
+                originPublisher,
+                originPublisherTrusted,
+                lang: feed.lang ?? 'en',
+              });
+            }
+          }
+        }
+        continue;
+      }
       continue;
     }
-    if (parsedMs > Date.now() + FUTURE_DATE_TOLERANCE_MS) {
-      droppedUndated++;
-      continue;
-    }
-    const publishedAt = parsedMs;
 
     const threat = classifyByKeyword(title, variant);
     const isAlert = threat.level === 'critical' || threat.level === 'high';
-    const description = extractDescription(block, isAtom, title);
+    const description = extractDescription(block, isAtom, title, blockLower);
 
-    // RSS 2.0 <source url="...">Name</source> — the originating publisher,
-    // emitted per item by Google News. Atom's <source> is a metadata
-    // CONTAINER (nested elements, no text of its own), so only the RSS
-    // dialect is read; extractTag's [^<]* body would not match a container
-    // anyway, but skipping Atom keeps that an invariant rather than a
-    // regex accident.
-    const originPublisher = isAtom ? '' : extractTag(block, 'source');
+    // #8398: digest branch — same ingest gate as the country-pool branch
+    // above (this is the last feed-scoped point before items lose their feed;
+    // see the comment there for why the gate cannot run later). The link is
+    // blanked rather than the item dropped: the title still carries
+    // corroboration/brief signal while no hostile link can be persisted to
+    // story:track or fanned out by the relay.
+    if (
+      link &&
+      !isItemLinkAllowed(
+        link,
+        { source: feed.name, originPublisher: extractedOriginPublisher, originPublisherTrusted },
+        feed,
+      )
+    ) {
+      console.warn(
+        `[digest] publisher-link-gate blank feed="${feed.name}" variant=${variant} ` +
+          `host="${linkHostnameForLog(link)}"`,
+      );
+      blankedLinkHost = forecastEvidenceLinkHost(link);
+      link = '';
+    }
 
     items.push({
       source: feed.name,
-      originPublisher,
-      originPublisherTrusted: !isAtom && isTrustedOriginAggregator(feed.url),
+      originPublisher: extractedOriginPublisher,
+      originPublisherTrusted,
       title,
       link,
+      // Any link still set here passed the gate above.
+      linkVerified: link !== '' && !isLinkAggregatorFeed(feed),
+      ...(blankedLinkHost ? { blankedLinkHost } : {}),
       publishedAt,
       isAlert,
       level: threat.level,
@@ -1112,23 +2197,25 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
     );
   }
 
-  // Two cases:
-  //
-  // (a) parsedTotal > 0 — we recognized at least one <item>/<entry> block in
-  //     the XML, so the stats are meaningful (whether all dropped, partially
-  //     dropped, or none dropped). Return the struct so cachedFetchJson
-  //     positive-caches it for the full TTL and the 'all-undated' branch in
-  //     buildDigest's caller can fire (parsedTotal>0 ∧ items=[] ∧ dropped>0).
-  //
-  // (b) parsedTotal === 0 — the XML body had no recognizable items at all.
-  //     This covers genuinely empty feeds (channel exists, no items),
-  //     malformed XML responses, transient block pages, and Cloudflare
-  //     interstitials that don't match the item/entry regexes. Return null
-  //     so cachedFetchJson writes NEG_SENTINEL with the short negativeTtl
-  //     (default 120s) — the feed retries quickly instead of being pinned
-  //     empty for the full 3600s TTL.
-  if (parsedTotal === 0) return null;
-  return { items, parsedTotal, droppedUndated, droppedFeedCap };
+  if (poolLinkDrops.size > 0) {
+    const byHost = [...poolLinkDrops].sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+    console.warn(
+      `[digest] publisher-link-gate drop feed="${feed.name}" variant=${variant} ` +
+        `hosts="${byHost.map(([host, n]) => `${host}:${n}`).join(',')}" ` +
+        `count=${byHost.reduce((sum, [, n]) => sum + n, 0)}`,
+    );
+  }
+
+  // Keep dashboard health counters even when its dated items are empty.
+  // Later country entries can survive an untitled first-five window; retain
+  // them while preserving the digest's empty-result counters and short TTL.
+  if (parsedTotal === 0 && countryItems.length === 0 && alertOverflowItems.length === 0) return null;
+  return {
+    items, parsedTotal, droppedUndated,
+    ...(parsedTotal > 0 ? { droppedFeedCap } : {}),
+    ...(retainCountryItems ? { countryItems } : {}),
+    ...(alertOverflowItems.length > 0 ? { alertOverflowItems } : {}),
+  };
 }
 
 /**
@@ -1139,29 +2226,31 @@ function parseRssXml(xml: string, feed: ServerFeed, variant: string): ParseResul
  * Returns the raw content without entity decoding — caller strips HTML and
  * decodes entities via `decodeXmlEntities`.
  */
-const DESCRIPTION_TAG_REGEX_CACHE = new Map<string, { cdata: RegExp; plain: RegExp }>();
-
-function extractRawTagBody(xml: string, tag: string): string {
-  let cached = DESCRIPTION_TAG_REGEX_CACHE.get(tag);
-  if (!cached) {
-    cached = {
-      cdata: new RegExp(
-        `<${tag}[^>]*>\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>\\s*<\\/${tag}>`,
-        'i',
-      ),
-      plain: new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'),
-    };
-    DESCRIPTION_TAG_REGEX_CACHE.set(tag, cached);
-  }
-  const cdataMatch = xml.match(cached.cdata);
-  if (cdataMatch) return cdataMatch[1] ?? '';
-
-  const match = xml.match(cached.plain);
-  return match ? match[1] ?? '' : '';
+function extractRawTagBody(xml: string, tag: string, lower = asciiLower(xml)): string {
+  const cdata = matchCdataTag(xml, lower, tag);
+  if (cdata !== null) return cdata;
+  return matchTagBody(xml, lower, tag) ?? '';
 }
 
+/**
+ * `s.replace(re, replacement)` for a global regex whose every match ends with
+ * `terminator`. Each failed match attempt scans to the end of the string, so a
+ * long unterminated tail (`<<<<…`, `<![CDATA[…` with no `]]>`) made the replace
+ * quadratic. No match can end past the last terminator, so only the prefix
+ * through it is handed to the regex, where each attempt stops at the next
+ * terminator; the tail is appended unchanged. Same result as the plain replace.
+ */
+function replaceBeforeLast(s: string, terminator: string, re: RegExp, replacement: string): string {
+  const end = s.lastIndexOf(terminator);
+  if (end < 0) return s;
+  const cut = end + terminator.length;
+  return s.slice(0, cut).replace(re, replacement) + s.slice(cut);
+}
+
+const NBSP_ENTITY_RE = /&(?:nbsp|#0*160|#x0*a0);/gi;
+
 function normalizeForDescriptionEquality(s: string): string {
-  return s.toLowerCase().replace(/\s+/g, ' ').trim();
+  return s.replace(NBSP_ENTITY_RE, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -1172,20 +2261,25 @@ function normalizeForDescriptionEquality(s: string): string {
  * MIN_DESCRIPTION_LEN, or normalises-equal to the headline — in those cases
  * downstream consumers must fall back to the cleaned headline (R6).
  */
-function extractDescription(block: string, isAtom: boolean, title: string): string {
+function extractDescription(
+  block: string,
+  isAtom: boolean,
+  title: string,
+  lower = asciiLower(block),
+): string {
   const tags = isAtom ? DESCRIPTION_TAG_PRIORITY.atom : DESCRIPTION_TAG_PRIORITY.rss;
 
   let best = '';
   for (const tag of tags) {
-    const raw = extractRawTagBody(block, tag);
+    const raw = extractRawTagBody(block, tag, lower);
     if (!raw) continue;
     // Some publisher feeds place entity-encoded thumbnail markup before a
     // literal CDATA summary in one tag body (Times of India is one example).
     // Unwrap complete embedded CDATA sections before entity decoding and HTML
     // stripping; otherwise `<...>` removal consumes the wrapper and its text.
-    const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
-    const cleaned = decodeXmlEntities(unwrapped)
-      .replace(/<[^>]+>/g, ' ')
+    const unwrapped = replaceBeforeLast(raw, ']]>', /<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+    const cleaned = replaceBeforeLast(decodeXmlEntities(unwrapped), '>', /<[^>]+>/g, ' ')
+      .replace(NBSP_ENTITY_RE, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     if (cleaned.length > best.length) best = cleaned;
@@ -1198,36 +2292,199 @@ function extractDescription(block: string, isAtom: boolean, title: string): stri
   return best.slice(0, MAX_DESCRIPTION_LEN);
 }
 
-const TAG_REGEX_CACHE = new Map<string, { cdata: RegExp; plain: RegExp }>();
-const KNOWN_TAGS = [
-  'title',
-  'link',
-  'pubDate',
-  'published',
-  'updated',
-  // Dublin Core date dialects (ArXiv and similar feeds publish via these
-  // instead of <pubDate>). Pre-caching their regexes mirrors the perf
-  // pattern used for other hot-path tags.
-  'dc:date',
-  'dc:Date.Issued',
-] as const;
-for (const tag of KNOWN_TAGS) {
-  TAG_REGEX_CACHE.set(tag, {
-    cdata: new RegExp(`<${tag}[^>]*>\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>\\s*<\\/${tag}>`, 'i'),
-    plain: new RegExp(`<${tag}[^>]*>([^<]*)<\\/${tag}>`, 'i'),
-  });
+// RSS 2.0 <source url="...">Name</source> — the originating publisher,
+// emitted per item by Google News. Atom's <source> is a metadata
+// CONTAINER (nested elements, no text of its own), so only the RSS
+// dialect is read; extractTag's [^<]* body would not match a container
+// anyway, but skipping Atom keeps that an invariant rather than a
+// regex accident.
+function feedItemOriginPublisher(block: string, lower: string, sitemap: boolean, isAtom: boolean): string {
+  return isAtom || sitemap ? '' : extractTag(block, 'source', lower);
 }
 
-function extractTag(xml: string, tag: string): string {
-  const cached = TAG_REGEX_CACHE.get(tag);
-  const cdataRe = cached?.cdata ?? new RegExp(`<${tag}[^>]*>\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>\\s*<\\/${tag}>`, 'i');
-  const plainRe = cached?.plain ?? new RegExp(`<${tag}[^>]*>([^<]*)<\\/${tag}>`, 'i');
+function headlineWithoutAttribution(title: string, originPublisher: string): string {
+  const text = stripAttributionSuffix(title);
+  if (!originPublisher || !text.endsWith(originPublisher)) return text;
+  const head = text.slice(0, -originPublisher.length).trimEnd();
+  return /[-\u2013\u2014|]$/.test(head) ? head.slice(0, -1) : text;
+}
 
-  const cdataMatch = xml.match(cdataRe);
-  if (cdataMatch) return cdataMatch[1]!.trim();
+/** False for a title that is only an attribution suffix, such as Google News' " - Department of Justice (.gov)". */
+function hasHeadlineText(title: string, originPublisher: string): boolean {
+  return /[\p{L}\p{N}]/u.test(headlineWithoutAttribution(title, originPublisher));
+}
 
-  const match = xml.match(plainRe);
-  return match ? decodeXmlEntities(match[1]!.trim()) : '';
+// Search feeds (Google News site: queries) also return a publisher's quote,
+// chart, tag and section pages under a fresh date. Their titles follow fixed
+// templates, so match those templates and leave articles that merely mention
+// a price or an index alone.
+const REFERENCE_PAGE_TITLE_PATTERNS: readonly RegExp[] = [
+  /\bStock Quote \(/, // AMD Stock Price | Advanced Micro Devices Inc. Stock Quote (U.S.: Nasdaq)
+  /^\S+ \| [^|]+ Overview$/, // DJIA | Dow Jones Industrial Average Overview
+  /^Check out .+ stock price \([^()]+\) in real time$/i,
+  /\([^()]+\) (?:Seasonal returns chart|performance history|options chain|risk|Historical Data|Stock Price, News, Quote & History)(?: -|$)/i,
+  /^TAG: /,
+  /: (?:Fund )?Performance$/, // PitchBook fund profiles
+  /^[A-Z-]+ News$/, // Kitco sections: COMMODITIES News
+  /^CNBC (?:\w+ )?Video News Clips on /, // CNBC Asia Video News Clips on the Stock Market
+  /\bNews, Opinion & Analysis$/i,
+  /^Price of \w+ per (?:Pound|Ounce)$/i,
+  /^(?:Live \w+ Prices|\w+ Spot Prices|\w+ Price Today) \| [^|]+ \| [^|]+$/, // Kitco: Live Gold Prices | Gold News And Analysis | Mining News
+];
+
+const REFERENCE_PAGE_TITLES = new Set([
+  'about dow jones newswires',
+  'my fan picks',
+  'research center',
+  's&p dow jones indices',
+  'videos',
+  'video news',
+]);
+
+/** True for a quote, chart, tag or section page that a search feed lists as an item. */
+function isReferencePageTitle(title: string, originPublisher: string): boolean {
+  // Google News can repeat the source suffix: "Research Center - PitchBook - PitchBook".
+  const headline = headlineWithoutAttribution(headlineWithoutAttribution(title, originPublisher).trimEnd(), originPublisher).trim();
+  if (REFERENCE_PAGE_TITLES.has(headline.toLowerCase())) return true;
+  return REFERENCE_PAGE_TITLE_PATTERNS.some(pattern => pattern.test(headline));
+}
+
+// Headlines are displayed as text, and some publishers (The Korea Herald) put
+// HTML-escaped text inside CDATA: "Sudan&apos;s capital". Left encoded, it took
+// a different story key from the plain wording, and an alert already sent went
+// out again on 2026-11-23. A bare `&` is not an entity and stays as it is.
+// scripts/lib/alert-reference-capture.mjs (#11492) reads feed tags through it,
+// so the recorder shares these linear scanners instead of a regex copy.
+export function extractTitleTag(xml: string, tag: string, lower = asciiLower(xml)): string {
+  const cdata = matchCdataTag(xml, lower, tag);
+  if (cdata !== null) return decodeXmlEntities(cdata.trim());
+  return extractTag(xml, tag, lower);
+}
+
+function extractTag(xml: string, tag: string, lower = asciiLower(xml)): string {
+  const cdata = matchCdataTag(xml, lower, tag);
+  if (cdata !== null) return cdata.trim();
+
+  const text = matchTagText(xml, lower, tag);
+  return text !== null ? decodeXmlEntities(text.trim()) : '';
+}
+
+// ── Linear tag scanners ─────────────────────────────────────────────────────
+// Feed bodies are publisher-controlled and parsed synchronously on the edge
+// isolate. The lazy/`[^>]*` tag regexes these replace backtrack quadratically
+// on unterminated markup (a 1 MB run of `<title` took ~2 min), so each scanner
+// below reproduces one regex's first match with indexOf walks that never
+// revisit a character more than a constant number of times. Tag names are
+// matched literally and ASCII-case-insensitively, like the `/i` regexes did.
+// `lower` must be `asciiLower(xml)`: index-aligned with `xml`, so a match
+// found in `lower` is sliced from `xml` with the original case.
+
+const JS_WHITESPACE = /\s/;
+
+/** Lowercase A-Z only. Index-preserving, unlike toLowerCase (`İ` grows to 2 units). */
+function asciiLower(s: string): string {
+  return s.replace(/[A-Z]+/g, (run) => run.toLowerCase());
+}
+
+function isJsWhitespace(c: string | undefined): boolean {
+  return c !== undefined && JS_WHITESPACE.test(c);
+}
+
+/**
+ * For each `<tag` opener in order, yields the index of the first `>` after
+ * it: where `<tag[^>]*>` ends for that opener. The `>` lookup is reused while
+ * it still lies past the opener, so a run of openers before one `>` costs
+ * O(n) in total.
+ */
+function* tagOpeners(lower: string, tag: string): Generator<number> {
+  const open = `<${tag.toLowerCase()}`;
+  let pos = 0;
+  let gt = -1;
+  for (;;) {
+    const o = lower.indexOf(open, pos);
+    if (o < 0) return;
+    if (gt < o + open.length) gt = lower.indexOf('>', o + open.length);
+    if (gt < 0) return; // no `>` after this opener, so none after a later one
+    yield gt;
+    pos = o + 1;
+  }
+}
+
+/** Every `/<tag[\s>]([\s\S]*?)<\/tag>/gi` capture, in order (item/entry split). */
+function scanTagBlocks(xml: string, lower: string, tag: string): string[] {
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  const blocks: string[] = [];
+  let pos = 0;
+  for (;;) {
+    const o = lower.indexOf(open, pos);
+    if (o < 0) break;
+    const next = lower[o + open.length];
+    if (next !== '>' && !isJsWhitespace(next)) {
+      pos = o + 1;
+      continue;
+    }
+    const bodyStart = o + open.length + 1;
+    const c = lower.indexOf(close, bodyStart);
+    if (c < 0) break; // no close after this opener, so none after a later one
+    blocks.push(xml.slice(bodyStart, c));
+    pos = c + close.length;
+  }
+  return blocks;
+}
+
+/** First `<tag[^>]*>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*<\/tag>` capture (`/i`), or null. */
+function matchCdataTag(xml: string, lower: string, tag: string): string | null {
+  const close = `</${tag.toLowerCase()}>`;
+  let lastGt = -1;
+  let bodyStart = -1;
+  for (const gt of tagOpeners(lower, tag)) {
+    if (gt !== lastGt) {
+      // Openers sharing one `>` share the same verdict.
+      lastGt = gt;
+      let j = gt + 1;
+      while (isJsWhitespace(lower[j])) j++;
+      bodyStart = lower.startsWith('<![cdata[', j) ? j + 9 : -1;
+    }
+    if (bodyStart < 0) continue;
+    // The first CDATA opener decides: a later opener's body starts later, so
+    // it cannot reach a terminator this one did not.
+    let k = lower.indexOf(']]>', bodyStart);
+    while (k >= 0) {
+      let j = k + 3;
+      while (isJsWhitespace(lower[j])) j++;
+      if (lower.startsWith(close, j)) return xml.slice(bodyStart, k);
+      k = lower.indexOf(']]>', k + 1);
+    }
+    return null;
+  }
+  return null;
+}
+
+/** First `<tag[^>]*>([^<]*)<\/tag>` capture (`/i`), or null. */
+function matchTagText(xml: string, lower: string, tag: string): string | null {
+  const close = `</${tag.toLowerCase()}>`;
+  let lastGt = -1;
+  let lt = -1;
+  for (const gt of tagOpeners(lower, tag)) {
+    if (gt !== lastGt) {
+      lastGt = gt;
+      lt = lower.indexOf('<', gt + 1);
+    }
+    if (lt < 0) return null; // no `<` left for any later opener either
+    if (lower.startsWith(close, lt)) return xml.slice(gt + 1, lt);
+  }
+  return null;
+}
+
+/** First `<tag[^>]*>([\s\S]*?)<\/tag>` capture (`/i`), or null. */
+function matchTagBody(xml: string, lower: string, tag: string): string | null {
+  for (const gt of tagOpeners(lower, tag)) {
+    // The first opener decides: a later one's body starts no earlier.
+    const c = lower.indexOf(`</${tag.toLowerCase()}>`, gt + 1);
+    return c < 0 ? null : xml.slice(gt + 1, c);
+  }
+  return null;
 }
 
 /**
@@ -1248,6 +2505,7 @@ function decodeXmlEntities(s: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
+    .replace(/&nbsp;/gi, ' ')
     .replace(/&#(\d+);/g, (_, n) => decodeNumericReference(Number(n)))
     .replace(/&#x([0-9a-fA-F]+);/g, (_, n) => decodeNumericReference(parseInt(n, 16)))
     // `&amp;` MUST be decoded last. Decoding it first turns the escaped
@@ -1257,7 +2515,7 @@ function decodeXmlEntities(s: string): string {
 }
 
 /**
- * Validates a raw `getCachedJsonBatch` hit at the trust boundary before any
+ * Validates a raw `getCachedJsonBatchByMget` hit at the trust boundary before any
  * field reaches a typed `ParsedItem`. `level`/`category` on `ParsedItem` are
  * declared `string`/`ThreatLevel`-derived, but the cache is Redis-backed JSON
  * — an unrelated payload shape (stale schema, another feature's cache
@@ -1273,7 +2531,7 @@ function parseClassifyCacheHit(raw: unknown): { level: string; category: string 
   return { level, category };
 }
 
-async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
+async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void> {
   // Apply the LLM cache to BOTH 'keyword' and 'keyword-historical-downgrade'
   // sources. The historical-downgrade path forced an info level based on a
   // headline-shape heuristic; the LLM cache (when warmed) is a stronger
@@ -1299,10 +2557,21 @@ async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
     keyMap.set(key, existing);
   }
 
-  const keys = [...keyMap.keys()];
-  const cached = await getCachedJsonBatch(keys);
+  // #12282: the relay labels a local-language edition's own headlines from its
+  // label pool under a language-scoped key, read only by that edition. The
+  // shared label, when the English pass wrote one, is read first and wins.
+  const scopedKeyMap = new Map<string, ParsedItem[]>();
+  if (lang !== 'en') {
+    for (const { key, item } of keyed) {
+      if (!isHeadlineInLanguage(item, lang)) continue;
+      const scopedKey = labelPoolClassifyKey(key, lang);
+      scopedKeyMap.set(scopedKey, [...(scopedKeyMap.get(scopedKey) ?? []), item]);
+    }
+  }
 
-  for (const [key, relatedItems] of keyMap) {
+  const cached = await getCachedJsonBatchByMget([...keyMap.keys(), ...scopedKeyMap.keys()]);
+
+  for (const [key, relatedItems] of [...keyMap, ...scopedKeyMap]) {
     const hit = parseClassifyCacheHit(cached.get(key));
     // `hit.level === '_skip'` is currently unreachable and kept only as
     // defence-in-depth: both relay skip-writes emit `{ level: '_skip',
@@ -1313,8 +2582,17 @@ async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
     // operative skip check today. Locked by the `_skip` cases in
     // tests/news-classify-cache-hit-validation.test.mts.
     if (!hit || hit.level === '_skip' || !hit.level || !hit.category) continue;
+    // Shape is the parser's job; the value policy is ours. A level or category
+    // outside the classify enum never reaches item.category, which the
+    // dashboard renders as a badge.
+    if (!isValidClassifyHit(hit)) continue;
 
+    // An edition-scoped label ranks the headline in its own edition but never
+    // raises an alert: only the English pass's shared label can.
+    const fromPool = scopedKeyMap.has(key);
     for (const item of relatedItems) {
+      // Labelled from the shared key above; its scoped label is not read.
+      if (item.classSource === 'llm') continue;
       // L3 defense-in-depth runs FIRST, BEFORE capLlmUpgrade. If the
       // title carries a historical-retrospective marker, force info
       // regardless of what the LLM cache claimed — retrospective content
@@ -1390,24 +2668,22 @@ async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
       item.category = hit.category;
       item.confidence = 0.9;
       item.classSource = 'llm';
-      item.isAlert = cappedLevel === 'critical' || cappedLevel === 'high';
+      const alertLevel = cappedLevel === 'critical' || cappedLevel === 'high';
+      item.isAlert = fromPool ? item.isAlert && alertLevel : alertLevel;
     }
   }
 }
 
 // ── Story persistence tracking ────────────────────────────────────────────────
 
+const NORMALIZED_TITLE_SCAN = 2_000;
+
 function normalizeTitle(title: string): string {
-  // \p{L} = any Unicode letter; \p{N} = any Unicode number.
-  // The `u` flag is required for Unicode property escapes — without it \w
-  // matches only ASCII [A-Za-z0-9_], stripping all Arabic/CJK/Cyrillic chars
-  // and collapsing every non-Latin title to the same empty hash.
-  return title
-    .toLowerCase()
-    // Strip source attribution suffixes ("- Reuters", "- reuters.com", etc.)
-    // so the same story from different domains hashes identically.
-    .replace(/\s*[-\u2013\u2014]\s*[\w\s.]+\.(?:com|org|net|co\.uk)\s*$/, '')
-    .replace(/\s*[-\u2013\u2014]\s*(?:reuters|ap news|bbc|cnn|al jazeera|france 24|dw news|pbs newshour|cbs news|nbc|abc|associated press|the guardian|nos nieuws|tagesschau|cnbc|the national)\s*$/, '')
+  const stripped = stripAttributionSuffix(title.toLowerCase(), { allowPipe: false });
+  const bounded = stripped.length > NORMALIZED_TITLE_SCAN
+    ? stripped.slice(0, NORMALIZED_TITLE_SCAN)
+    : stripped;
+  return bounded
     .replace(/[^\p{L}\p{N}\s]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -1440,6 +2716,7 @@ function computeEntityCorroborationSignals(
   nowMs = Date.now(),
 ): Map<string, EntityCorroborationSignal> {
   const buckets = new Map<string, { items: ParsedItem[]; sources: Set<string>; tier12Sources: Set<string> }>();
+  const familyFor = wireAwareFamilyFor(items);
   for (const item of items) {
     if (!item.titleHash) continue;
     if (!Number.isFinite(item.publishedAt) || nowMs - item.publishedAt > ENTITY_CORROBORATION_WINDOW_MS) continue;
@@ -1458,8 +2735,9 @@ function computeEntityCorroborationSignals(
       // tier12Sources when any of its labels is tier 1-2.
       // #6430: a trusted aggregator's originating publisher (RSS <source>)
       // outranks the feed label — a wire syndicated through a keyword feed
-      // corroborates as the wire, not as the query it arrived through.
-      const family = publisherFamilyForItem(item);
+      // corroborates as the wire, not as the query it arrived through, and so
+      // does an outlet running the wire's headline.
+      const family = familyFor(item);
       if (family) {
         bucket.sources.add(family);
         if (getSourceTier(item.source) <= 2) bucket.tier12Sources.add(family);
@@ -1494,7 +2772,11 @@ interface StoryTrack {
   lastSeen: number;
   mentionCount: number;
   sourceCount: number;
+  /** Last recorded corroboration label (#9093), `state|publishers`; absent on rows from before it. */
+  label?: string;
 }
+
+type PreviousStoryTrack = Pick<StoryTrack, 'firstSeen' | 'mentionCount' | 'label'>;
 
 /**
  * Derive the wire lifecycle phase for a story appearing in THIS build cycle.
@@ -1547,37 +2829,43 @@ function derivePhase(track: StoryTrack, nowMs: number = Date.now()): ProtoStoryP
 
 /**
  * Batch-read existing story:track hashes from Redis for a list of title hashes.
- * Returns a Map<titleHash, StoryTrack>. Missing entries are absent from the map.
+ * Missing entries are absent from the map.
+ *
+ * `unread`, when given, receives every hash whose row could not be read (no
+ * time left, a failed pipeline, or a per-command error). Absent from the map
+ * then means "unknown", not "new story" (#9093 label history must not treat
+ * an unread row as a first sighting and overwrite its label).
  */
 async function readStoryTracks(
   titleHashes: string[],
   deadlineAt = Number.POSITIVE_INFINITY,
-): Promise<Map<string, StoryTrack>> {
+  unread?: Set<string>,
+): Promise<Map<string, PreviousStoryTrack>> {
   if (titleHashes.length === 0) return new Map();
-  // currentScore and peakScore are deliberately NOT read here. derivePhase is
-  // the only consumer this handler ever had for them, and it no longer uses a
-  // score at all (#7081 no-go — see derivePhase). peakScore in particular never
-  // existed as a hash field: the peak lives in the story:peak:v1 ZSet, so the
-  // HMGET slot returned null on every sampled production row. Dropping both
-  // trims two fields from every per-story HMGET in the batch. The WRITE side is
-  // unchanged — buildStoryTrackHsetFields still persists currentScore, which
-  // scripts/seed-digest-notifications.mjs reads.
-  const fields = ['firstSeen', 'lastSeen', 'mentionCount', 'sourceCount'];
+  // This cycle supplies lastSeen and the cluster's sourceCount. Adoption
+  // reads lastSeen separately to check freshness. See derivePhase for #7081.
+  const fields = ['firstSeen', 'mentionCount', STORY_LABEL_FIELD];
   const commands = titleHashes.map(h => [
     'HMGET', STORY_TRACK_KEY(h), ...fields,
   ]);
   const timeoutMs = redisTimeoutForDeadline(deadlineAt);
-  if (timeoutMs === undefined) return new Map();
+  if (timeoutMs === undefined) {
+    for (const hash of titleHashes) unread?.add(hash);
+    return new Map();
+  }
   const results = await runRedisPipeline(commands, false, timeoutMs);
-  const map = new Map<string, StoryTrack>();
+  const map = new Map<string, PreviousStoryTrack>();
   for (let i = 0; i < titleHashes.length; i++) {
-    const vals = results[i]?.result as string[] | null;
+    if (results.length !== titleHashes.length || results[i]?.error) {
+      unread?.add(titleHashes[i]!);
+      continue;
+    }
+    const vals = results[i]?.result as (string | null)[] | null;
     if (!vals || !vals[0]) continue; // firstSeen missing → new story
     map.set(titleHashes[i]!, {
-      firstSeen:    Number(vals[0]),
-      lastSeen:     Number(vals[1] ?? 0),
-      mentionCount: Number(vals[2] ?? 0),
-      sourceCount:  Number(vals[3] ?? 0),
+      firstSeen: Number(vals[0]),
+      mentionCount: Number(vals[1] ?? 0),
+      ...(typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
     });
   }
   return map;
@@ -1651,9 +2939,9 @@ function isCompleteRedisResult(result: unknown): result is { result: unknown } {
 /**
  * Read the alias and track state for one adoption pass.
  *
- * Each bounded chunk starts with one MULTI/EXEC call so the alias and
- * three-field member-track read for every hash come from the same Redis
- * snapshot. Distinct non-self alias targets are then read in a second bounded
+ * Each bounded chunk starts with one MULTI/EXEC call (one MGET for the aliases,
+ * then one three-field member-track read per hash) so both come from the same
+ * Redis snapshot. Distinct non-self alias targets are then read in a second bounded
  * MULTI/EXEC call, because their keys are not known until the aliases return.
  * The reader has one absolute deadline shared by all chunks. Each Redis call
  * is tightened to the remaining budget, so a short positive remainder can
@@ -1671,20 +2959,50 @@ async function readAdoptionState(
   const trackFirstSeenByHash = new Map<string, number>();
   const incompleteHashes = new Set(memberHashes);
 
-  for (let offset = 0; offset < memberHashes.length; offset += ADOPTION_BATCH_SIZE) {
+  const trace = digestTrace();
+  type ReadTiming = RedisTransactionTiming & {
+    kind: 'member' | 'target'; offset: number; commands: number;
+    remaining_ms: number; timeout_ms: number; slots: number; queued: number;
+  };
+  const reads: ReadTiming[] = [];
+  const adoptionSlots = requestRefreshSlots();
+  let omitted = 0;
+  function measure(kind: ReadTiming['kind'], offset: number, commands: number, timeoutMs: number) {
+    if (!trace) return undefined;
+    // Bound the log even if the feed catalog grows. Preserve dispatch order
+    // when the second chunk in a pair finishes first.
+    if (reads.length >= 24) {
+      omitted++;
+      return undefined;
+    }
+    const read: ReadTiming = {
+      kind, offset, commands, remaining_ms: deadlineAt - Date.now(), timeout_ms: timeoutMs,
+      slots: refreshesRunningOnWorker, queued: adoptionSlots.queue.length,
+    };
+    reads.push(read);
+    return read;
+  }
+
+  // Member hashes are unique, so each chunk updates disjoint map entries.
+  // A failed read stops new work but an in-flight peer can still finish.
+  let stopped = false;
+  async function readChunk(offset: number): Promise<void> {
     const chunk = memberHashes.slice(offset, offset + ADOPTION_BATCH_SIZE);
     const timeoutMs = redisTimeoutForDeadline(deadlineAt);
     if (timeoutMs === undefined) {
       console.warn(
         `[digest] story adoption deadline reached; skipped ${memberHashes.length - offset} member hash(es)`,
       );
-      break;
+      stopped = true;
+      return;
     }
 
+    // One MGET for the aliases, then one HMGET per member.
+    const expectedLength = chunk.length + 1;
     const adoptionResults = await runRedisTransaction([
-      ...chunk.map((h) => ['GET', STORY_ALIAS_KEY(h)]),
+      ['MGET', ...chunk.map((h) => STORY_ALIAS_KEY(h))],
       ...chunk.map((h) => ['HMGET', STORY_TRACK_KEY(h), 'firstSeen', 'lastSeen', 'anchorEligible']),
-    ], false, timeoutMs);
+    ], false, timeoutMs, measure('member', offset, expectedLength, timeoutMs));
 
     // A response that crossed the deadline is not a usable snapshot. Do this
     // check before applying either map so no half-read can influence adoption.
@@ -1692,10 +3010,10 @@ async function readAdoptionState(
       console.warn(
         `[digest] story adoption chunk crossed deadline; skipped ${chunk.length} member hash(es)`,
       );
-      break;
+      stopped = true;
+      return;
     }
 
-    const expectedLength = chunk.length * 2;
     const complete = Array.isArray(adoptionResults)
       && adoptionResults.length === expectedLength
       && adoptionResults.every(isCompleteRedisResult);
@@ -1706,19 +3024,23 @@ async function readAdoptionState(
       // A failed chunk is a Redis-health signal, not a per-key miss. Stop
       // here so later chunks cannot extend the cold-path work while the
       // adoption result is already unconfirmed.
-      break;
+      stopped = true;
+      return;
     }
 
     // A successful Redis response can still contain an unexpected command
     // shape. Treat that as an unconfirmed chunk, not as a cache miss that is
     // safe to combine with other members in the same cluster.
-    const aliases = adoptionResults.slice(0, chunk.length);
-    const tracks = adoptionResults.slice(chunk.length);
-    const validShapes = aliases.every(({ result }) => result === null || typeof result === 'string')
+    const aliases = adoptionResults[0]!.result;
+    const tracks = adoptionResults.slice(1);
+    const validShapes = Array.isArray(aliases)
+      && aliases.length === chunk.length
+      && aliases.every((alias) => alias === null || typeof alias === 'string')
       && tracks.every(({ result }) => Array.isArray(result) && result.length >= 3);
     if (!validShapes) {
       console.warn('[digest] story adoption chunk returned invalid Redis value shapes');
-      break;
+      stopped = true;
+      return;
     }
 
     // Only a complete, error-free chunk is eligible for adoption. A normal
@@ -1727,13 +3049,13 @@ async function readAdoptionState(
     // never becomes trusted merely because firstSeen is old.
     const trackRowByHash = new Map<string, unknown[]>();
     for (let i = 0; i < chunk.length; i++) {
-      const row = adoptionResults[chunk.length + i]!.result;
+      const row = tracks[i]!.result;
       trackRowByHash.set(chunk[i]!, row as unknown[]);
     }
 
     const nonSelfAliasByHash = new Map<string, string>();
     for (let i = 0; i < chunk.length; i++) {
-      const target = adoptionResults[i]!.result;
+      const target = (aliases as unknown[])[i];
       const row = trackRowByHash.get(chunk[i]!)!;
       // Self-aliases are useful only when their own track is fresh and
       // explicitly eligible. Non-self aliases are held until the target's own
@@ -1760,7 +3082,9 @@ async function readAdoptionState(
     const unreadableTargetHashes = new Set<string>();
     if (targetHashes.length > 0) {
       const targetTimeoutMs = redisTimeoutForDeadline(deadlineAt);
-      if (targetTimeoutMs === undefined) {
+      if (stopped) {
+        for (const target of targetHashes) unreadableTargetHashes.add(target);
+      } else if (targetTimeoutMs === undefined) {
         console.warn(
           `[digest] story adoption target deadline reached; skipped ${targetHashes.length} track read(s)`,
         );
@@ -1772,6 +3096,7 @@ async function readAdoptionState(
           ]),
           false,
           targetTimeoutMs,
+          measure('target', offset, targetHashes.length, targetTimeoutMs),
         );
 
         // A response that crossed the deadline is not a usable target
@@ -1833,20 +3158,51 @@ async function readAdoptionState(
     for (const hash of chunk) {
       if (!affectedByUnreadableTarget.has(hash)) incompleteHashes.delete(hash);
     }
-    if (unreadableTargetHashes.size > 0) {
-      // A transport/incomplete/deadline failure is a Redis-health signal, not
-      // a per-key miss. Stop here so later chunks cannot extend the cold-path
-      // work while adoption is already unconfirmed.
-      break;
+    if (unreadableTargetHashes.size > 0) stopped = true;
+  }
+
+  // Wait for both chunks (including target reads) before admitting another
+  // pair. A fast peer cannot run ahead while a slow transaction stalls.
+  for (let offset = 0; offset < memberHashes.length && !stopped; offset += ADOPTION_BATCH_SIZE * 2) {
+    const first = readChunk(offset);
+    const next = offset + ADOPTION_BATCH_SIZE;
+    if (next < memberHashes.length && !stopped) {
+      await Promise.all([first, readChunk(next)]);
+    } else {
+      await first;
     }
   }
 
+  if (trace) {
+    console.info('[digest-adoption] ' + JSON.stringify({
+      lifecycle_id: trace.lifecycleId, members: memberHashes.length, incomplete: incompleteHashes.size, reads, omitted,
+    }));
+  }
   return { aliasTargetByHash, trackFirstSeenByHash, incompleteHashes };
 }
 
-function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
+function resolveItemOrigin(item: CredibilitySourceItem): {
+  originPublisher: string;
+  publisherName: string;
+  credibilitySource: string;
+} {
+  const publisherName = item.originPublisherTrusted === true && typeof item.originPublisher === 'string'
+    ? item.originPublisher.trim()
+    : '';
+  const credibilitySource = resolveCredibilitySourceName(item);
+  // The tier table's spelling: the relay's tier lookup is exact-key.
+  const originPublisher = publisherName ? declaredSourceTierKey(credibilitySource) ?? '' : '';
+  return { originPublisher, publisherName, credibilitySource };
+}
+
+export function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsItem {
+  const { originPublisher: origin, publisherName, credibilitySource } = resolveItemOrigin(item);
   return {
     source: item.source,
+    // Only a publisher with a curated tier: the aggregator's text alone is not an identity.
+    originPublisher: origin,
+    publisherName,
+    credibilityUnassessed: !hasReviewedPropagandaRisk(credibilitySource) && declaredSourceTier(credibilitySource) === null,
     title: item.title,
     link: item.link,
     publishedAt: item.publishedAt,
@@ -1864,15 +3220,74 @@ function toProtoItem(item: ParsedItem, storyMeta?: ProtoStoryMeta): ProtoNewsIte
     locationName: '',
     snippet: item.description ?? '',
     tickers: item.tickers ?? [],
+    // Only the parser's own stamp counts: a non-empty link without it (a row
+    // cached before the stamp shipped) is served as unverified.
+    linkVerified: item.linkVerified === true && item.link !== '',
   };
+}
+
+const DIGEST_CATEGORY_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,39}$/;
+
+/**
+ * One category of a served digest (`?category=`), for a caller that paints a
+ * single panel before it can afford the whole body: the dashboard's first
+ * panel asks for ~5 KB in place of ~72 KB.
+ *
+ * Applied to the response only. The request runs the same pipeline as an
+ * unfiltered one, so the digest cache, the last-good snapshot and story
+ * tracking are always written from the whole digest, never from a slice.
+ * `coverage` keeps the whole digest's state and feed counts, and counts the
+ * items and publishers of the response actually returned, as its contract
+ * says; `feedStatuses` is per feed, not per category, and is left out.
+ */
+export function sliceDigestCategory(digest: ListFeedDigestResponse, category: string): ListFeedDigestResponse {
+  const bucket = Object.prototype.hasOwnProperty.call(digest.categories, category) ? digest.categories[category] : undefined;
+  const items = bucket?.items ?? [];
+  return {
+    ...digest,
+    categories: bucket ? { [category]: bucket } : {},
+    feedStatuses: {},
+    ...(digest.coverage ? {
+      coverage: {
+        ...digest.coverage,
+        itemsServed: items.length,
+        // The served item's publisherName is the trusted origin publisher of an
+        // aggregator feed, which is what the whole digest counts by.
+        publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.publisherName || i?.source || ''))).size,
+      },
+    } : {}),
+  };
+}
+
+function digestTrace(): DigestLifecycle | undefined {
+  const ctx = getUsageScope()?.ctx;
+  return ctx instanceof DigestLifecycle ? ctx : undefined;
 }
 
 export async function listFeedDigest(
   ctx: ServerContext,
   req: ListFeedDigestRequest,
 ): Promise<ListFeedDigestResponse> {
+  const category = req.category ?? '';
+  if (category !== '' && (typeof category !== 'string' || !DIGEST_CATEGORY_PATTERN.test(category))) {
+    throw new ValidationError([{ field: 'category', description: 'must be a digest category name' }]);
+  }
+  const trace = digestTrace();
+  trace?.mark('handler');
+  const digest = await listWholeFeedDigest(ctx, req);
+  trace?.mark('served');
+  return category ? sliceDigestCategory(digest, category) : digest;
+}
+
+async function listWholeFeedDigest(
+  ctx: ServerContext,
+  req: ListFeedDigestRequest,
+): Promise<ListFeedDigestResponse> {
   const variant = VALID_VARIANTS.has(req.variant) ? req.variant : 'full';
-  const lang = req.lang || 'en';
+  const lang = req.lang === undefined || req.lang === '' ? 'en' : req.lang;
+  if (typeof lang !== 'string' || !DIGEST_LANGUAGES.has(lang)) {
+    throw new ValidationError([{ field: 'lang', description: 'must be a lowercase two-letter language code' }]);
+  }
 
   const digestCacheKey = `news:digest:v1:${variant}:${lang}`;
   const fallbackKey = `${variant}:${lang}`;
@@ -1900,6 +3315,8 @@ export async function listFeedDigest(
       attemptedAt: at,
       itemsServed: 0,
       publisherCount: 0,
+      itemsConsidered: 0,
+      publishersConsidered: 0,
       feedTotal: 0,
       feedCompleted: 0,
       categoryTotal: 0,
@@ -1921,24 +3338,28 @@ export async function listFeedDigest(
    * six-hour contract as the durable tier: the `ts` recorded at write time was
    * previously never read, so this tier could replay content of unbounded age.
    */
-  const serveIsolateFallback = async (
+  const serveIsolateFallback = (
+    targetLang: string,
     reason: StaleReason,
     at: string,
     revoked: RevocationRead,
-  ): Promise<ListFeedDigestResponse> => {
-    const entry = fallbackDigestCache.get(fallbackKey);
-    if (!entry) {
-      console.log(`[digest-serving] outcome=unavailable reason=${reason} variant=${variant} lang=${lang}`);
-      return empty(at, reason);
-    }
+  ): ListFeedDigestResponse | null => {
+    const key = `${variant}:${targetLang}`;
+    const entry = fallbackDigestCache.get(key);
+    if (!entry) return null;
+    // A serve-time hit is the strongest possible signal this key is in use, so
+    // it must refresh recency — otherwise the tier evicts the very entry it
+    // exists to keep warm. Safe before the gates below: a key that later proves
+    // unservable is deleted outright by those branches.
+    touchIsolateEntry(key);
     if (!revoked.readable) {
       // Same fail-closed rule as the durable tier: replayed content must not
       // go out unfiltered when the suppression set could not be read.
       console.warn(
-        `[digest-serving] outcome=unavailable reason=revocations-unreadable variant=${variant} lang=${lang} tier=isolate`,
+        `[digest-serving] outcome=unavailable reason=revocations-unreadable variant=${variant} lang=${targetLang} tier=isolate`,
       );
       captureSilentError(new Error('revocation set unreadable on isolate serving path'), {
-        tags: { surface: 'news', component: 'digest-lastgood', stage: 'revocation-read', variant, lang },
+        tags: { surface: 'news', component: 'digest-lastgood', stage: 'revocation-read', variant, lang: targetLang },
         fingerprint: ['digest-lastgood', 'revocations-unreadable-isolate'],
       });
       return empty(at, reason);
@@ -1954,31 +3375,31 @@ export async function listFeedDigest(
       // two replay tiers cannot drift apart on what "six hours" means.
       const verdict = classifyStaleSnapshot({ acceptedAt: entry.ts, data }, Date.now());
       if (!verdict.serve) {
-        fallbackDigestCache.delete(fallbackKey);
+        fallbackDigestCache.delete(key);
         console.log(
-          `[digest-serving] outcome=${verdict.outcome} reason=${reason} variant=${variant} ` +
-            `lang=${lang} tier=isolate age_s=${verdict.ageSeconds}`,
+          `[digest-serving] tier=isolate result=${verdict.outcome} reason=${reason} variant=${variant} ` +
+            `lang=${targetLang} age_s=${verdict.ageSeconds}`,
         );
-        return empty(at, reason);
+        return null;
       }
       const ageSeconds = verdict.ageSeconds;
       console.log(
         `[digest-serving] outcome=isolate-fallback reason=${reason} age_s=${ageSeconds} ` +
-          `variant=${variant} lang=${lang} revoked_urls=${revoked.urls.size} revoked_dropped=${dropped}`,
+          `variant=${variant} lang=${targetLang} revoked_urls=${revoked.urls.size} revoked_dropped=${dropped}`,
       );
       return markFallbackCoverageStale(data, at, { ageSeconds, reason });
     } catch (err) {
-      fallbackDigestCache.delete(fallbackKey);
-      console.warn(`[digest-serving] outcome=unavailable reason=isolate-malformed variant=${variant} lang=${lang}`);
+      fallbackDigestCache.delete(key);
+      console.warn(`[digest-serving] tier=isolate result=isolate-malformed variant=${variant} lang=${targetLang}`);
       captureSilentError(err, {
-        tags: { surface: 'news', component: 'digest-lastgood', stage: 'isolate-serve', variant, lang },
+        tags: { surface: 'news', component: 'digest-lastgood', stage: 'isolate-serve', variant, lang: targetLang },
         fingerprint: ['digest-lastgood', 'isolate-serve-threw'],
       });
-      return empty(at, reason);
+      return null;
     }
   };
 
-  /** Durable snapshot first, warm isolate second, unavailable last. */
+  /** Durable snapshot first, warm isolate second, English fallback for non-English third, unavailable last. */
   const serveDegraded = async (
     fallbackReason: StaleReason,
     knownAttempt: FailedDigestAttempt | null,
@@ -1990,6 +3411,7 @@ export async function listFeedDigest(
     // Start the large body read only after degradation is known. It overlaps
     // attempt recovery and the already-running revocation read without adding
     // ~126KB of Redis I/O to every healthy/cache-hit request.
+    digestTrace()?.mark('fallback');
     const degradedSnapshotPromise = readAcceptedSnapshot<ListFeedDigestResponse>(variant, lang);
     const fallbackAttempt = Object.freeze({ at: attemptedAt, reason: fallbackReason });
     const attempt = knownAttempt ?? await settleBeforeDeadline(
@@ -2010,17 +3432,41 @@ export async function listFeedDigest(
       responseDeadlineAt,
       null,
     );
-    if (stale) return stale;
-    const revoked = await settleBeforeDeadline(
+    // A served durable snapshot already awaited this same revocation read.
+    const revoked = stale ? await revokedPromise : await settleBeforeDeadline(
       revokedPromise,
       responseDeadlineAt,
       { urls: new Set<string>(), readable: false },
     );
-    return settleBeforeDeadline(
-      serveIsolateFallback(attempt.reason, attempt.at, revoked),
-      responseDeadlineAt,
-      unavailable,
-    );
+    // Every degraded response is no-store. Distinguish active withdrawals
+    // so a browser cannot restore a richer, pre-filter copy on the next miss.
+    if (revoked.readable && revoked.urls.size > 0) setResponseHeader(ctx.request, 'X-Digest-Reset-Cache', '1');
+    if (stale) return stale;
+    const isolate = serveIsolateFallback(lang, attempt.reason, attempt.at, revoked);
+    if (isolate) return isolate;
+    if (lang !== DEFAULT_DIGEST_LANG && revoked.readable) {
+      let englishFallback: ListFeedDigestResponse | null = null;
+      if (Date.now() < responseDeadlineAt) {
+        englishFallback = await settleBeforeDeadline(
+          serveLastGood(
+            variant,
+            DEFAULT_DIGEST_LANG,
+            attempt.reason,
+            attempt.at,
+            Promise.resolve(revoked),
+          ),
+          responseDeadlineAt,
+          null,
+        );
+      }
+      englishFallback ??= serveIsolateFallback(DEFAULT_DIGEST_LANG, attempt.reason, attempt.at, revoked);
+      if (englishFallback) {
+        setResponseHeader(ctx.request, 'X-Digest-Fallback-Lang', DEFAULT_DIGEST_LANG);
+        return englishFallback;
+      }
+    }
+    console.log(`[digest-serving] outcome=unavailable reason=${attempt.reason} variant=${variant} lang=${lang}`);
+    return unavailable;
   };
 
   let leaderSlot: ReturnType<typeof beginDigestAttempt> | null = null;
@@ -2038,10 +3484,12 @@ export async function listFeedDigest(
         async () => {
           leaderSlot = beginDigestAttempt(variant, lang, attemptedAt);
           try {
-            const result = await buildDigest(variant, lang, (await revokedPromise).urls);
+            const revokedUrls = (await revokedPromise).urls;
+            const result = await withDigestBuild(() => buildDigest(variant, lang, revokedUrls));
+            digestTrace()?.mark('built');
             const totalItems = Object.values(result.categories).reduce((sum, b) => sum + b.items.length, 0);
             if (totalItems > 0) {
-              completeDigestAttempt(variant, lang, leaderSlot);
+              leaderSlot = finishSuccessfulDigestAttempt(variant, lang, leaderSlot);
               return result;
             }
             leaderFailure = publishFailedAttempt(
@@ -2055,15 +3503,17 @@ export async function listFeedDigest(
             completeDigestAttempt(variant, lang, leaderSlot);
             return null;
           } catch (err) {
-            leaderFailure = publishFailedAttempt(
-              variant,
-              lang,
-              digestCacheKey,
-              leaderSlot,
-              'build-error',
-              30,
-            );
-            completeDigestAttempt(variant, lang, leaderSlot);
+            if (leaderSlot) {
+              leaderFailure = publishFailedAttempt(
+                variant,
+                lang,
+                digestCacheKey,
+                leaderSlot,
+                'build-error',
+                30,
+              );
+              completeDigestAttempt(variant, lang, leaderSlot);
+            }
             throw err;
           }
         },
@@ -2073,13 +3523,32 @@ export async function listFeedDigest(
           // The fetcher publishes attempt + sentinel atomically. Letting the
           // generic wrapper write its own sentinel first would detach identity.
           cacheFailures: false,
+          cachePositiveResult: false,
+          onPositiveResult: async (result) => {
+            if (Date.now() - requestStart <= PUBLISH_DEADLINE_CUTOFF_MS) {
+              digestTrace()?.mark('publish');
+              const publication = await settleBeforeDeadline(
+                publishAcceptedSnapshot(variant, lang, result, digestCacheKey, digestGateProfile(variant)),
+                responseDeadlineAt,
+                'unavailable',
+              );
+              if (publication === 'unavailable') deferDigestAttempt(digestCacheKey, 30);
+              if (publication === 'accepted') await publishAcceptedLabelCounts(result, responseDeadlineAt);
+            } else {
+              deferDigestAttempt(digestCacheKey, 30);
+              console.warn(
+                `[digest-lastgood] publish skipped (over deadline budget) variant=${variant} lang=${lang} ` +
+                  `elapsed_ms=${Date.now() - requestStart}`,
+              );
+            }
+          },
           shouldFetch: () => shouldStartDigestAttempt(digestCacheKey),
         },
       ),
       responseDeadlineAt,
       { data: null, source: 'skipped', leader: false },
     );
-    const { data: fresh, source, leader } = cachedResult;
+    const { data: fresh, source } = cachedResult;
 
     if (fresh === null) {
       markNoCacheResponse(ctx.request);
@@ -2097,7 +3566,18 @@ export async function listFeedDigest(
       return await serveDegraded('empty-rebuild', leaderFailure, source !== 'cache');
     }
 
-    if (fallbackDigestCache.size > 50) fallbackDigestCache.clear();
+    // LRU eviction: the legitimate variant x lang key space (135) exceeds the
+    // cap, so ordinary multi-locale traffic must not wipe the warm high-traffic
+    // keys (e.g. full:en) that degraded serving relies on when Redis is unreadable.
+    // Map preserves insertion order, so the first key is the least-recently-used;
+    // re-inserting the touched key refreshes its recency (touchIsolateEntry does
+    // the same on a serve-time hit, so a key being read every request cannot be
+    // evicted as "old" just because it is not due for a rebuild).
+    if (!fallbackDigestCache.has(fallbackKey) && fallbackDigestCache.size >= ISOLATE_FALLBACK_MAX_KEYS) {
+      evictOldestIsolateEntry();
+    } else {
+      fallbackDigestCache.delete(fallbackKey);
+    }
     // Anchor the isolate entry to the CONTENT clock, exactly like acceptedAt:
     // stamping Date.now() re-aged unchanged content on every cache hit, so a
     // steadily-hit digest never expired from this tier and a later replay
@@ -2126,28 +3606,6 @@ export async function listFeedDigest(
       });
       markNoCacheResponse(ctx.request);
       return empty(fresh.coverage?.attemptedAt || attemptedAt, '');
-    }
-    // Only the coalescing LEADER of a real build publishes: followers resolve
-    // with source 'fresh' too, and each would repeat the full ~126KB guarded
-    // write for a body identical to the one the leader just published. The
-    // deadline gate keeps the worst case inside the 25s Edge ceiling: a
-    // maximally slow build (~19s with its own cache writes) plus this
-    // publish's worst case (~6.5s of Redis timeouts) would exceed it, and
-    // the publish is best-effort by contract — skipping it under pressure
-    // loses nothing the next uncontended build will not restore.
-    if (source === 'fresh' && leader) {
-      if (Date.now() - requestStart <= PUBLISH_DEADLINE_CUTOFF_MS) {
-        await settleBeforeDeadline(
-          publishAcceptedSnapshot(variant, lang, fresh),
-          responseDeadlineAt,
-          undefined,
-        );
-      } else {
-        console.warn(
-          `[digest-lastgood] publish skipped (over deadline budget) variant=${variant} lang=${lang} ` +
-            `elapsed_ms=${Date.now() - requestStart}`,
-        );
-      }
     }
     // #7084: while ANY revocation is live, stop feeding shared caches. This
     // endpoint is the gateway's `slow` tier (s-maxage=1800, CDN-Cache-Control
@@ -2182,6 +3640,327 @@ export async function listFeedDigest(
   }
 }
 
+// Up to five commands per key, so 200 keys stay under Upstash's 1,000-command cap.
+const PUBLISHER_COVERAGE_BATCH_KEYS = 200;
+
+// Each exact headline owns one sorted set, shared by every edition. GT keeps a slower build from
+// moving a family's last observation backwards; retries replace the same member.
+//
+// Only served headlines get a key: the relay alerts on the digest response, so
+// a headline below every category cap can never be an alert title. Families
+// are still collected from every accepted item that shares a served headline.
+// The reader counts only the last 24 hours by score and EXPIRE retires an idle
+// key, so stale members need no separate trim.
+async function recordPublisherCoverage(
+  items: readonly ParsedItem[],
+  servedItems: readonly ParsedItem[],
+  observedAt: number,
+  deadlineAt: number,
+): Promise<void> {
+  const carriers = new Map<string, ParsedItem[]>();
+  for (const item of servedItems) {
+    const key = newsPublisherCoverageKey(item.title);
+    if (key && !carriers.has(key)) carriers.set(key, []);
+  }
+  for (const item of items) carriers.get(newsPublisherCoverageKey(item.title))?.push(item);
+  // The relay scores on this history (#10977), so families that carried one
+  // copy count once, as in the build's own corroborationCount (#9095), and a
+  // wire reprint counts as the wire. Each merged group is written under one
+  // member that does not depend on item order. Reprints are found over every
+  // accepted item: "<headline> - AFP" and the bare headline have two keys.
+  // A reprint's own family is removed, since a build that had not seen the
+  // wire wrote it, and members carry no title for a reader to fold. An edition
+  // build without the wire copy writes it back, so the removed families are
+  // also recorded on the headline's reprints key, and readers drop them (#11434).
+  // Every build that carries the wire there keeps the record alive, including
+  // one that does not carry the reprint.
+  const familyFor = wireAwareFamilyFor(items);
+  const groups = new Map<string, { families: Set<string>; superseded: Set<string>; carriesWire: boolean }>();
+  for (const [key, sharing] of carriers) {
+    const { groups: sameCopy } = detectSyndication(sharing, familyFor);
+    const memberOf = new Map<string, string>();
+    for (const { families } of sameCopy) {
+      const member = families.find((family) => !family.startsWith('label:')) ?? families[0]!;
+      for (const family of families) memberOf.set(family, member);
+    }
+    const families = new Set<string>();
+    const superseded = new Set<string>();
+    let carriesWire = false;
+    for (const item of sharing) {
+      const family = familyFor(item);
+      if (family) families.add(memberOf.get(family) ?? family);
+      if (WIRE_FAMILIES.includes(family)) carriesWire = true;
+      const own = publisherFamilyForItem(item);
+      if (own && own !== family) superseded.add(own);
+    }
+    for (const family of families) superseded.delete(family);
+    groups.set(key, { families, superseded, carriesWire });
+  }
+  const entries = [...groups].filter(([, { families }]) => families.size > 0);
+  for (let start = 0; start < entries.length; start += PUBLISHER_COVERAGE_BATCH_KEYS) {
+    const timeout = redisTimeoutForDeadline(deadlineAt);
+    if (!timeout) {
+      console.warn(`[digest] publisher coverage write cut short: ${entries.length - start} of ${entries.length} headlines unwritten`);
+      return;
+    }
+    const commands = entries.slice(start, start + PUBLISHER_COVERAGE_BATCH_KEYS).flatMap(([key, { families, superseded, carriesWire }]) => {
+      const reprints = carriesWire ? newsPublisherReprintsKey(key) : '';
+      return [
+        ['ZADD', key, 'GT', ...[...families].flatMap(family => [observedAt, family])],
+        ...(superseded.size ? [['ZREM', key, ...superseded]] : []),
+        ['EXPIRE', key, 86_400],
+        ...(reprints && superseded.size ? [['ZADD', reprints, 'GT', ...[...superseded].flatMap(family => [observedAt, family])]] : []),
+        ...(reprints ? [['EXPIRE', reprints, 86_400]] : []),
+      ];
+    });
+    const rows = await runRedisTransaction(commands, false, timeout);
+    if (!redisPipelineConfirmed(rows, commands.length)) {
+      console.warn('[digest] publisher coverage write unavailable');
+      return;
+    }
+  }
+}
+
+export const ALERT_POOL_MAX_ITEMS = 300;
+
+let headlineLanguages: Map<string, Set<string>> | undefined;
+/** Feed name to the languages its headlines come in (a name can have a feed per edition). */
+function headlineLanguagesBySource(): Map<string, Set<string>> {
+  if (!headlineLanguages) {
+    headlineLanguages = new Map();
+    const feeds = [...Object.values(VARIANT_FEEDS).flatMap(byCategory => Object.values(byCategory).flat()), ...INTEL_SOURCES];
+    for (const feed of feeds) {
+      const languages = headlineLanguages.get(feed.name) ?? new Set<string>();
+      headlineLanguages.set(feed.name, languages.add(feedHeadlineLanguage(feed)));
+    }
+  }
+  return headlineLanguages;
+}
+function isHeadlineInLanguage(item: Pick<ParsedItem, 'source' | 'lang'>, lang: string): boolean {
+  return headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
+}
+
+/**
+ * #12282: the relay labels only the English digest and its alert pool, so a
+ * local outlet's headline in its own edition (NOS in Dutch) kept its English
+ * keyword verdict, info at confidence 0.3, and never cleared the category cap.
+ * A non-English build lists its unlabelled in-language headlines here, best
+ * tier first, for the relay to label under a key only this edition reads
+ * (labelPoolClassifyKey), so the English edition is unchanged and these labels
+ * never alert. A label lands on the next build.
+ */
+export const LABEL_POOL_MAX_ITEMS = 200;
+// A medium label on a tier-2 outlet stops clearing a typical cap about 11 h after publication.
+export const LABEL_POOL_WINDOW_MS = 12 * 60 * 60 * 1000;
+// A pool is rewritten on every build; the relay ignores one older than this.
+export const LABEL_POOL_TTL_SECONDS = 1800;
+
+export function labelPoolKey(variant: string, lang: string): string {
+  return `news:label-pool:v1:${variant}:${lang}`;
+}
+
+export function labelPoolClassifyKey(classifyKey: string, lang: string): string {
+  return `${classifyKey}:lang:${lang}`;
+}
+
+export function labelPoolItems(servable: readonly ParsedItem[], now: number, lang: string) {
+  if (lang === 'en') return [];
+  const seen = new Set<string>();
+  return servable
+    // enrichWithAiCache keeps the keyword verdict at confidence 0.9 and above,
+    // so a label for one would never be read.
+    .filter(item => item.classSource !== 'llm' && item.confidence < 0.9 && item.publishedAt >= now - LABEL_POOL_WINDOW_MS && isHeadlineInLanguage(item, lang))
+    .sort((a, b) => getSourceTier(a.source) - getSourceTier(b.source) || b.publishedAt - a.publishedAt)
+    .filter(item => !seen.has(item.title) && seen.add(item.title))
+    .slice(0, LABEL_POOL_MAX_ITEMS)
+    .map(item => ({ title: item.title, source: item.source, publishedAt: item.publishedAt }));
+}
+
+async function recordLabelPool(servable: readonly ParsedItem[], variant: string, lang: string, now: number, deadlineAt: number): Promise<void> {
+  const timeout = redisTimeoutForDeadline(deadlineAt);
+  if (!timeout) return;
+  const items = labelPoolItems(servable, now, lang);
+  await runRedisTransaction([['SET', labelPoolKey(variant, lang), JSON.stringify({ generatedAt: now, items }), 'EX', LABEL_POOL_TTL_SECONDS]], false, timeout);
+}
+
+export const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
+// Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
+// 15-minute recency gate always rank ahead of older items when allocating the
+// bounded pool slots under RELAY_GATES_READY=1.
+const ALERT_POOL_FRESH_WINDOW_MS = 15 * 60 * 1000;
+const ALERT_POOL_EXPLICIT_TIER4_PRIORITY = 5;
+
+/**
+ * Pool slot priority (lower wins) within each freshness band: effective Tier 1
+ * wires (including wire country desks such as `Reuters — Myanmar (Burma)`) come
+ * first, then global Tier 2 / corroborated stories, then Tier 3 and
+ * uncorroborated local opt-in papers, then unlisted sources, and finally
+ * explicit Tier 4 sources (which the relay drops under RELAY_GATES_READY).
+ * Keeps a 3-hour-old Tier-1 wire story inside the 6 h window from being evicted
+ * past ALERT_POOL_MAX_ITEMS by older low-tier or local-opt-in noise (#11492),
+ * while keeping items inside the relay's 15-minute recency gate ahead of older
+ * items.
+ */
+function alertPoolPriority(credibilitySource: string, scoringSource: string, corroborationCount: number): number {
+  const declared = declaredSourceTier(credibilitySource);
+  if (declared === 4) return ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+  return effectiveImportanceTier(
+    declared ?? 4,
+    scoringSource,
+    corroborationCount,
+    LOCAL_OPT_IN_SOURCES,
+  );
+}
+
+type AlertPoolCandidate = Pick<
+  ParsedItem,
+  'source' | 'title' | 'link' | 'publishedAt' | 'originPublisher' | 'lang'
+> & {
+  originPublisherTrusted?: boolean;
+  linkVerified?: boolean;
+  corroborationCount?: number;
+  isOpinion?: boolean;
+  isFeelGood?: boolean;
+  isEphemeralLiveCoverage?: boolean;
+};
+
+/**
+ * #10978 / #11492: the relay classifies only the served digest plus this pool,
+ * so both the category cap and ITEMS_PER_FEED previously decided what could
+ * alert. Write the highest-priority fresh items kept off the dashboard — both
+ * category-capped `servable` rows and beyond-cap `overflow` wire rows — (6 h,
+ * the relay's recency gate) for the relay to classify too. The classify cache
+ * keeps each title to one model call a day. Only headlines in the digest
+ * language: the build also fetches local-language outlets, and the pool once
+ * filled with those and alerted each story in every language.
+ */
+export function alertPoolItems(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  now: number,
+  lang: string,
+  overflow: readonly AlertOverflowItem[] = [],
+) {
+  const inLanguage = (item: Pick<AlertPoolCandidate, 'source' | 'lang'>) => isHeadlineInLanguage(item, lang);
+  // A served copy the relay will not alert leaves its title free for a copy it will.
+  const taken = new Set(served.filter(inLanguage).map(item => item.title));
+  const freshCutoff = now - ALERT_POOL_FRESH_WINDOW_MS;
+
+  // Deduplicate exact titles before ranking distinct titles for pool slots:
+  // keep the newest non-explicit-Tier-4 copy so a fresher duplicate preserves
+  // headroom through the relay's 15-minute publication-time recency gate, while
+  // carrying the best effective tier and corroboration count seen for that
+  // title into slot priority and output.
+  const byTitle = new Map<string, {
+    item: AlertPoolCandidate;
+    originPublisher?: string;
+    publisherName?: string;
+    corroborationCount: number;
+    priority: number;
+    slotPriority: number;
+  }>();
+
+  const consider = (item: AlertPoolCandidate) => {
+    if (
+      taken.has(item.title)
+      || !inLanguage(item)
+      || item.publishedAt < now - ALERT_POOL_WINDOW_MS
+      || item.isOpinion
+      || item.isFeelGood
+      || item.isEphemeralLiveCoverage
+      || isNonEventAlertHeadline(item.title, item.link, item.originPublisher || item.source)
+    ) {
+      return;
+    }
+    const { originPublisher, publisherName, credibilitySource } = resolveItemOrigin(item);
+    // When a direct feed label (e.g. `BBC Africa`, `Reuters Asia`) is not an
+    // exact key in SOURCE_TIERS but resolves to a curated publisher family tier,
+    // pass that tier key to the relay as `originPublisher` while keeping the
+    // feed label as `publisherName` so alerts score on the family tier and still
+    // display the feed name.
+    const familyTierKey = !originPublisher && !Object.prototype.hasOwnProperty.call(SOURCE_TIERS, item.source)
+      ? declaredSourceTierKey(credibilitySource) ?? ''
+      : '';
+    const relayOriginPublisher = originPublisher || familyTierKey;
+    const relayPublisherName = originPublisher ? publisherName : familyTierKey ? item.source : '';
+    const corroborationCount = item.corroborationCount ?? 1;
+    const priority = alertPoolPriority(credibilitySource, relayOriginPublisher || item.source, corroborationCount);
+    const existing = byTitle.get(item.title);
+    if (!existing) {
+      byTitle.set(item.title, {
+        item,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
+        corroborationCount,
+        priority,
+        slotPriority: priority,
+      });
+      return;
+    }
+    const slotPriority = Math.min(existing.slotPriority, priority);
+    const mergedCorroboration = Math.max(existing.corroborationCount, corroborationCount);
+    const existingTier4 = existing.priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateTier4 = priority === ALERT_POOL_EXPLICIT_TIER4_PRIORITY;
+    const candidateWins = (existingTier4 !== candidateTier4 && !candidateTier4)
+      || (existingTier4 === candidateTier4 && (
+        item.publishedAt > existing.item.publishedAt
+        || (item.publishedAt === existing.item.publishedAt && priority < existing.priority)
+      ));
+    if (candidateWins) {
+      byTitle.set(item.title, {
+        item,
+        originPublisher: relayOriginPublisher,
+        publisherName: relayPublisherName,
+        corroborationCount: mergedCorroboration,
+        priority,
+        slotPriority,
+      });
+    } else {
+      if (slotPriority < existing.slotPriority) existing.slotPriority = slotPriority;
+      if (mergedCorroboration > existing.corroborationCount) existing.corroborationCount = mergedCorroboration;
+    }
+  };
+
+  for (const item of servable) consider(item);
+  for (const item of overflow) consider(item);
+
+  return [...byTitle.values()]
+    .sort((a, b) => {
+      const freshDiff = (a.item.publishedAt >= freshCutoff ? 0 : 1) - (b.item.publishedAt >= freshCutoff ? 0 : 1);
+      return freshDiff || a.slotPriority - b.slotPriority || b.item.publishedAt - a.item.publishedAt;
+    })
+    .slice(0, ALERT_POOL_MAX_ITEMS)
+    .map(({ item, originPublisher, publisherName, corroborationCount }) => ({
+      title: item.title,
+      source: item.source,
+      // The relay scores a topic feed's item on this publisher, as for served items (#10977),
+      // and labels the alert with the name the aggregator gave it.
+      ...(originPublisher ? { originPublisher, publisherName } : {}),
+      link: item.link,
+      ...(item.linkVerified === true ? { linkVerified: true } : {}),
+      publishedAt: item.publishedAt,
+      corroborationCount,
+    }));
+}
+
+async function recordAlertPool(
+  servable: readonly ParsedItem[],
+  served: readonly ParsedItem[],
+  variant: string,
+  lang: string,
+  now: number,
+  deadlineAt: number,
+  overflow: readonly AlertOverflowItem[] = [],
+): Promise<void> {
+  const timeout = redisTimeoutForDeadline(deadlineAt);
+  if (!timeout) return;
+  const items = alertPoolItems(servable, served, now, lang, overflow);
+  // v2: language-filtered. A relay still reading v1 loses the pool within its
+  // 30 minute TTL, and the first v2 read is recorded as backlog, so the
+  // refilled pool cannot alert hours-old headlines whichever side deploys first.
+  await runRedisTransaction([['SET', `news:alert-pool:v2:${variant}`, JSON.stringify({ generatedAt: now, items }), 'EX', 1800]], false, timeout);
+}
+
 function redisPipelineConfirmed(
   results: Array<{ result?: unknown; error?: string }>,
   expectedCommands: number,
@@ -2190,38 +3969,28 @@ function redisPipelineConfirmed(
 }
 
 /**
- * The prune is destructive, so this gate takes no staleness budget: the marker
- * handed in was written by THIS publication and must already reach `nowMs`.
- * (The read path in seed-forecast-resolutions.mjs is the only caller that opts
- * into FORECAST_EVIDENCE_COVERAGE_MAX_LAG_MS.)
+ * Member pruning bounds every accumulator at ACCUMULATOR_RETENTION_MS, the
+ * widest live reader's lookback (inventory on that constant). A scope is pruned
+ * only when this cycle's tracking writes and the key-TTL refresh were confirmed.
  *
- * `evidenceDropped` is deliberately separate from `evidenceWritesConfirmed`:
- * a story whose member could not be built never reached Redis, so it says
- * nothing about whether the writes that DID happen were confirmed. It still
- * blocks the marker advance (and therefore this gate, via coverageAdvanced),
- * but it must not be laundered into a write-failure signal.
+ * `full:en` additionally waits for FORECAST_EVIDENCE_CUTOVER_ENABLED, the
+ * operator's switch for the one-time drop from ~183 days to 8. It no longer
+ * waits for a backfill-certified coverage marker: that marker protected the
+ * resolver's accumulator fallback, which #8995 deleted. Judging reads only the
+ * evidence archive, which this prune never touches, so archive write and
+ * coverage outcomes say nothing about whether the accumulator tail is still
+ * needed (#7082, owner decision 2026-10-08).
  */
 function shouldPruneAccumulator(options: {
   evidenceEligible: boolean;
   cutoverEnabled: boolean;
-  coverage: unknown;
-  nowMs: number;
   trackingWritesConfirmed: boolean;
-  evidenceWritesConfirmed: boolean;
-  coverageAdvanced: boolean;
   accumulatorTtlConfirmed: boolean;
 }): boolean {
   if (!options.trackingWritesConfirmed || !options.accumulatorTtlConfirmed) return false;
-  if (!options.evidenceEligible) return true;
-  return options.cutoverEnabled
-    && options.evidenceWritesConfirmed
-    && options.coverageAdvanced
-    && forecastEvidenceCoversWindow(
-      options.coverage,
-      options.nowMs - FORECAST_EVIDENCE_MAX_LOOKBACK_MS,
-      options.nowMs,
-    );
+  return !options.evidenceEligible || options.cutoverEnabled;
 }
+
 /**
  * Build the HSET field list for a story:track:v1 row.
  *
@@ -2236,7 +4005,124 @@ function shouldPruneAccumulator(options: {
  * empty is the authoritative signal that the current mention has no body;
  * consumers then fall back to the cleaned headline (R6) honestly, and the
  * next mention with a body re-populates the field naturally.
+ *
+ * #8398: log-safe host of a rejected link. Never logs the full URL — a
+ * hostile link may carry a phishing path/query worth no free print.
  */
+function linkHostnameForLog(link: string): string {
+  return linkHostname(link) || 'unparseable';
+}
+
+/**
+ * #8398: expected publisher hosts for a parsed feed item's link.
+ *
+ * A story link must resolve to the publisher the item claims. The expected
+ * set is unioned from three server-known signals so one missing registry
+ * cannot wedge a whole publisher:
+ *   1. the configured feed URL's own host (`feedPublisherHost`) — the
+ *      publisher domain as registered for this feed;
+ *   2. the curated family table (`PUBLISHER_FAMILY_DOMAINS` behind
+ *      `publisherFamilyForDomain`-style lookup) via `PUBLISHER_FAMILIES` —
+ *      covers the edition/CDN split where the article host differs from the
+ *      feed host (e.g. `amp.` editions);
+ *   3. the trusted-aggregator origin publisher (RSS `<source>`, only when the
+ *      parser marked this feed trusted) — a wire syndicated through Google
+ *      News is still the wire's article, not the aggregator's;
+ *   4. the feed's catalog `linkHosts`, for a feed that lists another site's
+ *      pages.
+ *
+ * The RSS `<source>` element on an UNTRUSTED feed is upstream text and never
+ * enters the set (same rule as `publisherFamilyForItem`): a hostile feed
+ * cannot self-attest an arbitrary publisher domain. Returns an empty array
+ * when no server-known signal exists — `isPublisherLink` then fails closed
+ * and the item's link is dropped at ingest.
+ */
+function expectedPublisherHostsForItem(
+  item: Pick<ParsedItem, 'source' | 'originPublisher' | 'originPublisherTrusted'>,
+  feed: Pick<ServerFeed, 'url' | 'linkHosts'>,
+): string[] {
+  const hosts = new Set<string>();
+  const feedHost = feedPublisherHost(feed?.url);
+  if (feedHost) hosts.add(feedHost);
+  for (const host of feed?.linkHosts ?? []) hosts.add(host);
+  const sourceFamily = publisherFamilyFor(item?.source ?? '');
+  const familyDomains = PUBLISHER_FAMILY_DOMAIN_TABLE[sourceFamily];
+  if (Array.isArray(familyDomains)) for (const domain of familyDomains) hosts.add(domain);
+  // Trusted-aggregator origin: map the origin NAME to its family the same
+  // way corroboration does, then add that family's domains.
+  if (item?.originPublisherTrusted === true) {
+    const originFamily = publisherFamilyFor(item?.originPublisher ?? '');
+    const originDomains = PUBLISHER_FAMILY_DOMAIN_TABLE[originFamily];
+    if (Array.isArray(originDomains)) for (const domain of originDomains) hosts.add(domain);
+  }
+  return [...hosts];
+}
+
+// Persistence no longer has the feed object. Recover its host from the
+// server-owned registry, never from upstream item metadata. Build once so
+// each story lookup stays independent of the number of configured feeds.
+const registeredFeedHostsBySource = new Map<string, Set<string>>();
+for (const categories of Object.values(VARIANT_FEEDS)) {
+  for (const feeds of Object.values(categories)) {
+    for (const feed of feeds) {
+      const host = feedPublisherHost(feed.url);
+      if (!host) continue;
+      const hosts = registeredFeedHostsBySource.get(feed.name) ?? new Set<string>();
+      hosts.add(host);
+      for (const linkHost of feed.linkHosts ?? []) hosts.add(linkHost);
+      registeredFeedHostsBySource.set(feed.name, hosts);
+    }
+  }
+}
+
+/**
+ * #8398: ingest-side publisher-link gate.
+ *
+ * Defense in depth behind the parse-time gate in `parseRssXml`: that gate
+ * covers items parsed from a feed, but `buildStoryTrackHsetFields` is also
+ * reachable with reconstructed items (tests, backfills, residue replays).
+ * Persisting happens here, so the check happens here too — a stored
+ * hostile link is harder to contain than a rejected one, and the relay
+ * fans stored rows out to every matching user.
+ *
+ * Recheck against the configured feed hosts, curated family domains, and
+ * trusted-aggregator origin publisher. Unknown sources without a curated
+ * publisher still fail closed. Item-supplied feed URLs cannot extend the
+ * expected host set.
+ */
+function publisherGatedLink(
+  item: Pick<ParsedItem, 'link' | 'source' | 'originPublisher' | 'originPublisherTrusted'>,
+): string {
+  const link = typeof item.link === 'string' ? item.link : '';
+  if (!link) return '';
+  const hosts = new Set(expectedPublisherHostsForItem(item, { url: '' }));
+  for (const host of registeredFeedHostsBySource.get(item.source) ?? []) hosts.add(host);
+  return isPublisherLink(link, hosts) ? link : '';
+}
+
+function storyTrackLinkForPersist(
+  item: Pick<ParsedItem, 'link' | 'source' | 'originPublisher' | 'originPublisherTrusted'>,
+): string {
+  const link = typeof item.link === 'string' ? item.link : '';
+  if (!link) return '';
+  const gated = publisherGatedLink(item);
+  if (gated) return gated;
+  console.warn(
+    `[digest] publisher-link-gate persist-blank source="${item?.source ?? ''}" ` +
+      `host="${linkHostnameForLog(link)}"`,
+  );
+  return '';
+}
+
+function isItemLinkAllowed(
+  link: string,
+  item: Pick<ParsedItem, 'source' | 'originPublisher' | 'originPublisherTrusted'>,
+  feed: Pick<ServerFeed, 'url' | 'linkHosts'>,
+): boolean {
+  if (isLinkAggregatorFeed(feed)) return linkHostname(link) !== '';
+  return isPublisherLink(link, expectedPublisherHostsForItem(item, feed));
+}
+
 function buildStoryTrackHsetFields(
   item: ParsedItem,
   nowStr: string,
@@ -2246,11 +4132,12 @@ function buildStoryTrackHsetFields(
   return [
     'lastSeen', nowStr,
     'currentScore', score,
-    // Canonical adoption may use firstSeen only when this server-derived
-    // eligibility stamp is present. Legacy rows without it fail closed.
-    'anchorEligible', anchorEligible ? '1' : '0',
+    // Only upgrade here. The writer initializes a missing stamp to 0 with HSETNX.
+    ...(anchorEligible ? ['anchorEligible', '1'] : []),
     'title', item.title,
-    'link', item.link,
+    // #8398: never persist a link that fails the publisher gate (see
+    // storyTrackLinkForPersist above — fail-closed, blank on rejection).
+    'link', storyTrackLinkForPersist(item),
     'severity', item.level,
     'lang', item.lang,
     'description', item.description ?? '',
@@ -2306,6 +4193,131 @@ function buildStoryTrackHsetFields(
   ];
 }
 
+function groupByTitleHash(items: readonly ParsedItem[]): Map<string, ParsedItem[]> {
+  const byHash = new Map<string, ParsedItem[]>();
+  for (const item of items) {
+    const hash = item.titleHash;
+    if (!hash) continue;
+    const members = byHash.get(hash);
+    if (members) members.push(item);
+    else byHash.set(hash, [item]);
+  }
+  return byHash;
+}
+
+/**
+ * #9093: this cycle's corroboration label for every served story, and the
+ * changes from the label each story's track row recorded last cycle. A label
+ * reads the story's whole servable cluster, because the category cap can drop a
+ * member whose publisher the cluster-wide count includes. The stored source
+ * roster is then capped by labelChangeFor; the publisher count is never capped.
+ */
+function storyLabelChanges(
+  served: readonly ParsedItem[],
+  servable: readonly ParsedItem[],
+  tracks: ReadonlyMap<string, PreviousStoryTrack>,
+  now: number,
+  unread: ReadonlySet<string> = new Set(),
+): { labelByHash: Map<string, string>; labelChanges: LabelChange[]; labelCounts: LabelCounts } {
+  const clusterByHash = groupByTitleHash(servable);
+  const labelByHash = new Map<string, string>();
+  const labelChanges: LabelChange[] = [];
+  const states: StoryLabel['state'][] = [];
+  for (const [hash, members] of groupByTitleHash(served)) {
+    const label = storyLabel(clusterByHash.get(hash) ?? members);
+    // Counts describe today's labels, whether or not the track row was read.
+    states.push(label.state);
+    // An unread track row is unknown, not new: leave its label untouched so
+    // the next cycle compares against the real previous label.
+    if (unread.has(hash)) continue;
+    labelByHash.set(hash, encodeStoryLabel(label));
+    const lead = members.reduce((best, item) => (item.importanceScore > best.importanceScore ? item : best));
+    const change = labelChangeFor(hash, tracks.get(hash)?.label, label, {
+      at: now,
+      title: lead.title,
+      link: storyTrackLinkForPersist(lead),
+      credibilityScore: lead.credibilityScore,
+    });
+    if (change) labelChanges.push(change);
+  }
+  return { labelByHash, labelChanges, labelCounts: countLabels(states, now) };
+}
+
+/**
+ * #9213: the verdict every served story carries this cycle, encoded for its
+ * track row. Read like storyLabelChanges, over the story's whole servable
+ * cluster, but for every variant and all four states: alert and digest text
+ * show it, and an untracked tier4-only story still needs saying so.
+ */
+function storyCorroborationByHash(
+  served: readonly ParsedItem[],
+  servable: readonly ParsedItem[],
+): Map<string, string> {
+  const clusterByHash = groupByTitleHash(servable);
+  const byHash = new Map<string, string>();
+  for (const [hash, members] of groupByTitleHash(served)) {
+    byHash.set(hash, encodeStoryCorroboration(storyLabel(clusterByHash.get(hash) ?? members)));
+  }
+  return byHash;
+}
+
+/**
+ * Record the items this build served in the headline history that Cmd+K
+ * searches (see _headline-history.ts). Every served item is recorded, not one
+ * representative per story: the alert relay titles an alert from the served
+ * item, so each wording has to be findable. Links pass the same persist-time
+ * publisher gate as story:track; an item whose link the gate blanks is not
+ * indexed, because a result nobody can open is not a result.
+ *
+ * Returns whether Redis confirmed the write. Never throws: a failed history
+ * write must not fail the digest build. It is reported, though: nothing else
+ * watches this index, so an unconfirmed or skipped write is the only sign
+ * that search is falling behind the dashboard.
+ */
+async function recordServedHeadlines(
+  items: readonly ParsedItem[],
+  variant: string,
+  lang: string,
+  deadlineAt = Number.POSITIVE_INFINITY,
+): Promise<boolean> {
+  if (items.length === 0) return true;
+  const timeoutMs = redisTimeoutForDeadline(deadlineAt);
+  if (timeoutMs === undefined) {
+    console.warn(`[digest] headline history skipped for ${variant}:${lang}: no time left before the digest deadline`);
+    return false;
+  }
+  try {
+    const confirmed = await writeHeadlineHistory(
+      items.map((item) => {
+        const { publisherName } = resolveItemOrigin(item);
+        return {
+          title: item.title,
+          // The outlet a reader sees. The feed name stands in when no trusted publisher is
+          // known, or its name is longer than history stores, which would drop the headline.
+          source: publisherName && publisherName.length <= MAX_SOURCE_CHARS ? publisherName : item.source,
+          link: publisherGatedLink(item),
+          publishedAt: item.publishedAt,
+        };
+      }),
+      variant,
+      lang,
+      Date.now(),
+      timeoutMs,
+    );
+    if (!confirmed) console.warn(`[digest] headline history write not confirmed for ${variant}:${lang}`);
+    return confirmed;
+  } catch (err) {
+    // Redis failures come back as an unconfirmed write above; a throw here is
+    // a defect in this path, so it is reported, not only logged.
+    console.warn(`[digest] headline history write failed for ${variant}:${lang}:`, err);
+    captureSilentError(err, {
+      tags: { surface: 'news', component: 'headline-history', stage: 'write', variant, lang },
+      fingerprint: ['headline-history', 'write-threw'],
+    });
+    return false;
+  }
+}
+
 async function writeStoryTracking(
   items: ParsedItem[],
   variant: string,
@@ -2314,6 +4326,11 @@ async function writeStoryTracking(
   memberHashesByFinal?: Map<string, Set<string>>,
   deadlineAt = Number.POSITIVE_INFINITY,
   clusterAnchorEligibleByHash?: ReadonlyMap<string, boolean>,
+  // #9093: this cycle's corroboration label per story, persisted on the track
+  // row so the next cycle can tell whether it changed. Absent → not written.
+  labelByHash?: ReadonlyMap<string, string>,
+  // #9213: this cycle's verdict per story for this variant, read by digest text.
+  corroborationByHash?: ReadonlyMap<string, string>,
 ): Promise<void> {
   if (items.length === 0) return;
   if (redisTimeoutForDeadline(deadlineAt) === undefined) {
@@ -2325,9 +4342,9 @@ async function writeStoryTracking(
   // The archive/coverage keys are written raw (see the pipeline call below), so
   // getKeyPrefix() does NOT isolate them per deployment the way the accumulator
   // ZADD on the adjacent line is isolated. Preview and dev deployments share
-  // this Upstash instance, and the marker they would rewrite is the artefact
-  // that authorises destructive accumulator pruning — so production is the only
-  // deployment allowed to publish evidence at all.
+  // this Upstash instance, and the archive and marker they would rewrite are
+  // what forecast judging reads — so production is the only deployment allowed
+  // to publish evidence at all.
   const productionDeployment = (process.env.VERCEL_ENV ?? 'production') === 'production';
   const evidenceEligible = isEligibleForecastEvidence(variant, lang) && productionDeployment;
   const cutoverEnabled = process.env.FORECAST_EVIDENCE_CUTOVER_ENABLED === '1';
@@ -2384,6 +4401,7 @@ async function writeStoryTracking(
 
   const writtenHashes = new Set<string>();
   const aliasMembersByFinal = new Map<string, Set<string>>();
+  const nowStr = String(now);
   let trackingStopped = false;
   for (let batchStart = 0; batchStart < items.length; batchStart += STORY_BATCH_SIZE) {
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
@@ -2397,39 +4415,30 @@ async function writeStoryTracking(
       const sourcesKey = STORY_SOURCES_KEY(hash);
       const peakKey = STORY_PEAK_KEY(hash);
       const score = item.importanceScore;
-      const nowStr = String(now);
       const ttl = STORY_TTL;
 
       if (!writtenHashes.has(hash)) {
         writtenHashes.add(hash);
         const representative = representativeByHash.get(hash) ?? item;
-        const hsetFieldsWithEligibility = buildStoryTrackHsetFields(
+        const anchorEligible = clusterAnchorEligibleByHash?.get(hash)
+          ?? displayedAnchorEligibleByHash.get(hash)
+          ?? false;
+        const hsetFields = buildStoryTrackHsetFields(
           representative,
           nowStr,
           representative.importanceScore,
-          clusterAnchorEligibleByHash?.get(hash)
-            ?? displayedAnchorEligibleByHash.get(hash)
-            ?? false,
+          anchorEligible,
         );
-        const anchorFieldAt = hsetFieldsWithEligibility.indexOf('anchorEligible');
-        const anchorEligible = anchorFieldAt >= 0
-          && hsetFieldsWithEligibility[anchorFieldAt + 1] === '1';
-        const hsetFields = anchorFieldAt >= 0
-          ? [
-            ...hsetFieldsWithEligibility.slice(0, anchorFieldAt),
-            ...hsetFieldsWithEligibility.slice(anchorFieldAt + 2),
-          ]
-          : hsetFieldsWithEligibility;
+        const label = labelByHash?.get(hash);
+        const corroboration = corroborationByHash?.get(hash);
+        if (label) hsetFields.push(STORY_LABEL_FIELD, label);
+        if (corroboration) hsetFields.push(STORY_CORROBORATION_FIELD(variant, lang), corroboration);
         commands.push(
           ['HINCRBY', trackKey, 'mentionCount', '1'],
           ['HSET', trackKey, ...hsetFields],
-          // Eligibility is monotonic: an eligible mention upgrades the stamp,
-          // while an ineligible mention can initialize it to 0 without
-          // erasing a prior 1. Exactly one command handles the field, keeping
-          // every Redis request inside the hard command budget.
-          anchorEligible
-            ? ['HSET', trackKey, 'anchorEligible', '1']
-            : ['HSETNX', trackKey, 'anchorEligible', '0'],
+        );
+        if (!anchorEligible) commands.push(['HSETNX', trackKey, 'anchorEligible', '0']);
+        commands.push(
           ['HSETNX', trackKey, 'firstSeen', nowStr],
           ['EXPIRE', trackKey, ttl],
           ['ZADD', accKey, nowStr, hash],
@@ -2439,12 +4448,16 @@ async function writeStoryTracking(
         // evidence archive member is self-contained (title/link/description
         // ride on the member; no story:track dependency) and only the
         // full/English scope that judging actually reads is archived.
+        // #8398: the evidence link rides the same persist-time gate as
+        // story:track — the member is a second stored copy of the link, so
+        // it must not carry a hostile URL the track row blanks.
         if (evidenceEligible) {
+          const evidenceLink = storyTrackLinkForPersist(representative);
           const evidenceMember = buildForecastEvidenceMember(
             {
               hash,
               title: representative.title,
-              link: representative.link,
+              link: evidenceLink,
               description: representative.description,
               publishedAt: representative.publishedAt,
             },
@@ -2455,7 +4468,11 @@ async function writeStoryTracking(
             // representative fields live in a self-contained, independently
             // retained record key, so refreshing one story cannot create a
             // second index member or crowd unique evidence out of the cap.
-            evidenceBatchCommands.push(['SET', forecastEvidenceRecordKey(hash), evidenceMember, 'EX', FORECAST_EVIDENCE_TTL_S]);
+            // A blanked link never replaces a stored link for the same story (#8990).
+            evidenceBatchCommands.push(buildForecastEvidenceRecordWrite(
+              forecastEvidenceRecordKey(hash), evidenceMember, evidenceLink, FORECAST_EVIDENCE_TTL_S, now,
+              evidenceLink ? '' : (representative.blankedLinkHost || forecastEvidenceLinkHost(representative.link)),
+            ));
             evidenceBatchCommands.push(['ZADD', FORECAST_EVIDENCE_KEY, nowStr, hash]);
             evidenceAttempted += 1;
           } else {
@@ -2495,9 +4512,11 @@ async function writeStoryTracking(
     // Archive keys are deliberately raw: the Railway resolver and backfill
     // operate outside a Vercel deployment prefix and must read this same
     // durable evidence namespace.
+    // Keep each record's lastSeen and its index score in the same transaction.
+    // Concurrent pipelines can otherwise leave a mixed pair and block recovery.
     const evidenceTimeoutMs = redisTimeoutForDeadline(deadlineAt);
     const evidencePromise = evidenceEligible && evidenceTimeoutMs !== undefined
-      ? runRedisPipeline(evidenceBatchCommands, true, evidenceTimeoutMs)
+      ? runRedisTransaction(evidenceBatchCommands, true, evidenceTimeoutMs)
       : Promise.resolve([]);
     if (evidenceEligible && evidenceTimeoutMs === undefined) evidenceWritesConfirmed = false;
     for (const trackingChunk of chunkRedisCommands(commands)) {
@@ -2641,18 +4660,10 @@ async function writeStoryTracking(
     coverageAdvanced = canAdvance && redisPipelineConfirmed(coverageResults, coverageCommands.length);
   }
 
-  // For the judged full/en accumulator, pruning is destructive migration:
-  // retain legacy evidence until backfill has installed a verified coverage
-  // marker AND this cycle's archive writes and coverage update are confirmed.
-  // Other accumulator scopes are not used by forecast judging.
   const pruneAllowed = shouldPruneAccumulator({
     evidenceEligible,
     cutoverEnabled,
-    coverage: coverageAfter,
-    nowMs: now,
     trackingWritesConfirmed,
-    evidenceWritesConfirmed,
-    coverageAdvanced,
     accumulatorTtlConfirmed,
   });
   let pruneConfirmed = true;
@@ -2684,13 +4695,26 @@ async function writeStoryTracking(
       `writes_confirmed=${evidenceWritesConfirmed} coverage_advanced=${coverageAdvanced} ` +
       `accumulator_ttl_confirmed=${accumulatorTtlConfirmed} maintenance_confirmed=${maintenanceConfirmed} ` +
       `accumulator_pruned=${pruneAllowed} accumulator_prune_confirmed=${pruneConfirmed} ` +
-      `cutover_enabled=${cutoverEnabled} cutover_verified=${pruneAllowed} ` +
+      `cutover_enabled=${cutoverEnabled} ` +
       `key=${FORECAST_EVIDENCE_KEY} ttl_s=${FORECAST_EVIDENCE_TTL_S}`;
     if (evidenceWritesConfirmed && coverageAdvanced && maintenanceConfirmed && pruneConfirmed) console.info(message);
     else console.warn(message);
   } else if (!pruneConfirmed) {
     console.warn(`[forecast-evidence] accumulator prune unconfirmed key=${accKey}`);
   }
+}
+
+/**
+ * Fetches each full-variant feed's depthUrl so its cache entry stays warm for
+ * claim search. It runs beside the feed batches rather than in a batch slot,
+ * so a slow depth fetch never holds back a digest feed; the build's deadline
+ * signal bounds it, and a failure is ignored. Its items never reach the digest.
+ */
+async function warmDepthFeeds(entries: DigestFeedEntry[], variant: string, signal: AbortSignal, metrics?: FeedReadMetrics): Promise<void> {
+  if (variant !== 'full') return;
+  await Promise.allSettled(entries.flatMap(({ feed }) => feed.depthUrl
+    ? [fetchAndParseRss({ name: feed.name, url: feed.depthUrl, ...(feed.lang ? { lang: feed.lang } : {}) }, variant, signal, { metrics, skipHung: true })]
+    : []));
 }
 
 function buildDigestFeedBatches(variant: string, lang: string): {
@@ -2722,9 +4746,17 @@ function buildDigestFeedBatches(variant: string, lang: string): {
   // behind the global deadline.
   const priorityOrdered = orderServerFeedEntries(allEntries);
   const priorityHead = priorityOrdered.filter((entry) => (entry.feed.deadlinePriority ?? 0) > 0);
+  // A category the priority head already starts takes its interleave turn
+  // last, so the first wave spends its slots on categories with no feed in
+  // flight yet (the China trio is all asia).
+  const headCategories = new Set(priorityHead.map((entry) => entry.category));
+  const rest = priorityOrdered.filter((entry) => (entry.feed.deadlinePriority ?? 0) <= 0);
   const orderedEntries = [
     ...priorityHead,
-    ...interleaveByCategory(priorityOrdered.filter((entry) => (entry.feed.deadlinePriority ?? 0) <= 0)),
+    ...interleaveByCategory([
+      ...rest.filter((entry) => !headCategories.has(entry.category)),
+      ...rest.filter((entry) => headCategories.has(entry.category)),
+    ]),
   ];
   const batches: DigestFeedEntry[][] = [];
   for (let i = 0; i < orderedEntries.length; i += BATCH_CONCURRENCY) {
@@ -2747,14 +4779,20 @@ async function buildDigest(
   // #4920 coverage ledger: count every silent drop gate so "how much did
   // we NOT show" is a queryable number instead of a feeling.
   const ledgerDrops = { perFeedCap: 0, undated: 0, freshnessFloor: 0, perCategoryCap: 0 };
+  const feedCapDrops = new Map<string, number>();
   const categories: Record<string, CategoryBucket> = {};
   const digestStartedAt = Date.now();
+  const trace = digestTrace();
+  trace?.mark('feeds');
 
   const deadlineController = new AbortController();
   const deadlineTimeout = setTimeout(() => deadlineController.abort(), OVERALL_DEADLINE_MS);
 
   try {
     const { allEntries, batches } = buildDigestFeedBatches(variant, lang);
+    const metrics = process.env.LOCAL_API_MODE !== 'tauri-sidecar' && isRedisConfigured()
+      ? new FeedReadMetrics() : undefined;
+    const depthWarming = warmDepthFeeds(allEntries, variant, deadlineController.signal, metrics);
 
     const results = new Map<string, ParsedItem[]>();
     const buildStart = Date.now();
@@ -2764,7 +4802,7 @@ async function buildDigest(
       deadlineController.signal,
       async (entry) => {
         const { category, feed } = entry;
-        const result = await fetchAndParseRss(feed, variant, deadlineController.signal);
+        const result = await fetchAndParseRss(feed, variant, deadlineController.signal, { metrics, skipHung: true });
         const outcome = classifyFeedAttempt(true, result.attempt ?? {
           source: 'cache', failure: null, negativeCache: false,
         }, {
@@ -2790,7 +4828,9 @@ async function buildDigest(
           outcome,
           value: {
             category,
+            feedName: feed.name,
             items: result.items,
+            alertOverflowItems: result.alertOverflowItems ?? [],
             droppedUndated: result.droppedUndated,
             droppedFeedCap: result.droppedFeedCap ?? 0,
           },
@@ -2798,13 +4838,18 @@ async function buildDigest(
       },
     );
 
+    await depthWarming;
+
+    const allAlertOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
-      const { category, items, droppedUndated, droppedFeedCap } = value;
+      const { category, feedName, items, alertOverflowItems, droppedUndated, droppedFeedCap } = value;
       const existing = results.get(category) ?? [];
       existing.push(...items);
       results.set(category, existing);
+      if (alertOverflowItems.length > 0) allAlertOverflow.push(...alertOverflowItems);
       ledgerDrops.undated += droppedUndated;
       ledgerDrops.perFeedCap += droppedFeedCap;
+      if (droppedFeedCap > 0) feedCapDrops.set(feedName, (feedCapDrops.get(feedName) ?? 0) + droppedFeedCap);
     }
 
     const deadlineAborted = deadlineController.signal.aborted;
@@ -2821,7 +4866,8 @@ async function buildDigest(
     // #7083 operator telemetry: one structured line per build with the
     // outcome histogram, per-category coverage, and the timings needed to
     // see which stage consumes the deadline. No host names or exceptions
-    // here — details stay in the [feed-fetch] lines.
+    // here — details stay in the [feed-fetch] lines. Group rss_redis by
+    // the runtime log's region and deploymentId, like the attempt outcomes.
     {
       const { byOutcome, byCategory, headroomMs } = summarizeFeedAttempts(
         attempts.attemptCategories,
@@ -2833,7 +4879,10 @@ async function buildDigest(
         `[digest-attempts] variant=${variant} lang=${lang} feeds=${allEntries.length} ` +
         `deadline_aborted=${deadlineAborted} first_start_ms=${attempts.firstStartMs ?? 'n/a'} ` +
         `first_completion_ms=${attempts.firstCompletionMs ?? 'n/a'} final_completion_ms=${attempts.finalCompletionMs ?? 'n/a'} ` +
-        `headroom_ms=${headroomMs} by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
+        `headroom_ms=${headroomMs} ` +
+        (trace ? `lifecycle_id=${trace.lifecycleId} ` : '') +
+        (metrics ? `rss_redis=${JSON.stringify(metrics.summary())} ` : '') +
+        `by_outcome=${JSON.stringify(byOutcome)} by_category=${JSON.stringify(byCategory)}`,
       );
     }
 
@@ -2871,6 +4920,7 @@ async function buildDigest(
     // signal and the BREAKING/DEVELOPING phase tracker. Singleton
     // clusters hash exactly as before, so story:track keys for
     // uncorroborated stories are unchanged.
+    trace?.mark('identity');
     const identityByItem = await assignStoryIdentity(allItems, normalizeTitle, sha256Hex);
 
     // #4924 review P1: adopt a LIVE canonical before assigning hashes.
@@ -2918,11 +4968,13 @@ async function buildDigest(
     // is the wrong side of Upstash's 1000-command cap. readAdoptionState keeps
     // both reads for a hash in one atomic MULTI/EXEC call, validates the whole
     // response before applying either map, and enforces one digest deadline.
+    trace?.mark('adoption');
     const adoptionState = await readAdoptionState(
       memberHashes,
       freshnessCutoff,
       digestStartedAt + ADOPTION_DEADLINE_MS,
     );
+    trace?.mark('merge');
     const { aliasTargetByHash: adoptionAliases, trackFirstSeenByHash: adoptionTracks } = adoptionState;
     for (const [hash, target] of adoptionAliases) aliasTargetByHash.set(hash, target);
     for (const [hash, firstSeen] of adoptionTracks) trackFirstSeenByHash.set(hash, firstSeen);
@@ -2985,7 +5037,8 @@ async function buildDigest(
     // Enrich ALL items with the AI classification cache BEFORE scoring so that
     // importanceScore uses the final (post-LLM) threat level, and truncation
     // discards items based on their true score.
-    await enrichWithAiCache(allItems);
+    trace?.mark('enrichment');
+    await enrichWithAiCache(allItems, lang);
 
     const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
     let diplomacySignalCount = 0;
@@ -3039,6 +5092,7 @@ async function buildDigest(
 
     // Sort by importanceScore desc, then pubDate desc; then truncate per category.
     const slicedByCategory = new Map<string, ParsedItem[]>();
+    const servableItems: ParsedItem[] = [];
     for (const [category, items] of results) {
       items.sort((a, b) =>
         b.importanceScore - a.importanceScore || b.publishedAt - a.publishedAt,
@@ -3048,8 +5102,9 @@ async function buildDigest(
       const servable = revokedUrls.size === 0
         ? items
         : items.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+      servableItems.push(...servable);
       ledgerDrops.perCategoryCap += Math.max(0, servable.length - MAX_ITEMS_PER_CATEGORY);
-      slicedByCategory.set(category, servable.slice(0, MAX_ITEMS_PER_CATEGORY));
+      slicedByCategory.set(category, capCategory(servable));
     }
 
     const allSliced = [...slicedByCategory.values()].flat();
@@ -3060,13 +5115,58 @@ async function buildDigest(
     const storyTrackingDeadlineAt = digestStartedAt + ADOPTION_DEADLINE_MS;
 
     const now = Date.now();
+    // Served headlines only, with families from accepted sightings below the
+    // category cap. Runs alongside story tracking within the same deadline.
+    const publisherCoverageWrite = recordPublisherCoverage(servableItems, allSliced, buildStart, storyTrackingDeadlineAt)
+      .catch((err: unknown) => console.warn('[digest] publisher coverage unavailable:', err));
+    const servableOverflow = revokedUrls.size === 0
+      ? allAlertOverflow
+      : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
+    const poolWrite = (lang === 'en'
+      ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
+      : recordLabelPool(servableItems, variant, lang, now, storyTrackingDeadlineAt))
+      .catch((err: unknown) => console.warn('[digest] alert or label pool unavailable:', err));
 
     // Read existing story tracking BEFORE writing so we know the previous cycle's
     // mentionCount. We merge read state + this cycle's increment in memory to
     // produce accurate, current StoryMeta without a second Redis round-trip.
     const uniqueHashes = [...new Set(titleHashes)];
-    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt)
-      .catch(() => new Map<string, StoryTrack>());
+    const unreadTracks = new Set<string>();
+    trace?.mark('tracks');
+    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
+      .catch(() => {
+        for (const hash of uniqueHashes) unreadTracks.add(hash);
+        return new Map<string, PreviousStoryTrack>();
+      });
+
+    // #9093 label history. Only full/en records it: the story:track row is
+    // shared by every variant, and a variant that keeps fewer of a story's
+    // feeds would flip the label back and forth.
+    const { labelByHash, labelChanges, labelCounts } = variant === 'full' && lang === 'en'
+      ? storyLabelChanges(allSliced, servableItems, storyTracks, now, unreadTracks)
+      : { labelByHash: undefined, labelChanges: [], labelCounts: undefined };
+    // #9213: every variant persists the verdict it served, for digest text.
+    const corroborationByHash = storyCorroborationByHash(allSliced, servableItems);
+
+    // Headline history for Cmd+K. Runs alongside the tracking writes below
+    // (disjoint keys) under the same deadline, and is settled before the
+    // response is assembled so the isolate cannot be frozen mid-write.
+    trace?.mark('writes');
+    const headlineHistoryWrite = recordServedHeadlines(allSliced, variant, lang, storyTrackingDeadlineAt);
+
+    // Record changes before persisting the new labels: a story whose entry
+    // was not written keeps its previous label, so the change is detected
+    // again next cycle instead of being lost.
+    if (labelByHash && labelChanges.length > 0) {
+      const historyDeadlineAt = storyTrackingDeadlineAt - REDIS_PIPELINE_TIMEOUT_MS;
+      const recorded = historyDeadlineAt <= Date.now()
+        ? new Set<string>()
+        : await recordLabelChanges(labelChanges, historyDeadlineAt).catch((err: unknown) => {
+          console.warn('[digest] label history write failed:', err);
+          return new Set<string>();
+        });
+      keepUnrecordedLabels(labelByHash, labelChanges, recorded);
+    }
 
     // Write story tracking. Errors never fail the digest build.
     await writeStoryTracking(
@@ -3077,6 +5177,8 @@ async function buildDigest(
       memberHashesByFinal,
       storyTrackingDeadlineAt,
       clusterAnchorEligibleByFinalHash,
+      labelByHash,
+      corroborationByHash,
     ).catch((err: unknown) =>
       console.warn('[digest] story tracking write failed:', err),
     );
@@ -3109,6 +5211,8 @@ async function buildDigest(
       };
     }
 
+    await Promise.all([headlineHistoryWrite, publisherCoverageWrite, poolWrite]);
+
     // #4920: publish the coverage ledger — every gate's drop count plus
     // what survived — as a side key. Best-effort: ledger failures never
     // fail the digest. Read by ops tooling and the completeness reports;
@@ -3123,15 +5227,19 @@ async function buildDigest(
       itemsServed: allSliced.length,
       distinctSources,
       drops: { ...ledgerDrops },
+      perFeedCapTop: topFeedCapDrops(feedCapDrops),
     };
     // Key-cardinality clamp: variant/lang are request-supplied — only write
     // ledgers for known variants and well-formed 2-letter langs so a caller
     // spraying arbitrary values cannot inflate the keyspace.
-    if (VARIANT_FEEDS[variant] && /^[a-z]{2}$/.test(lang)) {
+    if (VARIANT_FEEDS[variant] && DIGEST_LANGUAGES.has(lang)) {
       // #4927 review P2: awaited — a fire-and-forget write can be killed
       // when the response finishes before the side write lands.
-      await setCachedJson(`news:coverage-ledger:v1:${variant}:${lang}`, ledger, 7200).catch((err: unknown) =>
-        console.warn('[digest] coverage-ledger write failed:', err),
+      trace?.mark('coverage');
+      await writeCoverageLedger(
+        `news:coverage-ledger:v1:${variant}:${lang}`,
+        ledger,
+        digestStartedAt + DIGEST_RESPONSE_TIMEOUT_MS - LEDGER_WRITE_GUARD_MS,
       );
     }
 
@@ -3146,34 +5254,93 @@ async function buildDigest(
       attemptOutcomes: attempts.attemptOutcomes,
       itemsServed: allSliced.length,
       publisherSources: allSliced.map((item) => publisherFamilyForItem(item)),
+      consideredPublisherSources: servableItems.map((item) => publisherFamilyForItem(item)),
       deadlineAborted: deadlineController.signal.aborted,
       drops: { ...ledgerDrops },
       buildStartMs: buildStart,
     });
 
-    return {
+    const response: ListFeedDigestResponse = {
       categories,
       feedStatuses,
       generatedAt: new Date().toISOString(),
       coverage,
     };
+    if (labelCounts) rememberLabelCounts(response, labelCounts);
+    return response;
   } finally {
     clearTimeout(deadlineTimeout);
   }
 }
 
+// #9093: today's stories by label, for /trust, keyed by the build they describe.
+// They are written only after the acceptance gate takes that build.
+const pendingLabelCounts = new WeakMap<ListFeedDigestResponse, LabelCounts>();
+
+function rememberLabelCounts(response: ListFeedDigestResponse, counts: LabelCounts): void {
+  // An empty build is never accepted, so it must not replace the served counts.
+  if (counts.stories > 0) pendingLabelCounts.set(response, counts);
+}
+
+/**
+ * Write the counts of a build the gate accepted. A rejected or unpublished
+ * build leaves /trust describing the digest that is still served.
+ */
+// The ledger write runs after the story-tracking, history and coverage writes
+// join, which may hold until the 11 s tracking deadline. Its own Redis timeout
+// is 5 s, so unbounded it could carry the build past the 14 s response timeout
+// and lose a finished digest. Stop waiting this long before that timeout.
+const LEDGER_WRITE_GUARD_MS = 1_000;
+
+/** Best-effort ledger write that never waits past `deadlineAt`. */
+async function writeCoverageLedger(key: string, ledger: unknown, deadlineAt: number): Promise<void> {
+  const write = setCachedJson(key, ledger, 7200).catch((err: unknown) => {
+    console.warn('[digest] coverage-ledger write failed:', err);
+    return false;
+  });
+  const settled = await settleBeforeDeadline(write.then(() => true), deadlineAt, false);
+  if (!settled) console.warn('[digest] coverage-ledger write abandoned at the response deadline');
+}
+
+async function publishAcceptedLabelCounts(response: ListFeedDigestResponse, deadlineAt: number): Promise<void> {
+  const counts = pendingLabelCounts.get(response);
+  if (!counts) return;
+  pendingLabelCounts.delete(response);
+  const timeoutMs = redisTimeoutForDeadline(deadlineAt);
+  if (timeoutMs === undefined) return;
+  await runRedisPipeline([labelCountsCommand(counts)], false, timeoutMs)
+    .catch((err: unknown) => console.warn('[digest] label counts write failed:', err));
+}
+
 /** Internal exports for unit tests only — do not import in production code. */
 export const __testing__ = {
+  capCategory,
+  withRefreshSlot,
+  withDigestBuild,
+  FEED_REFRESH_CONCURRENCY,
+  FEED_REFRESH_BUILD_CONCURRENCY,
+  settleFeedProbes: async (): Promise<void> => {
+    while (feedProbes.size > 0) await Promise.all(feedProbes);
+  },
+  topFeedCapDrops,
+  recordPublisherCoverage,
+  recordLabelPool,
+  writeCoverageLedger,
+  storyCorroborationByHash,
   // #7084 serving path. Exported so the wiring can be EXECUTED in tests rather
   // than asserted against this file's own source text — a grep for
   // `serveLastGood(...)` passes whether or not the function behaves.
   publishAcceptedSnapshot,
+  rememberLabelCounts,
   serveLastGood,
   readRevokedUrlSet,
   suppressRevoked,
   fallbackDigestCache,
+  evictOldestIsolateEntry,
+  touchIsolateEntry,
   markFallbackCoverageStale,
   settleBeforeDeadline,
+  finishSuccessfulDigestAttempt,
   lastGoodStoreTesting,
   beginDigestAttempt,
   completeDigestAttempt,
@@ -3181,15 +5348,27 @@ export const __testing__ = {
   recoverFailedAttempt,
   shouldStartDigestAttempt,
   buildDigestFeedBatches,
+  warmDepthFeeds,
   parseRssXml,
   isTrustedOriginAggregator,
+  isLinkAggregatorFeed,
   decodeXmlEntities,
   extractDescription,
   extractRawTagBody,
   extractFirstDateTag,
+  asciiLower,
+  scanTagBlocks,
+  matchCdataTag,
+  matchTagText,
+  matchTagBody,
+  replaceBeforeLast,
   buildStoryTrackHsetFields,
+  storyTrackLinkForPersist,
+  isItemLinkAllowed,
+  expectedPublisherHostsForItem,
   isAnchorEligible,
   isIdentityAnchorEligible,
+  isCategoryEligible,
   computeImportanceScore,
   computeCredibilityScore,
   computeItemCredibilityScore,
@@ -3205,6 +5384,7 @@ export const __testing__ = {
   resolveMaxAgeMs,
   capLlmUpgrade,
   parseClassifyCacheHit,
+  enrichWithAiCache,
   VERCEL_INITIAL_RESPONSE_LIMIT_MS,
   DIGEST_RESPONSE_TIMEOUT_MS,
   POST_FETCH_HEADROOM_MS,
@@ -3217,8 +5397,16 @@ export const __testing__ = {
   redisPipelineConfirmed,
   shouldPruneAccumulator,
   writeStoryTracking,
+  recordServedHeadlines,
+  storyLabelChanges,
   MAX_REDIS_PIPELINE_COMMANDS,
   MAX_DESCRIPTION_LEN,
   MIN_DESCRIPTION_LEN,
   FUTURE_DATE_TOLERANCE_MS,
+  normalizeTitle,
+  ITEMS_PER_FEED,
+  COUNTRY_ITEMS_PER_FEED,
+  ALERT_OVERFLOW_MAX_PER_FEED,
+  hasHeadlineText,
+  isReferencePageTitle,
 };

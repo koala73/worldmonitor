@@ -14,7 +14,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pageFromIndex, renderCarouselImageResponse } from '../server/_shared/brief-carousel-render.ts';
+import { buildCarouselTree, pageFromIndex, renderCarouselImageResponse } from '../server/_shared/brief-carousel-render.ts';
+import { briefT } from '../shared/brief-strings.js';
+import { UI_LANGUAGES } from '../shared/ui-languages.js';
+import { carouselUrlsFrom } from '../scripts/lib/digest-orchestration-helpers.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const RENDERER_SOURCE_PATH = resolve(TEST_DIR, '../server/_shared/brief-carousel-render.ts');
@@ -62,7 +65,9 @@ async function installLocalFontFetch() {
           headers: { 'Content-Type': 'font/ttf' },
         });
       }
-      return originalFetch(input, init);
+      // Smoke renders are English and Latin-1: they need no font beyond the
+      // base file, so any other request is a regression, never a network call.
+      throw new Error(`carousel smoke render fetched ${inputUrl(input)}`);
     };
   })();
 
@@ -72,28 +77,6 @@ async function installLocalFontFetch() {
 async function renderCarouselImageResponseForTest(...args) {
   await installLocalFontFetch();
   return renderCarouselImageResponse(...args);
-}
-
-// Import the URL helper via dynamic eval of the private function.
-// The digest cron is .mjs; we re-declare the same logic here to lock
-// the behaviour. If the cron's copy drifts, this test stops guarding
-// the contract and should be migrated to shared import.
-//
-// Kept in-sync via a grep assertion at the bottom of this file.
-function carouselUrlsFrom(magazineUrl) {
-  try {
-    const u = new URL(magazineUrl);
-    const m = u.pathname.match(/^\/api\/brief\/([^/]+)\/(\d{4}-\d{2}-\d{2}-\d{4})\/?$/);
-    if (!m) return null;
-    const [, userId, issueSlot] = m;
-    const token = u.searchParams.get('t');
-    if (!token) return null;
-    return [0, 1, 2].map(
-      (p) => `${u.origin}/api/brief/carousel/${userId}/${issueSlot}/${p}?t=${token}`,
-    );
-  } catch {
-    return null;
-  }
 }
 
 describe('pageFromIndex', () => {
@@ -152,18 +135,6 @@ describe('carouselUrlsFrom', () => {
   });
 });
 
-describe('carouselUrlsFrom — contract parity with seed-digest-notifications.mjs', () => {
-  it('the cron embeds the same function body (guards drift)', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { fileURLToPath } = await import('node:url');
-    const { dirname, resolve } = await import('node:path');
-    const __d = dirname(fileURLToPath(import.meta.url));
-    const src = readFileSync(resolve(__d, '../scripts/seed-digest-notifications.mjs'), 'utf-8');
-    assert.match(src, /function carouselUrlsFrom\(magazineUrl\)/, 'cron must export carouselUrlsFrom');
-    assert.match(src, /\/api\/brief\/carousel\/\$\{userId\}\/\$\{issueSlot\}\/\$\{p\}\?t=\$\{token\}/, 'cron path template must match test fixture');
-  });
-});
-
 // REGRESSION: PR #3174 review P1. The edge route MUST NOT return
 // a 200 placeholder PNG on render failure. A 1x1 blank cached 7d
 // immutable by Telegram/CDN would lock in a broken preview for
@@ -182,11 +153,17 @@ describe('carousel route — no placeholder PNG on failure', () => {
     // Old impl had errorPng() returning a 1x1 transparent PNG at 200 +
     // 7d cache. If that pattern ever comes back, this test fails.
     assert.doesNotMatch(src, /\berrorPng\b/, 'errorPng helper must not be reintroduced');
-    // Render-failed branch must return 503 with noStore.
+    // Render-failed branch must return 503 through jsonError, which always
+    // sets Cache-Control: no-store (including CDN cache headers).
     assert.match(
       src,
-      /render_failed.{0,200}503.{0,400}noStore:\s*true/s,
-      'render failure must 503 with no-store',
+      /return jsonError\('render_failed', 503, cors\)/,
+      'render failure must 503 through jsonError',
+    );
+    assert.match(
+      src,
+      /'Cache-Control': 'no-store'/,
+      'jsonError must mark every error response no-store',
     );
   });
 
@@ -317,17 +294,51 @@ describe('renderCarouselImageResponse', () => {
 
   it('keeps @vercel/og default Cache-Control (extraHeaders must NOT override it)', async () => {
     // ImageResponse APPENDS rather than overrides Cache-Control when
-    // the caller passes one via headers. Guards the route handler
-    // choice to rely on @vercel/og's 1-year immutable default instead
-    // of stacking our own. If @vercel/og ever changes this semantics,
-    // this test fails and the route needs a review.
+    // the caller passes one via headers. The route therefore rebuilds
+    // the Response after render (see brief-carousel-cache.test.mts)
+    // instead of trusting this default. If @vercel/og starts replacing
+    // Cache-Control, that rebuild is still correct but this guard
+    // should be re-read.
     const res = await renderCarouselImageResponseForTest(SAMPLE_ENVELOPE, 'cover', {
       'Cache-Control': 'public, max-age=60',
     });
     const cc = res.headers.get('cache-control') ?? '';
     assert.ok(
       cc.includes('max-age=31536000'),
-      `expected @vercel/og's default 1-year cache to survive, got "${cc}"`,
+      `expected @vercel/og's default 1-year cache to survive on the raw ImageResponse, got "${cc}"`,
     );
+  });
+});
+
+describe('carousel chrome language', () => {
+  const texts = (env) => ['cover', 'threads', 'story'].map((p) => JSON.stringify(buildCarouselTree(env, p))).join('\n');
+  const v4 = { ...SAMPLE_ENVELOPE, version: 4 };
+
+  it('keeps English chrome for v1-v4 envelopes', () => {
+    const out = texts(v4);
+    for (const label of ['ISSUE Nº 001', '1 thread that shaped the world today.', 'Open for full brief', 'Digest / On The Desk', "Today's Threads", 'Source · Reuters']) {
+      assert.ok(out.includes(label), label);
+    }
+  });
+
+  it('translates chrome for a v5 envelope', () => {
+    const out = texts({ ...v4, version: 5, lang: 'fr' });
+    for (const label of ['NUMÉRO 001', 'Ouvrir le brief complet', 'Source · Reuters']) {
+      assert.ok(out.includes(label), label);
+    }
+    assert.ok(!out.includes('Open for full brief'));
+  });
+
+  it('ignores lang on non-v5 envelopes', () => {
+    assert.ok(texts({ ...v4, lang: 'fr' }).includes('Open for full brief'));
+  });
+
+  // The renderer loads each script's face itself and lays right-to-left
+  // scripts out right to left, so every UI language draws its own chrome.
+  it('draws every UI language localized, right-to-left ones included', () => {
+    for (const lang of UI_LANGUAGES.filter((l) => l !== 'en')) {
+      assert.ok(!texts({ ...v4, version: 5, lang }).includes('Open for full brief'), lang);
+    }
+    assert.equal(briefT('fr', 'carousel.openFull'), 'Ouvrir le brief complet →');
   });
 });

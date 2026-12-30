@@ -21,14 +21,12 @@
  * together and therefore carry ONE date — `tests/legal-version.test.mts`
  * enforces that they agree, so a single stamped version names all three.
  */
-export const TERMS_VERSION = '2026-08-20';
+export const TERMS_VERSION = '2026-12-04';
 
 /** The licence itself: what each plan grants, on every surface (#6983). */
 export const EULA_PATH = '/docs/eula';
 export const TERMS_PATH = '/docs/terms';
 export const PRIVACY_PATH = '/docs/privacy';
-/** Data Processing Addendum — entered separately by customers who need one. */
-export const DPA_PATH = '/docs/dpa';
 export const LICENSE_PATH = '/docs/license';
 export const TRADEMARK_PATH = '/docs/trademark-policy';
 
@@ -69,10 +67,10 @@ export const LEGAL_FOOTER_LINKS: ReadonlyArray<{ label: string; path: string }> 
  * whitespace collapsed, so editorial notes do not force a version bump.
  */
 export const LEGAL_DOCUMENT_DIGESTS: Readonly<Record<string, string>> = {
-  'docs/eula.mdx': '2ddc65dcd32ad351ed705ba66ebe028665e84c7e061a50258b26c98805c8036e',
-  'docs/terms.mdx': 'e398e283f9eee4de84d0f4de005c90ed009ec54255a3445d4fb37a0846fd85d0',
-  'docs/dpa.mdx': 'd0b0d5d1a9583700ea09a6dc733cc1efa479aca802ad3a79bc0618c7c4537be1',
-  'docs/privacy.mdx': '33c599b5ad2b9431374639fa843784d17289954f1f921746178467793696e020',
+  'docs/eula.mdx': '62cddedea559619965a969b7f5044bf60ec10379d82becec05eace9595275ac5',
+  'docs/terms.mdx': 'c060461e30c120b16b0e0279a302f617c0f71cd3e70ffa91965ec56c89fe0ced',
+  'docs/dpa.mdx': '4e382a9397f04c6ec2fc93435ca83e5af4eba063c566d48a7cc4212db3305647',
+  'docs/privacy.mdx': '1edba11a579779c554ac3ccf2ffcb8e399e4b41c6f29ad2173ca6b80c8c55172',
 };
 
 /** Where the text behind any recorded version can be read back. */

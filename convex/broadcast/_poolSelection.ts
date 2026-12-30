@@ -14,26 +14,36 @@
  *   2. suppressed (bounce / complaint history)           → skip
  *   3. paid customer                                     → skip (don't email "buy PRO!" to a PRO)
  *   4. already-stamped with a previous wave              → skip
+ *   5. reserved test domain (Resend rejects the broadcast) → skip
  *   ─── pageEligibleCount counts everything that survives the above ───
- *   5. excludeNonEnglish AND row's locale is non-English → skip (locale-excluded)
+ *   6. excludeNonEnglish AND row's locale is non-English → skip (locale-excluded)
  *   ─── eligible[] is what survives ALL of the above ───
+ *
+ * Reserved addresses are excluded before the reservoir. A requested wave of
+ * 100 that kept one would push 99, and finalize would stop the ramp.
  */
 import { inferLocaleFromEmail } from "./_localeHeuristic";
+import { reservedTestEmailDomain } from "./_reservedTestEmail";
 
 export type FilterPageResult = {
   /** Emails that survive all filters; pickWaveAction passes these to the reservoir. */
   eligible: string[];
   /**
-   * Count of rows that passed the non-locale filters (suppressed / paid / stamped).
-   * Includes locale-excluded rows. This is the "pool size before locale filter" —
-   * the metric the operator uses to decide whether the locale filter's impact is
-   * acceptable (per the dry-run report).
+   * Count of rows that passed the non-locale filters (suppressed / paid /
+   * stamped / reserved). Includes locale-excluded rows. This is the
+   * "pool size before locale filter" — the metric the operator uses to
+   * decide whether the locale filter's impact is acceptable (per the
+   * dry-run report).
    */
   pageEligibleCount: number;
   /** Map of localePrimary → count of rows excluded because of locale. */
   pageExcludedByLocale: Record<string, number>;
   /** Sum of pageExcludedByLocale values; convenience accumulator. */
   pageExcludedTotal: number;
+  /** Rows skipped because Resend will not broadcast to the domain. */
+  reservedSkipped: number;
+  /** Domain → count for the reserved skip. No local part. */
+  reservedDomains: Record<string, number>;
 };
 
 export type FilterPageArgs = {
@@ -56,6 +66,8 @@ export function filterPageForEligibility(args: FilterPageArgs): FilterPageResult
   let pageEligibleCount = 0;
   const pageExcludedByLocale: Record<string, number> = {};
   let pageExcludedTotal = 0;
+  let reservedSkipped = 0;
+  const reservedDomains: Record<string, number> = {};
 
   for (const row of args.page) {
     const email = row.normalizedEmail;
@@ -63,6 +75,12 @@ export function filterPageForEligibility(args: FilterPageArgs): FilterPageResult
     if (args.suppressedSet.has(email)) continue;
     if (args.paidSet.has(email)) continue;
     if (row.proLaunchWave) continue;
+    const reservedDomain = reservedTestEmailDomain(email);
+    if (reservedDomain) {
+      reservedSkipped++;
+      reservedDomains[reservedDomain] = (reservedDomains[reservedDomain] ?? 0) + 1;
+      continue;
+    }
     pageEligibleCount++;
 
     if (!args.excludeNonEnglish) {
@@ -86,5 +104,12 @@ export function filterPageForEligibility(args: FilterPageArgs): FilterPageResult
     eligible.push(email);
   }
 
-  return { eligible, pageEligibleCount, pageExcludedByLocale, pageExcludedTotal };
+  return {
+    eligible,
+    pageEligibleCount,
+    pageExcludedByLocale,
+    pageExcludedTotal,
+    reservedSkipped,
+    reservedDomains,
+  };
 }

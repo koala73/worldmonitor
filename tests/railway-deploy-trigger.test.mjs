@@ -7,7 +7,12 @@
 // pinned below.
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { resolveServiceClosure } from '../scripts/railway-deploy-closure.mjs';
 import { ControlPlaneError } from '../scripts/railway-reconcile-control-client.mjs';
@@ -554,8 +559,46 @@ describe('protected leased mutation orchestration', () => {
     assert.equal(FAILING_ACQUIRE_DEFERRALS.has('VERIFICATION_PENDING'), false);
   });
 
-  it('installs only the reviewed Railway CLI version for the acquired production path', () => {
+  // Answers each installer subprocess the way npm and the CLI do on a runner.
+  const fakeInstallSpawn = ({ installs = [], versions = [] } = {}) => {
     const calls = [];
+    let install = 0;
+    let version = 0;
+    const spawn = (command, args, options) => {
+      calls.push({ command, args, options });
+      if (command === 'npm' && args[0] === 'install') {
+        return installs[install++] ?? { status: 0, signal: null, error: null, stdout: '', stderr: '' };
+      }
+      if (command === 'railway') {
+        return versions[version++] ?? { status: 0, signal: null, error: null, stdout: 'railway 5.30.1\n', stderr: '' };
+      }
+      throw new Error(`unexpected command ${command} ${args.join(' ')}`);
+    };
+    // The runner PATH: npm's global bin holds the link a failed install left,
+    // and another directory holds an unrelated `railway` that must survive.
+    const links = {
+      '/opt/hostedtoolcache/node/24.22.3/x64/bin/railway': '../lib/node_modules/@railway/cli/bin/railway.js',
+      '/usr/local/bin/railway': '/opt/other-tool/railway',
+    };
+    const readLink = (file) => {
+      if (file in links) return links[file];
+      throw Object.assign(new Error(`ENOENT: ${file}`), { code: 'ENOENT' });
+    };
+    // Deletions join the same ordered log as subprocesses, so a test can pin
+    // that the stale link goes before the retry's install.
+    const removeFile = (file) => calls.push({ command: 'rm', args: [file] });
+    return { calls, spawn, readLink, removeFile, commands: () => calls.map(({ command, args }) => [command, args]) };
+  };
+  const INSTALL = ['npm', ['install', '--global', '@railway/cli@5.30.1']];
+  const RUNNER_PATH = '/opt/hostedtoolcache/node/24.22.3/x64/bin:/usr/local/bin:/usr/bin';
+  const REMOVE_STALE_LINK = ['rm', ['/opt/hostedtoolcache/node/24.22.3/x64/bin/railway']];
+  const VERSION = ['railway', ['--version']];
+  const downloadFailure = {
+    status: 1, signal: null, error: null, stdout: '',
+    stderr: 'npm error Error: Failed fetching the binary: Gateway Time-out\n',
+  };
+
+  it('installs only the reviewed Railway CLI version for the acquired production path', () => {
     const env = {
       HOME: '/runner/home',
       PATH: '/runner/bin',
@@ -564,20 +607,93 @@ describe('protected leased mutation orchestration', () => {
       GH_TOKEN: 'github-secret',
       UNRELATED_SECRET: 'other-secret',
     };
-    installPinnedRailwayCli({
-      env,
-      spawn: (command, args, options) => {
-        calls.push({ command, args, options });
-        return { status: 0, signal: null, error: null };
-      },
-    });
+    const fake = fakeInstallSpawn();
+    installPinnedRailwayCli({ env, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile });
     assert.equal(PINNED_RAILWAY_CLI, '@railway/cli@5.30.1');
-    assert.deepEqual(calls.map(({ command, args }) => [command, args]), [
-      ['npm', ['install', '--global', '@railway/cli@5.30.1']],
-    ]);
-    assert.equal(calls[0].options.timeout, 2 * 60 * 1_000);
-    assert.deepEqual(calls[0].options.env, { HOME: '/runner/home', PATH: '/runner/bin' });
-    assert.deepEqual(createRailwayCliInstallEnv(env), calls[0].options.env);
+    assert.deepEqual(fake.commands(), [INSTALL, VERSION], 'a first install has nothing stale to remove');
+    assert.equal(fake.calls[0].options.timeout, 50 * 1_000);
+    assert.equal(fake.calls[1].options.timeout, 10 * 1_000);
+    for (const { options } of fake.calls) {
+      assert.deepEqual(options.env, { HOME: '/runner/home', PATH: '/runner/bin' });
+    }
+    assert.deepEqual(createRailwayCliInstallEnv(env), fake.calls[0].options.env);
+  });
+
+  it('retries a failed Railway CLI binary download, then succeeds', () => {
+    const sleeps = [];
+    const logs = [];
+    const fake = fakeInstallSpawn({ installs: [downloadFailure, downloadFailure] });
+    installPinnedRailwayCli({
+      env: { PATH: '/runner/bin' },
+      spawn: fake.spawn,
+      readLink: fake.readLink, removeFile: fake.removeFile,
+      sleep: (ms) => sleeps.push(ms),
+      log: (message) => logs.push(message),
+    });
+    assert.equal(fake.commands().filter(([, args]) => args[0] === 'install').length, 3);
+    assert.deepEqual(sleeps, [10_000, 30_000]);
+    assert.equal(logs.length, 2);
+    assert.match(logs[0], /attempt 1\/3 failed: .*Failed fetching the binary: Gateway Time-out/);
+  });
+
+  // A failed postinstall leaves npm's global bin link behind. A plain
+  // reinstall then exits 0 without marking bin/railway.js executable, so every
+  // later `railway` call fails with EACCES (Umami Storage Monitor, 2026-11-30).
+  it('deletes the stale bin link before retrying, so the retry links an executable CLI', () => {
+    const fake = fakeInstallSpawn({ installs: [downloadFailure] });
+    installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: () => {} });
+    assert.deepEqual(fake.commands(), [INSTALL, REMOVE_STALE_LINK, INSTALL, VERSION]);
+  });
+
+  it('does not report success when npm exits 0 but the installed CLI cannot run', () => {
+    const logs = [];
+    const eacces = Object.assign(new Error('spawnSync railway EACCES'), { code: 'EACCES' });
+    const fake = fakeInstallSpawn({
+      versions: [{ status: null, signal: null, error: eacces, stdout: '', stderr: '' }],
+    });
+    installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: (m) => logs.push(m) });
+    assert.deepEqual(fake.commands(), [INSTALL, VERSION, REMOVE_STALE_LINK, INSTALL, VERSION]);
+    assert.match(logs[0], /attempt 1\/3 failed: installed Railway CLI did not run: spawnSync railway EACCES/);
+  });
+
+  it('rejects an installed CLI that reports a different version', () => {
+    const fake = fakeInstallSpawn({
+      versions: Array(3).fill({ status: 0, signal: null, error: null, stdout: 'railway 5.77.1\n', stderr: '' }),
+    });
+    assert.throws(
+      () => installPinnedRailwayCli({ env: { PATH: RUNNER_PATH }, spawn: fake.spawn, readLink: fake.readLink, removeFile: fake.removeFile, sleep: () => {}, log: () => {} }),
+      /installed Railway CLI reported "railway 5\.77\.1", expected 5\.30\.1/,
+    );
+  });
+
+  it('fails with the npm error once every Railway CLI install attempt fails', () => {
+    // Real npm 11 output for this failure, footer last.
+    const failure = {
+      status: 1,
+      signal: null,
+      error: null,
+      stdout: '',
+      stderr: [
+        'npm error code 1',
+        'npm error path /opt/hostedtoolcache/node/24.22.2/x64/lib/node_modules/@railway/cli',
+        'npm error command failed',
+        'npm error command sh -c node ./npm-install/postinstall.js',
+        'npm error https://github.com/railwayapp/cli/releases/download/v5.30.1/railway-v5.30.1-x86_64-unknown-linux-gnu.tar.gz',
+        'npm error Error: Failed fetching the binary: Bad Gateway',
+        'npm error     at install (file:///opt/hostedtoolcache/node/24.22.2/x64/lib/node_modules/@railway/cli/npm-install/postinstall.js:30:9)',
+        'npm error A complete log of this run can be found in: /home/runner/.npm/_logs/2026-11-08T08_47_38_084Z-debug-0.log',
+        '',
+      ].join('\n'),
+    };
+    const fake = fakeInstallSpawn({ installs: [failure, failure, failure] });
+    assert.throws(() => installPinnedRailwayCli({
+      env: {},
+      spawn: fake.spawn,
+      readLink: fake.readLink, removeFile: fake.removeFile,
+      sleep: () => {},
+      log: () => {},
+    }), /installation failed \(1\): npm error Error: Failed fetching the binary: Bad Gateway/);
+    assert.equal(fake.commands().filter(([, args]) => args[0] === 'install').length, 3);
   });
 
   it('retries GitHub state reads without exposing Railway capabilities', () => {
@@ -920,5 +1036,131 @@ describe('protected leased mutation orchestration', () => {
       { service: 'a', serviceId: 'svc-a', action: 'DEPLOY', reason: 'CLOSURE_CHANGED' },
       { service: 'b', serviceId: 'svc-b', action: 'SKIP', reason: 'HISTORY_UNAVAILABLE' },
     ]);
+  });
+});
+
+// Runs the real script in --dry-run mode against a fake Railway CLI that, like
+// Railway since 2026-12-30, returns at most 100 rows per request.
+function fakeTriggerRailwayCli({ headSha, previousSha, mode, queryLog, clockFlag }) {
+  const { appendFileSync, writeFileSync: write } = process.getBuiltinModule('node:fs');
+  const args = process.argv.slice(2);
+  const writeJson = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+  // A cron tick records a SUCCESS row for the old commit, so 150 ticks push the
+  // failed head build to row 151.
+  const row = (index) => ({
+    id: `row-${index}`,
+    serviceId: 'service-1',
+    status: index === 150 ? 'FAILED' : 'SUCCESS',
+    createdAt: new Date(Date.parse('2030-01-02T00:00:00Z') - index * 60_000).toISOString(),
+    meta: { commitHash: index === 150 ? headSha : previousSha },
+  });
+  const rows = (start) => Array.from({ length: 100 }, (_, index) => row(start + index));
+
+  if (args[0] === 'service') {
+    writeJson([{ id: 'service-1', name: 'probe-service', source: { repo: 'koala73/worldmonitor', image: null } }]);
+  } else if (args[0] === 'environment') {
+    writeJson({ services: { 'service-1': { source: { repo: 'koala73/worldmonitor' } } } });
+  } else if (args[0] === 'status') {
+    writeJson({ environments: { edges: [{ node: { id: 'environment-1', name: 'production' } }] } });
+  } else if (args[0] === 'deployment') {
+    writeJson(rows(0));
+  } else {
+    const { input, after: cursor } = JSON.parse(args[args.indexOf('--variables') + 1]);
+    appendFileSync(queryLog, input.serviceId ? 'service page\n' : 'fleet page\n');
+    // Nine minutes pass during the first page.
+    if (mode === 'slow') write(clockFlag, '');
+    const start = Number(cursor ?? 0);
+    writeJson({
+      data: {
+        deployments: {
+          edges: rows(start).map((node) => ({ node })),
+          pageInfo: { hasNextPage: true, endCursor: String(start + 100) },
+        },
+      },
+    });
+  }
+}
+
+describe('deploy trigger history reads', () => {
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const revision = (ref) => execFileSync('git', ['rev-parse', ref], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  const directories = [];
+  after(() => directories.forEach((directory) => rmSync(directory, { recursive: true, force: true })));
+
+  const runTrigger = (mode, argsFor) => {
+    const directory = mkdtempSync(join(tmpdir(), 'railway-trigger-probe-'));
+    directories.push(directory);
+    const headSha = revision('HEAD');
+    const fixture = {
+      headSha,
+      previousSha: revision('HEAD^'),
+      mode,
+      queryLog: join(directory, 'query-log'),
+      clockFlag: join(directory, 'clock-flag'),
+    };
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const executables = {
+      railway: `#!/usr/bin/env node\n(${fakeTriggerRailwayCli.toString()})(${JSON.stringify(fixture)});\n`,
+      // A real fetch would use the network and move the shared origin/main ref.
+      git: `#!/bin/sh\nif [ "$1" = 'fetch' ]; then exit 0; fi\nexec '${realGit}' "$@"\n`,
+    };
+    for (const [name, source] of Object.entries(executables)) {
+      writeFileSync(join(directory, name), source);
+      chmodSync(join(directory, name), 0o755);
+    }
+    const clock = join(directory, 'clock.mjs');
+    writeFileSync(clock, `import { existsSync } from 'node:fs';
+const real = performance.now.bind(performance);
+performance.now = () => real() + (existsSync(${JSON.stringify(fixture.clockFlag)}) ? 9 * 60_000 : 0);
+`);
+    const result = spawnSync(process.execPath, ['--import', clock, ...argsFor({ directory, headSha })], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, RAILWAY_PROJECT_ID: 'project-1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return { output: JSON.parse(result.stdout), queryLog: fixture.queryLog };
+  };
+
+  const dryRun = (mode) => {
+    const { output, queryLog } = runTrigger(mode, ({ headSha }) => [
+      'scripts/trigger-railway-deploys.mjs', '--dry-run', '--json', '--head', headSha,
+    ]);
+    return { plan: output.plans[0], queries: readFileSync(queryLog, 'utf8').trim().split('\n') };
+  };
+
+  // Plans and then refreshes one service, as the leased run does before a deploy.
+  const refreshAfter = (elapsedMinutes) => runTrigger('normal', ({ directory, headSha }) => {
+    const driver = join(directory, 'driver.mjs');
+    writeFileSync(driver, `import { buildDeployPlanningContext } from ${JSON.stringify(new URL('../scripts/trigger-railway-deploys.mjs', import.meta.url).href)};
+const context = await buildDeployPlanningContext({
+  environment: 'production', window: 200, concurrency: 1, headSha: ${JSON.stringify(headSha)},
+  runStartedAt: performance.now() - ${elapsedMinutes} * 60_000,
+});
+const refreshed = await context.refreshService(context.plans[0])
+  .then(({ reason }) => ({ reason }), (error) => ({ error: error.message }));
+console.log(JSON.stringify(refreshed));
+`);
+    return [driver];
+  }).output;
+
+  it('finds a failed head build past the first 100 rows', () => {
+    const { plan, queries } = dryRun('normal');
+    assert.equal(plan.action, 'skip', JSON.stringify(plan));
+    assert.equal(plan.reason, HANDLED_BY_RAILWAY);
+    assert.deepEqual(queries, ['service page', 'service page'], 'two pages reach the 200-row window');
+  });
+
+  it('stops reading histories before the 13-minute job ends', () => {
+    const { plan, queries } = dryRun('slow');
+    assert.deepEqual(queries, ['service page']);
+    assert.notEqual(plan.action, 'deploy');
+    assert.match(plan.detail, /deadline expired before page 2/);
+  });
+
+  it('refreshes a planned service only while the job has time to record the result', () => {
+    assert.deepEqual(refreshAfter(9), { reason: HANDLED_BY_RAILWAY });
+    assert.match(refreshAfter(11).error ?? '', /deadline expired before page 1/);
   });
 });

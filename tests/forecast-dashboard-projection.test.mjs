@@ -354,7 +354,7 @@ test('a refresh mid-fetch never cancels the in-flight one', () => {
 // The panel's primary source needs the canonical key's durability. The other extra
 // keys use 2h; at 2h, two missed hourly crons expire this one and the panel goes
 // blank — the canonical it used to read (6h) would have survived. 6h also outlives
-// the 90min seed-meta staleness gate, so a stopped writer surfaces as STALE_SEED
+// the 150min seed-meta staleness gate, so a stopped writer surfaces as STALE_SEED
 // instead of the key vanishing into EMPTY (the #5309 class of bug).
 test('the dashboard list outlives a missed cron and its own staleness gate', () => {
   const seeder = readFileSync(join(root, 'scripts', 'seed-forecasts.mjs'), 'utf-8');

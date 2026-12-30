@@ -20,7 +20,33 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
 
 // Dynamic import so tsx handles the TS transpilation
-const { PRODUCT_CATALOG } = await import('../convex/config/productCatalog.ts');
+const { PRODUCT_CATALOG, SHARED_API_BUDGET } = await import('../convex/config/productCatalog.ts');
+
+/**
+ * Public projection of a plan's limits.
+ *
+ * Internally `mcpCallsPerDay` may carry the `SHARED_API_BUDGET` marker, which is
+ * what `resolveMcpBudget` reads to decide WHICH counter a call charges. That
+ * marker is a private encoding, and this object is not private: it reaches
+ * `pro-test/src/generated/tiers.json`, then `TIER_CONFIG`, which
+ * `GET /api/product-catalog` serves as the machine-readable catalog the MCP
+ * server card points agents at. Publishing the marker flips a documented number
+ * to a string on a response whose cache key is still pinned at v3.
+ *
+ * So publish the effective number and state the sharing in its own boolean —
+ * the same split `public/.well-known/mcp/server-card.json` already makes between
+ * real numbers in `dailyByPlan` and `dailyBudgetSharedWithRestByPlan`. The flag
+ * is present on every plan so a consumer never has to read absence as false.
+ */
+function publicPlanLimits(planLimits) {
+  if (!planLimits) return null;
+  const shared = planLimits.mcpCallsPerDay === SHARED_API_BUDGET;
+  return {
+    ...planLimits,
+    mcpCallsPerDay: shared ? planLimits.apiRequestsPerDay : planLimits.mcpCallsPerDay,
+    mcpDailyBudgetSharedWithRest: shared,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // 1. Generate src/config/products.generated.ts
@@ -39,8 +65,10 @@ const KEY_MAP = {
   enterprise: 'ENTERPRISE',
 };
 
+// Client bundles carry public plans only: a channel-only plan (offerChannel)
+// is sold by the server and must not ship its product id to the browser.
 const productEntries = Object.entries(PRODUCT_CATALOG)
-  .filter(([, e]) => e.dodoProductId)
+  .filter(([, e]) => e.dodoProductId && e.publicVisible)
   .map(([key, e]) => {
     const exportKey = KEY_MAP[key] || key.toUpperCase();
     return `  ${exportKey}: '${e.dodoProductId}',`;
@@ -76,7 +104,7 @@ const productIdsTs = `// AUTO-GENERATED from convex/config/productCatalog.ts
 /** Product IDs accepted by client-side analytics without loading checkout config. */
 export const DODO_PRODUCT_IDS: ReadonlySet<string> = new Set([
 ${Object.values(PRODUCT_CATALOG)
-  .filter((entry) => entry.dodoProductId)
+  .filter((entry) => entry.dodoProductId && entry.publicVisible)
   .map((entry) => `  '${entry.dodoProductId}',`)
   .join('\n')}
 ]);
@@ -140,7 +168,11 @@ for (const [tierGroup, entries] of tierGroups) {
   if (primary.highlightFeatures?.length) {
     tier.highlightFeatures = primary.highlightFeatures;
   }
-  tier.planLimits = primary.features.planLimits ?? null;
+  tier.planLimits = publicPlanLimits(primary.features.planLimits);
+  // The /pro comparison table reads these so its dashboard and export rows
+  // come from the catalog instead of hand-typed copy (-1 = unlimited).
+  tier.maxDashboards = primary.features.maxDashboards;
+  tier.dataExport = primary.features.dataExport === true;
   if (localeFeaturesByKey[localeKey]) {
     throw new Error(`[product-config] Duplicate pro locale tier key "${localeKey}" generated for public tier group "${tierGroup}".`);
   }
@@ -153,7 +185,7 @@ for (const [tierGroup, entries] of tierGroups) {
     }
   } else if (!primary.selfServe && primary.priceCents === 0) {
     tier.cta = 'Get Started';
-    tier.href = 'https://worldmonitor.app/dashboard';
+    tier.href = 'https://www.worldmonitor.app/dashboard';
   } else if (!primary.selfServe && primary.priceCents === null) {
     tier.cta = 'Contact Sales';
     tier.href = 'mailto:enterprise@worldmonitor.app';
@@ -217,7 +249,7 @@ function getDescription(tierGroup) {
     pro: 'Full intelligence dashboard',
     pro_business: 'The Pro dashboard, licensed for work',
     api_starter: 'Build internal tools on live intelligence data',
-    api_business: 'Launch your own product on WorldMonitor data',
+    api_business: 'Launch your own product on World Monitor data',
     enterprise: 'Custom solutions for organizations',
   };
   return descriptions[tierGroup] || '';

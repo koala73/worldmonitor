@@ -21,44 +21,87 @@ const DEFAULT_AUTHOR_ID = `${DEFAULT_AUTHOR_URL}#person`;
 
 const jsonLd = {
   "@context": "https://schema.org",
-  "@type": "Blog",
-  "@id": "https://www.worldmonitor.app/blog/#blog",
+  "@type": "CollectionPage",
+  "@id": "https://www.worldmonitor.app/blog/#webpage",
+  "url": "https://www.worldmonitor.app/blog/",
   "name": "World Monitor Blog",
   "description": "Evidence-led analysis and practical guides on real-time global intelligence, OSINT, geopolitics, markets, and the open-source tools behind World Monitor.",
-  "url": "https://www.worldmonitor.app/blog/",
   "inLanguage": "en-US",
-  "publisher": {
-    "@type": "Organization",
-    "@id": "https://www.worldmonitor.app/#organization",
-    "name": "World Monitor",
-    "url": "https://www.worldmonitor.app",
-    "logo": {
-      "@type": "ImageObject",
-      "url": "https://www.worldmonitor.app/favico/apple-touch-icon.png"
-    }
+  "isPartOf": {
+    "@id": "https://www.worldmonitor.app/#website"
   },
-  "blogPost": posts.map(post => {
-    const authorName = post.data.author || DEFAULT_AUTHOR;
-    const authorUrl = post.data.authorUrl || (authorName === DEFAULT_AUTHOR ? DEFAULT_AUTHOR_URL : undefined);
+  "publisher": {
+    "@id": "https://www.worldmonitor.app/#organization"
+  },
+  "speakable": {
+    "@type": "SpeakableSpecification",
+    "cssSelector": ["h1", ".subtitle"]
+  },
+  "breadcrumb": {
+    "@id": "https://www.worldmonitor.app/blog/#breadcrumb"
+  },
+  "mainEntity": {
+    "@type": "Blog",
+    "@id": "https://www.worldmonitor.app/blog/#blog",
+    "name": "World Monitor Blog",
+    "description": "Evidence-led analysis and practical guides on real-time global intelligence, OSINT, geopolitics, markets, and the open-source tools behind World Monitor.",
+    "url": "https://www.worldmonitor.app/blog/",
+    "inLanguage": "en-US",
+    "publisher": {
+      "@id": "https://www.worldmonitor.app/#organization"
+    },
+    "blogPost": posts.map(post => {
+      const authorName = post.data.author || DEFAULT_AUTHOR;
+      const authorUrl = post.data.authorUrl || (authorName === DEFAULT_AUTHOR ? DEFAULT_AUTHOR_URL : undefined);
 
-    return {
-      "@type": "BlogPosting",
-      "@id": `https://www.worldmonitor.app/blog/posts/${post.id}/#article`,
-      "headline": post.data.title,
-      "description": post.data.description,
-      "datePublished": post.data.pubDate.toISOString(),
-      ...(post.data.modifiedDate ? { "dateModified": post.data.modifiedDate.toISOString() } : {}),
-      "author": {
-        "@type": "Person",
-        "name": authorName,
-        ...(authorUrl ? { "url": authorUrl } : {}),
-        ...(authorName === DEFAULT_AUTHOR ? { "@id": DEFAULT_AUTHOR_ID } : {})
-      },
-      "url": `https://www.worldmonitor.app/blog/posts/${post.id}/`,
-      "image": post.data.heroImage ? `https://www.worldmonitor.app${post.data.heroImage}` : "https://www.worldmonitor.app/favico/og-image.png"
-    };
-  })
+      return {
+        "@type": "BlogPosting",
+        "@id": `https://www.worldmonitor.app/blog/posts/${post.id}/#article`,
+        "headline": post.data.title,
+        "description": post.data.description,
+        "datePublished": post.data.pubDate.toISOString(),
+        "dateModified": (post.data.modifiedDate ?? post.data.pubDate).toISOString(),
+        "author": {
+          "@type": "Person",
+          "name": authorName,
+          ...(authorUrl ? { "url": authorUrl } : {}),
+          ...(authorName === DEFAULT_AUTHOR ? { "@id": DEFAULT_AUTHOR_ID } : {})
+        },
+        "url": `https://www.worldmonitor.app/blog/posts/${post.id}/`,
+        "image": post.data.heroImage ? `https://www.worldmonitor.app${post.data.heroImage}` : "https://www.worldmonitor.app/favico/og-image.png"
+      };
+    })
+  }
 };
+
+const breadcrumbLd = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "@id": "https://www.worldmonitor.app/blog/#breadcrumb",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://www.worldmonitor.app/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Blog",
+      "item": "https://www.worldmonitor.app/blog/"
+    }
+  ]
+};
+const CARD_IMAGE_SIZES = '(max-width: 740px) calc(100vw - 3rem), 350px';
+const firstCover = coverWebpSources(posts[0]?.data.heroImage);
+const lcpPreload = firstCover?.avif && firstCover.avif640
+  ? { srcset: `${firstCover.avif640} 640w, ${firstCover.avif} 1200w`, sizes: CARD_IMAGE_SIZES, type: 'image/avif' }
+  : firstCover
+    ? { srcset: `${firstCover.webp640} 640w, ${firstCover.webp} 1200w`, sizes: CARD_IMAGE_SIZES, type: 'image/webp' }
+    : posts[0]?.data.heroImage
+      ? { href: posts[0].data.heroImage }
+      : undefined;
 ---
 
 <Base
@@ -66,6 +109,8 @@ const jsonLd = {
   description="Evidence-led analysis and practical guides on real-time global intelligence, OSINT, geopolitics, markets, and the open-source tools behind World Monitor."
   metaTitle="World Monitor Blog | Intelligence & OSINT"
   jsonLd={jsonLd}
+  breadcrumbLd={breadcrumbLd}
+  preloadImage={lcpPreload}
 >
   <div class="blog-hero">
     <div class="badge">
@@ -79,33 +124,45 @@ const jsonLd = {
   </div>
   <div class="blog-list">
     <div class="post-grid">
-      {posts.map((post) => {
+      {posts.map((post, index) => {
         const cover = coverWebpSources(post.data.heroImage);
+        const isFirstCard = index === 0;
+        const isAboveFold = index < 3;
         return (
         <a href={`/blog/posts/${post.id}/`} class:list={['post-card', { pinned: post.data.pinned }]}>
           {post.data.heroImage && (
             <picture>
+              {cover?.avif && cover.avif640 && (
+                <source
+                  type="image/avif"
+                  srcset={`${cover.avif640} 640w, ${cover.avif} 1200w`}
+                  sizes={CARD_IMAGE_SIZES}
+                />
+              )}
               {cover && (
                 <source
                   type="image/webp"
                   srcset={`${cover.webp640} 640w, ${cover.webp} 1200w`}
-                  sizes="(max-width: 740px) calc(100vw - 3rem), 350px"
+                  sizes={CARD_IMAGE_SIZES}
                 />
               )}
               <img
                 src={post.data.heroImage}
                 alt={post.data.title}
                 class="post-card-img"
-                loading="lazy"
+                loading={isAboveFold ? 'eager' : 'lazy'}
+                fetchpriority={isFirstCard ? 'high' : undefined}
+                decoding="async"
                 width="600"
                 height="315"
               />
             </picture>
           )}
-          <div class="tag">
-            {post.data.pinned && <span class="pin">Pinned</span>}
-            {post.data.audience}
-          </div>
+          {post.data.pinned && (
+            <div class="tag">
+              <span class="pin">Pinned</span>
+            </div>
+          )}
           <h2>{post.data.title}</h2>
           <p>{post.data.description}</p>
           <div class="meta">

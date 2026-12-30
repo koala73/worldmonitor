@@ -35,10 +35,10 @@ const techCluster: ClusteredEvent = {
 };
 
 describe('late-mounted hub activity hydration', () => {
-  it('hydrates a geopolitical hub panel from retained clusters', () => {
+  it('hydrates a geopolitical hub panel from retained clusters', async () => {
     let activities: unknown[] | undefined;
 
-    hydrateGeoHubPanelFromClusters({
+    await hydrateGeoHubPanelFromClusters({
       setActivities: (next) => { activities = next; },
     }, [geoCluster]);
 
@@ -63,7 +63,7 @@ describe('late-mounted hub activity hydration', () => {
     let geoCalls = 0;
     let techCalls = 0;
 
-    hydrateGeoHubPanelFromClusters({ setActivities: () => { geoCalls++; } }, []);
+    await hydrateGeoHubPanelFromClusters({ setActivities: () => { geoCalls++; } }, []);
     await hydrateTechHubPanelFromClusters({ setActivities: () => { techCalls++; } }, []);
 
     assert.equal(geoCalls, 0);
@@ -74,7 +74,7 @@ describe('late-mounted hub activity hydration', () => {
     let geoActivities: unknown[] | undefined;
     let techActivities: unknown[] | undefined;
 
-    hydrateGeoHubPanelFromClusters({ setActivities: (next) => { geoActivities = next; } }, [], { allowEmpty: true });
+    await hydrateGeoHubPanelFromClusters({ setActivities: (next) => { geoActivities = next; } }, [], { allowEmpty: true });
     await hydrateTechHubPanelFromClusters({ setActivities: (next) => { techActivities = next; } }, [], { allowEmpty: true });
 
     assert.deepEqual(geoActivities, []);
@@ -156,12 +156,12 @@ describe('late-mounted hub activity wiring', () => {
 
     assert.match(
       source,
-      /this\.ctx\.latestClusters = mlWorker\.isAvailable\n\s*\? await clusterNewsHybrid\(this\.ctx\.allNews\)\n\s*: await analysisWorker\.clusterNews\(this\.ctx\.allNews\);\n(?:\s*\/\/[^\n]*\n)*\s*this\.ctx\.clustersSettled = true;/,
+      /const \{ clusters \} = await this\.clusterNewsForGeneration\(this\.ctx\.allNews, generation\);\n\s*if \(!this\.isCurrentNewsLoad\(generation\)\) return;\n\s*this\.ctx\.latestClusters = clusters;\n(?:\s*\/\/[^\n]*\n)*\s*this\.ctx\.clustersSettled = true;/,
       'clustersSettled must be set immediately after the clustering assignment, never before it',
     );
     assert.doesNotMatch(
       source,
-      /this\.ctx\.clustersSettled = true;[\s\S]{0,200}?this\.ctx\.latestClusters = mlWorker\.isAvailable/,
+      /this\.ctx\.clustersSettled = true;[\s\S]{0,200}?clusterNewsForGeneration/,
       'clustersSettled must not be set ahead of the clustering pass it describes',
     );
   });

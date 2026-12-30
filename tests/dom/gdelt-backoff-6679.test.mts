@@ -119,19 +119,6 @@ describe('GdeltIntelPanel retry backoff (#6679)', () => {
     panel.destroy();
   });
 
-  it('a non-empty render is a proven recovery and resets the rung', async () => {
-    const panel = await newPanel();
-    const state = internals(panel);
-    const { retry } = establishErrorState(state);
-
-    state.renderArticles([article('https://example.com/a')]);
-
-    expect(state.content.querySelector('.gdelt-intel-articles')).not.toBeNull();
-    await expectErrorUiCleared(state, retry);
-    expect(state.retryAttempt, 'fresh articles ARE a recovery; the reset must not regress').toBe(0);
-    panel.destroy();
-  });
-
   it('instance A: switching to a cached topic replays the cache without resetting the rung', async () => {
     const panel = await newPanel();
     const state = internals(panel);

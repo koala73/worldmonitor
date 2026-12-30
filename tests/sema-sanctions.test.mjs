@@ -10,11 +10,11 @@ import {
   SEMA_INGEST_ERROR_CODE,
   SEMA_MAX_BYTES,
   SEMA_SOURCE,
-  SEMA_XML_URL,
+  SEMA_JSON_URL,
   SANCTIONS_MAX_CONTENT_AGE_MIN,
   SANCTIONS_SOURCE_VERSION,
   buildSanctionsMergeSnapshot,
-  fetchSemaXml,
+  fetchSemaJson,
   ingestSemaEntries,
   mergeSanctionEntries,
   ofacRegistrationToIdentifier,
@@ -31,6 +31,7 @@ const fixtureXml = readFileSync(
   new URL('./fixtures/sema-lmes-slice.xml', import.meta.url),
   'utf8',
 );
+const fixtureJson = readFileSync(new URL('./fixtures/sema-table-slice.json', import.meta.url), 'utf8');
 const parseSrc = readFileSync(
   new URL('../scripts/_sema-sanctions.mjs', import.meta.url),
   'utf8',
@@ -138,6 +139,44 @@ describe('SEMA bilingual field tags (Global Affairs Canada 2026-08 rename)', () 
   });
 });
 
+describe('SEMA source identity validation', () => {
+  // First two records from the official XML on 2026-09-24. Column values
+  // shifted under unrelated tags; a nonempty name alone is not a valid row.
+  const malformedXml = readFileSync(new URL('./fixtures/sema-lmes-malformed-slice.xml', import.meta.url), 'utf8');
+  const ingest = (text) => {
+    try { return { ...parseSemaXml(text), error: null }; }
+    catch (err) { return { records: [], publishedAtMs: 0, error: err.message }; }
+  };
+
+  it('rejects the malformed live source instead of publishing fabricated identities', async () => {
+    const result = await ingest(malformedXml);
+    assert.equal(result.error, 'SEMA_INVALID_RECORD');
+    assert.deepEqual(result.records, []);
+    assert.equal(result.publishedAtMs, 0);
+    assert.deepEqual(sanctionsSemaHealthMeta(result.error), {
+      sourceState: 'error', errorCode: SEMA_INGEST_ERROR_CODE,
+    });
+  });
+
+  it('rejects the whole source when any row lacks country or item identity', async () => {
+    for (const tag of ['Country-Pays', 'Item-NumeroDarticle']) {
+      const incomplete = SEMA_BILINGUAL_XML.replace(new RegExp(`<${tag}>[^<]*</${tag}>`), `<${tag}> </${tag}>`);
+      const result = await ingest(incomplete);
+      assert.equal(result.error, 'SEMA_INVALID_RECORD', tag);
+      assert.deepEqual(result.records, [], 'valid neighboring rows must not authorize a partial source');
+    }
+  });
+
+  it('keeps identity-valid undated records without inventing a content clock', async () => {
+    const undated = SEMA_BILINGUAL_XML.replace(/<DateOfListing-DateDinscription>[^<]*<\/DateOfListing-DateDinscription>/g, '');
+    const result = await ingest(undated);
+    assert.equal(result.error, null);
+    assert.equal(result.records.length, 3);
+    assert.equal(result.publishedAtMs, 0);
+    assert.equal(sanctionsListContentMeta({ datasetDate: result.publishedAtMs }), null);
+  });
+});
+
 describe('SEMA fixture parse', () => {
   it('maps individuals, entities, ships, aliases, IMO, and publication dates', () => {
     const { records, publishedAtMs } = parseSemaXml(fixtureXml);
@@ -149,6 +188,7 @@ describe('SEMA fixture parse', () => {
     assert.equal(person.entityType, 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL');
     assert.deepEqual(person._aliases, ['Aliaksei Aleksin']);
     assert.deepEqual(person.countryCodes, []);
+    assert.deepEqual(person._targetCountryCodes, ['BY']);
     assert.equal(person.programs[0], 'SEMA');
     assert.match(person.note, /Belarus/);
     assert.equal(person._regime, 'Belarus');
@@ -274,6 +314,13 @@ describe('dedup identity is not unique-name', () => {
     assert.ok(row.sourceLists.includes('SDN'));
     assert.ok(row.sourceLists.includes(SEMA_SOURCE));
     assert.equal(row.id, 'SDN:2');
+  });
+
+  it('keeps OFAC alias order through the merge so the bounded screening index holds the leading aliases', () => {
+    const ofac = { id: 'SDN:3', name: 'VTB Bank', sourceLists: ['SDN'], programs: ['SDN'], _aliases: ['Банк ВТБ', 'Bank VTB', 'Acme Bank Ltd'], _identifiers: [] };
+    const sema = { id: 'sema-ca:vtb:1', name: 'ACME BANK LTD', sourceLists: [SEMA_SOURCE], programs: ['SEMA'], _aliases: ['Alpha Bank Ltd'], _identifiers: [] };
+    const [row] = mergeSanctionEntries({ ofac: [ofac], sema: [sema] });
+    assert.deepEqual(row._aliases, ['Банк ВТБ', 'Bank VTB', 'Acme Bank Ltd', 'Alpha Bank Ltd', 'ACME BANK LTD']);
   });
 
   it('does not let a single-token alias absorb a distinct designation', () => {
@@ -447,19 +494,7 @@ describe('one list failing does not empty the panel', () => {
     assert.ok(merged.every((row) => row.sourceLists.includes(SEMA_SOURCE)));
   });
 
-  it('seeder catches each list independently and only throws when every list failed', () => {
-    assert.match(seedSrc, /SEMA fetch failed/);
-    assert.match(seedSrc, /all sanctions lists failed/);
-    assert.match(seedSrc, /mergeSanctionEntries/);
-    assert.match(seedSrc, /ingestSemaEntries/);
-    assert.match(seedSrc, /semaError/);
-    assert.match(seedSrc, /sanctionsSemaHealthMeta/);
-    const fnStart = seedSrc.indexOf('async function fetchSanctionsPressure()');
-    const fnEnd = seedSrc.indexOf('\nfunction validate(');
-    const body = seedSrc.slice(fnStart, fnEnd);
-    assert.match(body, /try \{/);
-    assert.match(body, /semaEntries/);
-  });
+
 });
 
 describe('byte cap, allowlist, cache key, UA, redirect', () => {
@@ -470,20 +505,20 @@ describe('byte cap, allowlist, cache key, UA, redirect', () => {
     assert.match(parseSrc, /SEMA_MAX_BYTES = 8 \* 1024 \* 1024/);
   });
 
-  it('allowlists www.international.gc.ca and uses the XML URL as the cache key', () => {
+  it('allowlists www.international.gc.ca and uses the official JSON URL as the cache key', () => {
     assert.equal(SEMA_HOST, 'www.international.gc.ca');
-    assert.equal(SEMA_XML_URL, 'https://www.international.gc.ca/world-monde/assets/office_docs/international_relations-relations_internationales/sanctions/sema-lmes.xml');
-    assert.equal(SEMA_CACHE_KEY, SEMA_XML_URL);
-    assert.match(seedSrc, /SEMA_CACHE_KEY|SEMA_XML_URL|fetchSemaEntries|ingestSemaEntries/);
+    assert.equal(SEMA_JSON_URL, 'https://www.international.gc.ca/world-monde/assets/office_docs/international_relations-relations_internationales/sanctions/sanctions-consolidated-list-eng.json');
+    assert.equal(SEMA_CACHE_KEY, SEMA_JSON_URL);
+    assert.match(seedSrc, /SEMA_CACHE_KEY|SEMA_JSON_URL|fetchSemaEntries|ingestSemaEntries/);
   });
 
   it('rejects untrusted hosts and asks fetch to error on redirects', async () => {
     await assert.rejects(
-      () => fetchSemaXml('https://evil.example/sema.xml'),
+      () => fetchSemaJson('https://evil.example/sema.xml'),
       /UNTRUSTED_SOURCE_HOST/,
     );
     await assert.rejects(
-      () => fetchSemaXml('http://www.international.gc.ca/sema.xml'),
+      () => fetchSemaJson('http://www.international.gc.ca/sema.xml'),
       /UNTRUSTED_SOURCE_HOST/,
     );
 
@@ -493,10 +528,10 @@ describe('byte cap, allowlist, cache key, UA, redirect', () => {
       return {
         ok: true,
         headers: { get: () => null },
-        text: async () => fixtureXml,
+        text: async () => fixtureJson,
       };
     };
-    await fetchSemaXml(SEMA_XML_URL, { fetchFn });
+    await fetchSemaJson(SEMA_JSON_URL, { fetchFn });
     assert.equal(seen.opts.redirect, 'error');
     assert.ok(seen.opts.signal);
     assert.match(seen.opts.headers['User-Agent'], /Mozilla/);
@@ -512,7 +547,7 @@ describe('byte cap, allowlist, cache key, UA, redirect', () => {
       text: async () => '<data-set/>',
     });
     await assert.rejects(
-      () => fetchSemaXml(SEMA_XML_URL, { fetchFn, maxBytes: SEMA_MAX_BYTES }),
+      () => fetchSemaJson(SEMA_JSON_URL, { fetchFn, maxBytes: SEMA_MAX_BYTES }),
       /RESPONSE_TOO_LARGE/,
     );
   });
@@ -539,7 +574,7 @@ describe('content-age comes from publication date, not Date.now()/fetchedAt', ()
 
 describe('seeder merge, health, railway, no new surface', () => {
   it('does not import the seeder entrypoint from this test file', () => {
-    assert.doesNotMatch(testSrc, /from ['\"]\.\.\/scripts\/seed-sanctions-pressure\.mjs['\"]/);
+    assert.doesNotMatch(testSrc, /from ['"]\.\.\/scripts\/seed-sanctions-pressure\.mjs['"]/);
   });
 
   it('does not add an ais-relay Canada loop or a new panel/proto', () => {
@@ -547,7 +582,7 @@ describe('seeder merge, health, railway, no new surface', () => {
     assert.doesNotMatch(seedSrc, /ais-relay/);
     assert.doesNotMatch(seedSrc, /SanctionsPressurePanel/);
     assert.doesNotMatch(parseSrc, /proto\/worldmonitor/);
-    assert.equal(SANCTIONS_SOURCE_VERSION, 'ofac-sls-advanced-xml+sema-ca-v3');
+    assert.equal(SANCTIONS_SOURCE_VERSION, 'ofac-sls-advanced-xml+eu-fsf-xml+uk-fcdo-xml+un-sc-xml+sema-ca-json-v5');
     assert.match(seedSrc, /sourceVersion:\s*SANCTIONS_SOURCE_VERSION/);
   });
 
@@ -647,15 +682,55 @@ describe('SEMA does not self-merge', () => {
   });
 });
 
-describe('SEMA Country is regulation, not nationality', () => {
-  it('leaves countryCodes empty and stores the regime on the note/program', () => {
+describe('SEMA Country is the target state of its regulation, not nationality', () => {
+  it('stores regulation targets separately from country evidence and keeps the regime on the note', () => {
     const { records } = parseSemaXml(fixtureXml);
-    assert.ok(records.every((row) => row.countryCodes.length === 0));
-    assert.ok(records.every((row) => row.countryNames.length === 0));
     const russia = records.find((row) => row.name === 'STREIT Group');
+    assert.deepEqual(russia.countryCodes, []);
+    assert.deepEqual(russia.countryNames, []);
+    assert.deepEqual(russia._targetCountryCodes, ['RU']);
+    assert.deepEqual(russia._targetCountryNames, ['Russia']);
     assert.equal(russia._regime, 'Russia');
     assert.match(russia.note, /^Russia/);
     assert.equal(russia.programs[0], 'SEMA');
+  });
+
+  it('leaves vessels and the regimes that protect the named state unattributed', () => {
+    const record = (country, name, imo = '', shipType = '') => `<record><Country>${country}</Country><EntityOrShip>${name}</EntityOrShip><TitleOrShip>${shipType}</TitleOrShip><ShipIMONumber>${imo}</ShipIMONumber><Schedule>1</Schedule><Item>${name.length}</Item><DateOfListing>2024-01-01</DateOfListing></record>`;
+    const { records } = parseSemaXml(`<data-set>
+      ${record('Russia / Russie', 'Shadow Tanker', '9118355', 'Oil Tanker')}
+      ${record('Russia / Russie', 'Unnumbered Carrier', '', 'Bulk Carrier')}
+      ${record('Ukraine / Ukraine', 'Donbas Militia')}
+      ${record('Moldova / Moldova', 'Chisinau Front')}
+      ${record('Myanmar (Burma) / Myanmar (Birmanie)', 'Burma Gems Ltd')}
+    </data-set>`);
+    assert.deepEqual(records.map((row) => row.countryCodes), [[], [], [], [], []]);
+    assert.deepEqual(records.map((row) => row._targetCountryCodes), [[], [], [], [], ['MM']]);
+    assert.deepEqual(records.slice(0, 2).map((row) => row.entityType), ['SANCTIONS_ENTITY_TYPE_VESSEL', 'SANCTIONS_ENTITY_TYPE_VESSEL'],
+      'a ship type marks a vessel without an IMO number');
+    assert.equal(records[4].entityType, 'SANCTIONS_ENTITY_TYPE_ENTITY');
+  });
+
+  it('keeps an OFAC address over the SEMA target state when the records merge', () => {
+    const ofac = { id: 'SDN:1', name: 'Shared Trading LLC', entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+      countryCodes: ['AE'], countryNames: ['United Arab Emirates'], programs: ['RUSSIA-EO14024'], sourceLists: ['SDN'],
+      effectiveAt: '0', isNew: false, _aliases: [], _identifiers: [] };
+    const [semaRow] = parseSemaXml('<record><Country>Russia</Country><EntityOrShip>Shared Trading LLC</EntityOrShip><Schedule>1</Schedule><Item>9</Item></record>').records;
+    const merged = mergeSanctionEntries({ ofac: [ofac], sema: [semaRow] });
+    assert.equal(merged.length, 1);
+    assert.deepEqual(merged[0].countryCodes, ['AE']);
+    assert.deepEqual(merged[0]._targetCountryCodes, ['RU']);
+    const noAddress = mergeSanctionEntries({ ofac: [{ ...ofac, countryCodes: [], countryNames: [] }], sema: [semaRow] });
+    assert.deepEqual(noAddress[0].countryCodes, [], 'a target must never fill a missing OFAC address');
+  });
+
+  it('separates target-state attribution in retained pre-fix SEMA snapshots without mutating them', () => {
+    const legacy = { ...parseSemaXml(fixtureXml).records.find(row => row.name === 'STREIT Group'),
+      countryCodes: ['RU'], countryNames: ['Russia'] };
+    const [merged] = mergeSanctionEntries({ sema: [legacy] });
+    assert.deepEqual(merged.countryCodes, []);
+    assert.deepEqual(merged._targetCountryCodes, ['RU']);
+    assert.deepEqual(legacy.countryCodes, ['RU']);
   });
 
   it('tags JVCFOR, Hamas, and Settler as their own programs, not SEMA', () => {
@@ -671,7 +746,7 @@ describe('SEMA Country is regulation, not nationality', () => {
 </data-set>`);
     assert.deepEqual(records.map((row) => row.programs[0]), ['JVCFOR', 'HAMAS', 'SETTLER']);
     assert.ok(records.every((row) => !row.programs.includes('SEMA')));
-    assert.ok(records.every((row) => row.countryCodes.length === 0));
+    assert.ok(records.every((row) => row.countryCodes.length === 0), 'thematic regimes name no state');
   });
 });
 
@@ -686,7 +761,7 @@ describe('UI and seed surface SEMA beside OFAC', () => {
     assert.match(panelSrc, /semaError/);
     assert.match(panelSrc, /summary\.sema/);
     assert.match(panelSrc, /sourceLists/);
-    assert.match(localeEn, /Source: OFAC · GAC SEMA/);
+    assert.match(localeEn, /Source: Office of Foreign Assets Control.*GAC SEMA/);
     assert.match(localeEn, /"sema": "SEMA"/);
     assert.match(serviceSrc, /semaCount/);
     assert.match(serviceSrc, /semaError/);
@@ -735,7 +810,7 @@ describe('SEMA failure stays visible when OFAC succeeds', () => {
       fetchFn: async () => ({
         ok: true,
         headers: { get: () => null },
-        text: async () => '<data-set></data-set>',
+        text: async () => JSON.stringify({ data: [] }),
       }),
     });
     assert.equal(empty.error, SEMA_EMPTY_ERROR);
@@ -751,7 +826,7 @@ describe('SEMA failure stays visible when OFAC succeeds', () => {
       fetchFn: async () => ({
         ok: true,
         headers: { get: () => null },
-        text: async () => fixtureXml,
+        text: async () => fixtureJson,
       }),
     });
     assert.equal(healthy.error, null);
@@ -764,7 +839,7 @@ describe('SEMA failure stays visible when OFAC succeeds', () => {
 
     assert.match(seedSrc, /ingestSemaEntries/);
     assert.match(seedSrc, /semaError/);
-    assert.match(seedSrc, /sanctionsSemaHealthMeta/);
+    assert.match(seedSrc, /sourceHealth/);
     assert.match(seedSrc, /freshnessMetaPatch/);
     assert.match(healthSrc, /sourceDegraded/);
     assert.match(seedHealthSrc, /sourceError/);
@@ -772,57 +847,4 @@ describe('SEMA failure stays visible when OFAC succeeds', () => {
   });
 });
 
-describe('SEMA outage must not delete the last-good Canadian cohort', () => {
-  // The failure this closes: a SEMA fetch error left semaEntries empty while the
-  // OFAC half still succeeded, so the run COMPLETED and overwrote the canonical
-  // key with an OFAC-only merge. Every Canadian designation vanished from the
-  // published list until GAC recovered. preserveKeys does not help — it is the
-  // whole-seed-failure cohort, and this run does not fail.
-  //
-  // sanctionsSemaHealthMeta already made the failure visible; visibility does not
-  // put the entries back. These pin the carry-forward itself.
-
-  it('re-reads the canonical key and keeps the sema-ca entries when SEMA errors', () => {
-    // The read has to be of the CANONICAL key, not the state key: the state key
-    // holds ids for isNew diffing, not the entries themselves.
-    const carryBlock = /if \(semaError\) \{[\s\S]*?\} else \{/.exec(seedSrc);
-    assert.ok(carryBlock, 'the SEMA error branch must exist');
-    assert.match(carryBlock[0], /verifySeedKey\(CANONICAL_KEY\)/);
-    assert.match(carryBlock[0], /sourceLists[\s\S]*?includes\(SEMA_SOURCE\)/);
-    assert.match(carryBlock[0], /semaEntries = carried/);
-  });
-
-  it('filters the carried cohort by sourceLists, the field that survives publication', () => {
-    // _regime is stripped by the public transform, so it cannot identify a
-    // carried entry. sourceLists is not stripped — depending on _regime here
-    // would silently carry nothing.
-    assert.match(seedSrc, /const \{ _aliases, _identifiers, _publishedAt, _regime, \.\.\.publicEntry \}/);
-    assert.equal(
-      /verifySeedKey\(CANONICAL_KEY\)[\s\S]{0,400}?_regime/.test(seedSrc),
-      false,
-      'carry-forward must not filter on a field the public transform removes',
-    );
-  });
-
-  it('keeps the failure loud while carrying data forward', () => {
-    // Carrying last-good must not launder the outage into a healthy read. The
-    // afterPublish patch still reports sourceState error for the same run.
-    assert.match(seedSrc, /sanctionsSemaHealthMeta\(data\.semaError\)/);
-    assert.match(seedSrc, /freshnessMetaPatch: semaHealth/);
-    const meta = sanctionsSemaHealthMeta('GAC 503');
-    assert.equal(meta.sourceState, 'error');
-  });
-
-  it('does not carry anything forward on a healthy SEMA run', () => {
-    // The carry-forward lives inside the error branch only. If it ran
-    // unconditionally, a recovered SEMA list would be unioned with stale
-    // entries and delistings would never take effect.
-    const elseBlock = /\} else \{\s*console\.log\(`  SEMA:/.exec(seedSrc);
-    assert.ok(elseBlock, 'the success branch must remain a plain log');
-    assert.equal(
-      /else \{[\s\S]{0,200}?verifySeedKey\(CANONICAL_KEY\)/.test(seedSrc),
-      false,
-      'a successful SEMA fetch must replace the cohort, not union with last-good',
-    );
-  });
-});
+// Complete producer retention and health behavior is exercised in sanctions-source-lifecycle.test.mjs.

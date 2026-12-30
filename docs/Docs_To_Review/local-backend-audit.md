@@ -1,3 +1,5 @@
+> **Superseded (2026-09).** This is the pre-sebuf draft of the parity matrix and cites more than ten files that have since been deleted. It is kept for history only. The maintained desktop route-coverage baseline is [`docs/desktop-parity-matrix.md`](../desktop-parity-matrix.md) (#5902).
+
 # Local backend parity matrix (desktop sidecar)
 
 This matrix tracks desktop parity by mapping `src/services/*.ts` consumers to `api/*.js` handlers and classifying each feature as:
@@ -16,7 +18,7 @@ This matrix tracks desktop parity by mapping `src/services/*.ts` consumers to `a
 
 | Priority | Feature / Panel | Service source(s) (`src/services/*.ts`) | API route(s) | API handler(s) (`api/*.js`) | Classification | Closure status |
 |---|---|---|---|---|---|---|
-| P1 | LiveNewsPanel | `src/services/live-news.ts` | `/api/youtube/live` | `api/youtube/live.js` | Fully local | ✅ Local endpoint available; channel-level video fallback already implemented. |
+| P1 | LiveNewsPanel | `src/services/live-video/session.ts` | `/api/youtube-embed` (sidecar player), `/api/youtube/live` (names a video added in channel management) | `src-tauri/sidecar/local-api-server.mjs`, `api/youtube/live.js` | Fully local | ✅ Each channel plays its broadcaster HLS stream or verified YouTube streams through the local sidecar player, in catalog order, and says why when none is live. |
 | P1 | MonitorPanel | _None (panel-local keyword matching)_ | _None_ | _None_ | Fully local | ✅ Client-side only (no backend dependency). |
 | P1 | StrategicRiskPanel cached overlays | `src/services/cached-risk-scores.ts` | `/api/risk-scores` | `api/risk-scores.js` | Requires user-provided API key | ✅ Explicit fallback: panel continues with local aggregate scoring when cache feed is unavailable. |
 | P1 | Map layers (conflicts, outages, AIS, military flights) | `src/services/conflicts.ts`, `src/services/outages.ts`, `src/services/ais.ts`, `src/services/military-flights.ts` | `/api/acled-conflict`, `/api/cloudflare-outages`, `/api/ais-snapshot`, desktop-product-only `/api/opensky` | `api/acled-conflict.js`, `api/cloudflare-outages.js`, `api/ais-snapshot.js`, `api/opensky.js` | Requires product authentication | ✅ Explicit fallback: unavailable feeds are disabled while map rendering remains active for local/static layers. |

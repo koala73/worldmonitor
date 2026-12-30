@@ -103,17 +103,16 @@ function isProviderQuotaFailure(error: unknown): boolean {
     );
 }
 
-async function reserveProviderWork(request: Request | undefined): Promise<{ rollback: () => Promise<void> } | null> {
+async function reserveProviderWork(request: Request | undefined): Promise<void> {
   const userId = backtestStockQuotaUserId(request);
   // Operator enterprise keys have no user id; the 60/min fail-closed route
   // policy remains the bound. Identified callers must prove a reservation.
-  if (!userId) return null;
+  if (!userId) return;
   const reservation = await reserveBacktestStockProviderQuota({
     userId,
     pipeline: (cmds) => runRedisPipeline(cmds, true),
   });
   if (!reservation.ok) throwProviderQuotaFailure(reservation);
-  return reservation;
 }
 
 function round(value: number, digits = 2): number {
@@ -124,7 +123,7 @@ function compareByAnalysisAtDesc<T extends { analysisAt: number }>(a: T, b: T): 
   return (b.analysisAt || 0) - (a.analysisAt || 0);
 }
 
-function simulateEvaluation(
+export function simulateEvaluation(
   analysis: AnalyzeStockResponse,
   forwardBars: Candle[],
 ): BacktestStockEvaluation | null {
@@ -136,7 +135,8 @@ function simulateEvaluation(
   const takeProfit = analysis.takeProfit;
   if (!entryPrice || !stopLoss || !takeProfit) return null;
 
-  let exitPrice = forwardBars[forwardBars.length - 1]?.close ?? entryPrice;
+  const windowClose = forwardBars[forwardBars.length - 1]?.close ?? entryPrice;
+  let exitPrice = windowClose;
   let outcome = 'window_close';
 
   for (const bar of forwardBars) {
@@ -178,7 +178,7 @@ function simulateEvaluation(
     entryPrice: round(entryPrice),
     exitPrice: round(exitPrice),
     simulatedReturnPct: round(simulatedReturnPct),
-    directionCorrect: simulatedReturnPct > 0,
+    directionCorrect: direction === 'long' ? round(windowClose) > entryPrice : round(windowClose) < entryPrice,
     outcome,
     stopLoss: round(stopLoss),
     takeProfit: round(takeProfit),
@@ -263,14 +263,19 @@ export const backtestStock: MarketServiceHandler['backtestStock'] = async (
   const evalWindowDays = Math.max(3, Math.min(30, req.evalWindowDays || DEFAULT_WINDOW_DAYS));
   const cacheKey = stockBacktestCacheKey(symbol, evalWindowDays);
 
-  let definitiveInvalidSymbol = false;
   const computeBacktest = async (): Promise<BacktestStockResponse | null> => {
     const historyOutcome = await fetchYahooHistoryOutcome(symbol);
-    if (historyOutcome.status === 'invalid-symbol') {
-      definitiveInvalidSymbol = true;
-      return null;
+    if (historyOutcome.status === 'invalid-symbol') return null;
+    // A transient Yahoo failure (network/5xx/parse) must not become a cached
+    // negative: returning null writes the 120s NEG_SENTINEL, which serves
+    // `available: false` to every caller for the whole window. Throwing keeps
+    // it out of Redis because this route sets `cacheFetcherErrors: false`
+    // (that flag only covers thrown errors, not null returns). Only a
+    // definitive invalid-symbol or insufficient-history result may be
+    // negatively cached.
+    if (historyOutcome.status !== 'success') {
+      throw new Error(`[backtestStock] Yahoo history unavailable for ${symbol}`);
     }
-    if (historyOutcome.status !== 'success') return null;
     const history = historyOutcome.history;
     if (history.candles.length < MIN_REQUIRED_BARS) return null;
 
@@ -310,7 +315,7 @@ export const backtestStock: MarketServiceHandler['backtestStock'] = async (
     const response: BacktestStockResponse = {
       available: true,
       symbol,
-      name: req.name || symbol,
+      name: symbol,
       display: symbol,
       currency: history.currency || 'USD',
       evalWindowDays,
@@ -322,7 +327,7 @@ export const backtestStock: MarketServiceHandler['backtestStock'] = async (
       cumulativeSimulatedReturnPct: round(cumulativeSimulatedReturnPct),
       latestSignal: latest.signal,
       latestSignalScore: round(latest.signalScore),
-      summary: `Validated ${actionableEvaluations} technical-only signal records over ${evalWindowDays} trading days with ${round(winRate)}% win rate and ${round(avgSimulatedReturnPct)}% average simulated return. Point-in-time fundamentals are not included.`,
+      summary: `Validated ${actionableEvaluations} technical-only signal records, each scored over the next ${evalWindowDays} trading days, with ${round(winRate)}% win rate and ${round(avgSimulatedReturnPct)}% average simulated return. Point-in-time fundamentals are not included.`,
       generatedAt: new Date().toISOString(),
       evaluations: evaluations.slice(0, MAX_EVALUATIONS),
       engineVersion: STOCK_BACKTEST_ENGINE_VERSION,
@@ -332,7 +337,6 @@ export const backtestStock: MarketServiceHandler['backtestStock'] = async (
     return response;
   };
 
-  const quotaHold: { reservation: { rollback: () => Promise<void> } | null } = { reservation: null };
   try {
     const result = await cachedFetchJsonWithMeta<BacktestStockResponse>(
       cacheKey,
@@ -340,8 +344,11 @@ export const backtestStock: MarketServiceHandler['backtestStock'] = async (
       async () => {
         // Reserve only once this isolate is the fetch leader. Cache hits and
         // in-flight followers never enter the fetcher, so they cannot 429 a
-        // same-symbol stampede near the daily cap.
-        quotaHold.reservation = await reserveProviderWork(ctx.request);
+        // same-symbol stampede near the daily cap. The unit is never refunded:
+        // it pays for the Yahoo attempt, not a useful answer. Refunding
+        // invalid-symbol or unavailable answers let one account rotate made-up
+        // symbols at the route cap all day with its counter at zero.
+        await reserveProviderWork(ctx.request);
         return computeBacktest();
       },
       120,
@@ -355,22 +362,9 @@ export const backtestStock: MarketServiceHandler['backtestStock'] = async (
         isCallerLocalError: isProviderQuotaFailure,
       },
     );
-    if (quotaHold.reservation && (definitiveInvalidSymbol || result.source !== 'fresh' || !result.leader)) {
-      await quotaHold.reservation.rollback();
-    }
-    // `name` is a caller-supplied display label, not part of the computation,
-    // which is why it is deliberately absent from `cacheKey` — two callers
-    // watching one ticker should share a single Yahoo fetch. But the shared
-    // BODY carries whichever label populated the entry first, so without this
-    // re-stamp caller B gets caller A's spelling echoed back. Custom watchlist
-    // entries make differing names for one symbol reachable in production.
-    // Same `req.name || symbol` rule the fresh-compute and unavailable paths
-    // use, so a caller's echo never depends on who warmed the cache.
+    // Shared records use the symbol; caller display names belong only in this response.
     if (result.data) return { ...result.data, name: req.name || symbol };
   } catch (err) {
-    if (quotaHold.reservation) {
-      await quotaHold.reservation.rollback();
-    }
     if (err instanceof ApiError) throw err;
     console.warn(`[backtestStock] ${symbol} failed:`, (err as Error).message);
   }

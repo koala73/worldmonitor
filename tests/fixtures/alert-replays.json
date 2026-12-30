@@ -1,0 +1,1003 @@
+{
+  "_doc": "Recorded alert incidents replayed by tests/alert-replay.test.mts (#10976) through the code production runs (tests/helpers/alert-replay-harness.mts): the digest's publisher coverage and served item, the relay's candidate map, cross-wording check, alert publish and score, and the notification relay's rule gates and reworded-repeat check (#10916), wording by wording in seenAt order. Each edition has one realtime subscriber: an alert that reaches it becomes a repeat-check anchor for it, and a later wording the judge calls a repeat of one is skipped for it (repeatOf). Each wording is one row of shadow:score-log:v5 as production queued it, or, where the score log no longer holds it, the relay's '[Classify] alert latency' line, with each value it does not give named in a *From field: feed name (source), classifier label, edition (variant), publisher timestamp, queue time (seenAt), the digest build's corroboration count and the logged score (observedScore, the production record). originPublisher is the Google News <source> element: originPublisherFrom google-news-rss means a Google News search on the exact headline returned that element on 2026-11-26; title-suffix means the item is no longer listed and the value is the ' - <publisher>' suffix Google News appends from that element. firstSeen is when digest story tracking first saw the headline: from the story:track:v1 row, or derived from the relay's '[Classify] alert latency' log line as publishedAt + publish_to_queue_s - seen_to_queue_s (to the second). An absent firstSeen or originPublisher could not be sourced. matches are the cross-wording matcher's answers for every pair the replay asks about, and the similarity of every earlier alert the repeat check compares; rewrites are the repeat judge's two replies (0, or the 1-based earlier headline) for each shortlist it is shown. Both are recorded from the production models by tests/helpers/record-alert-replay-matches.mts. A wording with context is an earlier alert kept so the repeat check has the anchor production had; it is not a wording of the incident and does not count toward the outcome. scoreNow, reaches (realtime: a realtime rule of the event's edition with no country scope accepts it; local: only such a rule scoped to its primary country does; none) and corroboratedBy (the publisher families the cross-wording check counted, the wording's own included) are what today's code gives. expected is the outcome for a realtime subscriber of any edition (an alert that reaches it and is not a repeat); knownMiss names why an expected alert still does not happen.",
+  "incidents": [
+    {
+      "id": "adnoc-hormuz-vessel-attack",
+      "date": "2026-11-18",
+      "summary": "ADNOC said one of its vessels was attacked in the Strait of Hormuz, 11 crew injured and one missing. No realtime subscriber was alerted. The Gulf News live blog had already alerted at 03:38 under its earlier headline; at about 07:00 it added \"ADNOC vessel hit in Hormuz\" and kept its 03:21 pubDate. Today that copy alerts at 83 because recency runs from when its new headline was first seen (#11001), and the reworded-repeat check (#10916) does not skip it for subscribers who had the 03:38 alert: the judge calls the vessel attack a new development. The OilPrice.com copy (tier 4) scores 79 and reaches nobody: the cross-wording check counts three publisher families for it, its own included (#10995). The Rock Hill Herald copy ran the Reuters headline, so it counts with Reuters, not as a fourth publisher. The OilPrice headline names no country, so no country-scoped rule takes it at 79 either. The National's ADNOC article was never served or recorded, so it is not in the set.",
+      "evidence": "https://github.com/koala73/worldmonitor/issues/10975",
+      "expected": "alert",
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "wordings": [
+        {
+          "source": "Gulf News",
+          "title": "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-18T03:21:05.000Z",
+          "firstSeen": "2026-11-18T03:28:19.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=1029 seen_to_queue_s=595",
+          "seenAt": "2026-11-18T03:38:14.453Z",
+          "corroboration": 1,
+          "corroborationFrom": "inferred: the score log no longer holds this row and the relay latency log gives only score=83; a tier-2 critical copy scores 83 with a corroboration of 1",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "none",
+          "context": "The same live blog's earlier headline, queued at 03:38 (relay alert latency log: score=83 severity=critical variant=full). It is the alert the 07:00 headline is checked against as a possible reworded repeat; it is not about ADNOC and does not count toward the outcome."
+        },
+        {
+          "source": "Gulf News",
+          "title": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-18T03:21:05.000Z",
+          "firstSeen": "2026-11-18T07:00:47.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=13241 seen_to_queue_s=59",
+          "seenAt": "2026-11-18T07:01:46.475Z",
+          "corroboration": 1,
+          "observedScore": 81,
+          "scoreNow": 83,
+          "reaches": "none"
+        },
+        {
+          "source": "Shipping & Freight",
+          "originPublisher": "WANA News Agency",
+          "originPublisherFrom": "google-news-rss",
+          "title": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
+          "label": "critical",
+          "variant": "commodity",
+          "publishedAt": "2026-11-18T08:00:25.000Z",
+          "firstSeen": "2026-11-18T08:13:04.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=1562 seen_to_queue_s=803",
+          "seenAt": "2026-11-18T08:26:28.576Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 73,
+          "reaches": "none"
+        },
+        {
+          "source": "Tanker & Shipping",
+          "originPublisher": "Reuters",
+          "originPublisherFrom": "google-news-rss",
+          "title": "UAE's ADNOC L&S says one crew member missing after attack on its vessel in Hormuz - Reuters",
+          "link": "https://news.google.com/rss/articles/CBMixgFBVV95cUxOd0otMXozQUNrekhJLWlpdzg1WW8tcVJZVkhPVkNrTWNRNmY0MDBPLVZnWXNraWJ0X3drck5ST0RHMThaazY5Vmk2ZWVCZVY1UlltQjVOTU5MeEh1N2F4ck5TaVRQYk0yNjlYeERUNU1fQ2dOOEd6bjUzME44dGdiNkpUSEl5Tm5uT3JYZW5nMTdVZEZQVllVaVFScHRxM1BibUk2SXZiZWZoUjFnZEFjbWpoTFNHMk5kRElfWi1CQVhFTTFlT0E?oc=5",
+          "label": "high",
+          "variant": "energy",
+          "publishedAt": "2026-11-18T07:41:00.000Z",
+          "firstSeen": "2026-11-18T08:51:16.387Z",
+          "firstSeenFrom": "story:track:v1 firstSeen",
+          "seenAt": "2026-11-18T08:55:28.678Z",
+          "corroboration": 1,
+          "observedScore": 59,
+          "scoreNow": 74,
+          "reaches": "none"
+        },
+        {
+          "source": "Tanker & Shipping",
+          "originPublisher": "Rock Hill Herald",
+          "originPublisherFrom": "title-suffix",
+          "title": "UAE's ADNOC L&S says one crew member missing after attack on its vessel in Hormuz - Rock Hill Herald",
+          "label": "high",
+          "variant": "energy",
+          "publishedAt": "2026-11-18T08:24:06.000Z",
+          "firstSeen": "2026-11-18T08:51:16.387Z",
+          "firstSeenFrom": "story:track:v1 firstSeen",
+          "seenAt": "2026-11-18T09:42:08.364Z",
+          "corroboration": 2,
+          "observedScore": 62,
+          "scoreNow": 62,
+          "reaches": "none"
+        },
+        {
+          "source": "OilPrice.com",
+          "title": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
+          "label": "critical",
+          "variant": "energy",
+          "publishedAt": "2026-11-18T10:00:00.000Z",
+          "firstSeen": "2026-11-18T10:02:05.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=148 seen_to_queue_s=23",
+          "seenAt": "2026-11-18T10:02:28.652Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 79,
+          "reaches": "none",
+          "corroboratedBy": [
+            "label:oilprice.com",
+            "label:wana news agency",
+            "reuters"
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "candidate": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
+          "earlier": "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
+          "similarity": 0.5185218125328154
+        },
+        {
+          "candidate": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
+          "earlier": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
+          "similarity": 0.6365405131383589,
+          "same": false
+        },
+        {
+          "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
+          "earlier": "Middle East War: Iran attacks Bahrain, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
+          "similarity": 0.5494280686422652
+        },
+        {
+          "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
+          "earlier": "Middle East War: Iran attacks Bahrain, ADNOC vessel hit in Hormuz, Kuwait drone threats keep Gulf on high alert as US hits Iran’s Qeshm",
+          "similarity": 0.6647855013082014,
+          "same": false
+        },
+        {
+          "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
+          "earlier": "ADNOC Says One of Its Vessels Attacked in Strait of Hormuz - - WANA News Agency",
+          "similarity": 0.8023138643167894,
+          "same": true
+        },
+        {
+          "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
+          "earlier": "UAE's ADNOC L&S says one crew member missing after attack on its vessel in Hormuz - Reuters",
+          "similarity": 0.7082802797327811,
+          "same": true
+        },
+        {
+          "candidate": "ADNOC Ship Attacked in Hormuz as Maritime Security Risks Rise",
+          "earlier": "UAE's ADNOC L&S says one crew member missing after attack on its vessel in Hormuz - Rock Hill Herald",
+          "similarity": 0.707186784981821,
+          "same": true
+        }
+      ],
+      "knownMiss": "With NEWS_GLOBAL_IMPORTANCE_SCORE = 85, the lone uncorroborated Tier-2 Gulf News live-blog copy (83) stays below the global realtime bar, and OilPrice.com (tier 4, 3 families) scores 79."
+    },
+    {
+      "id": "hormuz-lpg-tanker-strike",
+      "date": "2026-11-17",
+      "summary": "An LPG tanker was struck in the Strait of Hormuz and its crew abandoned ship. Every critical label came from an energy or commodity topic feed (tier 4, 72 to 73); the full-edition copies were labelled high. No realtime subscriber was alerted. Today the topic-feed copies score on their original publisher's tier (#10993), so The Guardian, NBC News and The Independent copies alert at 83. They reach energy and commodity edition subscribers only; the full-edition copies were labelled high, so a full-edition subscriber still gets no alert. The commodity copy from The Independent is a reworded repeat of The Guardian's, so a commodity subscriber gets one alert (#10916).",
+      "evidence": "https://github.com/koala73/worldmonitor/issues/10976",
+      "expected": "alert",
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "wordings": [
+        {
+          "source": "Times of India",
+          "title": "Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe",
+          "label": "high",
+          "variant": "full",
+          "publishedAt": "2026-11-17T09:57:21.000Z",
+          "seenAt": "2026-11-17T10:33:38.775Z",
+          "corroboration": 1,
+          "observedScore": 69,
+          "scoreNow": 69,
+          "reaches": "none"
+        },
+        {
+          "source": "Tanker & Shipping",
+          "originPublisher": "Reuters",
+          "originPublisherFrom": "title-suffix",
+          "title": "Crew abandon gas tanker off Hormuz after being hit by projectile, sources say - Reuters",
+          "label": "high",
+          "variant": "energy",
+          "publishedAt": "2026-11-17T14:27:07.000Z",
+          "firstSeen": "2026-11-17T14:47:28.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=2136 seen_to_queue_s=915",
+          "seenAt": "2026-11-17T15:02:44.043Z",
+          "corroboration": 1,
+          "observedScore": 59,
+          "scoreNow": 74,
+          "reaches": "none"
+        },
+        {
+          "source": "Strategic Chokepoints",
+          "originPublisher": "gCaptain",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
+          "label": "critical",
+          "variant": "energy",
+          "publishedAt": "2026-11-17T15:00:21.000Z",
+          "firstSeen": "2026-11-17T15:27:49.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=2006 seen_to_queue_s=358",
+          "seenAt": "2026-11-17T15:33:47.828Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 78,
+          "reaches": "none"
+        },
+        {
+          "source": "Shipping & Freight",
+          "originPublisher": "The Guardian",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "label": "critical",
+          "variant": "commodity",
+          "publishedAt": "2026-11-17T18:20:00.000Z",
+          "firstSeen": "2026-11-17T18:30:30.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=1052 seen_to_queue_s=422",
+          "seenAt": "2026-11-17T18:37:32.699Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 89,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "guardian",
+            "label:times of india",
+            "reuters"
+          ]
+        },
+        {
+          "source": "Reuters — Panama",
+          "originPublisher": "Reuters",
+          "originPublisherFrom": "title-suffix",
+          "title": "Crew abandons gas tanker off Oman after being hit by projectile, sources say - Reuters",
+          "label": "high",
+          "variant": "full",
+          "publishedAt": "2026-11-17T18:46:04.000Z",
+          "firstSeen": "2026-11-17T21:25:11.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=11191 seen_to_queue_s=1644",
+          "seenAt": "2026-11-17T21:52:35.769Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 74,
+          "reaches": "none"
+        },
+        {
+          "source": "Tanker & Shipping",
+          "originPublisher": "NBC News",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
+          "link": "https://news.google.com/rss/articles/CBMilgFBVV95cUxOSU1wNnRrMERCQ1BwMktocnF4Z3hNcjR1Rl9Tbmo2TmtsUFoxemxDQlc4YnlvaU9sSERlSUZmN1BpWmNnUFZnWExldFpyM0o3SW9NR29vMG9BaE9BUU15bkhwNzlDdmdGRWh0NC16Q0NEVkVwNlZmdkE2ejhZNDRxcDlSNkJfM1R5RmRzU1ptMWJqNG9sWHc?oc=5",
+          "label": "critical",
+          "variant": "energy",
+          "publishedAt": "2026-11-18T02:16:00.000Z",
+          "firstSeen": "2026-11-18T04:25:26.006Z",
+          "firstSeenFrom": "story:track:v1 firstSeen",
+          "seenAt": "2026-11-18T04:35:14.205Z",
+          "corroboration": 1,
+          "observedScore": 72,
+          "scoreNow": 86,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "guardian",
+            "nbc-news"
+          ]
+        },
+        {
+          "source": "The Independent",
+          "title": "Dramatic moment oil tanker erupts into huge inferno in Strait of Hormuz",
+          "label": "high",
+          "variant": "full",
+          "publishedAt": "2026-11-18T09:38:08.000Z",
+          "firstSeen": "2026-11-18T09:50:03.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=740 seen_to_queue_s=25",
+          "seenAt": "2026-11-18T09:50:44.030Z",
+          "corroboration": 1,
+          "observedScore": 69,
+          "scoreNow": 69,
+          "reaches": "none"
+        },
+        {
+          "source": "Shipping & Freight",
+          "originPublisher": "The Independent",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Dramatic moment oil tanker erupts into huge inferno in Strait of Hormuz - The Independent",
+          "label": "critical",
+          "variant": "commodity",
+          "publishedAt": "2026-11-18T09:38:00.000Z",
+          "firstSeen": "2026-11-18T09:59:50.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=2217 seen_to_queue_s=907",
+          "seenAt": "2026-11-18T10:14:57.039Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 83,
+          "reaches": "none"
+        }
+      ],
+      "matches": [
+        {
+          "candidate": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
+          "earlier": "Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe",
+          "similarity": 0.7806608834419999,
+          "same": false
+        },
+        {
+          "candidate": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
+          "earlier": "Crew abandon gas tanker off Hormuz after being hit by projectile, sources say - Reuters",
+          "similarity": 0.7375910570090873,
+          "same": false
+        },
+        {
+          "candidate": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "earlier": "Missile attack targets LPG tanker with 24 Indians in Strait of Hormuz; all crew safe",
+          "similarity": 0.6195480601686049,
+          "same": true
+        },
+        {
+          "candidate": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "earlier": "Crew abandon gas tanker off Hormuz after being hit by projectile, sources say - Reuters",
+          "similarity": 0.674946788912685,
+          "same": true
+        },
+        {
+          "candidate": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "earlier": "Second Strike on LPG Tanker in Strait of Hormuz Leaves One Missing, Two Injured - gCaptain",
+          "similarity": 0.6951453629382642,
+          "same": false
+        },
+        {
+          "candidate": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
+          "earlier": "Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian",
+          "similarity": 0.7714864354265147,
+          "same": true
+        },
+        {
+          "candidate": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
+          "earlier": "Crew abandons gas tanker off Oman after being hit by projectile, sources say - Reuters",
+          "similarity": 0.5471557009281051
+        },
+        {
+          "candidate": "Dramatic moment oil tanker erupts into huge inferno in Strait of Hormuz - The Independent",
+          "earlier": "Gas tanker in Strait of Hormuz set ablaze - NBC News",
+          "similarity": 0.7851870153080966,
+          "same": false
+        }
+      ]
+    },
+    {
+      "id": "crimean-bridge-collapse",
+      "date": "2026-11-18",
+      "summary": "A section of the Crimean Bridge collapsed after Ukrainian strikes. The BBC copy scored 83 on 2026-11-17 and reached 13 realtime subscribers. The 2026-11-18 copies scored under the bar, but they repeat a story that had already alerted. Kyiv Independent's copy now scores 83 (#11001), and the reworded-repeat check skips it for full-edition subscribers who had the BBC alert (#10916).",
+      "evidence": "https://github.com/koala73/worldmonitor/issues/10975",
+      "expected": "alert",
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "wordings": [
+        {
+          "source": "BBC World",
+          "title": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-17T16:56:38.000Z",
+          "firstSeen": "2026-11-17T17:15:55.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=1184 seen_to_queue_s=27",
+          "seenAt": "2026-11-17T17:16:23.788Z",
+          "corroboration": 1,
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "local"
+        },
+        {
+          "source": "Kyiv Independent",
+          "title": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-17T19:20:42.000Z",
+          "firstSeen": "2026-11-18T00:30:51.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=18633 seen_to_queue_s=24",
+          "seenAt": "2026-11-18T00:31:15.981Z",
+          "corroboration": 1,
+          "observedScore": 81,
+          "scoreNow": 86,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "bbc",
+            "kyiv-independent"
+          ]
+        },
+        {
+          "source": "The Hindu",
+          "title": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-18T03:57:22.000Z",
+          "firstSeen": "2026-11-18T04:07:55.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=672 seen_to_queue_s=39",
+          "seenAt": "2026-11-18T04:08:34.669Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 73,
+          "reaches": "none"
+        },
+        {
+          "source": "NDTV",
+          "title": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-18T03:48:49.000Z",
+          "firstSeen": "2026-11-18T03:25:48.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=1185 seen_to_queue_s=2566",
+          "seenAt": "2026-11-18T04:08:35.217Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 76,
+          "reaches": "none",
+          "corroboratedBy": [
+            "label:hindu",
+            "ndtv"
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
+          "similarity": 0.751219833209827,
+          "same": true
+        },
+        {
+          "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
+          "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
+          "similarity": 0.6506856420998677,
+          "same": false
+        },
+        {
+          "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
+          "earlier": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "similarity": 0.579278242222412
+        },
+        {
+          "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
+          "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
+          "similarity": 0.6584870624770134,
+          "same": false
+        },
+        {
+          "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
+          "earlier": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "similarity": 0.5963133102726601
+        },
+        {
+          "candidate": "Ukrainian Drones, Missiles Strike Kerch Bridge That Links Russia With Crimea",
+          "earlier": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
+          "similarity": 0.8363489325072875,
+          "same": true
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
+          "earlier": [
+            "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "us-strike-near-hormuz",
+      "date": "2026-11-12",
+      "summary": "US strikes on Iranian missile launchers near the Strait of Hormuz.",
+      "evidence": "https://github.com/koala73/worldmonitor/issues/10975",
+      "expected": "alert",
+      "knownMiss": "One tier-4 wording (EnergyNow.com through Strategic Chokepoints) is all the set holds; the score log and relay logs from 2026-11-12 no longer hold the other wordings, so nothing corroborates it, and a lone tier-4 wording must not alert (#10977).",
+      "wordings": [
+        {
+          "source": "Strategic Chokepoints",
+          "originPublisher": "EnergyNow.com",
+          "originPublisherFrom": "google-news-rss",
+          "title": "U.S. Strikes Iranian Launchers Near Strait of Hormuz, Sending Oil Prices Higher - EnergyNow.com",
+          "label": "critical",
+          "variant": "energy",
+          "publishedAt": "2026-11-11T20:08:58.000Z",
+          "seenAt": "2026-11-12T01:58:08.336Z",
+          "corroboration": 1,
+          "observedScore": 71,
+          "scoreNow": 71,
+          "reaches": "none"
+        }
+      ]
+    },
+    {
+      "id": "hormuz-mine-strikes",
+      "date": "2026-11-14",
+      "summary": "Two oil tankers hit mines and caught fire in the Strait of Hormuz. The National's copy scored 83 twelve minutes after CNA's 73, so the story cleared the bar at the time; delivery is unverified because the sent-alert history starts on 2026-11-17. CNA stays tier 4 in the relay: its tier 2 comes from the Telegram channel registry, which only the digest's tier map includes. The National's copy is a reworded repeat of CNA's for full-edition subscribers (#10916); the energy and commodity copies reach other editions' subscribers.",
+      "evidence": "https://github.com/koala73/worldmonitor/issues/10975",
+      "expected": "alert",
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "wordings": [
+        {
+          "source": "CNA",
+          "title": "Iran says two oil tankers hit by mines in Strait of Hormuz",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-14T04:43:50.000Z",
+          "seenAt": "2026-11-14T05:01:22.231Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 83,
+          "reaches": "local",
+          "loggedInputsScoreNow": 83,
+          "loggedInputsScoreNowBecause": "CNA was tier 4 in the relay on 2026-11-14 because the relay tier map left out the Telegram table, where CNA is tier 2; the relay now loads that table"
+        },
+        {
+          "source": "The National",
+          "title": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "label": "critical",
+          "variant": "full",
+          "publishedAt": "2026-11-14T04:42:53.000Z",
+          "seenAt": "2026-11-14T05:13:34.625Z",
+          "corroboration": 1,
+          "observedScore": 83,
+          "scoreNow": 86,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "label:cna",
+            "label:national"
+          ]
+        },
+        {
+          "source": "Shipping & Freight",
+          "originPublisher": "The Jerusalem Post",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "label": "critical",
+          "variant": "commodity",
+          "publishedAt": "2026-11-14T12:00:58.000Z",
+          "seenAt": "2026-11-14T12:45:32.504Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 83,
+          "reaches": "local"
+        },
+        {
+          "source": "Strategic Chokepoints",
+          "originPublisher": "The Independent",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "label": "critical",
+          "variant": "energy",
+          "publishedAt": "2026-11-14T11:28:00.000Z",
+          "seenAt": "2026-11-14T13:04:30.884Z",
+          "corroboration": 1,
+          "observedScore": 72,
+          "scoreNow": 85,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "label:jerusalem post",
+            "the-independent"
+          ]
+        }
+      ],
+      "matches": [
+        {
+          "candidate": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "earlier": "Iran says two oil tankers hit by mines in Strait of Hormuz",
+          "similarity": 0.8170104387960923,
+          "same": true
+        },
+        {
+          "candidate": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "earlier": "Iran says two oil tankers hit by mines in Strait of Hormuz",
+          "similarity": 0.8380207955774529,
+          "same": false
+        },
+        {
+          "candidate": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "earlier": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "similarity": 0.7838423614710948,
+          "same": false
+        },
+        {
+          "candidate": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "earlier": "Iran says two oil tankers hit by mines in Strait of Hormuz",
+          "similarity": 0.7562854954138476,
+          "same": false
+        },
+        {
+          "candidate": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "earlier": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "similarity": 0.800042761144847,
+          "same": false
+        },
+        {
+          "candidate": "Oil tanker on fire after hitting mine in Strait of Hormuz - The Independent",
+          "earlier": "Iran says oil tanker on fire after naval mine strike in eastern Strait of Hormuz - The Jerusalem Post",
+          "similarity": 0.792939482719559,
+          "same": true
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Middle East latest: IRGC says two oil tankers caught fire after hitting sea mines in Hormuz",
+          "earlier": [
+            "Iran says two oil tankers hit by mines in Strait of Hormuz"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lone-tier4-refinery-strike",
+      "date": "2026-11-23",
+      "summary": "A lone tier-4 critical wording: RBC-Ukraine's copy of a drone strike on the Perm refinery, through an energy topic feed. The replay holds only this wording, so nothing corroborates it. Production scored it 73 with every #10977 and #10978 fix live; its cross-wording check failed (embedBatch: OpenRouter returned HTTP 402).",
+      "evidence": "shadow:score-log:v5 row at 2026-11-23T08:21:53.053Z; ais-relay log 2026-11-23T08:21:52Z",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Refinery & Disruptions",
+          "originPublisher": "RBC-Ukraine",
+          "originPublisherFrom": "google-news-rss",
+          "title": "Major Russian oil refinery in flames after drone strike on Perm - RBC-Ukraine",
+          "label": "critical",
+          "variant": "energy",
+          "publishedAt": "2026-11-23T08:00:04.000Z",
+          "firstSeen": "2026-11-23T08:13:02.000Z",
+          "firstSeenFrom": "relay alert latency log: publish_to_queue_s=1308 seen_to_queue_s=530",
+          "seenAt": "2026-11-23T08:21:53.053Z",
+          "corroboration": 1,
+          "observedScore": 73,
+          "scoreNow": 73,
+          "reaches": "none"
+        }
+      ]
+    },
+    {
+      "id": "ukraine-daily-toll-with-village-claim",
+      "date": "2026-11-29",
+      "summary": "AP's and Al Jazeera's reports of the same three deaths reached every subscriber 62 minutes apart. Al Jazeera's headline adds Moscow's claim to have captured a village. The repeat check put the pair to the judge (cosine 0.60) and its two replies split 1 and 0, which keeps the alert. Asked again about this pair under that prompt, the judge called it a repeat in 1 of 20 replies, and in 20 of 20 with the village clause removed.",
+      "evidence": "shadow:score-log:v5 rows at 2026-11-29T10:06:10Z and 11:07:54Z; notification-relay [news-alert-rewrite] records at 10:06:56Z and 11:08:41Z",
+      "expected": "alert",
+      "wordings": [
+        {
+          "source": "AP News",
+          "originPublisher": "AP News",
+          "originPublisherFrom": "title-suffix",
+          "title": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-11-29T09:05:00.000Z",
+          "seenAt": "2026-11-29T10:06:10.771Z",
+          "observedScore": 88,
+          "scoreNow": 88,
+          "reaches": "realtime"
+        },
+        {
+          "source": "Al Jazeera",
+          "title": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-11-29T10:50:38.000Z",
+          "seenAt": "2026-11-29T11:07:54.699Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "none"
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "matches": [
+        {
+          "candidate": "Russian strikes on Ukraine kill three as Moscow claims to capture village",
+          "earlier": "Russian attacks kill at least 3 in Ukraine as Moscow says it downed over 1,000 drones again - AP News",
+          "similarity": 0.6003043414256095,
+          "same": false
+        }
+      ]
+    },
+    {
+      "id": "riyadh-third-night-compound-roundup",
+      "date": "2026-12-05",
+      "summary": "Al Jazeera alerted at 00:43Z that Houthis targeted Riyadh for a third consecutive night, and BBC News had already alerted at 00:05Z that a US fighter jet went down in the Strait of Hormuz. At 02:58Z Gulf News joined both incidents with a semicolon ('Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran'). The single-anchor judge split 1 and 0 and alerted all 28 subscribers again; the multi-anchor compound judge names both earlier anchors and skips subscribers who received both.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-05T00:05:33Z, 00:43:31Z and 02:58:14Z; notification-relay [news-alert-rewrite] record at 02:59:15Z",
+      "expected": "alert",
+      "wordings": [
+        {
+          "source": "BBC News",
+          "title": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 3,
+          "publishedAt": "2026-12-04T23:55:42.000Z",
+          "seenAt": "2026-12-05T00:05:33.174Z",
+          "observedScore": 89,
+          "scoreNow": 89,
+          "reaches": "realtime",
+          "context": "Earlier US fighter jet alert queued at 00:05Z; Gulf News's compound roundup joins it with Al Jazeera's Riyadh alert."
+        },
+        {
+          "source": "Al Jazeera",
+          "title": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-05T00:00:00.000Z",
+          "seenAt": "2026-12-05T00:43:31.235Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "none"
+        },
+        {
+          "source": "Gulf News",
+          "title": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-05T02:44:24.000Z",
+          "seenAt": "2026-12-05T02:58:14.276Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "none"
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "matches": [
+        {
+          "candidate": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "similarity": 0.348997601042177
+        },
+        {
+          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
+          "similarity": 0.5847356299942112
+        },
+        {
+          "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
+          "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
+          "similarity": 0.7186614726137242,
+          "same": false
+        }
+      ],
+      "knownMiss": "With NEWS_GLOBAL_IMPORTANCE_SCORE = 85, the lone uncorroborated Tier-2 Al Jazeera live-blog copy (83) and Gulf News compound roundup (83) both stay below the global realtime bar until a second independent publisher confirms the Riyadh strike."
+    },
+    {
+      "id": "colombia-pasto-el-tarra-roundup",
+      "date": "2026-12-10",
+      "summary": "NDTV alerted all realtime subscribers at 21:45Z on 2026-12-09 that Colombia's president said he was targeted in a drone attack that killed one (Pasto). Over the next seven hours, the repeat check suppressed single-incident rewrites including DW.com at 04:30Z. At 04:59Z on 2026-12-10, local opt-in outlet Antigua.news published a two-attack roundup ('Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted') combining Pasto with a separate drone attack in El Tarra. Previously, the unpinned flash-lite corroboration judge matched Antigua.news to Pasto-only sightings (Al Jazeera, CBS News), inflating its score from 78 to 89 ('3 independent publishers') while the Sonnet repeat judge called the added El Tarra attack new, re-alerting all 36 subscribers. Pinning the corroboration judge to Sonnet 5.5 with explicit multi-event rejection keeps Antigua.news uncorroborated at 78 (local reach only) while still corroborating single-incident rewrites like DW.com.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-09T21:45:57Z, 23:03:31Z, 2026-12-10T02:39:31Z, 04:30:55Z, 04:59:01Z; ais-relay [news-corroboration] and notification-relay [news-alert-rewrite] records at 2026-12-10T04:59Z",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Latin America",
+          "originPublisher": "NDTV",
+          "originPublisherFrom": "score-log",
+          "title": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 2,
+          "publishedAt": "2026-12-09T21:14:23.000Z",
+          "seenAt": "2026-12-09T21:45:57.639Z",
+          "observedScore": 86,
+          "loggedInputsScoreNow": 76,
+          "loggedInputsScoreNowBecause": "shadow:score-log:v5 logs sourceLabel 'NDTV'; digest resolves its originPublisher tier key to 'NDTV India' (tier 2, score 86) while the topic feed 'Latin America' alone scores 76.",
+          "scoreNow": 86,
+          "reaches": "realtime",
+          "context": "Initial alert queued at 21:45Z for the Pasto drone attack targeting Colombia's president."
+        },
+        {
+          "source": "Al Jazeera",
+          "title": "One killed in drone attack that Colombian president says targeted him",
+          "label": "high",
+          "variant": "full",
+          "corroboration": 4,
+          "publishedAt": "2026-12-09T22:26:58.000Z",
+          "seenAt": "2026-12-09T23:03:31.189Z",
+          "observedScore": 78,
+          "scoreNow": 78,
+          "reaches": "none"
+        },
+        {
+          "source": "CBS News",
+          "title": "Colombian president says his chopper was targeted by drone strike",
+          "label": "high",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-10T02:32:27.000Z",
+          "seenAt": "2026-12-10T02:39:31.827Z",
+          "observedScore": 69,
+          "scoreNow": 69,
+          "reaches": "none"
+        },
+        {
+          "source": "Latin America",
+          "originPublisher": "DW.com",
+          "originPublisherFrom": "title-suffix",
+          "title": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-10T04:18:45.000Z",
+          "seenAt": "2026-12-10T04:30:55.109Z",
+          "observedScore": 85,
+          "loggedInputsScoreNow": 73,
+          "loggedInputsScoreNowBecause": "shadow:score-log:v5 logged importanceScore 85 from corroborationCount=1 plus cross-wording corroboration; on the logged count of 1 alone, Latin America scores 73.",
+          "scoreNow": 82,
+          "reaches": "none",
+          "corroboratedBy": [
+            "aljazeera",
+            "label:cbs news",
+            "label:dw.com",
+            "ndtv"
+          ]
+        },
+        {
+          "source": "Antigua.news",
+          "title": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-10T04:44:30.000Z",
+          "seenAt": "2026-12-10T04:59:01.587Z",
+          "observedScore": 89,
+          "loggedInputsScoreNow": 78,
+          "loggedInputsScoreNowBecause": "shadow:score-log:v5 logged importanceScore 89 from corroborationCount=1 plus erroneous cross-wording matches to Pasto-only Al Jazeera and CBS News sightings; uncorroborated, Antigua.news is capped at 78.",
+          "scoreNow": 78,
+          "reaches": "local"
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": [
+            "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
+          ],
+          "votes": [
+            0,
+            0
+          ]
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "matches": [
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
+          "similarity": 0.823612727490206,
+          "same": true
+        },
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": "One killed in drone attack that Colombian president says targeted him",
+          "similarity": 0.8142514865769691,
+          "same": true
+        },
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": "Colombian president says his chopper was targeted by drone strike",
+          "similarity": 0.8284229982207453,
+          "same": true
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
+          "similarity": 0.7972447778545888,
+          "same": false
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "One killed in drone attack that Colombian president says targeted him",
+          "similarity": 0.8298976053740049,
+          "same": false
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "Colombian president says his chopper was targeted by drone strike",
+          "similarity": 0.812749694598491,
+          "same": false
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "similarity": 0.8000114915786953,
+          "same": false
+        }
+      ]
+    },
+    {
+      "id": "gaza-toll-with-houthi-threat-roundup",
+      "date": "2026-12-12",
+      "summary": "Reuters alerted at 21:44Z on 2026-12-11 that Israeli strikes killed 10 in Gaza, and the repeat check skipped five other wordings of it overnight. At 02:58Z Gulf News joined that toll to a new Houthi threat ('Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10'). A threat is labelled high and never pages alone, but the judge's prompt lists a new threat as a development, so both compound votes replied [] and all 37 subscribers were paged again (#12376). The judge is no longer shown a roundup clause that only reports a threat, so it reads 'Gaza strikes kill 10' and names the Reuters alert.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-11T21:44:30Z and 2026-12-12T02:58:29Z; notification-relay [news-alert-rewrite] record at 2026-12-12T02:59:38Z (clauses 2, verdict {\"same\":[]} | {\"same\":[]}, reachedUsers 37)",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Reuters",
+          "title": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-11T20:32:50.000Z",
+          "seenAt": "2026-12-11T21:44:30.063Z",
+          "observedScore": 88,
+          "scoreNow": 88,
+          "reaches": "realtime",
+          "context": "Earlier Gaza toll alert queued at 21:44Z; Gulf News's roundup repeats it beside a new threat."
+        },
+        {
+          "source": "Gulf News",
+          "title": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-12T02:42:30.000Z",
+          "seenAt": "2026-12-12T02:58:29.506Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "none"
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-20"
+      },
+      "matches": [
+        {
+          "candidate": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
+          "earlier": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
+          "similarity": 0.4569762173205485
+        }
+      ]
+    },
+    {
+      "id": "gaza-tent-strike-toll-update",
+      "date": "2026-12-12",
+      "summary": "Middle East Eye reported at 03:01Z that an Israeli strike on Gaza killed one Palestinian; the classifier labelled it high and it did not alert. At 04:30Z its update ('Death toll in Israel strike on tents sheltering Gaza displaced people rises to two') was labelled critical and paged all 37 subscribers: the repeat check had no earlier alert of that strike to compare (#12375). A toll update under ten now alerts as high. That the two headlines report the same strike is likely, not confirmed.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-12T03:29:06Z and 04:30:36Z; notification-relay [news-alert-rewrite] record at 04:31:40Z (best 0.619, verdict {\"same\":0} | {\"same\": 0}, reachedUsers 37)",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Middle East Eye",
+          "title": "Palestinian killed, several others injured in Israeli strike on Gaza - Middle East Eye",
+          "label": "high",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-12T03:01:00.000Z",
+          "seenAt": "2026-12-12T03:29:06.529Z",
+          "observedScore": 69,
+          "scoreNow": 69,
+          "reaches": "none"
+        },
+        {
+          "source": "Middle East Eye",
+          "title": "Death toll in Israel strike on tents sheltering Gaza displaced people rises to two - Middle East Eye",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-12T04:24:00.000Z",
+          "seenAt": "2026-12-12T04:30:36.098Z",
+          "observedScore": 83,
+          "scoreNow": 69,
+          "reaches": "none"
+        }
+      ]
+    }
+  ]
+}

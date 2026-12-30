@@ -10,7 +10,8 @@
  *
  *   pushBatchAction → _resumeBatchInfo (lease guard) → _getPendingBatch
  *                   → upsertContactToSegment (Resend, with 429/5xx backoff)
- *                   → _markContactPushed | _markContactFailed (per-row CAS)
+ *                   → _markContactPushed | _markContactFailed |
+ *                     _markContactSuppressed (per-row CAS)
  *                   → schedule next pushBatchAction OR finalizeWaveAction
  *
  *   finalizeWaveAction → createProLaunchBroadcast → _markBroadcastCreated
@@ -55,13 +56,17 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from "../_generated/server";
 import { internal } from "../_generated/api";
 import {
   createSegment,
   upsertContactToSegment,
 } from "./_resendContacts";
+import { formatReservedDomainCounts, isReservedTestEmailDomain } from "./_reservedTestEmail";
 import { filterPageForEligibility } from "./_poolSelection";
+import { SEND_CUTOFF_BEFORE_END_MS } from "./_blackFridayAudience";
+import { BLACK_FRIDAY_OFFER } from "./blackFridayEmailContent";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Constants
@@ -80,8 +85,9 @@ const PERSIST_CHUNK_SIZE = 500;
 const CLEANUP_CHUNK_SIZE = 500;
 
 /** Rolling failure-rate ceiling. If a `pushBatchAction` brings
- *  `failedCount/totalCount` above this fraction, the whole run flips to
- *  `failed/batch-failure-rate-exceeded` — operator must `discardWaveRun`. */
+ *  `failedCount/(totalCount-suppressedCount)` above this fraction, the whole
+ *  run flips to `failed/batch-failure-rate-exceeded` — operator must
+ *  `discardWaveRun`. */
 const FAILURE_RATE_THRESHOLD = 0.05;
 
 /** Resend backoff schedule (ms) for 429/5xx. The loop runs for
@@ -102,13 +108,66 @@ const REGISTRATIONS_PAGE_SIZE = 1000;
  *
  *  Below this threshold, pickWaveAction treats the run as terminal —
  *  marks `failed/pool-too-small`, deactivates the ramp, and clears the
- *  lease. The waitlist is effectively drained; operator must extend the
- *  curve OR restart the ramp manually if more contacts are wanted. */
+ *  lease. Resume only when at least 100 eligible contacts are available
+ *  and the requested count is at least 100. Direct calls use this guard too. */
 const MIN_USABLE_POOL_SIZE = 100;
 
 // ───────────────────────────────────────────────────────────────────────────
 // Helpers (pure)
 // ───────────────────────────────────────────────────────────────────────────
+
+/** The PRO-launch ramp's `broadcastRampConfig` row. */
+const DEFAULT_RAMP_CONFIG_KEY = "current";
+
+/**
+ * The config row that holds a run's lease, thresholds and kill gate. Campaign
+ * runs (Black Friday) name their own row in `configKey`, so they never advance
+ * the PRO-launch tier, rotate its label offset or deactivate its ramp.
+ */
+function rampConfigKeyFor(run: { configKey?: string } | null | undefined): string {
+  return run?.configKey ?? DEFAULT_RAMP_CONFIG_KEY;
+}
+
+/**
+ * A campaign segment can hold a handful of contacts (one version in one
+ * locale), where a single failed push is already over the 5% ceiling. The
+ * rate only fails a campaign run once this many pushes have failed.
+ */
+const CAMPAIGN_MIN_FAILURES_TO_FAIL_RUN = 5;
+
+function failureRateExceeded(
+  run: { campaign?: unknown },
+  failureRate: number,
+  failedCount: number,
+): boolean {
+  if (failureRate <= FAILURE_RATE_THRESHOLD) return false;
+  return run.campaign === undefined || failedCount >= CAMPAIGN_MIN_FAILURES_TO_FAIL_RUN;
+}
+
+export const campaignValidator = v.object({
+  id: v.string(),
+  send: v.union(v.literal("launch"), v.literal("last-day")),
+  version: v.string(),
+  locale: v.string(),
+  recipient: v.union(v.literal("account"), v.literal("waitlist")),
+  holdBeforeSend: v.boolean(),
+});
+
+type WaveCampaign = {
+  id: string;
+  send: "launch" | "last-day";
+  version: string;
+  locale: string;
+  recipient: "account" | "waitlist";
+  holdBeforeSend: boolean;
+};
+
+/** The stamp fields a campaign send writes on `registrations` and `users`. */
+function campaignStampFields(send: WaveCampaign["send"]) {
+  return send === "launch"
+    ? ({ wave: "blackFridayLaunchWave", at: "blackFridayLaunchWaveAssignedAt" } as const)
+    : ({ wave: "blackFridayLastDayWave", at: "blackFridayLastDayWaveAssignedAt" } as const);
+}
 
 function maskEmail(email: string): string {
   const at = email.indexOf("@");
@@ -117,6 +176,19 @@ function maskEmail(email: string): string {
   const domain = email.slice(at);
   const visible = local.slice(0, Math.min(2, local.length));
   return `${visible}${"*".repeat(Math.max(1, local.length - visible.length))}${domain}`;
+}
+
+function getFailureRate(
+  totalCount: number,
+  failedCount: number,
+  suppressedCount: number,
+): number {
+  const eligibleCount = Math.max(0, totalCount - suppressedCount);
+  return eligibleCount > 0 ? failedCount / eligibleCount : 0;
+}
+
+function failureRateThresholdError(failureRate: number): string {
+  return `failure rate ${(failureRate * 100).toFixed(2)}% exceeds ${(FAILURE_RATE_THRESHOLD * 100).toFixed(0)}% threshold`;
 }
 
 class Reservoir<T> {
@@ -358,6 +430,7 @@ export const _dryRunNonEnglishExclusion = internalAction({
     let excludedTotal = 0;
     const excludedByLocale: Record<string, number> = {};
     const sampleExcludedEmails: string[] = [];
+    const reservedDomains = new Map<string, number>();
 
     let cursor: string | null = null;
     while (true) {
@@ -411,6 +484,9 @@ export const _dryRunNonEnglishExclusion = internalAction({
       for (const [locale, count] of Object.entries(result.pageExcludedByLocale)) {
         excludedByLocale[locale] = (excludedByLocale[locale] ?? 0) + count;
       }
+      for (const [domain, count] of Object.entries(result.reservedDomains)) {
+        reservedDomains.set(domain, (reservedDomains.get(domain) ?? 0) + count);
+      }
 
       // Collect a small sample of excluded emails for operator inspection.
       // Sampled in encounter order (good enough; not statistical). Build a
@@ -426,6 +502,7 @@ export const _dryRunNonEnglishExclusion = internalAction({
           const e = row.normalizedEmail;
           if (!e) continue;
           if (suppressedSet.has(e) || paidSet.has(e) || row.proLaunchWave) continue;
+          if (isReservedTestEmailDomain(e)) continue;
           // If this email made it into result.eligible, it's NOT excluded.
           if (!eligibleSet.has(e)) {
             sampleExcludedEmails.push(e);
@@ -435,6 +512,14 @@ export const _dryRunNonEnglishExclusion = internalAction({
 
       if (page.isDone) break;
       cursor = page.continueCursor;
+    }
+
+    if (reservedDomains.size > 0) {
+      let skippedReserved = 0;
+      for (const count of reservedDomains.values()) skippedReserved += count;
+      console.log(
+        `[_dryRunNonEnglishExclusion] skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+      );
     }
 
     return { eligibleTotal, excludedTotal, excludedByLocale, sampleExcludedEmails };
@@ -498,11 +583,18 @@ export const _claimWaveRunLease = internalMutation({
     runId: v.string(),
     requestedCount: v.number(),
     batchSize: v.number(),
+    // Campaign runs only: the config row holding the lease, and what is sent.
+    configKey: v.optional(v.string()),
+    campaign: v.optional(campaignValidator),
   },
   handler: async (ctx, args): Promise<ClaimLeaseResult> => {
+    if ((args.configKey === undefined) !== (args.campaign === undefined)) {
+      throw new Error("[_claimWaveRunLease] configKey and campaign go together");
+    }
+    const configKey = args.configKey ?? DEFAULT_RAMP_CONFIG_KEY;
     const config = await ctx.db
       .query("broadcastRampConfig")
-      .withIndex("by_key", (q) => q.eq("key", "current"))
+      .withIndex("by_key", (q) => q.eq("key", configKey))
       .unique();
     if (!config) return { ok: false, reason: "no-config" };
     if (config.pendingRunId) {
@@ -521,11 +613,23 @@ export const _claimWaveRunLease = internalMutation({
         return { ok: false, reason: "lease-held", current: existing.runId };
       }
     }
-    const collides = await ctx.db
-      .query("registrations")
-      .withIndex("by_proLaunchWave", (q) => q.eq("proLaunchWave", args.waveLabel))
-      .first();
-    if (collides) return { ok: false, reason: "label-collides" };
+    if (args.campaign) {
+      // A campaign label is the stamp value, so it is never reused, not even
+      // after a discard: a late worker of the old run could still write it.
+      const sameCampaign = await ctx.db
+        .query("waveRuns")
+        .withIndex("by_configKey", (q) => q.eq("configKey", configKey))
+        .collect();
+      if (sameCampaign.some((run) => run.waveLabel === args.waveLabel)) {
+        return { ok: false, reason: "label-collides" };
+      }
+    } else {
+      const collides = await ctx.db
+        .query("registrations")
+        .withIndex("by_proLaunchWave", (q) => q.eq("proLaunchWave", args.waveLabel))
+        .first();
+      if (collides) return { ok: false, reason: "label-collides" };
+    }
 
     const now = Date.now();
     await ctx.db.patch(config._id, {
@@ -542,7 +646,9 @@ export const _claimWaveRunLease = internalMutation({
       underfilled: false,
       pushedCount: 0,
       failedCount: 0,
+      suppressedCount: 0,
       batchSize: args.batchSize,
+      ...(args.campaign ? { configKey, campaign: args.campaign } : {}),
       createdAt: now,
       updatedAt: now,
     });
@@ -640,6 +746,7 @@ export const _markPickFailed = internalMutation({
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
     if (!run) return { ok: false as const, reason: "no-run" as const };
+    const configKey = rampConfigKeyFor(run);
     const now = Date.now();
     await ctx.db.patch(run._id, {
       status: "failed",
@@ -650,7 +757,7 @@ export const _markPickFailed = internalMutation({
 
     // Terminal-completion substatuses: clear the lease AND deactivate the
     // ramp. Both 'empty-pool' (zero picked) and 'pool-too-small' (picked
-    // below MIN_USABLE_POOL_SIZE) mean the waitlist is drained — without
+    // below MIN_USABLE_POOL_SIZE) cannot produce a usable wave — without
     // deactivating, the next cron tick would re-fire pickWaveAction and
     // hit the same condition repeatedly. For 'pool-too-small' specifically,
     // the alternative — let the wave proceed with say 50 contacts — would
@@ -659,7 +766,7 @@ export const _markPickFailed = internalMutation({
     if (substatus === "empty-pool" || substatus === "pool-too-small") {
       const config = await ctx.db
         .query("broadcastRampConfig")
-        .withIndex("by_key", (q) => q.eq("key", "current"))
+        .withIndex("by_key", (q) => q.eq("key", configKey))
         .unique();
       if (config && config.pendingRunId === runId) {
         await ctx.db.patch(config._id, {
@@ -697,7 +804,7 @@ export const pickWaveAction = internalAction({
     if (!apiKey) {
       throw new Error("[pickWaveAction] RESEND_API_KEY not set");
     }
-    if (!Number.isFinite(args.requestedCount) || args.requestedCount <= 0) {
+    if (!Number.isInteger(args.requestedCount) || args.requestedCount <= 0) {
       throw new Error(
         `[pickWaveAction] requestedCount must be a positive integer; got ${args.requestedCount}`,
       );
@@ -741,6 +848,7 @@ export const pickWaveAction = internalAction({
       let eligiblePoolCount = 0;
       let excludedCount = 0;
       const excludedLocaleCounts: Record<string, number> = {};
+      const reservedDomains = new Map<string, number>();
 
       let cursor: string | null = null;
       while (true) {
@@ -799,9 +907,20 @@ export const pickWaveAction = internalAction({
         for (const [locale, count] of Object.entries(result.pageExcludedByLocale)) {
           excludedLocaleCounts[locale] = (excludedLocaleCounts[locale] ?? 0) + count;
         }
+        for (const [domain, count] of Object.entries(result.reservedDomains)) {
+          reservedDomains.set(domain, (reservedDomains.get(domain) ?? 0) + count);
+        }
 
         if (page.isDone) break;
         cursor = page.continueCursor;
+      }
+
+      if (reservedDomains.size > 0) {
+        let skippedReserved = 0;
+        for (const count of reservedDomains.values()) skippedReserved += count;
+        console.log(
+          `[pickWaveAction] runId=${args.runId} skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(reservedDomains)}`,
+        );
       }
 
       // Persist pool-filter audit fields BEFORE the empty-pool guard so even
@@ -832,11 +951,9 @@ export const pickWaveAction = internalAction({
       // Pool-too-small guard. picked.length < MIN_USABLE_POOL_SIZE means
       // the wave's delivered count will never reach the kill-gate threshold,
       // so the next cron tick would get stuck on `awaiting-prior-stats`
-      // forever. Treat as terminal completion: deactivate the ramp + clear
-      // the lease, surface for operator triage. Operator can re-activate
-      // and extend `rampCurve` if more sends are wanted, OR run a final
-      // wave manually via direct `pickWaveAction` call (which bypasses this
-      // guard since the operator is taking deliberate action).
+      // forever. Deactivate the ramp and clear the lease. Resume only when
+      // both the eligible pool and requested count meet the minimum;
+      // direct operator calls enforce the same guard.
       if (picked.length < MIN_USABLE_POOL_SIZE) {
         await ctx.runMutation(internal.broadcast.waveRuns._markPickFailed, {
           runId: args.runId,
@@ -844,7 +961,8 @@ export const pickWaveAction = internalAction({
           error:
             `picked ${picked.length} contacts (< MIN_USABLE_POOL_SIZE=${MIN_USABLE_POOL_SIZE}); ` +
             `ramp deactivated to avoid stranding the next cron tick on awaiting-prior-stats. ` +
-            `Operator: extend rampCurve + resumeRamp if more sends desired, or run a final wave manually.`,
+            `Operator: resume only with at least ${MIN_USABLE_POOL_SIZE} eligible contacts and ` +
+            `requestedCount >= ${MIN_USABLE_POOL_SIZE} (set the ramp tier accordingly). Direct calls use the same minimum.`,
         });
         return { ok: false, reason: "pool-too-small" };
       }
@@ -930,7 +1048,7 @@ export const _resumeBatchInfo = internalQuery({
     if (!run) return null;
     const config = await ctx.db
       .query("broadcastRampConfig")
-      .withIndex("by_key", (q) => q.eq("key", "current"))
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
       .unique();
     const pending = await ctx.db
       .query("wavePickedContacts")
@@ -945,10 +1063,14 @@ export const _resumeBatchInfo = internalQuery({
         totalCount: run.totalCount,
         pushedCount: run.pushedCount,
         failedCount: run.failedCount,
+        suppressedCount: run.suppressedCount ?? 0,
         batchSize: run.batchSize,
         broadcastId: run.broadcastId,
+        campaign: (run.campaign ?? null) as WaveCampaign | null,
+        releaseRequestedAt: run.releaseRequestedAt,
       },
       configHoldsLease: config?.pendingRunId === runId,
+      configKillGateTripped: config?.killGateTripped ?? false,
       hasPending: pending.length > 0,
     };
   },
@@ -1007,6 +1129,37 @@ export const _markPushingStarted = internalMutation({
  * full Docs), so a direct `ctx.db.get(contactId)` is O(1) / 1 read AND
  * provides the same CAS guard via the post-load status check.
  */
+/**
+ * Compensate for an erasure that landed while a broadcast worker held this
+ * address (#12311). Checks both `registrations` and `users` so an email change
+ * or waitlist removal while the other table still holds the address does not
+ * delete an active contact. When neither table holds the address, enqueues a
+ * `pendingResendContactDeletes` row and schedules `deleteResendContactForErasure`
+ * by `queueId` (avoiding plaintext email in `_scheduled_functions`).
+ */
+export async function deleteContactIfAddressUnknown(
+  ctx: MutationCtx,
+  normalizedEmail: string,
+  source: string,
+): Promise<void> {
+  const registration = await ctx.db.query("registrations")
+    .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
+  if (registration) return;
+  const user = await ctx.db.query("users")
+    .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
+  if (user) return;
+  console.warn(`[${source}] ${maskEmail(normalizedEmail)} has no source row; deleting its Resend contact`);
+  const queueId = await ctx.db.insert("pendingResendContactDeletes", {
+    normalizedEmail,
+    source,
+    createdAt: Date.now(),
+  });
+  await ctx.scheduler.runAfter(0,
+    internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+    { queueId, attempt: 0 },
+  );
+}
+
 export const _markContactPushed = internalMutation({
   args: {
     contactId: v.id("wavePickedContacts"),
@@ -1015,6 +1168,7 @@ export const _markContactPushed = internalMutation({
     waveLabel: v.string(),
   },
   handler: async (ctx, { contactId, runId, normalizedEmail, waveLabel }) => {
+    const source = `wave-run:${runId}`;
     const contact = await ctx.db.get(contactId);
     if (
       !contact ||
@@ -1022,11 +1176,54 @@ export const _markContactPushed = internalMutation({
       contact.status !== "pending" ||
       contact.normalizedEmail !== normalizedEmail
     ) {
-      // CAS: no-op if already-pushed/failed, runId mismatch, or row deleted.
+      // CAS: no-op if already-pushed/failed/suppressed, runId mismatch, or row deleted.
+      // The caller's push still happened: an overlapping worker can re-create
+      // a contact erased after the first worker marked it.
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
       return { ok: false as const, reason: "not-pending" as const };
+    }
+    const run = await ctx.db
+      .query("waveRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    if (!run || (run.status !== "pushing" && run.status !== "segment-created")) {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
+      return { ok: false as const, reason: "run-not-pushing" as const };
     }
     const now = Date.now();
     await ctx.db.patch(contact._id, { status: "pushed", pushedAt: now });
+
+    // Campaign runs stamp their own fields, on the table the recipient came
+    // from, and never touch proLaunchWave.
+    if (run.campaign) {
+      const fields = campaignStampFields(run.campaign.send);
+      const rows =
+        run.campaign.recipient === "waitlist"
+          ? await ctx.db
+              .query("registrations")
+              .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
+              .take(10)
+          : await ctx.db
+              .query("users")
+              .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", normalizedEmail))
+              .take(10);
+      let campaignStamp: "stamped" | "alreadyStamped" | "notFound" = rows.length === 0 ? "notFound" : "alreadyStamped";
+      for (const row of rows) {
+        // A late worker must preserve ownership and the original assignment time.
+        if (row[fields.wave] !== undefined) continue;
+        await ctx.db.patch(row._id, { [fields.wave]: waveLabel, [fields.at]: now });
+        campaignStamp = "stamped";
+      }
+      await ctx.db.patch(run._id, {
+        pushedCount: run.pushedCount + 1,
+        lastBatchAt: now,
+        updatedAt: now,
+      });
+      if (campaignStamp === "notFound") {
+        await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
+      }
+      return { ok: true as const, stampResult: campaignStamp };
+    }
 
     // Inline registration stamp (cannot delegate to _stampWaveByNormalizedEmail
     // because Convex mutations cannot call other mutations).
@@ -1039,7 +1236,8 @@ export const _markContactPushed = internalMutation({
     let stampResult: "stamped" | "alreadyStamped" | "notFound";
     if (!reg) {
       stampResult = "notFound";
-    } else if (reg.proLaunchWave === waveLabel) {
+    } else if (reg.proLaunchWave !== undefined) {
+      // A late worker must preserve ownership and the original assignment time.
       stampResult = "alreadyStamped";
     } else {
       await ctx.db.patch(reg._id, {
@@ -1050,16 +1248,13 @@ export const _markContactPushed = internalMutation({
     }
 
     // Bump waveRuns.pushedCount + lastBatchAt atomically with the row patch.
-    const run = await ctx.db
-      .query("waveRuns")
-      .withIndex("by_runId", (q) => q.eq("runId", runId))
-      .unique();
-    if (run) {
-      await ctx.db.patch(run._id, {
-        pushedCount: run.pushedCount + 1,
-        lastBatchAt: now,
-        updatedAt: now,
-      });
+    await ctx.db.patch(run._id, {
+      pushedCount: run.pushedCount + 1,
+      lastBatchAt: now,
+      updatedAt: now,
+    });
+    if (stampResult === "notFound") {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
     }
     return { ok: true as const, stampResult };
   },
@@ -1105,8 +1300,12 @@ export const _markContactFailed = internalMutation({
     if (!run) return { ok: true as const, runFailed: false as const };
 
     const newFailedCount = run.failedCount + 1;
-    const failureRate = run.totalCount > 0 ? newFailedCount / run.totalCount : 0;
-    const exceeded = failureRate > FAILURE_RATE_THRESHOLD;
+    const failureRate = getFailureRate(
+      run.totalCount,
+      newFailedCount,
+      run.suppressedCount ?? 0,
+    );
+    const exceeded = failureRateExceeded(run, failureRate, newFailedCount);
     await ctx.db.patch(run._id, {
       failedCount: newFailedCount,
       lastBatchAt: now,
@@ -1115,7 +1314,70 @@ export const _markContactFailed = internalMutation({
         ? {
             status: "failed" as const,
             failureSubstatus: "batch-failure-rate-exceeded",
-            error: `failure rate ${(failureRate * 100).toFixed(2)}% exceeds ${(FAILURE_RATE_THRESHOLD * 100).toFixed(0)}% threshold`,
+            error: failureRateThresholdError(failureRate),
+          }
+        : {}),
+    });
+    return { ok: true as const, runFailed: exceeded };
+  },
+});
+
+/**
+ * Mark a contact that must not be pushed. An unsubscribe shrinks the
+ * failure-rate denominator, so the mutation re-evaluates the rate.
+ * `rateNeutral` only moves the row off `pending`. A reserved test domain
+ * uses that path so the address cannot fail the wave.
+ */
+export const _markContactSuppressed = internalMutation({
+  args: {
+    contactId: v.id("wavePickedContacts"),
+    runId: v.string(),
+    normalizedEmail: v.string(),
+    rateNeutral: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { contactId, runId, normalizedEmail, rateNeutral }) => {
+    const contact = await ctx.db.get(contactId);
+    if (
+      !contact ||
+      contact.runId !== runId ||
+      contact.status !== "pending" ||
+      contact.normalizedEmail !== normalizedEmail
+    ) {
+      return { ok: false as const, reason: "not-pending" as const };
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(contact._id, {
+      status: "suppressed",
+      suppressedAt: now,
+    });
+
+    // Not a delivery failure. Leave the failure-rate counters unchanged.
+    // The row is no longer pending, so the batch can finish.
+    if (rateNeutral) return { ok: true as const, runFailed: false as const };
+
+    const run = await ctx.db
+      .query("waveRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    if (!run) return { ok: true as const, runFailed: false as const };
+
+    const newSuppressedCount = (run.suppressedCount ?? 0) + 1;
+    const failureRate = getFailureRate(
+      run.totalCount,
+      run.failedCount,
+      newSuppressedCount,
+    );
+    const exceeded = failureRateExceeded(run, failureRate, run.failedCount);
+    await ctx.db.patch(run._id, {
+      suppressedCount: newSuppressedCount,
+      lastBatchAt: now,
+      updatedAt: now,
+      ...(exceeded
+        ? {
+            status: "failed" as const,
+            failureSubstatus: "batch-failure-rate-exceeded",
+            error: failureRateThresholdError(failureRate),
           }
         : {}),
     });
@@ -1182,11 +1444,75 @@ export const pushBatchAction = internalAction({
       return { ok: true, reason: "no-pending-finalize-scheduled" };
     }
 
+    // Campaign runs re-check eligibility as each batch is exported: a contact
+    // who bought, unsubscribed or bounced since the pick is not added to the
+    // segment. They end as `suppressed` rows (terminal, not a push failure).
+    const campaign = info.run.campaign;
+    const dropped: Set<string> = campaign
+      ? new Set(
+          await ctx.runQuery(internal.broadcast.blackFriday._ineligibleNow, {
+            send: campaign.send,
+            version: campaign.version,
+            locale: campaign.locale,
+            recipient: campaign.recipient,
+            emails: batch.map((contact) => contact.normalizedEmail),
+          }),
+        )
+      : new Set();
+
     // Push each row with backoff. CAS-guarded mark mutations make the loop
     // safe under overlapping pushBatchAction invocations.
     let runFailed = false;
+    const skippedDomains = new Map<string, number>();
     for (const contact of batch) {
+      if (dropped.has(contact.normalizedEmail)) {
+        const dropResult = await ctx.runMutation(internal.broadcast.waveRuns._markContactSuppressed, {
+          contactId: contact._id,
+          runId,
+          normalizedEmail: contact.normalizedEmail,
+        });
+        // A smaller denominator can push earlier failures over the ceiling.
+        if (dropResult.ok && dropResult.runFailed) {
+          runFailed = true;
+          console.error(`[pushBatchAction] runId=${runId} batch=${batchN} failure-rate threshold tripped`);
+          break;
+        }
+        continue;
+      }
       const result = await pushWithBackoff(apiKey, contact.normalizedEmail, info.run.segmentId);
+      if (result.kind === "skippedReserved") {
+        skippedDomains.set(result.domain, (skippedDomains.get(result.domain) ?? 0) + 1);
+        await ctx.runMutation(internal.broadcast.waveRuns._markContactSuppressed, {
+          contactId: contact._id,
+          runId,
+          normalizedEmail: contact.normalizedEmail,
+          rateNeutral: true,
+        });
+        continue;
+      }
+      if (result.kind === "unsubscribed") {
+        await ctx.runMutation(internal.emailSuppressions.suppress, {
+          email: contact.normalizedEmail,
+          reason: "unsubscribe",
+          source: "resend-contact-read",
+        });
+        const suppressResult = await ctx.runMutation(
+          internal.broadcast.waveRuns._markContactSuppressed,
+          {
+            contactId: contact._id,
+            runId,
+            normalizedEmail: contact.normalizedEmail,
+          },
+        );
+        if (suppressResult.ok && suppressResult.runFailed) {
+          runFailed = true;
+          console.error(
+            `[pushBatchAction] runId=${runId} batch=${batchN} failure-rate threshold tripped`,
+          );
+          break;
+        }
+        continue;
+      }
       if (result.kind === "failed") {
         const failResult = await ctx.runMutation(
           internal.broadcast.waveRuns._markContactFailed,
@@ -1218,6 +1544,14 @@ export const pushBatchAction = internalAction({
           normalizedEmail: contact.normalizedEmail,
           waveLabel: info.run.waveLabel,
         },
+      );
+    }
+
+    if (skippedDomains.size > 0) {
+      let skippedReserved = 0;
+      for (const count of skippedDomains.values()) skippedReserved += count;
+      console.log(
+        `[pushBatchAction] runId=${runId} batch=${batchN} skippedReserved=${skippedReserved} domains=${formatReservedDomainCounts(skippedDomains)}`,
       );
     }
 
@@ -1298,7 +1632,7 @@ export const _markBroadcastCreated = internalMutation({
 
     const config = await ctx.db
       .query("broadcastRampConfig")
-      .withIndex("by_key", (q) => q.eq("key", "current"))
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
       .unique();
     if (!config || config.pendingRunId !== runId) {
       return { ok: false as const, reason: "lost-lease" as const };
@@ -1308,6 +1642,7 @@ export const _markBroadcastCreated = internalMutation({
     await ctx.db.patch(run._id, {
       status: "broadcast-created",
       broadcastId,
+      broadcastCreatedAt: now,
       lastBatchAt: now, // re-arm in-flight guard for the send phase
       updatedAt: now,
     });
@@ -1429,7 +1764,7 @@ export const _finalizeWaveRun = internalMutation({
 
     const config = await ctx.db
       .query("broadcastRampConfig")
-      .withIndex("by_key", (q) => q.eq("key", "current"))
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
       .unique();
     if (!config) throw new Error("[_finalizeWaveRun] no broadcastRampConfig");
     if (config.pendingRunId !== runId) {
@@ -1469,6 +1804,35 @@ export const _finalizeWaveRun = internalMutation({
   },
 });
 
+/** Stop an unsent, drained wave that cannot satisfy the next delivery gate. */
+export const _stopUndersizedWave = internalMutation({
+  args: { runId: v.string() },
+  handler: async (ctx, { runId }) => {
+    const run = await ctx.db.query("waveRuns").withIndex("by_runId", q => q.eq("runId", runId)).unique();
+    // Campaign segments are small by design (one version in one locale); the
+    // campaign gate reads bounce and complaint rates across all its broadcasts.
+    if (run?.campaign) return false;
+    const config = await ctx.db.query("broadcastRampConfig").withIndex("by_key", q => q.eq("key", rampConfigKeyFor(run))).unique();
+    if (!run || config?.pendingRunId !== runId || run.broadcastId ||
+        (run.status !== "pushing" && run.status !== "segment-created") ||
+        run.pushedCount >= MIN_USABLE_POOL_SIZE) return false;
+    const pending = await ctx.db.query("wavePickedContacts")
+      .withIndex("by_runId_status", q => q.eq("runId", runId).eq("status", "pending")).take(1);
+    if (pending.length > 0) return false;
+    const now = Date.now();
+    await ctx.db.patch(run._id, {
+      status: "failed", failureSubstatus: "pool-too-small",
+      error: `Only ${run.pushedCount} usable recipients remain; need ${MIN_USABLE_POOL_SIZE}`,
+      updatedAt: now,
+    });
+    await ctx.db.patch(config._id, {
+      active: false, pendingRunId: undefined, pendingRunStartedAt: undefined, pendingWaveLabel: undefined,
+      lastRunStatus: "ramp-complete-pool-too-small", lastRunAt: now,
+    });
+    return true;
+  },
+});
+
 export const finalizeWaveAction = internalAction({
   args: { runId: v.string() },
   handler: async (
@@ -1485,19 +1849,38 @@ export const finalizeWaveAction = internalAction({
       throw new Error(`[finalizeWaveAction] runId=${runId} missing segmentId`);
     }
 
+    if (info.hasPending) return { ok: false, reason: "contacts-pending" };
+    if (await ctx.runMutation(internal.broadcast.waveRuns._stopUndersizedWave, { runId })) {
+      await ctx.runAction(internal.broadcast.waveRuns.cleanupDiscardedWavePickedContactsAction, { runId });
+      return { ok: false, reason: "pool-too-small" };
+    }
+
     // Path 1: run is in 'pushing' (or 'segment-created' as a defensive case)
     // → create the broadcast first via ctx.runAction (Convex pattern for
     // action→action invocation, mirrors rampRunner.ts:886).
     if (info.run.status === "pushing" || info.run.status === "segment-created") {
       let createResult: { broadcastId: string; segmentId: string; subject: string; name: string };
+      const campaign = info.run.campaign;
       try {
-        createResult = await ctx.runAction(
-          internal.broadcast.sendBroadcast.createProLaunchBroadcast,
-          {
-            segmentId: info.run.segmentId,
-            nameSuffix: info.run.waveLabel,
-          },
-        );
+        createResult = campaign
+          ? await ctx.runAction(
+              internal.broadcast.sendBroadcast.createBlackFridayBroadcast,
+              {
+                segmentId: info.run.segmentId,
+                nameSuffix: info.run.waveLabel,
+                campaignId: campaign.id,
+                version: campaign.version,
+                locale: campaign.locale,
+                recipient: campaign.recipient,
+              },
+            )
+          : await ctx.runAction(
+              internal.broadcast.sendBroadcast.createProLaunchBroadcast,
+              {
+                segmentId: info.run.segmentId,
+                nameSuffix: info.run.waveLabel,
+              },
+            );
       } catch (err) {
         await ctx.runMutation(
           internal.broadcast.waveRuns._markFinalizeFailed,
@@ -1526,8 +1909,18 @@ export const finalizeWaveAction = internalAction({
         );
         return { ok: false, reason: `markBroadcastCreated-${markResult.reason}` };
       }
+      // A held campaign run stops here with the broadcast in Resend as a
+      // draft. The operator previews it, then releases it explicitly.
+      if (campaign?.holdBeforeSend) {
+        console.log(`[finalizeWaveAction] runId=${runId} broadcast created and held for release`);
+        return { ok: true, reason: "held-for-release" };
+      }
     } else if (info.run.status !== "broadcast-created") {
       return { ok: false, reason: `wrong-status-${info.run.status}` };
+    } else if (info.run.campaign?.holdBeforeSend && info.run.releaseRequestedAt === undefined) {
+      // A duplicate finalize (overlapping push batches, a generic resume)
+      // must not send a held broadcast: only the release sets this marker.
+      return { ok: false, reason: "held-awaiting-release" };
     }
 
     // Path 2 (and continuation of Path 1): broadcast exists in Resend; send it.
@@ -1553,6 +1946,19 @@ export const finalizeWaveAction = internalAction({
     if (!after.configHoldsLease) {
       console.warn(`[finalizeWaveAction] runId=${runId} lost lease before send — exiting`);
       return { ok: false, reason: "lost-lease-pre-send" };
+    }
+    // Every campaign send passes here, the first attempt and any retry
+    // (resumeFinalizeWaveRun keeps the release marker): a stopped campaign or
+    // an offer about to end sends nothing.
+    if (after.run.campaign) {
+      if (after.configKillGateTripped) {
+        console.warn(`[finalizeWaveAction] runId=${runId} campaign kill gate tripped — not sending`);
+        return { ok: false, reason: "campaign-kill-gate-tripped" };
+      }
+      if (Date.now() >= BLACK_FRIDAY_OFFER.endsAtMs - SEND_CUTOFF_BEFORE_END_MS) {
+        console.warn(`[finalizeWaveAction] runId=${runId} past the campaign send cutoff — not sending`);
+        return { ok: false, reason: "campaign-past-send-cutoff" };
+      }
     }
     try {
       await ctx.runAction(
@@ -1659,7 +2065,7 @@ export const markFinalizeRecovered = internalMutation({
     }
     const config = await ctx.db
       .query("broadcastRampConfig")
-      .withIndex("by_key", (q) => q.eq("key", "current"))
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
       .unique();
     if (!config) throw new Error("[markFinalizeRecovered] no broadcastRampConfig");
     // Lease must still be held by THIS runId — otherwise another run has
@@ -1709,12 +2115,9 @@ export const markFinalizeRecovered = internalMutation({
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * Soft-discard. Marks the run failed and rotates `waveLabelOffset` so the
- * NEXT wave doesn't reuse the discarded label. Does NOT physically delete
- * `wavePickedContacts` rows — the daily cleanup cron does that in chunks.
- *
- * Operator must inspect Resend dashboard separately for the segment +
- * any partially-created broadcast.
+ * Abort picking or discard a terminal pre-broadcast failure, then clean up.
+ * Push and finalize-phase runs must use their recovery path: a send may
+ * already be in flight even when its completion has not been recorded.
  */
 export const discardWaveRun = internalMutation({
   args: {
@@ -1727,9 +2130,19 @@ export const discardWaveRun = internalMutation({
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
     if (!run) throw new Error(`[discardWaveRun] no run ${runId}`);
+    // Picking can be aborted safely: _markPickComplete requires picking, so
+    // a late picker cannot advance after this transaction marks it failed.
+    const canAbortPicking = run.status === "picking" && run.broadcastId === undefined;
+    if (!canAbortPicking && !canUnstampAbandonedWave(run)) {
+      throw new Error(
+        `[discardWaveRun] cannot discard run ${runId} in status=${run.status} ` +
+        `substatus=${run.failureSubstatus ?? "<none>"}; only picking runs or terminal pre-broadcast failures can be discarded. ` +
+        `Use resumeStalledWaveRun or resumeFinalizeWaveRun; use markFinalizeRecovered when the provider confirms the broadcast was sent.`,
+      );
+    }
     const config = await ctx.db
       .query("broadcastRampConfig")
-      .withIndex("by_key", (q) => q.eq("key", "current"))
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
       .unique();
     if (!config) throw new Error("[discardWaveRun] no broadcastRampConfig");
 
@@ -1912,7 +2325,12 @@ export const _cleanupDiscardedWavePickedContacts = internalMutation({
       .query("waveRuns")
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
-    const waveLabel = run?.waveLabel;
+    // Recheck in the write transaction; callers and queued cleanup jobs may
+    // hold stale state. A recorded broadcast makes prior delivery uncertain.
+    if (!run || !canUnstampAbandonedWave(run)) {
+      return { deleted: 0, unstamped: 0, hasMore: false };
+    }
+    const waveLabel = run.waveLabel;
 
     const rows = await ctx.db
       .query("wavePickedContacts")
@@ -1920,7 +2338,25 @@ export const _cleanupDiscardedWavePickedContacts = internalMutation({
       .take(CLEANUP_CHUNK_SIZE);
     let unstamped = 0;
     for (const row of rows) {
-      if (row.status === "pushed" && waveLabel) {
+      if (row.status === "pushed" && waveLabel && run.campaign) {
+        // Clear this run's campaign stamp only; a stamp from another wave stays.
+        const fields = campaignStampFields(run.campaign.send);
+        const stampedRows =
+          run.campaign.recipient === "waitlist"
+            ? await ctx.db
+                .query("registrations")
+                .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", row.normalizedEmail))
+                .take(10)
+            : await ctx.db
+                .query("users")
+                .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", row.normalizedEmail))
+                .take(10);
+        for (const stamped of stampedRows) {
+          if (stamped[fields.wave] !== waveLabel) continue;
+          await ctx.db.patch(stamped._id, { [fields.wave]: undefined, [fields.at]: undefined });
+          unstamped++;
+        }
+      } else if (row.status === "pushed" && waveLabel) {
         const reg = await ctx.db
           .query("registrations")
           .withIndex("by_normalized_email", (q) =>
@@ -1990,13 +2426,26 @@ export const cleanupDiscardedWavePickedContactsAction = internalAction({
     }
 
     // No specific runId — scan failed runs >24h old.
-    const candidates = await ctx.runQuery(
-      internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
-      {},
+    const candidates: string[] = [];
+    let cursor: string | null = null;
+    let scanned = 0;
+    do {
+      const page: { runIds: string[]; scanned: number; cursor: string | null } =
+        await ctx.runQuery(
+          internal.broadcast.waveRuns._listFailedWaveRunsForCleanup,
+          { cursor },
+        );
+      candidates.push(...page.runIds);
+      scanned += page.scanned;
+      cursor = page.cursor;
+    } while (
+      cursor !== null
+      && candidates.length < CLEANUP_CANDIDATES_PER_TICK
+      && scanned < CLEANUP_MAX_SCANNED_PER_TICK
     );
     let totalDeleted = 0;
     let totalUnstamped = 0;
-    for (const runId of candidates) {
+    for (const runId of candidates.slice(0, CLEANUP_CANDIDATES_PER_TICK)) {
       const result = await ctx.runMutation(
         internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts,
         { runId },
@@ -2050,30 +2499,67 @@ const TERMINAL_FAILURE_SUBSTATUSES = [
   "batch-failure-rate-exceeded",
 ] as const;
 
-/** Max failed runs to consider per cleanup cron tick. Bounded so a
+function canUnstampAbandonedWave(run: {
+  status: string;
+  broadcastId?: string;
+  failureSubstatus?: string;
+}): boolean {
+  return run.status === "failed"
+    && run.broadcastId === undefined
+    && run.failureSubstatus !== undefined
+    && (TERMINAL_FAILURE_SUBSTATUSES as readonly string[]).includes(run.failureSubstatus);
+}
+
+/** Max failed runs to CLEAN per cleanup cron tick. Bounded so a
  *  long-lived deployment with many discarded waves doesn't load the
  *  whole table into memory at once. The cron runs daily — at 100/day,
  *  cleanup would catch up on any reasonable backlog within a week. */
 const CLEANUP_CANDIDATES_PER_TICK = 100;
 
+/** Rows read per page while looking for those candidates. */
+const CLEANUP_SCAN_PAGE_SIZE = 200;
+
+/** Hard ceiling on rows read per tick, so the scan below stays bounded
+ *  however many failed runs the table holds. */
+const CLEANUP_MAX_SCANNED_PER_TICK = 2_000;
+
+/**
+ * One page of the cleanup scan: the runs on it that still have something to
+ * clean, and where the next page starts.
+ *
+ * Every row in this range shares one index key, so a bounded read always
+ * returns the OLDEST failed runs, and nothing moves a run out of that prefix:
+ * `_cleanupDiscardedWavePickedContacts` deletes `wavePickedContacts` rows and
+ * unstamps registrations but never patches the `waveRuns` row, and a run that
+ * failed after its broadcast was created is never cleanable at all. So the
+ * action pages past them, and a run with no contact rows left is not a
+ * candidate: otherwise runs already cleaned would use up the tick's budget and
+ * the 24h safety net would stop reaching anything newer.
+ *
+ * A Convex function may call `.paginate()` only once, hence one page per query.
+ */
 export const _listFailedWaveRunsForCleanup = internalQuery({
-  args: {},
-  handler: async (ctx) => {
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-    const failed = await ctx.db
+    const page = await ctx.db
       .query("waveRuns")
       .withIndex("by_status", (q) => q.eq("status", "failed"))
-      .take(CLEANUP_CANDIDATES_PER_TICK);
-    return failed
-      .filter(
-        (r) =>
-          r.updatedAt < cutoff &&
-          r.failureSubstatus !== undefined &&
-          (TERMINAL_FAILURE_SUBSTATUSES as readonly string[]).includes(
-            r.failureSubstatus,
-          ),
-      )
-      .map((r) => r.runId);
+      .paginate({ cursor, numItems: CLEANUP_SCAN_PAGE_SIZE });
+    const runIds: string[] = [];
+    for (const run of page.page) {
+      if (run.updatedAt >= cutoff || !canUnstampAbandonedWave(run)) continue;
+      const remaining = await ctx.db
+        .query("wavePickedContacts")
+        .withIndex("by_runId", (q) => q.eq("runId", run.runId))
+        .first();
+      if (remaining) runIds.push(run.runId);
+    }
+    return {
+      runIds,
+      scanned: page.page.length,
+      cursor: page.isDone ? null : page.continueCursor,
+    };
   },
 });
 
@@ -2139,11 +2625,118 @@ export const getWaveRunStatus = internalQuery({
       totalCount: run.totalCount,
       pushedCount: run.pushedCount,
       failedCount: run.failedCount,
+      suppressedCount: run.suppressedCount ?? 0,
       underfilled: run.underfilled,
       hasPendingContacts: pending.length > 0,
       lastActivityAt: run.lastBatchAt ?? run.updatedAt,
       createdAt: run.createdAt,
       updatedAt: run.updatedAt,
     };
+  },
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// Held campaign runs (Black Friday): release or discard
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * Release a held campaign broadcast: mark the run released and schedule the
+ * send. Callers check the campaign's kill gate first
+ * (blackFriday.releaseBlackFridayBroadcast); this only moves the state.
+ */
+export const _requestCampaignRelease = internalMutation({
+  args: { runId: v.string() },
+  handler: async (ctx, { runId }) => {
+    const run = await ctx.db
+      .query("waveRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    if (!run) throw new Error(`[_requestCampaignRelease] no run ${runId}`);
+    if (!run.campaign) throw new Error(`[_requestCampaignRelease] run ${runId} is not a campaign run`);
+    if (run.status !== "broadcast-created" || !run.broadcastId) {
+      throw new Error(`[_requestCampaignRelease] run ${runId} is ${run.status}, expected broadcast-created`);
+    }
+    if (run.failureSubstatus !== undefined) {
+      throw new Error(
+        `[_requestCampaignRelease] run ${runId} has failureSubstatus=${run.failureSubstatus}: a send was attempted. ` +
+        `Check the broadcast in Resend, then use resumeFinalizeWaveRun({confirmedNotSent: true}) or markFinalizeRecovered.`,
+      );
+    }
+    const config = await ctx.db
+      .query("broadcastRampConfig")
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
+      .unique();
+    if (!config || config.pendingRunId !== runId) {
+      throw new Error(`[_requestCampaignRelease] run ${runId} does not hold the lease`);
+    }
+    if (config.killGateTripped) {
+      throw new Error(`[_requestCampaignRelease] kill gate tripped: ${config.killGateReason ?? "<no reason>"}`);
+    }
+    if (run.releaseRequestedAt !== undefined) {
+      return { ok: true as const, alreadyReleased: true as const, broadcastId: run.broadcastId };
+    }
+    const now = Date.now();
+    await ctx.db.patch(run._id, { releaseRequestedAt: now, lastBatchAt: now, updatedAt: now });
+    await ctx.scheduler.runAfter(0, internal.broadcast.waveRuns.finalizeWaveAction, { runId });
+    return { ok: true as const, alreadyReleased: false as const, broadcastId: run.broadcastId };
+  },
+});
+
+/**
+ * Abandon a held campaign broadcast that was never released: the operator
+ * previewed it and decided not to send. Clears the lease and unstamps the
+ * contacts, so they stay eligible. The Resend draft and segment are left for
+ * the operator to delete; the draft's id is kept in the run's `error`.
+ */
+export const discardHeldCampaignRun = internalMutation({
+  args: { runId: v.string(), reason: v.string() },
+  handler: async (ctx, { runId, reason }) => {
+    const run = await ctx.db
+      .query("waveRuns")
+      .withIndex("by_runId", (q) => q.eq("runId", runId))
+      .unique();
+    if (!run) throw new Error(`[discardHeldCampaignRun] no run ${runId}`);
+    if (
+      !run.campaign ||
+      !run.campaign.holdBeforeSend ||
+      run.status !== "broadcast-created" ||
+      run.failureSubstatus !== undefined ||
+      run.releaseRequestedAt !== undefined
+    ) {
+      throw new Error(
+        `[discardHeldCampaignRun] run ${runId} is not a held, unreleased campaign run ` +
+        `(status=${run.status}, released=${run.releaseRequestedAt !== undefined}). ` +
+        `Once released, a send may have gone out: use resumeFinalizeWaveRun or markFinalizeRecovered.`,
+      );
+    }
+    const config = await ctx.db
+      .query("broadcastRampConfig")
+      .withIndex("by_key", (q) => q.eq("key", rampConfigKeyFor(run)))
+      .unique();
+    if (!config) throw new Error("[discardHeldCampaignRun] no broadcastRampConfig");
+    const now = Date.now();
+    await ctx.db.patch(run._id, {
+      status: "failed",
+      failureSubstatus: "discarded-by-operator",
+      // Cleared so the cleanup may unstamp: this broadcast was never sent.
+      broadcastId: undefined,
+      error: `held broadcast ${run.broadcastId ?? "<none>"} discarded: ${reason}`.slice(0, 500),
+      updatedAt: now,
+    });
+    if (config.pendingRunId === runId) {
+      await ctx.db.patch(config._id, {
+        lastRunStatus: `discarded-by-operator: ${reason.slice(0, 200)}`,
+        lastRunAt: now,
+        pendingRunId: undefined,
+        pendingRunStartedAt: undefined,
+        pendingWaveLabel: undefined,
+      });
+    }
+    await ctx.scheduler.runAfter(
+      0,
+      internal.broadcast.waveRuns.cleanupDiscardedWavePickedContactsAction,
+      { runId },
+    );
+    return { ok: true as const, discardedBroadcastId: run.broadcastId };
   },
 });

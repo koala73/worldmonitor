@@ -94,33 +94,6 @@ describe('exported constants', () => {
   });
 });
 
-describe('seed script does not export tsx/esm helpers', () => {
-  it('ensureResilienceScoreCached is not exported', async () => {
-    const mod = await import('../scripts/seed-resilience-scores.mjs');
-    assert.equal(typeof mod.ensureResilienceScoreCached, 'undefined');
-  });
-
-  it('createMemoizedSeedReader is not exported', async () => {
-    const mod = await import('../scripts/seed-resilience-scores.mjs');
-    assert.equal(typeof mod.createMemoizedSeedReader, 'undefined');
-  });
-
-  it('buildRankingItem is not exported (ranking write removed)', async () => {
-    const mod = await import('../scripts/seed-resilience-scores.mjs');
-    assert.equal(typeof mod.buildRankingItem, 'undefined');
-  });
-
-  it('sortRankingItems is not exported (ranking write removed)', async () => {
-    const mod = await import('../scripts/seed-resilience-scores.mjs');
-    assert.equal(typeof mod.sortRankingItems, 'undefined');
-  });
-
-  it('buildRankingPayload is not exported (ranking write removed)', async () => {
-    const mod = await import('../scripts/seed-resilience-scores.mjs');
-    assert.equal(typeof mod.buildRankingPayload, 'undefined');
-  });
-});
-
 describe('score cache payload validation', () => {
   it('accepts any valid formula tag independent of seeder env unless a live runtime formula is supplied', () => {
     // The seeder no longer re-derives a "current" formula from its own env.
@@ -388,7 +361,7 @@ describe('cached score interval payload classification', () => {
       const commands = requests[0].body;
       assert.equal(commands.length, listRankableCountries().length + 1);
       assert.ok(commands.every((command) => command[0] !== 'EVAL'));
-      assert.deepEqual(commands[0].slice(0, 2), ['SET', `resilience:intervals:v11:${listRankableCountries()[0]}`]);
+      assert.deepEqual(commands[0].slice(0, 2), ['SET', `resilience:intervals:v13:${listRankableCountries()[0]}`]);
       assert.deepEqual(commands.at(-1).slice(0, 2), ['SET', 'seed-meta:resilience:intervals']);
       const intervalPayload = JSON.parse(commands[0][2]);
       const metadataPayload = JSON.parse(commands.at(-1)[2]);
@@ -481,7 +454,7 @@ describe('cached score interval payload classification', () => {
     const publishedCodes = acceptedIntervalCountryCodes();
     const omittedCodes = allCountryCodes.filter((countryCode) => !publishedCodes.includes(countryCode));
     const redis = new Map([
-      [`resilience:intervals:v11:${omittedCodes[0]}`, JSON.stringify({
+      [`resilience:intervals:v13:${omittedCodes[0]}`, JSON.stringify({
         p05: 10,
         p95: 20,
         _formula: 'd6',
@@ -523,10 +496,10 @@ describe('cached score interval payload classification', () => {
       );
       assert.equal(result.recordCount, RESILIENCE_INTERVAL_MIN_RECORD_COUNT);
       for (const countryCode of omittedCodes) {
-        assert.equal(redis.has(`resilience:intervals:v11:${countryCode}`), false, 'omitted old-state interval must be deleted');
+        assert.equal(redis.has(`resilience:intervals:v13:${countryCode}`), false, 'omitted old-state interval must be deleted');
       }
       for (const countryCode of publishedCodes) {
-        assert.equal(JSON.parse(redis.get(`resilience:intervals:v11:${countryCode}`))._educationState, 'education-on');
+        assert.equal(JSON.parse(redis.get(`resilience:intervals:v13:${countryCode}`))._educationState, 'education-on');
       }
       const meta = JSON.parse(redis.get('seed-meta:resilience:intervals'));
       assert.equal(meta.recordCount, RESILIENCE_INTERVAL_MIN_RECORD_COUNT);
@@ -811,6 +784,84 @@ describe('ensures ranking aggregate is present every cron, with truthful meta', 
     }
   });
 
+  describe('one dropped connection to the ranking endpoint', () => {
+    function stubFetch(rankingOutcomes) {
+      const calls = { ranking: 0 };
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (input) => {
+        const href = typeof input === 'string' ? input : input.url;
+        if (href.includes('/api/resilience/v1/get-resilience-ranking')) {
+          const outcome = rankingOutcomes[Math.min(calls.ranking, rankingOutcomes.length - 1)];
+          calls.ranking += 1;
+          if (outcome instanceof Error) throw outcome;
+          if (outcome === 'body-drop') {
+            return new Response(new ReadableStream({ start: (c) => c.error(connectionReset()) }), { status: 200 });
+          }
+          const fetchedAt = outcome === 'cached' ? new Date(Date.now() - 6 * 3600_000) : new Date();
+          return new Response(JSON.stringify({
+            items: [{ countryCode: 'US' }], greyedOut: [], fetchedAt: fetchedAt.toISOString(),
+          }), { status: 200 });
+        }
+        if (href.includes('/strlen/')) return new Response(JSON.stringify({ result: 31_370 }), { status: 200 });
+        if (href.includes('/get/seed-meta:resilience:ranking')) {
+          return new Response(JSON.stringify({
+            result: JSON.stringify({ fetchedAt: Date.now(), recordCount: 196 }),
+          }), { status: 200 });
+        }
+        throw new Error(`Unexpected fetch: ${href}`);
+      });
+      return { calls, restore: () => { globalThis.fetch = originalFetch; } };
+    }
+    const connectionReset = () => Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+    });
+    const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    const refresh = async () => (await import('../scripts/seed-resilience-scores.mjs'))
+      .refreshRankingAggregate({ url: 'https://redis.example', token: 'token', laggardsWarmed: 0 });
+
+    it('completes the refresh when the retry succeeds', async () => {
+      const stub = stubFetch([connectionReset(), 'ok']);
+      try {
+        assert.equal(await refresh(), true, 'a second attempt on a fresh connection must complete the refresh');
+        assert.equal(stub.calls.ranking, 2);
+      } finally { stub.restore(); }
+    });
+
+    it('still fails after a second dropped connection', async () => {
+      const stub = stubFetch([connectionReset(), connectionReset()]);
+      try {
+        await assert.rejects(refresh, /did not complete.*other side closed/i, 'the failure must name the transport cause');
+        assert.equal(stub.calls.ranking, 2, 'one retry, not a loop');
+      } finally { stub.restore(); }
+    });
+
+    it('retries when the connection drops while the body streams', async () => {
+      const stub = stubFetch(['body-drop', 'ok']);
+      try {
+        assert.equal(await refresh(), true);
+        assert.equal(stub.calls.ranking, 2);
+      } finally { stub.restore(); }
+    });
+
+    it('does not count a cached ranking as a completed rebuild', async () => {
+      // The first request may still be rebuilding. The handler then denies the
+      // retry its refresh slot and serves the cached ranking with HTTP 200.
+      const stub = stubFetch([connectionReset(), 'cached']);
+      try {
+        await assert.rejects(refresh, /did not complete.*not a rebuild/i,
+          'intervals must not be published while another rebuild may still be rotating scores');
+      } finally { stub.restore(); }
+    });
+
+    it('does not retry a request that timed out', async () => {
+      const stub = stubFetch([timedOut(), 'ok']);
+      try {
+        await assert.rejects(refresh, /did not complete/i);
+        assert.equal(stub.calls.ranking, 1, 'a 60s timeout means the handler is slow, and a retry doubles the wait');
+      } finally { stub.restore(); }
+    });
+  });
+
   it('always triggers the rebuild HTTP call — never short-circuits on "key still present"', () => {
     // Skipping rebuild when the key exists recreates a timing hole: the key
     // can be alive at probe time but expire a few minutes later, leaving a
@@ -979,8 +1030,6 @@ describe('resilience operator docs', () => {
     const dir = dirname(fileURLToPath(import.meta.url));
     const files = [
       join(dir, '..', 'docs', 'railway-seed-consolidation-runbook.md'),
-      join(dir, '..', 'scripts', 'post-pr3427-force-refresh.mjs'),
-      join(dir, '..', 'scripts', 'post-pr3487-force-refresh.mjs'),
     ];
 
     for (const file of files) {
@@ -1026,7 +1075,7 @@ describe('handler warm pipeline is chunked', () => {
     );
     assert.match(
       src,
-      /for\s*\([^)]*i\s*\+=\s*SET_BATCH/,
+      /persistRedisCommandsWithRetry\(allSetCommands,\s*SET_BATCH\)/,
       'pipeline SETs must be issued in SET_BATCH-sized chunks',
     );
   });
@@ -1099,4 +1148,61 @@ describe('laggard warmup aggregate budget (#6562 item 3)', () => {
     });
     assert.equal(warmed, 2);
   });
+
+  // Runs one pass over the full roster. `respond(n)` answers the nth request
+  // (0-based) with a status, or throws to simulate a dropped request.
+  async function runPass(t, respond, count = 196) {
+    const warnings = [];
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
+    let calls = 0;
+    const warmed = await warmLaggardCountries(Array.from({ length: count }, (_, i) => `C${i}`), {
+      apiKey: 'wm_secret_test_key',
+      apiBase: 'https://api.example.test',
+      batchSize: 5,
+      fetchImpl: async () => {
+        const status = respond(calls++);
+        return new Response('{}', { status });
+      },
+    });
+    return { calls, warmed, warnings };
+  }
+
+  for (const status of [401, 403]) {
+    it(`stops after one batch when every request in it gets HTTP ${status}`, async (t) => {
+      const { calls, warmed, warnings } = await runPass(t, () => status);
+      assert.equal(calls, 5);
+      assert.equal(warmed, 0);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /WORLDMONITOR_API_KEY/);
+      assert.match(warnings[0], /WORLDMONITOR_VALID_KEYS/);
+      assert.match(warnings[0], /API_BASE_URL/);
+      assert.match(warnings[0], /https:\/\/api\.example\.test/);
+      assert.doesNotMatch(warnings[0], /wm_secret_test_key/);
+    });
+  }
+
+  it('keeps the warmed count when the key starts being rejected mid-pass', async (t) => {
+    const { calls, warmed } = await runPass(t, (n) => (n < 10 ? 200 : 401));
+    assert.equal(calls, 15);
+    assert.equal(warmed, 10);
+  });
+
+  const dropped = () => { throw new DOMException('timed out', 'TimeoutError'); };
+  for (const [name, respond, expectedWarmed] of [
+    ['a good key', () => 200, 196],
+    ['four 401s and one success per batch', (n) => (n % 5 === 0 ? 200 : 401), 40],
+    ['four 401s and one 503 per batch', (n) => (n % 5 === 0 ? 503 : 401), 0],
+    ['four 401s and one timeout per batch', (n) => (n % 5 === 0 ? dropped() : 401), 0],
+    ['HTTP 429 throughout', () => 429, 0],
+    ['HTTP 503 throughout', () => 503, 0],
+    ['timeouts throughout', dropped, 0],
+  ]) {
+    it(`still asks for every country with ${name}`, async (t) => {
+      const { calls, warmed, warnings } = await runPass(t, respond, 196);
+      assert.equal(calls, 196);
+      assert.equal(warmed, expectedWarmed);
+      assert.deepEqual(warnings, []);
+    });
+  }
 });

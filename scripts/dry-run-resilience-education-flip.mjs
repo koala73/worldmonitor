@@ -45,7 +45,7 @@ import {
   MATCHED_PAIRS,
   evaluateWholeIndexMatchedPairs,
 } from '../tests/helpers/resilience-matched-pairs.mts';
-import { RESILIENCE_COHORTS } from '../tests/helpers/resilience-cohorts.mts';
+import { RESILIENCE_COHORTS, cohortCountryCodesAsOf } from '../tests/helpers/resilience-cohorts.mts';
 
 loadEnvFile(import.meta.url);
 
@@ -425,7 +425,9 @@ function matchedPairStatus(gap, minGap) {
   return gap >= minGap ? 'pass' : (gap > 0 ? 'near-flip' : 'inverted');
 }
 
-function evaluateGates(baseline, proposed, formula) {
+// `cohortsAsOf` evaluates cohort membership at a past instant, so a committed
+// artifact recomputes gate 6 against the cohorts it was measured with.
+function evaluateGates(baseline, proposed, formula, { cohortsAsOf } = {}) {
   const gates = [];
   const add = (id, name, status, detail, evidence = {}) => gates.push({ id, name, status, detail, evidence });
 
@@ -447,7 +449,7 @@ function evaluateGates(baseline, proposed, formula) {
     { topMovers: movers.slice(0, 15).map((m) => ({ ...m, delta: round2(m.delta) })) });
 
   const cohortShifts = RESILIENCE_COHORTS.map((cohort) => {
-    const members = cohort.countryCodes.filter((cc) => b.has(cc));
+    const members = cohortCountryCodesAsOf(cohort, cohortsAsOf).filter((cc) => b.has(cc));
     const shift = members.length
       ? median(members.map((cc) => p.get(cc))) - median(members.map((cc) => b.get(cc)))
       : null;
@@ -838,9 +840,13 @@ export function validateEducationAcceptanceArtifact(artifact, { filename } = {})
     || !jsonEqual([...gate9CountryCodes].sort(), [...measurement.observedEducation].sort())) {
     throw new Error('gate 9 education cohort does not match observed score coverage');
   }
+  if (typeof artifact.measuredAt !== 'string' || !Number.isFinite(Date.parse(artifact.measuredAt))) {
+    throw acceptanceArtifactMismatchError(filename, 'artifact measuredAt is missing or invalid');
+  }
+  const asCaptured = { cohortsAsOf: artifact.measuredAt };
   const recomputedResults = {
-    pc: [...evaluateGates(baseline, proposed, 'pc'), deriveRecordedExtractionCoverageGate(reportedGate9?.evidence)],
-    d6: evaluateGates(baseline, proposed, 'd6'),
+    pc: [...evaluateGates(baseline, proposed, 'pc', asCaptured), deriveRecordedExtractionCoverageGate(reportedGate9?.evidence)],
+    d6: evaluateGates(baseline, proposed, 'd6', asCaptured),
   };
   if (!jsonEqual(
     Object.fromEntries(Object.entries(reportedResults ?? {}).map(([formula, gates]) => [formula, projectAcceptanceGateOutcomes(gates)])),

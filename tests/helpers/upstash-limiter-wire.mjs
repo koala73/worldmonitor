@@ -13,6 +13,35 @@
 // Wire shape (auto-pipelined REST call to /pipeline):
 //   [["evalsha", <sha>, <numKeys>, ...keys, <tokens>, <now>, <windowMs>, <incr>]]
 // (#6412 review)
+//
+// Since @upstash/ratelimit 2.2, only hosts ending in .upstash.io or
+// .kv.vercel-storage.com get EVALSHA. Every other host, including the fake
+// hosts in these tests and the self-hosted REST proxy, gets the full script:
+//   [["eval", <script>, <numKeys>, ...keys, <tokens>, <now>, <windowMs>, <incr>]]
+
+/**
+ * True for a rate-limit script call in either wire form: EVALSHA, or EVAL of
+ * one of @upstash/ratelimit's own scripts (they all declare `effectiveLimit`).
+ * Other EVAL scripts in the codebase (seed locks, cache publishes) stay false.
+ */
+export function isLimiterCommand(command) {
+  if (!Array.isArray(command)) return false;
+  const verb = String(command[0] ?? '').toUpperCase();
+  if (verb === 'EVALSHA' || verb === 'EVALSHA_RO') return true;
+  return verb === 'EVAL' && String(command[1] ?? '').includes('local effectiveLimit');
+}
+
+/** Number of rate-limit script calls in one Upstash REST request body. */
+export function countLimiterCommands(body) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(body));
+  } catch {
+    return 0;
+  }
+  const commands = Array.isArray(parsed?.[0]) ? parsed : [parsed];
+  return commands.filter(isLimiterCommand).length;
+}
 
 /** Parse one auto-pipelined Upstash command body into {keys, args}. */
 function parseLimiterCommand(body) {
@@ -24,8 +53,7 @@ function parseLimiterCommand(body) {
   }
   const command = Array.isArray(parsed?.[0]) ? parsed[0] : parsed;
   if (!Array.isArray(command)) return null;
-  const verb = String(command[0] ?? '').toLowerCase();
-  if (verb !== 'evalsha' && verb !== 'eval') return null;
+  if (!isLimiterCommand(command)) return null;
   const numKeys = Number(command[2]);
   if (!Number.isInteger(numKeys) || numKeys < 0) return null;
   const rest = command.slice(3);

@@ -18,7 +18,8 @@
  *   - QUOTE_PROVIDER_TIMEOUT_MS    per-symbol upstream timeout
  *
  * A transient provider failure is never cached; only a definitive "this symbol
- * does not exist" is, and only for QUOTE_NEGATIVE_TTL_SECONDS. A seed read that
+ * does not exist" or "the provider does not cover it" (HTTP 403) is, and only
+ * for QUOTE_NEGATIVE_TTL_SECONDS. A seed read that
  * misses or fails never falls through to the provider — that would turn one
  * degraded snapshot into a per-caller fan-out of every requested symbol.
  *
@@ -42,13 +43,15 @@ import {
 } from './_quote-provider';
 import { CachedFetchTimeoutError, cachedFetchJson, readCachedJson } from '../../../_shared/redis';
 
+import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
+
 const BOOTSTRAP_KEY = 'market:stocks-bootstrap:v1';
 
 /** Per-symbol gap-fetch cache. Prefixed (app-owned), unlike the seed key. */
 const QUOTE_CACHE_KEY_PREFIX = 'market:custom-quote:v1';
 /** Matches the 5-minute Railway seed cadence, so custom tickers age like seeded ones. */
 const QUOTE_CACHE_TTL_SECONDS = 300;
-/** A symbol the provider does not know stays negative-cached this long. */
+/** A symbol the provider does not know or cover stays negative-cached this long. */
 const QUOTE_NEGATIVE_TTL_SECONDS = 900;
 
 /**
@@ -305,7 +308,9 @@ async function resolveMissingSymbols(missing: string[]): Promise<GapFetchResult>
         async () => {
           const outcome = await provider.fetchQuote(symbol, deadlineSignal);
           if (outcome.status === 'ok') return outcome.quote;
-          if (outcome.status === 'not_found') {
+          if (outcome.status === 'not_found' || outcome.status === 'forbidden') {
+            // Once per symbol per negative TTL, so the refused symbols can be listed from logs.
+            if (outcome.status === 'forbidden') console.warn(`[ListMarketQuotes] provider does not cover symbol: ${outcome.message}`);
             liveOutcomes.set(symbol, REASON.notFound);
             return null; // definitive — safe to negative-cache
           }
@@ -361,11 +366,19 @@ function seedUnavailableResponse(symbols: string[]): ListMarketQuotesResponse {
     skipReason: '',
     rateLimited: false,
     unavailableSymbols: symbols.map((symbol) => ({ symbol, reason: REASON.seedUnavailable })),
+    asOf: '',
   };
 }
 
+function withQuoteAsOf(
+  response: Omit<ListMarketQuotesResponse, 'asOf'> & { asOf?: string },
+  asOf: string | undefined,
+): ListMarketQuotesResponse {
+  return { ...response, asOf: asOf ?? '' };
+}
+
 export async function listMarketQuotes(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: ListMarketQuotesRequest,
 ): Promise<ListMarketQuotesResponse> {
   const { accepted, dropped } = normalizeRequestedSymbols(parseStringArray(req.symbols));
@@ -375,7 +388,7 @@ export async function listMarketQuotes(
     // Distinguished from a miss on purpose: a read failure that looks like an
     // empty snapshot is how a dead pipeline stays invisible.
     console.warn('[ListMarketQuotes] seed read failed — skipping the provider gap fetch');
-    return seedUnavailableResponse([...accepted, ...dropped]);
+    return markNoStoreFallbackResponse(ctx.request, seedUnavailableResponse([...accepted, ...dropped]));
   }
 
   const bootstrap = seed.status === 'hit' ? (seed.value as ListMarketQuotesResponse | null) : null;
@@ -384,11 +397,16 @@ export async function listMarketQuotes(
   // empty response instead of throwing. Validate the shape to keep that
   // fail-soft behaviour without the catch-all that also hid real bugs.
   if (!Array.isArray(bootstrap?.quotes) || bootstrap.quotes.length === 0) {
-    return seedUnavailableResponse([...accepted, ...dropped]);
+    return markNoStoreFallbackResponse(ctx.request, seedUnavailableResponse([...accepted, ...dropped]));
   }
 
   // No symbol filter: the caller wants the seed universe as-is.
-  if (accepted.length === 0) return { ...bootstrap, unavailableSymbols: bootstrap.unavailableSymbols ?? [] };
+  if (accepted.length === 0) {
+    return withQuoteAsOf(
+      { ...bootstrap, unavailableSymbols: bootstrap.unavailableSymbols ?? [] },
+      bootstrap.asOf,
+    );
+  }
 
   const seeded = filterMarketQuotes(bootstrap, accepted);
   const seededBySymbol = new Map(seeded.quotes.map((quote) => [quote.symbol, quote]));
@@ -401,13 +419,13 @@ export async function listMarketQuotes(
 
   // Every requested symbol is seeded — the whole point of the seed-first order.
   if (missing.length === 0) {
-    return {
+    return withQuoteAsOf({
       quotes: seeded.quotes,
       finnhubSkipped: false,
       skipReason: '',
       rateLimited: false,
       unavailableSymbols: overflow,
-    };
+    }, bootstrap.asOf);
   }
 
   const resolved = await resolveMissingSymbols(missing);
@@ -438,11 +456,11 @@ export async function listMarketQuotes(
   }
 
   const skipped = !resolved.providerConfigured;
-  return {
+  return withQuoteAsOf({
     quotes,
     finnhubSkipped: skipped,
     skipReason: skipped ? providerNotConfiguredReason() : '',
     rateLimited: resolved.rateLimited,
     unavailableSymbols: [...unavailable, ...overflow],
-  };
+  }, bootstrap.asOf);
 }

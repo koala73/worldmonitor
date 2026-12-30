@@ -1,0 +1,22 @@
+{
+  // Read only by Vercel's @vercel/node builder, which resolves the nearest
+  // tsconfig.json from each function entrypoint. Without this file it falls
+  // back to the root browser config: every TypeScript function then rebuilds
+  // a language-service program over all of src/ and type-checks it, costing
+  // ~100 s per deploy for diagnostics the builder only prints. Type checking
+  // stays in `npm run typecheck:api` (tsconfig.api.json).
+  //
+  // target/module/esModuleInterop repeat the root values on purpose: the
+  // builder reads this file's own compilerOptions before resolving `extends`
+  // and fills any missing one with its own default (ES2021, NodeNext).
+  // Emitted function code is byte-identical to the root-config build.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "esModuleInterop": true,
+    "noCheck": true
+  },
+  "files": [],
+  "include": []
+}

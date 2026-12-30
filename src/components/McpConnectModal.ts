@@ -13,6 +13,7 @@ import { proxyUrl } from '@/utils/proxy';
 import { premiumFetch } from '@/services/premium-fetch';
 import { track } from '@/services/analytics';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { declareOverlay } from '@/utils/open-modal';
 
 
 interface McpConnectOptions {
@@ -65,6 +66,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
   overlay.className = 'modal-overlay active';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
+  declareOverlay(overlay, { reload: 'blocking' });
   overlay.setAttribute('aria-label', t('mcp.modalTitle'));
 
   const modal = document.createElement('div');
@@ -116,13 +118,13 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
       ` : ''}
       <div class="mcp-form-group">
         <label class="mcp-label">${escapeHtml(t('mcp.serverUrl'))}</label>
-        <input class="mcp-input mcp-server-url" type="url"
+        <input class="mcp-input mcp-server-url" type="url" maxlength="2048"
           placeholder="https://my-mcp-server.com/mcp"
           value="${escapeHtml(existing?.serverUrl ?? '')}" />
       </div>
       <div class="mcp-form-group mcp-api-key-group" style="${initialSimpleMode ? '' : 'display:none'}">
         <label class="mcp-label">${escapeHtml(t('mcp.apiKey'))}</label>
-        <input class="mcp-input mcp-api-key" type="text" autocomplete="off"
+        <input class="mcp-input mcp-api-key" type="text" autocomplete="off" maxlength="8192"
           placeholder="${escapeHtml(t('mcp.apiKeyPlaceholder'))}"
           value="${escapeHtml(initialApiKey)}" />
         <span class="mcp-api-key-hint"></span>
@@ -130,7 +132,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
       </div>
       <div class="mcp-form-group mcp-auth-header-group" style="${initialSimpleMode ? 'display:none' : ''}">
         <label class="mcp-label">${escapeHtml(t('mcp.authHeader'))} <span class="mcp-optional">(${t('mcp.optional')})</span></label>
-        <input class="mcp-input mcp-auth-header" type="text"
+        <input class="mcp-input mcp-auth-header" type="text" maxlength="8192"
           placeholder="Authorization: Bearer token123; x-api-key: key456"
           value="${escapeHtml(initialRawHeader)}" />
         <button type="button" class="mcp-auth-mode-btn mcp-to-simple" style="display:none">${escapeHtml(t('mcp.useApiKey'))}</button>
@@ -146,12 +148,12 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
       <div class="mcp-tool-config" style="display:none">
         <div class="mcp-form-group">
           <label class="mcp-label">${escapeHtml(t('mcp.toolArgs'))}</label>
-          <textarea class="mcp-input mcp-tool-args" rows="3" placeholder="{}"></textarea>
+          <textarea class="mcp-input mcp-tool-args" rows="3" maxlength="20000" placeholder="{}"></textarea>
           <span class="mcp-args-error" style="display:none;color:var(--red)"></span>
         </div>
         <div class="mcp-form-group">
           <label class="mcp-label">${escapeHtml(t('mcp.panelTitle'))}</label>
-          <input class="mcp-input mcp-panel-title" type="text"
+          <input class="mcp-input mcp-panel-title" type="text" maxlength="100"
             placeholder="${escapeHtml(t('mcp.panelTitlePlaceholder'))}"
             value="${escapeHtml(existing?.title ?? '')}" />
         </div>
@@ -214,6 +216,32 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
     return parseAuthHeader(authInput.value);
   }
 
+  /** A panel saved to a keyed preset without that preset's key is rejected by
+   *  the upstream on every refresh (WORLDMONITOR-172). The requirement follows
+   *  the URL being saved, not the card last clicked, and only a non-empty value
+   *  in the preset's own header satisfies it. Custom servers keep keys optional. */
+  function hasRequiredKey(): boolean {
+    const template = MCP_PRESETS.find(p => p.serverUrl === urlInput.value.trim())?.apiKeyHeader;
+    if (!template) return true;
+    const headerName = template.slice(0, template.indexOf(':')).trim();
+    // Header names are case-insensitive; the advanced field may spell it either way.
+    const entry = Object.entries(getEffectiveHeaders())
+      .find(([k]) => k.toLowerCase() === headerName.toLowerCase());
+    return !!entry && extractKeyFromHeaders({ [headerName]: entry[1] }, template) !== null;
+  }
+
+  function canAdd(): boolean {
+    return selectedTool !== null && hasRequiredKey();
+  }
+
+  function syncAddEnabled(): void {
+    addBtn.disabled = !canAdd();
+  }
+
+  urlInput.addEventListener('input', syncAddEnabled);
+  apiKeyInput.addEventListener('input', syncAddEnabled);
+  authInput.addEventListener('input', syncAddEnabled);
+
   function showSimpleMode(preset: McpPreset): void {
     activeApiKeyHeader = preset.apiKeyHeader ?? '';
     apiKeyGroup.style.display = '';
@@ -235,7 +263,10 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
     if (activeApiKeyHeader) toSimpleBtn.style.display = '';
   }
 
-  toAdvancedBtn.addEventListener('click', () => showAdvancedMode(true));
+  toAdvancedBtn.addEventListener('click', () => {
+    showAdvancedMode(true);
+    syncAddEnabled();
+  });
   toSimpleBtn.addEventListener('click', () => {
     // Re-extract key from any edits made in advanced mode
     if (activeApiKeyHeader) {
@@ -246,6 +277,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
     apiKeyGroup.style.display = '';
     authHeaderGroup.style.display = 'none';
     toSimpleBtn.style.display = 'none';
+    syncAddEnabled();
   });
 
   // Set hint if editing in simple mode
@@ -284,6 +316,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
         authHeaderGroup.style.display = 'none';
         toSimpleBtn.style.display = 'none';
       }
+      syncAddEnabled();
     });
   }
 
@@ -327,10 +360,10 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
         argsInput.value = presetArgs || '{}';
         if (presetTitle) titleInput.value = presetTitle;
         toolConfig.style.display = '';
-        addBtn.disabled = false;
         toolsSection.style.display = '';
         setTrustedHtml(toolsList, trustedHtml(`<div class="mcp-tool-item selected"><span class="mcp-tool-name">${escapeHtml(presetTool)}</span></div>`, "legacy direct innerHTML migration"));
       }
+      syncAddEnabled();
     });
   });
 
@@ -342,7 +375,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
     toolConfig.style.display = '';
     toolsSection.style.display = '';
     setTrustedHtml(toolsList, trustedHtml(`<div class="mcp-tool-item selected">${escapeHtml(existing.toolName)}</div>`, "legacy direct innerHTML migration"));
-    addBtn.disabled = false;
+    syncAddEnabled();
   }
 
   function parseAuthHeader(raw: string): Record<string, string> {
@@ -389,7 +422,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
           argsInput.value = '{}';
         }
         toolConfig.style.display = '';
-        addBtn.disabled = false;
+        syncAddEnabled();
       });
       toolsList.appendChild(item);
     }
@@ -404,13 +437,14 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
     connectBtn.disabled = true;
     try {
       const headers = getEffectiveHeaders();
-      const qs = new URLSearchParams({ serverUrl });
-      if (Object.keys(headers).length) qs.set('headers', JSON.stringify(headers));
       // premiumFetch attaches the Clerk Pro Bearer for normal web Pro
       // users. /api/mcp-proxy is in PREMIUM_RPC_PATHS so the path gate
       // fires; the server-side isCallerPremium check accepts Bearer,
       // wm_ user keys, and enterprise keys (PR #3768).
-      const resp = await premiumFetch(`${proxyUrl('/api/mcp-proxy')}?${qs}`, {
+      const resp = await premiumFetch(proxyUrl('/api/mcp-proxy'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'tools/list', serverUrl, customHeaders: headers }),
         signal: AbortSignal.timeout(20_000),
       });
       const data = await resp.json() as { tools?: McpToolDef[]; error?: string };
@@ -431,7 +465,7 @@ export function openMcpConnectModal(options: McpConnectOptions): void {
   });
 
   addBtn.addEventListener('click', () => {
-    if (!selectedTool) return;
+    if (!selectedTool || !canAdd()) return;
     track('mcp-panel-add', { tool: selectedTool.name });
     argsError.style.display = 'none';
     let toolArgs: Record<string, unknown> = {};

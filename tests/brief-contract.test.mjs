@@ -103,7 +103,7 @@ describe('parseBriefSynthesis (#4921)', () => {
     assert.match(out.lead, /Hormuz/);
   });
 
-  it('strips markdown fences (groq/Gemini wrap)', () => {
+  it('strips markdown fences (models often wrap)', () => {
     const out = parseBriefSynthesis('```json\n' + VALID + '\n```', 3);
     assert.ok(out, 'fenced JSON must parse');
   });
@@ -244,8 +244,14 @@ describe('brief-contract wiring (source-textual)', () => {
 
   it('country-intel brief strips invented citations before shipping', () => {
     const src = readSrc('server/worldmonitor/intelligence/v1/get-country-intel-brief.ts');
-    assert.match(src, /verifyCitationIndexes\(llmResult\.content, entrySources\.length\)/);
+    assert.match(src, /verifyCitationIndexes\(briefText, entrySources\.length\)/);
     assert.match(src, /brief: citationCheck\.text/);
+  });
+
+  it('country-intel brief interpolates gazetteer names, not ISO-code fallbacks (#7738)', () => {
+    const src = readSrc('server/worldmonitor/intelligence/v1/get-country-intel-brief.ts');
+    assert.match(src, /displayNameForIso2\(/);
+    assert.match(src, /TIER1_COUNTRIES\[countryCode\]\s*\|\|\s*displayNameForIso2\(countryCode\)/);
   });
 
   it('panel keeps cited story lines behind a disclosure and renders the freshness footer', () => {
@@ -257,9 +263,8 @@ describe('brief-contract wiring (source-textual)', () => {
     assert.match(src, /components\.insights\.briefFreshness/);
   });
 
-  it('core and mirrors are byte-identical (grounding spine included)', () => {
-    assert.equal(readSrc('shared/brief-llm-core.js'), readSrc('scripts/shared/brief-llm-core.js'));
-    assert.equal(readSrc('shared/brief-llm-core.d.ts'), readSrc('scripts/shared/brief-llm-core.d.ts'));
+  it('shared/brief-llm-core.js delegates to the canonical scripts/shared/brief-llm-core.js', () => {
+    assert.equal(readSrc('shared/brief-llm-core.js').trim(), "export * from '../scripts/shared/brief-llm-core.js';");
   });
 });
 

@@ -31,6 +31,7 @@
 
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { isDesktopRuntime } from './desktop-runtime';
+import { needsDesktopCheckoutHandoff, withDesktopCheckoutHandoff } from './desktop-checkout-handoff';
 import { invokeTauri } from './tauri-bridge';
 
 /**
@@ -79,6 +80,34 @@ function reportOpenFailure(url: string, reason: string): void {
   }));
 }
 
+/**
+ * A blocked tab with the link notice offered is an expected state, not a
+ * failure: in-app browsers, games consoles, wrapper apps and per-site pop-up
+ * settings refuse `window.open` even inside a click. Kept as a breadcrumb so
+ * a later error still shows it.
+ */
+function recordBlockedOpen(url: string): void {
+  enqueueSentryCall((s) => s.addBreadcrumb({
+    category: 'external-navigation',
+    level: 'info',
+    message: 'new tab blocked; link offered',
+    data: { origin: originForTelemetry(url), reason: 'popup-blocked' },
+  }));
+}
+
+/**
+ * A refused tab for a caller that stays on the page left the click dead
+ * (Sentry WORLDMONITOR-1ED). Offer the URL as a link the user can follow.
+ * Loaded on demand: the notice needs i18n, which this module's tsx tests
+ * cannot load, and only this path uses it.
+ */
+function offerBlockedLink(url: string): void {
+  if (typeof document === 'undefined') return;
+  void import('./blocked-open-notice')
+    .then((m) => m.showBlockedOpenNotice(url))
+    .catch(() => { /* chunk failed to load: the breadcrumb above still records the block */ });
+}
+
 /** Distinguishes "the native side said no" from "it never answered". */
 class OpenUrlTimeout extends Error {}
 
@@ -123,7 +152,19 @@ async function invokeOpenUrlBounded(url: string): Promise<void> {
  * (`strict-origin-when-cross-origin`) for cross-origin targets.
  */
 function openWindowWithHandle(url: string): Window | null {
-  const win = window.open(url, '_blank');
+  // `window.open` does not always merely RETURN null when refused: Chrome
+  // Mobile iOS / WebKit can throw SecurityError (DOMException 18) instead —
+  // notably once the user-gesture window is spent, which is exactly the state
+  // this module reaches after awaiting a portal-session round-trip. A throw
+  // here escapes every caller, including the fresh-open fallback the reserved
+  // tab drops into, so normalize refusal to the null this function already
+  // documents as its "did it open?" answer.
+  let win: Window | null;
+  try {
+    win = window.open(url, '_blank');
+  } catch {
+    return null;
+  }
   if (win) {
     try {
       win.opener = null;
@@ -133,6 +174,32 @@ function openWindowWithHandle(url: string): Window | null {
     }
   }
   return win;
+}
+
+/**
+ * `Window.closed` can itself throw SecurityError on Chrome Mobile iOS /
+ * WKWebView after `window.open('', '_blank')`. Treat that as "unusable".
+ */
+function isWindowStillOpen(win: Window): boolean {
+  try {
+    return !win.closed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Close a reserved blank tab without letting SecurityError escape. Used when
+ * the handle cannot be navigated (scheme reject, desktop handoff, or a
+ * thrown `location.href` assignment — WORLDMONITOR-11C).
+ */
+function closeWindowQuietly(win: Window | null | undefined): void {
+  if (!win) return;
+  try {
+    win.close();
+  } catch {
+    // Blank-tab close can throw the same SecurityError as navigating it.
+  }
 }
 
 /**
@@ -168,6 +235,8 @@ export interface OpenExternalUrlOptions {
    * and can surface it themselves.
    */
   sameTabFallback?: boolean;
+  /** Set false for desktop flows that must run in the OS browser, such as hosted checkout. */
+  desktopPopupFallback?: boolean;
 }
 
 export async function openExternalUrl(
@@ -175,10 +244,10 @@ export async function openExternalUrl(
   preopened?: Window | null,
   options?: OpenExternalUrlOptions,
 ): Promise<ExternalNavOutcome> {
-  const targetUrl = typeof url === 'string' ? url : url.toString();
+  let targetUrl = typeof url === 'string' ? url : url.toString();
   if (!isOpenableExternalUrl(targetUrl)) {
     reportOpenFailure(targetUrl, 'rejected-scheme');
-    if (preopened && !preopened.closed) preopened.close();
+    closeWindowQuietly(preopened);
     return 'failed';
   }
 
@@ -186,7 +255,8 @@ export async function openExternalUrl(
     // A pre-reserved tab is a web-only workaround. Close any handle a caller
     // reserved before it knew the runtime, so the OS browser doesn't come
     // forward over an orphaned blank WebView window.
-    if (preopened && !preopened.closed) preopened.close();
+    closeWindowQuietly(preopened);
+    if (needsDesktopCheckoutHandoff(targetUrl)) targetUrl = await withDesktopCheckoutHandoff(targetUrl);
     try {
       await invokeOpenUrlBounded(targetUrl);
       return 'native';
@@ -205,13 +275,28 @@ export async function openExternalUrl(
       // `window.open` inside Tauri reproduces the very bug this module exists
       // to fix, and a silent reproduction is unfindable.
       reportOpenFailure(targetUrl, 'native-open-failed');
+      if (options?.desktopPopupFallback === false) return 'failed';
       return openWindowWithHandle(targetUrl) ? 'popup' : 'failed';
     }
   }
 
-  if (preopened && !preopened.closed) {
-    preopened.location.href = targetUrl;
-    return 'popup';
+  if (preopened) {
+    try {
+      if (isWindowStillOpen(preopened)) {
+        preopened.location.href = targetUrl;
+        return 'popup';
+      }
+    } catch {
+      // Chrome Mobile iOS / WKWebView: assigning href on a blank tab reserved
+      // via window.open('') throws SecurityError (DOMException 18). Fall
+      // through to a fresh open / same-tab assign so a normal https portal
+      // URL never rejects (WORLDMONITOR-11C).
+    }
+    // Close whenever we did not navigate the reserved handle — including
+    // when `.closed` itself threw (isWindowStillOpen returns false and the
+    // try above does not catch). An orphaned blank tab plus same-tab
+    // fallback is the WORLDMONITOR-11C user-visible failure mode.
+    closeWindowQuietly(preopened);
   }
   const fresh = openWindowWithHandle(targetUrl);
   if (fresh) return 'popup';
@@ -219,9 +304,15 @@ export async function openExternalUrl(
   // silently doing nothing for an upgrade CTA — but not for a caller holding
   // unsaved input, which opts out and gets the failure instead.
   if (options?.sameTabFallback === false) {
-    reportOpenFailure(targetUrl, 'popup-blocked');
+    recordBlockedOpen(targetUrl);
+    offerBlockedLink(targetUrl);
     return 'failed';
   }
-  window.location.assign(targetUrl);
-  return 'same-tab';
+  try {
+    window.location.assign(targetUrl);
+    return 'same-tab';
+  } catch {
+    reportOpenFailure(targetUrl, 'same-tab-assign-failed');
+    return 'failed';
+  }
 }

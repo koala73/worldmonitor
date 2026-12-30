@@ -5,7 +5,5 @@
 
 export {
   deriveStoragePublicBadge as deriveStorageBadge,
-  STORAGE_BADGE_DERIVER_VERSION as DERIVER_VERSION,
-  type StoragePublicBadge as PublicBadge,
-  type StorageEvidenceInput,
+  normalizeCropHalfSizeKm,
 } from '../../../../src/shared/storage-evidence';

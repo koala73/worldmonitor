@@ -259,7 +259,8 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       // per-host tests this block replaces.
       assert.ok(!suppress('enforce', 'script-src', 'https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js', '', false));
       assert.ok(!suppress('enforce', 'script-src', 'https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js', '', false));
-      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css', '', false));
+      // Unpinned cdnjs stylesheet still surfaces (only Font Awesome CSS is pinned in J0 round 10).
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://fonts.googleapis.com/icon.js', '', false));
       // A cross-origin font URI under a non-font directive is NOT covered.
       assert.ok(!suppress('enforce', 'script-src', 'https://fonts.gstatic.com/s/mulish/v18/x.woff2', '', false, null, false, false));
@@ -484,6 +485,24 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(suppress('enforce', 'connect-src', 'https://connect.facebook.net/en_US/fbevents.js', '', false));
     });
 
+    it('suppresses an injected Meta Pixel form post to facebook.com/tr — WORLDMONITOR-12G', () => {
+      // Verbatim production value: 23 events from one Chrome 153 / Windows user
+      // on /dashboard, breadcrumbs showing an injected server-side GTM tag
+      // (stape.io) that the app does not ship. Our form-action is 'self' plus
+      // api.worldmonitor.app, and no first-party code submits to Meta.
+      assert.ok(suppress('enforce', 'form-action', 'https://www.facebook.com/tr/', '', false));
+      assert.ok(suppress('enforce', 'form-action', 'https://www.facebook.com/tr', '', false));
+      assert.ok(suppress('enforce', 'form-action', 'https://www.facebook.com:443/tr/', '', false));
+    });
+
+    it('does NOT suppress other facebook.com form posts or /tr under other directives', () => {
+      assert.ok(!suppress('enforce', 'form-action', 'https://www.facebook.com/login.php', '', false));
+      assert.ok(!suppress('enforce', 'form-action', 'https://www.facebook.com:8443/tr/', '', false));
+      assert.ok(!suppress('enforce', 'form-action', 'http://www.facebook.com/tr/', '', false));
+      assert.ok(!suppress('enforce', 'form-action', 'https://www.facebook.com.evil.example/tr/', '', false));
+      assert.ok(!suppress('enforce', 'frame-src', 'https://www.facebook.com/tr/', '', false));
+    });
+
     it('suppresses googlevideo (YouTube embeds)', () => {
       assert.ok(suppress('enforce', 'media-src', 'https://rr1---sn-abc.googlevideo.com/videoplayback', '', false));
     });
@@ -545,8 +564,47 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(suppress('enforce', 'style-src', 'https://fonts.googleapis.com/css?family=Roboto:wght@400;500&display=swap', '', false));
     });
 
+    it('suppresses the Google Fonts Early Access stylesheet path (WORLDMONITOR-J0 round 7)', () => {
+      // The only blockedURI in J0 since 2026-09: Chrome desktop and Chrome iOS
+      // loading the legacy Early Access sheet for a Noto family we never use.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://fonts.googleapis.com/earlyaccess/notosansmalayalam.css', '', false));
+      // Exact path shape: another path, a nested path, http, or a lookalike host still surfaces.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://fonts.googleapis.com/earlyaccess/x.js', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://fonts.googleapis.com/earlyaccess/a/b.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://fonts.googleapis.com/earlyaccess/notosansmalayalam.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://fonts.googleapis.com.evil.com/earlyaccess/notosansmalayalam.css', '', false));
+      // Same path under another directive still surfaces.
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://fonts.googleapis.com/earlyaccess/notosansmalayalam.css', '', false));
+    });
+
     it('suppresses 6ppn.com extension stylesheet injection (WORLDMONITOR-J0)', () => {
       assert.ok(suppress('enforce', 'style-src-elem', 'https://www.6ppn.com/ext/assets/style.CMoYtLrp.css?v=uTaroZOITRdUkyChp', '', false));
+    });
+
+    it('suppresses dianxiaobao.net extension stylesheet injection (WORLDMONITOR-J0 round 6)', () => {
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://price.dianxiaobao.net/ext/assets/style.38kou0u3.css?v=uPUQeJ7KoxF0h0PLMCpD', '', false));
+      // Exact host: a sibling subdomain or plain http still surfaces.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdn.dianxiaobao.net/ext/assets/style.abc.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://price.dianxiaobao.net/ext/assets/style.abc.css', '', false));
+    });
+
+    it("suppresses a Bloomberg page's stylesheet set injected into the dashboard (WORLDMONITOR-J0 round 8)", () => {
+      // Verbatim production values, 2026-11-11, Safari 27.2: one session,
+      // three hosts, every blocked URI since round 7 shipped. We load no
+      // Bloomberg stylesheet (bloomberg.com appears only as an HLS manifest).
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://assets.bwbx.io/font-service/css/AvenirNextPForBBG:400,600/styled-font-face.css', '', false));
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://assets.bwbx.io/font-service/css/AvenirNextPForBBG:400,400i,600,600i/styled-font-face.css', '', false));
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://www.bloomberg.com/company/content/themes/company2019/dist/main.ed873a38.css', '', false));
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://www.bbthat.com/assets/v2.7.0/that.css?h=cd78e550', '', false));
+    });
+
+    it('does NOT suppress Bloomberg hosts outside the stylesheet shape', () => {
+      // Lookalike hosts, http, non-css paths and other directives still surface.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://assets.bwbx.io.evil.com/font-service/css/x.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://www.bloomberg.com/company/x.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://www.bbthat.com/assets/v2.7.0/that.js', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://www.bloomberg.com/company/content/themes/company2019/dist/main.js', '', false));
+      assert.ok(!suppress('enforce', 'connect-src', 'https://www.bloomberg.com/media-manifest/streams/us.m3u8', '', false));
     });
 
     it('suppresses literal [email] placeholder stylesheet URL from a broken extension template', () => {
@@ -579,6 +637,74 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://use.typekit.net/kit.js', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://p.typekit.net.evil.com/p.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://p.typekit.net/kit.js', '', false));
+    });
+
+    it('suppresses Font Awesome Kit stylesheet injection (WORLDMONITOR-J0 round 5)', () => {
+      // Verbatim production value, 2026-09-11 on build 7169ec18: the Kit
+      // service's per-account CSS. We never used Font Awesome, and a Kit ID is
+      // an account key someone else's extension or userscript carries.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://kit.fontawesome.com/046138b2c6.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://kit.fontawesome.com/046138b2c6.css', '', false));
+    });
+
+    it('does NOT suppress a Font Awesome Kit lookalike host, its JS loader, or a non-kit path', () => {
+      // One negative per conjunct of the guard: drop any one and this goes red.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://kit.fontawesome.com.evil.com/046138b2c6.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://kit.fontawesome.com/046138b2c6.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://kit.fontawesome.com/046138b2c6.js', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://kit.fontawesome.com/releases/v6/css/all.css', '', false));
+    });
+
+    it('suppresses Font Awesome Kit asset-host stylesheet injection (WORLDMONITOR-J0 round 9)', () => {
+      // Production shape, 2026-12-10 on build c1cbe129: the Kit service's
+      // asset host serves `/assets/<hex account>/<numeric kit>/kit.css`.
+      // Synthetic IDs here; the real ones are someone else's account keys.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+    });
+
+    it('does NOT suppress a Kit asset-host lookalike, its scripts, or another path on it', () => {
+      // One negative per conjunct of the guard.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com.evil.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/releases/v6/css/kit.css', '', false));
+      // Path grammar: lowercase hex account, numeric kit.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0A1B2C3D4E/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kit-v6/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0g1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e//kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kitv6/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets//12345678/kit.css', '', false));
+    });
+
+    it('suppresses Font Awesome CSS mirrors on cdnjs and baomitu (WORLDMONITOR-J0 round 10)', () => {
+      // Production shapes, 2026-12-12 on build bcd50584: Font Awesome 6.1.2
+      // stylesheets injected from both cdnjs.cloudflare.com and lib.baomitu.com
+      // in the same Mobile Safari session.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+    });
+
+    it('does NOT suppress cdnjs/baomitu lookalikes, non-Font-Awesome libraries, scripts, or malformed paths', () => {
+      // One negative per conjunct of both arms of the guard.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com.evil.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com.evil.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://lib.baomitu.com/font-awesome/6.1.2/css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.0/css/bootstrap.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/bootstrap/5.3.0/css/bootstrap.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/js/all.min.js', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/font-awesome/6.1.2/js/all.js', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/latest/css/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://lib.baomitu.com/font-awesome//css/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.2/css/sub/all.min.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/../../other/1.0/css/evil.css', '', false));
     });
 
     it('does NOT suppress arbitrary third-party style-src hosts', () => {
@@ -650,6 +776,50 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
 
     it('does NOT suppress other youtube.com paths under script-src-elem', () => {
       assert.ok(!suppress('enforce', 'script-src-elem', 'https://www.youtube.com/embed/abc', '', false, FIRST_PARTY_CONVEX));
+    });
+
+    it('suppresses script-src-elem for HeyTap Browser vendor script injection (WORLDMONITOR-HP)', () => {
+      // Verbatim production value: HeyTap Browser 40.10.19 on an Oppo PDVM00
+      // injects its own chrome scripts from the vendor asset CDN into every
+      // page it renders. `heytap` appears nowhere in our sources.
+      assert.ok(suppress('enforce', 'script-src-elem', 'https://dhfs.heytapimage.com/2026/02/25/dfd2694e72835a1b58beaef5900ac938.js', '', false, FIRST_PARTY_CONVEX));
+      // Browser-variant directive, same injection.
+      assert.ok(suppress('enforce', 'script-src', 'https://dhfs.heytapimage.com/2025/07/01/d39da93ac9178b0548d25a1ee8fed5fb.js', '', false, FIRST_PARTY_CONVEX));
+    });
+
+    it('does NOT suppress a heytapimage lookalike host', () => {
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://dhfs.heytapimage.com.evil.com/a.js', '', false, FIRST_PARTY_CONVEX));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://cdn.heytapimage.com/a.js', '', false, FIRST_PARTY_CONVEX));
+    });
+
+    it('suppresses UC Browser ad-plugin and tracker connect-src injection (WORLDMONITOR-HN)', () => {
+      // Verbatim production values, 2026-09-09: UC Browser 12.3.0 / Android 14
+      // fetching its own bottom-banner ad plugin from the browser-internal
+      // `uc.gre` pseudo-host and reporting the failure to its tracker. Both are
+      // http:, so no https: policy state can reach them; `uc.cn` and `uc.gre`
+      // appear nowhere in our sources.
+      for (const allowsHttps of [true, false]) {
+        assert.ok(suppress('enforce', 'connect-src', 'http://uc.gre/pass/uc_gre_ad_buss/plugin.php?uc_param_str=cpfrvelakt&namespace=bottom-ad-i18n&domain=www.worldmonitor.app&isMaxcms=false', '', allowsHttps, FIRST_PARTY_CONVEX));
+        assert.ok(suppress('enforce', 'connect-src', 'http://gj.track.uc.cn/collect?uc_param_str=cpfrveladnkt&appid=4e54ac8a118f&lt=event&e_c=bottom_ad&e_a=index&e_n=req_pp_fail&domain=www.worldmonitor.app', '', allowsHttps, FIRST_PARTY_CONVEX));
+      }
+    });
+
+    it('does NOT suppress UC lookalike hosts, other directives, or a first-party http: block', () => {
+      assert.ok(!suppress('enforce', 'connect-src', 'http://uc.gre.evil.com/pass/plugin.php', '', false, FIRST_PARTY_CONVEX));
+      assert.ok(!suppress('enforce', 'connect-src', 'http://gj.track.uc.cn.evil.com/collect', '', false, FIRST_PARTY_CONVEX));
+      assert.ok(!suppress('enforce', 'connect-src', 'http://notuc.cn/collect', '', false, FIRST_PARTY_CONVEX));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'http://gj.track.uc.cn/sdk.js', '', false, FIRST_PARTY_CONVEX));
+      // A real mixed-content regression on our own API must still report.
+      assert.ok(!suppress('enforce', 'connect-src', 'http://api.worldmonitor.app/api/oref-alerts', '', true, FIRST_PARTY_CONVEX));
+    });
+
+    it('does NOT suppress first-party script-src blocks that share the cross-origin shape (WORLDMONITOR-HP history)', () => {
+      // `'strict-dynamic'` means these are cross-origin-and-blocked exactly
+      // like the HeyTap script, but they are OUR scripts failing to carry the
+      // nonce forward — a real defect the vendor pin must not swallow. Both
+      // shapes appear in HP's own June/July history.
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://clerk.worldmonitor.app/npm/@clerk/ui@1/dist/ui.browser.js', '', false, FIRST_PARTY_CONVEX));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://www.worldmonitor.app/assets/locale-zh-Bl6_8Wci.js', '', false, FIRST_PARTY_CONVEX));
     });
 
     it('suppresses frame-src for Zscaler corporate proxy injection', () => {

@@ -63,10 +63,15 @@ const MESSAGES: Record<string, string> = {
   INSUFFICIENT_TIER: 'A WorldMonitor Pro subscription is required to authorize MCP clients.',
   NONCE_CLAIMED_BY_OTHER_USER:
     'This authorization request has already been claimed by another account. Start over from your MCP client.',
+  BROWSER_MISMATCH:
+    'This authorization was started in a different browser. Start over from your MCP client in this browser. If someone sent you this link, do not approve it.',
   CONFIGURATION_ERROR: 'MCP authorization is temporarily unavailable. Please try again later.',
   SERVICE_UNAVAILABLE: 'The authorization service is temporarily unavailable. Please try again in a moment.',
   TIER_VERIFICATION_UNAVAILABLE:
     'We could not confirm your Pro subscription just now. This is temporary — try again in a moment.',
+  NOT_WORKSPACE_ADMIN:
+    'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth. Ask your account admin to run setup from Claude.',
+  EMA_SETUP_NOT_APPROVED: 'Enterprise Managed Auth setup was not approved. Start setup again from Claude.',
 };
 
 const FALLBACK_MESSAGE =
@@ -82,9 +87,12 @@ const TITLES: Record<string, string> = {
   INVALID_REDIRECT_URI: 'Redirect destination not allowed',
   INSUFFICIENT_TIER: 'Pro subscription required',
   NONCE_CLAIMED_BY_OTHER_USER: 'Claimed by another account',
+  BROWSER_MISMATCH: 'Started in a different browser',
   CONFIGURATION_ERROR: 'Authorization temporarily unavailable',
   SERVICE_UNAVAILABLE: 'Authorization temporarily unavailable',
   TIER_VERIFICATION_UNAVAILABLE: 'Verifying your subscription',
+  NOT_WORKSPACE_ADMIN: 'Enterprise admin required',
+  EMA_SETUP_NOT_APPROVED: 'Setup not approved',
 };
 
 const FALLBACK_TITLE = 'Authorization failed';
@@ -198,4 +206,48 @@ export function routeGrantContextDenial(
   if (denial === 'terminal') return 'terminal';
   if (mintPhase !== 'idle') return 'preserve_consent';
   return retriesRemaining > 0 ? 'retry' : 'show_retry';
+}
+
+/** The client fields of a `/api/internal/mcp-grant-context` 200 response. */
+export interface GrantClientContext {
+  client_name: string;
+  redirect_host: string;
+  /** CIMD clients only: the host that published the client metadata document. */
+  client_host?: string;
+  /** True when the OAuth client requested the opt-in `mcp:write` scope. */
+  requests_write_scope?: boolean;
+  /** Claude's Enterprise Managed Auth express setup (`ema_issuer:manage`). */
+  requests_ema_setup?: boolean;
+  /** With `requests_ema_setup`: the Enterprise account the admin is approving for. */
+  workspace_name?: string;
+  /** Server-classified account tier for truthful scope disclosure. */
+  account_tier?: 'free' | 'paid';
+  /** True only for confirmed free non-ChatGPT accounts without payment failure. */
+  mcp_offer_eligible?: boolean;
+  /** True when the server classified this OAuth grant as ChatGPT (inform-only). */
+  is_chatgpt_surface?: boolean;
+  /** Dynamic offer CTA returned only when `mcp_offer_eligible === true`. */
+  mcp_offer?: {
+    label: string;
+    url: string;
+  };
+}
+
+/**
+ * OpenID Connect prompt=create: api/oauth/authorize.js forwards `prompt=create`
+ * when the client asked for account creation, and a signed-out arrival then
+ * opens Clerk's sign-up form instead of sign-in.
+ */
+export function grantArrivalOpensSignUp(search: string): boolean {
+  return new URLSearchParams(search).get('prompt') === 'create';
+}
+
+/**
+ * #9244: what the consent card adds for a CIMD client. A DCR context carries
+ * no `client_host`, so it renders without the publisher line.
+ */
+export function grantClientDisplay(ctx: GrantClientContext): { clientIdHost: string | null } {
+  return {
+    clientIdHost: typeof ctx.client_host === 'string' && ctx.client_host ? ctx.client_host : null,
+  };
 }

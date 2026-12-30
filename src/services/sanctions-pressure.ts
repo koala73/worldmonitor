@@ -4,8 +4,18 @@ import { premiumFetch } from '@/services/premium-fetch';
 import { getHydratedData } from '@/services/bootstrap';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { toApiUrl } from '@/services/runtime';
-import type { SanctionsEntry as ProtoSanctionsEntry, SanctionsEntityType as ProtoSanctionsEntityType, CountrySanctionsPressure as ProtoCountryPressure, ProgramSanctionsPressure as ProtoProgramPressure, ListSanctionsPressureResponse } from '@/generated/client/worldmonitor/sanctions/v1/service_client';
+import type { SanctionsEntry as ProtoSanctionsEntry, SanctionsEntityType as ProtoSanctionsEntityType, CountrySanctionsPressure as ProtoCountryPressure, ProgramSanctionsPressure as ProtoProgramPressure, ListSanctionsPressureResponse, UnattributedSanctionsPressure, FlagRegistrySanctionsPressure } from '@/generated/client/worldmonitor/sanctions/v1/service_client';
 import { SanctionsServiceClient } from '@/services/generated-rpc-clients';
+import {
+  SANCTIONS_AUTHORITIES,
+  authoritiesForSourceLists,
+  normalizeFlagRegistries,
+  splitSanctionsAttribution,
+  type SanctionsAuthority,
+} from '../../shared/sanctions-attribution';
+
+export { SANCTIONS_AUTHORITIES, authoritiesForSourceLists };
+export type { FlagRegistrySanctionsPressure, SanctionsAuthority };
 
 export type SanctionsEntityType = 'entity' | 'individual' | 'vessel' | 'aircraft';
 
@@ -17,6 +27,7 @@ export interface SanctionsEntry {
   countryNames: string[];
   programs: string[];
   sourceLists: string[];
+  authorities: SanctionsAuthority[];
   effectiveAt: Date | null;
   isNew: boolean;
   note: string;
@@ -49,13 +60,16 @@ export interface SanctionsPressureResult {
   vesselCount: number;
   aircraftCount: number;
   countries: CountrySanctionsPressure[];
+  unattributed?: UnattributedSanctionsPressure;
+  flagRegistries: FlagRegistrySanctionsPressure[];
+  regulationTargets: CountrySanctionsPressure[];
   programs: ProgramSanctionsPressure[];
   entries: SanctionsEntry[];
 }
 
-// premiumFetch — listSanctionsPressure (the only method called here) is in
-// PREMIUM_RPC_PATHS. See src/services/supply-chain/index.ts for the pattern
-// and #3242 review HIGH(new) #1 for the bug class this prevents.
+// premiumFetch no-ops safely without credentials, so keeping it is harmless
+// now that listSanctionsPressure is free. See src/services/supply-chain/index.ts
+// for the pattern.
 const client = new SanctionsServiceClient(getRpcBaseUrl(), { fetch: premiumFetch });
 const breaker = createCircuitBreaker<SanctionsPressureResult>({
   name: 'Sanctions Pressure',
@@ -78,6 +92,8 @@ const emptyResult: SanctionsPressureResult = {
   vesselCount: 0,
   aircraftCount: 0,
   countries: [],
+  flagRegistries: [],
+  regulationTargets: [],
   programs: [],
   entries: [],
 };
@@ -95,10 +111,14 @@ function reviveNullableDate(value: Date | null): Date | null {
 function reviveSanctionsPressureResult(result: SanctionsPressureResult): SanctionsPressureResult {
   return {
     ...result,
+    ...splitSanctionsAttribution(result.countries ?? [], result.unattributed),
+    flagRegistries: normalizeFlagRegistries(result.flagRegistries),
+    regulationTargets: result.regulationTargets ?? [],
     fetchedAt: reviveDate(result.fetchedAt),
     datasetDate: reviveNullableDate(result.datasetDate),
     entries: result.entries.map((entry) => ({
       ...entry,
+      authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
       effectiveAt: reviveNullableDate(entry.effectiveAt),
     })),
   };
@@ -125,6 +145,9 @@ function parseEpoch(value: string | number | null | undefined): Date | null {
 }
 
 function toEntry(raw: ProtoSanctionsEntry): SanctionsEntry {
+  const sourceLists = raw.sourceLists ?? [];
+  const rawAuthorities = (raw.authorities ?? []).filter((a): a is SanctionsAuthority =>
+    a === 'US' || a === 'EU' || a === 'UK' || a === 'UN' || a === 'CA');
   return {
     id: raw.id,
     name: raw.name,
@@ -132,7 +155,8 @@ function toEntry(raw: ProtoSanctionsEntry): SanctionsEntry {
     countryCodes: raw.countryCodes ?? [],
     countryNames: raw.countryNames ?? [],
     programs: raw.programs ?? [],
-    sourceLists: raw.sourceLists ?? [],
+    sourceLists,
+    authorities: rawAuthorities.length ? rawAuthorities : authoritiesForSourceLists(sourceLists),
     effectiveAt: parseEpoch(raw.effectiveAt as string | number | undefined),
     isNew: raw.isNew ?? false,
     note: raw.note ?? '',
@@ -159,6 +183,7 @@ function toProgram(raw: ProtoProgramPressure): ProgramSanctionsPressure {
 }
 
 
+
 function toResult(response: ListSanctionsPressureResponse): SanctionsPressureResult {
   return {
     fetchedAt: parseEpoch(response.fetchedAt as string | number | undefined) || new Date(),
@@ -171,7 +196,9 @@ function toResult(response: ListSanctionsPressureResponse): SanctionsPressureRes
     newEntryCount: response.newEntryCount ?? 0,
     vesselCount: response.vesselCount ?? 0,
     aircraftCount: response.aircraftCount ?? 0,
-    countries: (response.countries ?? []).map(toCountry),
+    ...splitSanctionsAttribution((response.countries ?? []).map(toCountry), response.unattributed),
+    flagRegistries: normalizeFlagRegistries(response.flagRegistries),
+    regulationTargets: (response.regulationTargets ?? []).map(toCountry),
     programs: (response.programs ?? []).map(toProgram),
     entries: (response.entries ?? []).map(toEntry),
   };
@@ -179,6 +206,27 @@ function toResult(response: ListSanctionsPressureResponse): SanctionsPressureRes
 
 function isCacheableSanctionsPressureResult(result: SanctionsPressureResult): boolean {
   return result.totalCount > 0 && result.semaError === null;
+}
+
+// Partial data (semaError) never enters the breaker cache, so every later load
+// in the session refetches it; boot alone runs two load passes. When such a
+// retry throws, keep the result this session already showed: replacing it with
+// emptyResult would blank the panel, the map layer and the signal aggregator
+// over a refetch of the same seed. With nothing shown yet, the breaker logs
+// the failure and falls back to emptyResult as before.
+async function executeKeepingShownResult(
+  fn: () => Promise<SanctionsPressureResult>,
+): Promise<SanctionsPressureResult> {
+  const shown = latestSanctionsPressureResult;
+  try {
+    return await breaker.execute(fn, emptyResult, {
+      shouldCache: isCacheableSanctionsPressureResult,
+      ignoreError: () => shown !== null && shown.totalCount > 0,
+    });
+  } catch (error) {
+    console.warn('[Sanctions Pressure] Retry failed; keeping the result already shown:', String(error));
+    return shown as SanctionsPressureResult;
+  }
 }
 
 export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult> {
@@ -194,13 +242,10 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
     return result;
   }
 
-  // Anonymous (non-premium) users: do NOT call the Pro-gated RPC. The
-  // RPC at /api/sanctions/v1/list-sanctions-pressure is in
-  // PREMIUM_RPC_PATHS, so an anonymous client gets a deterministic 401
-  // and the breaker fallback returns emptyResult anyway — same outcome
-  // as us, minus the Sentry/console noise. Try the public bootstrap
-  // endpoint as a second-best read path and surface whatever it serves
-  // (or emptyResult on any failure).
+  // Anonymous (non-premium) users read the shared bootstrap copy. The RPC
+  // is free and serves the same seed, but the per-key bootstrap URL is the
+  // cheaper read for ordinary visitors. Surface whatever it serves (or
+  // emptyResult on any failure).
   if (!hasPremiumAccess()) {
     const cached = breaker.getCached();
     if (cached) {
@@ -208,7 +253,7 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
       return cached;
     }
 
-    const result = await breaker.execute(async () => {
+    const result = await executeKeepingShownResult(async () => {
       const resp = await fetch(toApiUrl('/api/bootstrap?keys=sanctionsPressure'), {
         signal: AbortSignal.timeout(5_000),
       });
@@ -224,16 +269,14 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
       }
       latestSanctionsPressureResult = emptyResult;
       return emptyResult;
-    }, emptyResult, {
-      shouldCache: isCacheableSanctionsPressureResult,
     });
     latestSanctionsPressureResult = result;
     return result;
   }
 
-  const result = await breaker.execute(async () => {
+  const result = await executeKeepingShownResult(async () => {
     const response = await client.listSanctionsPressure({
-      maxItems: 30,
+      maxItems: 60,
     }, {
       signal: AbortSignal.timeout(25_000),
     });
@@ -246,8 +289,6 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
     }
     latestSanctionsPressureResult = liveResult;
     return liveResult;
-  }, emptyResult, {
-    shouldCache: isCacheableSanctionsPressureResult,
   });
   latestSanctionsPressureResult = result;
   return result;

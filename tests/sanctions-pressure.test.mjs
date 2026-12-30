@@ -92,7 +92,7 @@ describe('handler: _state stripping', () => {
     );
   });
 
-  it('seed stores _state under STATE_KEY (not canonical key)', () => {
+  it('seed stores the full ID baseline separately under STATE_KEY', () => {
     assert.match(
       seedSrc,
       /extraKeys.*STATE_KEY/s,
@@ -197,7 +197,8 @@ describe('sanctions seed: production freshness contract', () => {
       return Number(match[1].replaceAll('_', ''));
     }
 
-    const fetchPhaseTimeoutMs = optionMs('fetchPhaseTimeoutMs');
+    assert.match(seedSrc, /fetchPhaseTimeoutMs: FETCH_PHASE_TIMEOUT_MS,/);
+    const fetchPhaseTimeoutMs = Number(seedSrc.match(/const FETCH_PHASE_TIMEOUT_MS = (\d[\d_]*);/)[1].replaceAll('_', ''));
     const lockTtlMs = optionMs('lockTtlMs');
     assert.ok(fetchPhaseTimeoutMs >= 7 * 60 * 1000,
       'the two serial OFAC source ladders need at least a seven-minute fetch budget');
@@ -333,24 +334,59 @@ describe('listSanctionsPressure typed SEMA behavior', () => {
     assert.equal(response.semaError, undefined);
   });
 
-  it('returns typed defaults for an empty cache and a premium denial', async () => {
+  it('returns typed defaults for an empty cache', async () => {
     const empty = await listSanctionsPressure(premiumContext(), { maxItems: 25 });
     assert.equal(empty.semaCount, 0);
     assert.equal(empty.semaError, undefined);
+  });
 
-    cacheStore.set(REDIS_KEY, cachedPayload({ semaError: 'must not leak' }));
-    const deniedRequest = new Request('https://worldmonitor.test/api/sanctions/v1/list-sanctions-pressure');
-    const denied = await listSanctionsPressure(
-      { request: deniedRequest, pathParams: {}, headers: {} },
+  it('moves the legacy XX row outside the country list without changing totals', async () => {
+    const unknown = { countryCode: 'XX', countryName: 'Unknown', entryCount: 4, newEntryCount: 0, vesselCount: 3, aircraftCount: 1 };
+    const russia = { countryCode: 'RU', countryName: 'Russia', entryCount: 2, newEntryCount: 0, vesselCount: 1, aircraftCount: 0 };
+    cacheStore.set(REDIS_KEY, cachedPayload({ countries: [unknown, russia], totalCount: 6, vesselCount: 4, aircraftCount: 1 }));
+    const response = await listSanctionsPressure(premiumContext(), { maxItems: 25 });
+    assert.deepEqual(response.countries, [russia]);
+    assert.deepEqual(response.unattributed, { entryCount: 4, vesselCount: 3, aircraftCount: 1 });
+    assert.equal(response.totalCount, 6);
+    assert.equal(response.vesselCount, 4);
+    assert.equal(response.aircraftCount, 1);
+  });
+
+  it('serves vessel flag registries apart from countries, and none for older snapshots', async () => {
+    const panama = { countryCode: 'PA', countryName: 'Panama', vesselCount: 276, newVesselCount: 2 };
+    cacheStore.set(REDIS_KEY, cachedPayload({ flagRegistries: [panama] }));
+    assert.deepEqual((await listSanctionsPressure(premiumContext(), { maxItems: 25 })).flagRegistries,
+      [{ ...panama, aircraftCount: 0, newAircraftCount: 0 }]);
+    cacheStore.set(REDIS_KEY, cachedPayload());
+    assert.deepEqual((await listSanctionsPressure(premiumContext(), { maxItems: 25 })).flagRegistries, []);
+  });
+
+  // The same seed is served anonymously by /api/bootstrap, so the RPC is free
+  // too: a Pro gate here only hid the data from API callers.
+  it('serves anonymous callers the same payload as credentialed callers', async () => {
+    cacheStore.set(REDIS_KEY, cachedPayload());
+    const anonymousRequest = new Request('https://worldmonitor.test/api/sanctions/v1/list-sanctions-pressure');
+    const anonymous = await listSanctionsPressure(
+      { request: anonymousRequest, pathParams: {}, headers: {} },
       { maxItems: 25 },
     );
-    assert.equal(denied.semaCount, 0);
-    assert.equal(denied.semaError, undefined);
-    assert.deepEqual(denied.entries, []);
+    assert.deepEqual(anonymous, await listSanctionsPressure(premiumContext(), { maxItems: 25 }));
+    assert.equal(anonymous.entries.length, 1);
+  });
+
+  it('returns the unavailable sentinel for a published all-source expiry', async () => {
+    cacheStore.set(REDIS_KEY, cachedPayload({ totalCount: 0, entries: [], semaCount: 0, semaError: 'SEMA_INGEST_FAILED' }));
+    const response = await listSanctionsPressure(premiumContext(), { maxItems: 25 });
+    assert.equal(response.totalCount, 0);
+    assert.equal(response.fetchedAt, '0');
+    assert.deepEqual(response.entries, []);
   });
 
   it('serializes both SEMA fields over the generated RPC route', async () => {
-    cacheStore.set(REDIS_KEY, cachedPayload({ semaCount: 0, semaError: 'SEMA parse failed' }));
+    cacheStore.set(REDIS_KEY, cachedPayload({
+      semaCount: 0, semaError: 'SEMA parse failed',
+      _state: { schemaVersion: 1, population: 'top-12-first-iso2-display-v1', comparison: { from: '1699000000000' } },
+    }));
     const { createSanctionsServiceRoutes } = await import('../src/generated/server/worldmonitor/sanctions/v1/service_server.ts');
     const [route] = createSanctionsServiceRoutes({
       listSanctionsPressure,
@@ -365,6 +401,8 @@ describe('listSanctionsPressure typed SEMA behavior', () => {
     assert.equal(body.semaCount, 0);
     assert.equal(body.semaError, 'SEMA parse failed');
     assert.equal(body.entries[0]?.sourceLists[0], 'SDN');
+    assert.equal(Object.hasOwn(body, '_state'), false);
+    assert.equal(Object.hasOwn(body, 'pressureMetadata'), false);
   });
 });
 
@@ -377,9 +415,15 @@ async function loadSanctionsService(state) {
     ['utils-stub', `
       export function createCircuitBreaker() {
         return {
-          async execute(fn, fallback) { try { return await fn(); } catch { return fallback; } },
+          async execute(fn, fallback, options) {
+            try {
+              const result = await fn();
+              globalThis.${FRONTEND_STATE_KEY}.cacheable = options?.shouldCache?.(result);
+              return result;
+            } catch { return fallback; }
+          },
           recordSuccess() {},
-          clearCache() {},
+          clearCache() { globalThis.${FRONTEND_STATE_KEY}.cleared = true; },
         };
       }
     `],
@@ -437,6 +481,19 @@ async function loadSanctionsService(state) {
 }
 
 describe('sanctions frontend normalization parity', () => {
+  it('clears previous client data and refuses to cache the all-source expiry sentinel', async () => {
+    cacheStore.set(REDIS_KEY, cachedPayload({ totalCount: 0, entries: [], semaCount: 0, semaError: 'SEMA_INGEST_FAILED' }));
+    const rpcResponse = await listSanctionsPressure(premiumContext(), { maxItems: 25 });
+    const state = { hydrated: undefined, premium: true, rpcResponse };
+    const service = await loadSanctionsService(state);
+    const result = await service.fetchSanctionsPressure();
+    assert.equal(result.totalCount, 0);
+    assert.deepEqual(result.entries, []);
+    assert.equal(state.cleared, true);
+    assert.equal(state.cacheable, false);
+    assert.equal(service.getLatestSanctionsPressure(), result);
+  });
+
   it('normalizes old hydrated cache data to absent-error defaults', async () => {
     const oldPayload = cachedPayload();
     delete oldPayload.semaCount;
@@ -473,4 +530,109 @@ describe('sanctions frontend normalization parity', () => {
     assert.equal(rpcResult.semaError, 'SEMA unavailable');
     assert.equal(rpcResult.entries[0]?.sourceLists[0], 'SDN');
   });
+});
+
+it('lists vessel flag registries in their own section, not under countries', async () => {
+  const stubs = new Map([
+    ['./Panel', 'export class Panel { showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; } }'],
+    ['@/services/i18n', 'export function getLocale() { return "en-US"; } export function t(key) { return key; }'],
+  ]);
+  const result = await build({
+    entryPoints: [resolve(root, 'src/components/SanctionsPressurePanel.ts')],
+    bundle: true, format: 'esm', platform: 'browser', target: 'es2022', write: false,
+    plugins: [{ name: 'sanctions-panel-host', setup(api) {
+      api.onResolve({ filter: /.*/ }, args => stubs.has(args.path) ? { path: args.path, namespace: 'stub' } : null);
+      api.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs.get(args.path), loader: 'ts' }));
+    } }],
+  });
+  const { SanctionsPressurePanel } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  const panel = new SanctionsPressurePanel();
+  const base = {
+    totalCount: 3, newEntryCount: 0, semaCount: 0, semaError: null, vesselCount: 2, aircraftCount: 0,
+    fetchedAt: new Date(0), datasetDate: null, entries: [], programs: [],
+    countries: [{ countryCode: 'RU', countryName: 'Russia', entryCount: 1, newEntryCount: 0, vesselCount: 0, aircraftCount: 0 }],
+  };
+  panel.setData({ ...base, regulationTargets: [
+    { countryCode: 'BY', countryName: 'Belarus', entryCount: 500, newEntryCount: 2, vesselCount: 0, aircraftCount: 0 },
+  ], flagRegistries: [
+    { countryCode: 'PA', countryName: 'Panama', vesselCount: 2, newVesselCount: 0, aircraftCount: 0, newAircraftCount: 0 },
+    { countryCode: 'AW', countryName: 'Aruba', vesselCount: 0, newVesselCount: 0, aircraftCount: 1, newAircraftCount: 1 },
+  ] });
+  const html = String(panel.rendered);
+  const countries = html.indexOf('components.sanctionsPressure.sections.countries');
+  const registries = html.indexOf('components.sanctionsPressure.sections.flagRegistries');
+  assert.ok(countries >= 0 && registries > countries, 'registries render as a section after countries');
+  assert.doesNotMatch(html.slice(countries, registries), /Panama/);
+  assert.match(html.slice(registries), /Panama[\s\S]*🚢 2/);
+  assert.match(html.slice(registries), /Aruba[\s\S]*pills\.newCount[\s\S]*✈ 1/, 'aircraft registries render beside vessel flags');
+  const targets = html.indexOf('components.sanctionsPressure.sections.regulationTargets');
+  assert.ok(targets > registries);
+  assert.doesNotMatch(html.slice(countries, targets), /Belarus/);
+  assert.match(html.slice(targets), /targetExplanation[\s\S]*Belarus/);
+
+  panel.setData({ ...base, flagRegistries: [] });
+  assert.doesNotMatch(String(panel.rendered), /sections\.flagRegistries/, 'older snapshots without registries hide the section');
+  assert.doesNotMatch(String(panel.rendered), /sections\.regulationTargets/, 'older snapshots hide missing targets');
+});
+
+it('renders zero-record sanctions data as unavailable', async () => {
+  const unavailable = JSON.parse(readFileSync('src/locales/en.json', 'utf8')).components.sanctionsPressure.unavailable;
+  globalThis[FRONTEND_STATE_KEY] = { unavailable };
+  const stubs = new Map([
+    ['./Panel', 'export class Panel { showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; } }'],
+    ['@/services/i18n', `export function getLocale() { return 'en-US'; } export function t(key) { return key === 'components.sanctionsPressure.unavailable' ? globalThis.${FRONTEND_STATE_KEY}.unavailable : key; }`],
+  ]);
+  const result = await build({
+    entryPoints: [resolve(root, 'src/components/SanctionsPressurePanel.ts')],
+    bundle: true, format: 'esm', platform: 'browser', target: 'es2022', write: false,
+    plugins: [{ name: 'sanctions-panel-host', setup(api) {
+      api.onResolve({ filter: /.*/ }, args => stubs.has(args.path) ? { path: args.path, namespace: 'stub' } : null);
+      api.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs.get(args.path), loader: 'ts' }));
+    } }],
+  });
+  const { SanctionsPressurePanel } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  const panel = new SanctionsPressurePanel();
+  panel.setData({ totalCount: 0, entries: [], countries: [], programs: [] });
+  assert.equal(String(panel.rendered), `<div class="economic-empty">${unavailable}</div>`);
+  assert.match(unavailable, /unavailable/i);
+});
+
+it('renders issuing authority badges and filters designations by authority', async () => {
+  const listeners = [];
+  const stubs = new Map([
+    ['./Panel', `export class Panel {
+      constructor() { this.content = { addEventListener: (_type, fn) => globalThis.__sanctionsPanelListeners.push(fn) }; }
+      showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; }
+    }`],
+    ['@/services/i18n', 'export function getLocale() { return "en-US"; } export function t(key) { return key; }'],
+  ]);
+  globalThis.__sanctionsPanelListeners = listeners;
+  const result = await build({
+    entryPoints: [resolve(root, 'src/components/SanctionsPressurePanel.ts')],
+    bundle: true, format: 'esm', platform: 'browser', target: 'es2022', write: false,
+    plugins: [{ name: 'sanctions-panel-auth', setup(api) {
+      api.onResolve({ filter: /.*/ }, args => stubs.has(args.path) ? { path: args.path, namespace: 'stub' } : null);
+      api.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs.get(args.path), loader: 'ts' }));
+    } }],
+  });
+  const { SanctionsPressurePanel } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  const panel = new SanctionsPressurePanel();
+  panel.setData({
+    totalCount: 2, newEntryCount: 1, semaCount: 0, semaError: null, vesselCount: 0, aircraftCount: 0,
+    fetchedAt: new Date(0), datasetDate: null, countries: [], flagRegistries: [], regulationTargets: [], programs: [],
+    entries: [
+      { id: 'eu-fsf:1', name: 'EU Target Co', entityType: 'entity', countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-RUS'], sourceLists: ['eu-fsf'], authorities: ['EU'], effectiveAt: null, isNew: true, note: '' },
+      { id: 'uk-fcdo:2', name: 'UK Target Co', entityType: 'entity', countryCodes: ['IR'], countryNames: ['Iran'], programs: ['UK-IRAN'], sourceLists: ['uk-fcdo'], authorities: ['UK'], effectiveAt: null, isNew: false, note: '' },
+    ],
+  });
+  const allHtml = String(panel.rendered);
+  assert.match(allHtml, /sanctions-pill-authority">EU<\/span>/);
+  assert.match(allHtml, /sanctions-pill-authority">UK<\/span>/);
+  assert.match(allHtml, /EU Target Co/);
+  assert.match(allHtml, /UK Target Co/);
+
+  listeners[0]({ target: { closest: () => ({ dataset: { sanctionsAuthority: 'EU' } }) } });
+  const euHtml = String(panel.rendered);
+  assert.match(euHtml, /EU Target Co/);
+  assert.doesNotMatch(euHtml, /UK Target Co/);
 });

@@ -232,6 +232,47 @@ test('serves a cached skill without touching agentskills.io', async () => {
   );
 });
 
+test('bounds skill name, description and instructions from upstream and from cache', async () => {
+  const oversized = {
+    name: 'N'.repeat(5_000),
+    description: 'D'.repeat(5_000),
+    instructions: 'I'.repeat(5_000),
+  };
+  const assertBounded = (body) => {
+    assert.equal(body.name.length, 200);
+    assert.equal(body.description.length, 1_000);
+    assert.equal(body.instructions.length, 2_000);
+    assert.equal(body.truncated, true);
+  };
+
+  spyFetch((url) => {
+    if (url.includes('/get/')) return cacheMiss();
+    if (url.includes('fake-upstash')) return upstashReply(29, 30);
+    return new Response(JSON.stringify(oversized), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  });
+  const fresh = await handler(makeRequest({ url: SKILL_URL }, uniqueCallerIp()), makeCtx().ctx);
+  assert.equal(fresh.status, 200);
+  assertBounded(await fresh.json());
+
+  // An entry written before the bounds existed is trimmed on the way out.
+  spyFetch((url) => {
+    if (url.includes('/get/')) {
+      return new Response(JSON.stringify({ result: JSON.stringify({ ...oversized, truncated: false }) }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (url.includes('fake-upstash')) return upstashReply(28, 30);
+    return skillResponse();
+  });
+  const cached = await handler(makeRequest({ url: SKILL_URL }, uniqueCallerIp()), makeCtx().ctx);
+  assert.equal(cached.status, 200);
+  assertBounded(await cached.json());
+});
+
 test('rejects an over-long URL before it can mint a cache key', async () => {
   const calls = spyFetch((url) => (url.includes('fake-upstash') ? upstashReply(29, 30) : skillResponse()));
   const { ctx } = makeCtx();
@@ -259,6 +300,19 @@ test('keeps the host allowlist ahead of the cache so an unapproved host mints no
     [],
     'a disallowed host must be rejected before any cache read',
   );
+});
+
+test('rejects http:// and non-default ports on the allowed host before any cache read', async () => {
+  for (const url of ['http://agentskills.io/skills/x', 'https://agentskills.io:8443/skills/x']) {
+    const calls = spyFetch((u) => (u.includes('fake-upstash') ? upstashReply(29, 30) : skillResponse()));
+    const { ctx } = makeCtx();
+
+    const res = await handler(makeRequest({ url }, uniqueCallerIp()), ctx);
+
+    assert.equal(res.status, 400, url);
+    assert.deepEqual(cacheReads(calls).map((c) => c.url), [], `${url} must mint no cache key`);
+    assert.deepEqual(skillCalls(calls).map((c) => c.url), [], `${url} must not be fetched`);
+  }
 });
 
 test('rejects a cross-origin caller before metering or fetching', async () => {
@@ -363,4 +417,17 @@ test('stays available when Upstash is unconfigured', async () => {
     !errorLogs.some((l) => l.includes('redis-error') && !l.includes('missing-config')),
     `no limiter should have been constructed, so no runtime Redis error may fire: ${errorLogs.join(' | ')}`,
   );
+});
+
+test('answers 400 for a JSON body that is not an object', async () => {
+  for (const body of [null, ['https://agentskills.io/skills/demo'], 42]) {
+    const calls = spyFetch(() => upstashReply(29, 30));
+    const { ctx } = makeCtx();
+
+    const res = await handler(makeRequest(body, uniqueCallerIp()), ctx);
+
+    assert.equal(res.status, 400, `body ${JSON.stringify(body)}`);
+    assert.deepEqual(await res.json(), { error: 'Invalid JSON body' });
+    assert.deepEqual(skillCalls(calls).map((c) => c.url), []);
+  }
 });

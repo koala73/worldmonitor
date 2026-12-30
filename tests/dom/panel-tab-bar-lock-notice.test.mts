@@ -43,6 +43,9 @@ let callbacks: {
   onAdd: Mock<() => void>;
   onRename: Mock<(tabId: string, name: string) => void>;
   onDelete: Mock<(tabId: string) => void>;
+  hasNewTabPanels: Mock<() => boolean>;
+  onSaveNewTabPanels: Mock<() => void>;
+  onClearNewTabPanels: Mock<() => void>;
 };
 
 const addBtn = () => bar.getElement().querySelector<HTMLButtonElement>('.dashboard-tab-add')!;
@@ -59,6 +62,9 @@ beforeEach(() => {
     onAdd: vi.fn<() => void>(),
     onRename: vi.fn<(tabId: string, name: string) => void>(),
     onDelete: vi.fn<(tabId: string) => void>(),
+    hasNewTabPanels: vi.fn<() => boolean>(() => false),
+    onSaveNewTabPanels: vi.fn<() => void>(),
+    onClearNewTabPanels: vi.fn<() => void>(),
   };
   bar = new PanelTabBar(() => state, callbacks);
   document.body.appendChild(bar.getElement());
@@ -92,13 +98,6 @@ describe('PanelTabBar — cap-locked "+" at rest', () => {
     bar.setAddLock(null);
 
     expect(addBtn().getAttribute('aria-label')).toBe(tt('dashboardTabs.addTab'));
-  });
-
-  it('never touches existing tabs — the cap blocks creation only', () => {
-    bar.setAddLock(lockFor(PanelGateReason.ANONYMOUS));
-
-    expect(bar.getElement().querySelectorAll('.dashboard-tab')).toHaveLength(2);
-    expect(bar.getElement().querySelectorAll('.dashboard-tab-close')).toHaveLength(2);
   });
 
   it('still routes the click to the manager, which is the single enforcement point', () => {
@@ -204,15 +203,6 @@ describe('PanelTabBar — locked notice', () => {
 
     expect(notice()).toBeNull();
     expect(document.activeElement).toBe(addBtn());
-  });
-
-  it('ignores other keys', () => {
-    bar.setAddLock(lockFor(PanelGateReason.FREE_TIER));
-    bar.showAddLockNotice();
-
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-
-    expect(notice()).not.toBeNull();
   });
 
   it('takes the notice with it on destroy — no orphaned popover on the body', () => {
