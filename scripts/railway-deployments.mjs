@@ -232,6 +232,8 @@ export function createFleetAccumulator({
       }
     },
     markExhausted() { exhausted = true; },
+    /** Whether the stream showed a newer running record than the Viewer snapshot. */
+    isActiveStale(serviceId) { return staleActiveEvidence.has(serviceId); },
     /** Recent head events are complete, or Railway proved there is no more stream. */
     get done() {
       return exhausted || (

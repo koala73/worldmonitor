@@ -625,7 +625,8 @@ export async function readFleetDeployments({
  *
  * `activeDeploymentsByService` (serviceId -> Viewer active deployments) is
  * applied to direct reads only. The fleet route gets the same evidence through
- * `accumulatorFactory`.
+ * `accumulatorFactory`. Evidence the fleet stream already saw replaced is not
+ * restored, even when that stream is capped or fails partway.
  */
 export async function readDeploymentsForFleet({
   services,
@@ -646,6 +647,7 @@ export async function readDeploymentsForFleet({
   const byId = new Map(services.map((service) => [service.id, service]));
   const results = new Map();
   let needDirect = services;
+  let fleetAccumulator = null;
 
   if (monotonicNow() >= deadlineAt) {
     onRoute({ route: 'per-service', reason: DEPLOYMENT_READ_DEADLINE_ERROR });
@@ -656,7 +658,10 @@ export async function readDeploymentsForFleet({
         environmentId,
         serviceIds: [...byId.keys()],
         notBefore,
-        accumulatorFactory,
+        accumulatorFactory: (args) => {
+          fleetAccumulator = accumulatorFactory(args);
+          return fleetAccumulator;
+        },
         deadlineAt,
         monotonicNow,
       });
@@ -702,7 +707,9 @@ export async function readDeploymentsForFleet({
     }
     try {
       const deployments = await readDirect(service, environment, window, { projectId });
-      const active = activeDeploymentsByService.get(service.id);
+      const active = fleetAccumulator?.isActiveStale(service.id)
+        ? null
+        : activeDeploymentsByService.get(service.id);
       results.set(service.id, {
         deployments: active
           ? withActiveDeployments(deployments, active, { serviceId: service.id, window })

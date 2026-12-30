@@ -869,6 +869,12 @@ describe('fleet read deadline', () => {
       cliRow(`skip-${index}`, 'SKIPPED', new Date(HEAD_AT - index * 60_000).toISOString(), `push-${index}`)
     ));
     const active = { ...node('a', 'SUCCESS', '2026-08-01T10:00:00Z', 'serving'), id: 'active-a' };
+    const fleetPage = (nodes, endCursor) => ({
+      deployments: {
+        edges: nodes.map((deployment) => ({ node: deployment })),
+        pageInfo: { hasNextPage: true, endCursor },
+      },
+    });
     const readFallback = async (direct, activeDeployments) => (await readDeploymentsForFleet({
       services: [{ id: 'a' }],
       environment: 'production',
@@ -893,6 +899,36 @@ describe('fleet read deadline', () => {
       const { deployments } = await readFallback([replacement, ...skippedOnly], [active]);
       assert.equal(newestRunning(deployments).meta.commitHash, 'fresh');
     });
+
+    // The fleet stream can show a replacement that the shorter direct window
+    // misses, whether the stream then completes, hits its page cap, or fails.
+    for (const [outcome, laterPage] of [
+      ['completes', null],
+      ['hits its page cap', () => fleetPage([node('a', 'SKIPPED', '2026-08-04T12:20:00Z')], 'page-3')],
+      ['fails on a later page', () => { throw new Error('railway api timed out after 60000ms'); }],
+    ]) {
+      it(`does not restore a snapshot the fleet stream saw replaced, when the stream ${outcome}`, async () => {
+        const replacement = { ...node('a', 'SUCCESS', '2026-08-04T12:30:00Z', 'fresh'), id: 'replacement-a' };
+        const beforeHead = node('a', 'SKIPPED', '2026-08-04T11:00:00Z');
+        const pages = laterPage
+          ? [() => fleetPage([replacement], 'page-2'), laterPage]
+          : [() => fleetPage([replacement, beforeHead], 'page-2')];
+        const evidence = new Map([['a', [active]]]);
+        const result = await readDeploymentsForFleet({
+          services: [{ id: 'a' }],
+          environment: 'production',
+          environmentId: 'environment-1',
+          projectId: 'project-1',
+          window: 50,
+          notBefore: HEAD_AT,
+          accumulatorFactory: (args) => createFleetAccumulator({ ...args, initialDeploymentsByService: evidence }),
+          activeDeploymentsByService: evidence,
+          readFleet: (args) => readFleetDeployments({ ...args, maxPages: 2, api: () => pages.shift()() }),
+          readDirect: async () => skippedOnly,
+        });
+        assert.equal(newestRunning(result.get('a').deployments), undefined);
+      });
+    }
 
     it('does not invent a running deployment when Viewer reports none', async () => {
       const { deployments } = await readFallback(skippedOnly, []);
