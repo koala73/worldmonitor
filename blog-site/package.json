@@ -28,6 +28,7 @@
     "sharp": "^0.35.5"
   },
   "overrides": {
+    "domutils": "4.1.0",
     "http-cache-semantics": "$http-cache-semantics",
     "sharp": "$sharp",
     "devalue": "^5.9.4",
