@@ -407,13 +407,13 @@
     "unavailable": "НЕДОСТЪПНО",
     "commodity": "СУРОВИНА",
     "energy": "ЕНЕРГИЯ",
-    "tabNotifications": "Известувања",
+    "tabNotifications": "Известия",
     "panelCatCorrelation": "Корелација",
     "panelCatCommodityPrices": "Цени & Пазари",
-    "panelCatMining": "Рударство & Снабдување",
+    "panelCatMining": "Минно дело и доставки",
     "panelCatCommodityEcon": "Економија & Трговија",
     "panelCatHappyNews": "Добри Вести",
-    "panelCatHappyPlanet": "Планета & Давање",
+    "panelCatHappyPlanet": "Планета и даряване",
     "embed": "Вграждане",
     "searchPlaceholder": "Търсене на държава, тема, тикер, панел…",
     "searchMobilePlaceholder": "Търсене на държава, тема…"
@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Известия в Telegram",
-    "message": "Обзорите в Telegram са спрени временно. Потвърдете чата си в настройките за известия.",
+    "message": "Известията в Telegram са поставени на пауза. Потвърдете чата си в настройките за известия.",
     "action": "Свържете отново Telegram"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Неуспешно зареждане",
       "saveFailed": "Не можа да се запази. Опитайте отново."
     }
+  },
+  "emailReconnect": {
+    "label": "Известия по имейл",
+    "message": "Известията по имейл са поставени на пауза. Свържете имейла на профила си в настройките за известия.",
+    "action": "Свържете отново имейла"
   }
 }

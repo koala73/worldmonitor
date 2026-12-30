@@ -279,6 +279,11 @@ function advisoryEvidence(raw: unknown, code: string, name: string, nowMs: numbe
 const AIRPORT_BY_ICAO: ReadonlyMap<string, (typeof MONITORED_AIRPORTS)[number]> = new Map(
   MONITORED_AIRPORTS.map((airport) => [airport.icao, airport]),
 );
+// The producer covers more airports than this reader can match.
+const AIRPORT_COUNTRY_CODES: ReadonlySet<string> = new Set(
+  Array.from(AIRPORT_BY_ICAO.values(), (airport) => normalizeCountryToIso2(airport.country))
+    .filter((code) => code !== null),
+);
 
 /**
  * The monitored airports in `countryCode` that a NOTAM closes or restricts,
@@ -308,7 +313,7 @@ export function countryAirportNotamsFrom(raw: unknown, meta: unknown, countryCod
 
 export async function readCountryAirportNotams(countryCode: string, nowMs: number = Date.now()): Promise<CountryAirportNotam[]> {
   const code = String(countryCode ?? '').trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(code)) return [];
+  if (!/^[A-Z]{2}$/.test(code) || !AIRPORT_COUNTRY_CODES.has(code)) return [];
   try {
     const [raw, meta] = await Promise.all([readKey(NOTAM_CLOSURES_KEY), readKey(NOTAM_CLOSURES_META_KEY)]);
     return countryAirportNotamsFrom(raw, meta, code, nowMs);

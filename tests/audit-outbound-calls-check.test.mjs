@@ -23,8 +23,8 @@ function repoWith(files) {
   return dir;
 }
 
-function check(dir) {
-  return spawnSync(process.execPath, [script, '--check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CI: '' } });
+function check(dir, checker = script) {
+  return spawnSync(process.execPath, [checker, '--check'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CI: '' } });
 }
 
 describe('audit-outbound-calls --check', () => {
@@ -76,10 +76,17 @@ describe('audit-outbound-calls --check', () => {
   it('uses cached counts and rejects an altered count with a stale checksum', () => {
     const safe = 'fetch(url, { signal: controller.signal });';
     const root = repoWith({ 'one.ts': safe, 'two.ts': safe });
+    // Run inside the fixture. For an external checker, concurrent writes to
+    // shared ancestors of the CI checkout correctly disable cache reuse.
+    const checker = join(root, 'tests/audit-outbound-calls.mjs');
+    mkdirSync(join(root, 'tests/lib'), { recursive: true });
+    copyFileSync(script, checker);
+    copyFileSync(new URL('../scripts/lib/clean-lint-cache.mjs', import.meta.url), join(root, 'tests/lib/clean-lint-cache.mjs'));
+    symlinkSync(new URL('../node_modules', import.meta.url), join(root, 'node_modules'), 'junction');
     const cache = cleanLintCache(root, pathToFileURL(script));
     cache.remember(cache.key('one.ts', safe), 7);
     cache.save();
-    const hit = check(root);
+    const hit = check(root, checker);
     assert.equal(hit.status, 0, hit.stderr);
     assert.match(hit.stdout, /\(8 with a signal\)/);
 
@@ -88,7 +95,7 @@ describe('audit-outbound-calls --check', () => {
     const entries = new Map(JSON.parse(data));
     entries.set(cache.key('one.ts', safe), 9);
     writeFileSync(path, `${checksum}\n${JSON.stringify([...entries])}`);
-    const fresh = check(root);
+    const fresh = check(root, checker);
     assert.equal(fresh.status, 0, fresh.stderr);
     assert.match(fresh.stdout, /\(2 with a signal\)/);
   });

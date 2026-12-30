@@ -21505,9 +21505,6 @@
       "references": [
         {
           "path": "scripts/ais-relay.cjs"
-        },
-        {
-          "path": "scripts/seed-conflict-intel.mjs"
         }
       ]
     },

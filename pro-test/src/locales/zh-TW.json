@@ -240,6 +240,16 @@
     "ogDescription": "提問、訂閱、整合。WM Analyst 聊天（按你的節奏提供每日、兩次每日或每週的AI摘要）、自訂widget構建器，以及MCP for Claude/GPT——一個帳戶統一使用所有即時服務。"
   },
   "pricing": {
+    "review": {
+      "title": "確認您的方案",
+      "compare": "比較方案",
+      "unavailable": "此方案或計費週期不可用。請選擇方案以繼續。",
+      "billing": "計費週期",
+      "included": "包含的功能",
+      "continue": "繼續結賬",
+      "total": "付款前請核對稅費、折扣和最終總額。",
+      "renewal": "訂閱將自動續訂。"
+    },
     "suffixForever": "永久",
     "suffixTailored": "為您量身定製",
     "suffixPerMonth": "/月",

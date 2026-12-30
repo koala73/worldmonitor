@@ -277,6 +277,14 @@ export async function seedMeta(url, token, metaKey, entries) {
       ...batch.map(e => {
         const meta = { ...e };
         delete meta.id;
+        // Source is used during dataset assembly only. listMilitaryBases
+        // restores absent category flags as false and branch/status as ''.
+        delete meta.source;
+        for (const flag of ['catAirforce', 'catNaval', 'catNuclear', 'catSpace', 'catTraining']) {
+          if (meta[flag] === false) delete meta[flag];
+        }
+        if (meta.branch === '') delete meta.branch;
+        if (meta.status === '') delete meta.status;
         return ['HSET', metaKey, e.id, JSON.stringify(meta)];
       }),
       stagingTtlCommand(metaKey, 'meta'),

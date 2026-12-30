@@ -193,6 +193,20 @@ describe('late form recheck', () => {
     expect(captureException).not.toHaveBeenCalled();
   });
 
+  it.each(['clerk.example.test', 'unrelated.example.test'])('limits script failure evidence to Clerk UI on %s', async host => {
+    const { captureException } = await timeOutSignIn(() => {
+      const script = document.createElement('script');
+      script.src = `https://${host}/npm/@clerk/ui@1.42.4/dist/framework.js?private=secret`;
+      document.head.append(script);
+      script.dispatchEvent(new Event('error'));
+      script.remove();
+    });
+    await vi.advanceTimersByTimeAsync(31_000);
+    const context = captureException.mock.calls[0]![1].contexts.clerk_form;
+    expect(context.uiScriptError).toBe(host === 'clerk.example.test');
+    expect(JSON.stringify(context)).not.toContain('secret');
+  });
+
   it('reports a form that never arrives', async () => {
     const { captureMessage, statuses } = await timeOutSignIn();
     await vi.advanceTimersByTimeAsync(29_000);

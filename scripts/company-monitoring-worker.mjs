@@ -48,6 +48,9 @@ export const COMPANY_MONITORING_CLASSIFIER_RUNTIME_APPROVED = false;
 const HEALTH_TTL_SECONDS = 900;
 const META_TTL_SECONDS = 86_400;
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
+// Leave room before health rounds stale at 330s for the next poll (5s),
+// claim (15s) and a full lease (300s) if scanning becomes enabled.
+const DISABLED_HEARTBEAT_SKIP_WINDOW_MS = 6_000;
 export const COMPANY_MONITORING_CONVEX_TIMEOUT_MS = 15_000;
 export const COMPANY_MONITORING_FINALIZE_TRANSPORT_BUFFER_MS = 5_000;
 const REDIS_TIMEOUT_MS = 5_000;
@@ -259,9 +262,10 @@ export function createRedisHealthPublisher(options = {}) {
       });
       if (!response.ok) throw new Error(`Redis health HTTP ${response.status}`);
       const results = await response.json();
-      if (!Array.isArray(results) || results.some((result) => result?.error)) {
-        throw new Error('Redis health pipeline rejected a command');
-      }
+      const acknowledged = Array.isArray(results) && results.length === commands.length &&
+        results.every((reply, i) => reply && !Object.hasOwn(reply, 'error') &&
+          (reply.result === 'OK' || (commands[i][3] === 'NX' && reply.result === null)));
+      if (!acknowledged) throw new Error('Redis health pipeline did not acknowledge every command');
       return true;
     } catch (error) {
       logger.warn?.('[company-monitoring-worker] health publish unavailable:', error?.message ?? String(error));
@@ -429,6 +433,7 @@ export function createCompanyMonitoringWorker(options) {
   let finishPoll = null;
   let inFlight = false;
   let lastHealthyScanAt = null;
+  let disabledPublishedAt = null;
   let consecutiveClaimFailures = 0;
   const counters = projectCounters({});
   const health = {
@@ -444,12 +449,24 @@ export function createCompanyMonitoringWorker(options) {
       consecutiveClaimFailures = 0;
     }
     health[subsystem] = { status, outcome, ...(claimFailure ? { claimFailure } : {}) };
+    // Consume the previous acknowledgement once, even on a skip or failed write.
+    // A disabled scan with admission off can only advance the loop counter.
+    const previous = disabledPublishedAt;
+    disabledPublishedAt = null;
+    const disabledAt = subsystem === 'scan' && outcome === 'disabled' &&
+      health.admission.status === 'ok' && health.admission.outcome === 'disabled'
+      ? lastHealthyScanAt : null;
+    if (disabledAt !== null && previous !== null) {
+      const elapsed = disabledAt - previous;
+      if (elapsed >= 0 && elapsed < DISABLED_HEARTBEAT_SKIP_WINDOW_MS) return;
+    }
     try {
-      await publishHealth(projectWorkerHealth({
+      const acknowledged = await publishHealth(projectWorkerHealth({
         activeSubsystem: subsystem,
         subsystems: health,
         counters,
       }));
+      if (acknowledged === true) disabledPublishedAt = disabledAt;
     } catch (error) {
       logger.warn?.('[company-monitoring-worker] health publisher failed:', error?.message ?? String(error));
     }

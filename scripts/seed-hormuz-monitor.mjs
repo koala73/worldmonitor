@@ -15,7 +15,10 @@
 // Cron: every 30 minutes (*/30 * * * *)
 // TTL: 86400s (24h — well above 120m maxStaleMin)
 
+import { createHash } from 'node:crypto';
 import { loadEnvFile, CHROME_UA, runSeed } from './_seed-utils.mjs';
+import { buildEnvelope } from './_seed-envelope-source.mjs';
+import { SANCTIONS_SOURCE_VERSION } from './_sema-sanctions.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 
@@ -26,6 +29,13 @@ const PREWAR_STRAIT_MBD = 20.0;
 const PREWAR_FUJAIRAH_MBD = 1.2;
 const PREWAR_TOTAL_MBD = 21.2;
 const SANCTIONS_KEY = 'sanctions:entities:v1';
+// Disposable consumer cache, never a seed or an independent freshness signal.
+const LOOKUP_KEY = 'cache:hormuz:sanctions:v1';
+const LOOKUP_MAX_BYTES = 512 * 1024;
+const LOOKUP_TTL_SECONDS = 8 * 3600;
+// At most three optional operations alongside the 15s full read, within the
+// 20s budget of the other optional feeds fetched in parallel.
+const LOOKUP_OPTIONS = { timeoutMs: 1_000 };
 const BYPASS_RECENT_WINDOW_MS = 7 * 86_400_000;
 
 function parseCoord(v, min, max) {
@@ -361,7 +371,8 @@ export function normalizeMonitorPayload(sources, sanctionsRaw = null, nowMs = Da
     throw new Error('Invalid Hormuz monitor summary: missing or invalid last_poll');
   }
 
-  const sanctions = buildSanctionsLookup(sanctionsRaw);
+  const sanctions = sanctionsRaw?.imos instanceof Set && sanctionsRaw.names instanceof Set
+    ? sanctionsRaw : buildSanctionsLookup(sanctionsRaw);
   const dailyCrossings = normalizeCrossingsDaily(crossingsDaily);
   const dailyOil = normalizeOilDaily(oilDaily);
   const dailyGas = normalizeGasDaily(gasDaily);
@@ -500,21 +511,103 @@ async function fetchJson(path, fetchFn = fetch) {
   }
 }
 
-export async function loadSanctionsFromRedis(commandFn = upstashCommand, credsOverride = null) {
-  const creds = credsOverride ?? getOptionalUpstashCreds();
+// Only the UUID issued for each canonical publication (#13185) identifies
+// the rows. Timestamps, counts and the separately written seed-meta can repeat.
+function publicationHeader(seed) {
+  if (!Number.isSafeInteger(seed?.fetchedAt) || seed.fetchedAt <= 0 || Object.keys(seed).length !== 6
+    || !Number.isSafeInteger(seed.recordCount) || seed.recordCount < 0
+    || seed.sourceVersion !== SANCTIONS_SOURCE_VERSION || seed.schemaVersion !== 1
+    || seed.state !== (seed.recordCount ? 'OK' : 'OK_ZERO') || typeof seed.groupId !== 'string'
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(seed.groupId)) return null;
+  const { _seed } = buildEnvelope(seed);
+  const prefix = `{"_seed":${JSON.stringify(_seed)},"data":[`;
+  return prefix + (seed.recordCount ? '{' : ']}');
+}
+
+function commandValue(response) {
+  if (typeof response === 'string') return response;
+  return response?.error == null ? response?.result : null;
+}
+
+async function readSanctionsPublication(commandFn, creds) {
   if (!creds) return null;
   try {
-    const response = await commandFn(creds, ['GET', SANCTIONS_KEY]);
-    const raw = typeof response === 'string' ? response : response?.result;
+    const raw = commandValue(await commandFn(creds, ['GET', SANCTIONS_KEY]));
     if (typeof raw !== 'string' || !raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.data) ? parsed.data : null);
+    const rows = Array.isArray(parsed) ? parsed : parsed?.data;
+    if (!Array.isArray(rows)) return null;
+    const header = publicationHeader(parsed._seed);
+    const cacheable = header && raw.startsWith(header) && Object.keys(parsed).length === 2
+      && parsed._seed.recordCount === rows.length
+      && rows.every(row => row && typeof row.name === 'string' && typeof row.et === 'string'
+        && [row.ids, row.al].every(values => values === undefined
+          || (Array.isArray(values) && values.every(value => typeof value === 'string'))));
+    return { rows, seed: cacheable ? parsed._seed : null };
   } catch {
     return null;
   }
 }
 
-export async function fetchHormuzMonitor(_context, fetchFn = fetch, sanctionsLoader = loadSanctionsFromRedis) {
+export async function loadSanctionsFromRedis(commandFn = upstashCommand, credsOverride = null) {
+  return (await readSanctionsPublication(commandFn, credsOverride ?? getOptionalUpstashCreds()))?.rows ?? null;
+}
+
+function lookupChecksum(header, imos, names) {
+  return createHash('sha256').update(header).update(JSON.stringify([imos, names])).digest('hex');
+}
+
+function encodeLookup(seed, lookup) {
+  // Bound the extra allocations even when the full screen is unusually large.
+  let bytes = lookup.imos.size * 10; // At least seven digits, quotes and separator.
+  if (bytes > LOOKUP_MAX_BYTES) return null;
+  for (const name of lookup.names) {
+    bytes += Buffer.byteLength(name) + 3;
+    if (bytes > LOOKUP_MAX_BYTES) return null;
+  }
+  const imos = [...lookup.imos];
+  const names = [...lookup.names];
+  const checksum = lookupChecksum(publicationHeader(seed), imos, names);
+  const value = JSON.stringify({ seed, imos, names, checksum });
+  return Buffer.byteLength(value) <= LOOKUP_MAX_BYTES ? value : null;
+}
+
+async function readVerifiedLookup(commandFn, creds) {
+  // GETRANGE ends are inclusive. Read one extra byte to reject oversized values.
+  const raw = commandValue(await commandFn(creds, ['GETRANGE', LOOKUP_KEY, 0, LOOKUP_MAX_BYTES], LOOKUP_OPTIONS));
+  if (!raw || typeof raw !== 'string' || Buffer.byteLength(raw) > LOOKUP_MAX_BYTES) return null;
+  const { seed, imos, names, checksum } = JSON.parse(raw);
+  const header = publicationHeader(seed);
+  if (!header || !Array.isArray(imos) || !Array.isArray(names)
+    || !imos.every(id => typeof id === 'string' && /^\d{7,8}$/.test(id))
+    || !names.every(name => typeof name === 'string' && name.length >= 4)
+    || checksum !== lookupChecksum(header, imos, names)) return null;
+  const proof = await commandFn(creds, ['GETRANGE', SANCTIONS_KEY, 0, Buffer.byteLength(header) - 1], LOOKUP_OPTIONS);
+  if (commandValue(proof) !== header) return null;
+  return { imos: new Set(imos), names: new Set(names), loaded: imos.length + names.length > 0 };
+}
+
+export async function loadSanctionsLookup(commandFn = upstashCommand, creds = getOptionalUpstashCreds()) {
+  if (!creds) return null;
+  try {
+    const hit = await readVerifiedLookup(commandFn, creds);
+    if (hit) return hit;
+  } catch { /* Cache or proof unavailable. Only a full read can screen this run. */ }
+
+  const publication = await readSanctionsPublication(commandFn, creds);
+  if (!publication) return null;
+  const { rows, seed } = publication;
+  const lookup = buildSanctionsLookup(rows);
+  if (seed) {
+    try {
+      const value = encodeLookup(seed, lookup);
+      if (value) await commandFn(creds, ['SET', LOOKUP_KEY, value, 'EX', LOOKUP_TTL_SECONDS], LOOKUP_OPTIONS);
+    } catch { /* A failed fill cannot invalidate the full read. */ }
+  }
+  return lookup;
+}
+
+export async function fetchHormuzMonitor(_context, fetchFn = fetch, sanctionsLoader = loadSanctionsLookup) {
   const [summary, crossingsDaily, oilDaily, gasDaily, bypass, dryCargo] = await Promise.all([
     fetchJson('/api/summary?hours=24', fetchFn),
     fetchJson('/api/crossings/daily?days=30', fetchFn),

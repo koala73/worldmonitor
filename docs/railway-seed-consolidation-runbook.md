@@ -1965,6 +1965,32 @@ groups that have labels show a filled `method`, `model` and `promptVersion`.
 Early on, some groups can still be all `unlabeled`, which is expected while
 coverage builds.
 
+**Media framing compression rollout.** Leave `MEDIA_FRAMING_COMPRESS_WRITES`
+unset by default. Only `1` on `seed-media-framing` enables compressed subject
+values. The index, activation marker and seed metadata keep their formats.
+
+1. Deploy readers first. Verify the running revisions and rollback images of
+   every seeder and every serving `ListMediaPerspective` instance that shares
+   this Redis database. Test both plain and `framingGzipV1` fixtures with
+   each revision. Confirm the Railway watch paths include
+   `scripts/shared/media-framing-codec.mjs`. Drain old runs and disable any
+   old writer before opt-in. An old seeder can pay to classify retained
+   headlines again and overwrite labels. An old API silently omits labels.
+2. After separate approval, enable writes and observe two natural 30-minute
+   cycles. Check both publishes, subject counts and TTLs, retained label
+   reuse, classification volume, backlog and bytes. Small or oversized stores
+   can stay plain. After the response cache expires, verify a cold API build
+   for a large compressed subject against its stored labels. Check counts,
+   method, model, prompt version, CPU and latency. Stop on unexpected loss,
+   replay, read failures or excessive cold cost.
+3. To roll back, unset the flag, drain enabled writers and keep both readers
+   deployed. Wait for a complete plain rewrite. Check every subject key,
+   including keys outside the latest index, for plain JSON or confirmed expiry.
+   A failed batch can leave mixed formats even if the index looks healthy.
+   After a partial run, repeat the check after the next successful cycle.
+   Recover unreadable values from known good data before retrying. Downgrade
+   readers only after no wrapper remains and a cold API read confirms labels.
+
 The bilateral HS4 cron uses `COMTRADE_API_KEYS` and a 480-request hard budget
 under the provider's 500-call daily quota (corrected in #7990). The authenticated route requests
 one four-year window (`Y-2` through `Y-5`) in each of two HS4 batches and keeps

@@ -240,6 +240,16 @@
     "ogDescription": "Întreabă, abonează-te, construiește. WM Analyst chat, un digest AI conform programului tău (zilnic, de două ori pe zi sau săptămânal), constructor de widget-uri personalizat și MCP pentru Claude/GPT — pe serviciile live într-un singur cont."
   },
   "pricing": {
+    "review": {
+      "title": "Verificați planul ales",
+      "compare": "Comparați planurile",
+      "unavailable": "Acest plan sau această perioadă de facturare nu este disponibilă. Alegeți un plan pentru a continua.",
+      "billing": "Perioada de facturare",
+      "included": "Ce este inclus",
+      "continue": "Continuați spre plată",
+      "total": "Verificați taxele, reducerile și totalul înainte de plată.",
+      "renewal": "Abonamentul se reînnoiește automat."
+    },
     "suffixForever": "pentru totdeauna",
     "suffixTailored": "adaptat pentru tine",
     "suffixPerMonth": "/lună",

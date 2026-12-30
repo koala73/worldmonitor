@@ -4894,7 +4894,7 @@
   },
   "telegramReconnect": {
     "label": "Telegramの通知",
-    "message": "Telegramへのダイジェスト配信は一時停止中です。通知設定でチャットを確認してください。",
+    "message": "Telegram通知が一時停止中です。通知設定でチャットを確認してください。",
     "action": "Telegramを再接続"
   },
   "connectivity": {
@@ -6264,5 +6264,10 @@
       "loadFailed": "読み込みに失敗しました",
       "saveFailed": "保存できませんでした。もう一度試してください。"
     }
+  },
+  "emailReconnect": {
+    "label": "メール通知",
+    "message": "メール通知が一時停止中です。通知設定でアカウントメールをリンクしてください。",
+    "action": "メールを再接続"
   }
 }

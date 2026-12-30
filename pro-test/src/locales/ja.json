@@ -240,6 +240,16 @@
     "ogDescription": "質問を投げかけたり、購読したり、その上に構築できます。WM Analyst chat（スケジュール設定可能な日次・2日次・週次のAIダイジェスト）、カスタムウィジェットビルダー、Claude/GPT向けMCP — ひとつのアカウントで複数のライブサービスを統合。"
   },
   "pricing": {
+    "review": {
+      "title": "プランの確認",
+      "compare": "プランを比較",
+      "unavailable": "このプランまたは請求期間はご利用いただけません。プランを選択してください。",
+      "billing": "請求期間",
+      "included": "プランに含まれるもの",
+      "continue": "お支払いに進む",
+      "total": "お支払い前に税額、割引、合計金額をご確認ください。",
+      "renewal": "自動的に更新されます。"
+    },
     "suffixForever": "永続",
     "suffixTailored": "あなたに合わせてカスタマイズ",
     "suffixPerMonth": "/月",

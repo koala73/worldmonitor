@@ -12,8 +12,12 @@ import {
   scoreTraceCacheKey,
   stampRankingCacheTag,
   warmMissingResilienceScores,
+  type ResilienceScoreTraceSidecar,
 } from '../server/worldmonitor/resilience/v1/_shared.ts';
-import { getResilienceIndicators } from '../server/worldmonitor/resilience/v1/get-resilience-indicators.ts';
+import {
+  getResilienceIndicators,
+  toGetResilienceIndicatorsResponse,
+} from '../server/worldmonitor/resilience/v1/get-resilience-indicators.ts';
 import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
 import { fixtureReader, RESILIENCE_FIXTURES } from './helpers/resilience-fixtures.mts';
 
@@ -28,6 +32,24 @@ interface CachedScoreFixture {
   _traceGenerationId: string;
   _traceCacheIdentity: string;
   [key: string]: unknown;
+}
+
+function checkCompactTrace(trace: ResilienceScoreTraceSidecar) {
+  const { indicators, dimensions } = trace.snapshot;
+  // The previous writer stored the full flat rows a second time, in registry order.
+  const legacyDimensions = dimensions.map(dimension => {
+    const rows = indicators.filter(row => row.dimension === dimension.id);
+    assert.deepEqual(dimension.indicators, rows.map(row => ({
+      literalContribution: row.literalContribution,
+      effectiveContribution: row.effectiveContribution,
+    })), dimension.id);
+    return { ...dimension, indicators: rows };
+  });
+  const legacy = { indicators, dimensions: legacyDimensions };
+  const options = { ...trace, now: new Date('2026-08-30T12:00:00Z') };
+  const response = toGetResilienceIndicatorsResponse(trace.countryCode, null, trace.snapshot, options);
+  assert.deepEqual(response, toGetResilienceIndicatorsResponse(trace.countryCode, null, legacy, options));
+  return response;
 }
 
 afterEach(() => {
@@ -65,13 +87,17 @@ describe('static metadata during ranking warm', () => {
   const meta = { fetchedAt: Date.parse('2026-08-30T12:00:00Z'), failedDatasets: ['wgi'] };
 
   test('one raw GET supplies the date and failed datasets for every country', async () => {
-    const { scores, reads } = await warm(meta);
+    const { scores, reads, redis } = await warm(meta);
     assert.equal(scores.size, 3);
     assert.equal(reads, 1);
     for (const score of scores.values()) {
       assert.equal(score.dataVersion, '2026-08-30');
       const continuity = score.domains.flatMap(d => d.dimensions).find(d => d.id === 'stateContinuity');
       assert.equal(continuity?.imputationClass, 'source-failure');
+      const cached = JSON.parse(redis.get(RESILIENCE_SCORE_CACHE_PREFIX + score.countryCode)!) as CachedScoreFixture;
+      const trace = JSON.parse(redis.get(scoreTraceCacheKey(score.countryCode, cached._traceGenerationId))!);
+      const response = checkCompactTrace(trace);
+      assert.ok(response.indicators.some(row => row.dimension === 'stateContinuity' && row.state === 'source-failure'));
     }
   });
 
@@ -145,6 +171,14 @@ describe('resilience score trace generations', () => {
     const generation = await ensureResilienceScoreGenerationCached('NO', newerReader);
     assert.equal(generation.trace.dataVersion, score.dataVersion);
     assert.equal(newerSeedReads, 0, 'a warm linked trace must not rescore newer seeds');
+    const compact = checkCompactTrace(generation.trace);
+    assert.ok(compact.indicators.some(row => row.state === 'inactive'));
+    for (const dimension of compact.dimensions) {
+      const roundedTotal = compact.indicators
+        .filter(row => row.dimension === dimension.id)
+        .reduce((sum, row) => sum + row.literalContribution, 0);
+      assert.equal(dimension.literalContributionTotal, Number(roundedTotal.toFixed(4)));
+    }
 
     const scoreDimensions = new Map(
       generation.score.domains.flatMap((domain) => domain.dimensions).map((dimension) => [dimension.id, dimension.score]),

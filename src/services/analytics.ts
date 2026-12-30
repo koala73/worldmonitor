@@ -167,6 +167,7 @@ export function setAnalyticsOptOut(optOut: boolean): boolean {
  */
 function applyStoredAnalyticsChoice(): void {
   if (isAnalyticsOptedOut()) {
+    takeHostedReturn();
     safeStorageRemove(WELCOME_EXPERIMENT_KEY);
     safeStorageRemove(CHECKOUT_AUTH_KEY);
     safeStorageSet(UMAMI_DISABLED_KEY, '1');
@@ -390,6 +391,8 @@ const EVENTS = {
   [AUTH_FORM_DELAYED_EVENT]: true,
   [AUTH_FORM_RECOVERED_EVENT]: true,
   [AUTH_FORM_PERSISTENT_EVENT]: true,
+  'auth-hosted-clicked': true,
+  'auth-hosted-signed-in': true,
   'content-handoff': true,
   // API outcome telemetry — closed-vocabulary key lifecycle actions only;
   // never include key names, ids, prompts, or request/user data.
@@ -963,16 +966,17 @@ function releaseAccountRestoreHold(): void {
   accountRestoreSettledUserId = accountRestoreUserId;
   if (!accountRestoreHold) return;
   accountRestoreHold = false;
+  for (const resolve of accountRestoreWaiters.splice(0)) resolve();
   if (isAnalyticsOptedOut()) pendingUmamiCalls.length = 0;
   else flushPendingUmamiCalls();
 }
 
 /**
- * Resolves once the account-restore gate opens (at once when no gate is set),
+ * Wait for the initial gate or a later sign-in hold after slow auth,
  * so other analytics vendors start no earlier than Umami does.
  */
 export function whenAccountRestoreSettled(): Promise<void> {
-  if (!accountRestoreGateEnabled || accountRestoreGateOpen) return Promise.resolve();
+  if (!isAnalyticsHeldForAccountRestore()) return Promise.resolve();
   startAccountRestoreCap();
   return new Promise((resolve) => { accountRestoreWaiters.push(resolve); });
 }
@@ -1113,8 +1117,21 @@ export function initAuthAnalytics(): void {
     window.addEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onAccountRestoreFinished);
     window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, onCloudPrefsApplied);
   }
+  const hostedReturn = takeHostedReturn();
+  let firstSession = true;
   _unsubAuth = subscribeAuthState((state) => {
     onAccountRestoreAuth(state);
+    if (firstSession && !state.isPending) {
+      firstSession = false;
+      if (hostedReturn && state.user && isAnalyticsBuildEnabled()) {
+        const account = state.user.id;
+        void whenAccountRestoreSettled().then(() => {
+          if (_lastAuth?.user?.id === account && !isAnalyticsHeldForAccountRestore()) {
+            trackPrivacyRestricted('auth-hosted-signed-in', { action: hostedReturn });
+          }
+        });
+      }
+    }
     const prevUserId = _lastAuth?.user?.id ?? null;
     const nextUserId = state.user?.id ?? null;
     if (prevUserId !== nextUserId) {
@@ -1918,6 +1935,21 @@ export function trackAuthUnavailable(
   });
 }
 
+// Attribute only the next dashboard boot in this tab. A later manual login
+// after returning signed out does not count as hosted recovery.
+const HOSTED_RETURN_KEY = 'wm-auth-hosted-return';
+function takeHostedReturn() {
+  try {
+    const raw = sessionStorage.getItem(HOSTED_RETURN_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(HOSTED_RETURN_KEY);
+    const { action, at }: { action: unknown; at: unknown } = JSON.parse(raw);
+    if (typeof at !== 'number' || !isAuthUnavailableAction(action)) return;
+    const age = Date.now() - at;
+    if (location.pathname === '/dashboard' && age >= 0 && age < 15 * 60_000) return action;
+  } catch { /* Storage is optional. */ }
+}
+
 /** Handle a typed `wm:auth-unavailable` DOM event dispatched by `clerk.ts`. */
 export function handleAuthUnavailableDomEvent(event: Event): void {
   const detail = (event as CustomEvent<Partial<AuthUnavailableDomDetail> | undefined>).detail;
@@ -1939,6 +1971,13 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     if (status === 'delayed') trackPrivacyRestricted(AUTH_FORM_DELAYED_EVENT, { action });
     if (status === 'recovered') trackPrivacyRestricted(AUTH_FORM_RECOVERED_EVENT, { action });
     if (status === 'persistent') trackPrivacyRestricted(AUTH_FORM_PERSISTENT_EVENT, { action });
+    if (status === 'hosted-rejected') takeHostedReturn();
+    if (status === 'hosted-click' && !isAnalyticsOptedOut() && isAnalyticsBuildEnabled()) {
+      try {
+        sessionStorage.setItem(HOSTED_RETURN_KEY, JSON.stringify({ action, at: Date.now() }));
+      } catch { /* Never block navigation on analytics. */ }
+      trackPrivacyRestricted('auth-hosted-clicked', { action });
+    }
   });
 }
 

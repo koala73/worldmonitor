@@ -5066,6 +5066,16 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(envelope.data.entities[0].score, 100);
     assert.equal(envelope.stale, false);
     assert.ok(requests.length >= 4);
+    cache['sanctions:entities:v1'] = buildEnvelope({
+      fetchedAt: Date.now(), recordCount: index.length, sourceVersion: 'fixture', schemaVersion: 1,
+      state: 'OK', groupId: crypto.randomUUID(), data: index,
+    });
+    const wrapped = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', country: 'RU', min_score: 100, limit: 1,
+    }, 103)), deps);
+    const wrappedEnvelope = JSON.parse((await wrapped.json()).result.content[0].text);
+    assert.deepEqual(wrappedEnvelope.data, envelope.data);
+    assert.equal(wrappedEnvelope.stale, false);
     Object.assign(cache['seed-meta:sanctions:entities'], {
       sourceState: 'error', errorCode: 'URP_INGEST_FAILED', failedSources: ['US-FCC'],
     });

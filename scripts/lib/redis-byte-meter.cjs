@@ -76,7 +76,7 @@ function commandsOf(path, body) {
 /** The key a command touches. A Lua call is `EVAL script numkeys key...`, so its key is the fourth item. */
 function keyOf(command) {
   const name = String(command[0] || '').toUpperCase();
-  if (name !== 'EVAL' && name !== 'EVALSHA') return command[1];
+  if (name !== 'EVAL' && name !== 'EVALSHA' && name !== 'EVAL_RO') return command[1];
   return Number(command[2]) > 0 ? command[3] : undefined;
 }
 

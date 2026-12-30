@@ -117,6 +117,7 @@
       "scripts/shared/stablecoin-classifier.cjs",
       "scripts/shared/stablecoins.json",
       "scripts/shared/ucdp-candidate.cjs",
+      "scripts/shared/ucdp-rpc.cjs",
       "scripts/shared/ucdp-state-parties.cjs",
       "scripts/_ucdp-dashboard.mjs",
       "scripts/shared/exposure-location-key.mjs",
@@ -1542,6 +1543,7 @@
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
       "scripts/_climate-news-helpers.mjs",
+      "scripts/_content-age-helpers.mjs",
       "scripts/_env-file.mjs",
       "scripts/_global-tender-feeds.mjs",
       "scripts/_global-tender-receipts.mjs",
@@ -1552,6 +1554,7 @@
       "scripts/_seed-envelope-source.mjs",
       "scripts/_seed-payload-codec.mjs",
       "scripts/_seed-utils.mjs",
+      "scripts/_sema-sanctions.mjs",
       "scripts/_ucdp-dashboard.mjs",
       "scripts/shared/exposure-location-key.mjs",
       "scripts/_upstash-rest.mjs",
@@ -1574,6 +1577,7 @@
       "scripts/shared/country-names.json",
       "scripts/shared/iso3-to-iso2.json",
       "scripts/shared/ucdp-candidate.cjs",
+      "scripts/shared/ucdp-rpc.cjs",
       "scripts/shared/ucdp-state-parties.cjs",
       "scripts/shared/world-bank-rpc-cache.js",
       "scripts/_country-resolver.mjs",
@@ -2040,8 +2044,7 @@
       "scripts/shared/crawlable-crises.json",
       "scripts/shared/hapi-app-identifier.json",
       "scripts/shared/iso2-to-iso3.json",
-      "scripts/shared/iso3-to-iso2.json",
-      "scripts/shared/pizzint-location.cjs"
+      "scripts/shared/iso3-to-iso2.json"
     ],
     "cronSchedule": "*/15 * * * *",
     "documentedAt": "docs/railway-seed-consolidation-runbook.md#standalone-seed-crons-43-not-bundled"
@@ -2596,6 +2599,7 @@
       "scripts/shared/article-url.js",
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/country-mention.js",
+      "scripts/shared/media-framing-codec.mjs",
       "scripts/shared/media-framing.js",
       "scripts/shared/news-catalog.json",
       "scripts/shared/outlet-profile.json",

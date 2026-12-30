@@ -645,6 +645,8 @@ describe('company monitoring worker health projection', () => {
     const commands = JSON.parse(requests[0].init.body);
     assert.equal(commands[0][1], COMPANY_MONITORING_WORKER_HEALTH_KEY);
     assert.equal(commands[1][1], COMPANY_MONITORING_WORKER_META_KEY);
+    assert.deepEqual(commands[0].slice(3), ['EX', '900']);
+    assert.deepEqual(commands[1].slice(3), ['EX', '86400']);
     assert.deepEqual(commands[2].slice(0, 2), ['SET', COMPANY_MONITORING_WORKER_ACTIVATION_KEY]);
     assert.equal(commands[2].at(-1), 'NX');
     assert.equal(commands[2].includes('EX'), false, 'activation marker must have no TTL');
@@ -693,16 +695,18 @@ describe('company monitoring worker health projection', () => {
   });
 });
 
-describe('company monitoring claim failure resilience', () => {
+describe('company monitoring heartbeats and claim failure resilience', () => {
   const baseline = 1_800_000_000_000;
+  const disabled = { status: 'disabled' };
   const timeout = () => new DOMException('private request details', 'TimeoutError');
   const success = (value) => new Response(JSON.stringify({ status: 'success', value }));
 
-  function fixture(responses, options = {}) {
+  function fixture(responses, { pipelineReply, ...options } = {}) {
     let now = baseline;
     let meta;
     let payload;
     const logs = [];
+    const writes = [];
     const client = new ConvexHttpClient('https://fixture.convex.cloud', {
       logger: false,
       fetch: createConvexFetch(async () => {
@@ -715,11 +719,16 @@ describe('company monitoring claim failure resilience', () => {
     const publishHealth = createRedisHealthPublisher({
       env: { UPSTASH_REDIS_REST_URL: 'https://fixture.invalid', UPSTASH_REDIS_REST_TOKEN: 'private-token' },
       now: () => now,
+      logger: { warn: (...args) => logs.push(args) },
       fetchImpl: async (_url, init) => {
         const commands = JSON.parse(init.body);
         payload = commands[0][2];
         meta = JSON.parse(commands[1][2]);
-        return { ok: true, json: async () => commands.map(() => ({ result: 'OK' })) };
+        writes.push(meta);
+        if (pipelineReply) return pipelineReply();
+        return Response.json(commands.map((command) => ({
+          result: command[3] === 'NX' && writes.length > 1 ? null : 'OK',
+        })));
       },
     });
     const worker = createCompanyMonitoringWorker({
@@ -728,7 +737,7 @@ describe('company monitoring claim failure resilience', () => {
       ...options,
     });
     return {
-      worker, logs,
+      worker, logs, writes,
       setNow: (value) => { now = value; },
       read: ({ missingPayload = false, patchMeta = {} } = {}) => {
         const entry = healthApi.classifyKey('companyMonitoringWorker', COMPANY_MONITORING_WORKER_HEALTH_KEY,
@@ -751,6 +760,119 @@ describe('company monitoring claim failure resilience', () => {
       },
     };
   }
+
+  it('polls every time and skips at most one healthy disabled repeat, including after NX null', async () => {
+    const responses = Array(6).fill(disabled);
+    const f = fixture(responses);
+    for (const offset of [0, 5_500, 5_501, 5_502, 11_002, 16_502]) {
+      f.setNow(baseline + offset);
+      assert.equal(await f.worker.tick(), 'disabled');
+      assert.equal(await f.worker.admissionTick(), 'disabled');
+    }
+    assert.equal(responses.length, 0);
+    assert.equal(f.worker.snapshot().counters.loops, 6);
+    assert.deepEqual(f.writes.map(m => m.counters.loops), [1, 3, 5]);
+    assert.equal(f.read().entry.status, 'OK');
+  });
+
+  it('measures from publication start and writes on the deadline or a backwards clock', async () => {
+    const f = fixture([disabled, disabled, disabled], {
+      pipelineReply: () => {
+        f.setNow(baseline + 1_000);
+        return Response.json(Array(3).fill({ result: 'OK' }));
+      },
+    });
+    for (const offset of [0, 6_000, 5_999]) {
+      f.setNow(baseline + offset);
+      await f.worker.tick();
+    }
+    assert.deepEqual(f.writes.map(m => m.observedAt - baseline), [0, 6_000, 5_999]);
+  });
+
+  it('requires complete SET acknowledgements before skipping a repeat', async () => {
+    const ok = { result: 'OK' };
+    for (const reply of [
+      [], [ok, ok], [ok, ok, ok, ok], [ok, {}, ok], [{ result: null }, ok, ok],
+      [ok, ok, { error: 'failed' }], [ok, ok, { result: false }], null,
+    ]) {
+      const f = fixture([disabled, disabled], { pipelineReply: () => Response.json(reply) });
+      await f.worker.tick();
+      await f.worker.tick();
+      assert.equal(f.writes.length, 2, JSON.stringify(reply));
+    }
+  });
+
+  it('retries after an unacknowledged or throwing publisher even when health reverts', async () => {
+    for (const failure of [false, undefined, new Error('offline')]) {
+      const outcomes = [];
+      const f = fixture([disabled, disabled, { status: 'idle' }, disabled, disabled], {
+        publishHealth: async ({ outcome }) => {
+          outcomes.push(outcome);
+          if (outcomes.length !== 1 && outcome === 'disabled') return true;
+          if (failure instanceof Error) throw failure;
+          return failure;
+        },
+      });
+      for (let i = 0; i < 5; i++) await f.worker.tick();
+      assert.deepEqual(outcomes, ['disabled', 'disabled', 'idle', 'disabled']);
+    }
+  });
+
+  it('publishes repeated idle scans and disabled scans with admission enabled', async () => {
+    const idle = fixture([{ status: 'idle' }, { status: 'idle' }]);
+    await idle.worker.tick();
+    await idle.worker.tick();
+    assert.deepEqual(idle.writes.map(m => m.outcome), ['idle', 'idle']);
+    const f = fixture([disabled, disabled], {
+      executeAdmission: async () => ({}),
+    });
+    await f.worker.tick();
+    await f.worker.tick();
+    assert.deepEqual(f.writes.map(m => m.outcome), ['disabled', 'disabled']);
+  });
+
+  it('uses the skipped scan as the healthy baseline and publishes errors and recovery immediately', async () => {
+    const f = fixture([disabled, disabled, timeout(), disabled, timeout()]);
+    for (let i = 0; i < 5; i++) {
+      f.setNow(baseline + i * 1_000);
+      await f.worker.tick();
+    }
+    assert.deepEqual(f.writes.map(m => m.outcome), ['disabled', 'claim_error', 'disabled', 'claim_error']);
+    const failures = f.writes.filter(m => m.status === 'error').map(m => m.subsystems.scan.claimFailure);
+    assert.deepEqual(failures.map(failure => failure.lastHealthyAt), [baseline + 1_000, baseline + 3_000]);
+    assert.deepEqual(failures.map(failure => failure.consecutiveFailures), [1, 1]);
+    assert.equal(f.read().meta.counters.claimErrors, 2);
+  });
+
+  it('keeps the published heartbeat fresh through a full claim after the latest possible skip', async () => {
+    const claimStart = baseline + 5_999 + 5_000;
+    const leaseStart = claimStart + COMPANY_MONITORING_CONVEX_TIMEOUT_MS;
+    const leaseExpiresAt = leaseStart + 300_000;
+    const f = fixture([], {
+      client: convexClient([
+        disabled, disabled,
+        () => {
+          f.setNow(leaseStart);
+          return { ...CLAIM, work: { ...CLAIM.work, leaseExpiresAt } };
+        },
+        () => {
+          f.setNow(leaseExpiresAt);
+          assert.equal(f.read().meta.observedAt, baseline);
+          assert.equal(f.read().entry.status, 'OK');
+          assert.equal(f.read({ patchMeta: { fetchedAt: leaseExpiresAt - 330_000 } }).entry.status, 'STALE_SEED');
+          return { status: 'completed' };
+        },
+      ]),
+      executeClaim: async () => COMPLETE_RESULT,
+    });
+    await f.worker.tick();
+    f.setNow(baseline + 5_999);
+    await f.worker.tick();
+    f.setNow(claimStart);
+    assert.equal(await f.worker.tick(), 'completed');
+    assert.deepEqual(f.writes.map(m => m.outcome), ['disabled', 'completed']);
+    assert.equal(f.read().meta.counters.completed, 1);
+  });
 
   it('keeps a transient claim failure visible as pending and clears it on genuine recovery', async () => {
     const f = fixture([{ status: 'disabled' }, timeout(), { status: 'disabled' }]);

@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notificaciones de Telegram",
-    "message": "Los resúmenes de Telegram están en pausa. Confirma tu chat en los ajustes de notificaciones.",
+    "message": "Las notificaciones de Telegram están pausadas. Confirma tu chat en la configuración de notificaciones.",
     "action": "Volver a conectar Telegram"
   },
   "connectivity": {
@@ -6358,5 +6358,10 @@
       "loadFailed": "Error al cargar",
       "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
     }
+  },
+  "emailReconnect": {
+    "label": "Notificaciones por correo",
+    "message": "Las notificaciones por correo están pausadas. Vincula tu correo electrónico de cuenta en la configuración de notificaciones.",
+    "action": "Reconectar correo"
   }
 }

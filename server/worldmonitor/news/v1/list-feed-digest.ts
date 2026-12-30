@@ -31,6 +31,7 @@ import { readBoundedResponsePrefix } from '../../../../api/mcp/bounded-body';
 import {
   classifyStaleSnapshot,
   filterRevokedUrls,
+  isAcceptableDigest,
   type RevocationRead,
   type StaleReason,
 } from './_lastgood';
@@ -107,7 +108,7 @@ import { escapeRegExp } from '../../../../shared/country-headline-match';
 import COUNTRY_REGIONS from '../../../../scripts/shared/iso2-to-region.json';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
-import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
+import { STORY_ALIAS_PUBLISH_SCRIPT, STORY_ALIAS_SINGLETONS_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
 import { decodeFeedEntry, encodeFeedEntry } from '../../../../scripts/shared/rss-feed-codec.mjs';
 import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
@@ -2840,11 +2841,13 @@ async function readStoryTracks(
   titleHashes: string[],
   deadlineAt = Number.POSITIVE_INFINITY,
   unread?: Set<string>,
+  recordsLabelHistory = true,
 ): Promise<Map<string, PreviousStoryTrack>> {
   if (titleHashes.length === 0) return new Map();
   // This cycle supplies lastSeen and the cluster's sourceCount. Adoption
   // reads lastSeen separately to check freshness. See derivePhase for #7081.
-  const fields = ['firstSeen', 'mentionCount', STORY_LABEL_FIELD];
+  const fields = ['firstSeen', 'mentionCount'];
+  if (recordsLabelHistory) fields.push(STORY_LABEL_FIELD);
   const commands = titleHashes.map(h => [
     'HMGET', STORY_TRACK_KEY(h), ...fields,
   ]);
@@ -2856,16 +2859,19 @@ async function readStoryTracks(
   const results = await runRedisPipeline(commands, false, timeoutMs);
   const map = new Map<string, PreviousStoryTrack>();
   for (let i = 0; i < titleHashes.length; i++) {
-    if (results.length !== titleHashes.length || results[i]?.error) {
+    const vals = results[i]?.result;
+    if (results.length !== titleHashes.length || results[i]?.error || !Array.isArray(vals)) {
       unread?.add(titleHashes[i]!);
       continue;
     }
-    const vals = results[i]?.result as (string | null)[] | null;
-    if (!vals || !vals[0]) continue; // firstSeen missing → new story
+    // A truncated reply can still supply lifecycle data, but a missing
+    // label slot is not the explicit null Redis returns for an unset field.
+    if (vals.length < fields.length) unread?.add(titleHashes[i]!);
+    if (!vals[0]) continue; // firstSeen missing → new story
     map.set(titleHashes[i]!, {
       firstSeen: Number(vals[0]),
       mentionCount: Number(vals[1] ?? 0),
-      ...(typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
+      ...(recordsLabelHistory && typeof vals[2] === 'string' && vals[2] !== '' ? { label: vals[2] } : {}),
     });
   }
   return map;
@@ -2891,6 +2897,44 @@ function chunkRedisCommands(
     chunks.push(commands.slice(offset, offset + maxCommands));
   }
   return chunks;
+}
+
+// Build the entire plan before sending any EVAL. Even a late oversized
+// cohort must defer the whole publication. Keep the original group order.
+function storyAliasCommands(groups: Map<string, Set<string>>, token: string): Array<Array<string | number>> | null {
+  const commands: Array<Array<string | number>> = [];
+  const singletonKeys: string[] = [];
+  const canonicals: string[] = [];
+  function append(keys: string[], hashes: string[]): void {
+    commands.push([
+      'EVAL', hashes.length === 1 ? STORY_ALIAS_PUBLISH_SCRIPT : STORY_ALIAS_SINGLETONS_SCRIPT,
+      String(keys.length + 1), STORY_ALIAS_PUBLICATION_LOCK_KEY, ...keys, token, ...hashes, String(STORY_TTL),
+    ]);
+  }
+  function flushSingletons(): void {
+    // For a pair, sending the longer Lua script costs more bytes than two original EVALs.
+    if (singletonKeys.length >= 3) append(singletonKeys, canonicals);
+    else singletonKeys.forEach((key, i) => append([key], [canonicals[i]!]));
+    singletonKeys.length = 0;
+    canonicals.length = 0;
+  }
+  for (const [hash, memberHashes] of groups) {
+    if (memberHashes.size > MAX_REDIS_PIPELINE_COMMANDS) {
+      console.warn(`[digest] deferred ${memberHashes.size} story aliases for ${hash.slice(0, 12)}; group exceeds Redis transaction limit`);
+      return null;
+    }
+    const keys = [...memberHashes].map(STORY_ALIAS_KEY);
+    if (keys.length === 1) {
+      singletonKeys.push(keys[0]!);
+      canonicals.push(hash); // Adoption can make the target different from the member.
+      if (singletonKeys.length === 32) flushSingletons();
+    } else {
+      flushSingletons();
+      append(keys, [hash]);
+    }
+  }
+  flushSingletons();
+  return commands;
 }
 
 /**
@@ -3520,6 +3564,7 @@ async function listWholeFeedDigest(
         120,
         {
           timeoutMs: DIGEST_RESPONSE_TIMEOUT_MS,
+          conditionalRead: variant === 'full' && lang === 'en' ? isAcceptableDigest : undefined,
           // The fetcher publishes attempt + sentinel atomically. Letting the
           // generic wrapper write its own sentinel first would detach identity.
           cacheFailures: false,
@@ -4407,6 +4452,7 @@ async function writeStoryTracking(
     const batch = items.slice(batchStart, batchStart + STORY_BATCH_SIZE);
     const commands: Array<Array<string | number>> = [];
     const evidenceBatchCommands: Array<Array<string | number>> = [];
+    const evidenceIndexPairs: string[] = [];
 
     for (let i = 0; i < batch.length; i++) {
       const item = batch[i]!;
@@ -4473,7 +4519,7 @@ async function writeStoryTracking(
               forecastEvidenceRecordKey(hash), evidenceMember, evidenceLink, FORECAST_EVIDENCE_TTL_S, now,
               evidenceLink ? '' : (representative.blankedLinkHost || forecastEvidenceLinkHost(representative.link)),
             ));
-            evidenceBatchCommands.push(['ZADD', FORECAST_EVIDENCE_KEY, nowStr, hash]);
+            evidenceIndexPairs.push(nowStr, hash);
             evidenceAttempted += 1;
           } else {
             // Counted, but NOT folded into evidenceWritesConfirmed: nothing was
@@ -4501,6 +4547,13 @@ async function writeStoryTracking(
         ['EXPIRE', sourcesKey, ttl],
         ['EXPIRE', peakKey, ttl],
       );
+    }
+
+    if (evidenceIndexPairs.length) {
+      // Plain ZADD lets the last transaction update both scores and records.
+      // MULTI does not roll back runtime errors: one failed ZADD can leave
+      // up to 80 records unindexed, so any command error blocks coverage.
+      evidenceBatchCommands.push(['ZADD', FORECAST_EVIDENCE_KEY, ...evidenceIndexPairs]);
     }
 
     // Tracking and evidence touch disjoint keyspaces and neither reads the
@@ -4578,32 +4631,10 @@ async function writeStoryTracking(
       if (!aliasLockAcquired) {
         console.warn('[digest] story alias publication lease unavailable; preserved live aliases');
       } else {
-        const aliasScriptCommands: Array<Array<string | number>> = [];
-        for (const [hash, memberHashes] of aliasMembersByFinal) {
-          if (memberHashes.size > MAX_REDIS_PIPELINE_COMMANDS) {
-            console.warn(
-              `[digest] deferred ${memberHashes.size} story aliases for ${hash.slice(0, 12)}; group exceeds Redis transaction limit`,
-            );
-            trackingWritesConfirmed = false;
-            break;
-          }
-          const aliasKeys = [...memberHashes].map(STORY_ALIAS_KEY);
-          aliasScriptCommands.push([
-            'EVAL',
-            STORY_ALIAS_PUBLISH_SCRIPT,
-            String(aliasKeys.length + 1),
-            STORY_ALIAS_PUBLICATION_LOCK_KEY,
-            ...aliasKeys,
-            aliasLockToken,
-            hash,
-            String(STORY_TTL),
-          ]);
-        }
-        if (trackingWritesConfirmed) {
-          // One EVAL is one bounded pipeline command even when the script writes
-          // a full alias group. Batch the independent, fenced group scripts so
-          // a high-cardinality digest cannot spend one network round-trip per
-          // story; each EVAL remains atomic on Redis.
+        const aliasScriptCommands = storyAliasCommands(aliasMembersByFinal, aliasLockToken);
+        if (!aliasScriptCommands) {
+          trackingWritesConfirmed = false;
+        } else {
           for (const aliasScriptChunk of chunkRedisCommands(aliasScriptCommands)) {
             const groupTimeoutMs = redisTimeoutForDeadline(deadlineAt);
             if (groupTimeoutMs === undefined) {
@@ -4614,7 +4645,7 @@ async function writeStoryTracking(
             const aliasResults = await runRedisPipeline(aliasScriptChunk, false, groupTimeoutMs);
             if (
               aliasResults.length !== aliasScriptChunk.length
-              || aliasResults.some((result) => result?.result !== 1)
+              || aliasResults.some((result) => result?.result !== 1 || result.error != null)
             ) {
               console.warn('[digest] story alias publication was not confirmed; stopped remaining groups');
               trackingWritesConfirmed = false;
@@ -5132,8 +5163,9 @@ async function buildDigest(
     // produce accurate, current StoryMeta without a second Redis round-trip.
     const uniqueHashes = [...new Set(titleHashes)];
     const unreadTracks = new Set<string>();
+    const recordsLabelHistory = variant === 'full' && lang === 'en';
     trace?.mark('tracks');
-    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks)
+    const storyTracks = await readStoryTracks(uniqueHashes, storyTrackingDeadlineAt, unreadTracks, recordsLabelHistory)
       .catch(() => {
         for (const hash of uniqueHashes) unreadTracks.add(hash);
         return new Map<string, PreviousStoryTrack>();
@@ -5142,7 +5174,7 @@ async function buildDigest(
     // #9093 label history. Only full/en records it: the story:track row is
     // shared by every variant, and a variant that keeps fewer of a story's
     // feeds would flip the label back and forth.
-    const { labelByHash, labelChanges, labelCounts } = variant === 'full' && lang === 'en'
+    const { labelByHash, labelChanges, labelCounts } = recordsLabelHistory
       ? storyLabelChanges(allSliced, servableItems, storyTracks, now, unreadTracks)
       : { labelByHash: undefined, labelChanges: [], labelCounts: undefined };
     // #9213: every variant persists the verdict it served, for digest text.
