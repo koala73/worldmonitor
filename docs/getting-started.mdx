@@ -292,7 +292,7 @@ Data provided by [The OpenSky Network](https://opensky-network.org). If you use 
 ### Infrastructure & Transport
 
 - **Airport Delays**: [FAA Air Traffic Control System Command Center](https://www.fly.faa.gov/)
-- **Vessel Tracking**: [Pelyr](https://pelyr.com) real-time AIS data
+- **Vessel Tracking**: real-time AIS data from the relay's configured provider ([Pelyr](https://pelyr.com) in production; see `AIS_FEED_PROVIDER` in [relay parameters](/relay-parameters))
 - **Internet Outages**: [Cloudflare Radar](https://radar.cloudflare.com/) (CC BY-NC 4.0)
 
 ### Other Sources
@@ -323,7 +323,7 @@ The dashboard works with free tiers but may have gaps in coverage or update freq
 
 ### AIS Coverage Bias
 
-The Ships layer uses terrestrial AIS receivers via [Pelyr](https://pelyr.com). This creates a **geographic bias**:
+The Ships layer uses terrestrial AIS receivers from the relay's configured provider. In production that is [Pelyr](https://pelyr.com); a self-hosted relay uses whichever provider `AIS_FEED_PROVIDER` selects. Terrestrial feeds create a **geographic bias**. For Pelyr:
 
 - **Strong coverage**: Nordic and European waters, major ports
 - **Weak coverage**: Middle East, open ocean, remote regions
