@@ -1017,7 +1017,11 @@ export async function afterPublish(data, _meta, deps = {}) {
     },
     {
       label: GDELT_BULK_ARTICLES_KEY,
-      run: () => _writeExtraKey(GDELT_BULK_ARTICLES_KEY, data._reference, ARTICLES_TTL),
+      // Recall only needs titles and URLs. The shared state still needs dates for the rolling window.
+      run: () => _writeExtraKey(GDELT_BULK_ARTICLES_KEY, {
+        articles: data._reference.articles.map(({ title, url }) => ({ title, url })),
+        fetchedAt: data._reference.fetchedAt,
+      }, ARTICLES_TTL),
     },
     {
       label: COUNTRY_ARTICLES_META_KEY,
