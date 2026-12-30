@@ -8,7 +8,7 @@ const MIN_SUFFIX_KEYWORD_LEN = 4;
 
 const LATIN_COMBINING_MARKS = /(\p{Script=Latin})\p{M}+/gu;
 const APOSTROPHES = /[\u2018\u2019\u02BC\u0060\u00B4]/g;
-const EDGE_NON_WORD = /^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu;
+const WORD = /[\p{L}\p{N}\p{M}]+/gu;
 const NON_WORD = /[^\p{L}\p{N}\p{M}]+/u;
 const POSSESSIVE = /'s$/;
 
@@ -25,10 +25,14 @@ export function tokenizeForMatch(title: string): TokenizedTitle {
   const words = new Set<string>();
   const ordered: string[] = [];
   for (const raw of norm.split(/\s+/)) {
-    const cleaned = raw.replace(EDGE_NON_WORD, '');
-    if (!cleaned) continue;
+    // Find the word runs instead of trimming the edges with a regex: that took
+    // quadratic time on a long run of punctuation inside a feed title.
+    const runs = [...raw.matchAll(WORD)];
+    const last = runs[runs.length - 1];
+    if (!last) continue;
+    const cleaned = raw.slice(runs[0]!.index, last.index! + last[0].length);
     words.add(cleaned);
-    const parts = cleaned.split(NON_WORD).filter(Boolean);
+    const parts = runs.map(([run]) => run);
     for (const part of parts) words.add(part);
     if (parts.length <= 1) {
       ordered.push(cleaned);

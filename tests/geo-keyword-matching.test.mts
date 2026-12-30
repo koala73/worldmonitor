@@ -14,6 +14,13 @@ describe('tokenizeForMatch', () => {
     assert.deepStrictEqual(t.ordered, ['assad', 'forces', 'advance']);
   });
 
+  it('stays fast on a long run of punctuation inside a word', () => {
+    const start = performance.now();
+    const t = tokenizeForMatch(`a${'!'.repeat(100_000)}b`);
+    assert.deepStrictEqual(t.ordered, ['a', 'b']);
+    assert.ok(performance.now() - start < 1_000); // about 5 s when trimming was quadratic
+  });
+
   it('strips leading/trailing punctuation', () => {
     const t = tokenizeForMatch('"Syria!" (conflict)');
     assert.ok(t.words.has('syria'));
