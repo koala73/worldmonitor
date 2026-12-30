@@ -63,9 +63,8 @@ describe('forecast evidence writer cutover gate (#7082)', () => {
 // ---------------------------------------------------------------------------
 
 type RedisCall = { url: string; body: unknown };
-type EvidenceReply = 'short' | 'record-error' | 'index-error' | 'zero';
 
-function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean; evidenceReply?: EvidenceReply } = {}) {
+function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean } = {}) {
   const calls: RedisCall[] = [];
   const fetchImpl = async (input: unknown, init?: { body?: string }) => {
     const url = String(input);
@@ -89,17 +88,7 @@ function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean; evid
     if (options.failEvidence && touchesEvidence) {
       return { ok: false, status: 500, json: async () => ({}) };
     }
-    const results: Array<{ result: string | number } | { error: string }> = commands.map(() => ({ result: 'OK' }));
-    const index = commands.findIndex(([verb, key]) => verb === 'ZADD' && key === 'forecast:evidence:v1');
-    if (index >= 0) {
-      switch (options.evidenceReply) {
-        case 'short': results.pop(); break;
-        case 'record-error': results[0] = { error: 'record failed' }; break;
-        case 'index-error': results[index] = { error: 'index failed' }; break;
-        case 'zero': results[index] = { result: 0 }; break;
-      }
-    }
-    return { ok: true, status: 200, json: async () => results };
+    return { ok: true, status: 200, json: async () => commands.map(() => ({ result: 'OK' })) };
   };
   const commandsOf = (predicate: (verb: string, key: string) => boolean) =>
     calls
@@ -140,6 +129,7 @@ function storyItem(overrides: Record<string, unknown> = {}) {
 
 async function runWriter(config: {
   now?: number;
+  evidenceReply?: unknown[];
   variant?: string;
   lang?: string;
   vercelEnv?: string;
@@ -147,13 +137,12 @@ async function runWriter(config: {
   coverage?: unknown;
   items?: Array<Record<string, unknown>>;
   failEvidence?: boolean;
-  evidenceReply?: EvidenceReply;
 } = {}) {
   const {
     variant = 'full', lang = 'en', vercelEnv = 'production',
     cutover = false, coverage: marker, items = [storyItem()], failEvidence = false,
   } = config;
-  const redis = fakeUpstash({ coverage: marker, failEvidence, evidenceReply: config.evidenceReply });
+  const redis = fakeUpstash({ coverage: marker, failEvidence });
   const saved = {
     now: Date.now,
     fetch: globalThis.fetch,
@@ -163,7 +152,13 @@ async function runWriter(config: {
     cutover: process.env.FORECAST_EVIDENCE_CUTOVER_ENABLED,
     localMode: process.env.LOCAL_API_MODE,
   };
-  globalThis.fetch = redis.fetchImpl as unknown as typeof fetch;
+  const fakeFetch = redis.fetchImpl as unknown as typeof fetch;
+  globalThis.fetch = async (input, init) => {
+    const response = await fakeFetch(input, init);
+    return config.evidenceReply && String(input).endsWith('/multi-exec')
+      ? Response.json(config.evidenceReply)
+      : response;
+  };
   if (config.now !== undefined) Date.now = () => config.now!;
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
@@ -262,11 +257,18 @@ describe('forecast evidence publication wiring (#7082)', () => {
     }
   });
 
-  for (const evidenceReply of ['short', 'record-error', 'index-error', 'zero'] as const) {
-    it(`handles a ${evidenceReply} transaction reply when refreshing coverage`, async (t) => {
+  const ok = { result: 'OK' };
+  const replies = {
+    short: [ok, ok],
+    'record-error': [{ error: 'record failed' }, ok, { result: 2 }],
+    'index-error': [ok, ok, { error: 'index failed' }],
+    zero: [ok, ok, { result: 0 }],
+  };
+  for (const [name, evidenceReply] of Object.entries(replies)) {
+    it(`handles a ${name} transaction reply when refreshing coverage`, async (t) => {
       const now = nowMs + 213;
       // Zero newly inserted members means existing scores were refreshed successfully.
-      const confirmed = evidenceReply === 'zero';
+      const confirmed = name === 'zero';
       const log = t.mock.method(console, confirmed ? 'info' : 'warn', () => {});
       const redis = await runWriter({ now, coverage, evidenceReply, items: [storyItem(), storyItem()] });
       const message = log.mock.calls.map(({ arguments: args }) => args[0]).join('\n');
