@@ -1,6 +1,6 @@
 import { publicIncidentSourceUrl } from '../tracker';
 import { canonicalIncidentUrl } from '../../../../shared/incident-url';
-import { getEuPublicSafetySource } from '../../../../shared/eu-public-safety-sources';
+import { getEuPublicSafetySource, US_INCIDENT_SOURCES } from '../../../../shared/eu-public-safety-sources';
 import { redactPersonalAddress } from '../geolocate';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { hashString } from '../../../_shared/hash';
@@ -310,7 +310,8 @@ function isMemoFresh(memo: MemoizedSnapshot | null, nowMs: number, wallNowMs: nu
 }
 
 function hasRedistributionGrant(sourceId: string): boolean {
-  return getEuPublicSafetySource(sourceId)?.rights?.commercialRedistribution === true;
+  return getEuPublicSafetySource(sourceId)?.rights?.commercialRedistribution === true
+    || US_INCIDENT_SOURCES.some(s => s.sourceId === sourceId && s.rights.commercialRedistribution);
 }
 
 type SourceContent = Record<string, { publishedAt: number; url: string }>;
@@ -375,15 +376,50 @@ function parseCheckpointBatch(rawValues: unknown, content: SourceContent, revoke
   return sourceObservations;
 }
 
-function parseStorePayload(
+const GZIP_PAYLOAD_PREFIX = 'gz64:';
+const MAX_DECODED_STORE_BYTES = 64 * 1024 * 1024;
+
+async function decodeStoredJson(raw: string): Promise<unknown> {
+  if (!raw.startsWith(GZIP_PAYLOAD_PREFIX)) return JSON.parse(raw);
+  const binary = atob(raw.slice(GZIP_PAYLOAD_PREFIX.length));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_DECODED_STORE_BYTES) {
+        await reader.cancel();
+        throw new Error('Decoded incident store exceeds limit');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(merged));
+}
+
+async function parseStorePayload(
   rawStore: unknown,
   nowMs: number,
-): { readonly records: readonly IncidentRecord[]; readonly storeUnavailable: boolean; content?: SourceContent } {
+): Promise<{ readonly records: readonly IncidentRecord[]; readonly storeUnavailable: boolean; content?: SourceContent }> {
   if (typeof rawStore !== 'string' || !rawStore) {
     return { records: [], storeUnavailable: true };
   }
   try {
-    const { _seed, data } = unwrapEnvelope(JSON.parse(rawStore));
+    const { _seed, data } = unwrapEnvelope(await decodeStoredJson(rawStore));
     if (_seed && typeof _seed.fetchedAt === 'number' && nowMs - _seed.fetchedAt > INCIDENTS_STORE_MAX_STALE_MS) {
       return { records: [], storeUnavailable: true };
     }
@@ -452,7 +488,7 @@ export class RedisIncidentDataSource implements IncidentDataSource {
 
     const storeEntry = storePipeline[0];
     const parsedStore = storePipeline.length === 1 && !storeEntry?.error
-      ? parseStorePayload(storeEntry?.result, nowMs)
+      ? await parseStorePayload(storeEntry?.result, nowMs)
       : { records: [], storeUnavailable: true };
 
     const unavailableIntervals: IncidentTimeInterval[] = [];

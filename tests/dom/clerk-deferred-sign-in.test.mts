@@ -216,9 +216,15 @@ describe('Sign In clicked before Clerk loads', () => {
         if (state === 'replaced') {
           sessionStorage.setItem(invites.BUSINESS_INVITE_STORAGE_KEY, JSON.stringify({ grantId: 'test', token: 'secret' }));
         }
+        const statuses: string[] = [];
+        const record = (event: Event) => statuses.push((event as CustomEvent).detail.status);
+        window.addEventListener('wm:auth-form-status', record);
         hosted!.click();
         hosted!.click();
         await vi.advanceTimersByTimeAsync(1);
+        window.removeEventListener('wm:auth-form-status', record);
+        expect(statuses).toEqual(state === 'recovered' || state === 'replaced' ? []
+          : state === 'rejected' ? ['hosted-click', 'hosted-rejected'] : ['hosted-click']);
         if (state === 'replaced') {
           const toasts = document.querySelectorAll('.toast-notification');
           expect(toasts).toHaveLength(1);

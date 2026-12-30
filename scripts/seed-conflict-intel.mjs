@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * Seed conflict + intelligence data to Redis.
+ * Seed conflict data to Redis.
  *
  * Seedable (fixed/predictable inputs):
  * - listAcledEvents (all countries, last 30 days)
  * - getHumanitarianSummary (top conflict countries)
- * - getPizzintStatus (base + gdelt variants)
  *
  * NOT seeded (inherently on-demand, user-specific):
  * - classifyEvent: per-headline LLM classification (sha256 cache key)
@@ -16,6 +15,7 @@
  * - searchGdeltDocuments: per-query GDELT search
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   loadEnvFile,
   CHROME_UA,
@@ -47,7 +47,6 @@ import {
 } from './_conflict-hapi.mjs';
 import { makeSeedHistoryAfterPublish } from './_seed-history.mjs';
 import { resolveIso2 } from './_country-resolver.mjs';
-import { pizzintVenuePoint } from './shared/pizzint-location.cjs';
 
 export {
   HAPI_HDX_MAX_RESPONSE_BYTES,
@@ -141,7 +140,6 @@ const HAPI_REQUEST_DELAY_MS = 1_100;
 // seed-fetch-deadline-budget-invariants asserts both against the 315s envelope
 // directly, so raising this constant past 150s still fails there.
 export const HAPI_FALLBACK_BUDGET_MS = 140_000;
-const PIZZINT_TTL = 600;
 
 // The DOC sweep covers exactly the countries the bulk mapper accepts, so the two
 // GDELT routes cannot drift apart. Its floor scales with the list (80%).
@@ -1233,77 +1231,11 @@ export async function fetchAllHumanitarianSummaries({
   return null;
 }
 
-// ─── PizzINT Status ───
-
-export async function fetchPizzintStatus() {
-  const resp = await fetch('https://www.pizzint.watch/api/dashboard-data', {
-    headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!resp.ok) return null;
-  const raw = await resp.json();
-  if (!raw.success || !raw.data) return null;
-
-  const locations = raw.data.map(d => ({
-    placeId: d.place_id, name: d.name, address: d.address,
-    currentPopularity: d.current_popularity,
-    percentageOfUsual: d.percentage_of_usual ?? 0,
-    isSpike: d.is_spike, spikeMagnitude: d.spike_magnitude ?? 0,
-    dataSource: d.data_source, recordedAt: d.recorded_at,
-    dataFreshness: d.data_freshness === 'fresh' ? 'DATA_FRESHNESS_FRESH' : 'DATA_FRESHNESS_STALE',
-    isClosedNow: d.is_closed_now ?? false, ...(pizzintVenuePoint(d) ?? { lat: 0, lng: 0 }),
-  }));
-
-  const open = locations.filter(l => !l.isClosedNow);
-  const spikes = locations.filter(l => l.isSpike).length;
-  const avgPop = open.length > 0 ? open.reduce((s, l) => s + l.currentPopularity, 0) / open.length : 0;
-  const adjusted = Math.min(100, avgPop + spikes * 10);
-  let defconLevel = 5, defconLabel = 'Normal Activity';
-  if (adjusted >= 85) { defconLevel = 1; defconLabel = 'Maximum Activity'; }
-  else if (adjusted >= 70) { defconLevel = 2; defconLabel = 'High Activity'; }
-  else if (adjusted >= 50) { defconLevel = 3; defconLabel = 'Elevated Activity'; }
-  else if (adjusted >= 25) { defconLevel = 4; defconLabel = 'Above Normal'; }
-
-  const hasFresh = locations.some(l => l.dataFreshness === 'DATA_FRESHNESS_FRESH');
-  const pizzint = {
-    defconLevel, defconLabel, aggregateActivity: Math.round(avgPop),
-    activeSpikes: spikes, locationsMonitored: locations.length, locationsOpen: open.length,
-    updatedAt: Date.now(),
-    dataFreshness: hasFresh ? 'DATA_FRESHNESS_FRESH' : 'DATA_FRESHNESS_STALE',
-    locations,
-  };
-
-  console.log(`  PizzINT: DEFCON ${defconLevel}, ${locations.length} locations, ${spikes} spikes`);
-  return pizzint;
-}
-
-async function fetchGdeltTensions() {
-  const pairs = 'usa_russia,russia_ukraine,usa_china,china_taiwan,usa_iran,usa_venezuela';
-  const resp = await fetch(`https://www.pizzint.watch/api/gdelt/batch?pairs=${encodeURIComponent(pairs)}&method=gpr`, {
-    headers: { Accept: 'application/json', 'User-Agent': CHROME_UA },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!resp.ok) return [];
-  const raw = await resp.json();
-  return Object.entries(raw).map(([pairKey, dataPoints]) => {
-    const countries = pairKey.split('_');
-    const latest = dataPoints[dataPoints.length - 1];
-    const prev = dataPoints.length > 1 ? dataPoints[dataPoints.length - 2] : latest;
-    const change = prev.v > 0 ? ((latest.v - prev.v) / prev.v) * 100 : 0;
-    return {
-      id: pairKey, countries, label: countries.map(c => c.toUpperCase()).join(' - '),
-      score: latest?.v ?? 0,
-      trend: change > 5 ? 'TREND_DIRECTION_RISING' : change < -5 ? 'TREND_DIRECTION_FALLING' : 'TREND_DIRECTION_STABLE',
-      changePercent: Math.round(change * 10) / 10, region: 'global',
-    };
-  });
-}
-
 /**
  * Build the HAPI coverage marker and the seed-meta diagnostics for one run.
  *
  * Extracted from fetchAll ONLY so it is reachable by a test that can actually
- * fail: the write itself lives behind Redis and a 5-way Promise.allSettled, so
+ * fail: the write itself lives behind Redis and Promise.allSettled, so
  * asserting on a hand-built argument object proved nothing about what the
  * seeder constructs. Dropping the channel from the marker used to keep the
  * whole suite green.
@@ -1394,7 +1326,7 @@ export async function fetchAll({
   // sweep's window, not be added to it. HAPI is now one bulk request plus only
   // bounded missing-country fallbacks rather than a 38-country sweep.
   const sweepDeadlineAt = Date.now() + GDELT_SWEEP_BUDGET_MS;
-  const [acled, acledResolution, hapi, pizzint, gdelt] = await Promise.allSettled([
+  const [acled, acledResolution, hapi] = await Promise.allSettled([
     fetchAcledEvents({ label: 'ACLED display' }),
     fetchAcledEvents({
       lookbackDays: ACLED_RESOLUTION_LOOKBACK_DAYS,
@@ -1404,21 +1336,15 @@ export async function fetchAll({
       label: 'ACLED resolution',
     }),
     fetchAllHumanitarianSummaries(),
-    fetchPizzintStatus(),
-    fetchGdeltTensions(),
   ]);
 
   const ac = acled.status === 'fulfilled' ? acled.value : null;
   const acResolution = acledResolution.status === 'fulfilled' ? acledResolution.value : null;
   const ha = hapi.status === 'fulfilled' ? hapi.value : null;
-  const pi = pizzint.status === 'fulfilled' ? pizzint.value : null;
-  const gd = gdelt.status === 'fulfilled' ? gdelt.value : null;
 
   if (acled.status === 'rejected') console.warn(`  ACLED failed: ${acled.reason?.message || acled.reason}`);
   if (acledResolution.status === 'rejected') console.warn(`  ACLED resolution failed: ${acledResolution.reason?.message || acledResolution.reason}`);
   if (hapi.status === 'rejected') console.warn(`  HAPI failed: ${hapi.reason?.message || hapi.reason}`);
-  if (pizzint.status === 'rejected') console.warn(`  PizzINT failed: ${pizzint.reason?.message || pizzint.reason}`);
-  if (gdelt.status === 'rejected') console.warn(`  GDELT failed: ${gdelt.reason?.message || gdelt.reason}`);
 
   // Write secondary keys BEFORE returning or failing the primary feed
   // (runSeed calls process.exit after primary write).
@@ -1462,8 +1388,6 @@ export async function fetchAll({
       acResolution.events.length,
     );
   }
-  if (pi) await writeExtraKeyWithMeta('intel:pizzint:v1:base', { pizzint: pi, tensionPairs: [] }, PIZZINT_TTL, pi.locationsMonitored ?? 0);
-  if (pi && gd) await writeExtraKeyWithMeta('intel:pizzint:v1:gdelt', { pizzint: pi, tensionPairs: gd }, PIZZINT_TTL, gd.length ?? 0);
 
   if (!ac) {
     // ACLED credentials are optional. When NONE are configured (fetchAcledEvents
@@ -1568,7 +1492,8 @@ if (process.argv[1]?.endsWith('seed-conflict-intel.mjs')) {
     validateFn: validate,
     lockTtlMs: ACLED_INTEL_LOCK_TTL_MS,
     ttlSeconds: ACLED_TTL,
-    sourceVersion: 'acled-hapi-pizzint',
+    // One canonical publication per run. Retries of atomicPublish use the same serialized bytes.
+    sourceVersion: `acled-hapi-pizzint:${randomUUID()}`,
     declareRecords,
     schemaVersion: 1,
     maxStaleMin: 38,

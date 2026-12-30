@@ -303,7 +303,9 @@ describe('consumers of the canonical key that do not read the CII aggregates', (
     t.after(() => { process.env = originalEnv; });
     const fresh = { fetchedAt: NOW - 60_000, recordCount: 1, status: 'ok' };
     const values = new Map([
-      ['conflict:ucdp-events:v1', { candidateVersion: '26.0.9', events: [{ id: 'event', country: 'Ukraine', deathsBest: 1 }], ...aggregates }],
+      ['conflict:ucdp-events:v1', { _seed: { ...fresh, groupId: 'internal' }, data: {
+        candidateVersion: '26.0.9', events: [{ id: 'event', country: 'Ukraine', deathsBest: 1 }], ...aggregates,
+      } }],
       ['unrest:events:v1', { events: [] }],
       ['conflict:iran-events:v1', { events: [] }],
       ...tool._cacheKeys.filter((key) => key.includes('risk:')).map((key) => [key, { ciiScores: [] }]),
@@ -315,6 +317,7 @@ describe('consumers of the canonical key that do not read the CII aggregates', (
     });
     const result = await executeTool(tool, { limit: 3 }, NOW);
     const ucdp = result.data['ucdp-events'];
+    assert.equal(JSON.stringify(result).includes('internal'), false);
     assert.deepEqual(ucdp.events.map((e) => e.id), ['event']);
     assert.equal('countryDays' in ucdp, false);
     assert.equal('partyMonths' in ucdp, false);

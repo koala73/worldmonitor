@@ -240,6 +240,16 @@
     "ogDescription": "Ptejte se, přihlašte se k odběru, stavte na tom. WM Analyst chat, AI souhrn podle vašeho rozvrhu (denně, dvakrát denně nebo týdně), vlastní stavitel widgetů a MCP pro Claude/GPT — napříč živými službami v jednom účtu."
   },
   "pricing": {
+    "review": {
+      "title": "Zkontrolujte svůj tarif",
+      "compare": "Porovnat tarify",
+      "unavailable": "Tento tarif nebo fakturační období není k dispozici. Vyberte tarif a pokračujte.",
+      "billing": "Fakturační období",
+      "included": "Co je zahrnuto",
+      "continue": "Pokračovat k platbě",
+      "total": "Před platbou zkontrolujte daně, slevy a celkovou částku.",
+      "renewal": "Obnovuje se automaticky."
+    },
     "suffixForever": "navždy",
     "suffixTailored": "přizpůsobeno vám",
     "suffixPerMonth": "/měs",

@@ -14,10 +14,12 @@ import {
 import { t } from './i18n';
 import {
   ensureClerk,
+  startCheckout,
   showCheckoutErrorToast,
   trackProAuthUnavailable,
   tryResumeCheckoutFromUrl,
 } from './services/checkout';
+import { withVisitContext } from './services/checkout-intent-url';
 import { signupIntentProps } from '../../shared/clerk-signup-intent';
 import { scheduleClerkLoad, setAuthReturnUrls, SITE_DATA_BLOCKED_MESSAGE, SiteDataBlockedError, subscribeClerkLoaded } from './services/clerk';
 import { startClerkUserStateSync, type ClerkUserState } from './services/clerk-user-state';
@@ -38,6 +40,12 @@ import {
 } from './assets/dashboard-screenshot';
 import { ensureTurnstileScript } from './turnstile';
 import { VoiceCards } from './components/Voices';
+// The ?review= page replaces the whole view; if its chunk fails, offer the plan grid.
+const CheckoutReview = lazy(() => import('./components/CheckoutReview').catch(() => ({
+  default: () => <main className="p-12 text-center">
+    <a className="text-wm-green underline" href={withVisitContext('/pro#pricing', window.location.search)}>{t('pricing.review.compare')}</a>
+  </main>,
+})));
 // Below the fold: loaded on demand so the published-pulse JSON, the live
 // feed client and the plan table stay out of the initial /pro chunk.
 const LiveBriefCard = lazy(() => import('./components/LiveBriefCard').then((m) => ({ default: m.LiveBriefCard })));
@@ -107,7 +115,7 @@ export function renderTurnstileWidgets(): number {
 /**
  * The single entry point for this page's inbound referral code. Every
  * consumer goes through it — the dashboard CTAs via appendRefToUrl and
- * PricingSection, which hands the value to startCheckout and from there to
+ * beginCheckout, which hands the value to startCheckout and from there to
  * Dodo as `affonso_referral`.
  *
  * Internal source tags are rejected here rather than at each consumer: an
@@ -1330,6 +1338,31 @@ export const ProHomeShell = ({ heroSrLead, footer, children }: {
 );
 
 export default function App() {
+  // The sign-in return consumes its URL before a buyer can retry checkout.
+  const [checkoutAttribution] = useState(() =>
+    parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined);
+  function beginCheckout(productId: string, review?: string) {
+    void startCheckout(productId, {
+      review,
+      referralCode: getRefCode(),
+      attributionSource: getMcpAttributionSource(),
+      checkoutAttribution,
+      desktopHandoff: parseDesktopCheckoutHandoff(window.location.search) ?? undefined,
+    });
+  }
+
+  // Shared reviews are display-only, even if a URL also contains a checkout intent.
+  if (new URLSearchParams(window.location.search).has('review')) {
+    return (
+      <Suspense fallback={<main aria-busy="true" className="p-12 text-center">{t('pricing.opening')}</main>}>
+        <CheckoutReview onCheckout={beginCheckout} />
+      </Suspense>
+    );
+  }
+  return <MarketingPage onCheckout={beginCheckout} />;
+}
+
+function MarketingPage({ onCheckout }: { onCheckout: (productId: string, review?: string) => void }) {
   const [page, setPage] = useState(() => window.location.hash.startsWith('#enterprise') ? 'enterprise' : 'home');
   // Section to scroll to once the home view has rendered after leaving the
   // Enterprise view; its sections do not exist until then.
@@ -1421,12 +1454,7 @@ export default function App() {
         <AudiencePersonas />
         <LivePreview />
         <WhatsNew />
-        <PricingSection
-          refCode={getRefCode()}
-          attributionSource={getMcpAttributionSource()}
-          checkoutAttribution={parseMissionPreviewAttributionFromSearch(window.location.search) ?? undefined}
-          desktopHandoff={parseDesktopCheckoutHandoff(window.location.search) ?? undefined}
-        />
+        <PricingSection onCheckout={onCheckout} />
         <LazySectionBoundary><Suspense fallback={null}><PlanComparisonTable /></Suspense></LazySectionBoundary>
         <ApiSection />
         <EnterpriseShowcase />

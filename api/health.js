@@ -3798,33 +3798,46 @@ function sanitizeCoverageFailureReasons(raw) {
   return clean;
 }
 
-function fredRatesRolloutCommands(now, vercelEnv = process.env.VERCEL_ENV) {
+// Read the lease even on hits so a lease read error still fails this slot.
+// A former owner may read a deadline but cannot start a new window.
+const HEALTH_ROLLOUT_DEADLINE_SCRIPT = [
+  "local owner = redis.call('get', KEYS[1])",
+  "return redis.call('get', KEYS[2]) or",
+  "  (owner == ARGV[1] and redis.call('set', KEYS[2], ARGV[2], 'NX') and ARGV[2])",
+].join('\n');
+
+function rolloutDeadlineCommand(key, candidateUntil, token) {
+  return ['EVAL', HEALTH_ROLLOUT_DEADLINE_SCRIPT, '2', HEALTH_VERDICT_REFRESH_LOCK_KEY, key, token, String(candidateUntil)];
+}
+
+function fredRatesRolloutCommands(now, token, vercelEnv = process.env.VERCEL_ENV) {
   // Preview deployments can run for days before merge and can share the same
   // Redis credentials. Letting one claim the deadline would recreate the fixed
   // pre-merge-date bug under a different clock, so only production may start it.
   if (vercelEnv !== 'production') return [];
-  const candidateUntil = now + FRED_RATES_ROLLOUT_DURATION_MS;
-  return [
-    ['SET', FRED_RATES_ROLLOUT_DEADLINE_KEY, String(candidateUntil), 'NX'],
-    ['GET', FRED_RATES_ROLLOUT_DEADLINE_KEY],
-  ];
+  return [rolloutDeadlineCommand(FRED_RATES_ROLLOUT_DEADLINE_KEY, now + FRED_RATES_ROLLOUT_DURATION_MS, token)];
 }
 
 const REGIONAL_ENERGY_ROLLOUT_NAMES = Object.keys(SEED_META)
   .filter(name => SEED_META[name].firstPublicationMaxWaitMin != null);
 
-function regionalEnergyRolloutCommands(now, vercelEnv = process.env.VERCEL_ENV) {
+function regionalEnergyRolloutCommands(now, token, vercelEnv = process.env.VERCEL_ENV) {
   if (vercelEnv !== 'production') return [];
-  return REGIONAL_ENERGY_ROLLOUT_NAMES.flatMap(name => {
+  return REGIONAL_ENERGY_ROLLOUT_NAMES.map(name => {
     const deadlineKey = SEED_META[name].rolloutDeadlineKey ?? `health:rollout-deadline:${STANDALONE_KEYS[name]}`;
-    return [
-      ['SET', deadlineKey, String(now + SEED_META[name].firstPublicationMaxWaitMin * 60_000), 'NX'],
-      ['GET', deadlineKey],
-    ];
+    return rolloutDeadlineCommand(deadlineKey, now + SEED_META[name].firstPublicationMaxWaitMin * 60_000, token);
   });
 }
 
-function parseFredRatesRolloutUntil(results) {
+function parseRolloutUntil(entry) {
+  // GET and ARGV both return bulk strings. Accept only canonical epoch
+  // milliseconds that can be rendered by Date.toISOString().
+  if (entry?.error != null || typeof entry?.result !== 'string' || !/^[1-9]\d{0,15}$/.test(entry.result)) return null;
+  const until = Number(entry.result);
+  return until <= 8_640_000_000_000_000 ? until : null;
+}
+
+function parseKeyVersionRolloutUntil(results) {
   if (!Array.isArray(results) || results.length !== 2) return null;
   if (results[0]?.error || results[1]?.error) return null;
   const until = Number(results[1]?.result);
@@ -7202,10 +7215,10 @@ export async function handleHealth(req, ctx, options = {}) {
     if (!allDataKeys.includes(key)) allDataKeys.push(key);
   }
   if (!allDataKeys.includes(CONTRACTS_FINDER_CANONICAL_KEY)) allDataKeys.push(CONTRACTS_FINDER_CANONICAL_KEY);
-  const allMetaKeys = Object.values(SEED_META).map(s => s.key);
+  const allMetaKeys = [...new Set(Object.values(SEED_META).map(s => s.key))];
   const activationEntries = Object.entries(ACTIVATION_MARKERS);
-  const fredRolloutCommands = fredRatesRolloutCommands(now);
-  const regionalRolloutCommands = regionalEnergyRolloutCommands(now);
+  const fredRolloutCommands = fredRatesRolloutCommands(now, refreshLockToken);
+  const regionalRolloutCommands = regionalEnergyRolloutCommands(now, refreshLockToken);
 
   // STRLEN for data keys avoids loading large blobs into memory (OOM prevention).
   // NEG_SENTINEL ('__WM_NEG__') is 10 bytes — strlenIsData() rejects exactly
@@ -7342,9 +7355,7 @@ export async function handleHealth(req, ctx, options = {}) {
   const educationPayloadRankableCount = parseEducationPayloadRankableRecordCount(educationPayload);
   const scorecardReadModelResult = results[allDataKeys.length + allMetaKeys.length + activationEntries.length + 2];
   const fredRolloutOffset = allDataKeys.length + allMetaKeys.length + activationEntries.length + 3;
-  const fredRatesRolloutUntil = parseFredRatesRolloutUntil(
-    results.slice(fredRolloutOffset, fredRolloutOffset + fredRolloutCommands.length),
-  );
+  const fredRatesRolloutUntil = fredRolloutCommands.length ? parseRolloutUntil(results[fredRolloutOffset]) : null;
   const rolloutPendingUntilMs = new Map();
   if (fredRatesRolloutUntil !== null) {
     rolloutPendingUntilMs.set('fredRatesSeeder', fredRatesRolloutUntil);
@@ -7352,8 +7363,7 @@ export async function handleHealth(req, ctx, options = {}) {
   const regionalRolloutOffset = fredRolloutOffset + fredRolloutCommands.length;
   if (regionalRolloutCommands.length > 0) {
     REGIONAL_ENERGY_ROLLOUT_NAMES.forEach((name, index) => {
-      const offset = regionalRolloutOffset + index * 2;
-      const until = parseFredRatesRolloutUntil(results.slice(offset, offset + 2));
+      const until = parseRolloutUntil(results[regionalRolloutOffset + index]);
       if (until !== null) rolloutPendingUntilMs.set(name, until);
     });
   }
@@ -7370,7 +7380,7 @@ export async function handleHealth(req, ctx, options = {}) {
     if (budget.exhausted()) return deadlineFallback();
     // A failed claim or read grants no window: the key keeps its strict verdict.
     keyVersionRollouts.forEach(({ name }, index) => {
-      const until = parseFredRatesRolloutUntil(deadlineResults?.slice(index * 2, index * 2 + 2));
+      const until = parseKeyVersionRolloutUntil(deadlineResults?.slice(index * 2, index * 2 + 2));
       if (until !== null) rolloutPendingUntilMs.set(name, until);
     });
   }
@@ -7753,7 +7763,8 @@ export const __testing__ = {
   keyVersionRolloutCommands,
   fredRatesRolloutCommands,
   regionalEnergyRolloutCommands,
-  parseFredRatesRolloutUntil,
+  parseRolloutUntil,
+  HEALTH_ROLLOUT_DEADLINE_SCRIPT,
   STALE_CONTENT_GRACE_MS,
   STALE_CONTENT_GRACE_STATE_KEY,
   staleContentGraceEvidence,

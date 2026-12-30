@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { lua, lauxlib, lualib, to_luastring, to_jsstring } from 'fengari';
 
-import { STORY_ALIAS_PUBLISH_SCRIPT } from '../shared/story-alias-publish-script.mjs';
+import { STORY_ALIAS_PUBLISH_SCRIPT, STORY_ALIAS_SINGLETONS_SCRIPT } from '../shared/story-alias-publish-script.mjs';
 
 const LOCK_KEY = 'story:alias:publish-lock:v1';
 const ALIAS_A = 'story:alias:v1:a';
@@ -50,7 +50,7 @@ function readResult(L) {
   return null;
 }
 
-function runAliasScript({ keys, argv, redis }) {
+function runAliasScript({ keys, argv, redis, script = STORY_ALIAS_PUBLISH_SCRIPT }) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
 
@@ -80,12 +80,43 @@ function runAliasScript({ keys, argv, redis }) {
     const message = lua.lua_tostring(L, -1);
     return message ? to_jsstring(message) : '<no Lua error message>';
   };
-  assert.equal(lauxlib.luaL_loadstring(L, to_luastring(STORY_ALIAS_PUBLISH_SCRIPT)), lua.LUA_OK, errorText());
+  assert.equal(lauxlib.luaL_loadstring(L, to_luastring(script)), lua.LUA_OK, errorText());
   assert.equal(lua.lua_pcall(L, 0, 1, 0), lua.LUA_OK, errorText());
   return readResult(L);
 }
 
 describe('story alias fenced publish script', () => {
+  it('publishes each singleton to its own adopted canonical with the story TTL', () => {
+    const prefix = 'preview:abc:';
+    const keys = [LOCK_KEY, ALIAS_A, ALIAS_B].map(key => prefix + key);
+    const redis = makeRedis({ [keys[0]]: 'owner' });
+    const argv = ['owner', 'other-a', 'other-b', '604800'];
+    assert.equal(runAliasScript({ keys, argv, redis, script: STORY_ALIAS_SINGLETONS_SCRIPT }), 1);
+    assert.deepEqual([...redis.store.values()], ['owner', 'other-a', 'other-b']);
+    assert.deepEqual([...redis.ttls], [[keys[1], 604800], [keys[2], 604800]]);
+  });
+
+  it('rejects a stale lease or malformed batch before the first SET', () => {
+    const keys = [LOCK_KEY, ALIAS_A, ALIAS_B];
+    const argv = ['owner', 'other-a', 'other-b', '604800'];
+    for (const [lease, batch, args] of [
+      [null, keys, argv], ['new-owner', keys, argv],
+      ['owner', keys.slice(0, 2), ['owner', 'a', '604800']],
+      ['owner', [LOCK_KEY, ...Array.from({ length: 33 }, (_, i) => ALIAS_A + i)],
+        ['owner', ...Array(33).fill('a'), '604800']],
+      ['owner', keys, argv.slice(0, -1)], ['owner', keys, [...argv, 'extra']],
+      ['owner', keys, ['owner', 'a', '', '604800']],
+      ['owner', [LOCK_KEY, ALIAS_A, 'other:' + ALIAS_B], argv],
+      ['owner', [LOCK_KEY, ALIAS_A, LOCK_KEY], argv],
+      ...['0', '-1', '1.5', '1e6', '100000000000000000000'].map(ttl => ['owner', keys, ['owner', 'a', 'b', ttl]]),
+    ]) {
+      const redis = makeRedis({ [LOCK_KEY]: lease, [ALIAS_A]: 'old' });
+      assert.equal(runAliasScript({ keys: batch, argv: args, redis, script: STORY_ALIAS_SINGLETONS_SCRIPT }), 0);
+      assert.equal(redis.ttls.size, 0);
+      assert.equal(redis.store.get(ALIAS_A), 'old');
+    }
+  });
+
   it('writes the entire alias cohort when the caller still owns the lease', () => {
     const redis = makeRedis({ [LOCK_KEY]: 'writer-a' });
     const result = runAliasScript({

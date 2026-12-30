@@ -18,6 +18,7 @@ import {
   parseCheckoutIntentFromSearch,
   stripCheckoutIntentFromSearch,
   buildCheckoutReturnUrl,
+  withVisitContext,
   CHECKOUT_PRODUCT_PARAM,
   CHECKOUT_REF_PARAM,
   CHECKOUT_DISCOUNT_PARAM,
@@ -192,6 +193,13 @@ describe('stripCheckoutIntentFromSearch', () => {
 });
 
 describe('buildCheckoutReturnUrl', () => {
+  it('leaves the display-only review page after the buyer chooses checkout', () => {
+    const url = new URL(buildCheckoutReturnUrl('https://www.worldmonitor.app/pro?billing=annual&review=pro', 'picked'));
+    assert.equal(url.searchParams.has('review'), false);
+    assert.equal(url.hash, '#plan-pro');
+    assert.equal(parseCheckoutIntentFromSearch(url.search)?.productId, 'picked');
+  });
+
   it('appends checkout params to a clean current URL', () => {
     const returnUrl = buildCheckoutReturnUrl('https://worldmonitor.app/pro', 'pro_monthly');
     const url = new URL(returnUrl);
@@ -311,5 +319,17 @@ describe('reviewer scenario coverage (regression guards)', () => {
     // 3. User reloads the page → URL is stripped → parse returns null
     const intent2 = parseCheckoutIntentFromSearch(stripped);
     assert.equal(intent2, null, 'reload sees no intent, no re-fire');
+  });
+});
+
+describe('withVisitContext', () => {
+  it('leaves a plain link unchanged', () => {
+    assert.equal(withVisitContext('/pro?billing=annual#plan-pro', '?billing=annual&review=pro'), '/pro?billing=annual#plan-pro');
+  });
+
+  it('carries the visit but never a checkout intent', () => {
+    const search = '?review=pro&lang=fr&ref=partner1&wm_checkout_handoff=desktop&wm_checkout_product=x'
+      + '&wm_checkout_discount=x&wm_checkout_cancel=x&wm_checkout_ref=x&wm_checkout_attempt=x&wm_reactivate_plan=x&price=1';
+    assert.equal(withVisitContext('/pro#pricing', search), '/pro?lang=fr&ref=partner1&wm_checkout_handoff=desktop#pricing');
   });
 });

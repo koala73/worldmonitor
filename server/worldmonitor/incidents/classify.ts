@@ -84,6 +84,23 @@ const BUILDING_DATE_RE = new RegExp(
 );
 
 // Apply these to headlines only. Excerpts often describe a previous event.
+const ENGLISH_COURT_FOLLOWUP_RE =
+  /\b(?:convicted (?:of|for|in)|sentenced (?:to|for|in)|(?:pleads?|pleaded|pled|found) (?:not )?guilty|acquitted (?:of|in)|on trial for|trial (?:begins|opens|starts) (?:for|in))\b/;
+
+function isEnglishCourtFollowup(title: string): boolean {
+  // A trial can be the setting for a new emergency. Keep any court action
+  // in the main clause, and ignore only the background trial clause.
+  const main = title.split(/\b(?:as|while|during) (?:[a-z-]+ ){0,4}trial\b/, 1)[0]!;
+  const headline = /\b(?:evacuates?|evacuated|forces? evacuation|prompts? lockdown|injures?|kills?|shooting|shots fired|opens? fire|fire|explosion|bomb threat|stabbing|attack)\b/.test(main) ? main : title;
+  // Require a predicate boundary after passive/past statuses so "shooting
+  // injured officer" stays a conviction story, while allowing active verbs
+  // ("shoots", "stabs", "attacks") where the prior conviction is background.
+  return ENGLISH_COURT_FOLLOWUP_RE.test(headline.replace(
+    /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)(?:$|[,.!?]| (?:in|during|after|following|at|by|for|on|near|outside|while|when)\b)|(?:shoots?|stabs?|opens? fire|attacks?|flees?|escapes?)\b)/g,
+    '',
+  ));
+}
+
 const FRENCH_FOLLOWUP_RE =
   /\b(?:ecope (?:de|d')|(?:ans?|mois) (?:de prison )?ferme pour|(?:ans?|mois) de prison ferme|la justice suspend l'interdiction|proces (?:en appel|du|de|des|pour)|condamnee?s? (?:a|pour)|jugee?s? pour|ser(?:a|ont) jugee?s? (?:.{0,30} )?en 20\d{2}|(?:un an|(?:deux|trois|dix|\d+) ans) apres|garde a vue .{0,30}levee)\b/;
 // "Être agressé dans la rue" is advice or fear unless it just happened ("vient
@@ -528,8 +545,19 @@ export function classifyReport(
   const lowConfidence = isGdeltSignal(report);
   const authority = resolveReportAuthority(report, publisherFamily);
 
+  // Ignore repeated place names without stripping substrings of incident words.
+  const site = report.incidentSiteLabel;
+  const sitePattern = site && new RegExp(site.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+  const headlineText = sitePattern ? report.title.replace(sitePattern, (match, offset: number) => {
+    const before = report.title.slice(0, offset);
+    const after = report.title.slice(offset + match.length);
+    if (/[\p{L}\p{N}]$/u.test(before) || /^[\p{L}\p{N}]/u.test(after)) return match;
+    // A leading hazard can share the site's name, as in "Hurricane warning in Hurricane".
+    if (!match.includes(' ') && after.includes(match) && !/^ (?:police|officials|authorities|firefighters)\b/i.test(after)) return match;
+    return '';
+  }) : report.title;
   const combinedRaw = [
-    report.title,
+    headlineText,
     report.summary ?? '',
     report.translatedTitle ?? '',
     report.translatedSummary ?? '',
@@ -644,6 +672,7 @@ export function classifyReport(
   } else if (
     hasHistoricalMarker(report.title, nowMs) ||
     (report.translatedTitle ? hasHistoricalMarker(report.translatedTitle, nowMs) : false) ||
+    (localizedText.language === 'en' && isEnglishCourtFollowup(title)) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
     (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
     isFrenchRetrospective(title.split(/[;!?]/, 1)[0]!, nowMs) ||

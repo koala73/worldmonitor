@@ -59,6 +59,7 @@ const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.mjs', '.ts', '.tsx']);
 const FEED_FILES = new Set([
   ...FEED_DECLARATION_FILES,
   'scripts/shared/eu-public-safety-sources.js',
+  'scripts/shared/us-local-feeds.js',
   // The live video catalog lists the broadcaster HLS streams Live News plays.
   // They are observed for completeness, but their playback transport is
   // excluded from the data provider count below.
@@ -1941,7 +1942,7 @@ export function scanUpstreamHosts(rootDir = ROOT) {
       if (!host) continue;
       const kind = relativePath === STATUS_FILE
         ? 'operational-status'
-        : FEED_FILES.has(relativePath)
+        : FEED_FILES.has(relativePath) || (relativePath === 'scripts/shared/us-public-safety-sources.js' && host === 'www.cbsnews.com')
           ? 'feed'
           : 'structured';
       recordHost(host, kind, relativePath);
@@ -2010,6 +2011,11 @@ function defaultEntry(observed) {
  * row still wearing the text after its rule stopped applying is stale rather
  * than curated. Human-written exclusions (PROVIDER_OVERRIDES) never match.
  */
+const LOCAL_PILOT_ONLY = {
+  license: 'Excluded: candidate incident feed pending individual rights verification',
+  attribution: 'Credit the publisher and link to the article. Excluded from active counts until rollout.',
+  status: 'excluded',
+};
 const GENERATED_EXCLUSIONS = [
   {
     license: 'Excluded: live-video playback transport; channel/provider terms apply separately',
@@ -2021,6 +2027,7 @@ const GENERATED_EXCLUSIONS = [
     attribution: 'Excluded from the external-provider count: not an ingested upstream dataset.',
     status: 'excluded',
   },
+  LOCAL_PILOT_ONLY,
 ];
 
 /**
@@ -2059,6 +2066,9 @@ function overrideFor(observed) {
     // attribution rows.
     const { identityGroup, ...override } = PROVIDER_OVERRIDES[observed.host];
     return override;
+  }
+  if (observed.references.length && observed.references.every(ref => ref.path === 'scripts/shared/us-local-feeds.js')) {
+    return { provider: observed.host, ...LOCAL_PILOT_ONLY };
   }
   const presentationOnly = observed.references.length > 0
     && observed.references.every((reference) => PRESENTATION_ONLY_FILES.has(reference.path));

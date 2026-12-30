@@ -59,7 +59,12 @@ export async function readFeedBatch(keys: string[], onReadError?: () => void): P
   const expiresAt = Date.now() + FEED_L1_TTL_MS;
   for (const [key, value] of entries) {
     const decoded = key.startsWith('rss:feed:') || key.startsWith(FEED_COUNTRY_KEY_PREFIX) ? decodeFeedEntry(value) : value;
-    if (decoded == null) continue;
+    if (decoded == null) {
+      // A missing optional pool is normal. A present but corrupt one must
+      // not look like a successful paired read to a snapshot builder.
+      if (key.startsWith(FEED_COUNTRY_KEY_PREFIX)) onReadError?.();
+      continue;
+    }
     result.set(key, decoded);
     if (useL1) writeFeedL1(key, decoded, expiresAt);
   }

@@ -240,6 +240,16 @@
     "ogDescription": "Hỏi nó, đăng ký nó, phát triển trên nó. WM Analyst chat, một bản tóm tắt AI theo lịch của bạn (hàng ngày, hai lần mỗi ngày hoặc hàng tuần), trình tạo widget tùy chỉnh, và MCP cho Claude/GPT — trên các dịch vụ trực tiếp trong một tài khoản."
   },
   "pricing": {
+    "review": {
+      "title": "Kiểm tra gói của bạn",
+      "compare": "So sánh các gói",
+      "unavailable": "Gói hoặc kỳ thanh toán này không khả dụng. Hãy chọn một gói để tiếp tục.",
+      "billing": "Kỳ thanh toán",
+      "included": "Quyền lợi đi kèm",
+      "continue": "Tiếp tục thanh toán",
+      "total": "Kiểm tra thuế, giảm giá và tổng số tiền trước khi thanh toán.",
+      "renewal": "Gói tự động gia hạn."
+    },
     "suffixForever": "mãi mãi",
     "suffixTailored": "được tùy chỉnh cho bạn",
     "suffixPerMonth": "/tháng",

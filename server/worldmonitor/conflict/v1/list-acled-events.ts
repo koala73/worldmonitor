@@ -4,7 +4,8 @@ import type {
   ListAcledEventsResponse,
 } from '../../../../src/generated/server/worldmonitor/conflict/v1/service_server';
 
-import { getCachedJson } from '../../../_shared/redis';
+import { getCachedJson, getCachedRawString, REDIS_OP_TIMEOUT_MS, runRedisPipeline } from '../../../_shared/redis';
+import { unwrapEnvelope, type SeedMeta } from '../../../_shared/seed-envelope';
 import { normalizeCountryToIso2 } from '../../../_shared/country-normalize';
 import { markNoStoreFallbackResponse } from '../../../_shared/response-headers';
 
@@ -16,6 +17,8 @@ export const ACLED_DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 // re-downloading and re-parsing the ~1.5 MB global blob on every request while
 // keeping freshness well within the seed interval.
 const ACLED_L1_TTL_MS = 30_000;
+const PROBE_BYTES = 1024;
+const PUBLICATION_VERSION = /^acled-hapi-pizzint:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 interface AcledSeedIndex {
   events: ListAcledEventsResponse['events'];
@@ -23,6 +26,7 @@ interface AcledSeedIndex {
   byIso2: Map<string, ListAcledEventsResponse['events']>;
   byRawCountry: Map<string, ListAcledEventsResponse['events']>;
   expiresAt: number;
+  prefix?: { value: string; byteLength: number };
 }
 
 let acledSeedL1: AcledSeedIndex | null = null;
@@ -66,6 +70,55 @@ function buildAcledSeedIndex(seeded: ListAcledEventsResponse, expiresAt: number)
   return { events, pagination: seeded.pagination, byIso2, byRawCountry, expiresAt };
 }
 
+// Match the writer's entire canonical header, including the per-publication UUID.
+// A clock or the old constant sourceVersion alone cannot identify the stored data.
+function publicationPrefix(raw: string, seed: SeedMeta | null, count: number): AcledSeedIndex['prefix'] {
+  if (raw.length <= PROBE_BYTES || !seed || !Number.isSafeInteger(seed.fetchedAt) || seed.fetchedAt <= 0
+    || seed.recordCount !== count || count === 0 || seed.state !== 'OK' || seed.schemaVersion !== 1
+    || typeof seed.sourceVersion !== 'string' || !PUBLICATION_VERSION.test(seed.sourceVersion)) return;
+  const { fetchedAt, recordCount, sourceVersion, schemaVersion, state } = seed;
+  const header = JSON.stringify({ fetchedAt, recordCount, sourceVersion, schemaVersion, state });
+  if (!raw.startsWith(`{"_seed":${header},"data":{"events":[`)) return;
+  // encodeInto stops before a split character. REST JSON and TextDecoder can
+  // replace incomplete UTF-8 differently. Copy only the complete prefix.
+  const bytes = new Uint8Array(PROBE_BYTES);
+  const { written } = new TextEncoder().encodeInto(raw, bytes);
+  return { value: new TextDecoder().decode(bytes.subarray(0, written)), byteLength: written };
+}
+
+async function refreshAcledIndex(previous: AcledSeedIndex | null): Promise<AcledSeedIndex | null> {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
+    const seeded = await getCachedJson(ACLED_SEED_KEY, true) as ListAcledEventsResponse | null;
+    return seeded ? buildAcledSeedIndex(seeded, Date.now() + ACLED_L1_TTL_MS) : null;
+  }
+
+  let raw: string | null;
+  // Reserve at least three quarters of the original read budget for a full GET.
+  const probeMs = Math.min(250, Math.floor(REDIS_OP_TIMEOUT_MS / 4));
+  if (previous?.prefix && probeMs > 0) {
+    const deadline = performance.now() + REDIS_OP_TIMEOUT_MS;
+    const probe = await runRedisPipeline([['GETRANGE', ACLED_SEED_KEY, 0, previous.prefix.byteLength - 1]], true, probeMs);
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return null;
+    if (probe.length === 1 && !probe[0]?.error && probe[0]?.result === previous.prefix.value) {
+      previous.expiresAt = Date.now() + ACLED_L1_TTL_MS;
+      return previous;
+    }
+    const full = await runRedisPipeline([['GET', ACLED_SEED_KEY]], true, remaining);
+    if (full.length !== 1 || full[0]?.error || typeof full[0]?.result !== 'string') return null;
+    raw = full[0].result;
+  } else {
+    raw = await getCachedRawString(ACLED_SEED_KEY);
+  }
+  if (!raw) return null;
+  const { _seed, data } = unwrapEnvelope(JSON.parse(raw));
+  const seeded = data as ListAcledEventsResponse | null;
+  if (!Array.isArray(seeded?.events)) return null;
+  const index = buildAcledSeedIndex(seeded, Date.now() + ACLED_L1_TTL_MS);
+  index.prefix = publicationPrefix(raw, _seed, seeded.events.length);
+  return index;
+}
+
 async function loadAcledSeedIndex(): Promise<AcledSeedIndex | null> {
   const l1Enabled = isAcledL1Enabled();
   if (l1Enabled && acledSeedL1 && acledSeedL1.expiresAt > Date.now()) {
@@ -73,18 +126,13 @@ async function loadAcledSeedIndex(): Promise<AcledSeedIndex | null> {
   }
   if (l1Enabled && acledSeedInFlight) return acledSeedInFlight;
 
-  const load = (async (): Promise<AcledSeedIndex | null> => {
-    const seeded = await getCachedJson(ACLED_SEED_KEY, true) as ListAcledEventsResponse | null;
-    if (!seeded) return null;
-    const index = buildAcledSeedIndex(seeded, Date.now() + ACLED_L1_TTL_MS);
-    if (l1Enabled) acledSeedL1 = index;
-    return index;
-  })();
-
+  const load = refreshAcledIndex(l1Enabled ? acledSeedL1 : null);
   if (!l1Enabled) return load;
+  acledSeedL1 = null;
   acledSeedInFlight = load;
   try {
-    return await load;
+    acledSeedL1 = await load;
+    return acledSeedL1;
   } finally {
     if (acledSeedInFlight === load) acledSeedInFlight = null;
   }

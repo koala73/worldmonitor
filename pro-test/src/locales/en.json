@@ -10,6 +10,16 @@
     "headerSubtitle": "From real-time monitoring to full intelligence infrastructure. Pick the tier that fits your mission.",
     "billingMonthly": "Monthly",
     "billingAnnual": "Annual",
+    "review": {
+      "title": "Review your plan",
+      "compare": "Compare plans",
+      "unavailable": "This plan or billing period is unavailable. Choose a plan to continue.",
+      "billing": "Billing period",
+      "included": "What’s included",
+      "continue": "Continue to checkout",
+      "total": "Review taxes, discounts and the final total before you pay.",
+      "renewal": "Renews automatically."
+    },
     "copyPlanLink": "Copy plan link",
     "linkCopied": "Link copied",
     "saveAnnual": "Save 25%",

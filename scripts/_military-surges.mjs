@@ -185,8 +185,16 @@ export function buildMilitarySurges(theaterSummaries, history, opts = {}) {
   return surges;
 }
 
-export function appendMilitaryHistory(history, historyEntry, maxRuns = 72) {
+export function appendMilitaryHistory(history, { assessedAt, sourceVersion, theaters }, maxRuns = 72) {
   const next = Array.isArray(history) ? history.slice() : [];
-  next.push(historyEntry);
+  // Keep the counts used by surge baselines, MCP trends and tension evidence.
+  // Live and forecast payloads share the full theater summaries.
+  next.push({
+    assessedAt,
+    sourceVersion,
+    theaters: theaters.map(({ theaterId, totalFlights, fighters, transport, reconnaissance, byCountry }) => ({
+      theaterId, totalFlights, fighters, transport, reconnaissance, byCountry,
+    })),
+  });
   return next.slice(-maxRuns);
 }

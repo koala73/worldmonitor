@@ -49,7 +49,7 @@ function loadVariant(url, observedErrors, { timeoutMs, digests = [], pools = [],
     relayComputeImportanceScore: () => 0, newsAlertClaimKey: () => '', NEWS_STORY_DEDUP_TTL_SECONDS: 86_400,
     matchCountryNamesInText: () => [], countriesNamedInHeadline: () => [],
     notifyPolicy: { primaryNewsCountryCode: () => null }, publishNotificationEvent: async () => {},
-    alertArticleLink: async link => link,
+    alertArticleLink: async link => link, pageShadow: { observe() {} },
     RELAY_SOURCE_TIERS: {}, buildClassifyCandidateMap: (digest, _x, _v, _n, _r, _f, pool) => { digests.push(digest); pools.push(pool); return new Map(); },
     ...extra,
   });
@@ -158,6 +158,7 @@ test('alerts follow their own label before batch writes, even on partial and mis
       threatSummaryCountries: () => ['US'],
       publishNotificationEvent: async event => events.push(event.payload.title),
       observeJevShadow: async (_variant, rows) => { events.push('shadow ' + rows.map(r => r.title).join(',')); },
+      pageShadow: { observe: (_variant, rows) => { events.push('page ' + rows.map(r => `${r.title}=${r.llm}`).join(',')); } },
       CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
       CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
     },
@@ -176,8 +177,8 @@ test('alerts follow their own label before batch writes, even on partial and mis
     assert.deepEqual(options, row.level === '_skip' ? ['NX', 'EX', '1800'] : ['EX', '86400']);
   }
   assert.deepEqual(events, [
-    'label:Story 1', 'Story 1', 'label:Story 0', 'Story 0', 'write', 'shadow Story 1,Story 0',
-    'label:Story 50', 'Story 50', 'write', 'shadow Story 51,Story 50', 'write',
+    'label:Story 1', 'Story 1', 'label:Story 0', 'Story 0', 'write', 'page Story 1=critical,Story 0=high', 'shadow Story 1,Story 0',
+    'label:Story 50', 'Story 50', 'write', 'page Story 51=medium,Story 50=high', 'shadow Story 51,Story 50', 'write',
   ]);
   assert.deepEqual([stats.classified, stats.skipped, stats.unlabelled, stats.byCountry.US.critical, stats.byCountry.US.high], [4, 98, 98, 1, 2]);
 });
@@ -571,4 +572,41 @@ test('records classified English alert-pool headlines in the 7-day pre-classifie
     },
   })('full', new Set()));
   assert.ok(warnings.some(line => line.includes('pool audit ledger write unconfirmed')));
+});
+
+test('the page shadow gets the raw label and whether a rule lowered it, for alertable feeds only', async t => {
+  const server = http.createServer((_req, response) => response.end('{"categories":{}}'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const recap = "Catch up on the AP's coverage of the US airstrikes on Cuba - AP News";
+  const strike = 'US airstrikes hit Havana airport';
+  const foreign = 'Frappes américaines sur Cuba';
+  const seen = [];
+  const published = [];
+  const variantWith = pageShadow => bounded(loadVariant(`http://127.0.0.1:${server.address().port}/digest`, [], {
+    upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })),
+    extra: {
+      upstashSet: async () => true,
+      buildClassifyCandidateMap: () => new Map([[recap, { source: 'AP News' }], [strike, { source: 'AP News' }], [foreign, { source: 'Le Monde', otherLanguage: true }]]),
+      classifyCacheKey: title => `label:${title}`,
+      upstashMGet: async keys => keys.map(() => null),
+      classifyFetchLlm: async chunk => chunk.map((_t, i) => ({ i, l: 'critical', c: 'conflict' })),
+      threatSummaryCountries: () => [],
+      RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
+      publishNotificationEvent: async event => { published.push([event.payload.title, event.severity]); },
+      pageShadow, CLASSIFY_VALID_LEVELS: ['critical', 'high'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
+      CLASSIFY_BATCH_SIZE: 2, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
+    },
+  })('full', new Set()));
+  await variantWith({ observe: (variant, rows) => seen.push(variant, ...structuredClone(rows)) });
+  assert.deepEqual(published, [[recap, 'high'], [strike, 'critical']]);
+  assert.deepEqual(seen, ['full',
+    { title: recap, source: 'AP News', llm: 'critical', guarded: true },
+    { title: strike, source: 'AP News', llm: 'critical', guarded: false }, 'full']);
+  // A shadow that throws costs no later batch its labels or alerts.
+  published.length = 0;
+  const stats = await variantWith({ observe() { throw new Error('shadow'); } });
+  assert.equal(stats.classified, 3);
+  assert.equal(published.length, 2);
 });

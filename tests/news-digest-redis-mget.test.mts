@@ -146,6 +146,57 @@ describe('classification labels are read with MGET', () => {
   });
 });
 
+describe('story tracking HMGET', () => {
+  for (const recordsLabelHistory of [true, false]) {
+    const fields = recordsLabelHistory ? ['firstSeen', 'mentionCount', 'corrState'] : ['firstSeen', 'mentionCount'];
+    it(`reads only ${fields.join(', ')} and distinguishes missing rows from errors`, async () => {
+      process.env.VERCEL_ENV = 'preview';
+      process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef123456';
+      const hashes = ['known', 'missing', 'failed'];
+      const unread = new Set<string>();
+      fakeRedis(new Map(), (_, i) => [
+        { result: ['1000', '4', 'corroborated|2'].slice(0, fields.length) },
+        { result: fields.map(() => null) },
+        { error: 'ERR boom' },
+      ][i]);
+      const tracks = await __testing__.readStoryTracks(hashes, Infinity, unread, recordsLabelHistory);
+      assert.deepEqual(requests, [{
+        path: '/pipeline',
+        commands: hashes.map((h) => ['HMGET', `preview:abcdef12:story:track:v1:${h}`, ...fields]),
+      }]);
+      assert.deepEqual([...tracks], [['known', {
+        firstSeen: 1000, mentionCount: 4, ...(recordsLabelHistory ? { label: 'corroborated|2' } : {}),
+      }]]);
+      assert.deepEqual([...unread], ['failed']);
+    });
+
+    it(`marks every hash unread on partial or expired ${fields.length}-field reads`, async () => {
+      const hashes = ['a', 'b'];
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls++;
+        return Response.json([{ result: ['1000', '4', null].slice(0, fields.length) }]);
+      };
+      for (const deadline of [Infinity, 0]) {
+        const unread = new Set<string>();
+        const tracks = await __testing__.readStoryTracks(hashes, deadline, unread, recordsLabelHistory);
+        assert.equal(tracks.size, 0);
+        assert.deepEqual([...unread], hashes);
+      }
+      assert.equal(calls, 1);
+    });
+  }
+
+  it('keeps lifecycle metadata but protects the previous label when its slot is missing', async () => {
+    fakeRedis(new Map(), (_, i) => ({ result: i === 0 ? ['1000', '4'] : ['1000', '4', null] }));
+    const unread = new Set<string>();
+    const tracks = await __testing__.readStoryTracks(['short', 'legacy'], Infinity, unread);
+    assert.deepEqual(tracks.get('short'), { firstSeen: 1000, mentionCount: 4 });
+    assert.deepEqual(tracks.get('legacy'), tracks.get('short'));
+    assert.deepEqual([...unread], ['short']);
+  });
+});
+
 describe('story aliases are read with one MGET per member transaction', () => {
   const members = Array.from({ length: 380 }, (_, i) => `member-${i}`);
   const now = Date.now();

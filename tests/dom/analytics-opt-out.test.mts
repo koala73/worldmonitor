@@ -247,6 +247,52 @@ describe('product analytics opt-out', () => {
       }));
     }
 
+    it.each(['signed-in', 'signed-out', 'expired', 'rejected', 'opt-out', 'restored opt-out', 'slow', 'slow opt-out', 'slow switch'])(
+      'counts only a fresh, consented hosted return once (%s)', async outcome => {
+        const original = location.href;
+        history.replaceState(null, '', '/dashboard');
+        const umami = installTracker();
+        const emit = (status: string) => window.dispatchEvent(new CustomEvent('wm:auth-form-status', {
+          detail: { action: 'open-sign-up', status },
+        }));
+        try {
+          if (outcome === 'opt-out') setAnalyticsOptOut(true);
+          emit('hosted-click');
+          if (outcome === 'rejected') emit('hosted-rejected');
+          if (outcome === 'expired') vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60_000);
+          expect(umami.track.mock.calls.length).toBe(outcome === 'opt-out' ? 0 : 1);
+          if (outcome !== 'opt-out') expect(umami.track).toHaveBeenCalledWith('auth-hosted-clicked', { action: 'open-sign-up' });
+          if (outcome.startsWith('slow')) vi.useFakeTimers();
+          initAnalytics({ waitForAccountRestore: true });
+          initAuthAnalytics();
+          if (outcome.startsWith('slow')) {
+            vi.advanceTimersByTime(20_000);
+            expect(isAnalyticsHeldForAccountRestore()).toBe(false);
+          }
+          if (outcome === 'signed-out') emitAuth({ user: null, isPending: false });
+          emitAuth({ user: { id: 'fixture' }, isPending: false });
+          await Promise.resolve();
+          expect(umami.track).not.toHaveBeenCalledWith('auth-hosted-signed-in', expect.anything());
+          if (outcome === 'slow switch') {
+            emitAuth({ user: { id: 'other' }, isPending: false });
+            restoreFinished('other');
+            await Promise.resolve();
+          }
+          if (outcome === 'restored opt-out' || outcome === 'slow opt-out') localStorage.setItem(ANALYTICS_OPT_OUT_KEY, '1');
+          restoreFinished('fixture');
+          emitAuth({ user: { id: 'fixture' }, isPending: false });
+          await Promise.resolve();
+          expect(umami.track.mock.calls.filter(([event]) => event === 'auth-hosted-signed-in')).toEqual(
+            outcome === 'signed-in' || outcome === 'slow' ? [['auth-hosted-signed-in', { action: 'open-sign-up' }]] : [],
+          );
+          expect(sessionStorage.getItem('wm-auth-hosted-return')).toBeNull();
+        } finally {
+          vi.useRealTimers();
+          history.replaceState(null, '', original);
+        }
+      },
+    );
+
     it('holds checkout attribution through initial restore and later account changes', () => {
       initAnalytics({ waitForAccountRestore: true });
       initAuthAnalytics();

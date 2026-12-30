@@ -1685,6 +1685,68 @@ Keep both workers on the production Upstash REST URL and token. On the dispatche
 
 Verify a scheduled producer run, the Redis snapshot and authenticated France list and change queries. Check source freshness separately with `get-incident-coverage`. A successful dispatcher run with zero subscriptions verifies startup and relay access only. For a failed build, follow the France trial rollback precautions below before restoring the previous successful worker image, then verify the next scheduled execution.
 
+##### US incident pilot
+
+The pilot defaults off. Set `US_INCIDENT_PILOT=1` on `seed-bundle-derived-signals` and
+`seed-public-safety-incidents`. After a scheduled ingestion and rebuild, check the USGS
+checkpoint, incident IDs and event times. Enable the same flag on the incident API
+and any participating webhook dispatcher. Test `countries=US` on list, changes and
+coverage and confirm `eu_only=true` excludes US records. Healthy US inputs still
+yield partial coverage. Disable readers first for rollback, then both workers.
+Retained reports expire within seven days.
+
+USGS covers magnitude 2.5+ earthquakes inside the bundled US land boundary.
+Small islands and coastal events can be missed. Events expire after 24 hours.
+Only set `US_INCIDENT_CBS_RIGHTS=1` on participating services after confirming
+headline redistribution and external model processing rights. The Chicago,
+New York, Los Angeles and Miami RSS editions share a single source budget.
+Only headlines with explicit supported locations qualify. Coverage is sparse.
+
+To enable paid decisions for these headlines, set `US_INCIDENT_CONSENSUS=1` and
+`OPENROUTER_API_KEY` on the incident producer. Check `US consensus` counts,
+disagreements and errors separately from France. Each country has its own
+48-report limit and concurrent 20-second budget. Clear the US consensus flag
+to use rules alone. USGS never goes to models.
+
+###### Nationwide source enrollment
+
+The scheduled worker has 199 local media candidates across 50 states and DC,
+plus California emergency management and Delaware State Police. The list in
+`scripts/shared/us-local-feeds.js` is separate from the general news catalog.
+Listing a host neither permits redistribution nor adds it to active provider
+counts. Remove the candidate-only attribution exclusion for approved providers
+when rolling them out and regenerate the inventory.
+
+With the US pilot on, set `US_INCIDENT_LOCAL_RIGHTS` to the same comma-separated
+exact hostnames on ingestion, producer, API and participating dispatchers.
+Use the host in the feed URL, including any `www.` prefix. There is no wildcard.
+Verify each publisher's headline retention, redistribution and external model
+processing rights before adding it. Remove grants from readers first to revoke.
+State agency notices skip model calls. Local news shares the existing US budget.
+Keep the paid classifier off during source qualification.
+
+Set `US_INCIDENT_NWS=1` separately on those services for the NWS active severe
+and extreme warning snapshot. Only actual, unexpired warnings with one whole
+county SAME code qualify. Failed or incomplete snapshots do not carry prior
+warnings into the next build. Multi-county and zone alerts are not covered.
+This half-hour pipeline cannot replace emergency notifications.
+
+Inspect `usStates` in the retained run summary and the producer's
+`[incidents] US local coverage` log. Compare listed hosts, enabled hosts,
+successful fetches, explicitly located candidate stories, storage omissions
+and resulting local records. An item can repeat on successive runs. A fetch
+does not guarantee freshness or a usable report. Check source timestamps and
+gaps in coverage separately. A candidate's state disambiguates an explicit
+site. Syndicated or out-of-area stories can still be misplaced. Long identical
+headlines in one state and UTC hour share an evidence key. Paraphrases can
+still duplicate an incident. Validate these cases before public rollout.
+
+To refresh the geographic index, download the 2024 national place and county
+files from the [Census Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2024.html).
+Unzip them and run `node scripts/build-us-incident-places.mjs <place.tsv> <counties.tsv>`.
+The gzipped index ships with both workers. Census internal points are only
+approximate locality markers. County names do not produce precise coordinates.
+
 ##### Live France incident decisions
 
 Set `FRANCE_INCIDENT_CONSENSUS=1` only on `seed-public-safety-incidents` with
@@ -1941,6 +2003,32 @@ state `OK` confirms the publish. Then confirm labels with `get_media_perspective
 groups that have labels show a filled `method`, `model` and `promptVersion`.
 Early on, some groups can still be all `unlabeled`, which is expected while
 coverage builds.
+
+**Media framing compression rollout.** Leave `MEDIA_FRAMING_COMPRESS_WRITES`
+unset by default. Only `1` on `seed-media-framing` enables compressed subject
+values. The index, activation marker and seed metadata keep their formats.
+
+1. Deploy readers first. Verify the running revisions and rollback images of
+   every seeder and every serving `ListMediaPerspective` instance that shares
+   this Redis database. Test both plain and `framingGzipV1` fixtures with
+   each revision. Confirm the Railway watch paths include
+   `scripts/shared/media-framing-codec.mjs`. Drain old runs and disable any
+   old writer before opt-in. An old seeder can pay to classify retained
+   headlines again and overwrite labels. An old API silently omits labels.
+2. After separate approval, enable writes and observe two natural 30-minute
+   cycles. Check both publishes, subject counts and TTLs, retained label
+   reuse, classification volume, backlog and bytes. Small or oversized stores
+   can stay plain. After the response cache expires, verify a cold API build
+   for a large compressed subject against its stored labels. Check counts,
+   method, model, prompt version, CPU and latency. Stop on unexpected loss,
+   replay, read failures or excessive cold cost.
+3. To roll back, unset the flag, drain enabled writers and keep both readers
+   deployed. Wait for a complete plain rewrite. Check every subject key,
+   including keys outside the latest index, for plain JSON or confirmed expiry.
+   A failed batch can leave mixed formats even if the index looks healthy.
+   After a partial run, repeat the check after the next successful cycle.
+   Recover unreadable values from known good data before retrying. Downgrade
+   readers only after no wrapper remains and a cold API read confirms labels.
 
 The bilateral HS4 cron uses `COMTRADE_API_KEYS` and a 480-request hard budget
 under the provider's 500-call daily quota (corrected in #7990). The authenticated route requests

@@ -5,6 +5,10 @@
 // @ts-expect-error — plain ESM data module shared with Railway seeders under scripts/
 import { EU_PUBLIC_SAFETY_SOURCES as RAW_SOURCES } from '../scripts/shared/eu-public-safety-sources.js';
 
+import { NWS as RAW_NWS, usIncidentSources, type UsIncidentSourceSpec } from '../scripts/shared/us-public-safety-sources.js';
+
+export const NWS: string = RAW_NWS;
+
 export type EuPublicSafetySourceClass =
   | 'official-csirt'
   | 'official-civil-protection'
@@ -40,6 +44,9 @@ export interface EuPublicSafetySourceSpec {
 }
 
 export const EU_PUBLIC_SAFETY_SOURCES: readonly EuPublicSafetySourceSpec[] = RAW_SOURCES as readonly EuPublicSafetySourceSpec[];
+
+// These feeds are restricted to scheduled incident ingestion.
+export const US_INCIDENT_SOURCES: readonly UsIncidentSourceSpec[] = usIncidentSources();
 
 const SOURCE_BY_ID = new Map<string, EuPublicSafetySourceSpec>(
   EU_PUBLIC_SAFETY_SOURCES.map((spec) => [spec.sourceId, spec]),

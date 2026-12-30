@@ -240,6 +240,16 @@
     "ogDescription": "Kérdezd meg, iratkozz fel, fejlessz tovább. WM Analyst chat, mesterséges intelligencia alapú összefoglaló az ütemezésed szerint (napi, naponta kétszer vagy hetente), egyéni widget builder és MCP Claude/GPT-hez — összes élő szolgáltatás egyetlen fiókban."
   },
   "pricing": {
+    "review": {
+      "title": "Csomag áttekintése",
+      "compare": "Csomagok összehasonlítása",
+      "unavailable": "Ez a csomag vagy számlázási időszak nem érhető el. A folytatáshoz válasszon csomagot.",
+      "billing": "Számlázási időszak",
+      "included": "A csomag tartalma",
+      "continue": "Tovább a fizetéshez",
+      "total": "Fizetés előtt ellenőrizze az adókat, a kedvezményeket és a végösszeget.",
+      "renewal": "Az előfizetés automatikusan megújul."
+    },
     "suffixForever": "örökre",
     "suffixTailored": "Önre szabva",
     "suffixPerMonth": "/hó",

@@ -43,10 +43,12 @@ test('absent key with the marker present is EMPTY, even inside the window', () =
 });
 
 test('production claims a one-day NX deadline for the data key', () => {
-  const commands = regionalEnergyRolloutCommands(now, 'production');
+  const commands = regionalEnergyRolloutCommands(now, 'owner', 'production');
   const deadlineKey = `health:rollout-deadline:${RESERVOIR_LEVELS_KEY}`;
-  assert.deepEqual(commands.find((c) => c[0] === 'SET' && c[1] === deadlineKey), ['SET', deadlineKey, String(now + 1440 * 60_000), 'NX']);
-  assert.ok(commands.some((c) => c[0] === 'GET' && c[1] === deadlineKey));
+  assert.deepEqual(commands.find((c) => c[4] === deadlineKey), [
+    'EVAL', __testing__.HEALTH_ROLLOUT_DEADLINE_SCRIPT, '2', __testing__.HEALTH_VERDICT_REFRESH_LOCK_KEY,
+    deadlineKey, 'owner', String(now + 1440 * 60_000),
+  ]);
 });
 
 test('minRecordCount is the watchlist size, so a reservoir dropping out reads as partial coverage', async () => {
