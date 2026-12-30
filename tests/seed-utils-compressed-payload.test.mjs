@@ -79,13 +79,10 @@ describe('compressed seed payloads', () => {
     const result = await atomicPublish('forecast:resolutions:v1', ledger, null, undefined, { envelopeMeta, compressPayload: true });
 
     assert.ok(result.payloadBytes <= MAX_PAYLOAD_BYTES);
-    const sets = commands.filter((command) => command[0] === 'SET');
-    assert.equal(sets.length, 2, 'staging SET + canonical SET');
-    for (const [, , value] of sets) {
-      assert.ok(value.startsWith(GZIP_PAYLOAD_PREFIX));
-      assert.equal(Buffer.byteLength(value), result.payloadBytes);
-    }
-    const canonical = sets.find(([, key]) => key === 'forecast:resolutions:v1')[2];
+    const canonical = commands[0][2];
+    assert.deepEqual(commands, [['SET', 'forecast:resolutions:v1', canonical]], 'one persistent ledger write');
+    assert.ok(canonical.startsWith(GZIP_PAYLOAD_PREFIX));
+    assert.equal(Buffer.byteLength(canonical), result.payloadBytes);
     const decoded = JSON.parse(gunzipSync(Buffer.from(canonical.slice(GZIP_PAYLOAD_PREFIX.length), 'base64')).toString('utf8'));
     assert.deepEqual(decoded.data, ledger);
     assert.equal(decoded._seed.recordCount, Object.keys(ledger).length);
