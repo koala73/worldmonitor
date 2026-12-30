@@ -64,7 +64,7 @@ describe('forecast evidence writer cutover gate (#7082)', () => {
 
 type RedisCall = { url: string; body: unknown };
 
-function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean } = {}) {
+function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean; aliasReply?: unknown[] } = {}) {
   const calls: RedisCall[] = [];
   const fetchImpl = async (input: unknown, init?: { body?: string }) => {
     const url = String(input);
@@ -82,6 +82,9 @@ function fakeUpstash(options: { coverage?: unknown; failEvidence?: boolean } = {
     const body = JSON.parse(init?.body ?? '[]');
     calls.push({ url, body });
     const commands: unknown[][] = Array.isArray(body) ? body : [];
+    if (options.aliasReply && commands[0]?.[0] === 'EVAL' && commands[0][3] === 'story:alias:publish-lock:v1') {
+      return Response.json(options.aliasReply);
+    }
     const touchesEvidence = commands.some(
       (command) => typeof command?.[1] === 'string' && String(command[1]).startsWith('forecast:evidence'),
     );
@@ -133,12 +136,13 @@ async function runWriter(config: {
   coverage?: unknown;
   items?: Array<Record<string, unknown>>;
   failEvidence?: boolean;
+  aliasReply?: unknown[];
 } = {}) {
   const {
     variant = 'full', lang = 'en', vercelEnv = 'production',
     cutover = false, coverage: marker, items = [storyItem()], failEvidence = false,
   } = config;
-  const redis = fakeUpstash({ coverage: marker, failEvidence });
+  const redis = fakeUpstash({ coverage: marker, failEvidence, aliasReply: config.aliasReply });
   const saved = {
     now: Date.now,
     fetch: globalThis.fetch,
@@ -159,7 +163,9 @@ async function runWriter(config: {
   try {
     const hashes = items.map((_, index) => String(index + 1).repeat(64).slice(0, 64));
     items.forEach((item, index) => { item.titleHash = hashes[index]; });
-    await __testing__.writeStoryTracking(items as never, variant, lang, hashes);
+    const aliases = config.aliasReply && new Map(hashes.map((hash, i) =>
+      [hash, new Set(i === 2 ? [hash, 'another-member'] : [hash])]));
+    await __testing__.writeStoryTracking(items as never, variant, lang, hashes, aliases);
   } finally {
     Date.now = saved.now;
     globalThis.fetch = saved.fetch;
@@ -291,6 +297,27 @@ describe('forecast evidence publication wiring (#7082)', () => {
     assert.equal(markerSets[0][3], 'EX');
     const written = JSON.parse(String(markerSets[0][2]));
     assert.equal(written.coverageEndMs, coverage.coverageEndMs, 'the window did not move: a story was dropped');
+  });
+
+  it('requires every fenced alias result before advancing coverage or pruning and never replays a pipeline', async () => {
+    const ok = { result: 1 };
+    for (const [aliasReply, confirmed] of [
+      [[ok, ok], true], [[{ result: 0 }, ok], false], [[{ error: 'script not allowed' }, ok], false],
+      [[{ result: 1, error: 'ambiguous' }, ok], false], [[ok], false], [[], false],
+    ] as [unknown[], boolean][]) {
+      const redis = await runWriter({
+        coverage, cutover: true, items: [storyItem(), storyItem(), storyItem()], aliasReply,
+      });
+      const evals = redis.commandsOf(verb => verb === 'EVAL').filter(cmd => cmd[3] === 'story:alias:publish-lock:v1');
+      assert.equal(evals.length, 2, 'one singleton batch and one intact multi-member cohort');
+      const [marker] = redis.commandsOf((verb, key) => verb === 'SET' && key === 'forecast:evidence:coverage:v1');
+      assert.equal(marker![3], 'EX');
+      const end = JSON.parse(String(marker![2])).coverageEndMs;
+      if (confirmed) assert.ok(end > coverage.coverageEndMs);
+      else assert.equal(end, coverage.coverageEndMs);
+      const prunes = redis.commandsOf((verb, key) => verb === 'ZREMRANGEBYSCORE' && key.includes('digest:accumulator'));
+      assert.equal(prunes.length, confirmed ? 1 : 0);
+    }
   });
 
   it('advances the coverage window on a clean cycle', async () => {

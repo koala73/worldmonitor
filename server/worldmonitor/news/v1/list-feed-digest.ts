@@ -107,7 +107,7 @@ import { escapeRegExp } from '../../../../shared/country-headline-match';
 import COUNTRY_REGIONS from '../../../../scripts/shared/iso2-to-region.json';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey, stripAttributionSuffix } from '../../../../shared/story-identity.js';
 // @ts-expect-error — JS module, no declaration file
-import { STORY_ALIAS_PUBLISH_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
+import { STORY_ALIAS_PUBLISH_SCRIPT, STORY_ALIAS_SINGLETONS_SCRIPT } from '../../../../shared/story-alias-publish-script.mjs';
 import { decodeFeedEntry, encodeFeedEntry } from '../../../../scripts/shared/rss-feed-codec.mjs';
 import { RSS_FEED_RENEW_SCRIPT } from '../../../../shared/rss-feed-renew-script.mjs';
 import { classifyOpinion } from '../../../_shared/opinion-classifier.js';
@@ -2893,6 +2893,42 @@ function chunkRedisCommands(
   return chunks;
 }
 
+// Build the entire plan before sending any EVAL. Even a late oversized
+// cohort must defer the whole publication. Keep the original group order.
+function storyAliasCommands(groups: Map<string, Set<string>>, token: string): Array<Array<string | number>> | null {
+  const commands: Array<Array<string | number>> = [];
+  const singletonKeys: string[] = [];
+  const canonicals: string[] = [];
+  function append(keys: string[], hashes: string[]): void {
+    commands.push([
+      'EVAL', hashes.length === 1 ? STORY_ALIAS_PUBLISH_SCRIPT : STORY_ALIAS_SINGLETONS_SCRIPT,
+      String(keys.length + 1), STORY_ALIAS_PUBLICATION_LOCK_KEY, ...keys, token, ...hashes, String(STORY_TTL),
+    ]);
+  }
+  function flushSingletons(): void {
+    if (singletonKeys.length) append(singletonKeys, canonicals);
+    singletonKeys.length = 0;
+    canonicals.length = 0;
+  }
+  for (const [hash, memberHashes] of groups) {
+    if (memberHashes.size > MAX_REDIS_PIPELINE_COMMANDS) {
+      console.warn(`[digest] deferred ${memberHashes.size} story aliases for ${hash.slice(0, 12)}; group exceeds Redis transaction limit`);
+      return null;
+    }
+    const keys = [...memberHashes].map(STORY_ALIAS_KEY);
+    if (keys.length === 1) {
+      singletonKeys.push(keys[0]!);
+      canonicals.push(hash); // Adoption can make the target different from the member.
+      if (singletonKeys.length === 32) flushSingletons();
+    } else {
+      flushSingletons();
+      append(keys, [hash]);
+    }
+  }
+  flushSingletons();
+  return commands;
+}
+
 /**
  * Convert an absolute digest deadline into a Redis request timeout. A caller
  * must not start a request after its deadline, but a short positive remainder
@@ -4578,32 +4614,10 @@ async function writeStoryTracking(
       if (!aliasLockAcquired) {
         console.warn('[digest] story alias publication lease unavailable; preserved live aliases');
       } else {
-        const aliasScriptCommands: Array<Array<string | number>> = [];
-        for (const [hash, memberHashes] of aliasMembersByFinal) {
-          if (memberHashes.size > MAX_REDIS_PIPELINE_COMMANDS) {
-            console.warn(
-              `[digest] deferred ${memberHashes.size} story aliases for ${hash.slice(0, 12)}; group exceeds Redis transaction limit`,
-            );
-            trackingWritesConfirmed = false;
-            break;
-          }
-          const aliasKeys = [...memberHashes].map(STORY_ALIAS_KEY);
-          aliasScriptCommands.push([
-            'EVAL',
-            STORY_ALIAS_PUBLISH_SCRIPT,
-            String(aliasKeys.length + 1),
-            STORY_ALIAS_PUBLICATION_LOCK_KEY,
-            ...aliasKeys,
-            aliasLockToken,
-            hash,
-            String(STORY_TTL),
-          ]);
-        }
-        if (trackingWritesConfirmed) {
-          // One EVAL is one bounded pipeline command even when the script writes
-          // a full alias group. Batch the independent, fenced group scripts so
-          // a high-cardinality digest cannot spend one network round-trip per
-          // story; each EVAL remains atomic on Redis.
+        const aliasScriptCommands = storyAliasCommands(aliasMembersByFinal, aliasLockToken);
+        if (!aliasScriptCommands) {
+          trackingWritesConfirmed = false;
+        } else {
           for (const aliasScriptChunk of chunkRedisCommands(aliasScriptCommands)) {
             const groupTimeoutMs = redisTimeoutForDeadline(deadlineAt);
             if (groupTimeoutMs === undefined) {
@@ -4614,7 +4628,7 @@ async function writeStoryTracking(
             const aliasResults = await runRedisPipeline(aliasScriptChunk, false, groupTimeoutMs);
             if (
               aliasResults.length !== aliasScriptChunk.length
-              || aliasResults.some((result) => result?.result !== 1)
+              || aliasResults.some((result) => result?.result !== 1 || result.error != null)
             ) {
               console.warn('[digest] story alias publication was not confirmed; stopped remaining groups');
               trackingWritesConfirmed = false;

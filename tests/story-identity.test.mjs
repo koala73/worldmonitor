@@ -968,7 +968,7 @@ describe('story key TTL ordering (#4924 external review P2)', () => {
     assert.match(src, /String\(STORY_TTL\)/, 'alias rows persisted with story TTL');
     assert.match(src, /aliasResults\.length !== aliasScriptChunk\.length/,
       'a short alias-script batch response must stop remaining groups');
-    assert.match(src, /aliasResults\.some\(\(result\) => result\?\.result !== 1\)/,
+    assert.match(src, /aliasResults\.some\(\(result\) => result\?\.result !== 1 \|\| result\.error != null\)/,
       'an unconfirmed or stale fenced alias publication must stop remaining groups');
     assert.match(
       src,
