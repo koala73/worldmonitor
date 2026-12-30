@@ -11804,7 +11804,7 @@ function processRawUpstreamMessage(feed, raw, { onFeedError, sendSubscription })
         if (processAisStatic(event.record, feed)) acceptedType = 'static';
         break;
       case 'subscribe':
-        sendSubscription(event.message);
+        for (const message of event.messages) sendSubscription(message);
         return null;
       case 'log':
         console[event.level](`[Relay] ${feed.label} ${event.message}`);

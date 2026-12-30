@@ -11,7 +11,7 @@
 //                             provider speaks first
 //   decode(frame)             one event, or null for a frame to ignore:
 //                               { kind: 'position' | 'static', record }
-//                               { kind: 'subscribe', message }
+//                               { kind: 'subscribe', messages }
 //                               { kind: 'error', message, statusCode? }
 //                               { kind: 'log', level, message }
 //   closeDetail(code)         optional { statusCode, reconnectAfterMs }
@@ -19,7 +19,7 @@
 import { buildAisRecord } from './ais-record.js';
 import {
   PELYR_STREAM_URL,
-  buildPelyrSubscription,
+  buildPelyrSubscriptions,
   createPelyrTranslator,
   pelyrCloseDetail,
   pelyrErrorDetail,
@@ -135,7 +135,7 @@ export function createPelyrDecoder({ testBbox } = {}) {
       // Pelyr speaks first and closes a socket that has not subscribed within 5 s.
       case 'welcome':
         droppedFrames = 0;
-        return { kind: 'subscribe', message: buildPelyrSubscription(testBbox) };
+        return { kind: 'subscribe', messages: buildPelyrSubscriptions(testBbox) };
       case 'subscribed': {
         const notes = Array.isArray(frame.notes)
           ? frame.notes.map((n) => sanitizeLogField(n)).filter(Boolean).slice(0, 10)
