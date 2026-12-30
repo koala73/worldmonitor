@@ -104,6 +104,75 @@ async function measure(model, state, apiKey, fetchFn, budget) {
   return { ...decision, ms: Math.round(performance.now() - started) };
 }
 
+function decisionInput(r, redact) {
+  const title = redact(r.title).sanitized;
+  const snippet = redact(r.summary ?? '').sanitized;
+  const state = [title.slice(0, 500), snippet.slice(0, 240)].filter(Boolean).join('\n');
+  // A street number and name can straddle the field boundary.
+  if (!state || redact(state).redacted) return null;
+  return { state, id: createHash('sha256').update(JSON.stringify([r.reportId, state])).digest('hex') };
+}
+
+// The private reconcile snapshot carries only decisions for still-eligible inputs.
+// A changed input cannot inherit the old decision, even with the same report ID.
+export async function franceConsensus({ reports, previous, locate, redact, loadRevocations,
+  apiKey, fetchFn = fetch, now = Date.now }) {
+  const decisions = new Map();
+  const cache = {};
+  const queue = [];
+  const at = now();
+  const stats = { reused: 0, accepted: 0, rejected: 0, disagreement: 0, failed: 0, deferred: 0 };
+  for (const r of reports) {
+    if (r.authority !== 'local_media' || r.language !== 'fr' || !FRANCE.has(r.source) || r.ingestedAt > at) continue;
+    const canSend = r.ingestedAt >= at - 2 * 3600_000 && (r.expiresAt == null || r.expiresAt > at);
+    if (!canSend && !previous) continue;
+    const input = decisionInput(r, redact);
+    if (!input) continue;
+    const prior = previous?.[input.id];
+    if (!canSend && !prior) continue;
+    const location = locate(r);
+    if (location.precision === 'multi_area'
+      ? location.countryCodes.length !== 1 || location.countryCodes[0] !== 'FR'
+      : location.countryCode !== 'FR' || location.provenance === 'conflicting_evidence') continue;
+    if (prior === 'rules' || (typeof prior === 'string' && Object.hasOwn(criteria, prior))) {
+      cache[input.id] = prior;
+      if (prior !== 'rules') decisions.set(r.reportId, prior);
+      stats.reused++;
+    } else if (canSend) {
+      queue.push({ ...input, r });
+    }
+  }
+  const budgetMs = 20_000;
+  const deadline = performance.now() + budgetMs;
+  const budget = AbortSignal.timeout(budgetMs);
+  let sent = 0;
+  while (queue.length && sent < MAX_RUN && !budget.aborted) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) break;
+    const revoked = await loadRevocations(Math.min(2500, remaining)).catch(() => null);
+    if (!revoked || budget.aborted || performance.now() >= deadline) break;
+    const group = queue.splice(-4);
+    sent += group.length;
+    await Promise.all(group.map(async ({ id, state, r }) => {
+      if (revoked(r.url) || (r.expiresAt != null && r.expiresAt <= now())) return;
+      const [jev, gemini] = await Promise.all([JEV, GEMINI].map(model => measure(model, state, apiKey, fetchFn, budget)));
+      if (jev.error || gemini.error) {
+        stats.failed++;
+      } else if (jev.choice !== gemini.choice) {
+        cache[id] = 'rules';
+        stats.disagreement++;
+      } else {
+        cache[id] = jev.choice;
+        decisions.set(r.reportId, jev.choice);
+        if (jev.choice === 'none') stats.rejected++;
+        else stats.accepted++;
+      }
+    }));
+  }
+  stats.deferred = queue.length;
+  return { cache, decisions, stats };
+}
+
 // Called only after public data and freshness have been committed. No mutation of
 // the tracker or its reports, and no model text, titles or URLs in telemetry.
 export async function runFranceShadow({ reports, results, redis, trial, apiKey, redactPersonalAddress, loadRevocations, fetchFn = fetch, now = Date.now }) {
@@ -115,12 +184,9 @@ export async function runFranceShadow({ reports, results, redis, trial, apiKey, 
       const r = reports[i];
       if (r.language !== 'fr' || !FRANCE.has(r.source) || r.ingestedAt < Math.max(trial.start, at - 2 * 3600_000)
         || r.ingestedAt > at || (r.expiresAt != null && r.expiresAt <= at)) continue;
-      const title = redactPersonalAddress(r.title).sanitized;
-      const snippet = redactPersonalAddress(r.summary ?? '').sanitized;
-      const state = [title.slice(0, 500), snippet.slice(0, 240)].filter(Boolean).join('\n');
-      // A street number and name can straddle the field boundary.
-      if (!state || redactPersonalAddress(state).redacted) continue;
-      const id = createHash('sha256').update(JSON.stringify([r.reportId, state])).digest('hex');
+      const input = decisionInput(r, redactPersonalAddress);
+      if (!input) continue;
+      const { id, state } = input;
       const { inclusion, incidentClass } = results[i].classified;
       candidates.set(id, { state, url: r.url, expiresAt: r.expiresAt, rules: inclusion.included ? incidentClass : 'none' });
     }

@@ -12,6 +12,7 @@ import {
   UsageError,
   VERSION,
   formatOutput,
+  mcpAuthMessage,
   parseArgs,
   planRequest,
   renderListing,
@@ -361,6 +362,20 @@ describe('run', () => {
     assert.equal(code, 1);
     assert.doesNotMatch(io.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/);
     assert.ok(io.err.startsWith('Error: \\u001b]0;pwned\\u0007Invalid \\u202eAPI key.'), io.err);
+  });
+
+  it('trims trailing dots from a rejected-key reason, and stays fast on a long run of dots', () => {
+    const rpc = { method: 'tools/call', params: { name: 'get_country_risk' } };
+    assert.match(mcpAuthMessage(rpc, { message: 'Key a.b revoked...' }, 'key'), /^Error: Key a\.b revoked\. Check/);
+    assert.match(mcpAuthMessage(rpc, { message: '...' }, 'key'), /^Error: API key rejected\. Check/);
+
+    // A dot run that does not end the message took about 3.5 s here when the trim backtracked.
+    const reason = `${'.'.repeat(100_000)}x`;
+    const started = performance.now();
+    const message = mcpAuthMessage(rpc, { message: reason }, 'key');
+    const elapsed = performance.now() - started;
+    assert.ok(message.startsWith(`Error: ${reason}. Check`));
+    assert.ok(elapsed < 1000, `took ${Math.round(elapsed)} ms`);
   });
 
   it('replaces the OAuth sign-in refusal with login and key instructions when no credential was sent', async () => {
