@@ -82,6 +82,7 @@ export async function executeListIncidents(
         accessScope,
         snapshot.revokedUrls,
         snapshot.restrictedIncidentIds,
+        nowMs,
       );
       if (result.matched) {
         matched.push(record);

@@ -5,7 +5,9 @@
 // @ts-expect-error — plain ESM data module shared with Railway seeders under scripts/
 import { EU_PUBLIC_SAFETY_SOURCES as RAW_SOURCES } from '../scripts/shared/eu-public-safety-sources.js';
 
-import { usIncidentSources, type UsIncidentSourceSpec } from '../scripts/shared/us-public-safety-sources.js';
+import { NWS as RAW_NWS, usIncidentSources, type UsIncidentSourceSpec } from '../scripts/shared/us-public-safety-sources.js';
+
+export const NWS: string = RAW_NWS;
 
 export type EuPublicSafetySourceClass =
   | 'official-csirt'

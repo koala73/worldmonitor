@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EU_PUBLIC_SAFETY_SOURCES } from '../shared/eu-public-safety-sources.js';
-import { CBS } from '../shared/us-public-safety-sources.js';
+import { isUsMedia } from '../shared/us-public-safety-sources.js';
 
 const FRANCE = new Set(EU_PUBLIC_SAFETY_SOURCES.filter(s => s.country === 'FR').map(s => s.sourceId));
 const DAY = 86_400_000;
@@ -129,7 +129,7 @@ export async function incidentConsensus({ country = 'FR', reports, previous, loc
   const stats = { reused: 0, accepted: 0, rejected: 0, disagreement: 0, failed: 0, deferred: 0 };
   for (const r of reports) {
     if (r.authority !== 'local_media' || r.ingestedAt > at) continue;
-    if (country === 'US' ? r.language !== 'en' || r.source !== CBS : r.language !== 'fr' || !FRANCE.has(r.source)) continue;
+    if (country === 'US' ? r.language !== 'en' || !isUsMedia(r.source) : r.language !== 'fr' || !FRANCE.has(r.source)) continue;
     const canSend = r.ingestedAt >= at - 2 * 3600_000 && (r.expiresAt == null || r.expiresAt > at);
     if (!canSend && !previous) continue;
     const input = decisionInput(r, redact);
