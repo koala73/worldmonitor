@@ -14,7 +14,7 @@ import {
   publishSnapshotToRedis,
   writeSnapshotFiles,
 } from '../scripts/build-open-data-chokepoints.mjs';
-import handler, { OPEN_DATA_CHOKEPOINT_KEYS } from '../api/open-data-chokepoints.js';
+import handler, { OPEN_DATA_CHOKEPOINT_ARCHIVES } from '../api/open-data-chokepoints.js';
 
 const UPSTASH_URL = 'https://upstash.test';
 const body = JSON.parse(readFileSync(new URL('./fixtures/chokepoints-status-2026-11-02.json', import.meta.url), 'utf8')).body;
@@ -63,8 +63,29 @@ const snapshotOfStore = (store) =>
 
 describe('open data chokepoint Redis archive', () => {
   it('keeps the handler and the publisher on the same keys', () => {
-    assert.equal(OPEN_DATA_CHOKEPOINT_KEYS.index, REDIS_KEYS.index);
-    assert.equal(OPEN_DATA_CHOKEPOINT_KEYS.dayPrefix, REDIS_KEYS.dayPrefix);
+    assert.equal(OPEN_DATA_CHOKEPOINT_ARCHIVES['2'].index, REDIS_KEYS.index);
+    assert.equal(OPEN_DATA_CHOKEPOINT_ARCHIVES['2'].dayPrefix, REDIS_KEYS.dayPrefix);
+  });
+
+  // v2 changed what disruption_score means (#13158), so v2 publishes to its
+  // own keys and v1 stays frozen at its last day.
+  it('publishes v2 to its own keys and leaves the frozen v1 archive unread and unwritten', async () => {
+    assert.deepEqual(
+      { index: REDIS_KEYS.index, dayPrefix: REDIS_KEYS.dayPrefix, seedMeta: REDIS_KEYS.seedMeta, activation: REDIS_KEYS.activation },
+      {
+        index: 'open-data:chokepoints:v2:index',
+        dayPrefix: 'open-data:chokepoints:v2:day:',
+        seedMeta: 'seed-meta:open-data:chokepoints:v2',
+        activation: 'seed-activated:open-data:chokepoints:v2',
+      },
+    );
+    assert.deepEqual(OPEN_DATA_CHOKEPOINT_ARCHIVES['1'], { index: 'open-data:chokepoints:v1:index', dayPrefix: 'open-data:chokepoints:v1:day:' });
+    const upstash = fakeUpstash();
+    const v1Index = JSON.stringify({ schema_version: '1.0.0', dataset: 'worldmonitor-chokepoint-status', latest: '2026-12-29', dates: ['2026-12-29'] });
+    upstash.store.set('open-data:chokepoints:v1:index', v1Index);
+    await publishSnapshotToRedis(upstash.redis, snapshotFor('2026-11-07'));
+    assert.equal(upstash.store.get('open-data:chokepoints:v1:index'), v1Index);
+    assert.deepEqual(JSON.parse(upstash.store.get(REDIS_KEYS.index)).dates, ['2026-11-07']);
   });
 
   it('publishes each day, moves latest forward only, and refuses to rewrite a past day', async () => {
@@ -72,7 +93,7 @@ describe('open data chokepoint Redis archive', () => {
     await publishSnapshotToRedis(upstash.redis, snapshotFor('2026-11-06'));
     await publishSnapshotToRedis(upstash.redis, snapshotFor('2026-11-07'));
     assert.deepEqual(JSON.parse(upstash.store.get(REDIS_KEYS.index)), {
-      schema_version: '1.0.0',
+      schema_version: '2.0.0',
       dataset: 'worldmonitor-chokepoint-status',
       latest: '2026-11-07',
       dates: ['2026-11-06', '2026-11-07'],
@@ -115,6 +136,19 @@ describe('open data chokepoint Redis archive', () => {
     assert.equal(upstash.store.has(`${REDIS_KEYS.dayPrefix}2026-11-07`), false);
   });
 
+  it('refuses to import a file from another schema version or dataset before writing anything', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'open-data-chokepoints-import-v1-'));
+    try {
+      await writeSnapshotFiles(dir, snapshotFor('2026-11-04'));
+      await writeSnapshotFiles(dir, { ...snapshotFor('2026-11-05'), schema_version: '1.0.0' });
+      const upstash = fakeUpstash();
+      await assert.rejects(() => importSnapshotDirToRedis(upstash.redis, dir), /2026-11-05\.json is schema 1\.0\.0 of worldmonitor-chokepoint-status, not 2\.0\.0/);
+      assert.equal(upstash.store.size, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('imports a committed file archive byte for byte and keeps days Redis already holds', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'open-data-chokepoints-import-'));
     try {
@@ -142,8 +176,8 @@ describe('open data chokepoint handler', () => {
   const upstash = fakeUpstash();
   const realFetch = globalThis.fetch;
   const env = { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
-  const get = (file, method = 'GET') =>
-    handler(new Request(`https://www.worldmonitor.app/api/open-data-chokepoints?file=${encodeURIComponent(file)}`, { method }));
+  const get = (file, method = 'GET', version = '2') =>
+    handler(new Request(`https://www.worldmonitor.app/api/open-data-chokepoints?version=${version}&file=${encodeURIComponent(file)}`, { method }));
 
   before(() => {
     process.env.UPSTASH_REDIS_REST_URL = UPSTASH_URL;
@@ -224,14 +258,47 @@ describe('open data chokepoint handler', () => {
     }
   });
 
+  it('serves the frozen v1 archive from the v1 keys only', async () => {
+    const v1 = fakeUpstash();
+    const v1Json = '{"schema_version":"1.0.0"}\n';
+    v1.store.set('open-data:chokepoints:v1:index', JSON.stringify({ schema_version: '1.0.0', latest: '2026-12-29', dates: ['2026-12-29'] }));
+    v1.store.set('open-data:chokepoints:v1:day:2026-12-29', JSON.stringify({ json: v1Json, csv: 'snapshot_date\n' }));
+    globalThis.fetch = v1.fetchImpl;
+    try {
+      for (const file of ['latest.json', '2026-12-29.json']) {
+        const response = await get(file, 'GET', '1');
+        assert.equal(response.status, 200, file);
+        assert.equal(await response.text(), v1Json, file);
+      }
+      assert.equal(JSON.parse(await (await get('index.json', 'GET', '1')).text()).latest, '2026-12-29');
+      for (const file of ['latest.json', '2026-12-29.json', 'index.json']) {
+        assert.equal((await get(file, 'GET', '2')).status, 404, `v2 ${file} must not fall back to v1`);
+      }
+    } finally {
+      globalThis.fetch = upstash.fetchImpl;
+    }
+  });
+
+  it('answers 404 for a dataset version that does not exist', async () => {
+    for (const version of ['', '3', '../1', 'v2']) {
+      assert.equal((await get('latest.json', 'GET', version)).status, 404, version);
+    }
+  });
+
   it('refuses methods other than GET and HEAD', async () => {
     assert.equal((await get('latest.json', 'POST')).status, 405);
   });
 });
 
 describe('open data chokepoint static files', () => {
-  it('commits a schema.json that matches the generator', () => {
-    const committed = readFileSync(new URL('../public/data/v1/chokepoints/schema.json', import.meta.url), 'utf8');
+  it('commits a v2 schema.json that matches the generator', () => {
+    const committed = readFileSync(new URL('../public/data/v2/chokepoints/schema.json', import.meta.url), 'utf8');
     assert.equal(committed, `${JSON.stringify(buildJsonSchema(), null, 2)}\n`);
+  });
+
+  it('keeps the frozen v1 schema.json at version 1.0.0 and its own path', () => {
+    const v1 = JSON.parse(readFileSync(new URL('../public/data/v1/chokepoints/schema.json', import.meta.url), 'utf8'));
+    assert.equal(v1.properties.schema_version.const, '1.0.0');
+    assert.equal(v1.$id, 'https://www.worldmonitor.app/data/v1/chokepoints/schema.json');
   });
 });

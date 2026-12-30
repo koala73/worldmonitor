@@ -425,10 +425,11 @@ const STANDALONE_KEYS = {
   // per-country records sit beside it. Read by the orbital RPCs, not the dashboard.
   orbitalSites: 'orbital:sites:v1',
   orbitalWaterExtent: 'orbital:water-extent:v1',
-  // Public chokepoint status open dataset index (/data/v1/chokepoints/), published
+  // Public chokepoint status open dataset index (/data/v2/chokepoints/), published
   // daily by .github/workflows/open-data-chokepoints.yml. Read only by
-  // api/open-data-chokepoints.js, never by the dashboard.
-  openDataChokepoints: 'open-data:chokepoints:v1:index',
+  // api/open-data-chokepoints.js, never by the dashboard. v1 is frozen and has
+  // no publisher, so it is not checked (#13158).
+  openDataChokepoints: 'open-data:chokepoints:v2:index',
   sanctionsChanges: 'sanctions:changes:v1',
   // NVD CVE reference store for the CISA KEV subset (#6229). Seeded daily by
   // scripts/seed-cve-reference.mjs; no dashboard consumer yet, so it is
@@ -1242,10 +1243,12 @@ const SEED_META = {
   newsFeedHealth:   { key: 'seed-meta:news:feed-health',        maxStaleMin: 2880 },
   newsRecallBenchmark: { key: 'seed-meta:news:recall-benchmark', maxStaleMin: 2880 },
   // Daily GH Actions publisher at 06:23 UTC; 2880 = 2x, so one fully missed day alarms.
+  // v2 has its own markers so the empty v2 index reads as pending, not as a
+  // dead publisher, until the first v2 publish (#13158).
   openDataChokepoints: {
-    key: 'seed-meta:open-data:chokepoints', maxStaleMin: 2880,
-    activationKey: 'seed-activated:open-data:chokepoints',
-    cutover: { mode: 'activation-marker', fromKey: null, issue: 10284, activationKey: 'seed-activated:open-data:chokepoints' },
+    key: 'seed-meta:open-data:chokepoints:v2', maxStaleMin: 2880,
+    activationKey: 'seed-activated:open-data:chokepoints:v2',
+    cutover: { mode: 'activation-marker', fromKey: 'seed-meta:open-data:chokepoints', issue: 13158, activationKey: 'seed-activated:open-data:chokepoints:v2' },
   },
   marketQuotes:     { key: 'seed-meta:market:stocks',         maxStaleMin: 30 },
   // #6235: the country-index RPC is seeded for every serviceable country in the

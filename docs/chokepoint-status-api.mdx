@@ -7,7 +7,7 @@ Fetch live or daily shipping chokepoint disruption status for 13 major maritime 
 
 ## 1. Zero-key TypeScript tool (CC BY 4.0 daily open dataset)
 
-Start immediately with **no API key, no account, and CORS enabled (`*`)** using the daily CC BY 4.0 open dataset ([dataset README & schema](https://www.worldmonitor.app/data/v1/chokepoints/README.md)):
+Start immediately with **no API key, no account, and CORS enabled (`*`)** using the daily CC BY 4.0 open dataset ([dataset README & schema](https://www.worldmonitor.app/data/v2/chokepoints/README.md)):
 
 ```ts
 export interface ChokepointRow {
@@ -25,7 +25,7 @@ export interface ChokepointRow {
 }
 
 export async function getChokepointStatusOpenData(chokepointId?: string) {
-  const res = await fetch('https://www.worldmonitor.app/data/v1/chokepoints/latest.json', {
+  const res = await fetch('https://www.worldmonitor.app/data/v2/chokepoints/latest.json', {
     headers: { 'User-Agent': 'chokepoint-agent-tool/1.0 (+https://example.com)' },
     signal: AbortSignal.timeout(10_000),
   });
@@ -48,10 +48,10 @@ export async function getChokepointStatusOpenData(chokepointId?: string) {
 
 Prefer CSV or dated history? Every UTC day is published alongside `latest.json`:
 
-- Latest JSON: `https://www.worldmonitor.app/data/v1/chokepoints/latest.json`
-- Latest CSV: `https://www.worldmonitor.app/data/v1/chokepoints/latest.csv`
-- Date index: `https://www.worldmonitor.app/data/v1/chokepoints/index.json`
-- JSON Schema: `https://www.worldmonitor.app/data/v1/chokepoints/schema.json`
+- Latest JSON: `https://www.worldmonitor.app/data/v2/chokepoints/latest.json`
+- Latest CSV: `https://www.worldmonitor.app/data/v2/chokepoints/latest.csv`
+- Date index: `https://www.worldmonitor.app/data/v2/chokepoints/index.json`
+- JSON Schema: `https://www.worldmonitor.app/data/v2/chokepoints/schema.json`
 
 ## 2. Live 5-minute REST API and sandbox fixture
 
@@ -87,4 +87,4 @@ If your agent speaks MCP, connect `https://worldmonitor.app/mcp` and call `get_c
 ## World Monitor vs IMF PortWatch directly
 
 - **Use IMF PortWatch directly** when you need all 28 global chokepoints (plus PortWatch's broader catalog of thousands of ports) and bulk historical transit time series from the original IMF + Oxford source (note: PortWatch daily transit counts publish with a lag of roughly 7–9 days).
-- **Use World Monitor** when your agent needs the 13 highest-impact strategic chokepoints fused with intraday AIS crossings (`aisstream.io`), active NGA navigational warnings, war-risk tiers, and a 0–100 composite disruption score — either keyless via the daily CC BY 4.0 dataset or intraday via REST/MCP.
+- **Use World Monitor** when your agent needs the 13 highest-impact strategic chokepoints fused with intraday AIS crossings (Pelyr), active NGA navigational warnings, war-risk tiers, and a 0–100 composite disruption score — either keyless via the daily CC BY 4.0 dataset or intraday via REST/MCP.
