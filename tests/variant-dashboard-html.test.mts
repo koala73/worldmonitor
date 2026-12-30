@@ -277,4 +277,11 @@ describe('renderVariantDashboardHtml (#4996)', () => {
   it('names output files after the variant', () => {
     assert.equal(variantDashboardFileName('tech'), 'dashboard-tech.html');
   });
+
+  it('keeps the shell brief marker for the edge function to replace', () => {
+    const withMarker = fixture.replace('</body>', '<!--wm-shell-brief-->\n  </body>');
+    for (const variant of WEB_DASHBOARD_VARIANTS) {
+      assert.equal(renderVariantDashboardHtml(withMarker, variant).split('<!--wm-shell-brief-->').length, 2, variant);
+    }
+  });
 });
