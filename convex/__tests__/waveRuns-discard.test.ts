@@ -135,8 +135,78 @@ describe("discard never makes emailed recipients eligible again", () => {
     });
     const before = await state(t);
     await expect(t.mutation(internal.broadcast.waveRuns.discardWaveRun, { runId, reason: "test" })).rejects.toThrow(/discard/i);
-    expect(await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, {})).toEqual([]);
+    expect(await t.query(internal.broadcast.waveRuns._listFailedWaveRunsForCleanup, { cursor: null })).toMatchObject({ runIds: [] });
     expect(await t.mutation(internal.broadcast.waveRuns._cleanupDiscardedWavePickedContacts, { runId })).toEqual({ deleted: 0, unstamped: 0, hasMore: false });
     expect(await state(t)).toEqual(before);
+  });
+});
+
+// The daily cron is the safety net for a failed run the operator forgot to
+// discard. Failed runs share one index key and never leave it, so the scan has
+// to get past the ones it can do nothing for: runs that failed after their
+// broadcast was created, and runs an earlier tick already cleaned.
+describe("the daily cleanup scan is not starved by older failed runs", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+  const DAY = 24 * 60 * 60 * 1000;
+  const cleanup = internal.broadcast.waveRuns.cleanupDiscardedWavePickedContactsAction;
+
+  type Run = { runId: string; ageMs: number; failureSubstatus: string; broadcastId?: string };
+
+  /** Failed runs, oldest first, each with one picked contact left to clean. */
+  async function seedFailedRuns(runs: Run[]) {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (const { runId, ageMs, ...failure } of runs) {
+        await ctx.db.insert("waveRuns", {
+          runId, waveLabel: `wave-${runId}`,
+          requestedCount: 1, batchSize: 1, totalCount: 1, underfilled: false,
+          pushedCount: 0, failedCount: 1, status: "failed",
+          createdAt: Date.now() - ageMs, updatedAt: Date.now() - ageMs,
+          ...failure,
+        });
+        await ctx.db.insert("wavePickedContacts", {
+          runId, normalizedEmail: `${runId}@example.com`, status: "failed",
+        });
+      }
+    });
+    return t;
+  }
+
+  const many = (count: number, make: (i: number) => Omit<Run, "ageMs">): Run[] =>
+    Array.from({ length: count }, (_, i) => ({ ...make(i), ageMs: 10 * DAY }));
+
+  const hasContacts = (t: Awaited<ReturnType<typeof seedFailedRuns>>, runId: string) =>
+    t.run(async (ctx) => (await ctx.db.query("wavePickedContacts")
+      .withIndex("by_runId", (q) => q.eq("runId", runId)).first()) !== null);
+
+  test("a cleanable run is reached past more than one page of uncleanable ones", async () => {
+    const t = await seedFailedRuns([
+      ...many(250, (i) => ({
+        runId: `blocker-${i}`, broadcastId: `broadcast-${i}`, failureSubstatus: "send-broadcast-failed",
+      })),
+      { runId: "forgotten-run", ageMs: 2 * DAY, failureSubstatus: "persist-failed" },
+    ]);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 1 });
+    expect(await hasContacts(t, "forgotten-run")).toBe(false);
+    expect(await hasContacts(t, "blocker-0")).toBe(true);
+  });
+
+  test("one tick cleans at most 100 runs, and the next one moves on to newer work", async () => {
+    const t = await seedFailedRuns([
+      ...many(100, (i) => ({ runId: `old-${i}`, failureSubstatus: "persist-failed" })),
+      { runId: "forgotten-run", ageMs: 2 * DAY, failureSubstatus: "persist-failed" },
+    ]);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 100 });
+    expect(await hasContacts(t, "forgotten-run")).toBe(true);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 1 });
+    expect(await hasContacts(t, "forgotten-run")).toBe(false);
+  });
+
+  test("a run inside the 24h window is still left alone", async () => {
+    const t = await seedFailedRuns([{ runId: "recent", ageMs: 60 * 1000, failureSubstatus: "persist-failed" }]);
+    expect(await t.action(cleanup, {})).toMatchObject({ deleted: 0 });
+    expect(await hasContacts(t, "recent")).toBe(true);
   });
 });

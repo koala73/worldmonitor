@@ -2,14 +2,6 @@ import { withoutNonThreatIdioms } from '../../../../shared/threat-keyword-classi
 
 export type ThreatLevel = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
-export const SEVERITY_VALUES: Record<ThreatLevel, number> = {
-  critical: 100,
-  high: 75,
-  medium: 50,
-  low: 25,
-  info: 0,
-};
-
 export type EventCategory =
   | 'conflict' | 'protest' | 'disaster' | 'diplomatic' | 'economic'
   | 'terrorism' | 'cyber' | 'health' | 'environmental' | 'military'
@@ -191,6 +183,12 @@ const EXCLUSIONS = [
   'vacation', 'travel tips', 'life hack', 'self-care', 'wellness',
 ];
 
+// Whole-word match with an optional plural, so "sports" does not fire inside
+// "transports" or "dating" inside "consolidating".
+const EXCLUSION_RE = new RegExp(
+  `\\b(?:${EXCLUSIONS.map(ex => ex.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/y$/, '(?:y|ie)')).join('|')})(?:e?s)?\\b`,
+);
+
 const SHORT_KEYWORDS = new Set([
   'war', 'coup', 'ban', 'vote', 'riot', 'riots', 'hack', 'talks', 'ipo', 'gdp',
   'virus', 'disease', 'flood',
@@ -348,7 +346,7 @@ export function hasHistoricalMarker(title: string, nowMs: number = Date.now()): 
 export function classifyByKeyword(title: string, variant?: string): ClassificationResult {
   const lower = withoutNonThreatIdioms(title.toLowerCase());
 
-  if (EXCLUSIONS.some(ex => lower.includes(ex))) {
+  if (EXCLUSION_RE.test(lower)) {
     return { level: 'info', category: 'general', confidence: 0.3, source: 'keyword' };
   }
 

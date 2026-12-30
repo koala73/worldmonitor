@@ -14,7 +14,7 @@ import { feature } from 'topojson-client';
 const BOUNDARIES = { countries: Object.fromEntries(feature(densityTopology, densityTopology.objects.countries).features.map(({properties, geometry}) => [properties.code, geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates])) };
 import { resolveCountryCode } from '../shared/country-code-resolve.ts';
 import { getPopulationExposure } from '../server/worldmonitor/displacement/v1/get-population-exposure.ts';
-import { enrichEventsWithExposure, exposureEventCountry } from '../src/services/population-exposure.ts';
+import { enrichEventsWithExposure, exposureEventCountry, formatPopulation } from '../src/services/population-exposure.ts';
 import { normalizeAcledProtestEvents } from '../scripts/seed-unrest-events.mjs';
 import ucdpCandidate from '../scripts/shared/ucdp-candidate.cjs';
 import {
@@ -347,5 +347,17 @@ describe('exposure country attribution', () => {
       lat: 31.52, lon: 34.45, hasPreciseLocation: true,
     });
     assert.equal(country, 'PS');
+  });
+});
+
+describe('formatPopulation unit boundaries', () => {
+  it('picks the unit after rounding', () => {
+    assert.equal(formatPopulation(999), '999');
+    assert.equal(formatPopulation(1_000), '1K');
+    assert.equal(formatPopulation(999_499), '999K');
+    assert.equal(formatPopulation(999_500), '1.0M');
+    assert.equal(formatPopulation(999_600), '1.0M');
+    assert.equal(formatPopulation(1_000_000), '1.0M');
+    assert.equal(formatPopulation(1_049_999), '1.0M');
   });
 });
