@@ -32,6 +32,7 @@
     "yaml": "^2.8.3"
   },
   "overrides": {
+    "domutils": "4.1.0",
     "deepmerge": "$deepmerge",
     "fast-xml-parser": "$fast-xml-parser",
     "uuid@8": "11.1.1",
