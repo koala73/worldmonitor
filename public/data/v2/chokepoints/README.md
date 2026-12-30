@@ -39,7 +39,7 @@ Concatenate dated CSV files to build a time series. Every file starts with the s
 
 One snapshot per UTC day, built from the public `GetChokepointStatus` endpoint (`https://www.worldmonitor.app/api/supply-chain/v1/get-chokepoint-status`). The generator is `scripts/build-open-data-chokepoints.mjs` in the [worldmonitor repository](https://github.com/koala73/worldmonitor). The GitHub Actions workflow `open-data-chokepoints.yml` runs daily at 06:23 UTC, builds that day's files, and publishes them to the WorldMonitor open-data archive, which serves every path below `/data/v2/chokepoints/` except `README.md` and `schema.json`. No pull request or deploy sits in between. A day whose run failed has no dated file, and the WorldMonitor health endpoint alarms after 48 hours without a publish.
 
-Version 2 starts with the first daily run after the disruption score stopped counting AIS congestion. Earlier days are in version 1 (see "Version history"); they were not rebuilt, because the endpoint keeps no past scores to rebuild them from.
+Version 2 starts with the first daily run after the disruption score stopped counting AIS congestion. Earlier days are in version 1 (see "Version history") and were not rebuilt: every version 2 file holds scores the endpoint computed under the new rule on that day.
 
 ## Schema
 
