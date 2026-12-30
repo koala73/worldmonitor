@@ -6572,7 +6572,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
       accepted.push({ title: chunk[idx], level: entry.l, category: entry.c });
     }
     // A follow-up to an earlier event is `high` by the prompt's own rule. Corrected
-    // here, before the label is stored, so alerts, the dashboard and the brief agree.
+    // here, before the label is stored, so every reader of the row gets `high`. The
+    // digest ignores the row for its own critical keywords ("invasion", "coup").
     // Titles from feeds in other languages never page, so they are not asked about.
     const followUps = await findFollowUps(accepted
       .filter((e) => e.level === 'critical' && !allTitles.get(e.title)?.otherLanguage)
