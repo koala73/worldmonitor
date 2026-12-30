@@ -649,7 +649,10 @@ export function classifyReport(
     // A prior conviction can describe a suspect in a new incident. Keep
     // other court actions in the headline eligible for the follow-up rule.
     (localizedText.language === 'en' && ENGLISH_COURT_FOLLOWUP_RE.test(
-      title.replace(/\bpreviously convicted\b(?=[^.!?]*\b(?:arrested|detained|wanted|injured|killed|shot)\b)/g, ''),
+      title.replace(
+        /\b(?:previously )?convicted (?:of|for) (?:(?!(?:that|who|which|in|for|after|during|and|with|left|sentenced)\b)[a-z-]+ ){1,5}(?=(?:was |is |now )?(?:arrested|detained|wanted|injured|killed|shot)\b)/g,
+        '',
+      ),
     )) ||
     FRENCH_FOLLOWUP_RE.test(title) ||
     (!targetedLifecycle && isFrenchTrialFollowup(title)) ||
