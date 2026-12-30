@@ -159,11 +159,32 @@ const CLOUD_PREFS_REQUEST_TIMEOUT_MS = 15_000;
 // Schema 9 (#7748): keep the new curated regional desks opt-in for returners.
 // Schema 10 (#10102/#10103): German RSS defaults only for German UI language.
 let _migrations: ReturnType<typeof buildMigrations> | null = null;
-let _regionalRolloutTargets: ReturnType<typeof buildRegionalFeedRolloutMigrationTargets> | null = null;
+let _regionalRolloutTargets: {
+  disabledFeeds: string;
+  targets: ReturnType<typeof buildRegionalFeedRolloutMigrationTargets>;
+} | null = null;
 
-function getRegionalRolloutTargets(): ReturnType<typeof buildRegionalFeedRolloutMigrationTargets> {
-  _regionalRolloutTargets ??= buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES);
-  return _regionalRolloutTargets;
+/**
+ * Schema-5 targets for the disabled-feeds list in `data`. They hold only for
+ * that exact list, so the cache is keyed by it: another account or an edited
+ * list gets its own.
+ */
+function getRegionalRolloutTargets(
+  data: Record<string, unknown>,
+): ReturnType<typeof buildRegionalFeedRolloutMigrationTargets> {
+  const disabledFeeds = data['worldmonitor-disabled-feeds'];
+  if (typeof disabledFeeds !== 'string') return [];
+  if (_regionalRolloutTargets?.disabledFeeds !== disabledFeeds) {
+    let names: unknown;
+    try { names = JSON.parse(disabledFeeds); } catch { return []; }
+    // Step 5 leaves a list with a non-string entry alone, so it has no targets.
+    if (!Array.isArray(names) || names.some((name) => typeof name !== 'string')) return [];
+    _regionalRolloutTargets = {
+      disabledFeeds,
+      targets: buildRegionalFeedRolloutMigrationTargets(FREE_MAX_SOURCES, undefined, new Set(names)),
+    };
+  }
+  return _regionalRolloutTargets.targets;
 }
 
 /** Cache migration configuration while keeping the German-default locale lookup dynamic. */
@@ -189,7 +210,7 @@ function getMigrations(): ReturnType<typeof buildMigrations> {
       legacyDisabledStates: buildPreStrategicDefaultDisabledStates(FREE_MAX_SOURCES),
     },
     regionalRollout: {
-      targets: getRegionalRolloutTargets(),
+      targets: getRegionalRolloutTargets,
     },
     canadaArctic: {
       optInSources: CANADA_ARCTIC_OPT_IN_SOURCES,
@@ -945,7 +966,7 @@ function applyMigrationsWithSchemaVersion(
     migrations,
     (version, migrationData) => (
       version === 5
-      && isRegionalFeedRolloutMigrationAmbiguous(migrationData, getRegionalRolloutTargets())
+      && isRegionalFeedRolloutMigrationAmbiguous(migrationData, getRegionalRolloutTargets(migrationData))
     ),
     true,
   );

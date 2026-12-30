@@ -109,7 +109,7 @@ describe('the app side of a popup compare', () => {
     const detail = { point: { lat: 50.45, lon: 30.52 }, anchor: { kind: 'report' as const, timeMs: NOW - DAY }, pair };
     window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail }));
     await vi.dynamicImportSettled();
-    expect(gate.openCompare).toHaveBeenCalledWith(detail);
+    expect(gate.openCompare).toHaveBeenCalledWith(detail, expect.any(Function));
     stop();
     gate.openCompare.mockClear();
     window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail }));

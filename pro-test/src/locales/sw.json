@@ -10,6 +10,8 @@
     "headerSubtitle": "Kutoka kwa ufuatiliaji halisi wa wakati hadi mahitaji kamili ya ujumbe. Chagua kiwango kinachofaa jukumu lako.",
     "billingMonthly": "Kila Mwezi",
     "billingAnnual": "Kila Mwaka",
+    "copyPlanLink": "Nakili kiungo cha mpango",
+    "linkCopied": "Kiungo kimenakiliwa",
     "saveAnnual": "Okoa 25%",
     "mostPopular": "Maadhimisho Mengi",
     "axisPersonal": "Binafsi",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Kwa wajenzi & wakalishi wa AI",
       "title": "Ninajenga vipi kwenye World Monitor kutoka kwenye stack yangu?",
-      "sub": "Kila kitu kwenye ramani pia ni API. Iunganishe na Claude kupitia MCP pamoja na {{mcpTools}} zana za moja kwa moja, ita endpoints za REST kutoka mahali popote, au sakinisha mteja asili wa Python, Ruby, Go, au JavaScript — msimbo wako unatafiti kwa data ya moja kwa moja badala ya kumbukumbu za data ya mafunzo. Akaunti ya bure inapata hadi simu 5 za MCP zilizohifadhiwa kwa siku. Pro inaongeza kikomo na kufungua zana za data ya moja kwa moja, kuanzia ${{proMonthlyPrice}}/mwezi.",
+      "sub": "Unganisha Claude na zana {{mcpTools}} za MCP. Chagua Pro kwa utafiti binafsi au Pro Business kwa kazi za wateja au mwajiri wako. Akaunti ya bure inapata hadi simu 5 za MCP zilizohifadhiwa kwa siku. Pro inaongeza kikomo na kufungua zana za data ya moja kwa moja, kuanzia ${{proMonthlyPrice}}/mwezi.",
       "b1": "{{mcpTools}} zana za MCP — alama za hatari, njia zenye kizuizi, migogoro, soko, muhtasari",
       "b2": "REST API iliyoandaliwa — kielezo kimoja cha OpenAPI 3.1, ufunguo mmoja",
       "b3": "SDKs rasmi kwenye npm, PyPI, RubyGems, na Go — hakuna utegemezi, MCP kwanza",
@@ -579,7 +581,7 @@
       "termQuery": "Je, umaalamo wetu wa Bahari ya Nyekundu unabadilika kwa njia mbaya wiki hii?",
       "termAnswer": "Hesabu ya utoaji hupungua wiki mwaka; kiwango cha hatari ya vita kirefu; anomalies mbili za ukosefu wiki iliyopita 48 saa.",
       "termDocs": "Angalia kumbukumbu kamili ya zana →",
-      "promise": "Ufunguo mmoja. Zana za MCP. REST API kamili. Wateja walio na asili ya lugha.",
+      "promise": "Funguo za API za maombi ya REST na SDK zinapatikana kuanzia mpango wa API Starter.",
       "resources": {
         "title": "Chagua mahali pa kuingia",
         "briefing": "Muhtasari wa wakala",

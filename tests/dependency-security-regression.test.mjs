@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -93,25 +93,21 @@ const patchedLocks = [
   ['shell-quote', '1.11.0', npmLockVersions, '../package-lock.json'],
   ['shell-quote', '1.11.0', npmLockVersions, '../pro-test/package-lock.json'],
   ['shell-quote', '1.11.0', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
-  ['hono', '4.13.11', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
+  ['hono', '4.13.26', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
+  ['mysql2', '3.25.0', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
   ['effect', '3.22.1', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
   ['markdown-it', '14.3.3', npmLockVersions, '../package-lock.json'],
   ['@vitest/mocker', '4.1.12', npmLockVersions, '../package-lock.json'],
   ['@vitest/mocker', '4.1.12', npmLockVersions, '../consumer-prices-core/package-lock.json'],
-  ['simple-git', '4.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['@simple-git/argv-parser', '2.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['adm-zip', '0.6.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['tar', '8.0.2', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['tmp', '0.2.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['sigstore', '4.1.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['@sigstore/core', '3.2.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['yeoman-environment', '6.0.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  ['tmp', '0.2.7', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['serialize-javascript', '7.0.5', npmLockVersions, '../integrations/zapier/package-lock.json'],
-  ['postcss-selector-parser', '7.1.6', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['fast-uri', '3.1.9', npmLockVersions, '../package-lock.json'],
   ['fast-uri', '3.1.9', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
   ['undici', '7.30.1', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
   ['undici', '7.30.1', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
+  // GHSA-f27v-pv5m-c5g6 (CVE-2026-93750): `Vary: *` responses reused across requests.
+  ['http-cache-semantics', '4.3.0', npmLockVersions, '../blog-site/package-lock.json'],
 ];
 
 for (const [name, patched, versionsOf, path] of patchedLocks) {
@@ -128,7 +124,6 @@ const vulnerableRanges = [
   // GHSA-ghv9-86vm-4v8m and GHSA-w3gc-668g-rf8f: Windows batch-file command injection.
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../package-lock.json'],
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../pro-test/package-lock.json'],
-  ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
   // GHSA-qxr8-q827-836c: unbounded brace expansion in `ignore` patterns.
   ['glob', '>=13.0.5 <14.0.6', npmLockVersions, '../package-lock.json'],
@@ -138,6 +133,10 @@ const vulnerableRanges = [
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../pro-test/package-lock.json'],
   ['minimatch', '>=7.4.0 <=11.0.7', npmLockVersions, '../integrations/zapier/package-lock.json'],
+  // GHSA-p9q2-3w37-w9wr (CVE-2026-162207): minimatch slow pattern compilation in mergeRows.
+  ['minimatch', '>=11.0.0 <11.0.25', npmLockVersions, '../package-lock.json'],
+  ['minimatch', '>=11.0.0 <11.0.25', npmLockVersions, '../pro-test/package-lock.json'],
+  ['minimatch', '>=11.0.0 <11.0.25', npmLockVersions, '../integrations/zapier/package-lock.json'],
   // GHSA-p4f5-76q4-ffq7 (CVE-2026-140097): Vite network-exposed dev server RCE.
   ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../package-lock.json'],
   ['vite', '>=4.0.0 <6.4.6 || >=7.0.0 <7.3.8 || >=8.0.0 <8.1.7 || >=8.2.0 <8.2.5 || >=8.3.0 <8.3.7', npmLockVersions, '../pro-test/package-lock.json'],
@@ -161,6 +160,31 @@ for (const [name, vulnerable, versionsOf, path] of vulnerableRanges) {
     for (const version of versions) assert.ok(!semver.satisfies(version, vulnerable), `${name}@${version}`);
   });
 }
+
+// An override can hold brace-expansion below the range minimatch declares, and npm reports no error.
+for (const path of ['../package-lock.json', '../pro-test/package-lock.json', '../integrations/zapier/package-lock.json']) {
+  it(`${path.slice(3)} gives minimatch 11 a brace-expansion it supports`, () => {
+    const { packages } = JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+    const copies = Object.entries(packages).filter(([key, entry]) => key.endsWith('node_modules/minimatch') && semver.major(entry.version) === 11);
+    assert.ok(copies.length > 0);
+    for (const [key, entry] of copies) {
+      let dir = key;
+      while (dir && !packages[`${dir}/node_modules/brace-expansion`]) dir = dir.slice(0, Math.max(0, dir.lastIndexOf('/node_modules/')));
+      const { version } = packages[`${dir ? `${dir}/` : ''}node_modules/brace-expansion`];
+      assert.ok(semver.satisfies(version, entry.dependencies['brace-expansion']), `${key} gets ${version}`);
+    }
+  });
+}
+
+// http-cache-semantics 4.3.0 can give restricted responses a longer lifetime than
+// the backport it replaced. Astro reads that lifetime only for allowed remote images.
+// Import the config, not its text, so settings from another module count too.
+const blogInstalled = existsSync(new URL('../blog-site/node_modules/astro/package.json', import.meta.url));
+it('the blog allows no remote image hosts', { skip: !blogInstalled }, async () => {
+  const { default: config } = await import('../blog-site/astro.config.mjs');
+  const { domains = [], remotePatterns = [] } = config.image ?? {};
+  assert.deepEqual([...domains, ...remotePatterns], [], 'review docs/security/dependency-dispositions-2026-10-02.md first');
+});
 
 it('shell-quote rejects a line terminator after a comment token', () => {
   const { quote } = require('shell-quote');

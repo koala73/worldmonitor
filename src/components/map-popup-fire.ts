@@ -62,10 +62,22 @@ export function renderFireDetectionPopup(fire: FireDetectionPopupData): string {
 
 const mosaicNote = (text: string) => `<span class="popup-imagery-status">${escapeHtml(text)}</span>`;
 
+let cachedFireDayTag = '';
+let cachedFireDayFmt: Intl.DateTimeFormat | null = null;
+
 /** An ISO date (a UTC day) as the user's locale writes it. */
-const formatDay = (isoDate: string) => new Intl.DateTimeFormat(getCurrentLanguageTag(), {
-  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-}).format(Date.parse(`${isoDate}T00:00:00Z`));
+const formatDay = (isoDate: string): string => {
+  const ms = Date.parse(`${isoDate}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return isoDate;
+  const tag = getCurrentLanguageTag();
+  if (tag !== cachedFireDayTag || !cachedFireDayFmt) {
+    cachedFireDayTag = tag;
+    cachedFireDayFmt = new Intl.DateTimeFormat(tag, {
+      day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+    });
+  }
+  return cachedFireDayFmt.format(ms);
+};
 
 function mosaicNoneText(mosaic: Extract<FireMosaic, { status: 'none' }>): string {
   return mosaic.reason === 'no-layer'

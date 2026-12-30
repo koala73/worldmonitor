@@ -114,6 +114,21 @@ test('relay: credentialed R4 and Pro routes are never storable by a shared cache
   }
 });
 
+// Ship positions (MMSI with coordinates) are licensed for World Monitor's own
+// apps only (#11665), so a reply carrying them must never sit in Cloudflare's
+// URL-keyed cache where a caller without the relay secret could read it. The
+// counts-only snapshot carries density and disruptions and may stay cacheable.
+test('relay: AIS snapshot replies with ship positions are never storable by a shared cache', async (t) => {
+  const { port } = await startRelay(t);
+
+  for (const path of ['/ais/snapshot?candidates=true', '/ais/snapshot?candidates=true&tankers=true', '/ais/snapshot?candidates=false&tankers=true&bbox=20,50,30,60']) {
+    assertNotSharedCacheable(await get(port, path), path);
+  }
+  const counts = await get(port, '/ais/snapshot?candidates=false');
+  assert.equal(counts.status, 200);
+  assert.match(String(counts.headers['cdn-cache-control'] ?? ''), /\bpublic\b/, 'the counts-only snapshot keeps its short shared cache');
+});
+
 // Cloudflare stamps its zone browser TTL (30 minutes) on any response that
 // carries no Cache-Control, so a bare 401 or 403 was held by the caller's browser
 // long after the caller fixed its credentials (observed live on /opensky).

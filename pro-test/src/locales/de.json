@@ -250,6 +250,8 @@
     "headerSubtitle": "Von Echtzeit-Überwachung bis zur vollständigen Intelligence-Infrastruktur. Wählen Sie die Stufe, die zu Ihrer Mission passt.",
     "billingMonthly": "Monatlich",
     "billingAnnual": "Jährlich",
+    "copyPlanLink": "Link zum Tarif kopieren",
+    "linkCopied": "Link kopiert",
     "saveAnnual": "Sparen Sie 25%",
     "mostPopular": "Am beliebtesten",
     "promoCodeNote": "Haben Sie einen Promo-Code? Geben Sie ihn beim Checkout ein.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Für Builder & KI-Agenten",
       "title": "Wie baue ich auf World Monitor aus meinem eigenen Stack auf?",
-      "sub": "Alles auf der Karte ist auch eine API. Verbinden Sie sie mit Claude über MCP mit {{mcpTools}} Live-Tools, rufen Sie die REST-Endpoints von überall auf, oder installieren Sie einen nativen Client für Python, Ruby, Go oder JavaScript – Ihr Code recherchiert mit Live-Daten statt mit Trainings-Erinnerungen. Ein kostenloses Konto erhält bis zu 5 gecachte MCP-Aufrufe pro Tag. Pro hebt das Limit an und schaltet Live-Daten-Tools frei, ab {{proMonthlyPrice}}$/Monat.",
+      "sub": "Verbinde Claude mit {{mcpTools}} MCP-Tools. Wähle Pro für private Recherchen oder Pro Business für die Arbeit für Kunden oder Arbeitgeber. Ein kostenloses Konto erhält bis zu 5 gecachte MCP-Aufrufe pro Tag. Pro hebt das Limit an und schaltet Live-Daten-Tools frei, ab {{proMonthlyPrice}}$/Monat.",
       "b1": "{{mcpTools}} MCP-Tools – Risikoscores, Engpässe, Konflikte, Märkte, Lageberichte",
       "b2": "Dokumentierte REST API – eine OpenAPI-3.1-Spezifikation, ein Key",
       "b3": "Offizielle SDKs auf npm, PyPI, RubyGems und Go — nullabhängig, MCP-First",
@@ -579,7 +581,7 @@
       "termQuery": "Verschärft sich unsere Rotes-Meer-Exposition diese Woche?",
       "termAnswer": "Transitzählungen sinken Woche für Woche; Kriegsrisikostufe erhöht; zwei Dichteanomalien in den letzten 48 h.",
       "termDocs": "Vollständige Tool-Referenz anzeigen →",
-      "promise": "Ein Key. MCP-Tools. Eine vollständige REST API. Sprachnative Clients.",
+      "promise": "API-Schlüssel für REST- und SDK-Aufrufe gibt es ab API Starter.",
       "resources": {
         "title": "Wählen Sie Ihren Einstiegspunkt",
         "briefing": "Agent-Briefing",

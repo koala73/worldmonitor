@@ -250,6 +250,8 @@
     "headerSubtitle": "실시간 모니터링부터 완벽한 인텔리전스 인프라까지. 당신의 미션에 맞는 요금제를 선택하세요.",
     "billingMonthly": "월간",
     "billingAnnual": "연간",
+    "copyPlanLink": "요금제 링크 복사",
+    "linkCopied": "링크를 복사했습니다",
     "saveAnnual": "25% 절약",
     "mostPopular": "가장 인기있음",
     "promoCodeNote": "프로모 코드가 있으신가요? 결제 시 입력하세요.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "빌더 & AI 에이전트용",
       "title": "자신의 스택에서 World Monitor를 기반으로 구축하려면 어떻게 하나요?",
-      "sub": "지도의 모든 것은 API로도 사용 가능합니다. MCP를 통해 Claude에 {{mcpTools}}개의 라이브 도구로 연결하거나, 어디서나 REST 엔드포인트를 호출하거나, Python, Ruby, Go, JavaScript용 네이티브 클라이언트를 설치하세요. 코드가 학습 데이터 기억 대신 라이브 데이터로 조사합니다. 무료 계정은 하루 최대 5회의 캐시된 MCP 호출을 받습니다. Pro는 한도를 높이고 라이브 데이터 도구를 열어 주며, ${{proMonthlyPrice}}/월부터 시작합니다.",
+      "sub": "Claude를 MCP 도구 {{mcpTools}}개에 연결하세요. 개인 연구에는 Pro를, 고객이나 회사를 위한 업무에는 Pro Business를 선택하세요. 무료 계정은 하루 최대 5회의 캐시된 MCP 호출을 받습니다. Pro는 한도를 높이고 라이브 데이터 도구를 열어 주며, ${{proMonthlyPrice}}/월부터 시작합니다.",
       "b1": "{{mcpTools}}개 MCP 도구 — 위험 점수, 병목 지점, 분쟁, 시장, 상황 보고",
       "b2": "문서화된 REST API — OpenAPI 3.1 스펙 1개, 키 1개",
       "b3": "npm, PyPI, RubyGems 및 Go의 공식 SDK — 종속성 없음, MCP 우선",
@@ -579,7 +581,7 @@
       "termQuery": "우리의 홍해 노출이 이번 주에 악화되고 있나요?",
       "termAnswer": "주간 통과 수 감소; 전쟁 위험 등급 상향; 지난 48시간 동안 2개의 밀도 이상.",
       "termDocs": "전체 도구 참고 자료 보기 →",
-      "promise": "하나의 키. MCP 도구. 완전한 REST API. 언어별 네이티브 클라이언트.",
+      "promise": "REST 및 SDK 호출용 API 키는 API Starter부터 제공됩니다.",
       "resources": {
         "title": "진입점 선택",
         "briefing": "에이전트 브리핑",

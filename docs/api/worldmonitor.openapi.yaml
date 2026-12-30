@@ -6817,7 +6817,7 @@ paths:
             tags:
                 - DisplacementService
             summary: GetInternalDisplacement
-            description: GetInternalDisplacement returns IOM DTM internally displaced persons by admin-1 region from each operation's latest survey round, filterable by ISO3 country.
+            description: 'GetInternalDisplacement returns IOM DTM IDPs by admin-1 region from each operation''s latest survey round. Points: OCHA COD-AB, © OpenStreetMap contributors, U.S. Department of State, FieldMaps.'
             operationId: GetInternalDisplacement
             parameters:
                 - name: country_code
@@ -23293,22 +23293,14 @@ paths:
                     format: double
                 - name: include_candidates
                   in: query
-                  description: |-
-                    When true, populate VesselSnapshot.candidate_reports with per-vessel
-                     position reports. Clients with no position callbacks should leave this
-                     false to keep responses small.
+                  description: Include candidate vessel positions (apps only; see positions_withheld).
                   required: false
                   example: true
                   schema:
                     type: boolean
                 - name: include_tankers
                   in: query
-                  description: |-
-                    When true, populate VesselSnapshot.tanker_reports with per-vessel
-                     position reports for AIS ship-type 80-89 (tanker class). Used by the
-                     Energy Atlas live-tanker map layer. Stored separately from
-                     candidate_reports (which is military-only) so consumers self-select
-                     via this flag rather than the response field changing meaning.
+                  description: Include tanker positions for AIS ship types 80-89 (apps only).
                   required: false
                   example: true
                   schema:
@@ -23329,13 +23321,10 @@ paths:
                             example:
                                 "dataAvailable": true
                                 "fetchedAt": 1717200000000
+                                "positionsWithheld": true
                                 "snapshot":
                                     "candidateReports":
-                                        - "course": 1
-                                          "heading": 1
-                                          "lat": 40.7128
-                                          "lon": -74.006
-                                          "mmsi": "123456789"
+                                        []
                                     "densityZones":
                                         - "deltaPct": 1.5
                                           "id": "example-id"
@@ -30928,6 +30917,15 @@ paths:
             description: ListImagingSatellites returns the published sensor-profile inventory, current orbit elements for every profiled imaging satellite, and a daily ring of prior elements for computing past passes.
             operationId: ListImagingSatellites
             parameters:
+                - name: profile_id
+                  in: query
+                  description: |-
+                    SensorProfile id to keep, e.g. "icesat-2": profiles, satellites and ring elements of that family only.
+                     Empty returns the whole catalog; an unknown id returns empty lists.
+                  required: false
+                  example: "example-id"
+                  schema:
+                    type: string
                 - name: jmespath
                   in: query
                   description: |-
@@ -35285,13 +35283,15 @@ paths:
                     content:
                         application/json:
                             example:
+                                "aisSources":
+                                    - "example"
                                 "chokepoints":
                                     - "activeWarnings": 1
                                       "affectedRoutes":
                                           - "example"
+                                      "aisCoverageGap": false
                                       "aisDisruptions": 1
                                       "aisSnapshotAvailable": true
-                                      "congestionLevel": "example"
                                 "fetchedAt": "2026-01-15T12:00:00Z"
                                 "upstreamUnavailable": false
                             schema:
@@ -58718,18 +58718,10 @@ components:
                     description: South-west corner longitude of bounding box.
                 includeCandidates:
                     type: boolean
-                    description: |-
-                        When true, populate VesselSnapshot.candidate_reports with per-vessel
-                         position reports. Clients with no position callbacks should leave this
-                         false to keep responses small.
+                    description: Include candidate vessel positions (apps only; see positions_withheld).
                 includeTankers:
                     type: boolean
-                    description: |-
-                        When true, populate VesselSnapshot.tanker_reports with per-vessel
-                         position reports for AIS ship-type 80-89 (tanker class). Used by the
-                         Energy Atlas live-tanker map layer. Stored separately from
-                         candidate_reports (which is military-only) so consumers self-select
-                         via this flag rather than the response field changing meaning.
+                    description: Include tanker positions for AIS ship types 80-89 (apps only).
             description: GetVesselSnapshotRequest specifies filters for the vessel snapshot.
         worldmonitor_maritime_v1_GetVesselSnapshotResponse:
             type: object
@@ -58745,9 +58737,12 @@ components:
                          confirmed absent.. Warning: Values > 2^53 may lose precision in JavaScript
                 dataAvailable:
                     type: boolean
+                    description: True when snapshot is populated; false means degraded (AIS unavailable).
+                positionsWithheld:
+                    type: boolean
                     description: |-
-                        True when snapshot is populated. False means an absent snapshot is
-                         graceful degradation because the relay snapshot is unavailable.
+                        True when requested ship positions were withheld (apps only); counts,
+                         density and disruptions remain.
             description: GetVesselSnapshotResponse contains the vessel traffic snapshot.
         worldmonitor_maritime_v1_VesselSnapshot:
             type: object
@@ -58881,6 +58876,11 @@ components:
                     type: integer
                     format: int32
                     description: Total AIS messages processed in the current session.
+                sources:
+                    type: array
+                    items:
+                        type: string
+                        description: AIS providers with positions in the last 2 h, e.g. "aisstream".
             description: AisSnapshotStatus reports relay health at the time of the snapshot.
         worldmonitor_maritime_v1_SnapshotCandidateReport:
             type: object
@@ -63576,7 +63576,13 @@ components:
             description: One realtime alert delivered to the caller.
         worldmonitor_orbital_v1_ListImagingSatellitesRequest:
             type: object
-            description: 'ListImagingSatellitesRequest takes no filters: the catalog is one small shared document.'
+            properties:
+                profileId:
+                    type: string
+                    description: |-
+                        SensorProfile id to keep, e.g. "icesat-2": profiles, satellites and ring elements of that family only.
+                         Empty returns the whole catalog; an unknown id returns empty lists.
+            description: ListImagingSatellitesRequest asks for the whole catalog, or one sensor family of it.
         worldmonitor_orbital_v1_ListImagingSatellitesResponse:
             type: object
             properties:
@@ -67080,14 +67086,17 @@ components:
                         $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointInfo'
                 fetchedAt:
                     type: string
-                    description: |-
-                        ISO-8601 time the status snapshot was fetched. Empty string with
-                         upstream_unavailable=true means the snapshot is unavailable/degraded.
+                    description: ISO-8601 fetch time; empty only if unavailable (degraded).
                 upstreamUnavailable:
                     type: boolean
                     description: |-
-                        True when upstream seed/relay data is unavailable or partial. When true, an
-                         empty chokepoints array is graceful degradation, not confirmed zero data.
+                        True when upstream data is unavailable or partial; an empty chokepoints
+                         array is then not confirmed zero data.
+                aisSources:
+                    type: array
+                    items:
+                        type: string
+                        description: AIS feeds in the vessel snapshot, e.g. "pelyr".
         worldmonitor_supply_chain_v1_ChokepointInfo:
             type: object
             properties:
@@ -67106,17 +67115,15 @@ components:
                     format: int32
                 status:
                     type: string
-                    description: |-
-                        Traffic-light score badge: green (<20), yellow (20-49), or red (>=50).
-                         Not an operational closure taxonomy.
+                    description: 'Score badge: green (<20), yellow (20-49) or red (>=50), not a closure taxonomy.'
                 activeWarnings:
                     type: integer
                     format: int32
                 congestionLevel:
                     type: string
                     description: |-
-                        AIS-derived congestion level. "normal" is an observed AIS level, not a
-                         default. Empty when ais_snapshot_available is false.
+                        AIS congestion level. "normal" is an observed AIS level, not a default.
+                         Empty when ais_snapshot_available is false.
                 affectedRoutes:
                     type: array
                     items:
@@ -67154,15 +67161,18 @@ components:
                 navigationalWarningsAvailable:
                     type: boolean
                     description: |-
-                        True when the NGA navigational-warning source returned a valid response,
-                         empty list included; a missing value fails closed.
+                        True on a valid NGA warnings response, empty or not; a missing value
+                         fails closed.
                 aisSnapshotAvailable:
                     type: boolean
                     description: |-
-                        True when the AIS snapshot source returned a valid response; owns
-                         ais_disruptions and congestion_level. A missing value fails closed.
+                        True on a valid AIS snapshot with no known gap here; owns ais_disruptions
+                         and congestion_level. A missing value fails closed.
                 liveMonitor:
                     $ref: '#/components/schemas/worldmonitor_supply_chain_v1_ChokepointLiveMonitor'
+                aisCoverageGap:
+                    type: boolean
+                    description: No active AIS feed covers this strait.
         worldmonitor_supply_chain_v1_DirectionalDwt:
             type: object
             properties:
@@ -67211,18 +67221,18 @@ components:
                 dataAvailable:
                     type: boolean
                     description: |-
-                        False when PortWatch returned no history this cycle; wow_change_pct,
-                         history and official_*/baseline_* are then zero-state fill.
+                        False when PortWatch returned no history; wow_change_pct, history and
+                         official_*/baseline_* are then zero fill.
                 todayCountsAvailable:
                     type: boolean
                     description: |-
-                        False when the relay's 24h AIS window held no crossings; today_* are then
-                         unsupplied, not a measured zero.
+                        False when the 24h AIS window held no crossings or ais_coverage_gap is
+                         true; today_* are then unsupplied, not a measured zero.
                 officialLatestDate:
                     type: string
                     description: |-
-                        IMF PortWatch latest published day, YYYY-MM-DD (lag of several days); empty means
-                         withhold official_latest_total and official_avg_7d (absent below 7 days).
+                        IMF PortWatch latest day, YYYY-MM-DD (lags days); empty withholds
+                         official_latest_total and official_avg_7d (absent under 7 days).
                 officialLatestTotal:
                     type: integer
                     format: int32
@@ -67233,8 +67243,8 @@ components:
                     type: number
                     format: double
                     description: |-
-                        Mean daily transits, 12 months ending a year before the seed; 0 means
-                         withhold. baseline_from/to: YYYY-MM-DD bounds, inclusive.
+                        Mean daily transits over 12 months ending a year before the seed; 0
+                         withholds. baseline_from/to: inclusive YYYY-MM-DD bounds.
                 baselineFrom:
                     type: string
                 baselineTo:

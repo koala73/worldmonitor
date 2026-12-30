@@ -46,6 +46,31 @@ async function stubWorldAtlas(page: Page): Promise<void> {
   });
 }
 
+/** CI renders in software, which the support probe rejects. Answer the first probe as a hardware GPU. */
+async function forceDeckRenderer(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    let forcedSupportProbe = false;
+    const rendererInfo = { UNMASKED_RENDERER_WEBGL: 0x9246 };
+
+    HTMLCanvasElement.prototype.getContext = function getContextWithHardwareProbe(
+      this: HTMLCanvasElement,
+      contextId: string,
+      options?: unknown
+    ) {
+      if (contextId === 'webgl2' && !forcedSupportProbe) {
+        forcedSupportProbe = true;
+        return {
+          getExtension: (name: string) => name === 'WEBGL_debug_renderer_info' ? rendererInfo : null,
+          getParameter: (param: number) => param === rendererInfo.UNMASKED_RENDERER_WEBGL ? 'ANGLE Hardware Renderer' : null,
+        } as WebGL2RenderingContext;
+      }
+
+      return Reflect.apply(originalGetContext, this, [contextId, options]);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+}
+
 async function expectCurrentMapRenderer(page: Page): Promise<void> {
   await expect(page.locator('.wm-embed-map')).toHaveClass(/(?:^|\s)(deckgl-mode|globe-mode|svg-mode)(?:\s|$)/);
   const deckCount = await page.locator('.deckgl-map-wrapper').count();
@@ -341,27 +366,7 @@ test.describe('public map embed', () => {
   // tests/dom/embed-data-loader.test.mts owns that rule and this keeps the
   // half that is still a network contract.
   test('drives the DeckGL embed renderer from the composed frame alone', async ({ page }) => {
-    await page.addInitScript(() => {
-      const originalGetContext = HTMLCanvasElement.prototype.getContext;
-      let forcedSupportProbe = false;
-      const rendererInfo = { UNMASKED_RENDERER_WEBGL: 0x9246 };
-
-      HTMLCanvasElement.prototype.getContext = function getContextWithHardwareProbe(
-        this: HTMLCanvasElement,
-        contextId: string,
-        options?: unknown
-      ) {
-        if (contextId === 'webgl2' && !forcedSupportProbe) {
-          forcedSupportProbe = true;
-          return {
-            getExtension: (name: string) => name === 'WEBGL_debug_renderer_info' ? rendererInfo : null,
-            getParameter: (param: number) => param === rendererInfo.UNMASKED_RENDERER_WEBGL ? 'ANGLE Hardware Renderer' : null,
-          } as WebGL2RenderingContext;
-        }
-
-        return Reflect.apply(originalGetContext, this, [contextId, options]);
-      } as typeof HTMLCanvasElement.prototype.getContext;
-    });
+    await forceDeckRenderer(page);
 
     const frameRequests: string[] = [];
     const retiredRequests: string[] = [];
@@ -378,6 +383,47 @@ test.describe('public map embed', () => {
     await expect.poll(() => frameRequests.length).toBeGreaterThan(0);
     expect(retiredRequests).toEqual([]);
     expect(classifyPublicEmbedFrameRequest(frameRequests[0]!)).toEqual(['conflicts']);
+  });
+
+  test('starts the map without the dashboard first-paint delay', async ({ page }) => {
+    await forceDeckRenderer(page);
+    await page.addInitScript(() => {
+      new MutationObserver((_records, observer) => {
+        if (!document.querySelector('.map-renderer-shell')) return;
+        performance.mark('embed-map-shell');
+        observer.disconnect();
+      }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    });
+    await page.goto('/embed?layers=conflicts&center=0,0&zoom=1&theme=dark&variant=full');
+    await expect(page.locator('.wm-embed-map')).toHaveClass(/(?:^|\s)deckgl-mode(?:\s|$)/);
+
+    // Shell to renderer request, so load and GPU time do not count. The
+    // dashboard delay alone is 3,500 ms, so with it this can never pass.
+    const wait = await page.evaluate(() => {
+      const shell = performance.getEntriesByName('embed-map-shell')[0]!.startTime;
+      const renderer = performance.getEntriesByType('resource').find(({ name }) => name.includes('/DeckGLMap'))!.startTime;
+      return renderer - shell;
+    });
+    expect(wait).toBeLessThan(3_400);
+  });
+
+  test('holds an off-screen embed until the reader scrolls to it', async ({ page }) => {
+    await forceDeckRenderer(page);
+    let rendererRequested = false;
+    page.on('request', (request) => { rendererRequested ||= request.url().includes('/DeckGLMap'); });
+    // Same origin on purpose: Chrome pauses animation frames in an off-screen
+    // cross-origin iframe, so that embed never reaches the gate tested here.
+    await page.route('**/embed-host', (route) => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><div style="height:4000px"></div><iframe src="/embed?layers=conflicts&center=0,0&zoom=1" width="800" height="500"></iframe>',
+    }));
+    await page.goto('/embed-host');
+    const map = page.frameLocator('iframe').locator('.wm-embed-map');
+    await expect(map).toHaveClass(/(?:^|\s)map-renderer-shell(?:\s|$)/);
+    await page.waitForTimeout(1_500);
+    expect(rendererRequested, 'an off-screen embed must not load the renderer').toBe(false);
+    await page.locator('iframe').scrollIntoViewIfNeeded();
+    await expect(map).toHaveClass(/(?:^|\s)deckgl-mode(?:\s|$)/);
   });
 });
 

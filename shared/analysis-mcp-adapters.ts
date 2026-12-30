@@ -560,6 +560,12 @@ export function publishedTheaterPostures(payload: unknown): Map<string, Publishe
   return published;
 }
 
+/** Whether AIS fed the published vessel counts; null for a payload that does not say. */
+export function publishedAisAvailable(payload: unknown): boolean | null {
+  const value = asRecord(payload)?.aisAvailable;
+  return typeof value === 'boolean' ? value : null;
+}
+
 /**
  * Replace the flight-derived level and vessel total with the published ones, in
  * place. The aircraft breakdown, trend and strike flag stay as computed from

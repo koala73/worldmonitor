@@ -442,6 +442,7 @@ export type DigestTrialResumeState = 'none' | 'waiting' | 'sign-in' | 'opened';
 export interface DigestTrialIntent {
   capture(location?: Pick<Location, 'href'>, replaceUrl?: (url: string) => void): boolean;
   isPending(): boolean;
+  canResumeAfterReload(): boolean;
   resume(): DigestTrialResumeState;
   restore(): boolean;
 }
@@ -459,6 +460,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
   const now = deps.now ?? Date.now;
   let capturedAt: number | null = null;
   let capturedSource: EmailDigestTrialSource = 's0';
+  let cleanupPending = false;
   let lastClearedAt: number | null = null;
   let lastClearedSource: EmailDigestTrialSource = 's0';
   let promptedSignIn = false;
@@ -480,16 +482,42 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
   const serializePayload = (ts: number, source: EmailDigestTrialSource): string =>
     source === 's1' ? `${ts}:s1` : String(ts);
 
-  const clear = (): void => {
-    capturedAt = null;
+  const hasFreshStored = (): boolean => {
+    if (!storage) return false;
+    const raw = storage.getItem(PENDING_DIGEST_TRIAL_KEY);
+    if (raw === null) return false;
+    const [tsPart] = raw.split(':');
+    const savedAt = Number(tsPart);
+    return Number.isFinite(savedAt) && now() - savedAt <= PENDING_DIGEST_TRIAL_TTL_MS;
+  };
+
+  const removeStored = (): boolean => {
+    if (!storage) return true;
     try {
-      storage?.removeItem(PENDING_DIGEST_TRIAL_KEY);
+      storage.removeItem(PENDING_DIGEST_TRIAL_KEY);
+      cleanupPending = false;
+      return true;
     } catch {
-      // Storage unavailable.
+      try {
+        if (!hasFreshStored()) {
+          cleanupPending = false;
+          return true;
+        }
+      } catch {
+        // Cannot verify storage is empty/expired; fail closed until cleanup succeeds.
+      }
+      cleanupPending = true;
+      return false;
     }
   };
 
+  const clear = (): void => {
+    capturedAt = null;
+    removeStored();
+  };
+
   const storedFresh = (): boolean => {
+    if (cleanupPending) return false;
     const parsed = parseStoredPayload();
     if (parsed === null) return false;
     if (now() - parsed.savedAt <= PENDING_DIGEST_TRIAL_TTL_MS) {
@@ -531,6 +559,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
       } catch {
         // History API unavailable.
       }
+      cleanupPending = false;
       capturedAt = now();
       lastClearedAt = null;
       try {
@@ -542,6 +571,13 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
     },
 
     isPending,
+
+    canResumeAfterReload() {
+      if (cleanupPending) return removeStored();
+      if (!capturedFresh()) return !cleanupPending;
+      const stored = parseStoredPayload();
+      return stored?.savedAt === capturedAt && stored?.source === capturedSource;
+    },
 
     resume() {
       if (!isPending()) return 'none';
@@ -575,6 +611,7 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
         lastClearedAt = null;
         return false;
       }
+      cleanupPending = false;
       capturedAt = lastClearedAt;
       capturedSource = lastClearedSource;
       lastClearedAt = null;

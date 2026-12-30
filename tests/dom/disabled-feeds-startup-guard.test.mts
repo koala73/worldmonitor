@@ -120,6 +120,28 @@ describe('disabled feeds startup guard (#12725)', () => {
     }
   });
 
+  it('takes the sources and monitors another window saved', () => {
+    seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
+    const app = makeApp();
+    const live = app as unknown as {
+      state: { disabledSources: Set<string>; monitors: { id: string }[] };
+      enforceFreeTierLimits(): void;
+      dataLoader: { updateMonitorResults(): void };
+      handleSharedPreferenceStorage?(event: { key: string; newValue: string | null }): void;
+    };
+    live.enforceFreeTierLimits = () => {};
+    live.dataLoader.updateMonitorResults = () => {};
+    const other = (key: string, value: unknown) => {
+      localStorage.setItem(key, JSON.stringify(value));
+      live.handleSharedPreferenceStorage?.({ key, newValue: JSON.stringify(value) });
+    };
+    other(STORAGE_KEYS.disabledFeeds, ['Reuters', 'Africa News']);
+    expect(live.state.disabledSources.has('Africa News')).toBe(true);
+    other(STORAGE_KEYS.monitors, [{ id: 'hormuz', keywords: ['hormuz'], color: '#f00' }]);
+    expect(live.state.monitors.map((monitor) => monitor.id)).toEqual(['hormuz']);
+    app.destroy();
+  });
+
   it('keeps every source on when cloud sync delivers an empty list', () => {
     seedReturningDisabledFeeds(JSON.stringify(['Reuters']));
     const app = makeApp();

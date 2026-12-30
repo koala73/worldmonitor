@@ -256,12 +256,18 @@ export function applyTabRecord(
     order.push(key);
     if (entry.bottom) bottomSet.push(key);
   }
+  const orderSeen = new Set(order);
   for (const key of localOrder) {
-    if (key === 'map' || recordKeys.has(key) || order.includes(key)) continue;
+    if (key === 'map' || recordKeys.has(key) || orderSeen.has(key)) continue;
+    orderSeen.add(key);
     order.push(key);
   }
+  const bottomSeen = new Set(bottomSet);
   for (const key of localBottom) {
-    if (!recordKeys.has(key) && !bottomSet.includes(key)) bottomSet.push(key);
+    if (!recordKeys.has(key) && !bottomSeen.has(key)) {
+      bottomSeen.add(key);
+      bottomSet.push(key);
+    }
   }
 
   const id = local?.id ?? newId;

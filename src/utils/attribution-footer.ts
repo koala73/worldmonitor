@@ -42,6 +42,8 @@ export interface AttributionFooterInput {
   creditUrl?: string;
   /** Further credits after the primary one, e.g. an ODbL notice for derived coordinates. */
   extraCredits?: ReadonlyArray<{ name: string; url?: string }>;
+  /** Structured credit lines (each rendered as one unit, keeping plain text and parenthesized licences paired). */
+  extraCreditParts?: ReadonlyArray<ReadonlyArray<{ text: string; href?: string }>>;
   /** Optional classifier version string for evidence-derived badges. */
   classifierVersion?: string;
 }
@@ -106,9 +108,16 @@ export function attributionFooterHtml(input: AttributionFooterInput): string {
   const credit = (name: string, url?: string) => (url
     ? ` · <a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="attr-credit">${escapeHtml(name)}</a>`
     : ` · <span class="attr-credit">${escapeHtml(name)}</span>`);
+  const structuredCredit = (segments: ReadonlyArray<{ text: string; href?: string }>) => {
+    const inner = segments.map((part) => (part.href
+      ? `<a href="${escapeHtml(part.href)}" target="_blank" rel="noopener noreferrer" class="attr-credit">${escapeHtml(part.text)}</a>`
+      : escapeHtml(part.text))).join('');
+    return inner ? ` · <span class="attr-credit-group">${inner}</span>` : '';
+  };
   const creditHtml = [
     input.creditName ? credit(input.creditName, input.creditUrl) : '',
     ...(input.extraCredits ?? []).map((c) => credit(c.name, c.url)),
+    ...(input.extraCreditParts ?? []).map(structuredCredit),
   ].join('');
 
   const dataAttrs = [

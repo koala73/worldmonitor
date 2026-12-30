@@ -250,6 +250,8 @@
     "headerSubtitle": "Desde monitoreo en tiempo real hasta infraestructura de inteligencia completa. Selecciona el nivel que se ajuste a tu misión.",
     "billingMonthly": "Mensual",
     "billingAnnual": "Anual",
+    "copyPlanLink": "Copiar enlace del plan",
+    "linkCopied": "Enlace copiado",
     "saveAnnual": "Ahorra 25%",
     "mostPopular": "Más Popular",
     "promoCodeNote": "¿Tienes un código promocional? Introdúcelo durante el pago.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Para creadores y agentes de IA",
       "title": "¿Cómo construyo sobre World Monitor desde mi propio stack?",
-      "sub": "Todo en el mapa también es una API. Intégrala en Claude a través de MCP con {{mcpTools}} herramientas en directo, llama a los endpoints REST desde cualquier lugar, o instala un cliente nativo para Python, Ruby, Go o JavaScript — tu código investiga con datos en directo en lugar de recuerdos de datos de entrenamiento. Una cuenta gratuita obtiene hasta 5 llamadas MCP en caché al día. Pro amplía el límite y desbloquea herramientas de datos en directo, desde ${{proMonthlyPrice}}/mes.",
+      "sub": "Conecta Claude a {{mcpTools}} herramientas MCP. Elige Pro para uso personal o Pro Business para trabajar para clientes o para tu empresa. Una cuenta gratuita obtiene hasta 5 llamadas MCP en caché al día. Pro amplía el límite y desbloquea herramientas de datos en directo, desde ${{proMonthlyPrice}}/mes.",
       "b1": "{{mcpTools}} herramientas MCP — puntuaciones de riesgo, puntos de estrangulamiento, conflictos, mercados, informes",
       "b2": "API REST documentada — una especificación OpenAPI 3.1, una clave",
       "b3": "SDKs oficiales en npm, PyPI, RubyGems y Go — sin dependencias, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "¿Se está agravando nuestra exposición en el Mar Rojo esta semana?",
       "termAnswer": "Conteos de tránsito bajaron de semana a semana; nivel de riesgo de guerra elevado; dos anomalías de densidad en las últimas 48h.",
       "termDocs": "Ver la referencia completa de herramientas →",
-      "promise": "Una clave. Herramientas MCP. Una API REST completa. Clientes nativos del lenguaje.",
+      "promise": "Las claves de API para llamadas REST y SDK están disponibles a partir de API Starter.",
       "resources": {
         "title": "Elige tu punto de entrada",
         "briefing": "Briefing del agente",

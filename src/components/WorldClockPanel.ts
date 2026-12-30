@@ -135,7 +135,7 @@ function loadSelectedCities(): string[] {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {
       const parsed = JSON.parse(stored) as string[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch { /* ignore */ }
   const home = detectHomeCity();
@@ -148,11 +148,37 @@ function saveSelectedCities(ids: string[]): void {
   safeStorageSet(STORAGE_KEY, JSON.stringify(ids));
 }
 
+const MARKET_CALENDAR_FMT_CACHE = new Map<string, Intl.DateTimeFormat>();
+const ZONE_TIME_FMT_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function getMarketCalendarFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = MARKET_CALENDAR_FMT_CACHE.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
+    });
+    if (MARKET_CALENDAR_FMT_CACHE.size < 64) MARKET_CALENDAR_FMT_CACHE.set(tz, fmt);
+  }
+  return fmt;
+}
+
+function getZoneTimeFormatter(locale: string, tz: string): Intl.DateTimeFormat {
+  const key = `${locale}|${tz}`;
+  let fmt = ZONE_TIME_FMT_CACHE.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, {
+      timeZone: tz, hour: 'numeric', minute: 'numeric', second: 'numeric',
+      hour12: false, weekday: 'short', timeZoneName: 'short',
+      numberingSystem: 'latn',
+    });
+    if (ZONE_TIME_FMT_CACHE.size < 128) ZONE_TIME_FMT_CACHE.set(key, fmt);
+  }
+  return fmt;
+}
+
 function marketCalendarDay(tz: string, now: Date): { weekday: string; date: string } {
   const parts: Record<string, string> = {};
-  for (const part of new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(now)) parts[part.type] = part.value;
+  for (const part of getMarketCalendarFormatter(tz).formatToParts(now)) parts[part.type] = part.value;
   return { weekday: parts.weekday ?? '', date: `${parts.year}-${parts.month}-${parts.day}` };
 }
 
@@ -169,11 +195,7 @@ function getTimeInZone(tz: string, now: Date): {
   h: number; m: number; s: number; dayOfWeek: string; marketDay: string; marketDate: string; abbr: string;
 } {
   try {
-    const parts = new Intl.DateTimeFormat(getLocale(), {
-      timeZone: tz, hour: 'numeric', minute: 'numeric', second: 'numeric',
-      hour12: false, weekday: 'short', timeZoneName: 'short',
-      numberingSystem: 'latn',
-    }).formatToParts(now);
+    const parts = getZoneTimeFormatter(getLocale(), tz).formatToParts(now);
     // Trading-day checks compare English tokens. The visible label stays on the locale weekday.
     const { weekday: marketDay, date: marketDate } = marketCalendarDay(tz, now);
     let h = 0, m = 0, s = 0, dayOfWeek = '', abbr = '';
@@ -224,6 +246,8 @@ export class WorldClockPanel extends Panel {
   private dragging = false;
   private dragCityId: string | null = null;
   private dragStartY = 0;
+  private boundDocumentMouseMove: ((e: MouseEvent) => void) | null = null;
+  private boundDocumentMouseUp: ((e: MouseEvent) => void) | null = null;
   /** Populated once per structural render; empty while the settings view is up. */
   private clockRefs = new Map<string, ClockRefs>();
 
@@ -255,6 +279,8 @@ export class WorldClockPanel extends Panel {
       }
     });
 
+    window.addEventListener('storage', this.handleStorage);
+
     this.setupDragHandlers();
     this.renderClocks();
     // Patch the live values in place (#4487 INP): rebuilding the whole clock
@@ -265,6 +291,14 @@ export class WorldClockPanel extends Panel {
       if (!this.showingSettings && !this.dragging) this.tickClocks();
     }, 1000);
   }
+
+  /** Another window changed the cities. A drag in progress saves its own list when it ends. */
+  private readonly handleStorage = (e: StorageEvent): void => {
+    if (e.key !== STORAGE_KEY || !e.newValue || this.dragCityId) return;
+    this.selectedCities = loadSelectedCities();
+    if (this.showingSettings) this.renderSettings();
+    else this.renderClocks();
+  };
 
   private toggleSettings(): void {
     this.showingSettings = !this.showingSettings;
@@ -346,7 +380,7 @@ export class WorldClockPanel extends Panel {
       content.classList.add('wc-content-dragging');
     });
 
-    document.addEventListener('mousemove', (e: MouseEvent) => {
+    this.boundDocumentMouseMove = (e: MouseEvent) => {
       if (!this.dragCityId) return;
       if (!this.dragging && Math.abs(e.clientY - this.dragStartY) < 8) return;
       this.dragging = true;
@@ -360,9 +394,10 @@ export class WorldClockPanel extends Panel {
           row.classList.add(e.clientY < rect.top + rect.height / 2 ? 'wc-drag-over-above' : 'wc-drag-over-below');
         }
       }
-    });
+    };
+    document.addEventListener('mousemove', this.boundDocumentMouseMove);
 
-    document.addEventListener('mouseup', (e: MouseEvent) => {
+    this.boundDocumentMouseUp = (e: MouseEvent) => {
       if (!this.dragCityId) return;
       const dragId = this.dragCityId;
       this.dragCityId = null;
@@ -396,7 +431,8 @@ export class WorldClockPanel extends Panel {
       }
       this.dragging = false;
       this.renderClocks();
-    });
+    };
+    document.addEventListener('mouseup', this.boundDocumentMouseUp);
   }
 
   private renderClocks(): void {
@@ -530,6 +566,15 @@ export class WorldClockPanel extends Panel {
   }
 
   destroy(): void {
+    window.removeEventListener('storage', this.handleStorage);
+    if (this.boundDocumentMouseMove) {
+      document.removeEventListener('mousemove', this.boundDocumentMouseMove);
+      this.boundDocumentMouseMove = null;
+    }
+    if (this.boundDocumentMouseUp) {
+      document.removeEventListener('mouseup', this.boundDocumentMouseUp);
+      this.boundDocumentMouseUp = null;
+    }
     if (this.tickInterval) {
       clearInterval(this.tickInterval);
       this.tickInterval = null;

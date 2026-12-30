@@ -1,4 +1,5 @@
 import { welcomeExperiment } from '../../../shared/welcome-experiment';
+import { deriveActivationAccountKey } from '../../../shared/activation-account-key';
 import { authAttempt, enrollCheckoutAuth, rememberAuthAttempt } from './checkout-auth-experiment';
 import { signupIntentProps } from '../../../shared/clerk-signup-intent';
 import { withCheckoutEntry } from '../../../shared/collector-receipt';
@@ -123,12 +124,17 @@ import passProducts from '../generated/pass-products.json';
 import { getContentAttributionForAnalytics } from '../../../shared/content-attribution';
 import { withFunnelLandingPageFamily } from '../../../shared/conversion-attribution';
 import {
-  CHECKOUT_ATTEMPT_STORAGE_KEY,
+  CHECKOUT_ATTEMPT_PARAM,
   CHECKOUT_RETURN_SOURCE_PARAM,
   parseMissionPreviewAttribution,
   resolveCheckoutContext,
   type CheckoutAttribution,
 } from '../../../shared/checkout-attribution';
+import {
+  loadCheckoutAttempt,
+  restorePendingCheckoutAttempt,
+  saveCheckoutAttempt,
+} from '../../../shared/checkout-attempt-storage';
 import {
   DESKTOP_CHECKOUT_HANDOFF,
   desktopAccountDigest,
@@ -336,6 +342,8 @@ let startCheckoutEntryInFlight = false;
 export async function startCheckout(
   productId: string,
   options?: {
+    /** Display only. Never put review text into a return URL or a payment request. */
+    review?: string;
     referralCode?: string;
     discountCode?: string;
     attributionSource?: string;
@@ -394,14 +402,7 @@ export function trackProAuthUnavailable(
 
 async function startCheckoutInner(
   productId: string,
-  options?: {
-    referralCode?: string;
-    discountCode?: string;
-    attributionSource?: string;
-    checkoutAttribution?: CheckoutAttribution;
-    desktopHandoff?: DesktopCheckoutHandoff;
-    bypassPendingGuard?: boolean;
-  },
+  options?: Parameters<typeof startCheckout>[1],
   trigger: HTMLElement | null = null,
 ): Promise<boolean> {
   let c: LoadedClerk;
@@ -463,7 +464,7 @@ async function startCheckoutInner(
     let form: CheckoutAuthForm = 'sign-up';
     if (!direct) {
       trackFunnelEvent('checkout-chooser-shown', { productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', ...fields });
-      const choice = await askCheckoutAuthForm(trigger);
+      const choice = await askCheckoutAuthForm(trigger, options?.review);
       // Another tab can sign in while the chooser is open.
       trackFunnelEvent('checkout-auth-choice', {
         productId: bucketProductIdForAnalytics(productId), surface: 'pro-page', choice, ...(!c.user && fields),
@@ -697,16 +698,18 @@ async function doCheckout(
     surface: options.checkoutAttribution ? 'mission-preview' : 'dashboard',
     attribution: options.checkoutAttribution,
   });
-  try {
-    window.sessionStorage.setItem(CHECKOUT_ATTEMPT_STORAGE_KEY, JSON.stringify({
-      version: 2,
-      productId,
-      referralCode: options.referralCode,
-      discountCode: options.discountCode,
-      startedAt: Date.now(),
-      context: checkoutContext,
-    }));
-  } catch {}
+  const returnId = options.desktopHandoff ? undefined : globalThis.crypto?.randomUUID?.();
+  const previous = returnId ? loadCheckoutAttempt() : null;
+  saveCheckoutAttempt({
+    version: 2,
+    productId,
+    returnId,
+    buyerKey: deriveActivationAccountKey(account?.userId) ?? undefined,
+    referralCode: options.referralCode,
+    discountCode: options.discountCode,
+    startedAt: Date.now(),
+    context: checkoutContext,
+  });
   // Phase transitions to creating_checkout ONLY here, not in
   // startCheckout's no-user branch. This narrow window (post-auth,
   // edge call + Dodo SDK import + overlay open) is the only time the
@@ -778,7 +781,7 @@ async function doCheckout(
         // success against authoritative Dodo evidence. See checkout-return.ts.
         returnUrl: options.desktopHandoff
           ? `${DASHBOARD_CHECKOUT_RETURN_URL}&${CHECKOUT_RETURN_SOURCE_PARAM}=${DESKTOP_CHECKOUT_HANDOFF}`
-          : DASHBOARD_CHECKOUT_RETURN_URL,
+          : returnId ? `${DASHBOARD_CHECKOUT_RETURN_URL}&${CHECKOUT_ATTEMPT_PARAM}=${returnId}` : DASHBOARD_CHECKOUT_RETURN_URL,
         discountCode: options.discountCode,
         referralCode: options.referralCode,
         attributionSource: options.attributionSource,
@@ -889,6 +892,7 @@ async function doCheckout(
           extra: { serverMessage: err?.message },
         });
       } else if (resp.status === 409 && err?.error === PAYMENT_IN_PROGRESS) {
+        restorePendingCheckoutAttempt(previous, returnId);
         // #4438: a recent same-tier 3DS payment is still pending. Confirm before
         // stacking a duplicate — the pending one may still be completing. On
         // confirm, re-run with bypassPendingGuard so the backend skips the guard
@@ -1684,11 +1688,14 @@ const PRO_AUTH_FORM_DIALOG_ID = 'wm-pro-auth-form-dialog';
  * Which Clerk form a signed-out buyer needs; see startCheckoutInner (#10842).
  * 'cancel' is the Cancel button; 'dismiss' is Escape or a tap outside the dialog.
  */
-function askCheckoutAuthForm(returnFocusTo: HTMLElement | null): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+function askCheckoutAuthForm(returnFocusTo: HTMLElement | null, review?: string): Promise<CheckoutAuthForm | 'cancel' | 'dismiss'> {
+  const summary = review
+    ? `<strong style="display:block;margin-bottom:12px;color:#44ff88;font-size:15px;">${escapeHtml(review)}</strong>`
+    : '';
   return askChoice<CheckoutAuthForm | 'cancel' | 'dismiss'>(
     PRO_AUTH_FORM_DIALOG_ID,
     'Continue to checkout',
-    'Checkout needs a World Monitor account. Secure checkout opens right after.',
+    summary + 'Sign in or create an account. If you sign up by email, we’ll send a verification code. Review the final total with taxes and discounts before you pay.',
     [
       { choice: 'sign-up', label: 'New here? Create account', style: PRIMARY_CHOICE_STYLE },
       { choice: 'sign-in', label: 'Have an account? Sign in', style: SECONDARY_CHOICE_STYLE },

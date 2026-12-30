@@ -22,6 +22,7 @@ import { computeDisruptionScore, scoreToStatus, SEVERITY_SCORE, THREAT_LEVEL } f
 import { type ThreatLevel, threatLevelToWarRiskTier } from './_insurance-tier';
 import { CHOKEPOINT_STATUS_KEY as REDIS_CACHE_KEY } from '../../../_shared/cache-keys';
 import { narrowFlowSource } from '../../../_shared/flow-source';
+import { lacksAisCoverage } from '../../../../shared/ais-source-notices';
 const TRANSIT_SUMMARIES_KEY = 'supply_chain:transit-summaries:v1';
 const FLOWS_KEY = 'energy:chokepoint-flows:v1';
 const HORMUZ_MONITOR_KEY = 'supply_chain:hormuz_monitor:v1';
@@ -39,6 +40,7 @@ const CHOKEPOINT_SEED_META_KEY = 'seed-meta:supply_chain:chokepoints';
 const CHOKEPOINT_SEED_META_TTL_SECONDS = 604800;
 const THREAT_CONFIG_MAX_AGE_DAYS = 120;
 const NEARBY_CHOKEPOINT_RADIUS_KM = 300;
+const NO_AIS_COVERAGE_NOTE = 'No AIS coverage from the current ship-position feed; AIS transit counts and congestion withheld';
 const THREAT_CONFIG_STALE_NOTE = `Threat baseline last reviewed > ${THREAT_CONFIG_MAX_AGE_DAYS} days ago — review recommended`;
 
 export type ChokepointSeedMeta = {
@@ -403,6 +405,7 @@ function narrowServedSources(response: GetChokepointStatusResponse): GetChokepoi
       } : {}),
       navigationalWarningsAvailable: cp.navigationalWarningsAvailable === true,
       aisSnapshotAvailable: cp.aisSnapshotAvailable === true,
+      aisCoverageGap: cp.aisCoverageGap === true,
       ...(cp.flowEstimate
         ? { flowEstimate: { ...cp.flowEstimate, source: toFlowSource(cp.flowEstimate.source), latestDate: cp.flowEstimate.latestDate ?? '' } }
         : {}),
@@ -518,7 +521,7 @@ async function fetchChokepointData() {
     // call doesn't need bbox filtering — it wants the global density +
     // disruption surface — so pass zeros and skip both candidate and tanker
     // payload tiers.
-    getVesselSnapshot(ctx, { neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: false, includeTankers: false }).catch((): GetVesselSnapshotResponse => ({ snapshot: undefined, fetchedAt: 0, dataAvailable: false })),
+    getVesselSnapshot(ctx, { neLat: 0, neLon: 0, swLat: 0, swLon: 0, includeCandidates: false, includeTankers: false }).catch((): GetVesselSnapshotResponse => ({ snapshot: undefined, fetchedAt: 0, dataAvailable: false, positionsWithheld: false })),
     getCachedJson(TRANSIT_SUMMARIES_KEY, true).catch(() => null) as Promise<TransitSummariesPayload | null>,
     getCachedJson(FLOWS_KEY, true).catch(() => null) as Promise<Record<string, FlowEstimateEntry> | null>,
     getCachedJson(HORMUZ_MONITOR_KEY, true).catch(() => null),
@@ -529,6 +532,10 @@ async function fetchChokepointData() {
   const disruptions: AisDisruption[] = vesselResult.snapshot?.disruptions || [];
   const navigationalWarningsAvailable = navResult.dataAvailable === true;
   const aisSnapshotAvailable = vesselResult.dataAvailable === true;
+  // The feeds behind this snapshot. A strait none of them covers reads as
+  // "no AIS coverage", not as an empty sea. A standing gap is not an outage,
+  // so it stays out of missingInputs and the health coverage below.
+  const aisSources = vesselResult.snapshot?.status?.sources ?? [];
 
   const missingInputs: string[] = [];
   if (!navigationalWarningsAvailable) missingInputs.push('navigationalWarnings');
@@ -540,7 +547,9 @@ async function fetchChokepointData() {
 
   const chokepoints = CHOKEPOINTS.map((cp): ChokepointInfo => {
     const matchedWarnings = warningsByChokepoint.get(cp.id) ?? [];
-    const matchedDisruptions = disruptionsByChokepoint.get(cp.id) ?? [];
+    const aisCoverageGap = aisSnapshotAvailable && lacksAisCoverage(cp.id, aisSources);
+    const aisObserved = aisSnapshotAvailable && !aisCoverageGap;
+    const matchedDisruptions = aisObserved ? disruptionsByChokepoint.get(cp.id) ?? [] : [];
 
     const maxSeverity = matchedDisruptions.reduce((max, d) => {
       const score = (SEVERITY_SCORE as Record<string, number>)[d.severity] ?? 0;
@@ -555,13 +564,16 @@ async function fetchChokepointData() {
     const disruptionScore = Math.min(100, computeDisruptionScore(threatScore, matchedWarnings.length, maxSeverity) + anomalyBonus);
     const status = scoreToStatus(disruptionScore);
 
-    const congestionLevel = aisSnapshotAvailable
+    const congestionLevel = aisObserved
       ? (maxSeverity >= 3 ? 'high' : maxSeverity >= 2 ? 'elevated' : maxSeverity >= 1 ? 'low' : 'normal')
       : '';
 
     const descriptions: string[] = [];
     if (cp.threatDescription) {
       descriptions.push(cp.threatDescription);
+    }
+    if (aisCoverageGap) {
+      descriptions.push(NO_AIS_COVERAGE_NOTE);
     }
     if (anomaly.signal) {
       descriptions.push(`Traffic down ${anomaly.dropPct}% vs 30-day baseline, vessels may be transiting dark (AIS off)`);
@@ -589,7 +601,8 @@ async function fetchChokepointData() {
       aisDisruptions: matchedDisruptions.length,
       congestionLevel,
       navigationalWarningsAvailable,
-      aisSnapshotAvailable,
+      aisSnapshotAvailable: aisObserved,
+      aisCoverageGap,
       affectedRoutes: cp.routes,
       description: descriptions.join('; '),
       directions: cp.directions,
@@ -600,11 +613,11 @@ async function fetchChokepointData() {
       // carry absence in todayCountsAvailable instead; clients withhold on
       // that flag rather than inferring it from a 0 they cannot interpret.
       transitSummary: ts ? {
-        todayTotal: ts.todayTotal ?? 0,
-        todayTanker: ts.todayTanker ?? 0,
-        todayCargo: ts.todayCargo ?? 0,
-        todayOther: ts.todayOther ?? 0,
-        todayCountsAvailable: ts.todayTotal != null,
+        todayTotal: aisCoverageGap ? 0 : ts.todayTotal ?? 0,
+        todayTanker: aisCoverageGap ? 0 : ts.todayTanker ?? 0,
+        todayCargo: aisCoverageGap ? 0 : ts.todayCargo ?? 0,
+        todayOther: aisCoverageGap ? 0 : ts.todayOther ?? 0,
+        todayCountsAvailable: ts.todayTotal != null && !aisCoverageGap,
         wowChangePct: ts.wowChangePct,
         // IMF PortWatch official figures. The proto carries absence as an
         // empty date (latest count, 7-day mean) and an empty baseline_from
@@ -654,7 +667,7 @@ async function fetchChokepointData() {
   const missingTransit = chokepoints.filter(cp => !cp.transitSummary?.dataAvailable);
   if (missingTransit.length) missingInputs.push('transit');
   const uncoveredIds = (sharedSourceMissing ? chokepoints : missingTransit).map(cp => cp.id);
-  return { chokepoints, usableCount, missingInputs, uncoveredIds };
+  return { chokepoints, usableCount, missingInputs, uncoveredIds, aisSources: aisSnapshotAvailable ? aisSources : [] };
 }
 
 export async function getChokepointStatus(
@@ -666,13 +679,15 @@ export async function getChokepointStatus(
       REDIS_CACHE_KEY,
       REDIS_CACHE_TTL,
       async () => {
-        const { chokepoints, usableCount, missingInputs, uncoveredIds } = await fetchChokepointData();
+        const { chokepoints, usableCount, missingInputs, uncoveredIds, aisSources } = await fetchChokepointData();
         if (!usableCount) return null;
         const coveredCount = chokepoints.length - uncoveredIds.length;
         const response = {
           chokepoints,
           fetchedAt: new Date().toISOString(),
           upstreamUnavailable: missingInputs.length > 0,
+          // Callers that show the AIS fields owe these feeds their credits.
+          aisSources,
         };
         // Only uncovered IDs carry forward. Counts and missing inputs describe this refresh.
         void (async () => {
@@ -695,8 +710,10 @@ export async function getChokepointStatus(
       { cacheUpstreamUnavailablePayloads: true },
     );
 
-    return result ? narrowServedSources(result) : { chokepoints: [], fetchedAt: '', upstreamUnavailable: true };
+    return result
+      ? narrowServedSources({ ...result, aisSources: result.aisSources ?? [] })
+      : { chokepoints: [], fetchedAt: '', upstreamUnavailable: true, aisSources: [] };
   } catch {
-    return { chokepoints: [], fetchedAt: '', upstreamUnavailable: true };
+    return { chokepoints: [], fetchedAt: '', upstreamUnavailable: true, aisSources: [] };
   }
 }

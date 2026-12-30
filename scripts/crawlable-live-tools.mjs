@@ -485,7 +485,9 @@ const MILITARY_UPPERCASE_TOKENS = new Set([
 function humanizeToken(value, prefixes = [], uppercaseTokens = null) {
   let token = String(value || '').trim();
   for (const prefix of prefixes) {
-    token = token.replace(new RegExp(`^${prefix}`, 'i'), '');
+    if (prefix && token.toLowerCase().startsWith(prefix.toLowerCase())) {
+      token = token.slice(prefix.length);
+    }
   }
   return token
     .replace(/[_-]+/g, ' ')

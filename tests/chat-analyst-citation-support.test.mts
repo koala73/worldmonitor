@@ -212,7 +212,7 @@ describe('#12013 — the unlinked-marker count the server reports', () => {
 
   it('withPriceGrounding reports the answer the panel shows, price caveat included', async () => {
     const enc = new TextEncoder();
-    const events = [{ delta: 'Brent at $80.[1]' }, { done: true }];
+    const events = [{ delta: 'Brent at $80.[1]' }, { done: true, deltaCount: 1 }];
     const source = new ReadableStream<Uint8Array>({
       start(controller) {
         for (const event of events) controller.enqueue(enc.encode(`data: ${JSON.stringify(event)}\n\n`));
@@ -221,6 +221,7 @@ describe('#12013 — the unlinked-marker count the server reports', () => {
     });
     const answers: string[] = [];
     const out = await new Response(withPriceGrounding(source, 'no prices here', undefined, (answer) => answers.push(answer))).text();
+    assert.match(out, /"deltaCount":2/);
     const shown = out.split('\n\n').filter(Boolean)
       .map((line) => JSON.parse(line.slice(6)) as { delta?: string })
       .map((event) => event.delta ?? '').join('');

@@ -62,6 +62,6 @@ export async function proPricePreview(req, productId, limit = checkRateLimit) {
   const value = loadEstimate(req, productId, country, host, key, limit).catch(() => null);
   estimates.set(cacheKey, { value, expires: Date.now() + 300_000 });
   const result = await value;
-  if (!result) estimates.delete(cacheKey);
+  if (!result && estimates.get(cacheKey)?.value === value) estimates.delete(cacheKey);
   return result;
 }

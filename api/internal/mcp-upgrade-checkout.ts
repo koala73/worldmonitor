@@ -37,7 +37,7 @@ import {
   MCP_FREE_UPGRADE_RETURN_URL,
   MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
 } from '../../shared/mcp-attribution';
-import { classifyAgentClient } from '../../shared/agent-client-source';
+import { classifyAgentClient, normalizeMcpClientName } from '../../shared/agent-client-source';
 import { type RequestReason, type WaitUntilCtx } from '../../server/_shared/usage';
 import {
   convexSiteUrl,
@@ -333,6 +333,7 @@ export async function mcpUpgradeCheckoutHandler(
   }
 
   const mcpClientSource = classifyAgentClient(verdict.clientName);
+  const mcpClientName = normalizeMcpClientName(verdict.clientName);
   try {
     const resp = await deps.fetch(`${siteUrl}/relay/create-checkout`, {
       method: 'POST',
@@ -350,6 +351,7 @@ export async function mcpUpgradeCheckoutHandler(
         checkoutChannel: 'mcp',
         attributionSource: MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE,
         ...(mcpClientSource ? { mcpClientSource } : {}),
+        ...(mcpClientName ? { mcpClientName } : {}),
       }),
       signal: AbortSignal.timeout(15_000),
     });

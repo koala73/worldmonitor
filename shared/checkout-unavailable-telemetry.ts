@@ -57,6 +57,16 @@ export const AUTH_UNAVAILABLE_EVENT = 'auth-unavailable' as const;
 
 export const AUTH_UNAVAILABLE_DOM_EVENT = 'wm:auth-unavailable' as const;
 
+export const AUTH_FORM_STATUS_DOM_EVENT = 'wm:auth-form-status';
+export const AUTH_FORM_DELAYED_EVENT = 'auth-form-delayed';
+export const AUTH_FORM_RECOVERED_EVENT = 'auth-form-recovered';
+export const AUTH_FORM_PERSISTENT_EVENT = 'auth-form-persistent';
+
+export interface AuthFormStatusDomDetail {
+  status: 'delayed' | 'recovered' | 'persistent';
+  action: AuthUnavailableAction;
+}
+
 export const AUTH_UNAVAILABLE_ACTIONS = ['open-sign-in', 'open-sign-up'] as const;
 
 export type AuthUnavailableAction = (typeof AUTH_UNAVAILABLE_ACTIONS)[number];

@@ -4,6 +4,7 @@ import { claimMapUrlCentre, orbitalMapViewFor, releaseMapUrlCentreOnUserMove, se
 import { watchOrbitalEvidence, watchOrbitalRoute } from '@/app/orbital-route';
 import { showMapContextMenu, type MapContextMenuItem } from '@/components/MapContextMenu';
 import { MapLocateControl } from '@/components/MapLocateControl';
+import { reportOpenFailure } from '@/services/open-failure';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { trackCountrySelected } from '@/services/analytics';
 import {
@@ -187,7 +188,8 @@ export class CountryIntelLazyManager implements AppModule {
         action: () => {
           this.closeBriefForSatelliteSheet();
           void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
-            openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map));
+            openOrbitalWatch({ lat: payload.lat, lon: payload.lon }, document.getElementById('mapContainer'), this.ctx.map))
+            .catch(reportOpenFailure('orbital-watch'));
         },
       });
       items.push({
@@ -238,7 +240,8 @@ export class CountryIntelLazyManager implements AppModule {
       action: () => {
         this.closeBriefForSatelliteSheet();
         void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
-          openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }));
+          openOrbitalWatch(point, document.getElementById('mapContainer'), this.ctx.map, { located: true }))
+          .catch(reportOpenFailure('orbital-watch'));
       },
     });
     return items;

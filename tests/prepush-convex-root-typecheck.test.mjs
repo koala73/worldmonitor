@@ -1,4 +1,4 @@
-// The root `tsc` (run by the Vercel build as `tsc && vite build`) reaches every
+// The root `tsc` (run before Vite by the Vercel build) reaches every
 // Convex module: src/services/convex-client.ts imports convex/_generated/api,
 // whose api.d.ts imports each module. It checks them under the root options
 // (noUncheckedIndexedAccess), which convex/tsconfig.json does not set. So a
@@ -40,5 +40,16 @@ describe('pre-push root type check covers convex/', () => {
     const inputs = hook.match(/^TYPECHECK_INPUTS=\(([^)]*)\)/m);
     assert.ok(inputs, 'TYPECHECK_INPUTS not found');
     assert.ok(inputs[1].split(/\s+/).includes('convex'), `TYPECHECK_INPUTS must include convex: ${inputs[1]}`);
+  });
+});
+
+describe('pre-push worker type check', () => {
+  it('runs for worker source and config edits before recording a pass', () => {
+    const gate = hook.match(/if changed '([^']+)'; then\n\s+if gate_cached typecheck [\s\S]+?gate_mark_green typecheck /);
+    assert.ok(gate, 'frontend type-check gate not found in .husky/pre-push');
+    const trigger = new RegExp(gate[1]);
+    assert.match('src/workers/analysis.worker.ts', trigger);
+    assert.match('tsconfig.workers.json', trigger);
+    assert.match(gate[0], /npm run typecheck:workers \|\| exit 1/);
   });
 });

@@ -38,6 +38,7 @@ RUN npm ci --prefix scripts --omit=dev --omit=optional --ignore-scripts
 
 # Relay script and shared helpers
 COPY scripts/ais-relay.cjs ./scripts/ais-relay.cjs
+COPY scripts/lib/pelyr-worker.mjs ./scripts/lib/pelyr-worker.mjs
 COPY scripts/_widget-response-parser.cjs ./scripts/_widget-response-parser.cjs
 COPY scripts/_widget-data-policy.cjs ./scripts/_widget-data-policy.cjs
 COPY scripts/_opensky-account-cooldown.cjs ./scripts/_opensky-account-cooldown.cjs

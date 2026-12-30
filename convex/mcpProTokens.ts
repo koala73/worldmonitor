@@ -9,6 +9,7 @@ import {
   CHATGPT_OAUTH_CLIENT_ID,
   NON_CHATGPT_CLIENT_SOURCES,
   isChatGptRedirectHost,
+  mcpGrantClientName,
   mcpGrantClientSource,
   normalizeAgentClientSource,
 } from "../shared/agent-client-source";
@@ -286,12 +287,18 @@ export const hasNonChatGptMcpGrant = internalQuery({
       .collect();
     const eligible = active.filter(isNonChatGptGrantRow);
     const soleGrant = eligible.length === 1 ? eligible[0] : undefined;
+    const storedSource = soleGrant ? normalizeAgentClientSource(soleGrant.clientSource) : undefined;
+    const nameSource = soleGrant ? mcpGrantClientSource(soleGrant.name) : null;
     const connectedClientSource = args.includeClientSource && soleGrant
-      ? normalizeAgentClientSource(soleGrant.clientSource) ?? mcpGrantClientSource(soleGrant.name)
+      ? (storedSource && storedSource !== "other" ? storedSource : nameSource ?? storedSource ?? null)
+      : null;
+    const connectedClientName = args.includeClientSource && soleGrant && connectedClientSource === "other"
+      ? mcpGrantClientName(soleGrant.name)
       : null;
     return {
       hasNonChatGptMcpGrant: eligible.length > 0,
       ...(connectedClientSource ? { connectedClientSource } : {}),
+      ...(connectedClientName ? { connectedClientName } : {}),
     };
   },
 });

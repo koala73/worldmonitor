@@ -250,6 +250,8 @@
     "headerSubtitle": "A valós idejű monitoringtól a teljes hírszerzési infrastruktúráig. Válassza ki a küldetéséhez illő szintet.",
     "billingMonthly": "Havi",
     "billingAnnual": "Éves",
+    "copyPlanLink": "Csomaglink másolása",
+    "linkCopied": "Link másolva",
     "saveAnnual": "25% megtakarítás",
     "mostPopular": "Legnépszerűbb",
     "promoCodeNote": "Van promóciós kódja? Adja meg fizetéskor.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Építőknek és AI ágenseknek",
       "title": "Hogyan építhetek rá a World Monitor-ra a saját stack-ből?",
-      "sub": "A térképen minden elem API is. Csatornázza az MCP-n keresztül Claude-ba {{mcpTools}} élő eszközzel, hívja meg a REST-végpontokat bárhonnan, vagy telepítsen natív klienst Python, Ruby, Go vagy JavaScript számára — a kód élő adatokkal kutat a képzési adatok memóriái helyett. Egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott MCP-hívást kap. A Pro megemeli a korlátot és feloldja az élő adatos eszközöket, ${{proMonthlyPrice}}/hó-tól.",
+      "sub": "A Claude {{mcpTools}} MCP-eszközhöz kapcsolódhat. Saját kutatáshoz a Pro, ügyfeleknek vagy munkáltatónak végzett munkához a Pro Business csomagot válaszd. Egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott MCP-hívást kap. A Pro megemeli a korlátot és feloldja az élő adatos eszközöket, ${{proMonthlyPrice}}/hó-tól.",
       "b1": "{{mcpTools}} MCP-eszköz — kockázati pontszámok, szűk keresztmetszetek, konfliktusok, piacok, rövid helyzet­jelentések",
       "b2": "Dokumentált REST API — egy OpenAPI 3.1 specifikáció, egy kulcs",
       "b3": "Hivatalos SDK-k az npm-en, PyPI-n, RubyGemsen és Go-n — zéró függőség, MCP-első",
@@ -579,7 +581,7 @@
       "termQuery": "Romlanak-e a vörös-tengeri kitettségünk ezekben a héten?",
       "termAnswer": "Az átmeneti számok csökkennek heti összehasonlítással; háborús kockázati szint megemelkedett; két sűrűség-anomália az utolsó 48 órában.",
       "termDocs": "Lásd a teljes eszközreferenciát →",
-      "promise": "Egy kulcs. MCP eszközök. Egy teljes REST API. Nyelvspecifikus kliensek.",
+      "promise": "A REST- és SDK-hívásokhoz szükséges API-kulcsok az API Starter csomagtól érhetők el.",
       "resources": {
         "title": "Válassza ki a belépési pontot",
         "briefing": "Ágens briefing",

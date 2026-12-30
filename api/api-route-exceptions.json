@@ -80,6 +80,13 @@
       "removal_issue": null
     },
     {
+      "path": "api/mcp-near-redis.ts",
+      "category": "external-protocol",
+      "reason": "Vercel placement only. Re-exports the api/mcp/handler.ts MCP transport pinned to iad1; vercel.json rewrites credentialed MCP requests here. Same external-protocol constraint as api/mcp.ts.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
       "path": "api/mcp/handler.ts",
       "category": "external-protocol",
       "reason": "MCP transport handler — mcpHandler + default Vercel entry. Extracted from api/mcp.ts during the structural split; same external-protocol constraint as the parent shim.",
@@ -1056,6 +1063,13 @@
       "path": "api/user/passkey-offer.ts",
       "category": "internal-helper",
       "reason": "Passkey-offer controller reservation endpoint. Clerk-authenticated; claims one of three account slots with Redis HSETNX so concurrent or stale browsers cannot lower or bypass the lifetime prompt cap. Clerk unsafe metadata remains a migration source and browser-readable terminal mirror. The unversioned response is private UI coordination state, not a product data API.",
+      "owner": "@koala73",
+      "removal_issue": null
+    },
+    {
+      "path": "api/aviation/v1/track-aircraft.ts",
+      "category": "internal-helper",
+      "reason": "Vercel placement only. Re-exports the aviation sebuf gateway for the existing track-aircraft RPC so it runs in Virginia or Ohio, near Redis and the relay. Delete this entry and the file to undo.",
       "owner": "@koala73",
       "removal_issue": null
     },

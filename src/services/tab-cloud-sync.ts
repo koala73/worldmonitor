@@ -670,8 +670,10 @@ function recordDepartures(
  * Read which account this browser's tabs belong to, before cloud-prefs
  * records the new sign-in. Returns whether tab sync will run, so App can
  * hand the blob's panel keys to tab records from the first moment.
+ * `windowsShareTabs`: sync gave up for this page, and the stored tabs are
+ * still this account's, so windows can share them.
  */
-export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: TabSyncHost): { willSync: boolean } {
+export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: TabSyncHost): { willSync: boolean; windowsShareTabs?: boolean } {
   prepared = null;
   settledAccount = userId;
   // A direct switch: stop the previous account's session first, so the
@@ -715,7 +717,12 @@ export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: Ta
     else delete meta.departed;
     saveTabSyncMeta(meta);
   }
-  if (!enabled || unavailableForPage) return { willSync: false };
+  // Another window already finished this sign-in: the stored state is this
+  // account's, but this page still shows another account's tabs, and nothing
+  // left can tell them from this account's work. They stay on the device.
+  const showsOtherAccount = !!pageTabsAccount && pageTabsAccount !== userId && meta?.userId === userId;
+  if (!enabled) return { willSync: false };
+  if (unavailableForPage) return { willSync: false, windowsShareTabs: !showsOtherAccount };
   let previous: string | null;
   let previousSyncKnown: boolean;
   if (meta?.userId) {
@@ -727,10 +734,7 @@ export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: Ta
     previous = last.value;
     previousSyncKnown = false;
   }
-  // Another window already finished this sign-in: the stored state is this
-  // account's, but this page still shows another account's tabs, and nothing
-  // left can tell them from this account's work. They stay on the device.
-  if (pageTabsAccount && pageTabsAccount !== userId && meta?.userId === userId) return { willSync: false };
+  if (showsOtherAccount) return { willSync: false };
   let mode: MergeMode;
   if (previous && previous !== userId) mode = 'account-switch';
   else if (meta?.userId === userId) mode = 'normal';

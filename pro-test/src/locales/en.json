@@ -10,6 +10,8 @@
     "headerSubtitle": "From real-time monitoring to full intelligence infrastructure. Pick the tier that fits your mission.",
     "billingMonthly": "Monthly",
     "billingAnnual": "Annual",
+    "copyPlanLink": "Copy plan link",
+    "linkCopied": "Link copied",
     "saveAnnual": "Save 25%",
     "mostPopular": "Most Popular",
     "axisPersonal": "Personal",
@@ -582,7 +584,7 @@
     "agents": {
       "eyebrow": "For builders & AI agents",
       "title": "How do I build on World Monitor from my own stack?",
-      "sub": "Everything on the map is also an API. Wire it into Claude over MCP with {{mcpTools}} live tools, call the REST endpoints from anywhere, or install a native client for Python, Ruby, Go, or JavaScript — your code researches with live data instead of training-data memories. A free account gets up to 5 cached MCP calls a day. Pro raises the limit and unlocks live-data tools, from ${{proMonthlyPrice}}/mo.",
+      "sub": "Connect Claude to {{mcpTools}} live tools over MCP. Choose Pro for personal research or Pro Business for client and employer work. A free account gets up to 5 cached MCP calls a day. Pro raises the limit and unlocks live-data tools, from ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP tools — risk scores, chokepoints, conflicts, markets, briefs",
       "b2": "Documented REST API — one OpenAPI 3.1 spec, one key",
       "b3": "Official SDKs on npm, PyPI, RubyGems, and Go — zero-dependency, MCP-first",
@@ -599,7 +601,7 @@
       "termQuery": "Is our Red Sea exposure getting worse this week?",
       "termAnswer": "Transit counts down week-over-week; war-risk tier elevated; two density anomalies in the last 48h.",
       "termDocs": "See the full tool reference →",
-      "promise": "One key. MCP tools. A full REST API. Language-native clients."
+      "promise": "API keys for REST and SDK calls start with API Starter."
     },
     "pricing": {
       "eyebrow": "Access",

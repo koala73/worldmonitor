@@ -249,7 +249,7 @@ describe('chokepoint source availability', () => {
             description: 'Observed AIS congestion.',
           }],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -291,7 +291,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -337,7 +337,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -375,7 +375,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -402,7 +402,7 @@ describe('chokepoint source availability', () => {
           density: [],
           disruptions: [],
           snapshotAt: Date.now(),
-          status: { connected: true, vessels: 10, messages: 20 },
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
         });
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -448,7 +448,10 @@ describe('chokepoint source availability', () => {
       // The capture predates flowEstimate.latestDate; a cached response is
       // served with the field's empty default rather than without the field.
       if (cp.flowEstimate) cp.flowEstimate.latestDate = '';
+      // Likewise for the AIS coverage flag and feed list.
+      cp.aisCoverageGap = false;
     }
+    expected.aisSources = [];
     assert.deepEqual(response, expected);
     assert.doesNotMatch(JSON.stringify(response), /REROUTE|50-80K|Salalah/);
   });
@@ -457,7 +460,7 @@ describe('chokepoint source availability', () => {
     const harness = redisHarness(async (url) => {
       if (url.includes('msi.nga.mil')) return Response.json([]);
       if (url.startsWith('https://relay.test/ais/snapshot')) return Response.json({
-        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20 },
+        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
       });
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -529,7 +532,7 @@ describe('chokepoint source availability', () => {
     const harness = redisHarness(async (url) => {
       if (url.includes('msi.nga.mil')) return Response.json([]);
       if (url.startsWith('https://relay.test/ais/snapshot')) return Response.json({
-        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20 },
+        density: [], disruptions: [], snapshotAt: Date.now(), status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
       });
       throw new Error(`unexpected fetch: ${url}`);
     });
@@ -557,6 +560,90 @@ describe('chokepoint source availability', () => {
     const cached = harness.values.get('supply_chain:chokepoints:v4');
     assert.ok(cached, 'the fresh response must be written to the shared cache');
     assert.doesNotMatch(cached, /REROUTE|50-80K|Salalah/);
+  });
+
+  describe('chokepoints the active AIS feeds cannot see', () => {
+    // A congestion event at Malacca, which the Pelyr feed does cover.
+    const malaccaCongestion = {
+      id: 'cp-malacca', name: 'Malacca Strait', type: 'chokepoint_congestion', lat: 2.5, lon: 101.5,
+      severity: 'high', changePct: 40, windowHours: 6, darkShips: 0, vesselCount: 50, region: 'Malacca Strait', description: 'Malacca Strait congestion',
+    };
+
+    // Each call starts an hour later, past the vessel snapshot's in-memory cache.
+    let clock = originalDateNow();
+    async function statusFor(sources: string[] | undefined) {
+      clock += 60 * 60_000;
+      Date.now = () => clock;
+      const harness = redisHarness(async (url) => {
+        if (url.includes('msi.nga.mil')) return Response.json([]);
+        if (url.startsWith('https://relay.test/ais/snapshot')) return Response.json({
+          density: [], disruptions: [malaccaCongestion], snapshotAt: Date.now(),
+          status: { connected: true, vessels: 10, messages: 20, currentPositionReady: true },
+          ...(sources ? { sources } : {}),
+        });
+        throw new Error(`unexpected fetch: ${url}`);
+      });
+      const summaries = completeTransitSummaries();
+      Object.assign(summaries.hormuz_strait!, {
+        todayTotal: 0, todayTanker: 0, todayCargo: 0, todayOther: 0, wowChangePct: -10.3,
+        officialLatestDate: '2026-12-20', officialLatestTotal: 4, officialAvg7d: 3.7,
+      });
+      harness.values.set('supply_chain:transit-summaries:v1', JSON.stringify({ summaries, fetchedAt: Date.now() }));
+      globalThis.fetch = harness.fetchImpl as typeof fetch;
+      const response = await getChokepointStatus({} as never, {});
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const meta = JSON.parse(harness.values.get('seed-meta:supply_chain:chokepoints') || '{}');
+      return { response, meta, row: (id: string) => response.chokepoints.find((cp) => cp.id === id)! };
+    }
+
+    it('withholds the AIS figures for Hormuz, Suez and Bab el-Mandeb on a Pelyr-only feed', async () => {
+      const { response, row } = await statusFor(['pelyr']);
+      for (const id of ['hormuz_strait', 'suez', 'bab_el_mandeb']) {
+        const cp = row(id);
+        assert.equal(cp.aisCoverageGap, true, `${id}: flagged`);
+        assert.equal(cp.aisSnapshotAvailable, false, `${id}: AIS fields fail closed for consumers that predate the flag`);
+        assert.equal(cp.aisDisruptions, 0);
+        assert.equal(cp.congestionLevel, '', `${id}: no "normal" congestion from an empty sea`);
+        assert.equal(cp.transitSummary?.todayCountsAvailable, false, `${id}: no AIS transit count`);
+        const { todayTotal, todayTanker, todayCargo, todayOther } = cp.transitSummary!;
+        assert.deepEqual([todayTotal, todayTanker, todayCargo, todayOther], [0, 0, 0, 0], `${id}: no count from before the gap`);
+        assert.match(cp.description, /No AIS coverage/);
+      }
+      const hormuz = row('hormuz_strait').transitSummary!;
+      assert.equal(hormuz.officialLatestTotal, 4, 'PortWatch figures stay');
+      assert.equal(hormuz.wowChangePct, -10.3, 'PortWatch week-on-week stays');
+      assert.equal(hormuz.dataAvailable, true);
+
+      const malacca = row('malacca_strait');
+      assert.equal(malacca.aisCoverageGap, false);
+      assert.equal(malacca.aisSnapshotAvailable, true);
+      assert.equal(malacca.aisDisruptions, 1);
+      assert.equal(malacca.congestionLevel, 'high');
+      assert.equal(malacca.transitSummary?.todayCountsAvailable, true);
+      assert.doesNotMatch(malacca.description, /No AIS coverage/);
+      assert.equal(response.upstreamUnavailable, false, 'a known coverage gap is not an outage');
+      assert.deepEqual(response.aisSources, ['pelyr'], 'callers learn which feeds to credit');
+    });
+
+    it('does not count a known coverage gap against source health', async () => {
+      const { meta } = await statusFor(['pelyr']);
+      assert.deepEqual(meta.missingInputs, []);
+      assert.equal(meta.recordCount, 13);
+      assert.equal(meta.uncoveredChokepoints, undefined);
+    });
+
+    for (const sources of [['aisstream'], ['pelyr', 'aisstream'], [], undefined]) {
+      it(`reports coverage for sources ${JSON.stringify(sources)}`, async () => {
+        const { response, row } = await statusFor(sources);
+        assert.deepEqual(response.aisSources, sources ?? []);
+        const cp = row('hormuz_strait');
+        assert.equal(cp.aisCoverageGap, false);
+        assert.equal(cp.aisSnapshotAvailable, true);
+        assert.equal(cp.congestionLevel, 'normal');
+        assert.equal(cp.transitSummary?.todayCountsAvailable, true);
+        assert.doesNotMatch(cp.description, /No AIS coverage/);
+      });
+    }
   });
 
 });

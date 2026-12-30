@@ -250,6 +250,8 @@
     "headerSubtitle": "Od monitoringa u stvarnom vremenu do pune obavještajne infrastrukture. Odaberite razinu koja odgovara vašoj misiji.",
     "billingMonthly": "Mjesečno",
     "billingAnnual": "Godišnje",
+    "copyPlanLink": "Kopiraj poveznicu na plan",
+    "linkCopied": "Poveznica je kopirana",
     "saveAnnual": "Uštedite 25%",
     "mostPopular": "Najpopularnije",
     "promoCodeNote": "Imate promotivni kod? Unesite ga tijekom plaćanja.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Za graditelje i AI agente",
       "title": "Kako mogu graditi na World Monitor iz vlastitog stacka?",
-      "sub": "Sve na karti dostupno je i kao API. Povežite ga s Claudeom preko MCP-a s {{mcpTools}} živih alata, pozovite REST krajnje točke s bilo kojeg mjesta ili instalirajte nativni klijent za Python, Ruby, Go ili JavaScript — vaš kod istražuje s živim podacima umjesto sjećanja iz podataka za treniranje. Besplatni račun dobiva do 5 MCP poziva iz predmemorije dnevno. Pro podiže ograničenje i otključava alate s podacima uživo, od ${{proMonthlyPrice}}/mj.",
+      "sub": "Povežite Claude s {{mcpTools}} MCP alata. Odaberite Pro za osobno istraživanje ili Pro Business za rad za klijente ili poslodavca. Besplatni račun dobiva do 5 MCP poziva iz predmemorije dnevno. Pro podiže ograničenje i otključava alate s podacima uživo, od ${{proMonthlyPrice}}/mj.",
       "b1": "{{mcpTools}} MCP alata — ocjene rizika, uska grla, konflikti, tržišta, izvještaji",
       "b2": "Dokumentirani REST API — jedna OpenAPI 3.1 specifikacija, jedan ključ",
       "b3": "Službeni SDK-ovi na npm, PyPI, RubyGems i Go — bez ovisnosti, MCP-prvi",
@@ -579,7 +581,7 @@
       "termQuery": "Je li naša ekspozicija Crvenog mora ova tjedna gore?",
       "termAnswer": "Brojevi tranzita padaju tjedan po tjedan; razina rizika rata je povećana; dvije anomalije gustoće u posljednjih 48h.",
       "termDocs": "Vidi puni referenac alata →",
-      "promise": "Jedan ključ. MCP alati. Potpuni REST API. Klijenti specifični za jezik.",
+      "promise": "API ključevi za REST i SDK pozive dostupni su od paketa API Starter.",
       "resources": {
         "title": "Odaberite vašu početnu točku",
         "briefing": "Brifing agenta",

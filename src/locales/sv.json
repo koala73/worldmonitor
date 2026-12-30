@@ -267,7 +267,10 @@
       "searchAllIntel": "Sök i all intel",
       "countryBrief": "Landsöversikt",
       "oilEnergy": "Olja och energi",
-      "popularSearches": "Populära sökningar"
+      "popularSearches": "Populära sökningar",
+      "historyUnavailable": "Rubrikhistoriken är inte tillgänglig. Övriga resultat visas fortfarande.",
+      "historyLimited": "Rubrikhistoriken omfattar bara de senaste {{hours}} timmarna.",
+      "noPartialMatches": "Inga träffar bland de tillgängliga resultaten"
     },
     "signal": {
       "source": "Source",
@@ -1789,7 +1792,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% av {{baseline}} mb/d normalt)",
       "coverageTransits": "transiteringar {{date}}",
       "coverageFlow": "flöde {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Ingen AIS-täckning"
     },
     "positiveNewsFeed": {
       "noStories": "Inga berättelser i denna kategori ännu"
@@ -1816,7 +1820,10 @@
       "showMap": "Visa karta",
       "hideMap": "Dölj karta",
       "clearTrails": "Rensa spår",
-      "locate": "Visa min plats"
+      "locate": "Visa min plats",
+      "aisNotice": "Fartygspositioner kan vara ofullständiga eller försenade. Inte avsett för navigation, säkerhet eller regelefterlevnad.",
+      "aisNoCoverage": "Ingen AIS-täckning: {{names}}",
+      "aisCredits": "Fartygsdata:"
     },
     "mapLocate": {
       "locating": "Hämtar plats…",
@@ -4304,6 +4311,8 @@
   "common": {
     "loading": "Laddar...",
     "error": "Ett fel inträffade",
+    "openFailed": "Det gick inte att öppna. Kontrollera anslutningen och försök igen.",
+    "openFailedOther": "Det gick inte att öppna.",
     "retrying": "Försöker igen...",
     "failedToLoad": "Kunde inte ladda data",
     "noDataShort": "Inga data",
@@ -4916,6 +4925,11 @@
       "tabbedComparison": "Tabbad jämförelse av konflikthändelser efter region"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegram-aviseringar",
+    "message": "Utskicket av sammanfattningar via Telegram är pausat. Bekräfta chatten i aviseringsinställningarna.",
+    "action": "Anslut Telegram igen"
+  },
   "connectivity": {
     "offlineCached": "Offline — visar cachad data från {{freshness}}.",
     "offlineUnavailable": "Offline — livedata är för närvarande otillgänglig.",
@@ -4994,7 +5008,7 @@
     "newTabOptionsHint": "Flikar du redan har ändras inte.",
     "useThisTabPanels": "Använd denna fliks paneler",
     "useDefaultPanels": "Använd standardpanelerna",
-    "newTabPanelsNotSaved": "Kunde inte spara. Den här webbläsaren blockerar webbplatslagring.",
+    "newTabPanelsNotSaved": "Det gick inte att spara. Tillåt webbplatsdata för denna webbplats eller frigör lagringsutrymme i webbläsaren och försök igen.",
     "team": "Team",
     "teamDashboards": "Team-instrumentpaneler"
   },
@@ -5483,7 +5497,7 @@
     "cancel": "Avbryt",
     "saved": "Den här fliken är fokuserad på {{countries}}.",
     "cleared": "Fokus rensad. Den här fliken visar världen.",
-    "notSaved": "Kunde inte spara. Den här webbläsaren blockerar webbplatslagring.",
+    "notSaved": "Det gick inte att spara. Tillåt webbplatsdata för denna webbplats eller frigör lagringsutrymme i webbläsaren och försök igen.",
     "plusNeighbours_one": "+ {{count}} granne",
     "plusNeighbours_other": "+ {{count}} grannar",
     "filter": {
