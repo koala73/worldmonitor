@@ -230,7 +230,6 @@ describe('unit-shard nested dependency cache', () => {
       'scripts/package-lock.json',
       'scripts/.npmrc',
       '.npmrc',
-      'vendor/http-cache-semantics/**',
     ]) {
       assert.ok(key.includes(`'${input}'`), `nested-deps key must hash ${input}`);
     }

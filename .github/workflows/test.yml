@@ -511,11 +511,9 @@ jobs:
           path: |
             blog-site/node_modules
             scripts/node_modules
-          key: nested-deps-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('blog-site/package.json', 'blog-site/package-lock.json', 'blog-site/.npmrc', 'scripts/package.json', 'scripts/package-lock.json', 'scripts/.npmrc', '.npmrc', 'vendor/http-cache-semantics/**') }}
+          key: nested-deps-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('blog-site/package.json', 'blog-site/package-lock.json', 'blog-site/.npmrc', 'scripts/package.json', 'scripts/package-lock.json', 'scripts/.npmrc', '.npmrc') }}
       - name: Install blog-site deps for SEO contract tests
         # Unit-only nested install; keeps postinstall free of blog-site.
-        # tests/dependency-backports.test.mjs checks the patched source Astro
-        # installs, and skips that check when blog-site/node_modules is absent.
         if: steps.nested-deps.outputs.cache-hit != 'true'
         run: npm run ci:blog-site
       - name: Install scripts/ deps for the seeder link check
@@ -635,7 +633,7 @@ jobs:
       # restored whole. Before, setup-node restored the npm download cache for
       # all three lockfiles (6-9s, most of it the root's), and the two installs
       # still took 3s (blog-site) and 12s (pro-test). The key hashes every
-      # file that decides their contents (both trees link packages from
+      # file that decides their contents (pro-test links packages from
       # vendor/); bump the version when an install command below, ci:blog-site,
       # or the install half of build:pro in package.json changes.
       - name: Restore blog-site and pro-test dependencies

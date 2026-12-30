@@ -10,9 +10,9 @@
 // hash still matches and reinstalls when anything changed.
 //
 // The hashed inputs mirror the unit-built-output cache key in
-// .github/workflows/test.yml. Both trees link packages from vendor/ (the root
-// .npmrc sets install-links=true, so those are copied, not symlinked), which
-// is why vendor/** is part of the key.
+// .github/workflows/test.yml. pro-test links packages from vendor/ (its .npmrc
+// sets install-links=true, so those are copied, not symlinked), which is why
+// vendor/** is part of the key.
 //
 // Usage: node scripts/install-nested-deps.mjs <blog-site|pro-test>
 
