@@ -20,10 +20,11 @@ function clientHexRanges(country: string): { start: string; end: string }[] {
 }
 
 describe('client military tables vs commercial airliners', () => {
-  it('does not treat airline callsigns as military', () => {
+  it('does not treat commercial or civil callsigns as military', () => {
     expect(identifyByCallsign('SVA123')).toBeUndefined();
     expect(identifyByCallsign('ELAL008')).toBeUndefined();
     expect(identifyByCallsign('TUR5KM')).toBeUndefined();
+    expect(identifyByCallsign('THK101')).toBeUndefined();
   });
 
   it('still identifies military callsigns', () => {

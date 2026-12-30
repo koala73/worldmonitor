@@ -128,7 +128,6 @@ export const NATO_ALLIED_CALLSIGNS: CallsignPattern[] = [
   { pattern: '^IAF', operator: 'iaf', description: 'Israeli Air Force' },
 
   // Turkey
-  { pattern: '^THK', operator: 'other', description: 'Turkish Air Force' },
   { pattern: '^TURAF', operator: 'other', description: 'Turkish Air Force' },
   { pattern: '^TUAF', operator: 'other', description: 'Turkish Air Force' },
 
