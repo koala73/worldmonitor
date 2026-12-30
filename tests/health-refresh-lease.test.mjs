@@ -300,7 +300,12 @@ function runLua(command, call) {
     lua.lua_createtable(state, 0, 1);
     lua.lua_pushjsfunction(state, () => {
       const args = Array.from({ length: lua.lua_gettop(state) }, (_, i) => to_jsstring(lua.lua_tostring(state, i + 1)));
-      push(call(args));
+      const reply = call(args);
+      if (reply instanceof Error) {
+        push(reply.message);
+        return lua.lua_error(state);
+      }
+      push(reply);
       return 1;
     });
     lua.lua_setfield(state, -2, to_luastring('call'));
@@ -311,9 +316,36 @@ function runLua(command, call) {
     const result = loaded === lua.LUA_OK ? lua.lua_pcall(state, 0, 1, 0) : loaded;
     assert.equal(result, lua.LUA_OK, lua.lua_isstring(state, -1) ? to_jsstring(lua.lua_tostring(state, -1)) : 'Lua failure');
     if (lua.lua_isnil(state, -1) || lua.lua_isboolean(state, -1)) return null;
-    return lua.lua_isnumber(state, -1) ? lua.lua_tonumber(state, -1) : to_jsstring(lua.lua_tostring(state, -1));
+    return lua.lua_type(state, -1) === lua.LUA_TNUMBER ? lua.lua_tonumber(state, -1) : to_jsstring(lua.lua_tostring(state, -1));
   } finally { lua.lua_close(state); }
 }
+
+test('rollout Lua reads the lease first and only the owner can claim a missing deadline', () => {
+  const now = Date.parse('2031-04-12T09:30:00Z');
+  const [command] = keys.fredRatesRolloutCommands(now, 'owner', 'production');
+  const candidate = String(now + keys.FRED_RATES_ROLLOUT_DURATION_MS);
+  const deadline = keys.FRED_RATES_ROLLOUT_DEADLINE_KEY;
+  for (const owner of ['owner', 'successor', null]) {
+    for (const stored of [null, String(now + 1), String(now - 1), '', 'malformed']) {
+      const calls = [];
+      const result = runLua(command, (args) => {
+        calls.push(args);
+        if (args[0] === 'set') return 'OK';
+        return args[1] === deadline ? stored : owner;
+      });
+      const claim = owner === 'owner' && stored === null;
+      assert.equal(result, claim ? candidate : stored);
+      assert.deepEqual(calls, [
+        ['get', keys.HEALTH_VERDICT_REFRESH_LOCK_KEY],
+        ['get', deadline],
+        ...(claim ? [['set', deadline, candidate, 'NX']] : []),
+      ]);
+    }
+  }
+  assert.equal(runLua(command, ([, key]) => key === deadline ? null : 'owner'), null, 'failed NX grants no deadline');
+  assert.throws(() => runLua(command, ([, key]) =>
+    key === deadline ? candidate : new Error('lease read failed')), /lease read failed/);
+});
 
 test('one Lua publication checks ownership once and writes both variants with the same TTL', () => {
   const command = ['EVAL', keys.HEALTH_VERDICT_WRITE_SNAPSHOT_SCRIPT, '5', 'lease', 'full', 'compact', 'full-lk', 'compact-lk', 'owner', 'full-json', 'compact-json', '30', '600'];
