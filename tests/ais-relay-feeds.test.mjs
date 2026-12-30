@@ -99,10 +99,15 @@ const frame = (data) => JSON.stringify({ type: 'position', id: '1-0', license: '
 
 describe('ais-relay on the Pelyr feed', { concurrency: 3 }, () => {
   test('subscribes after the welcome frame and serves tankers from Pelyr frames', async (t) => {
-    const relay = await startPelyrRelay(t, (socket) => {
-      socket.send(JSON.stringify({ type: 'subscribed', id: 'world', effective: {} }));
-      socket.send(frame({ mmsi: 230123456, msg_type: 5, lat: null, lon: null, shipname: 'EXAMPLE TRADER', shiptype: 80 }));
-      socket.send(frame({ mmsi: 230123456, msg_type: 1, lat: 26.5, lon: 56.5, sog: 12, cog: 90, heading: null }));
+    const relay = await startPelyrRelay(t, (socket, subscribe) => {
+      socket.send(JSON.stringify({ type: 'subscribed', id: subscribe.id, effective: {} }));
+      // Like Pelyr, send only what each subscription asked for.
+      if (subscribe.msg_types.includes(5)) {
+        socket.send(frame({ mmsi: 230123456, msg_type: 5, lat: null, lon: null, shipname: 'EXAMPLE TRADER', shiptype: 80 }));
+      }
+      if (subscribe.msg_types.includes(1)) {
+        socket.send(frame({ mmsi: 230123456, msg_type: 1, lat: 26.5, lon: 56.5, sog: 12, cog: 90, heading: null }));
+      }
     });
     await relay.snapshot();
     const { tankerReports } = await until(async () => {
@@ -115,8 +120,10 @@ describe('ais-relay on the Pelyr feed', { concurrency: 3 }, () => {
     assert.equal(tankerReports[0].heading, 511);
     assert.equal(relay.connections[0].headers.authorization, 'Bearer pk_test');
     assert.doesNotMatch(relay.connections[0].url, /pk_test/, 'the key never travels in the URL');
-    assert.equal(relay.connections[0].received.length, 1);
-    assert.equal(relay.connections[0].received[0].type, 'subscribe');
+    assert.deepEqual(
+      relay.connections[0].received.map(({ type, id, fields }) => [type, id, fields]),
+      [['subscribe', 'positions', 'position'], ['subscribe', 'static', 'full']],
+    );
     const health = await relay.upstreamHealth();
     assert.equal(health.provider, 'pelyr');
     assert.deepEqual(health.feeds.map((feed) => [feed.slot, feed.provider, feed.connected]), [['primary', 'pelyr', true]]);
@@ -178,7 +185,8 @@ describe('ais-relay on the Pelyr feed', { concurrency: 3 }, () => {
 
   test('logs close code and sanitized reason when Pelyr disconnects with 4008 and reconnects cleanly', async (t) => {
     let attempt = 0;
-    const relay = await startPelyrRelay(t, (socket) => {
+    const relay = await startPelyrRelay(t, (socket, subscribe) => {
+      if (subscribe.id !== 'positions') return;
       attempt += 1;
       if (attempt === 1) {
         socket.send(frame({ mmsi: 230123456, msg_type: 1, lat: 1, lon: 1, sog: 1, cog: 1, heading: 1 }));

@@ -167,7 +167,7 @@ function runWorker() {
           return;
         case 'subscribe':
           coalescer.recordFrame();
-          sendSubscription(event.message);
+          for (const message of event.messages) sendSubscription(message);
           return;
         case 'log':
           coalescer.recordFrame();
