@@ -6,6 +6,17 @@ import { usLocality, usQuakes } from '../scripts/shared/us-incident-evidence.mjs
 import { produceIncidents } from '../scripts/seed-public-safety-incidents.mjs';
 import { seedEuPublicSafetyReports } from '../scripts/seed-eu-public-safety-reports.mjs';
 
+test('CBS requires one explicit site even when the other place is outside the pilot', () => {
+  for (const title of [
+    'Flooding in New Jersey and Pennsylvania', 'Flooding across New Jersey, Pennsylvania and Delaware',
+    'Flooding in Pennsylvania and across New Jersey', 'Storms across South Florida into Georgia',
+    'Flooding in New Jersey. Delaware also affected', 'Flooding in Boston and in Chicago',
+    'Flooding in Chicago, officials in Indiana say', 'Fire in Los Angeles County and Ventura County',
+  ]) assert.equal(usLocality(title), undefined, title);
+  assert.equal(usLocality('Flooding across New Jersey.').label, 'New Jersey');
+  assert.equal(usLocality('Fire in Chicago, officials say').label, 'Chicago');
+});
+
 test('US evidence rejects ambiguous sites and malformed upstream data', () => {
   for (const title of ['Chicago resident killed in Rome', 'Flooding in Miami, Oklahoma', 'Fire in Chicago and Miami', 'Crash near Los Angeles', 'Storm in New York', 'Shooting in Evanston, not in Chicago', 'Flooding not in New Jersey']) {
     assert.equal(usLocality(title), undefined);

@@ -73,23 +73,25 @@ const cities = [
 export function usLocality(title) {
   const text = title.replace(/\bNYC\b/g, 'New York City');
   if (/\b(?:not|never)\s+(?:in|across)\b/i.test(text)) return;
-  const region = regions.find(([name]) => text.includes(name));
+  // CBS reports can represent one site. Match the complete place clause so
+  // an unknown second place cannot silently disappear from a regional alert.
+  const parts = text.split(/\b(in|across)\s+/i);
+  if (parts.length !== 3 || /\b(?:near|from|between|toward|into)\b/i.test(parts[0])) return;
+  const site = parts[2].replace(/[.!?]$/, '')
+    .replace(/, (?:police|officials|authorities|firefighters) (?:say|said|report|reported)$/i, '');
+  if ([...cities, ...regions].some(([name]) => parts[0].includes(name))) return;
+  const region = regions.find(([name]) => site === name);
   if (region) {
     const [label, admin1, uncertaintyRadiusKm] = region;
-    const rest = text.replace(label, '');
-    if (!new RegExp('\\b(?:in|across) ' + label + '\\b').test(text)
-      || [...cities, ...regions].some(([name]) => rest.includes(name))) return;
     return {
       precision: 'region', label, countryCode: 'US', adminCodes: { countryCode: 'US', admin1 },
       uncertaintyRadiusKm, provenance: 'gazetteer_disambiguated', approximate: true,
       eligibleForPreciseMapQuery: false, redactedPersonalAddress: false,
     };
   }
-  const matches = cities.filter(([label]) => text.includes(label));
-  if (matches.length !== 1) return;
-  const [[label, admin1, latitude, longitude, uncertaintyRadiusKm]] = matches;
-  // Require a site, not a publisher, team, person's origin or route endpoint.
-  if (!new RegExp('\\bin ' + label + "(?:$|[.!?]|'s |’s |, (?:police|officials|authorities|firefighters)\\b)", 'i').test(text)) return;
+  const city = cities.find(([name]) => site === name);
+  if (!city || parts[1].toLowerCase() !== 'in') return;
+  const [label, admin1, latitude, longitude, uncertaintyRadiusKm] = city;
   return {
     precision: 'locality', label, countryCode: 'US', coordinates: { latitude, longitude },
     adminCodes: { countryCode: 'US', admin1 }, uncertaintyRadiusKm, provenance: 'gazetteer_disambiguated',
