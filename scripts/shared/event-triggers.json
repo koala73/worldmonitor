@@ -62,7 +62,7 @@
             "maximum": 40,
             "default": 0,
             "recommended": 15,
-            "description": "Also require disruptionScore minus the standing threat level to be at least this many points, so a chokepoint that sits permanently above the threshold does not fire once and go silent. 15 matches the in-app chokepoint_disruption alert rule; 0 keeps the legacy score-only behaviour."
+            "description": "Also require disruptionScore minus the standing threat level to be at least this many points, so a chokepoint that sits permanently above the threshold does not fire once and go silent. 15 matches the in-app chokepoint_disruption alert rule; 0 keeps the legacy score-only behaviour. Live signals add at most 25 points, so a value above 25 acts as 25."
           }
         }
       },

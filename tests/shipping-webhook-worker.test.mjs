@@ -295,6 +295,15 @@ describe('live-signal floor (minLiveSignal)', () => {
     assert.equal(rearmed.armed, true);
   });
 
+  it('a floor above the live points the score can reach acts as that maximum (#13158)', () => {
+    const reachable = Object.values(SCORE_SOURCE_MAX_POINTS).reduce((sum, points) => sum + points, 0);
+    assert.equal(reachable, 25);
+    for (const minLiveSignal of [30, 40]) {
+      assert.equal(planHormuz(70 + reachable, undefined, minLiveSignal).deliveries.length, 1, `floor ${minLiveSignal} fires at the maximum live signal`);
+      assert.equal(planHormuz(70 + reachable - 1, undefined, minLiveSignal).deliveries.length, 0, `floor ${minLiveSignal} stays quiet below it`);
+    }
+  });
+
   it('minLiveSignal 0 keeps the legacy score-only behaviour', () => {
     const { deliveries, nextStates } = planHormuz(70, undefined, 0);
     assert.equal(deliveries.length, 1);

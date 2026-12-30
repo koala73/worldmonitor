@@ -264,6 +264,14 @@ export function reasonFor(chokepoint) {
 export const SCORE_SOURCE_MAX_POINTS = Object.freeze({ navigationalWarnings: 15, transit: 10 });
 
 /**
+ * The most the live signals can add above the standing threat level. A
+ * minLiveSignal above it could never fire: registration still accepts up to
+ * MIN_LIVE_SIGNAL_MAX (40), which assumed AIS congestion scored, so a stored
+ * floor above this acts as this until #13158 brings that input back.
+ */
+export const MAX_LIVE_SIGNAL_POINTS = Object.values(SCORE_SOURCE_MAX_POINTS).reduce((sum, points) => sum + points, 0);
+
+/**
  * THREAT_LEVEL in _scoring.mjs keyed by the warRiskTier the feed carries; the
  * standing part of a score that never changes without a config edit. Pinned
  * by a test. Live signal = score minus this standing level.
@@ -913,7 +921,9 @@ export function nextCapState(previous, now) {
 }
 
 function planChokepointRecord({ record, previous, next, byId, now, triggeredAt, scoresFetchedAt, makeId, deliveries }) {
-  const minLive = Number.isFinite(record.minLiveSignal) && record.minLiveSignal > 0 ? record.minLiveSignal : 0;
+  const minLive = Number.isFinite(record.minLiveSignal) && record.minLiveSignal > 0
+    ? Math.min(record.minLiveSignal, MAX_LIVE_SIGNAL_POINTS)
+    : 0;
   for (const chokepointId of new Set(record.chokepointIds)) {
     const chokepoint = byId.get(chokepointId);
     if (!chokepoint) continue;
