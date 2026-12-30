@@ -1,4 +1,3 @@
-import { startWelcomeExperiment } from './welcome/pro-intent';
 import { useEffect, useState } from 'react';
 import { Nav } from './welcome/Nav';
 import { Hero } from './welcome/Hero';
@@ -15,12 +14,11 @@ import { PricingAssistant } from './components/PricingAssistant';
 import { FAQ } from './welcome/FAQ';
 import { FinalCta } from './welcome/FinalCta';
 import { Footer } from './components/Footer';
-import { effectiveWelcomeContentLanguage, t } from './i18n';
+import { t } from './i18n';
 import { readDocumentCookie } from './services/clerk-session';
 import { maybeRedirectWelcomeVisitor } from './services/welcome-redirect';
 
 export default function WelcomeApp() {
-  const [arm, setArm] = useState<'control' | 'value'>();
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     // Send a returning, actively-signed-in visitor straight to the app. We
@@ -33,7 +31,6 @@ export default function WelcomeApp() {
     // access (Sentry WORLDMONITOR-14B) so the landing page still renders.
     if (maybeRedirectWelcomeVisitor(readDocumentCookie(), window.location)) return;
     setMounted(true);
-    if (effectiveWelcomeContentLanguage() === 'en') return startWelcomeExperiment(setArm);
   }, []);
 
   return (
@@ -46,7 +43,7 @@ export default function WelcomeApp() {
       </a>
       <Nav />
       <main id="main-content" tabIndex={-1} className="focus:outline-none">
-        <Hero arm={arm} />
+        <Hero />
         <TaskRoutes />
         <LiveStrip />
         <Voices />
