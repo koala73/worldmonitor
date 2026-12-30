@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 
-import { deliveredCount, groupRows, parseLabels, sampleToLabel, scoreTrial } from '../scripts/report-critical-page-shadow.mjs';
+import { deliveredCount, deliveredText, groupRows, parseLabels, sampleToLabel, scoreTrial } from '../scripts/report-critical-page-shadow.mjs';
 
 const { LOG_KEY, MODELS, QUESTIONS, QUESTION_SET, createPageShadow, pageDecision, pagesToday } = createRequire(import.meta.url)('../scripts/lib/critical-page-shadow.cjs');
 
@@ -28,7 +28,10 @@ function harness({ env = ENV, answer = () => reply(QUIET), total = (n) => n, ran
       return answer(body);
     },
     evalCommand: async (_script, keys, args) => {
-      writes.push({ keys, asked: Number(args[3]), failed: Number(args[4]), skipped: Number(args[5]), rows: args.slice(6).map((row) => JSON.parse(row)) });
+      // The day's first call only reads the total Redis holds.
+      if (args.slice(3, 6).some((n) => n !== '0')) {
+        writes.push({ keys, asked: Number(args[3]), failed: Number(args[4]), skipped: Number(args[5]), rows: args.slice(6).map((row) => JSON.parse(row)) });
+      }
       asked += Number(args[3]);
       return total(asked);
     },
@@ -134,17 +137,30 @@ describe('the shadow observer', () => {
     assert.equal(sampled.writes[0].rows.length, 1);
   });
 
-  it('stops for the day at the budget Redis reports, so a restart does not renew it', async () => {
-    const { shadow, calls, clock } = harness({ total: () => 40_000 });
+  it('never asks past the daily limit, after a restart or in a part batch', async () => {
+    const full = harness({ total: () => 40_000 });
+    full.shadow.observe('full', [entry('One')]);
+    await full.shadow.idle();
+    assert.equal(full.calls.length, 0);
+    assert.equal(full.writes[0].skipped, 1);
+
+    const almost = harness({ total: (asked) => 39_998 + asked });
+    almost.shadow.observe('full', Array.from({ length: 5 }, (_, i) => entry(`Story ${i}`)));
+    await almost.shadow.idle();
+    assert.equal(almost.calls.length, 4);
+    assert.deepEqual(almost.writes.map((write) => [write.asked, write.skipped]), [[2, 0], [0, 3]]);
+  });
+
+  it('asks again the next day', async () => {
+    let total = 40_000;
+    const { shadow, calls, clock } = harness({ total: () => total });
     shadow.observe('full', [entry('One')]);
     await shadow.idle();
+    clock.now += 86_400_000;
+    total = 0;
     shadow.observe('full', [entry('Two')]);
     await shadow.idle();
     assert.equal(calls.length, 2);
-    clock.now += 86_400_000;
-    shadow.observe('full', [entry('Three')]);
-    await shadow.idle();
-    assert.equal(calls.length, 4);
   });
 
   it('pauses in an outage, at once when the key is refused, and counts what it skips', async () => {
@@ -267,6 +283,12 @@ describe('the trial report', () => {
     const strike = { severity: 'critical', importanceScore: 85 };
     assert.equal(deliveredCount([{ title: spaced.replace(/\s+/g, ' ') }], [{ ...strike, title: spaced.slice(0, 160) }]), 1);
     assert.equal(deliveredCount([{ title: 'Missile hits tanker in Hormuz' }], [{ ...strike, title: 'Missile hits tanker' }]), 0);
+  });
+
+  it('counts delivery only over the days the score log still holds', () => {
+    const log = [{ title: 'New', severity: 'critical', importanceScore: 85 }];
+    const rows = [{ title: 'Old', at: NOW - 9 * 86_400_000 }, { title: 'New', at: NOW }, { title: 'Quiet', at: NOW }];
+    assert.equal(deliveredText(rows, log, NOW), '1 of 2 in the last 8 days met the critical alert rule');
   });
 
   it('refuses a label file with a gap, a repeat or an unknown label', () => {

@@ -211,13 +211,16 @@ function createPageShadow({ env = process.env, evalCommand, fetchFn = fetch, now
     while (queue.length > 0) {
       const key = apiKey();
       if (!key) { queue.length = 0; return; }
-      if (now() < pausedUntil || (spent.day === today() && spent.asked >= MAX_TITLES_PER_DAY)) {
+      // A restart and a new day both start from the total Redis holds.
+      if (spent.day !== today()) await record([], [], []);
+      const left = MAX_TITLES_PER_DAY - spent.asked;
+      if (now() < pausedUntil || left <= 0) {
         skipped += queue.length;
         queue.length = 0;
         await record([], [], []);
         return;
       }
-      await runBatch(key, queue.splice(0, BATCH));
+      await runBatch(key, queue.splice(0, Math.min(BATCH, left)));
     }
   }
 

@@ -23,6 +23,8 @@ const { COUNTS_KEY, LOG_KEY, QUESTION_SET, pageDecision, pageVote, pagesToday } 
 const DAY_MS = 86_400_000;
 /** Upstash refuses a reply over 10 MB, and the full log is close to that. */
 const PAGE_ROWS = 2_000;
+/** SHADOW_LOG_TTL in scripts/notification-relay.cjs. */
+const SCORE_LOG_DAYS = 8;
 const MIN_DAYS = 7;
 const MIN_PAGES = 100;
 const MAX_FAILED = 0.05;
@@ -167,6 +169,12 @@ export function deliveredCount(rows, scoreLog) {
   return rows.filter(({ title }) => whole.has(title) || cut.some((start) => title.startsWith(start))).length;
 }
 
+/** The score log drops entries after eight days, and the trial runs longer. */
+export function deliveredText(rows, scoreLog, now = Date.now()) {
+  const recent = rows.filter((row) => row.at >= now - SCORE_LOG_DAYS * DAY_MS);
+  return `${deliveredCount(recent, scoreLog)} of ${recent.length} in the last ${SCORE_LOG_DAYS} days met the critical alert rule`;
+}
+
 function parseRows(values) {
   return values.flatMap((value) => {
     try { return [typeof value === 'string' ? JSON.parse(value) : value]; } catch { return []; }
@@ -202,7 +210,7 @@ async function main([mode, dir, ...labelFiles]) {
   const failedShare = (total('failed') + total('skipped')) / Math.max(1, total('asked') + total('skipped'));
 
   const scoreLog = parseRows(await read('ZRANGEBYSCORE', 'shadow:score-log:v5', String(from), '+inf') ?? []);
-  const sent = (group) => deliveredCount(groups[group], scoreLog);
+  const sent = (group) => deliveredText(groups[group], scoreLog);
 
   console.log(`${days.toFixed(1)} days, ${(100 * failedShare).toFixed(1)}% of headlines without both answers`);
   for (const day of [...new Set(Object.keys(counts).map((field) => field.split(':')[0]))].sort()) {
@@ -210,8 +218,8 @@ async function main([mode, dir, ...labelFiles]) {
   }
   const lowered = Object.values(groups).flat().filter((row) => row.guarded && row.llm === 'critical' && pageDecision(row) !== null);
   console.log(`Rules lowered ${lowered.length} critical labels; the models also held back ${lowered.filter((row) => !pageDecision(row)).length}`);
-  console.log(`Both page: ${groups.bothPage.length} (${sent('bothPage')} met the critical alert rule)`);
-  console.log(`Only today's path pages: ${groups.todayOnly.length} (${sent('todayOnly')} met the critical alert rule)`);
+  console.log(`Both page: ${groups.bothPage.length} (${sent('bothPage')})`);
+  console.log(`Only today's path pages: ${groups.todayOnly.length} (${sent('todayOnly')})`);
   console.log(`Only the models page: ${groups.modelsOnly.length}`);
   console.log(`One model alone would page: ${groups.oneModel.length}`);
   for (const group of ['todayOnly', 'modelsOnly']) {
