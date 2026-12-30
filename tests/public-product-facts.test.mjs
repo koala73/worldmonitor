@@ -410,7 +410,7 @@ describe('public product facts generation contract', () => {
       }
       for (const period of ['monthly', 'annual']) {
         assert.ok(tier[period + 'ProductId']);
-        assert.equal(plan.review_urls[period], `https://www.worldmonitor.app/pro?billing=${period}#plan-${tier.localeKey}`);
+        assert.equal(plan.review_urls[period], `https://www.worldmonitor.app/pro?billing=${period}&review=${tier.localeKey}`);
       }
     }
   });

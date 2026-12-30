@@ -240,6 +240,16 @@
     "ogDescription": "Fragen Sie, abonnieren Sie, bauen Sie darauf auf. WM Analyst Chat – ein KI-Digest nach Ihrem Zeitplan (täglich, zweimal täglich oder wöchentlich), Custom-Widget-Builder und MCP für Claude/GPT – über Live-Services in einem Konto."
   },
   "pricing": {
+    "review": {
+      "title": "Tarif überprüfen",
+      "compare": "Tarife vergleichen",
+      "unavailable": "Dieser Tarif oder Abrechnungszeitraum ist nicht verfügbar. Wählen Sie einen Tarif, um fortzufahren.",
+      "billing": "Abrechnungszeitraum",
+      "included": "Enthaltene Leistungen",
+      "continue": "Weiter zur Kasse",
+      "total": "Prüfen Sie vor der Zahlung die Steuern, Rabatte und den Gesamtbetrag.",
+      "renewal": "Das Abo verlängert sich automatisch."
+    },
     "suffixForever": "für immer",
     "suffixTailored": "auf Sie zugeschnitten",
     "suffixPerMonth": "/Monat",

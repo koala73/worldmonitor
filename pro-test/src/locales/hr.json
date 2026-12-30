@@ -240,6 +240,16 @@
     "ogDescription": "Pitaj je, pretplati se na nju, razvija na njoj. WM Analyst chat, AI sažetak po tvojoj shemi (dnevno, dva puta dnevno ili tjedno), prilagođeni widget builder i MCP za Claude/GPT — preko Live Services unutar jednog računa."
   },
   "pricing": {
+    "review": {
+      "title": "Pregledajte svoj plan",
+      "compare": "Usporedi planove",
+      "unavailable": "Ovaj plan ili obračunsko razdoblje nije dostupno. Odaberite plan za nastavak.",
+      "billing": "Obračunsko razdoblje",
+      "included": "Što je uključeno",
+      "continue": "Nastavi na plaćanje",
+      "total": "Prije plaćanja provjerite poreze, popuste i konačni iznos.",
+      "renewal": "Pretplata se automatski obnavlja."
+    },
     "suffixForever": "zauvijek",
     "suffixTailored": "prilagođeno vama",
     "suffixPerMonth": "/mj",

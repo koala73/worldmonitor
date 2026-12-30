@@ -240,6 +240,16 @@
     "ogDescription": "Pregúntalo, suscríbete, construye sobre él. Chat WM Analyst, un resumen IA según tu horario (diario, dos veces al día o semanal), constructor de widgets personalizado y MCP para Claude/GPT — en servicios activos con una sola cuenta."
   },
   "pricing": {
+    "review": {
+      "title": "Revisa tu plan",
+      "compare": "Comparar planes",
+      "unavailable": "Este plan o período de facturación no está disponible. Elige un plan para continuar.",
+      "billing": "Período de facturación",
+      "included": "Qué incluye",
+      "continue": "Continuar al pago",
+      "total": "Revisa los impuestos, los descuentos y el total antes de pagar.",
+      "renewal": "Se renueva automáticamente."
+    },
     "suffixForever": "por siempre",
     "suffixTailored": "personalizado para ti",
     "suffixPerMonth": "/mes",

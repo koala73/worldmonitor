@@ -240,6 +240,16 @@
     "ogDescription": "Posez vos questions, abonnez-vous, créez dessus. WM Analyst chat, un digest IA selon votre calendrier (quotidien, bi-quotidien ou hebdomadaire), un constructeur de widget personnalisé, et MCP pour Claude/GPT — tous les services en direct dans un seul compte."
   },
   "pricing": {
+    "review": {
+      "title": "Vérifiez votre forfait",
+      "compare": "Comparer les forfaits",
+      "unavailable": "Ce forfait ou cette période de facturation est indisponible. Choisissez un forfait pour continuer.",
+      "billing": "Période de facturation",
+      "included": "Ce qui est inclus",
+      "continue": "Passer au paiement",
+      "total": "Vérifiez les taxes, les remises et le total avant de payer.",
+      "renewal": "Le renouvellement est automatique."
+    },
     "suffixForever": "à jamais",
     "suffixTailored": "adapté à vous",
     "suffixPerMonth": "/mois",

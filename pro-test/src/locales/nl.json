@@ -240,6 +240,16 @@
     "ogTitle": "World Monitor Pro | Geopolitieke AI"
   },
   "pricing": {
+    "review": {
+      "title": "Controleer je abonnement",
+      "compare": "Abonnementen vergelijken",
+      "unavailable": "Dit abonnement of deze factureringsperiode is niet beschikbaar. Kies een abonnement om door te gaan.",
+      "billing": "Factureringsperiode",
+      "included": "Wat is inbegrepen",
+      "continue": "Naar afrekenen",
+      "total": "Controleer de belastingen, kortingen en het totaalbedrag voordat je betaalt.",
+      "renewal": "Het abonnement wordt automatisch verlengd."
+    },
     "suffixForever": "altijd",
     "suffixTailored": "op maat voor jou",
     "suffixPerMonth": "/mnd",
