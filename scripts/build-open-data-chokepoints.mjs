@@ -132,14 +132,16 @@ export const ROW_FIELDS = [
     nullable: true,
     minimum: 0,
     maximum: 1.5,
-    description: 'Latest 7-day PortWatch average over the preceding baseline window of up to 90 days, clamped to 0.0-1.5. Null when no flow estimate exists.',
+    description:
+      'Latest 7-day PortWatch tanker average over a baseline, clamped to 0.0-1.5. The baseline is the year-earlier tanker mean when PortWatch has one, else the preceding window of up to 90 days. Null when no flow estimate exists.',
     from: (cp) => cp.flowEstimate?.flowRatio,
   },
   {
     name: 'flow_disrupted',
     type: 'boolean',
     nullable: true,
-    description: 'True when each of the latest 3 daily flow ratios is below 85% of the baseline window. Null when no flow estimate exists.',
+    description:
+      'True when each of the latest 3 daily flow values is below 85% of the flow_ratio baseline: the year-earlier tanker mean when PortWatch has one, else the preceding window of up to 90 days. Null when no flow estimate exists.',
     from: (cp) => cp.flowEstimate?.disrupted,
   },
   {
@@ -238,6 +240,33 @@ function assertSnapshotDate(snapshotDate, generatedAt) {
   const today = generatedAt.slice(0, 10);
   if (snapshotDate > today) {
     throw new Error(`snapshotDate ${snapshotDate} is after the generation day ${today}; refusing to pin latest to a future date`);
+  }
+}
+
+// The v2 disruption_score: threat baseline by war-risk tier, 5 points per
+// navigational warning up to 15, and 10 when PortWatch transit collapsed
+// (server/worldmonitor/supply-chain/v1/_scoring.mjs). The first v2 publish can
+// run before that rule is deployed, and a published day is permanent once the
+// next exists, so the publisher refuses any score this formula cannot produce.
+// A future change to the score fails here too, which is the point: it changes
+// what the column means and needs a new major version.
+export const V2_THREAT_POINTS = Object.freeze({ war_zone: 70, critical: 40, high: 30, elevated: 15, normal: 0, unspecified: 0 });
+export const V2_POINTS_PER_WARNING = 5;
+export const V2_MAX_WARNING_POINTS = 15;
+export const V2_TRANSIT_COLLAPSE_POINTS = 10;
+
+export function assertV2ScoreRule(apiResponse) {
+  const offRule = [];
+  for (const cp of apiResponse?.chokepoints ?? []) {
+    const tier = (cp.warRiskTier || 'WAR_RISK_TIER_UNSPECIFIED').replace(/^WAR_RISK_TIER_/, '').toLowerCase();
+    const base = Math.min(100, (V2_THREAT_POINTS[tier] ?? 0) + Math.min(V2_MAX_WARNING_POINTS, (cp.activeWarnings ?? 0) * V2_POINTS_PER_WARNING));
+    const allowed = [base, Math.min(100, base + V2_TRANSIT_COLLAPSE_POINTS)];
+    if (!allowed.includes(cp.disruptionScore)) {
+      offRule.push(`${cp.id} scored ${cp.disruptionScore}, v2 allows ${allowed.join(' or ')}`);
+    }
+  }
+  if (offRule.length > 0) {
+    throw new Error(`refusing to publish: the API is not scoring by the v2 rule (${offRule.join('; ')})`);
   }
 }
 
@@ -487,7 +516,11 @@ export async function importSnapshotDirToRedis(redis, dir) {
   for (const date of fileDates) {
     const json = await fs.readFile(path.join(dir, `${date}.json`), 'utf8');
     const csv = await fs.readFile(path.join(dir, `${date}.csv`), 'utf8');
-    if (JSON.parse(json).snapshot_date !== date) throw new Error(`${date}.json carries a different snapshot_date`);
+    const parsed = JSON.parse(json);
+    if (parsed.snapshot_date !== date) throw new Error(`${date}.json carries a different snapshot_date`);
+    if (parsed.schema_version !== SCHEMA_VERSION || parsed.dataset !== DATASET_ID) {
+      throw new Error(`${date}.json is schema ${parsed.schema_version} of ${parsed.dataset}, not ${SCHEMA_VERSION}; refusing to import it`);
+    }
     commands.push(['SET', `${REDIS_KEYS.dayPrefix}${date}`, dayBody(json, csv), 'NX']);
   }
   const dates = [...new Set([...redisDates, ...fileDates])].sort();
@@ -589,11 +622,17 @@ async function main(argv) {
     `chokepoints=${snapshot.chokepoints.length} snapshot_date=${snapshot.snapshot_date} source_fetched_at=${snapshot.source_fetched_at}`,
   );
   if (values['publish-redis']) {
+    assertV2ScoreRule(response);
     const plan = await publishSnapshotToRedis(redis(), snapshot);
     console.log(`published ${plan.date} to Redis; index lists ${plan.dates.length} dates, latest ${plan.latest}`);
     return;
   }
   if (values['dry-run']) {
+    try {
+      assertV2ScoreRule(response);
+    } catch (err) {
+      console.warn(`warning: ${err.message}`);
+    }
     for (const file of await planSnapshotFiles(outDir, snapshot)) console.log(`would write ${file.path}`);
     return;
   }

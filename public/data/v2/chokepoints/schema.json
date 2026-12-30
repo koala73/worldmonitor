@@ -232,14 +232,14 @@
             ],
             "minimum": 0,
             "maximum": 1.5,
-            "description": "Latest 7-day PortWatch average over the preceding baseline window of up to 90 days, clamped to 0.0-1.5. Null when no flow estimate exists."
+            "description": "Latest 7-day PortWatch tanker average over a baseline, clamped to 0.0-1.5. The baseline is the year-earlier tanker mean when PortWatch has one, else the preceding window of up to 90 days. Null when no flow estimate exists."
           },
           "flow_disrupted": {
             "type": [
               "boolean",
               "null"
             ],
-            "description": "True when each of the latest 3 daily flow ratios is below 85% of the baseline window. Null when no flow estimate exists."
+            "description": "True when each of the latest 3 daily flow values is below 85% of the flow_ratio baseline: the year-earlier tanker mean when PortWatch has one, else the preceding window of up to 90 days. Null when no flow estimate exists."
           },
           "flow_source": {
             "type": [

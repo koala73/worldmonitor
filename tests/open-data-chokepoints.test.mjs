@@ -20,7 +20,12 @@ import {
   fetchChokepointStatus,
   toCsv,
   writeSnapshotFiles,
+  assertV2ScoreRule,
+  V2_MAX_WARNING_POINTS,
+  V2_POINTS_PER_WARNING,
+  V2_THREAT_POINTS,
 } from '../scripts/build-open-data-chokepoints.mjs';
+import { THREAT_LEVEL, warningComponent } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
 
 const FIXTURE_2026_09_10 = new URL('./fixtures/chokepoints-routing-advice-2026-09-10.json', import.meta.url);
 const FIXTURE_2026_11_02 = new URL('./fixtures/chokepoints-status-2026-11-02.json', import.meta.url);
@@ -144,6 +149,44 @@ describe('open data chokepoint snapshot schema', () => {
     assert.match(score, /AIS congestion is not an input/);
     assert.doesNotMatch(ATTRIBUTION, /aisstream/i);
     assert.match(ATTRIBUTION, /Pelyr/);
+  });
+
+  // The first v2 publish can run before the new scoring is live. Every old-rule
+  // capture in tests/fixtures adds AIS points no v2 score can carry.
+  it('refuses to publish scores the v2 formula cannot produce', () => {
+    assert.throws(() => assertV2ScoreRule(fixtureBody), /cape_of_good_hope scored 15, v2 allows 0 or 10/);
+    const row = (warRiskTier, activeWarnings, disruptionScore) => ({ id: 'x', warRiskTier, activeWarnings, disruptionScore });
+    const passing = [
+      row('WAR_RISK_TIER_WAR_ZONE', 0, 70),
+      row('WAR_RISK_TIER_WAR_ZONE', 0, 80),
+      row('WAR_RISK_TIER_ELEVATED', 2, 25),
+      row('WAR_RISK_TIER_CRITICAL', 9, 55),
+      row('WAR_RISK_TIER_WAR_ZONE', 6, 95),
+      row('WAR_RISK_TIER_WAR_ZONE', 6, 85),
+      row('WAR_RISK_TIER_UNSPECIFIED', 0, 10),
+      row('WAR_RISK_TIER_NORMAL', 0, 0),
+    ];
+    assert.doesNotThrow(() => assertV2ScoreRule({ chokepoints: passing }));
+    for (const failing of [row('WAR_RISK_TIER_NORMAL', 0, 15), row('WAR_RISK_TIER_ELEVATED', 0, 20), row('WAR_RISK_TIER_HIGH', 1, 50)]) {
+      assert.throws(() => assertV2ScoreRule({ chokepoints: [failing] }), /refusing to publish/);
+    }
+  });
+
+  // A failure here means the live score changed: that is a new dataset major
+  // version, not an edit to these constants.
+  it('holds the v2 formula to the score the API computes', () => {
+    assert.deepEqual({ ...V2_THREAT_POINTS }, { ...THREAT_LEVEL, unspecified: 0 });
+    for (const count of [0, 1, 2, 3, 4, 9]) {
+      assert.equal(Math.min(V2_MAX_WARNING_POINTS, count * V2_POINTS_PER_WARNING), warningComponent(count), String(count));
+    }
+  });
+
+  it('describes the year-earlier flow baseline and its trailing-window fallback', () => {
+    const rows = buildJsonSchema().properties.chokepoints.items.properties;
+    for (const name of ['flow_ratio', 'flow_disrupted']) {
+      assert.match(rows[name].description, /year-earlier/, name);
+      assert.match(rows[name].description, /90 days/, name);
+    }
   });
 
   it('grants CC BY 4.0 in every file and pins the grant and attribution in the schema', () => {

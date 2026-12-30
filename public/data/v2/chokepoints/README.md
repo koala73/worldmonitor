@@ -37,7 +37,7 @@ Concatenate dated CSV files to build a time series. Every file starts with the s
 
 ## Update cadence
 
-One snapshot per UTC day, built from the public `GetChokepointStatus` endpoint (`https://www.worldmonitor.app/api/supply-chain/v1/get-chokepoint-status`). The generator is `scripts/build-open-data-chokepoints.mjs` in the [worldmonitor repository](https://github.com/koala73/worldmonitor). The GitHub Actions workflow `open-data-chokepoints.yml` runs daily at 06:23 UTC, builds that day's files, and publishes them to the WorldMonitor open-data archive, which serves every path below `/data/v2/chokepoints/` except `README.md` and `schema.json`. No pull request or deploy sits in between. A day whose run failed has no dated file, and the WorldMonitor health endpoint alarms after 48 hours without a publish.
+One snapshot per UTC day, built from the public `GetChokepointStatus` endpoint (`https://www.worldmonitor.app/api/supply-chain/v1/get-chokepoint-status`). The generator is `scripts/build-open-data-chokepoints.mjs` in the [worldmonitor repository](https://github.com/koala73/worldmonitor). The GitHub Actions workflow `open-data-chokepoints.yml` runs daily at 06:23 UTC, builds that day's files, and publishes them to the WorldMonitor open-data archive, which serves every path below `/data/v2/chokepoints/` except `README.md` and `schema.json`. No pull request or deploy sits in between. The publisher refuses a day whose `disruption_score` values the version 2 formula cannot produce, so a score rule change cannot enter this version unnoticed. A day whose run failed has no dated file, and the WorldMonitor health endpoint alarms after 48 hours without a publish.
 
 Version 2 starts with the first daily run after the disruption score stopped counting AIS congestion. Earlier days are in version 1 (see "Version history") and were not rebuilt: every version 2 file holds scores the endpoint computed under the new rule on that day.
 
@@ -89,9 +89,9 @@ Columns appear in this order in both JSON and CSV. The CSV adds `snapshot_date` 
 | `transit_today_cargo` | integer or null | Cargo crossings in the last 24 hours. |
 | `transit_today_other` | integer or null | Other crossings in the last 24 hours. |
 | `transit_wow_change_pct` | number or null | Trailing 7 days versus the prior 7 days, percent, computed by WorldMonitor over the PortWatch daily series. |
-| `flow_ratio` | number or null | Latest 7-day PortWatch average over the preceding baseline window of up to 90 days, clamped to 0.0 to 1.5. Null when no flow estimate exists for that chokepoint. |
-| `flow_disrupted` | boolean or null | True when each of the latest 3 daily ratios is below 85% of the baseline window. |
-| `flow_source` | `portwatch-dwt`, `portwatch-counts`, or null | Basis of `flow_ratio`: deadweight tonnage when the window has it, else vessel counts. |
+| `flow_ratio` | number or null | Latest 7-day PortWatch tanker average over a baseline, clamped to 0.0 to 1.5. The baseline is the year-earlier tanker mean when PortWatch has one, so a closure longer than 90 days still reads as a closure. Otherwise it is the preceding window of up to 90 days. Null when no flow estimate exists for that chokepoint. |
+| `flow_disrupted` | boolean or null | True when each of the latest 3 daily values is below 85% of the `flow_ratio` baseline. |
+| `flow_source` | `portwatch-dwt`, `portwatch-counts`, or null | Basis of `flow_ratio`: deadweight tonnage when the baseline and the latest week have it, else vessel counts. |
 
 Chokepoints covered: Bab el-Mandeb, Bosporus Strait, Cape of Good Hope, Dover Strait, Gibraltar, Strait of Hormuz, Kerch Strait, Korea Strait, Lombok Strait, Strait of Malacca, Panama Canal, Suez Canal, Taiwan Strait. Six of them have no flow estimate, so their `flow_*` columns are null.
 

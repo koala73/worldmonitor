@@ -136,6 +136,19 @@ describe('open data chokepoint Redis archive', () => {
     assert.equal(upstash.store.has(`${REDIS_KEYS.dayPrefix}2026-11-07`), false);
   });
 
+  it('refuses to import a file from another schema version or dataset before writing anything', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'open-data-chokepoints-import-v1-'));
+    try {
+      await writeSnapshotFiles(dir, snapshotFor('2026-11-04'));
+      await writeSnapshotFiles(dir, { ...snapshotFor('2026-11-05'), schema_version: '1.0.0' });
+      const upstash = fakeUpstash();
+      await assert.rejects(() => importSnapshotDirToRedis(upstash.redis, dir), /2026-11-05\.json is schema 1\.0\.0 of worldmonitor-chokepoint-status, not 2\.0\.0/);
+      assert.equal(upstash.store.size, 0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('imports a committed file archive byte for byte and keeps days Redis already holds', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'open-data-chokepoints-import-'));
     try {
