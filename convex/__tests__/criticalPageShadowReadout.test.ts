@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { okAdapterResult } from "../readouts/adapters/index";
 import {
   type PageShadowRow,
@@ -413,17 +413,44 @@ describe("criticalPageShadow readout spec", () => {
     expect(ev.detailSlots[0]).toMatchObject({ kind: "alert_card", label: "Partial shadow read", severity: "amber" });
   });
 
-  test("returns BROKEN when Redis credentials are missing", async () => {
-    const ev = await criticalPageShadowSpec.evaluate({
-      period: "2027-01-05",
-      date: "2027-01-05",
-      now: BASE_NOW,
-      budgetMs: 30_000,
-      env: {},
-    });
+  test("does not report not-started when counts are empty but Redis rows were malformed or truncated", () => {
+    const ev = evaluateCriticalPageShadow(
+      okSnap({
+        rows: [],
+        days: [],
+        totalAsked: 0,
+        totalFailed: 0,
+        totalSkipped: 0,
+        listLength: 4,
+        truncated: false,
+        malformedRows: 4,
+      }),
+      { period: "2027-01-05", date: "2027-01-05", now: BASE_NOW },
+    );
 
-    expect(ev.verdict).toBe("BROKEN");
+    expect(ev.primaryValue).not.toBe("not started");
     expect(ev.needsAction).toBe(true);
-    expect(ev.guardrails[0]?.id).toBe("source_error");
+    expect(ev.guardrails.find((g) => g.id === "truncated_read")?.triggered).toBe(true);
+    expect(ev.detailSlots[0]).toMatchObject({ kind: "alert_card", label: "Partial shadow read" });
+  });
+
+  test("returns BROKEN when Redis credentials are missing", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    try {
+      const ev = await criticalPageShadowSpec.evaluate({
+        period: "2027-01-05",
+        date: "2027-01-05",
+        now: BASE_NOW,
+        budgetMs: 30_000,
+        env: {},
+      });
+
+      expect(ev.verdict).toBe("BROKEN");
+      expect(ev.needsAction).toBe(true);
+      expect(ev.guardrails[0]?.id).toBe("source_error");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

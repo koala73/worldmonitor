@@ -143,7 +143,13 @@ export function evaluateCriticalPageShadow(
   const groups = groupPageShadowRows(snap.rows, questionSet);
   const matched = Object.values(groups).flat();
 
-  if (snap.totalAsked === 0 && snap.totalSkipped === 0 && matched.length === 0) {
+  if (
+    snap.totalAsked === 0 &&
+    snap.totalSkipped === 0 &&
+    matched.length === 0 &&
+    !snap.truncated &&
+    snap.malformedRows === 0
+  ) {
     return {
       experimentId: "critical-page-shadow",
       period: opts.period,
