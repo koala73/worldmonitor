@@ -41,10 +41,6 @@ const CONCURRENCY = 6;
 
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
-function gateApiKey(env = process.env) {
-  return trimmed(env.NEWS_CRITICAL_CONSENSUS) === '1' ? trimmed(env.OPENROUTER_API_KEY) : '';
-}
-
 /** The model's probability that `title` is a follow-up, or `{ error }`. */
 async function askFollowUp(model, title, { apiKey, fetchFn, signal }) {
   const limit = AbortSignal.any([signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]);
@@ -82,8 +78,12 @@ async function checkFollowUp(title, { apiKey, fetchFn = fetch, signal = AbortSig
 /** The titles both models call a follow-up. Empty when the gate is off. Never throws. */
 async function findFollowUps(titles, { env = process.env, fetchFn = fetch, budgetMs = BATCH_BUDGET_MS, log = console.log, warn = console.warn } = {}) {
   const followUps = new Set();
-  const apiKey = gateApiKey(env);
-  if (!apiKey || titles.length === 0) return followUps;
+  if (trimmed(env.NEWS_CRITICAL_CONSENSUS) !== '1' || titles.length === 0) return followUps;
+  const apiKey = trimmed(env.OPENROUTER_API_KEY);
+  if (!apiKey) {
+    warn('[critical-gate] NEWS_CRITICAL_CONSENSUS is on but OPENROUTER_API_KEY is not set, labels kept');
+    return followUps;
+  }
   const signal = AbortSignal.timeout(budgetMs);
   const failures = new Map();
   let next = 0;

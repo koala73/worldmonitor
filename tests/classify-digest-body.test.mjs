@@ -307,6 +307,7 @@ test('a critical headline from a feed in another language is labelled but not al
   const url = `http://127.0.0.1:${server.address().port}/digest`;
   const published = [];
   const written = [];
+  const checked = [];
   const meta = { source: 'Reuters', publishedAt: Date.now(), corroborationCount: 1, link: '' };
   await bounded(loadVariant(url, [], { upstashPipeline: recordLabelWrites(written), extra: {
     buildClassifyCandidateMap: () => new Map([['Strike closes strait', meta], ['Serangan menutup selat', { ...meta, source: 'ANTARA News', otherLanguage: true }]]),
@@ -317,12 +318,14 @@ test('a critical headline from a feed in another language is labelled but not al
     threatSummaryCountries: () => [],
     relayComputeImportanceScore: () => 88, newsAlertClaimKey: () => 'news-story:realtime:x',
     RELAY_RECENCY_MS: 900_000, recordAlertLatency() {}, alertLatency: () => ({}), observeJevShadow: async () => null,
-    findFollowUps: async () => new Set(),
+    findFollowUps: async titles => { checked.push(...titles); return new Set(); },
     CLASSIFY_VALID_LEVELS: ['critical', 'high', 'medium', 'low', 'info'], CLASSIFY_VALID_CATEGORIES: ['conflict'],
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
   assert.deepEqual(written, ['label:Strike closes strait', 'label:Serangan menutup selat']);
   assert.deepEqual(published, ['Strike closes strait']);
+  // The follow-up check exists to stop pages, and these never page.
+  assert.deepEqual(checked, ['Strike closes strait']);
 });
 
 test('a running total labelled critical alerts as high, fresh or cached, and a new attack stays critical', async t => {

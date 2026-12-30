@@ -6573,7 +6573,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
     }
     // A follow-up to an earlier event is `high` by the prompt's own rule. Corrected
     // here, before the label is stored, so alerts, the dashboard and the brief agree.
-    const followUps = await findFollowUps(accepted.filter((e) => e.level === 'critical').map((e) => e.title));
+    // Titles from feeds in other languages never page, so they are not asked about.
+    const followUps = await findFollowUps(accepted
+      .filter((e) => e.level === 'critical' && !allTitles.get(e.title)?.otherLanguage)
+      .map((e) => e.title));
     for (const entry of accepted) {
       if (!followUps.has(entry.title)) continue;
       entry.level = 'high';

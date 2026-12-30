@@ -71,6 +71,11 @@ describe('critical follow-up gate', () => {
     }
   });
 
+  it('says so when the flag is on and the key is missing', async () => {
+    assert.match((await run([RECAP], { env: { NEWS_CRITICAL_CONSENSUS: '1' } })).warnings.join('\n'), /OPENROUTER_API_KEY is not set/);
+    assert.deepEqual((await run([RECAP], { env: {} })).warnings, []);
+  });
+
   it('never asks about another script or a title too long to send whole', async () => {
     const { found, calls } = await run(['الدفاع المدني: سقوط شظايا صاروخ', `Catch up on ${'x'.repeat(300)}`]);
     assert.deepEqual([found, calls], [[], []]);
