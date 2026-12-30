@@ -1074,6 +1074,22 @@ describe('read-only Railway provider inactivity proof', () => {
     assert.deepEqual(maxActive, { unsettled: 8, sweep: 8 });
   });
 
+  it('fails closed with an evidence code when the environment id is unreadable', async () => {
+    const observed = [];
+    await assert.rejects(verifyNoActiveRailwayDeployments({
+      deadline: 6_000,
+      monotonicNow: () => 1_000,
+      readRepositoryServicesImpl: () => [{ id: 'service-1', name: 'seed-one' }],
+      resolveEnvironmentIdImpl: (environment, _projectId, options) => {
+        observed.push({ environment, ...options });
+        throw new Error('railway status timed out');
+      },
+      readAllDeploymentsImpl: async () => assert.fail('no history read without an environment id'),
+      readDeploymentsImpl: async () => assert.fail('no sweep without an environment id'),
+    }), (error) => error.code === 'PROVIDER_EVIDENCE_INCOMPLETE');
+    assert.deepEqual(observed, [{ environment: 'production', timeoutMs: 5_000 }]);
+  });
+
   it('shares one monotonic deadline with bounded and complete-history reads', async () => {
     const service = { id: 'service-full', name: 'seed-full-history' };
     const boundedOptions = [];

@@ -65,7 +65,6 @@ import {
   IN_FLIGHT_STATUSES,
   REJECTED_STATUS,
   RUNNING_STATUSES,
-  createFleetAccumulator,
   isKnownStatus,
   newestRunning,
   orderByRecency,
@@ -153,6 +152,11 @@ export const DEFAULT_DEPLOYMENT_WINDOW = 200;
 // job stops at 13 minutes, and a job stopped during planning keeps the lease and
 // writes no result. A service still unread at this point is reported, not deployed.
 export const PLANNING_READ_BUDGET_MS = 8 * 60 * 1000;
+
+// Time from script start in which a planned service may still be re-read and
+// deployed. Past it, the run stops deploying and records its result; the
+// remaining minutes cover job setup, one last deploy call and that record.
+export const REFRESH_READ_BUDGET_MS = 10 * 60 * 1000;
 
 // For ordinary planning, a build that is queued, running, finished or failed
 // for the head commit means Railway has taken it. A controller-authorized
@@ -1048,12 +1052,12 @@ function printReport(plans, summary, headSha, { dryRun, elapsedMs }) {
   }
 }
 
-async function buildDeployPlanningContext({
+export async function buildDeployPlanningContext({
   environment,
   window,
   concurrency,
   headSha,
-  readDeadlineAt,
+  runStartedAt,
   retryFailedHead = false,
 }) {
   const projectId = process.env.RAILWAY_PROJECT_ID;
@@ -1084,31 +1088,21 @@ async function buildDeployPlanningContext({
     fetchMissing: (sha) => runGit(['fetch', '--quiet', '--no-tags', 'origin', sha]),
   });
 
-  let headCommittedAt = Number.NEGATIVE_INFINITY;
-  try {
-    headCommittedAt = Number(runGit(['show', '-s', '--format=%ct', headSha])) * 1000;
-  } catch {
-    // Unknown head time means page to the service-coverage rule alone.
-  }
-  const readHistory = (service, options) => (
-    readAllDeployments(service, environmentId, { maxRecords: window, ...options })
+  const readHistory = (service, deadline) => (
+    readAllDeployments(service, environmentId, { maxRecords: window, deadline })
   );
+  const planningDeadlineAt = runStartedAt + PLANNING_READ_BUDGET_MS;
+  // No fleet stream here. Without the Viewer's active deployments it must reach
+  // every service's newest running build, and on 2026-12-30 it read its full
+  // 5,000 records without doing so. Reading all 96 services directly took 59 s.
   const histories = await readDeploymentsForFleet({
     services: repositoryServices,
     environment,
-    environmentId,
     window,
     concurrency,
-    notBefore: headCommittedAt,
-    accumulatorFactory: createFleetAccumulator,
-    deadlineAt: readDeadlineAt,
+    deadlineAt: planningDeadlineAt,
     monotonicNow: () => performance.now(),
-    readDirect: (service) => readHistory(service, { deadline: readDeadlineAt }),
-    onRoute: (route) => {
-      console.error(route.route === 'fleet'
-        ? `Read ${repositoryServices.length} service histories in ${route.pages} fleet page(s) (${route.records} records), ${route.fellBack} direct fallback(s).`
-        : `Reading service histories one at a time: ${route.reason}`);
-    },
+    readDirect: (service) => readHistory(service, planningDeadlineAt),
   });
 
   const planFor = (service, deployments, readError = null) => planServiceDeploy({
@@ -1140,7 +1134,7 @@ async function buildDeployPlanningContext({
       if (!service || service.name !== plan.service) {
         throw new Error('planned Railway service no longer matches the live fleet');
       }
-      return planFor(service, await readHistory(service));
+      return planFor(service, await readHistory(service, runStartedAt + REFRESH_READ_BUDGET_MS));
     },
   };
 }
@@ -1168,7 +1162,7 @@ async function main() {
   // HEAD default would deploy an unmerged branch, or uncommitted-adjacent work,
   // straight to production.
   const startedAt = Date.now();
-  const readDeadlineAt = performance.now() + PLANNING_READ_BUDGET_MS;
+  const runStartedAt = performance.now();
   const headSha = readArgument(process.argv, '--head', null) ?? runGit(['rev-parse', 'origin/main']);
   // And whatever was passed must actually be on main. A SHA that is not reachable
   // from origin/main has not been through the gates this workflow exists to honour.
@@ -1184,7 +1178,7 @@ async function main() {
   }
 
   if (dryRun) {
-    const context = await buildDeployPlanningContext({ environment, window, concurrency, headSha, readDeadlineAt });
+    const context = await buildDeployPlanningContext({ environment, window, concurrency, headSha, runStartedAt });
     const summary = summarizeDeployPlan(context.plans);
     const elapsedMs = Date.now() - startedAt;
     if (asJson) console.log(JSON.stringify({
@@ -1235,7 +1229,7 @@ async function main() {
           window,
           concurrency,
           headSha,
-          readDeadlineAt,
+          runStartedAt,
           // This capability comes from the immutable admitted hold. Watchdog
           // recovery IDs do not authorize replacing a failed deployment.
           retryFailedHead,

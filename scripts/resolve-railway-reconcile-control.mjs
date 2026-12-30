@@ -980,7 +980,14 @@ export async function verifyNoActiveRailwayDeployments({
       );
     }
   };
-  const environmentId = resolveEnvironmentIdImpl(environment);
+  let environmentId;
+  try {
+    environmentId = resolveEnvironmentIdImpl(environment, undefined, {
+      timeoutMs: Math.min(RAILWAY_CALL_TIMEOUT_MS, remainingMs()),
+    });
+  } catch (cause) {
+    fail('PROVIDER_EVIDENCE_INCOMPLETE', 'Railway environment id was unreadable', { cause });
+  }
   let checked = 0;
   for (let index = 0; index < services.length; index += 8) {
     const batch = services.slice(index, index + 8);

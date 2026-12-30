@@ -641,8 +641,8 @@ export async function readFleetDeployments({
 /**
  * Deployment history for every service, by whichever route is available.
  *
- * Tries the one-query fleet stream, then fills any gap with direct per-service
- * reads. Both callers use this so neither carries its own fetch strategy — the
+ * Given an `accumulatorFactory`, tries the one-query fleet stream, then fills
+ * any gap with direct per-service reads. Both callers use this so neither carries its own fetch strategy — the
  * duplication that had already let them disagree about which record is running.
  *
  * Returns a Map of serviceId -> { deployments, error }. `error` non-null means
