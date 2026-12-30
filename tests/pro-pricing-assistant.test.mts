@@ -1,0 +1,118 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import tiers from '../pro-test/src/generated/tiers.json' with { type: 'json' };
+import { answerPricingQuestion } from '../pro-test/src/components/pricing-answers.ts';
+
+test('uses current catalog prices, follows the selected plan and only links to review', () => {
+  const catalog = tiers.map(t => t.localeKey === 'proBusiness' ? { ...t, annualPrice: 400 } : t);
+  const work = answerPricingQuestion('Can I use Pro for client reports?', catalog);
+  assert.match(work.text, /Pro Business/);
+  const annual = answerPricingQuestion('How much per year?', catalog, work.plan);
+  assert.match(annual.text, /\$400.00/);
+  assert.equal(annual.href, '/pro?billing=annual#plan-proBusiness');
+  const monthly = answerPricingQuestion('And monthly?', catalog, annual.plan);
+  assert.equal(monthly.href, '/pro?billing=monthly#plan-proBusiness');
+  assert.match(monthly.text, /\$49.99/);
+});
+
+test('billing questions switch to a named plan and otherwise keep the selection', () => {
+  const initial = answerPricingQuestion('API Business pricing?', tiers);
+  for (const question of ['Can I cancel Pro Business?', 'How do I buy Pro Business?', 'Pro Business monthly or yearly?']) {
+    const billing = answerPricingQuestion(question, tiers, initial.plan);
+    const annual = answerPricingQuestion('And annually?', tiers, billing.plan);
+    assert.equal(annual.href, '/pro?billing=annual#plan-proBusiness', question);
+    assert.match(annual.text, /Pro Business costs/);
+  }
+  assert.equal(answerPricingQuestion('How do I subscribe?', tiers, initial.plan).plan, 'apiBusiness');
+});
+
+test('neutral replies carry the plan forward until a buyer changes or clears it', () => {
+  const initial = answerPricingQuestion('Pro Business pricing?', tiers);
+  const unsupported = answerPricingQuestion('Give me a stock forecast', tiers, initial.plan);
+  assert.equal(unsupported.href, '/pro#pricing');
+  const annual = answerPricingQuestion('And annually?', tiers, unsupported.plan);
+  assert.equal(annual.href, '/pro?billing=annual#plan-proBusiness');
+  const switched = answerPricingQuestion('Can I cancel Pro?', tiers, annual.plan);
+  assert.equal(switched.plan, 'pro');
+  for (const question of ['Free pricing?', 'Enterprise pricing?', 'Compare Pro and API Starter']) {
+    assert.equal(answerPricingQuestion(question, tiers, initial.plan).plan, undefined, question);
+  }
+});
+
+test('capability follow-ups retain compatible plans and allow explicit switches', () => {
+  const api = answerPricingQuestion('API Business pricing?', tiers);
+  const sdk = answerPricingQuestion('Does it include Python SDK access?', tiers, api.plan);
+  assert.equal(sdk.href, '/pro?billing=monthly#plan-apiBusiness');
+  assert.match(sdk.text, /API Business costs.*API Business includes the Python SDK/);
+  assert.equal(answerPricingQuestion('API Starter pricing?', tiers, sdk.plan).plan, 'api');
+  assert.match(answerPricingQuestion('Does it include WM Analyst?', tiers, sdk.plan).text, /API Business costs.*WM Analyst/);
+
+  const work = answerPricingQuestion('Pro Business pricing?', tiers);
+  const analyst = answerPricingQuestion('Does it include WM Analyst?', tiers, work.plan);
+  assert.equal(analyst.href, '/pro?billing=monthly#plan-proBusiness');
+  assert.match(analyst.text, /Pro Business costs.*Pro Business includes WM Analyst/);
+  assert.equal(answerPricingQuestion('Pro pricing?', tiers, analyst.plan).plan, 'pro');
+  assert.equal(answerPricingQuestion('Does it include Python SDK access?', tiers, work.plan).plan, 'api');
+});
+
+test('distinguishes notifications and OAuth MCP from keyed API access', () => {
+  for (const question of ['Can I get Slack alerts?', 'Can I use Claude with MCP?', 'Does Pro support webhooks?']) {
+    assert.match(answerPricingQuestion(question, tiers).text, /OAuth MCP/);
+  }
+  for (const question of ['Does Pro include a REST API key?', 'Python SDK', 'API-managed webhooks']) {
+    assert.equal(answerPricingQuestion(question, tiers).href, '/pro?billing=monthly#plan-api');
+  }
+  assert.equal(answerPricingQuestion('API Business yearly cost?', tiers).href, '/pro?billing=annual#plan-apiBusiness');
+});
+
+test('compares both named plans even when an API or an integration is mentioned', () => {
+  for (const [question, first, second] of [
+    ['Compare Pro and API Business', 'Pro costs $39.99', 'API Business costs $299.99'],
+    ['API Starter vs Pro Business for Slack', 'API Starter costs $99.99', 'Pro Business costs $49.99'],
+    ['Difference between API Starter and API Business?', 'API Starter costs', 'API Business costs'],
+  ]) {
+    const answer = answerPricingQuestion(question, tiers);
+    assert.equal(answer.href, '/pro#pricing');
+    assert.ok(answer.text.includes(first) && answer.text.includes(second), answer.text);
+  }
+  assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
+});
+
+test('answers free-account limits and commercial licensing before offering the dashboard', () => {
+  const mcp = answerPricingQuestion('Can I use MCP with Claude on the free plan?', tiers);
+  assert.match(mcp.text, /free account.*5 cached MCP calls a day/i);
+  const license = answerPricingQuestion('Can I use the free plan commercially?', tiers);
+  assert.match(license.text, /Pro Business.*commercial license/);
+  assert.equal(license.href, '/pro#pricing');
+  assert.match(answerPricingQuestion('Are REST API keys free?', tiers).text, /API Starter/);
+  assert.equal(answerPricingQuestion('Is Slack free?', tiers).href, '/pro#pricing');
+});
+
+test('never preselects a rejected or ambiguous billing period', () => {
+  assert.equal(answerPricingQuestion('Can I pay by month instead of annual?', tiers, 'proBusiness').href,
+    '/pro?billing=monthly#plan-proBusiness');
+  assert.equal(answerPricingQuestion('Annually, not monthly', tiers).href, '/pro?billing=annual#plan-pro');
+  for (const question of ['Monthly or yearly?', 'I do not want annual billing']) {
+    assert.equal(answerPricingQuestion(question, tiers).href, '/pro#pricing');
+  }
+});
+
+test('keeps free, enterprise, unavailable and unrelated requests outside the purchase flow', () => {
+  assert.equal(answerPricingQuestion('Is there a free Pro trial?', tiers).href, '/dashboard');
+  assert.equal(answerPricingQuestion('Enterprise pricing?', tiers).href, '/pro#enterprise-contact');
+  assert.equal(answerPricingQuestion('Pro pricing?', []).href, '/pro#pricing');
+  const missing = tiers.map(t => ({ ...t, annualProductId: undefined }));
+  assert.equal(answerPricingQuestion('Pro annually?', missing).href, '/pro#pricing');
+  const unknown = answerPricingQuestion('Give me a stock forecast', tiers);
+  assert.match(unknown.text, /pricing/i);
+  assert.equal(unknown.href, '/pro#pricing');
+});
+
+test('handles buyer questions about discounts, commercial licensing, cancellation and multiple plans', () => {
+  assert.match(answerPricingQuestion('How much do I save on annual Pro?', tiers).text, /25%/);
+  assert.equal(answerPricingQuestion('Can I use Pro at work?', tiers).plan, 'proBusiness');
+  assert.equal(answerPricingQuestion('What does it cost to subscribe to API Business?', tiers).plan, 'apiBusiness');
+  assert.match(answerPricingQuestion('Can I cancel my account?', tiers).text, /end of the period/);
+  assert.match(answerPricingQuestion('Is Pro free to try?', tiers).text, /Pro trial/);
+  assert.match(answerPricingQuestion('Compare Pro and Pro Business', tiers).text, /client work/);
+});

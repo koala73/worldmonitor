@@ -31,7 +31,7 @@ async function serveBuiltPro(page: Page) {
         body: '<!doctype html><a id="upgrade" href="/pro#pricing">Upgrade to Pro</a>',
       });
     }
-    const pathname = url.pathname === '/pro' ? '/pro/index.html' : url.pathname;
+    const pathname = url.pathname === '/' ? '/pro/welcome.html' : url.pathname === '/pro' ? '/pro/index.html' : url.pathname;
     const path = resolve(repoRoot, 'public', pathname.replace(/^\//, ''));
     if (!existsSync(path)) return route.abort();
     return route.fulfill({ path });
@@ -73,6 +73,88 @@ async function expectPricingInView(page: Page) {
   const top = await pricing.evaluate((el) => el.getBoundingClientRect().top);
   expect(top, '#pricing drifted after the page settled').toBeGreaterThanOrEqual(-80);
   expect(top, '#pricing drifted after the page settled').toBeLessThanOrEqual(80);
+}
+
+test('an unavailable chat bundle still lets a buyer reach pricing', async ({ page }) => {
+  await serveBuiltPro(page);
+  let requests = 0;
+  await page.route('**/PricingConversation-*.js', route => {
+    requests++;
+    return route.abort();
+  });
+  await page.goto(ORIGIN + '/pro');
+  const launcher = page.getByRole('button', { name: 'Ask about pricing' });
+  await expect(launcher).toBeVisible();
+  expect(requests).toBe(0);
+  await launcher.click();
+  const dialog = page.getByRole('dialog', { name: 'Pricing assistant' });
+  await dialog.getByRole('link', { name: 'Compare plans' }).click({ timeout: 5000 });
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#pricing')).toBeInViewport();
+});
+
+test('pricing chat keeps the selected plan across a general billing question', async ({ page }) => {
+  await serveBuiltPro(page);
+  await page.goto(ORIGIN + '/pro#pricing');
+  await page.getByRole('button', { name: 'Ask about pricing' }).click();
+  const chat = page.getByRole('dialog', { name: 'Pricing assistant' });
+  const input = chat.getByRole('textbox');
+  for (const question of ['Pro Business pricing?', 'Can I cancel?', 'And annually?']) {
+    await input.fill(question);
+    await input.press('Enter');
+  }
+  await expect(chat.getByRole('log')).toContainText('Cancel anytime');
+  await expect(chat.getByRole('link').last()).toHaveAttribute('href', '/pro?billing=annual#plan-proBusiness');
+});
+
+test('pricing chat leaves the rightmost checkout button clickable on a small laptop', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await serveBuiltPro(page);
+  await page.goto(ORIGIN + '/pro#pricing');
+  await expectPricingInView(page);
+  const checkout = page.locator('#plan-apiBusiness button');
+  await expect(checkout).toBeInViewport();
+  expect(await checkout.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+});
+
+for (const [path, width] of [['/', 390], ['/pro#pricing', 1440]] as const) {
+  test(`public pricing chat on ${path} answers before sign-in`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await serveBuiltPro(page);
+    const requests: string[] = [];
+    page.on('request', request => {
+      // The welcome page sends its own session beacon during hydration.
+      const url = new URL(request.url());
+      if (url.href.includes('buyer-test') || request.postData()?.includes('buyer-test')
+        || (request.method() === 'POST' && url.pathname !== '/api/wm-session')) requests.push(url.href);
+    });
+    await page.goto(ORIGIN + path);
+    const launcher = page.getByRole('button', { name: 'Ask about pricing' });
+    await launcher.click({ timeout: 6000 });
+    const chat = page.getByRole('dialog', { name: 'Pricing assistant' });
+    const input = chat.getByRole('textbox');
+    await expect(input).toBeFocused();
+    await chat.getByRole('button', { name: 'What does Pro cost?' }).click();
+    await expect(chat.getByRole('log')).toContainText('$39.99');
+    await input.fill('And annually? buyer-test');
+    await input.press('Enter');
+    await expect(chat.getByRole('log')).toContainText('$359.99');
+    const annual = chat.getByRole('link', { name: 'Review Pro annually' }).last();
+    await expect(annual).toHaveAttribute('href', '/pro?billing=annual#plan-pro');
+    await expect(annual).toBeInViewport();
+    expect(await chat.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(launcher).toBeFocused();
+    expect(requests).toEqual([]);
+    await launcher.click();
+    await annual.click();
+    await expect(page).toHaveURL(ORIGIN + '/pro?billing=annual#plan-pro');
+    await expect(chat).toBeHidden();
+    await expect(page.locator('#plan-pro')).toBeInViewport();
+  });
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
