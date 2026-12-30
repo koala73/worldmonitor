@@ -191,10 +191,11 @@ const isRow = (style: CarouselStyle | undefined): boolean => style?.display === 
  * Turns a carousel page tree into its right-to-left form, in place: rows
  * run right to left, text blocks in a column sit on its right edge, and
  * every string with right-to-left letters becomes an rtlTextElement.
- * `rowItem` is true when `node` is an item of a row.
+ * `rowItem` is true when `node` is an item of a row. A node with `lang: 'en'`
+ * holds English text and keeps its left-to-right layout.
  */
 export function layoutRtl(node: CarouselChild, rowItem = false, inheritedLineHeight = false): void {
-  if (!node || typeof node !== 'object') return;
+  if (!node || typeof node !== 'object' || node.props?.lang === 'en') return;
   const style = node.props?.style;
   const lineHeightSet = inheritedLineHeight || style?.lineHeight !== undefined;
   if (style?.display === 'flex' && (style.flexDirection === undefined || style.flexDirection === 'row')) style.flexDirection = 'row-reverse';

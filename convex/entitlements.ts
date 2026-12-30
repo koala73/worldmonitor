@@ -17,6 +17,7 @@ import { getFeaturesForPlan, rowFeatures } from "./lib/entitlements";
 import { resolveUserId } from "./lib/auth";
 import { liveAccountBlockForUser, resolveAiRoutingPolicy } from "./lib/enterpriseAccounts";
 import { pausesRealtime } from "./digestTrials";
+import { resolveAlertCapabilities } from "../shared/alert-capabilities";
 
 const FREE_TIER_DEFAULTS = {
   planKey: "free" as const,
@@ -59,6 +60,23 @@ async function getEntitlementsHandler(
   };
 }
 
+// Watch only the caller's Telegram row. A legacy connection also needs a
+// rule check so pairing or opting out clears the notice on every open tab.
+async function needsTelegramReconnect(ctx: QueryCtx, userId: string) {
+  const channel = await ctx.db.query("notificationChannels")
+    .withIndex("by_user_channel", q => q.eq("userId", userId).eq("channelType", "telegram"))
+    .first();
+  if (channel?.channelType !== "telegram" || !channel.verified || channel.telegramOwnership === "verified_callback") {
+    return false;
+  }
+  for await (const rule of ctx.db.query("alertRules").withIndex("by_user", q => q.eq("userId", userId))) {
+    if (rule.enabled && rule.digestMode && rule.digestMode !== "realtime" && rule.channels.includes("telegram")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Public query: returns entitlements for the authenticated user.
  *
@@ -74,6 +92,9 @@ export const getEntitlementsForUser = query({
     }
     const base = await getEntitlementsHandler(ctx, userId);
     if ((base.features?.tier ?? 0) >= 1) {
+      if (resolveAlertCapabilities(base.features).channels.has("telegram") && await needsTelegramReconnect(ctx, userId)) {
+        return { ...base, telegramReconnectRequired: true };
+      }
       return base;
     }
     const trial = await ctx.db

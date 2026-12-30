@@ -3042,7 +3042,7 @@ export const RPC_TOOLS: ToolDef[] = [
       type: 'object',
       properties: {
         country_code: { type: 'string', description: 'Resolved ISO 3166-1 alpha-2 code.' },
-        available: { type: 'boolean', description: 'ports view only: false when PortWatch has no current data for the country; ports is then empty.' }, fetched_at: { type: 'string', description: 'ports view only: when the port data was retrieved, ISO-8601.' },
+        available: { type: 'boolean', description: 'False when the source has no current data: live AIS for traffic (counts and lists are then absent, not zero), PortWatch for ports (ports is then empty).' }, fetched_at: { type: 'string', description: 'ports view only: when the port data was retrieved, ISO-8601.' },
         ports: { type: 'array', maxItems: 25, description: 'ports view only.', items: {
           type: 'object',
           properties: {
@@ -3102,7 +3102,7 @@ export const RPC_TOOLS: ToolDef[] = [
       // density_zones was permanently empty).
       type VesselLoc = { latitude?: number; longitude?: number };
       type VesselResp = {
-        available?: boolean; fetchedAt?: string;
+        available?: boolean; dataAvailable?: boolean; fetchedAt?: string;
         ports?: { portId?: string; portName?: string; lat?: number; lon?: number;
           tankerCalls30d?: number; prevTankerCalls30d?: number; trendDeltaPct?: number;
           importTankerDwt?: number; exportTankerDwt?: number }[];
@@ -3136,7 +3136,10 @@ export const RPC_TOOLS: ToolDef[] = [
           })) : [],
         };
       }
-      const snap = data.snapshot ?? {};
+      const snap = data.snapshot;
+      if (!snap || data.dataAvailable === false) {
+        return { country_code: code, available: false, bounding_box: { sw_lat, sw_lon, ne_lat, ne_lon } };
+      }
 
       // 3° pad: maritime zones sit offshore, outside land bboxes (e.g. the
       // Strait of Hormuz at 26.6N/56.3E vs AE's ne corner at 26.06/56.38).
@@ -3168,6 +3171,7 @@ export const RPC_TOOLS: ToolDef[] = [
 
       return {
         country_code: code,
+        available: true,
         bounding_box: { sw_lat, sw_lon, ne_lat, ne_lon },
         snapshot_at: snap.snapshotAt ? new Date(snap.snapshotAt).toISOString() : new Date().toISOString(),
         total_zones: zones.length,

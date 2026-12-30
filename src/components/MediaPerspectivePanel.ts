@@ -30,11 +30,14 @@ type CountryState =
 const HEADLINES_PER_COUNTRY_GROUP = 3;
 
 let regionNames: Intl.DisplayNames | null | undefined;
+let regionNamesTag = '';
 
 function countryName(code: string): string {
-  if (regionNames === undefined) {
+  const tag = getCurrentLanguageTag();
+  if (regionNames === undefined || tag !== regionNamesTag) {
+    regionNamesTag = tag;
     try {
-      regionNames = new Intl.DisplayNames([getCurrentLanguageTag(), 'en'], { type: 'region' });
+      regionNames = new Intl.DisplayNames([tag, 'en'], { type: 'region' });
     } catch {
       regionNames = null;
     }

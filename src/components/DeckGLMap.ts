@@ -65,6 +65,7 @@ import type { ImageryScene } from '@/generated/server/worldmonitor/imagery/v1/se
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
 import { ddosLayerShares, ddosMarkerLayer, isLayer7OnlyDdos, mergeDdosTargetLocations, type DdosMapLocation } from './ddos-map-locations';
 import type { CrossBorderData, CrossBorderPoint, DisplacementEventPoint, DisplacementEventsData, DisplacementFlow, InternalDisplacementData, InternalDisplacementRegion, InternalDisplacementRoute } from '@/services/displacement';
+import { DTM_REGION_POINTS_CREDIT } from '@/services/displacement/internal';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ClimateAnomaly } from '@/services/climate';
 import type { RadiationObservation } from '@/services/radiation';
@@ -106,7 +107,7 @@ import { getCachedStorageFacilityRegistry } from '@/shared/storage-facility-regi
 import { getCachedFuelShortageRegistry } from '@/shared/fuel-shortage-registry-store';
 // getCountryCentroid is imported lower in the file alongside other
 // country-geometry helpers; don't re-import it here.
-import { tokenizeForMatch, matchesAnyKeyword } from '@/utils/keyword-match';
+import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch } from '@/utils/keyword-match';
 import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { getCurrentLanguageTag, getLocale, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
@@ -6025,9 +6026,9 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${obj.locationName ? text(obj.locationName) : country(obj.countryName)}</strong><br/>${numericLabel(obj.figure)} ${t('components.deckgl.tooltip.displaced')} · ${kind}<br/>${text(obj.eventName)}<br/>${text(obj.displacementDate)}<br/>${t('components.deckgl.tooltip.sourceIdmc')}</div>` };
       }
       case 'internal-displacement-regions-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}, ${country(obj.countryName)}</strong><br/>${numericLabel(obj.idps)} ${t('components.deckgl.tooltip.internallyDisplaced')}<br/>${text(obj.operation)} · ${text(obj.reportingDate)}<br/>${t('components.deckgl.tooltip.sourceIomDtm')}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}, ${country(obj.countryName)}</strong><br/>${numericLabel(obj.idps)} ${t('components.deckgl.tooltip.internallyDisplaced')}<br/>${text(obj.operation)} · ${text(obj.reportingDate)}<br/>${t('components.deckgl.tooltip.sourceIomDtm')} · ${DTM_REGION_POINTS_CREDIT}</div>` };
       case 'internal-displacement-routes-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.originName)} → ${text(obj.destinationName)}</strong><br/>${numericLabel(obj.idps)} ${t('components.deckgl.tooltip.internallyDisplaced')}<br/>${text(obj.operation)} · ${text(obj.reportingDate)}<br/>${t('components.deckgl.tooltip.sourceIomDtm')}</div>` };
+        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.originName)} → ${text(obj.destinationName)}</strong><br/>${numericLabel(obj.idps)} ${t('components.deckgl.tooltip.internallyDisplaced')}<br/>${text(obj.operation)} · ${text(obj.reportingDate)}<br/>${t('components.deckgl.tooltip.sourceIomDtm')} · ${DTM_REGION_POINTS_CREDIT}</div>` };
       case 'gps-jamming-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('components.deckgl.tooltip.gpsJamming')}</strong><br/>${text(popupSeverityLabel(String(obj.level ?? ''), { upper: false }))} · ${t('popups.gpsJamming.navPerformance')}: ${numericLabel(obj.pct, 1)}%<br/>H3: ${text(obj.h3)}</div>` };
       case 'cable-advisories-layer': {
@@ -6886,7 +6887,7 @@ export class DeckGLMap {
       return;
     }
     existing?.remove();
-    this.container.querySelector('.layer-help-popup')?.remove();
+    this.closeLayerHelp?.();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
 
     const def = getLayersForVariant((SITE_VARIANT || 'full') as MapVariant, 'deck').find(item => item.key === layer);
@@ -6912,11 +6913,11 @@ export class DeckGLMap {
 
   /** Show layer help popup explaining each layer */
   private showLayerHelp(): void {
-    const existing = this.container.querySelector('.layer-help-popup');
-    if (existing) {
-      existing.remove();
+    if (this.closeLayerHelp) {
+      this.closeLayerHelp();
       return;
     }
+    document.querySelector('.layer-help-popup')?.remove();
     this.container.querySelector('.layer-explanation-popup')?.remove();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
 
@@ -7061,7 +7062,30 @@ export class DeckGLMap {
         ? financeHelpContent
         : fullHelpContent, "legacy direct innerHTML migration"));
 
-    popup.querySelector('.layer-help-close')?.addEventListener('click', () => popup.remove());
+    let closeOutsideHandler: ((e: MouseEvent) => void) | null = null;
+    let outsideTimer: ReturnType<typeof setTimeout> | null = null;
+    const closeKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePopup();
+    };
+    const closePopup = () => {
+      if (outsideTimer !== null) {
+        clearTimeout(outsideTimer);
+        outsideTimer = null;
+      }
+      popup.remove();
+      document.removeEventListener('keydown', closeKeyHandler);
+      if (closeOutsideHandler) {
+        document.removeEventListener('click', closeOutsideHandler);
+        closeOutsideHandler = null;
+      }
+      if (this.closeLayerHelp === closePopup) {
+        this.closeLayerHelp = null;
+      }
+    };
+    this.closeLayerHelp = closePopup;
+
+    popup.querySelector('.layer-help-close')?.addEventListener('click', closePopup);
+    document.addEventListener('keydown', closeKeyHandler);
 
     // Prevent scroll events from propagating to map
     const content = popup.querySelector('.layer-help-content');
@@ -7071,17 +7095,17 @@ export class DeckGLMap {
     }
 
     // Close on click outside
-    setTimeout(() => {
-      const closeHandler = (e: MouseEvent) => {
-        if (!popup.contains(e.target as Node)) {
-          popup.remove();
-          document.removeEventListener('click', closeHandler);
-        }
+    outsideTimer = setTimeout(() => {
+      outsideTimer = null;
+      if (!popup.isConnected) return;
+      closeOutsideHandler = (e: MouseEvent) => {
+        if (!popup.contains(e.target as Node)) closePopup();
       };
-      document.addEventListener('click', closeHandler);
+      document.addEventListener('click', closeOutsideHandler);
     }, 100);
 
-    this.container.appendChild(popup);
+    const host = window.matchMedia('(max-width: 768px)').matches ? document.body : this.container;
+    host.appendChild(popup);
   }
 
   private createLegend(): void {
@@ -8990,12 +9014,14 @@ export class DeckGLMap {
     // Count matches per hotspot for escalation tracking
     const matchCounts = new Map<string, number>();
 
+    const hotspotKeywords = this.hotspots.map(({ id, keywords }) => ({ id, keywords: keywords.map(prepareKeyword) }));
+
     recentNews.forEach(item => {
       const tokens = tokenizeForMatch(item.title);
-      this.hotspots.forEach(hotspot => {
-        if (matchesAnyKeyword(tokens, hotspot.keywords)) {
-          breakingKeywords.add(hotspot.id);
-          matchCounts.set(hotspot.id, (matchCounts.get(hotspot.id) || 0) + 1);
+      hotspotKeywords.forEach(({ id, keywords }) => {
+        if (keywords.some(keyword => matchPreparedKeyword(tokens, keyword))) {
+          breakingKeywords.add(id);
+          matchCounts.set(id, (matchCounts.get(id) || 0) + 1);
         }
       });
     });
@@ -9880,7 +9906,10 @@ export class DeckGLMap {
     }
   }
 
+  private closeLayerHelp: (() => void) | null = null;
+
   public destroy(): void {
+    this.closeLayerHelp?.();
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
     this.controlDisclosureCleanups = [];
     this.destroyed = true;

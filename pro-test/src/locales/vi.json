@@ -250,6 +250,8 @@
     "headerSubtitle": "Từ giám sát thời gian thực đến cơ sở hạ tầng trí tuệ toàn diện. Chọn mức giá phù hợp với nhiệm vụ của bạn.",
     "billingMonthly": "Hàng tháng",
     "billingAnnual": "Hàng năm",
+    "copyPlanLink": "Sao chép liên kết gói",
+    "linkCopied": "Đã sao chép liên kết",
     "saveAnnual": "Tiết kiệm 25%",
     "mostPopular": "Phổ biến nhất",
     "promoCodeNote": "Có mã khuyến mãi? Nhập nó khi thanh toán.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Cho những người xây dựng & tác nhân AI",
       "title": "Làm cách nào tôi xây dựng trên World Monitor từ ngăn xếp của riêng tôi?",
-      "sub": "Mọi thứ trên bản đồ cũng là một API. Kết nối nó vào Claude qua MCP với {{mcpTools}} công cụ trực tiếp, gọi các điểm cuối REST từ bất kỳ đâu, hoặc cài đặt ứng dụng khách gốc cho Python, Ruby, Go hoặc JavaScript — mã của bạn nghiên cứu với dữ liệu trực tiếp thay vì bộ nhớ dữ liệu huấn luyện. Tài khoản miễn phí nhận tối đa 5 lượt gọi MCP từ bộ nhớ đệm mỗi ngày. Pro nâng giới hạn và mở khóa các công cụ dữ liệu trực tiếp, từ ${{proMonthlyPrice}}/tháng.",
+      "sub": "Kết nối Claude với {{mcpTools}} công cụ MCP. Chọn Pro để nghiên cứu cá nhân hoặc Pro Business để làm việc cho khách hàng hoặc công ty của bạn. Tài khoản miễn phí nhận tối đa 5 lượt gọi MCP từ bộ nhớ đệm mỗi ngày. Pro nâng giới hạn và mở khóa các công cụ dữ liệu trực tiếp, từ ${{proMonthlyPrice}}/tháng.",
       "b1": "{{mcpTools}} công cụ MCP — điểm số rủi ro, điểm thắt cổ chai, xung đột, thị trường, bản tin",
       "b2": "REST API được ghi chép — một thông số kỹ thuật OpenAPI 3.1, một khóa",
       "b3": "SDK chính thức trên npm, PyPI, RubyGems và Go — không phụ thuộc, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "Mức độ phơi nhiễm Biển Đỏ của chúng tôi có đang trở nên tệ hơn tuần này không?",
       "termAnswer": "Số lượng chuyên chở giảm tuần này so với tuần trước; mức độ rủi ro chiến tranh được nâng cao; hai bất thường về mật độ trong 48 giờ qua.",
       "termDocs": "Xem tham chiếu công cụ đầy đủ →",
-      "promise": "Một khóa. Các công cụ MCP. Một REST API đầy đủ. Các khách hàng riêng của ngôn ngữ.",
+      "promise": "Khóa API cho các lệnh gọi REST và SDK có từ gói API Starter trở lên.",
       "resources": {
         "title": "Chọn điểm vào của bạn",
         "briefing": "Tóm tắt tình hình từ agent",

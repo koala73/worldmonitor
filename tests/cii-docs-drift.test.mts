@@ -16,10 +16,10 @@ import {
   STRATEGIC_RISK_TOP_N,
 } from '../server/worldmonitor/intelligence/v1/_risk-config.ts';
 import { CII_COUNTRY_WEIGHTS } from '../shared/cii-weights.ts';
-import { resolveLatestLivePulseSnapshotPath } from '../scripts/check-crawlable-live-pulse.mjs';
+import { resolveCommittedLivePulseSnapshotPath } from '../scripts/check-crawlable-live-pulse.mjs';
 
 it('current public and translated CII claims use the published formula version', () => {
-  const pulsePath = resolveLatestLivePulseSnapshotPath(resolve(fileURLToPath(new URL('.', import.meta.url)), '..'));
+  const pulsePath = resolveCommittedLivePulseSnapshotPath(resolve(fileURLToPath(new URL('.', import.meta.url)), '..'));
   const pulse = JSON.parse(readFileSync(new URL(`../${pulsePath}`, import.meta.url), 'utf8'));
   const pulseCiiVersion = Object.values(pulse.countries as Record<string, { methodologyVersion?: string }>)
     .map((country) => country.methodologyVersion)
@@ -40,9 +40,11 @@ it('current public and translated CII claims use the published formula version',
       // The Current figures bullet cites the version that produced the frozen
       // weekly pulse, which can lag or lead CII_FORMULA_VERSION across a bump.
       const figureLine = body.match(/^- \[Country Instability Index\]\([^)]+\):[^\n]*\(World Monitor CII (v\d+); \d{4}-\d{2}-\d{2}\)$/m);
-      assert.ok(figureLine, 'public/llms.txt must state the frozen CII reading version');
-      assert.equal(figureLine[1], pulseCiiVersion, 'public/llms.txt Current figures CII version must match the committed pulse');
-      body = body.replace(figureLine[0], '');
+      // A capture with no statable CII reading drops the bullet.
+      if (figureLine) {
+        assert.equal(figureLine[1], pulseCiiVersion, 'public/llms.txt Current figures CII version must match the committed pulse');
+        body = body.replace(figureLine[0], '');
+      }
     }
     const versions = [...body.matchAll(/\bCII (v\d+)\b/g)].map(match => match[1]);
     assert.ok(versions.length > 0, `${path} must identify its current CII formula`);

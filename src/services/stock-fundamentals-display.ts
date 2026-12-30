@@ -12,9 +12,9 @@ function formatFinancialValueCompact(value: number, currency: string): string {
   const prefix = normalizedCurrency === 'USD' ? '$' : `${normalizedCurrency} `;
   const sign = value < 0 ? '-' : '';
   const abs = Math.abs(value);
-  if (abs >= 1e9) return `${sign}${prefix}${(abs / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${sign}${prefix}${(abs / 1e6).toFixed(1)}M`;
-  if (abs >= 1e3) return `${sign}${prefix}${(abs / 1e3).toFixed(0)}K`;
+  if (abs >= 1e9 || Number((abs / 1e6).toFixed(1)) >= 1000) return `${sign}${prefix}${(abs / 1e9).toFixed(1)}B`;
+  if (abs >= 1e6 || Number((abs / 1e3).toFixed(0)) >= 1000) return `${sign}${prefix}${(abs / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3 || Number(abs.toFixed(0)) >= 1000) return `${sign}${prefix}${(abs / 1e3).toFixed(0)}K`;
   return `${sign}${prefix}${abs.toFixed(0)}`;
 }
 

@@ -250,6 +250,8 @@
     "headerSubtitle": "Od monitorování v reálném čase až po kompletní infrastrukturu pro zpravodajství. Zvolte úroveň, která vyhovuje vaší misi.",
     "billingMonthly": "Měsíčně",
     "billingAnnual": "Ročně",
+    "copyPlanLink": "Kopírovat odkaz na tarif",
+    "linkCopied": "Odkaz zkopírován",
     "saveAnnual": "Ušetřete 25 %",
     "mostPopular": "Nejpopulárnější",
     "promoCodeNote": "Máte propagační kód? Zadejte jej během platby.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "Pro tvůrce a AI agenty",
       "title": "Jak vytvářím na World Monitor ze svého vlastního stacku?",
-      "sub": "Všechno na mapě je také API. Propojte to s Claude přes MCP s {{mcpTools}} živými nástroji, volajte REST endpointy odkudkoliv, nebo nainstalujte nativního klienta pro Python, Ruby, Go nebo JavaScript — váš kód provádí výzkum s živými daty místo pamětí z trénovacích dat. Bezplatný účet má až 5 MCP volání z mezipaměti denně. Pro limit zvyšuje a odemyká nástroje s živými daty, za ${{proMonthlyPrice}}/měsíc.",
+      "sub": "Propojte Claude s {{mcpTools}} nástroji MCP. Pro osobní výzkum zvolte Pro, pro práci pro klienty či zaměstnavatele Pro Business. Bezplatný účet má až 5 MCP volání z mezipaměti denně. Pro limit zvyšuje a odemyká nástroje s živými daty, za ${{proMonthlyPrice}}/měsíc.",
       "b1": "{{mcpTools}} nástrojů MCP – skóre rizika, úzká místa, konflikty, trhy, briefingy",
       "b2": "Dokumentované REST API — jedna specifikace OpenAPI 3.1, jeden klíč",
       "b3": "Oficiální SDK na npm, PyPI, RubyGems a Go — bez závislostí, MCP-first",
@@ -579,7 +581,7 @@
       "termQuery": "Zhoršuje se naše expozice Červenému moři tento týden?",
       "termAnswer": "Počty tranzitů se týdně snižují; válečné riziko zvýšeno; dvě anomálie hustoty za posledních 48h.",
       "termDocs": "Podívejte se na úplný odkaz na nástroje →",
-      "promise": "Jeden klíč. MCP nástroje. Kompletní REST API. Klienti pro jednotlivé jazyky.",
+      "promise": "Klíče API pro volání přes REST a SDK jsou dostupné od tarifu API Starter.",
       "resources": {
         "title": "Vyberte svůj vstupní bod",
         "briefing": "Briefing agenta",

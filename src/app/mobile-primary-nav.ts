@@ -138,7 +138,6 @@ export class MobilePrimaryNav {
       switch (tab) {
         case 'today':
           this.exitMap();
-          this.collapseMap();
           document.getElementById('main')?.scrollTo({ top: 0, behavior: 'smooth' });
           break;
         case 'map': {
@@ -159,7 +158,6 @@ export class MobilePrimaryNav {
         }
         case 'alerts': {
           this.exitMap();
-          this.collapseMap();
           const panel = document.querySelector<HTMLElement>(
             '#panelsGrid [data-panel="strategic-risk"]:not(.hidden), #panelsGrid [data-panel="oref-sirens"]:not(.hidden), #panelsGrid [data-panel="intel"]:not(.hidden)',
           );
@@ -315,13 +313,6 @@ export class MobilePrimaryNav {
   private exitMap(): void {
     if (document.getElementById('mapSection')?.classList.contains('live-news-fullscreen')) {
       document.getElementById('mapFullscreenBtn')?.click();
-    }
-  }
-
-  private collapseMap(): void {
-    const mapSection = document.getElementById('mapSection');
-    if (mapSection && !mapSection.classList.contains('collapsed')) {
-      document.querySelector<HTMLButtonElement>('.map-collapse-btn')?.click();
     }
   }
 

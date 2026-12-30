@@ -2,10 +2,7 @@
 //
 // See docs/plans/2026-04-14-002-fix-runseed-zero-record-lockout-plan.md.
 //
-// In PR 1 these validators are imported but not yet invoked by `runSeed` — the
-// conformance test (tests/seed-contract.test.mjs) soft-warns on violations
-// without failing CI. PR 2 wires `validateDescriptor()` into `runSeed()` so the
-// contract is enforced at runtime. PR 3 hard-fails the conformance test.
+// The CI conformance test uses the same required options as this validator.
 
 export class SeedContractError extends Error {
   constructor(message, { descriptor, field, cause } = {}) {
@@ -19,17 +16,21 @@ export class SeedContractError extends Error {
   }
 }
 
-const REQUIRED_FIELDS = [
-  'domain',
-  'resource',
-  'canonicalKey',
-  'fetchFn',
+export const REQUIRED_SEED_OPTIONS = Object.freeze([
   'validateFn',
   'declareRecords',
   'ttlSeconds',
   'sourceVersion',
   'schemaVersion',
   'maxStaleMin',
+]);
+
+const REQUIRED_FIELDS = [
+  'domain',
+  'resource',
+  'canonicalKey',
+  'fetchFn',
+  ...REQUIRED_SEED_OPTIONS,
 ];
 
 const OPTIONAL_FIELDS = new Set([

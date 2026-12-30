@@ -199,3 +199,20 @@ describe('PanelTabBar new tab options with the tab cap', () => {
     expect(optionsBtn().getAttribute('aria-expanded')).toBe('true');
   });
 });
+
+describe('PanelTabBar rename', () => {
+  const field = () => bar.getElement().querySelector<HTMLInputElement>('.dashboard-tab-rename');
+
+  it('keeps the open field and what was typed when the tabs change elsewhere', () => {
+    bar.getElement().querySelector('.dashboard-tab-label')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    field()!.value = 'Iran desk';
+    state = { activeTabId: 'a', tabs: [...state.tabs, tab('c', 'From another window')] };
+    bar.refresh();
+    expect(field()?.value).toBe('Iran desk');
+
+    field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(callbacks.onRename).toHaveBeenCalledWith('a', 'Iran desk');
+    expect(field()).toBeNull();
+    expect(bar.getElement().textContent).toContain('From another window');
+  });
+});

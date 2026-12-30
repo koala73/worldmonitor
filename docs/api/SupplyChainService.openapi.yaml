@@ -167,13 +167,15 @@ paths:
                     content:
                         application/json:
                             example:
+                                "aisSources":
+                                    - "example"
                                 "chokepoints":
                                     - "activeWarnings": 1
                                       "affectedRoutes":
                                           - "example"
+                                      "aisCoverageGap": false
                                       "aisDisruptions": 1
                                       "aisSnapshotAvailable": true
-                                      "congestionLevel": "example"
                                 "fetchedAt": "2026-01-15T12:00:00Z"
                                 "upstreamUnavailable": false
                             schema:
@@ -5130,14 +5132,17 @@ components:
                         $ref: '#/components/schemas/ChokepointInfo'
                 fetchedAt:
                     type: string
-                    description: |-
-                        ISO-8601 time the status snapshot was fetched. Empty string with
-                         upstream_unavailable=true means the snapshot is unavailable/degraded.
+                    description: ISO-8601 fetch time; empty only if unavailable (degraded).
                 upstreamUnavailable:
                     type: boolean
                     description: |-
-                        True when upstream seed/relay data is unavailable or partial. When true, an
-                         empty chokepoints array is graceful degradation, not confirmed zero data.
+                        True when upstream data is unavailable or partial; an empty chokepoints
+                         array is then not confirmed zero data.
+                aisSources:
+                    type: array
+                    items:
+                        type: string
+                        description: AIS feeds in the vessel snapshot, e.g. "pelyr".
         ChokepointInfo:
             type: object
             properties:
@@ -5156,17 +5161,15 @@ components:
                     format: int32
                 status:
                     type: string
-                    description: |-
-                        Traffic-light score badge: green (<20), yellow (20-49), or red (>=50).
-                         Not an operational closure taxonomy.
+                    description: 'Score badge: green (<20), yellow (20-49) or red (>=50), not a closure taxonomy.'
                 activeWarnings:
                     type: integer
                     format: int32
                 congestionLevel:
                     type: string
                     description: |-
-                        AIS-derived congestion level. "normal" is an observed AIS level, not a
-                         default. Empty when ais_snapshot_available is false.
+                        AIS congestion level. "normal" is an observed AIS level, not a default.
+                         Empty when ais_snapshot_available is false.
                 affectedRoutes:
                     type: array
                     items:
@@ -5204,15 +5207,18 @@ components:
                 navigationalWarningsAvailable:
                     type: boolean
                     description: |-
-                        True when the NGA navigational-warning source returned a valid response,
-                         empty list included; a missing value fails closed.
+                        True on a valid NGA warnings response, empty or not; a missing value
+                         fails closed.
                 aisSnapshotAvailable:
                     type: boolean
                     description: |-
-                        True when the AIS snapshot source returned a valid response; owns
-                         ais_disruptions and congestion_level. A missing value fails closed.
+                        True on a valid AIS snapshot with no known gap here; owns ais_disruptions
+                         and congestion_level. A missing value fails closed.
                 liveMonitor:
                     $ref: '#/components/schemas/ChokepointLiveMonitor'
+                aisCoverageGap:
+                    type: boolean
+                    description: No active AIS feed covers this strait.
         DirectionalDwt:
             type: object
             properties:
@@ -5261,18 +5267,18 @@ components:
                 dataAvailable:
                     type: boolean
                     description: |-
-                        False when PortWatch returned no history this cycle; wow_change_pct,
-                         history and official_*/baseline_* are then zero-state fill.
+                        False when PortWatch returned no history; wow_change_pct, history and
+                         official_*/baseline_* are then zero fill.
                 todayCountsAvailable:
                     type: boolean
                     description: |-
-                        False when the relay's 24h AIS window held no crossings; today_* are then
-                         unsupplied, not a measured zero.
+                        False when the 24h AIS window held no crossings or ais_coverage_gap is
+                         true; today_* are then unsupplied, not a measured zero.
                 officialLatestDate:
                     type: string
                     description: |-
-                        IMF PortWatch latest published day, YYYY-MM-DD (lag of several days); empty means
-                         withhold official_latest_total and official_avg_7d (absent below 7 days).
+                        IMF PortWatch latest day, YYYY-MM-DD (lags days); empty withholds
+                         official_latest_total and official_avg_7d (absent under 7 days).
                 officialLatestTotal:
                     type: integer
                     format: int32
@@ -5283,8 +5289,8 @@ components:
                     type: number
                     format: double
                     description: |-
-                        Mean daily transits, 12 months ending a year before the seed; 0 means
-                         withhold. baseline_from/to: YYYY-MM-DD bounds, inclusive.
+                        Mean daily transits over 12 months ending a year before the seed; 0
+                         withholds. baseline_from/to: inclusive YYYY-MM-DD bounds.
                 baselineFrom:
                     type: string
                 baselineTo:

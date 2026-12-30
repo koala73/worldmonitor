@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
@@ -32,6 +32,26 @@ async function serveBuiltPro(page: Page) {
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`welcome sales link opens the published enquiry form at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const pricing = readFileSync(resolve(repoRoot, 'public/pricing.md'), 'utf8');
+    const json = pricing.match(/## Machine-Readable Summary[\s\S]*?```json\n([\s\S]*?)\n```/)?.[1];
+    if (!json) throw new Error('Missing machine-readable pricing summary in public/pricing.md');
+    const summary = JSON.parse(json);
+    const { enquiry } = summary.plans.find((plan: { name: string }) => plan.name === 'Enterprise');
+    await page.setViewportSize(viewport);
+    await serveBuiltPro(page);
+    await page.goto(`${ORIGIN}/pro/welcome.html`);
+    await page.locator('#pricing').getByRole('link', { name: 'Talk to Sales' }).click();
+    const target = new URL(enquiry.form_url);
+    await expect(page).toHaveURL(ORIGIN + target.pathname + target.hash);
+    const form = page.locator('#contact form');
+    await expect(form.locator('input[name="name"]')).toBeInViewport();
+    for (const field of [...enquiry.required_fields, ...enquiry.optional_fields]) {
+      await expect(form.locator(`[name="${field}"]`)).toHaveJSProperty('required', enquiry.required_fields.includes(field));
+    }
+    await expect(form.locator('.cf-turnstile')).toBeAttached();
+  });
+
   test(`Enterprise hero shows its whole subtitle and CTA at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await serveBuiltPro(page);

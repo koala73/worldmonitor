@@ -19,6 +19,7 @@ export interface MapDimensionApplyResult {
   alreadyActive: boolean;
   adjustedLayers: MapDimensionLayerAdjustment[];
   fellBack: boolean;
+  fallbackError?: unknown;
   /** The requested renderer and its SVG fallback both failed to load. */
   rendererFailed: boolean;
   persisted: boolean;
@@ -154,6 +155,18 @@ export async function applyVisibleMapDimension(
     console.warn('[map-dimension] Map renderer switch failed', error);
     rendererFailed = true;
   }
+  if (ctx.isDestroyed) {
+    return {
+      requested,
+      effective: currentDashboardMapMode(ctx),
+      renderer: currentMapRenderer(ctx),
+      alreadyActive: false,
+      adjustedLayers: [],
+      fellBack: false,
+      rendererFailed,
+      persisted: false,
+    };
+  }
   const effective = currentDashboardMapMode(ctx);
   const renderer = currentMapRenderer(ctx);
   const fellBack = !rendererFailed && (Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d'));
@@ -169,6 +182,7 @@ export async function applyVisibleMapDimension(
     alreadyActive: false,
     adjustedLayers: layerAdjustment.adjustments,
     fellBack,
+    ...(fellBack ? { fallbackError: switchResult?.error } : {}),
     rendererFailed,
     persisted: modePersisted && layerAdjustment.persisted,
   };

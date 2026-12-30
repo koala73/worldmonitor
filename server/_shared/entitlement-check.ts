@@ -535,7 +535,9 @@ function entitlementMarkerTtlSeconds(entitlements: CachedEntitlements): number |
  * Returns null if the endpoint is unrestricted (not in the map).
  */
 export function getRequiredTier(pathname: string): number | null {
-  return ENDPOINT_ENTITLEMENTS[pathname] ?? null;
+  return Object.prototype.hasOwnProperty.call(ENDPOINT_ENTITLEMENTS, pathname)
+    ? ENDPOINT_ENTITLEMENTS[pathname]!
+    : null;
 }
 
 /**

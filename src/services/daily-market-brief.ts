@@ -161,15 +161,23 @@ function resolveTimeZone(timezone?: string): string {
   }
 }
 
+const BRIEF_PARTS_FMT = new Map<string, Intl.DateTimeFormat>();
+const BRIEF_TITLE_FMT = new Map<string, Intl.DateTimeFormat>();
+
 function getLocalDateParts(date: Date, timezone: string): { year: string; month: string; day: string; hour: string } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: resolveTimeZone(timezone),
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    hour12: false,
-  });
+  const tz = resolveTimeZone(timezone);
+  let formatter = BRIEF_PARTS_FMT.get(tz);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hour12: false,
+    });
+    if (BRIEF_PARTS_FMT.size < 64) BRIEF_PARTS_FMT.set(tz, formatter);
+  }
   const parts = formatter.formatToParts(date);
   const read = (type: string): string => parts.find((part) => part.type === type)?.value || '';
   return {
@@ -190,11 +198,17 @@ function getLocalHour(date: Date, timezone: string): number {
 }
 
 function formatTitleDate(date: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: resolveTimeZone(timezone),
-    month: 'short',
-    day: 'numeric',
-  }).format(date);
+  const tz = resolveTimeZone(timezone);
+  let formatter = BRIEF_TITLE_FMT.get(tz);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      month: 'short',
+      day: 'numeric',
+    });
+    if (BRIEF_TITLE_FMT.size < 64) BRIEF_TITLE_FMT.set(tz, formatter);
+  }
+  return formatter.format(date);
 }
 
 function sanitizeCacheKeyPart(value: string): string {

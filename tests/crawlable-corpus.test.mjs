@@ -81,6 +81,7 @@ import {
   renderCountryDevelopments,
   renderCountryPage,
   resolveChokepointObservation,
+  resolveCommittedLivePulseSnapshotPath,
   resolveLatestLivePulseSnapshotPath,
   resolveLatestResilienceSnapshotPath,
   SOURCE_CATALOG_LASTMOD_PATHS,
@@ -2523,6 +2524,48 @@ describe('crawlable corpus generator', () => {
     assert.match(read(outDir, 'country-instability-index/index.html'), /<p class="byline">/);
   });
 
+  // The header draws this picture at 120x63 CSS pixels. Sending the 1200x630
+  // social card for it cost 68 KB on every first view.
+  it('serves the small brand image in every page header and the full card to social and JSON-LD', async () => {
+    const brandCard = 'https://www.worldmonitor.app/favico/og-image.png';
+    const small = 'https://www.worldmonitor.app/favico/brand-card-360.webp';
+    const { outDir } = await defaultCorpusBuild();
+    const pages = readdirSync(outDir, { recursive: true })
+      .map(String)
+      .filter((path) => path.endsWith('.html'));
+    assert.ok(pages.length > 200, `expected the full corpus, saw ${pages.length} pages`);
+    let pagesWithPrimaryImage = 0;
+    const pagesWithOwnCard = [];
+    for (const page of pages) {
+      const html = read(outDir, page);
+      // A research report shows and shares its own chart, not the brand card.
+      const ownCard = html.match(/<meta property="og:image" content="([^"]+\/research-assets\/[^"]+)">/)?.[1];
+      if (ownCard) pagesWithOwnCard.push(page);
+      const card = ownCard ?? brandCard;
+      const headerImage = ownCard ?? small;
+      const header = html.match(/<p class="brand-mark">\s*(<img [^>]*>)\s*<\/p>/)?.[1] ?? '';
+      assert.ok(header.includes(`src="${headerImage}"`), `${page} header must use ${headerImage}, got: ${header}`);
+      assert.match(header, /alt="[^"]+" width="120" height="63"/, `${page} header must reserve its box`);
+      assert.ok(html.includes(`<meta property="og:image" content="${card}">`), `${page} og:image`);
+      assert.ok(html.includes(`<meta name="twitter:image" content="${card}">`), `${page} twitter:image`);
+      for (const entry of jsonLdObjects(html)) {
+        if (!entry.primaryImageOfPage) continue;
+        pagesWithPrimaryImage += 1;
+        assert.equal(entry.primaryImageOfPage.contentUrl, card, `${page} primaryImageOfPage`);
+      }
+    }
+    assert.ok(pagesWithOwnCard.length > 0, 'expected at least one research report with its own card');
+    assert.ok(pagesWithOwnCard.every((page) => page.startsWith('research/')), pagesWithOwnCard.join(', '));
+    assert.ok(pagesWithPrimaryImage > 200, `expected primary images across the corpus, saw ${pagesWithPrimaryImage}`);
+
+    const file = readFileSync(join(repoRoot, 'public/favico/brand-card-360.webp'));
+    assert.ok(file.length <= 15_000, `header image is ${file.length} bytes; limit is 15000`);
+    assert.equal(file.toString('latin1', 12, 16), 'VP8L', 'header image must be lossless WebP');
+    // VP8L stores width-1 and height-1 as two 14-bit fields after its signature byte.
+    const size = file.readUInt32LE(21);
+    assert.deepEqual([(size & 0x3fff) + 1, ((size >> 14) & 0x3fff) + 1], [360, 189], 'three device pixels per CSS pixel');
+  });
+
   it('names tracker and reference sources in reader terms, keeping repo paths as provenance attributes', async () => {
     const { outDir } = await defaultCorpusBuild();
     const visibleText = (html) => html
@@ -2541,11 +2584,11 @@ describe('crawlable corpus generator', () => {
       const text = visibleText(html);
       assert.doesNotMatch(text, /docs\/snapshots\/|src\/config\/|crawlable-live-pulse|shared\/[\w-]+\.json|scripts\/[\w-]+\.mjs/, `${page} shows a repository path to readers`);
       assert.match(text, expected, `${page} names its source in reader terms`);
-      assert.match(html, /data-snapshot-source="(?:docs\/snapshots\/|src\/config\/|shared\/|scripts\/)[^"]+"/, `${page} keeps the repo path as provenance`);
+      assert.match(html, /data-snapshot-source="(?:docs\/snapshots\/|tests\/fixtures\/|src\/config\/|shared\/|scripts\/)[^"]+"/, `${page} keeps the repo path as provenance`);
     }
     const repoPath = /docs\/[\w./-]+|CHANGELOG\.md/;
     for (const [page, expected, provenance] of [
-      ['accuracy/index.html', /Source: World Monitor forecast scorecard snapshot/, /data-snapshot-source="docs\/snapshots\/[^"]+"/],
+      ['accuracy/index.html', /Source: World Monitor forecast scorecard snapshot/, /data-snapshot-source="tests\/fixtures\/[^"]+"/],
       ['research/strait-of-hormuz-transit-report-2026-07/index.html', /Snapshot: World Monitor chokepoint transit snapshot, retrieved \d{4}-\d{2}-\d{2}\./, /data-snapshot-source="docs\/snapshots\/[^"]+"/],
       ['tools/signal-convergence/index.html', /Cited from the\s+Geographic Convergence Detection methodology/, /data-snapshot-source="docs\/geographic-convergence\.mdx"/],
       ['reference/changelog/index.html', /Source: World Monitor release notes/, /data-snapshot-source="CHANGELOG\.md"/],
@@ -3366,7 +3409,7 @@ describe('crawlable corpus generator', () => {
       assert.match(norway, /href="\/docs\/methodology\/country-resilience-index"/);
       assert.match(
         norway,
-        /<img src="https:\/\/www\.worldmonitor\.app\/favico\/og-image\.png" alt="[^"]+" width="120" height="63"/,
+        /<img src="https:\/\/www\.worldmonitor\.app\/favico\/brand-card-360\.webp" alt="[^"]+" width="120" height="63"/,
         'corpus pages must expose a real image for multimodal retrieval (#7382)',
       );
 
@@ -6103,10 +6146,7 @@ describe('crawlable corpus generator', () => {
       data.sources.resilienceSnapshot,
       /^docs\/snapshots\/resilience-ranking-\d{4}-\d{2}-\d{2}\.json$/,
     );
-    assert.match(
-      data.sources.livePulseSnapshot,
-      /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/,
-    );
+    assert.equal(data.sources.livePulseSnapshot, resolveLatestLivePulseSnapshotPath(repoRoot));
     assert.equal(data.sources.liveToolsScript, 'scripts/crawlable-live-tools.mjs');
     assert.equal(data.sources.countryBboxes, 'shared/country-bboxes.js');
     assert.equal(data.sources.crisisRegistry, 'scripts/shared/crawlable-crises.json');
@@ -6211,7 +6251,7 @@ describe('crawlable corpus generator', () => {
   it('answers whether there is a free OSINT tool with dated figures, linked from the tools hub (#11509)', async () => {
     const { outDir, manifest } = await defaultCorpusBuild();
     const snapshot = JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)));
-    assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'stated', 'the committed snapshot states the war count');
+    assert.equal(assertFreeOsintAnswer(outDir, snapshot), 'stated', 'the fixture states the war count');
     assert.ok(manifest.sections.tools.routes.includes('/tools/free-osint-tool/'), 'the sitemap inventory lists the page');
     assert.match(read(outDir, 'tools/index.html'), /<a class="card" href="\/tools\/free-osint-tool\/">/);
     // The page states the free-account allowance, so the file that sets it
@@ -6356,14 +6396,22 @@ describe('live-pulse snapshot injection (#7533)', () => {
     return dir;
   };
 
-  it('resolves the newest committed pulse by default and honours an injected snapshot', async () => {
-    const live = await loadCorpusData({ rootDir: repoRoot });
-    assert.match(
-      live.sources.livePulseSnapshot,
-      /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/,
-      'the default must stay the newest committed snapshot',
+  it('gives tests the frozen fixture and a build the newest committed pulse', async () => {
+    const underTest = await loadCorpusData({ rootDir: repoRoot });
+    assert.equal(
+      underTest.sources.livePulseSnapshot,
+      FIXTURE_RELATIVE_PATH,
+      'a test must never read the capture the weekly refresh replaces',
     );
-    assert.ok(live.sources.livePulseSnapshot.includes(live.livePulse.capturedAt));
+
+    const script = `import { resolveLatestLivePulseSnapshotPath } from ${JSON.stringify(new URL('../scripts/build-crawlable-corpus.mjs', import.meta.url).href)};
+      console.log(resolveLatestLivePulseSnapshotPath());`;
+    const { NODE_TEST_CONTEXT: _testContext, ...buildEnv } = process.env;
+    const built = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+      cwd: repoRoot, env: buildEnv, encoding: 'utf8',
+    }).trim();
+    assert.match(built, /^docs\/snapshots\/crawlable-live-pulse-\d{4}-\d{2}-\d{2}\.json$/);
+    assert.equal(built, resolveCommittedLivePulseSnapshotPath(repoRoot));
 
     const data = await loadCorpusData({ rootDir: repoRoot, livePulseSnapshotPath: FIXTURE_RELATIVE_PATH });
     assert.equal(data.sources.livePulseSnapshot, FIXTURE_RELATIVE_PATH);
@@ -6458,12 +6506,11 @@ describe('live-pulse snapshot injection (#7533)', () => {
   it('builds the full corpus against the injected fixture snapshot', async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'wm-pulse-fixture-corpus-'));
     try {
-      // The fixture is a frozen copy of a real freeze output: its shape must
-      // stay in lockstep with the live snapshot schema, or the injection path
-      // would keep testing a structure production no longer produces.
+      // The fixture's shape is held to the freeze's own output in
+      // freeze-crawlable-live-pulse.test.mjs, on the PR that changes the
+      // freeze. Comparing it with the committed capture here instead failed
+      // four weekly refreshes on a correct capture (#9403, #10331, #11151, #12056).
       const fixture = JSON.parse(readFileSync(join(repoRoot, FIXTURE_RELATIVE_PATH), 'utf8'));
-      const live = JSON.parse(readFileSync(join(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot)), 'utf8'));
-      assertPulseFixtureShape(fixture, live);
 
       const manifest = await buildCorpus({
         rootDir: repoRoot,
@@ -6543,7 +6590,7 @@ describe('live-pulse snapshot injection (#7533)', () => {
         const snapshot = { ...fixture, militaryAir: reading };
         writeFileSync(pulsePath, JSON.stringify(snapshot));
         await buildCorpus({ rootDir: repoRoot, outDir, baseUrl: 'https://www.worldmonitor.app', livePulseSnapshotPath: pulsePath });
-        assertPulseFixtureShape(snapshot, JSON.parse(read(repoRoot, resolveLatestLivePulseSnapshotPath(repoRoot))));
+        assertPulseFixtureShape(snapshot, fixture);
         return snapshot;
       };
       assert.equal(assertMilitaryFlightsAnswer(outDir, await build(militaryAir)), 'stated');
@@ -7364,23 +7411,25 @@ describe('country recent developments', () => {
     }
   });
 
-  it('applies the publish rules to the committed snapshot at load time', async () => {
-    // The freeze already applies these rules, so the committed rows pass them
-    // with or without the loader. Break two briefs in a copy of the committed
-    // snapshot, or this test stays green when the loader stops applying them.
-    const committedPath = resolveLatestLivePulseSnapshotPath(repoRoot);
-    const snapshot = JSON.parse(read(repoRoot, committedPath));
-    const [markdownCode, thinCode] = Object.entries(snapshot.countries)
+  it('applies the publish rules to the snapshot at load time', async () => {
+    // The freeze already applies these rules, so its rows pass them with or
+    // without the loader. Break two briefs in a copy of the snapshot, or this test stays green when the loader stops applying them.
+    const sourcePath = resolveLatestLivePulseSnapshotPath(repoRoot);
+    const snapshot = JSON.parse(read(repoRoot, sourcePath));
+    // Pick from what the loader publishes: the fixture also holds briefs in an
+    // older format, which the rules withhold before either edit below.
+    const { livePulse: published } = await loadCorpusData({ rootDir: repoRoot });
+    const [markdownCode, thinCode] = Object.entries(published.countries)
       .filter(([, row]) => row.developments?.brief?.sources?.length >= 2)
       .map(([code]) => code);
-    assert.ok(markdownCode && thinCode, 'the committed snapshot carries two multi-source briefs');
+    assert.ok(markdownCode && thinCode, 'the snapshot carries two publishable multi-source briefs');
     const markdownBrief = snapshot.countries[markdownCode].developments.brief;
     markdownBrief.text = markdownBrief.text.replace(/^(\S+)/, '**$1**');
     const thinBrief = snapshot.countries[thinCode].developments.brief;
     thinBrief.sources = thinBrief.sources.slice(0, 1);
     thinBrief.text = thinBrief.text.replace(/\[\d+\]/g, '[1]');
     const dir = mkdtempSync(join(tmpdir(), 'wm-pulse-publish-rules-'));
-    const snapshotPath = join(dir, committedPath.split('/').pop());
+    const snapshotPath = join(dir, sourcePath.split('/').pop());
     writeFileSync(snapshotPath, JSON.stringify(snapshot));
     let data;
     try {

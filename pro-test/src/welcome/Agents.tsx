@@ -35,7 +35,10 @@ export const Agents = () => (
       <div className="min-w-0">
         <div className="font-mono text-xs text-wm-muted mb-3">{t('welcome.agents.eyebrow')}</div>
         <h2 className="text-3xl md:text-5xl font-display font-medium tracking-tight mb-6">{t('welcome.agents.title')}</h2>
-        <p className="text-wm-muted mb-6">{t('welcome.agents.sub', { ...depthProofStats, ...copyStats })}</p>
+        <p className="text-wm-muted mb-6">
+          {t('welcome.agents.sub', { ...depthProofStats, ...copyStats })}{' '}
+          {t('welcome.agents.promise')}
+        </p>
         <ul className="space-y-3 mb-6 text-sm">
           {[1, 2, 3, 4].map(n => (
             <li key={n} className="flex items-start gap-2.5">
@@ -80,7 +83,6 @@ export const Agents = () => (
             </a>
           ))}
         </div>
-        <p className="font-mono text-xs text-wm-text mb-8">{t('welcome.agents.promise')}</p>
         <a
           href="/docs/documentation"
           className="inline-flex min-h-12 py-3 items-center rounded-md border border-wm-border px-6 text-sm font-medium text-wm-text transition-colors hover:border-white/20 hover:bg-white/[0.03]"

@@ -19,6 +19,7 @@ import { isProUser } from '@/services/widget-store';
 import { SITE_VARIANT } from '@/config/variant';
 import { loadFromStorage, saveToStorage } from '@/utils';
 import { t } from '@/services/i18n';
+import { showToast } from '@/utils/toast';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { escapeHtml } from '@/utils/sanitize';
 import { isDesktopRuntime } from '@/services/runtime';
@@ -86,7 +87,7 @@ export function initSettingsWindow(): void {
               if (enabledCount >= FREE_MAX_PANELS) return;
             }
             userSetPanelEnabled(config, !config.enabled);
-            saveToStorage(STORAGE_KEYS.panels, panelSettings);
+            if (!saveToStorage(STORAGE_KEYS.panels, panelSettings)) showToast(t('dashboardTabs.newTabPanelsNotSaved'));
             render();
           }
         });

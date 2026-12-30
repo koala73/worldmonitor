@@ -156,7 +156,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Exchange code for token
   const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'worldmonitor-edge/1.0' },
     body: new URLSearchParams({
       client_id: DISCORD_CLIENT_ID,
       client_secret: DISCORD_CLIENT_SECRET,
@@ -173,15 +173,15 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
     return errorAndClose('token_exchange_failed');
   }
 
-  const tokenData = await tokenRes.json() as {
+  const tokenData = await tokenRes.json().catch(() => null) as {
     webhook?: {
       url: string;
       guild_id?: string;
       channel_id?: string;
     };
-  };
+  } | null;
 
-  if (!tokenData.webhook?.url) return errorAndClose('no_webhook');
+  if (!tokenData?.webhook?.url) return errorAndClose('no_webhook');
 
   // Encrypt webhook URL — discard access token
   let webhookEnvelope: string;
@@ -194,7 +194,7 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
   // Store via Convex relay
   const convexRes = await fetch(`${CONVEX_SITE_URL}/relay/notification-channels`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CONVEX_TENANT_RELAY_SECRET}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CONVEX_TENANT_RELAY_SECRET}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     body: JSON.stringify({
       action: 'set-discord-oauth',
       userId,
@@ -207,8 +207,8 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
 
   if (!convexRes?.ok) return errorAndClose('storage_failed');
 
-  const stored = await convexRes.json() as { ok: boolean; isNew?: boolean };
-  if (stored.isNew) ctx.waitUntil(publishWelcome(userId));
+  const stored = await convexRes.json().catch(() => null) as { ok?: boolean; isNew?: boolean } | null;
+  if (stored?.isNew) ctx.waitUntil(publishWelcome(userId));
 
   return postAndClose({
     type: 'wm:discord_connected',

@@ -34,9 +34,12 @@ const PUBLIC_SHARED_RPC_PATHS = new Set([
   '/api/news/v1/list-source-items',
   '/api/displacement/v1/get-displacement-summary',
   '/api/displacement/v1/get-cross-border-movements',
+  '/api/displacement/v1/get-internal-displacement',
   '/api/forecast/v1/get-forecasts',
   '/api/supply-chain/v1/get-chokepoint-status',
   '/api/intelligence/v1/get-pizzint-status',
+  '/api/military/v1/get-usni-fleet-report',
+  '/api/infrastructure/v1/list-internet-connectivity',
   ...LIVE_TOPIC_RPC_PATHS,
 ]);
 
@@ -124,6 +127,12 @@ const CHOKEPOINT_STATUS_PUBLIC_SEARCH = 'public=1';
 // pizza seed key and never the tension pairs.
 const PIZZINT_STATUS_PUBLIC_SEARCH = 'public=1';
 
+// The fleet report and the country reachability list are the same for every
+// dashboard visitor. Only the bare marker is public, so each has one CDN entry:
+// `force_refresh` and `country` stay on the credentialed URL.
+const FLEET_REPORT_PUBLIC_SEARCH = 'public=1';
+const INTERNET_CONNECTIVITY_PUBLIC_SEARCH = 'public=1';
+
 function hasSingleValue(params: URLSearchParams, key: string): boolean {
   return params.getAll(key).length === 1;
 }
@@ -140,9 +149,10 @@ function hasSingleValue(params: URLSearchParams, key: string): boolean {
  * compare: re-encoding would normalise `flow_limit=%35%30` into `flow_limit=50` and
  * silently widen the accepted shape.
  *
- * Strips `rpc` ONLY when every value equals the final path segment — i.e. only the
- * router's own echo. A caller-appended `?rpc=<anything-else>` is left in place and
- * still fails the shape check, so this is not a bypass vector.
+ * Strips `rpc` ONLY when it appears once and equals the final path segment — i.e. only
+ * the router's own echo. A caller-appended `?rpc=<anything-else>` or a repeated echo is
+ * left in place and still fails the shape check, so neither is a bypass vector nor a way
+ * to mint extra CDN entries.
  */
 function stripRouterInjectedRpcEcho(url: URL): string {
   const raw = url.search.startsWith('?') ? url.search.slice(1) : url.search;
@@ -155,7 +165,7 @@ function stripRouterInjectedRpcEcho(url: URL): string {
   const parts = raw.split('&');
   const rpcParts = parts.filter((part) => part === 'rpc' || part.startsWith('rpc='));
   if (rpcParts.length === 0) return raw;
-  if (!rpcParts.every((part) => part === echo)) return raw;
+  if (rpcParts.length !== 1 || rpcParts[0] !== echo) return raw;
 
   return parts.filter((part) => part !== echo).join('&');
 }
@@ -242,10 +252,14 @@ export function isPublicSharedRpcRequest(urlLike: string | URL, method = 'GET'):
 
   if (pathname === '/api/news/v1/list-feed-digest') return isNewsDigestShape(params);
   if (pathname === '/api/news/v1/list-source-items') return isListSourceItemsShape(params);
-  if (pathname === '/api/displacement/v1/get-cross-border-movements') return search === 'public=1';
+  // Unfiltered reads only: country_code and route stay on the credentialed URL.
+  if (pathname === '/api/displacement/v1/get-cross-border-movements'
+    || pathname === '/api/displacement/v1/get-internal-displacement') return search === 'public=1';
   if (pathname === '/api/forecast/v1/get-forecasts') return search === FORECASTS_PUBLIC_SEARCH;
   if (pathname === '/api/supply-chain/v1/get-chokepoint-status') return search === CHOKEPOINT_STATUS_PUBLIC_SEARCH;
   if (pathname === '/api/intelligence/v1/get-pizzint-status') return search === PIZZINT_STATUS_PUBLIC_SEARCH;
+  if (pathname === '/api/military/v1/get-usni-fleet-report') return search === FLEET_REPORT_PUBLIC_SEARCH;
+  if (pathname === '/api/infrastructure/v1/list-internet-connectivity') return search === INTERNET_CONNECTIVITY_PUBLIC_SEARCH;
   if (LIVE_TOPIC_RPC_PATHS.includes(pathname)) return search === LIVE_TOPIC_PUBLIC_SEARCH;
   return search === DISPLACEMENT_PUBLIC_SEARCH;
 }

@@ -1,4 +1,5 @@
 import { Panel } from './Panel';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
 import { t } from '@/services/i18n';
 import { SITE_VARIANT } from '@/config/variant';
 import { balanceStreamingMarkdown, textDirection } from '@/utils/analyst-markdown';
@@ -55,6 +56,8 @@ import {
 } from '../../shared/analyst-citations';
 
 const API_URL = '/api/chat-analyst';
+/** The analyst reads this much of a question; api/chat-analyst.ts drops the rest. */
+const MAX_QUESTION_CHARS = 500;
 const MAX_HISTORY = 20;
 const MAX_HISTORY_MESSAGE_CHARS = 2400;
 let nextOptionsDrawerId = 0;
@@ -368,6 +371,7 @@ export class ChatAnalystPanel extends Panel {
     textarea.className = 'chat-analyst-input panel-input';
     textarea.placeholder = 'Ask the analyst...';
     textarea.rows = 2;
+    textarea.maxLength = MAX_QUESTION_CHARS;
     textarea.setAttribute('aria-label', 'Ask WM Analyst');
     this.inputEl = textarea;
 
@@ -1015,7 +1019,7 @@ export class ChatAnalystPanel extends Panel {
     this.isStreaming = true;
     this.setSendDisabled(true);
 
-    const trimmedQuery = query.trim().slice(0, 500);
+    const trimmedQuery = query.trim().slice(0, MAX_QUESTION_CHARS);
     if (!trimmedQuery) {
       this.isStreaming = false;
       this.setSendDisabled(false);
@@ -1152,6 +1156,13 @@ export class ChatAnalystPanel extends Panel {
     const decoder = new TextDecoder();
     let buf = '';
     let accumulated = '';
+    let deltaCount = 0;
+    const damaged = (): 'error' => {
+      void reader.cancel().catch(() => {});
+      enqueueSentryCall(s => s.captureMessage('Analyst stream integrity failure', { level: 'error' }));
+      this.finalizeStreamingBubble(bodyEl, '⚠ Response damaged in transit. Try again.', false);
+      return 'error';
+    };
     // Partial answers go through the same marked + DOMPurify path as the
     // finished one, at most once per frame. `streaming` is cleared on every exit
     // so a frame still queued when the stream ends cannot overwrite the final
@@ -1178,10 +1189,12 @@ export class ChatAnalystPanel extends Panel {
         buf = lines.pop() ?? '';
         for (const line of lines) {
           if (!this.streamGuard.isCurrent(generation)) return 'incomplete';
-          if (!line.startsWith('data: ')) continue;
+          if (!line.startsWith('data:')) continue;
+          if (!line.slice(5).trim()) continue;
           try {
-            const payload = JSON.parse(line.slice(6)) as {
+            const payload = JSON.parse(line.slice(5)) as {
               delta?: string;
+              deltaCount?: number;
               done?: boolean;
               error?: string;
               meta?: MetaEvent;
@@ -1198,13 +1211,22 @@ export class ChatAnalystPanel extends Panel {
             if (payload.action) {
               this.renderActionChip(bubble, payload.action);
             }
-            if (payload.delta) {
+            if (payload.delta !== undefined) {
+              if (typeof payload.delta !== 'string') return damaged();
+              deltaCount++;
               accumulated += payload.delta;
               onToken(accumulated);
               scheduleRender();
             }
-            if (payload.done) return 'done';
-          } catch { /* malformed SSE chunk */ }
+            if (payload.done === true) {
+              // Older deployed endpoints do not include the count.
+              if (payload.deltaCount !== undefined && payload.deltaCount !== deltaCount) return damaged();
+              return accumulated.trim() ? 'done' : damaged();
+            }
+            if (payload.delta === undefined && !payload.meta && !payload.action) return damaged();
+          } catch {
+            return damaged();
+          }
         }
       }
       return 'incomplete';

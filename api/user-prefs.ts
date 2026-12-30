@@ -326,6 +326,9 @@ export default async function handler(
   }
 
   if (
+    !body ||
+    typeof body !== 'object' ||
+    Array.isArray(body) ||
     typeof body.variant !== 'string' ||
     body.data === undefined ||
     typeof body.expectedSyncVersion !== 'number'

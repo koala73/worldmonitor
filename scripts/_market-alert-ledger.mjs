@@ -264,6 +264,16 @@ export function ingestSignals(existing, signals, { nowMs, runtimeMode, markets, 
   return { ledger: sortLedger(ledger), created, updated, gated, held, touched, emitted: [...emitted].sort(), activity };
 }
 
+const ENTITY_NAME_RE_CACHE = new Map();
+function getEntityNameRe(name) {
+  let re = ENTITY_NAME_RE_CACHE.get(name);
+  if (!re) {
+    re = new RegExp(`\\b${escapeRegex(name)}\\b`, 'i');
+    if (ENTITY_NAME_RE_CACHE.size < 512) ENTITY_NAME_RE_CACHE.set(name, re);
+  }
+  return re;
+}
+
 export function storyMatchesEntity(title, entity, entityMatches) {
   if (entity.kind === 'prediction') {
     const titleLower = title.toLowerCase();
@@ -273,7 +283,7 @@ export function storyMatchesEntity(title, entity, entityMatches) {
     const matches = entityMatches ?? findEntitiesInText(title);
     if (matches.some((match) => match.matchType === 'alias' && match.entityId === entity.entityId)) return true;
   }
-  return entity.name.length >= 4 && new RegExp(`\\b${escapeRegex(entity.name)}\\b`, 'i').test(title);
+  return entity.name.length >= 4 && getEntityNameRe(entity.name).test(title);
 }
 
 function resolveEntry(entry, outcome, nowMs, evidence, control) {

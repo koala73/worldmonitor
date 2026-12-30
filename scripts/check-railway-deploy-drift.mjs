@@ -28,6 +28,7 @@
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
@@ -35,8 +36,8 @@ import {
   RAILWAY_CALL_TIMEOUT_MS,
   RAILWAY_INVENTORY_TIMEOUT_MS,
   mapWithConcurrency,
+  readAllDeployments,
   readArgument,
-  readDeployments,
   readDeploymentsForFleet,
   readExpectedRepositoryFleet,
   readServices,
@@ -45,6 +46,7 @@ import {
   runGit,
   selectExpectedRepositoryServices,
 } from './railway-cli.mjs';
+import { TRANSIENT_ERROR } from './read-railway-volumes.mjs';
 import { readViewerDeploymentConfig } from './railway-viewer-deployment-config.mjs';
 import {
   auditRailwayServiceConfig,
@@ -453,12 +455,52 @@ export function classifyServiceDeploy({
   };
 }
 
+const INVENTORY_READ_ATTEMPTS = 2;
+const INVENTORY_RETRY_DELAY_MS = 5_000;
+
+// A timeout, a dropped connection or an unreadable body says nothing about the
+// inventory. Every other failure, a rejected token included, is an answer.
+function isTransientReadFailure(error) {
+  return error?.code === 'ETIMEDOUT'
+    || error instanceof SyntaxError
+    || TRANSIENT_ERROR.test(error?.stderr ?? '');
+}
+
+/** Run one read-only inventory call, repeating it once after a transient failure. */
+export async function retryInventoryRead(read, {
+  operation,
+  timeoutMs,
+  deadlineAt,
+  monotonicNow = () => performance.now(),
+  sleep = delay,
+}) {
+  let failure = null;
+  for (let attempt = 1; attempt <= INVENTORY_READ_ATTEMPTS; attempt += 1) {
+    if (failure) {
+      console.error(`Retrying ${operation} after a transient failure: ${failure.message}`);
+      await sleep(INVENTORY_RETRY_DELAY_MS);
+    }
+    const remainingMs = deadlineAt - monotonicNow();
+    if (!(remainingMs > 0)) {
+      throw failure ?? new Error(`Deploy-drift run deadline reached before ${operation}`);
+    }
+    try {
+      return await read({ timeoutMs: Math.min(timeoutMs, Math.max(1, Math.floor(remainingMs))) });
+    } catch (error) {
+      if (!isTransientReadFailure(error)) throw error;
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
 // One deeper read for a service whose shallow window held no running build.
 // 400 is sized against the observed worst case, not the steady state: the
 // 2026-08-07→12 refusal storm added a SKIPPED record per push per service plus
 // a record per cron tick, and the deepest displacement measured stayed well
 // under half of this. A storm that outruns even this leaves the service
-// NO_BUILD_IN_WINDOW — reported, exactly as before.
+// NO_BUILD_IN_WINDOW — reported, exactly as before. The read pages to this depth
+// because Railway can return fewer rows per request.
 export const DEEP_DEPLOYMENT_WINDOW = 400;
 
 // The deep pass is a second CLI sweep behind the shallow one, inside a job
@@ -625,9 +667,11 @@ export async function deepenNoBuildWindows(results, {
       // the one fact the shallow read DID establish, and going green here would
       // convert an unread answer into a healthy one — the exact failure mode
       // UNDETERMINABLE_VERDICTS exists to prevent. The failure itself must be
-      // visible, though: an inert deep pass (rate-limited --limit 400, expired
+      // visible, though: an inert deep pass (rate-limited paging, expired
       // token) is otherwise indistinguishable from a genuinely buildless fleet.
-      failed += 1;
+      // A read the run deadline cut off is lost time, not a broken read.
+      if (error?.code === 'ETIMEDOUT' && monotonicNow() >= deadlineAt) deadlineDeferred += 1;
+      else failed += 1;
       console.error(`Deep history re-read failed for ${result.service}: ${error instanceof Error ? error.message : String(error)}`);
     }
   });
@@ -890,23 +934,17 @@ async function main() {
     graceSha = headSha;
   }
 
-  const assertRailwayCallCanStart = (operation) => {
-    if (performance.now() >= deepPassDeadlineAt) {
-      throw new Error(`Deploy-drift run deadline reached before ${operation}`);
-    }
-  };
   const projectId = process.env.RAILWAY_PROJECT_ID;
   if (!projectId) throw new Error('RAILWAY_PROJECT_ID is required for the Viewer deployment projection');
-  assertRailwayCallCanStart('reading the Railway service list');
-  const remainingInventoryMs = deepPassDeadlineAt - performance.now();
   const services = selectExpectedRepositoryServices(
-    readServices(environment, {
-      projectId,
-      timeoutMs: Math.min(
-        RAILWAY_INVENTORY_TIMEOUT_MS,
-        Math.max(1, Math.floor(remainingInventoryMs)),
-      ),
-    }),
+    await retryInventoryRead(
+      ({ timeoutMs }) => readServices(environment, { projectId, timeoutMs }),
+      {
+        operation: 'reading the Railway service list',
+        timeoutMs: RAILWAY_INVENTORY_TIMEOUT_MS,
+        deadlineAt: deepPassDeadlineAt,
+      },
+    ),
     readExpectedRepositoryFleet(),
   );
   // What each service's container can be affected by. The registry is the
@@ -917,15 +955,17 @@ async function main() {
   const registryByService = new Map(registry.map((entry) => [entry.service, entry]));
   // The dedicated Viewer cannot see environment-variable values. Read only the
   // explicit source/build/deploy projection used by closure classification.
-  assertRailwayCallCanStart('resolving the Railway environment id');
-  const remainingEnvironmentMs = deepPassDeadlineAt - performance.now();
-  const environmentId = resolveEnvironmentId(environment, projectId, {
-    timeoutMs: Math.min(
-      RAILWAY_CALL_TIMEOUT_MS,
-      Math.max(1, Math.floor(remainingEnvironmentMs)),
-    ),
-  });
-  assertRailwayCallCanStart('reading the Railway deployment configuration');
+  const environmentId = await retryInventoryRead(
+    ({ timeoutMs }) => resolveEnvironmentId(environment, projectId, { timeoutMs }),
+    {
+      operation: 'resolving the Railway environment id',
+      timeoutMs: RAILWAY_CALL_TIMEOUT_MS,
+      deadlineAt: deepPassDeadlineAt,
+    },
+  );
+  if (performance.now() >= deepPassDeadlineAt) {
+    throw new Error('Deploy-drift run deadline reached before reading the Railway deployment configuration');
+  }
   const liveById = (await readViewerDeploymentConfig(environment, services, {
     projectId,
     environmentId,
@@ -974,6 +1014,7 @@ async function main() {
       ...args,
       initialDeploymentsByService,
     }),
+    activeDeploymentsByService: initialDeploymentsByService,
     onRoute: (route) => {
       // stderr, not stdout: --json must remain one parseable document, and a
       // human progress line in front of it breaks every machine consumer.
@@ -1047,8 +1088,9 @@ async function main() {
 
   const deepPass = await deepenNoBuildWindows(shallowResults, {
     services,
-    readDeep: (service) => readDeployments(service, environment, DEEP_DEPLOYMENT_WINDOW, {
-      projectId,
+    readDeep: (service) => readAllDeployments(service, environmentId, {
+      maxRecords: DEEP_DEPLOYMENT_WINDOW,
+      deadline: deepPassDeadlineAt,
     }),
     reclassify: classifyFrom,
     concurrency,

@@ -66,6 +66,152 @@ describe('extractUserContext null-safety', () => {
   });
 });
 
+describe('extractUserContext from cloud-synced preference strings', () => {
+  it('reads the JSON strings stored by the browser', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': JSON.stringify([{ symbol: 'AAPL' }, { symbol: 'MSFT' }]),
+      'aviation:watchlist:v1': JSON.stringify({ airports: ['JFK'], airlines: ['UAL'] }),
+      'wm-analysis-frameworks': JSON.stringify([{ id: 'custom-1', name: 'My Custom Lens' }]),
+      'wm-panel-frameworks': JSON.stringify({ insights: 'custom-1', 'daily-market-brief': null }),
+      'worldmonitor-panels': JSON.stringify({
+        insights: { enabled: true },
+        markets: { enabled: false },
+        news: { enabled: true },
+      }),
+      'worldmonitor-disabled-feeds': JSON.stringify(['feed-a', 'feed-b']),
+    });
+    assert.deepEqual(ctx.tickers, ['AAPL', 'MSFT']);
+    assert.deepEqual(ctx.airports, ['JFK']);
+    assert.deepEqual(ctx.airlines, ['UAL']);
+    assert.equal(ctx.frameworkName, 'My Custom Lens');
+    assert.deepEqual(ctx.enabledPanels, ['insights', 'news']);
+    assert.deepEqual(ctx.disabledFeeds, ['feed-a', 'feed-b']);
+  });
+
+  it('resolves a built-in framework selection to its name', () => {
+    const ctx = extractUserContext({
+      'wm-panel-frameworks': JSON.stringify({ insights: 'buffett-value' }),
+    });
+    assert.equal(ctx.frameworkName, 'Warren Buffett Value & Risk');
+  });
+
+  it('ignores watchlist entries whose symbol is not a non-empty string', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': JSON.stringify([
+        { symbol: { toString: null } },
+        { symbol: '' },
+        { symbol: '  ' },
+        { symbol: 42 },
+        { symbol: ' AAPL ' },
+      ]),
+    });
+    assert.deepEqual(ctx.tickers, ['AAPL']);
+    assert.doesNotThrow(() => formatUserProfile(ctx, 'finance'));
+  });
+
+  it('selects the insights framework instead of the first panel value', () => {
+    const ctx = extractUserContext({
+      'wm-panel-frameworks': JSON.stringify({
+        'daily-market-brief': 'dalio-macro',
+        insights: 'buffett-value',
+      }),
+    });
+    assert.equal(ctx.frameworkName, 'Warren Buffett Value & Risk');
+  });
+
+  it('keeps inherited property names as raw framework ids', () => {
+    const ctx = extractUserContext({
+      'wm-panel-frameworks': JSON.stringify({ insights: 'toString' }),
+    });
+    assert.equal(ctx.frameworkName, 'toString');
+  });
+
+  it('ignores aviation entries that are not non-empty strings', () => {
+    const ctx = extractUserContext({
+      'aviation:watchlist:v1': JSON.stringify({
+        airports: [{ toString: null }, '', '  ', 7, null, ' JFK '],
+        airlines: [{}, ' UAL '],
+      }),
+    });
+    assert.deepEqual(ctx.airports, ['JFK']);
+    assert.deepEqual(ctx.airlines, ['UAL']);
+    assert.doesNotThrow(() => formatUserProfile(ctx, 'aviation'));
+  });
+
+  it('skips every malformed watchlist entry and keeps the valid ones', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': JSON.stringify([
+        null, 'TSLA', 5, true, [], ['X'], {}, { symbol: null }, { symbol: ['A'] }, { symbol: 'MSFT' },
+      ]),
+    });
+    assert.deepEqual(ctx.tickers, ['MSFT']);
+  });
+
+  // Every field lands on its own line of the prompt, so no value may carry a
+  // line break, be blank, or be long enough to crowd out the rest.
+  for (const [label, encode] of [['JSON strings', JSON.stringify], ['decoded values', v => v]]) {
+    it(`keeps odd text out of every profile line (${label})`, () => {
+      const huge = 'A'.repeat(60_000);
+      const odd = ['', '  ', huge, 'one\n\u2028two\u0000'];
+      const profile = formatUserProfile(extractUserContext({
+        'wm-market-watchlist-v1': encode(odd.map(symbol => ({ symbol }))),
+        'aviation:watchlist:v1': encode({ airports: odd, airlines: odd }),
+        'wm-analysis-frameworks': encode([{ id: 'custom-1', name: 'one\ntwo' }]),
+        'wm-panel-frameworks': encode({ insights: 'custom-1' }),
+        'worldmonitor-panels': encode(Object.fromEntries(odd.map(key => [key, { enabled: true }]))),
+        'worldmonitor-disabled-feeds': encode(odd),
+      }), 'full');
+      assert.equal(profile, [
+        'Variant: full',
+        'Watches: one two',
+        'Monitors airports: one two',
+        'Monitors airlines: one two',
+        'Analysis framework: one two',
+        'Active domains: one two',
+        'Ignores: one two',
+      ].join('\n'));
+
+      const oversized = extractUserContext({
+        'wm-panel-frameworks': encode({ insights: huge }),
+        'worldmonitor-panels': encode(odd),
+      });
+      assert.equal(oversized.frameworkName, null);
+      assert.deepEqual(oversized.enabledPanels, ['one two']);
+    });
+  }
+
+  it('falls back to another panel framework when insights has none', () => {
+    for (const encode of [JSON.stringify, v => v]) {
+      for (const insights of [null, '', '  ']) {
+        const ctx = extractUserContext({
+          'wm-analysis-frameworks': encode({ activeId: 'gone', frameworks: [] }),
+          'wm-panel-frameworks': encode({ insights, deduction: 'pmesii' }),
+        });
+        assert.equal(ctx.frameworkName, 'PMESII-PT Analysis');
+      }
+    }
+  });
+
+  it('treats malformed JSON as missing preferences', () => {
+    const ctx = extractUserContext({
+      'wm-market-watchlist-v1': '{not json',
+      'aviation:watchlist:v1': 'null',
+      'wm-analysis-frameworks': '[broken',
+      'wm-panel-frameworks': JSON.stringify(['not-an-object']),
+      'worldmonitor-panels': JSON.stringify({ insights: 'enabled' }),
+      'worldmonitor-disabled-feeds': '{"not":"an array"}',
+    });
+    assert.deepEqual(ctx, {
+      tickers: [],
+      airports: [],
+      airlines: [],
+      frameworkName: null,
+      enabledPanels: [],
+      disabledFeeds: [],
+    });
+  });
+});
+
 describe('formatUserProfile null-safety', () => {
   it('handles an entirely empty context (no crash, no empty lines)', () => {
     const emptyCtx = extractUserContext(null);

@@ -1,8 +1,19 @@
 const DAY_MS = 86_400_000;
 
+const OFFSET_FMT_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function getOffsetFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = OFFSET_FMT_CACHE.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' });
+    if (OFFSET_FMT_CACHE.size < 128) OFFSET_FMT_CACHE.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
 /** Minutes the zone is ahead of UTC at that instant. */
 export function utcOffsetMinutes(timeZone: string, ms: number): number {
-  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' })
+  const name = getOffsetFormatter(timeZone)
     .formatToParts(ms).find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
   const match = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(name);
   return match ? (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0)) : 0;
@@ -44,6 +55,7 @@ export function zonedClock(timeZone: string | null, locale: string, nowMs: numbe
     time: (ms) => clock.format(ms),
     midnights: (startMs, endMs) => {
       const out: number[] = [];
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return out;
       for (let day = Math.floor((startMs + offset * 60_000) / DAY_MS) + 1; ; day++) {
         const first = day * DAY_MS - utcOffsetMinutes(zone, day * DAY_MS) * 60_000;
         // The offset at UTC midnight can differ from the one at local midnight on a daylight-saving day.

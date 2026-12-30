@@ -165,7 +165,7 @@ const internalBreaker = createCircuitBreaker<InternalDisplacementData>({
 
 export async function fetchInternalDisplacement(): Promise<InternalDisplacementData> {
   return internalBreaker.execute(async () => {
-    const response = await new DisplacementServiceClient(getRpcBaseUrl(), { fetch: (...args) => globalThis.fetch(...args) })
+    const response = await new DisplacementServiceClient(getRpcBaseUrl(), { fetch: publicRpcFetch })
       .getInternalDisplacement({ countryCode: '' });
     return toInternalDisplacementData(response);
   }, EMPTY_INTERNAL_DISPLACEMENT, { shouldCache: (r) => r.operations.length > 0 });

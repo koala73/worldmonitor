@@ -193,4 +193,15 @@ describe('seeded correlation card text', () => {
     );
     assert.deepEqual(signals.map(s => s.severity), [80, 60, 60, 55]);
   });
+
+  it('does not read the pronoun "us" as the United States in a sanctions title', () => {
+    const sanctionsTitle = label => generateEconomicTitle([{ type: 'sanctions_news', label }], 'sanctions');
+    assert.equal(sanctionsTitle('Help us end the sanctions, Iran opposition urges'), 'Iran sanctions activity');
+    assert.equal(sanctionsTitle('Help Us End the Sanctions, Iran Opposition Urges'), 'Iran sanctions activity');
+    assert.equal(sanctionsTitle('Sanctions hurt us all, traders say'), 'Sanctions activity');
+    assert.equal(sanctionsTitle('US and EU weigh new sanctions on Iran'), 'US sanctions activity');
+    assert.equal(sanctionsTitle('EU sanctions package targets russia'), 'EU sanctions activity');
+    assert.equal(sanctionsTitle('Opec ministers discuss sanctions relief'), 'Opec sanctions activity');
+    assert.equal(sanctionsTitle('iran sanctions waiver lapses'), 'iran sanctions activity');
+  });
 });

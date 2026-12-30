@@ -4,6 +4,8 @@ import { invokeTauri } from '../services/tauri-bridge';
 import { t } from '../services/i18n';
 import { type DomChild, h, replaceChildren, safeHtml as sanitizeHtmlFragment, setTrustedHtml, trustedHtml, type TrustedHtml } from '../utils/dom-utils';
 import { isModalOpen } from '@/utils/open-modal';
+import { panelErrorState } from '@/utils/panel-error-state';
+import { retryBackoffSeconds } from '@/utils/retry-backoff';
 import { safeHtmlToString, type SafeHtml } from '@/utils/sanitize';
 import { trackGateHit, trackLayoutCustomized, trackPanelGateClick } from '@/services/analytics';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
@@ -1305,18 +1307,10 @@ export class Panel {
     this.setErrorState(true);
     if (onRetry !== undefined) this.retryCallback = onRetry;
 
-    const radarEl = h('div', { className: 'panel-loading-radar panel-error-radar' },
-      h('div', { className: 'panel-radar-sweep' }),
-      h('div', { className: 'panel-radar-dot error' }),
-    );
-
-    const msgEl = h('div', { className: 'panel-error-msg' });
-    msgEl.textContent = message || t('common.failedToLoad');
-
-    const children: (HTMLElement | string)[] = [radarEl, msgEl];
+    const children: HTMLElement[] = [];
 
     if (this.retryCallback) {
-      const backoffSeconds = autoRetrySeconds ?? Math.min(15 * 2 ** this.retryAttempt, 180);
+      const backoffSeconds = autoRetrySeconds ?? retryBackoffSeconds(this.retryAttempt);
       this.retryAttempt++;
       let remaining = Math.round(backoffSeconds);
       const countdownEl = h('div', { className: 'panel-error-countdown' },
@@ -1333,7 +1327,7 @@ export class Panel {
         countdownEl.textContent = `${t('common.retrying')} (${remaining}s)`;
       }, 1000);
     }
-    this.replaceContent(h('div', { className: 'panel-error-state' }, ...children));
+    this.replaceContent(panelErrorState(message || t('common.failedToLoad'), ...children));
   }
 
   public resetRetryBackoff(): void {
@@ -1622,13 +1616,7 @@ export class Panel {
     this.clearRetryCountdown();
     this.setErrorState(true);
 
-    const radarEl = h('div', { className: 'panel-loading-radar panel-error-radar' },
-      h('div', { className: 'panel-radar-sweep' }),
-      h('div', { className: 'panel-radar-dot error' }),
-    );
-
-    const msgEl = h('div', { className: 'panel-error-msg' }, message || t('common.retrying'));
-    const children: (HTMLElement | string)[] = [radarEl, msgEl];
+    const children: HTMLElement[] = [];
 
     if (countdownSeconds && countdownSeconds > 0) {
       let remaining = countdownSeconds;
@@ -1647,9 +1635,7 @@ export class Panel {
       }, 1000);
     }
 
-    this.replaceContent(
-      h('div', { className: 'panel-error-state' }, ...children),
-    );
+    this.replaceContent(panelErrorState(message || t('common.retrying'), ...children));
   }
 
   private clearRetryCountdown(): void {

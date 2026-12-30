@@ -250,6 +250,8 @@
     "headerSubtitle": "從即時監控到完整的情報基礎設施。選擇適合您任務的層級。",
     "billingMonthly": "月度",
     "billingAnnual": "年度",
+    "copyPlanLink": "複製套餐連結",
+    "linkCopied": "連結已複製",
     "saveAnnual": "節省 25%",
     "mostPopular": "最受歡迎",
     "promoCodeNote": "有促銷程式碼？在結賬時輸入。",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "為構建者與AI代理",
       "title": "我如何從自己的堆疊在 World Monitor 上構建？",
-      "sub": "地圖上的所有內容都可透過 API 存取。透過 MCP 將其接入 Claude，使用 {{mcpTools}} 個即時工具，從任何地方呼叫 REST 端點，或為 Python、Ruby、Go 或 JavaScript 安裝原生客戶端——你的程式碼可用即時資料而非訓練資料進行研究。免費帳戶每天最多可進行 5 次快取資料 MCP 呼叫。Pro 提高該上限並解鎖即時資料工具，售價 ${{proMonthlyPrice}}/月起。",
+      "sub": "將 Claude 連線到 {{mcpTools}} 個 MCP 工具。個人研究請選擇 Pro，為客戶或僱主工作請選擇 Pro Business。免費帳戶每天最多可進行 5 次快取資料 MCP 呼叫。Pro 提高該上限並解鎖即時資料工具，售價 ${{proMonthlyPrice}}/月起。",
       "b1": "{{mcpTools}} 個 MCP 工具 — 風險評分、咽喉點、衝突、市場、情報簡報",
       "b2": "文件化REST API——一份OpenAPI 3.1規範，一個金鑰",
       "b3": "npm、PyPI、RubyGems和Go上的官方SDK——零依賴、MCP優先",
@@ -579,7 +581,7 @@
       "termQuery": "我們本週的紅海風險敞口在惡化嗎？",
       "termAnswer": "周環比運輸計數下降；戰爭風險等級提升；過去48小時內兩處密度異常。",
       "termDocs": "檢視完整工具參考→",
-      "promise": "一個金鑰。MCP工具。完整的REST API。語言原生客戶端。",
+      "promise": "從 API Starter 套餐起，使用者可獲取用於 REST 和 SDK 呼叫的 API 金鑰。",
       "resources": {
         "title": "選擇入口點",
         "briefing": "代理簡報",

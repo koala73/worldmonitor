@@ -314,7 +314,7 @@
 }
 
 [data-variant="happy"] .status-dot {
-  animation: happy-pulse 2.5s ease-in-out infinite;
+  animation: happy-pulse 2.5s var(--wm-ambient-pulse-easing) infinite;
 }
 
 @keyframes happy-pulse {

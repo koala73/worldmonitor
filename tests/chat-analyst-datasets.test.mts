@@ -307,6 +307,12 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(buildMilitaryPosture(snapshot.keys['theater_posture:sebuf:stale:v1'], null, input('x'))!, /- Korean Peninsula: normal; 1 military flight, 2 tracked vessels/);
   });
 
+  it('military posture: says that vessel counts are roster-only when AIS was down', () => {
+    const theaters = [{ theater: 'taiwan-theater', postureLevel: 'normal', activeFlights: 1, trackedVessels: 0 }];
+    assert.match(buildMilitaryPosture({ theaters, aisAvailable: false }, null, input('x'))!, /AIS ship tracking was down for this assessment/);
+    assert.doesNotMatch(buildMilitaryPosture({ theaters, aisAvailable: true }, null, input('x'))!, /AIS ship tracking/);
+  });
+
   it('military posture: an elevated theater is counted, and the aircraft mix is a separate count with its own time', () => {
     // The mix comes from a second payload on its own clock. Equal counts do not
     // make it the same observation (two fighters then, two tankers now), so it

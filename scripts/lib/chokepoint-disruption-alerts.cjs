@@ -60,7 +60,8 @@ function breakdown(chokepoint) {
  * owed) → fired. A pending crossing keeps its crossingAt, so every retry
  * publishes the same coalesceKey. Re-arming needs a reading with the warning
  * and AIS sources available, and transit data too when the crossing carried a
- * transit drop: a missing source can only lower the score.
+ * transit drop: a missing source can only lower the score. A strait no active
+ * AIS feed covers (aisCoverageGap) has its complete reading without AIS.
  */
 function advance(previous, chokepoint, nowMs) {
   const { score, live, transitDrop } = breakdown(chokepoint);
@@ -69,7 +70,7 @@ function advance(previous, chokepoint, nowMs) {
   const subsided = score < REARM_SCORE || live < REARM_LIVE_POINTS;
   if (subsided) {
     const complete = chokepoint.navigationalWarningsAvailable === true
-      && chokepoint.aisSnapshotAvailable === true
+      && (chokepoint.aisSnapshotAvailable === true || chokepoint.aisCoverageGap === true)
       && (previous?.transitDrop !== true || chokepoint.transitSummary?.dataAvailable === true);
     if (!complete || !previous || previous.phase === 'armed') return { next: previous, publish: null };
     return { next: { phase: 'armed', ...(previous.firedAt ? { firedAt: previous.firedAt } : {}) }, publish: null };

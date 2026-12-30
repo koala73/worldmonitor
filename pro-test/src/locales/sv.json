@@ -250,6 +250,8 @@
     "headerSubtitle": "Från realtidsövervakning till fullständig underrättelseinfrastruktur. Välj den nivå som passar din uppdrag.",
     "billingMonthly": "Månadsvis",
     "billingAnnual": "Årligen",
+    "copyPlanLink": "Kopiera länk till planen",
+    "linkCopied": "Länk kopierad",
     "saveAnnual": "Spara 25%",
     "mostPopular": "Mest populär",
     "promoCodeNote": "Har du en kampanjkod? Ange den vid kassan.",
@@ -569,7 +571,7 @@
     "agents": {
       "eyebrow": "För utvecklare och AI-agenter",
       "title": "Hur bygger jag på World Monitor från min egen stack?",
-      "sub": "Allt på kartan är också ett API. Anslut det till Claude via MCP med {{mcpTools}} live-verktyg, anropa REST-slutpunkterna från var som helst, eller installera en inbyggd klient för Python, Ruby, Go eller JavaScript — din kod forskar med live-data istället för träningsdata-minnen. Ett gratiskonto får upp till 5 cachade MCP-anrop per dag. Pro höjer gränsen och låser upp verktyg med livedata, från ${{proMonthlyPrice}}/mån.",
+      "sub": "Anslut Claude till {{mcpTools}} MCP-verktyg. Välj Pro för egna undersökningar eller Pro Business för arbete åt kunder eller arbetsgivare. Ett gratiskonto får upp till 5 cachade MCP-anrop per dag. Pro höjer gränsen och låser upp verktyg med livedata, från ${{proMonthlyPrice}}/mån.",
       "b1": "{{mcpTools}} MCP-verktyg — riskpoäng, flaskhalsar, konflikter, marknader, rapporter",
       "b2": "Dokumenterad REST API — en OpenAPI 3.1-specifikation, en nyckel",
       "b3": "Officiella SDK:er på npm, PyPI, RubyGems och Go — nollberoenden, MCP-först",
@@ -579,7 +581,7 @@
       "termQuery": "Blir vår Red Sea-exponering värre den här veckan?",
       "termAnswer": "Transitantal ned vecka för vecka; krigsriskskikt höjt; två täthetskaviteter de senaste 48 timmarna.",
       "termDocs": "Se den fullständiga verktygslistan →",
-      "promise": "En nyckel. MCP-verktyg. Ett fullständigt REST API. Språkspecifika klienter.",
+      "promise": "API-nycklar för REST- och SDK-anrop ingår från och med API Starter.",
       "resources": {
         "title": "Välj ditt startläge",
         "briefing": "Agentöversikt",

@@ -689,7 +689,10 @@
       "searchAllIntel": "Cerca in tutta l’intel",
       "countryBrief": "Scheda paese",
       "oilEnergy": "Petrolio ed energia",
-      "popularSearches": "Ricerche popolari"
+      "popularSearches": "Ricerche popolari",
+      "historyUnavailable": "La cronologia dei titoli non è disponibile. Gli altri risultati restano visibili.",
+      "historyLimited": "La cronologia dei titoli è limitata alle ultime {{hours}} ore.",
+      "noPartialMatches": "Nessuna corrispondenza tra i risultati disponibili"
     },
     "signal": {
       "title": "RICERCA DI INTELLIGENZA",
@@ -996,7 +999,8 @@
       "flowVsNormal": "~{{current}} mb/g ({{pct}}% dei {{baseline}} mb/g normali)",
       "coverageTransits": "transiti {{date}}",
       "coverageFlow": "flusso {{date}}",
-      "coverageStatus": "stato {{date}}"
+      "coverageStatus": "stato {{date}}",
+      "noAisCoverage": "Nessuna copertura AIS"
     },
     "tradePolicy": {
       "tariffs": "Dazi",
@@ -2251,7 +2255,10 @@
       "showMap": "Mostra mappa",
       "hideMap": "Nascondi mappa",
       "clearTrails": "Cancella tracce",
-      "locate": "Mostra la mia posizione"
+      "locate": "Mostra la mia posizione",
+      "aisNotice": "Le posizioni delle navi potrebbero essere incomplete o ritardate. Non idoneo per la navigazione, la sicurezza o la conformità.",
+      "aisNoCoverage": "Nessuna copertura AIS: {{names}}",
+      "aisCredits": "Dati delle navi:"
     },
     "mapLocate": {
       "locating": "Localizzazione…",
@@ -4756,6 +4763,8 @@
   "common": {
     "loading": "Caricamento...",
     "error": "Errore",
+    "openFailed": "Impossibile aprire. Controlla la connessione e riprova.",
+    "openFailedOther": "Impossibile aprire.",
     "noData": "Nessun dato disponibile",
     "retrying": "Nuovo tentativo...",
     "failedToLoad": "Errore nel caricamento dei dati",
@@ -4949,6 +4958,11 @@
       "tabbedComparison": "Confronto a schede degli eventi di conflitto per regione"
     }
   },
+  "telegramReconnect": {
+    "label": "Notifiche di Telegram",
+    "message": "L’invio dei riepiloghi su Telegram è sospeso. Conferma la chat nelle impostazioni delle notifiche.",
+    "action": "Ricollega Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — visualizzazione dati in cache da {{freshness}}.",
     "offlineUnavailable": "Offline — i dati in tempo reale non sono attualmente disponibili.",
@@ -5027,7 +5041,7 @@
     "newTabOptionsHint": "Le schede che hai già non cambiano.",
     "useThisTabPanels": "Usa i pannelli di questa scheda",
     "useDefaultPanels": "Usa i pannelli predefiniti",
-    "newTabPanelsNotSaved": "Impossibile salvare. Questo browser blocca l'archiviazione del sito.",
+    "newTabPanelsNotSaved": "Impossibile salvare. Consenti i dati del sito per questo sito o libera spazio di archiviazione del browser, quindi riprova.",
     "team": "Team",
     "teamDashboards": "Dashboard del team"
   },
@@ -5516,7 +5530,7 @@
     "cancel": "Annulla",
     "saved": "Questa scheda è focalizzata su {{countries}}.",
     "cleared": "Focus cancellato. Questa scheda mostra il mondo intero.",
-    "notSaved": "Impossibile salvare. Questo browser sta bloccando l'archiviazione del sito.",
+    "notSaved": "Impossibile salvare. Consenti i dati del sito per questo sito o libera spazio di archiviazione del browser, quindi riprova.",
     "plusNeighbours_one": "+ {{count}} paese confinante",
     "plusNeighbours_many": "+ {{count}} paesi confinanti",
     "plusNeighbours_other": "+ {{count}} vicini",

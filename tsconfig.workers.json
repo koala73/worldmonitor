@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2020", "ES2022.Error", "WebWorker", "WebWorker.Iterable"],
+    "types": [],
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.workers.tsbuildinfo"
+  },
+  "include": ["src/**/*.worker.ts"],
+  "exclude": []
+}

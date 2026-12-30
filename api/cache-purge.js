@@ -55,6 +55,7 @@ async function redisPipeline(commands) {
     headers: {
       Authorization: `Bearer ${creds.token}`,
       'Content-Type': 'application/json',
+      'User-Agent': 'worldmonitor-edge/1.0',
     },
     body: JSON.stringify(commands),
     signal: AbortSignal.timeout(10_000),
@@ -74,14 +75,17 @@ async function redisScan(pattern, maxIterations) {
     const resp = await fetch(
       `${creds.url}/scan/${encodeURIComponent(cursor)}/MATCH/${encodeURIComponent(pattern)}/COUNT/100`,
       {
-        headers: { Authorization: `Bearer ${creds.token}` },
+        headers: { Authorization: `Bearer ${creds.token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
         signal: AbortSignal.timeout(5_000),
       }
     );
     if (!resp.ok) throw new Error(`Redis SCAN HTTP ${resp.status}`);
     const data = await resp.json();
+    if (!Array.isArray(data?.result) || data.result.length < 2) {
+      throw new Error('Redis SCAN returned malformed response');
+    }
     const [nextCursor, batch] = data.result;
-    if (batch?.length) keys.push(...batch);
+    if (Array.isArray(batch) && batch.length) keys.push(...batch);
     cursor = String(nextCursor);
     if (cursor === '0') break;
     if (i === maxIterations - 1) truncated = true;
@@ -151,16 +155,20 @@ export default async function handler(req) {
   }
 
   if (hasPatterns) {
-    for (const p of patterns) {
-      const prefixedPattern = prefix ? `${prefix}${p}` : p;
-      const scan = await redisScan(prefixedPattern, MAX_SCAN_ITERATIONS);
-      if (scan.truncated) truncated = true;
-      for (const rawKey of scan.keys) {
-        const unprefixed = prefix && rawKey.startsWith(prefix) ? rawKey.slice(prefix.length) : rawKey;
-        if (isBlocklisted(unprefixed)) continue;
-        if (isDurableData(unprefixed)) continue;
-        allKeys.add(unprefixed);
+    try {
+      for (const p of patterns) {
+        const prefixedPattern = prefix ? `${prefix}${p}` : p;
+        const scan = await redisScan(prefixedPattern, MAX_SCAN_ITERATIONS);
+        if (scan.truncated) truncated = true;
+        for (const rawKey of scan.keys) {
+          const unprefixed = prefix && rawKey.startsWith(prefix) ? rawKey.slice(prefix.length) : rawKey;
+          if (isBlocklisted(unprefixed)) continue;
+          if (isDurableData(unprefixed)) continue;
+          allKeys.add(unprefixed);
+        }
       }
+    } catch (err) {
+      return jsonResponse({ error: 'Redis scan failed' }, 502, corsHeaders);
     }
   }
 
@@ -184,7 +192,15 @@ export default async function handler(req) {
   try {
     const commands = keyList.map(k => ['DEL', prefix ? `${prefix}${k}` : k]);
     const results = await redisPipeline(commands);
-    deleted = results.reduce((sum, r) => sum + (r.result || 0), 0);
+    if (!Array.isArray(results) || results.length !== commands.length) {
+      throw new Error('Redis pipeline returned malformed response');
+    }
+    for (const r of results) {
+      if (!r || typeof r !== 'object' || r.error) {
+        throw new Error(`Redis pipeline command failed: ${r?.error || 'malformed entry'}`);
+      }
+      deleted += Number(r.result) || 0;
+    }
   } catch (err) {
     console.log('[cache-purge]', { mode: 'purge-error', matched: keyList.length, error: err.message, ip, ts });
     return jsonResponse({ error: 'Redis pipeline failed' }, 502, corsHeaders);

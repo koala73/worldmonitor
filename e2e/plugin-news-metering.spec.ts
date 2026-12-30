@@ -1889,10 +1889,15 @@ test('direct news Zoom and Reset publish the settled camera without another view
 });
 
 test('host resize preserves a newer category refusal after a superseded human observation', async ({ page }, info) => {
+  // Focusing the article scrolls it into view. Fit the host's iframe so that
+  // smooth scrolling cannot move the Zoom In button during Playwright's click.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await useSvgNewsMap(page);
   const host = await installNewsHost(page, false, true, false, true, false, {}, true);
   const frame = page.frameLocator('iframe');
   await expect(frame.locator('#panelsGrid')).toContainText('Controlled earthquake report in Japan');
+  const hostScrollRange = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  expect(hostScrollRange, 'the host must fit the iframe without scrolling the zoom controls').toBe(0);
   expect((await newsAction(page, 'focus_news_article', { link: 'https://example.com/news' })).isError).not.toBe(true);
   const selected = host.contexts.at(-1)?.latestInteraction;
   const callsBefore = host.calls.length;
@@ -1931,7 +1936,7 @@ test('host resize preserves a newer category refusal after a superseded human ob
   const contextBeforeResize = host.contexts.at(-1);
   const beforeResize = host.contexts.length;
   expect(contextBeforeResize).toMatchObject(expected);
-  await page.setViewportSize({ width: 1111, height: 820 });
+  await page.setViewportSize({ width: 1111, height: 1200 });
   const widthAfter = await frame.locator('body').evaluate(async () => {
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     return innerWidth;

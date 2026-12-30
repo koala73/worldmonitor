@@ -95,7 +95,7 @@ const chinaCorridorBreaker = createCircuitBreaker<ChinaCorridorControlTowerRespo
 });
 
 const emptyShipping: GetShippingRatesResponse = { indices: [], fetchedAt: '', upstreamUnavailable: false };
-const emptyChokepoints: GetChokepointStatusResponse = { chokepoints: [], fetchedAt: '', upstreamUnavailable: false };
+const emptyChokepoints: GetChokepointStatusResponse = { chokepoints: [], fetchedAt: '', upstreamUnavailable: false, aisSources: [] };
 const emptyMinerals: GetCriticalMineralsResponse = { minerals: [], fetchedAt: '', upstreamUnavailable: false };
 const isCacheableChokepointStatus = (value: GetChokepointStatusResponse): boolean =>
   value.chokepoints.length > 0 && (!value.upstreamUnavailable || onlyNavigationWarningsMissing(value.chokepoints));

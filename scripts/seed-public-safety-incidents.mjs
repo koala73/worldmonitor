@@ -5,12 +5,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { register } from 'tsx/esm/api';
 import { getRedisCredentials, loadEnvFile, publishFencedPair, redisCommand, runSeed, withRetry } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
+import { franceConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
 import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
 const { IncidentTracker } = await import('../server/worldmonitor/incidents/tracker.ts');
+const { classifyReport } = await import('../server/worldmonitor/incidents/classify.ts');
 
 export const STORE_KEY = 'incidents:public-safety:v1:store';
 export const RECONCILE_STATE_KEY = 'incidents:public-safety:v1:reconcile-state';
@@ -46,16 +47,18 @@ function buildRevokedSet(revoked) {
   return set;
 }
 
+async function loadRevocations(read) {
+  const urls = await read('SMEMBERS', REVOKED_URLS);
+  if (!Array.isArray(urls) || urls.some(url => typeof url !== 'string')) throw new Error('Invalid revocation set');
+  const revoked = buildRevokedSet(urls);
+  return url => revoked.has(url) || revoked.has(canonical(url));
+}
+
 export function runFranceShadow(options) {
   return runShadow({
     ...options,
     redactPersonalAddress,
-    async loadRevocations() {
-      const urls = await options.redis('SMEMBERS', REVOKED_URLS);
-      if (!Array.isArray(urls) || urls.some(url => typeof url !== 'string')) throw new Error('Invalid revocation set');
-      const revoked = buildRevokedSet(urls);
-      return url => revoked.has(url) || revoked.has(canonical(url));
-    },
+    loadRevocations: () => loadRevocations(options.redis),
   });
 }
 
@@ -263,7 +266,7 @@ function locateReport(report) {
   return base;
 }
 
-export async function produceIncidents(read, now = Date.now(), onClassified = undefined) {
+export async function produceIncidents(read, now = Date.now(), onClassified = undefined, live = undefined) {
   const summary = unwrapEnvelope(await read('GET', PREFIX + ':last-run')).data;
   if (!summary?.sources?.some(source => source.status === 'ok') || !Number.isFinite(summary.finishedAt)
     || now - summary.finishedAt > 90 * 60_000) throw new Error('Missing or stale retained report run');
@@ -307,11 +310,34 @@ export async function produceIncidents(read, now = Date.now(), onClassified = un
   }
   const revoked = await read('SMEMBERS', REVOKED_URLS);
   if (!Array.isArray(revoked)) throw new Error('Invalid revocation set');
-  const tracker = new IncidentTracker(locateReport);
-  const reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
+  let reports = eligibleReports(latest, sources, buildRevokedSet(revoked), now);
+  let consensus;
+  if (live?.apiKey) {
+    consensus = await franceConsensus({
+      ...live, reports, previous: previousReconcile?.franceConsensusV1, locate: locateReport,
+      redact: redactPersonalAddress,
+      loadRevocations: live.loadRevocations ?? (() => loadRevocations(read)),
+    });
+    const isRevoked = await loadRevocations(read);
+    reports = reports.filter(r => !isRevoked(r.url));
+  }
+  const tracker = new IncidentTracker(locateReport, consensus?.decisions);
   const results = tracker.ingestBatch(reports);
+  if (consensus) {
+    let addedByClassifier = 0;
+    let removedByClassifier = 0;
+    for (const [index, report] of reports.entries()) {
+      if (!consensus.decisions.has(report.reportId)) continue;
+      const before = classifyReport(report).inclusion.included;
+      const after = results[index].classified.inclusion.included;
+      if (before && !after) removedByClassifier++;
+      if (!before && after) addedByClassifier++;
+    }
+    console.log('[incidents] France consensus', JSON.stringify({ ...consensus.stats, addedByClassifier, removedByClassifier }));
+  }
   tracker.applyExpiry(now);
   const result = reconcile(tracker.serialize(), previousStore, previousReconcile, now);
+  if (consensus) result.reconcileState.franceConsensusV1 = consensus.cache;
   // Keep only the newest eligible evidence per source. A later revocation
   // invalidates its freshness until the next rebuild selects a replacement.
   const newest = new Map();
@@ -345,9 +371,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   // Keep inputs outside the published store, reconcile state and seed metadata.
   let shadowBatch;
-  const capture = trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
+  const live = process.env.FRANCE_INCIDENT_CONSENSUS === '1' ? {
+    apiKey,
+    // Optional per-batch refreshes cannot spend the publication reader's retry budget.
+    loadRevocations: timeoutMs => loadRevocations(async (...args) =>
+      (await redisCommand(url, token, args, { timeoutMs })).result),
+  } : undefined;
+  if (live && !apiKey) console.warn('[incidents] France consensus missing credentials, using rules');
+  const capture = !live && trial && apiKey && Date.now() >= trial.start && Date.now() < trial.end
     ? (reports, results) => { shadowBatch = { reports, results }; } : undefined;
-  await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read, Date.now(), capture), {
+  await runSeed('incidents', 'public-safety', STORE_KEY, () => produceIncidents(read, Date.now(), capture, live), {
     ttlSeconds: TTL_SECONDS, maxStaleMin: 90, extendTtlOnFailure: false,
     sourceVersion: 'public-safety-v1', schemaVersion: 1,
     publishTransform: result => result.store,

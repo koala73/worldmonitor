@@ -119,7 +119,7 @@ function installHarness({ smembers = [], smembersOk = true, pipelineOk = true, p
     if (host === 'api.telegram.org') {
       calls.telegram++;
       calls.telegramBodies.push(String(opts.body ?? ''));
-      return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      return { status: 200, ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
     }
     if (u.endsWith(`/SMEMBERS/${encodeURIComponent(relay.BLOCKED_LINKS_KEY)}`)) {
       calls.smembers++;

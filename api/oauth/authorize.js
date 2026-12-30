@@ -8,6 +8,7 @@ import { checkBootstrapUserApiKeyRateLimit, validateBootstrapUserApiKey } from '
 import { isAllowedRedirectUri, redirectDisplayHost } from './_redirect-uri.js';
 import { clientAllowsRedirectUri, clientDisplayInfo, describeClientFailure, isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
 import { isHostedAppOrigin } from '../_cors.js';
+import { oauthRateLimitHeaders } from './_rate-limit-headers.js';
 import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from './_ema-issuer.js';
 import {
   hashOAuthBindValue,
@@ -79,7 +80,7 @@ async function redisGetDel(key) {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/getdel/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -95,7 +96,7 @@ async function redisGet(key) {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -119,7 +120,7 @@ async function redisSet(key, value, exSeconds) {
   try {
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-edge/1.0' },
       body: JSON.stringify([['SET', key, JSON.stringify(value), 'EX', exSeconds]]),
       signal: AbortSignal.timeout(3_000),
     });
@@ -222,7 +223,7 @@ export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false }
     ? `<li>Turn on Enterprise Managed Auth for your Enterprise account</li>
 <li>Let your Claude organization sign members in to World Monitor without a separate sign-in</li>
 <li>Replace any Claude issuers your account trusts today</li>`
-    : `<li>Intelligence data from 1400 attributed providers</li>
+    : `<li>Intelligence data from 1401 attributed providers</li>
 <li>Real-time news &amp; events</li>
 <li>Live flight tracking &amp; AIS vessel positions</li>
 <li>Weather alerts, earthquakes &amp; natural disasters</li>
@@ -384,9 +385,12 @@ export default async function handler(req) {
     const rl = await getRatelimit();
     if (rl) {
       try {
-        const { success } = await rl.limit(`ip:${getClientRateLimitKey(req)}`);
-        if (!success) {
-          return new Response('Too Many Requests', { status: 429 });
+        const decision = await rl.limit(`ip:${getClientRateLimitKey(req)}`);
+        if (!decision.success) {
+          return new Response('Too Many Requests', {
+            status: 429,
+            headers: { ...oauthRateLimitHeaders(decision), 'Cache-Control': 'no-store' },
+          });
         }
       } catch { /* graceful degradation */ }
     }

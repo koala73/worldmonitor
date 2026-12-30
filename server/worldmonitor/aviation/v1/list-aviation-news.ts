@@ -54,11 +54,13 @@ function parseRssItems(xml: string, sourceName: string): RssItem[] | null {
             pubDate: String(item?.pubDate ?? item?.published ?? item?.updated ?? '').trim().slice(0, 128),
             description: String(item?.description ?? item?.summary ?? item?.content ?? '').trim().slice(0, 2048),
             _source: sourceName,
-        })).filter(item => item.link.length > 0 && item.link.length <= 2048 && new TextEncoder().encode(JSON.stringify(item)).byteLength <= 3072);
+        })).filter(item => item.link.length > 0 && item.link.length <= 2048 && TEXT_ENCODER.encode(JSON.stringify(item)).byteLength <= 3072);
     } catch {
         return null;
     }
 }
+
+const TEXT_ENCODER = new TextEncoder();
 
 function matchesEntities(text: string, entities: string[]): string[] {
     if (!entities.length) return [];
@@ -153,7 +155,8 @@ export async function listAviationNews(
 
             let publishedAt = 0;
             if (item.pubDate) {
-                try { publishedAt = new Date(item.pubDate as string).getTime(); } catch { /* skip */ }
+                const parsed = Date.parse(item.pubDate as string);
+                if (Number.isFinite(parsed)) publishedAt = parsed;
             }
             if (publishedAt && publishedAt < cutoff) continue;
 
@@ -173,7 +176,7 @@ export async function listAviationNews(
             }
 
             filtered.push({
-                id: btoa(String.fromCharCode(...new TextEncoder().encode(link))).slice(0, 32),
+                id: btoa(String.fromCharCode(...TEXT_ENCODER.encode(link))).slice(0, 32),
                 title,
                 url: link,
                 sourceName: (item._source as string) ?? 'Aviation News',

@@ -817,6 +817,7 @@ async function withLocalRedis(run) {
   function command([op, key, value]) {
     if (op === 'SET') { store.set(key, value); return 'OK'; }
     if (op === 'GET') return store.get(key) ?? null;
+    if (op === 'STRLEN') return Buffer.byteLength(store.get(key) ?? '');
     if (op === 'DEL') return Number(store.delete(key));
     if (op === 'EXPIRE' || op === 'EVAL') return 1;
     throw new Error(`unexpected fixture command ${op}`);

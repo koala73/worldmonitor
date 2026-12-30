@@ -224,4 +224,17 @@ describe('local correlation card text', () => {
     } as unknown as AppContext);
     expect(signals.map(s => s.severity)).toEqual([80, 60, 60, 55]);
   });
+
+  it('does not read the pronoun "us" as the United States in a sanctions title', () => {
+    const sanctionsTitle = (label: string) => economicAdapter.generateTitle([
+      { type: 'sanctions_news', source: 'analysis-core', severity: 70, timestamp: NOW, label, rawData: {} },
+    ]);
+    expect(sanctionsTitle('Help us end the sanctions, Iran opposition urges')).toBe('Iran sanctions activity');
+    expect(sanctionsTitle('Help Us End the Sanctions, Iran Opposition Urges')).toBe('Iran sanctions activity');
+    expect(sanctionsTitle('Sanctions hurt us all, traders say')).toBe('Sanctions activity');
+    expect(sanctionsTitle('US and EU weigh new sanctions on Iran')).toBe('US sanctions activity');
+    expect(sanctionsTitle('EU sanctions package targets russia')).toBe('EU sanctions activity');
+    expect(sanctionsTitle('Opec ministers discuss sanctions relief')).toBe('Opec sanctions activity');
+    expect(sanctionsTitle('iran sanctions waiver lapses')).toBe('iran sanctions activity');
+  });
 });

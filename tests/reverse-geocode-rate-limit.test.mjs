@@ -205,6 +205,47 @@ test('normalizes an RPC-shaped shared cache hit in the same preview namespace', 
   );
 });
 
+for (const failure of ['malformed-json', 'transport', 'malformed-cached-value']) {
+  test(`treats an Upstash GET ${failure} as a cache miss and continues under the provider budget (#13018)`, async () => {
+    // Before #13120, a malformed Upstash response body or GET transport
+    // error could reject the handler before the provider limiter ran.
+    // Invalid stored JSON should also fall through to the provider limiter.
+    const calls = spyFetch((url, init) => {
+      if (url.includes('/get/')) {
+        if (failure === 'transport') throw new Error('Upstash GET timed out');
+        if (failure === 'malformed-cached-value') {
+          return new Response(JSON.stringify({ result: '{not-json' }), {
+            status: 200, headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('<html>upstash outage page</html>', {
+          status: 200, headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      if (url.includes('fake-upstash')) return allowLimiter(init);
+      return new Response(JSON.stringify({
+        address: { country: 'United States', country_code: 'us' },
+        display_name: 'New York, United States',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const { ctx } = makeCtx();
+
+    const res = await handler(makeRequest('lat=40.7&lon=-74.0', uniqueCallerIp()), ctx);
+
+    assert.equal(res.status, 200, 'a cache-read failure must not reject the handler');
+    assert.equal((await res.json()).code, 'US');
+    assert.equal(
+      nominatimCalls(calls).length,
+      1,
+      'cache-read failure must still reach Nominatim under the provider budget',
+    );
+    assert.ok(
+      calls.some((call) => readLimiterWire(call.init)?.keys.some((key) => key.includes('reverse-geocode:global'))),
+      'a cache-read failure must still consume the provider-wide bucket',
+    );
+  });
+}
+
 test('caches ocean and Antarctic results too — a sweep of empty cells must not be 100% passthrough (#6432)', async () => {
   // #6412 deliberately left the cache write conditional on a resolved country,
   // so ocean/Antarctic cells returned Nominatim's "no place" answer on every

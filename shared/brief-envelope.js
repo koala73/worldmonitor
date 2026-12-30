@@ -58,7 +58,10 @@
  * and a required `lang` (UI language code, never "en"). Readers pick
  * it via selectBriefEnvelope (server/_shared/brief-render.js), which
  * falls back to canonical unless issuedAt and the clusterId order
- * match. BRIEF_ENVELOPE_VERSION deliberately stays 4 so the canonical
+ * match. A story that could not be translated keeps its English text
+ * and carries `lang: 'en'`, as does a thread made from it. A renderer
+ * that predates the mark rejects the key and falls back to canonical.
+ * BRIEF_ENVELOPE_VERSION deliberately stays 4 so the canonical
  * writer never stamps 5.
  *
  * @type {4}
