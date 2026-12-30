@@ -83,7 +83,7 @@ describe('digest-notifications last-run health heartbeat', () => {
       src,
       /if \(shouldExitOnBriefFailures\(\{ success: composeSuccess, failed: composeFailed \}\)\) \{[\s\S]*?await writeDigestLastRunMeta\(\{[\s\S]*?status: 'error'[\s\S]*?sentCount,[\s\S]*?brief_compose_failed:\$\{composeFailed\}:success:\$\{composeSuccess\}[\s\S]*?\}\);[\s\S]*?process\.exit\(1\);/,
     );
-    assert.match(src, /await writeDigestLastRunMeta\(\{ startedAtMs: nowMs, sentCount \}\);/);
+    assert.match(src, /await writeDigestLastRunMeta\(\{ startedAtMs: nowMs, sentCount, ownershipMissingRules \}\);/);
   });
 
   it('stamps fatal crashes before process.exit(1)', () => {

@@ -269,7 +269,8 @@ test('channel lookup failures reach both health writes and fail an entirely miss
   await result.run();
   assert.deepEqual(result.delivered, []);
   assert.deepEqual(result.exits, [1]);
-  assert.deepEqual(result.metadata.map(m => m.errorReason), ['send_failed:3:sent:0', 'send_failed:3:sent:0']);
+  // The unmasked legacy row for `second` is missing ownership, not a lookup failure.
+  assert.deepEqual(result.metadata.map(m => [m.errorReason, m.ownershipMissingRules]), [['send_failed:2:sent:0', 1], ['send_failed:2:sent:0', 1]]);
 });
 
 test('confirmed empty inventory is a normal skip and a malformed lookup does not block later sends', async () => {
@@ -289,13 +290,14 @@ test('reports a downgraded ownership flag but skips unverified and newly linked 
   } });
   await result.run();
   assert.deepEqual(result.delivered, []);
-  assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:0');
-  // Missing ownership is stored user data, not an outage: it repeats on
-  // every tick, so it is reported in health but must not crash the cron.
+  // Missing ownership is stored user data that only the owner can repair by
+  // reconnecting (docs/operations/notification-email-ownership.md). It is
+  // counted on its own, never as a send failure, and never crashes the cron.
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [[undefined, undefined, 1], [undefined, undefined, 1]]);
   assert.deepEqual(result.exits, []);
 });
 
-test('a tick with no other sends stays green when its only failure is missing ownership', async () => {
+test('a tick whose only skipped rule lacks ownership proof stays healthy and counts it', async () => {
   const result = runDigest({ failingUsers: new Set(), channelResponse: user =>
     user === 'first'
       ? Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }])
@@ -303,8 +305,35 @@ test('a tick with no other sends stays green when its only failure is missing ow
   await result.run();
   assert.deepEqual(result.delivered, []);
   assert.deepEqual(result.exits, []);
-  assert.deepEqual(result.metadata.map(m => m.status), ['error', 'error']);
-  assert.deepEqual(result.metadata.map(m => m.errorReason), ['send_failed:1:sent:0', 'send_failed:1:sent:0']);
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [[undefined, undefined, 1], [undefined, undefined, 1]]);
+});
+
+test('an unproven channel beside an owned one still delivers and does not fail the run', async () => {
+  const result = runDigest({
+    failingUsers: new Set(),
+    rulesResponse: Response.json(['first', 'second'].map(userId => ({ userId, variant: 'full', channels: ['email', 'telegram'] }))),
+    channelResponse: user => user === 'first'
+      ? Response.json([
+        { userId: user, channelType: 'email', email: `${user}@example.com`, verified: true, emailOwnership: 'verified_account' },
+        { userId: user, channelType: 'telegram', chatId: '1', verified: false, ownershipMissing: true },
+      ])
+      : undefined,
+  });
+  await result.run();
+  assert.deepEqual(result.delivered, ['first@example.com', 'second@example.com']);
+  assert.deepEqual(result.exits, []);
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [[undefined, undefined, 1], [undefined, undefined, 1]]);
+});
+
+test('a real send failure beside missing ownership still reports only the real failure', async () => {
+  const result = runDigest({ failingUsers: new Set(['second']), channelResponse: user =>
+    user === 'first'
+      ? Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }])
+      : undefined });
+  await result.run();
+  assert.deepEqual(result.delivered, ['third@example.com']);
+  assert.deepEqual(result.exits, []);
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [['error', 'send_failed:1:sent:1', 1], ['error', 'send_failed:1:sent:1', 1]]);
 });
 
 test('email refused for every user is a channel outage that fails a tick with nothing sent', async () => {
