@@ -11,7 +11,7 @@ import {
   LineChart, Search, Building2,
   Landmark, Fuel, Compass, Bot, Users
 } from 'lucide-react';
-import { t } from './i18n';
+import { t, withLanguageOverride } from './i18n';
 import {
   ensureClerk,
   startCheckout,
@@ -43,7 +43,7 @@ import { VoiceCards } from './components/Voices';
 // feed client and the plan table stay out of the initial /pro chunk.
 const CheckoutReview = lazy(() => import('./components/CheckoutReview').catch(() => ({
   default: () => <main className="p-12 text-center">
-    <a className="text-wm-green underline" href="/pro#pricing">{t('pricing.review.compare')}</a>
+    <a className="text-wm-green underline" href={withLanguageOverride('/pro#pricing')}>{t('pricing.review.compare')}</a>
   </main>,
 })));
 const LiveBriefCard = lazy(() => import('./components/LiveBriefCard').then((m) => ({ default: m.LiveBriefCard })));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
-import { t } from '../i18n';
+import { t, withLanguageOverride } from '../i18n';
 import { Logo } from './Logo';
 import {
   checkoutPriceLabel, formatPrice, localizeTier, ProPriceEstimate, TierCta,
@@ -29,7 +29,7 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
     <main className="max-w-lg mx-auto px-5 py-20">
       <Logo />
       <h1 className="my-6 font-display text-2xl">{t('pricing.review.unavailable')}</h1>
-      <a href="/pro#pricing" className="text-wm-green underline">{t('pricing.review.compare')}</a>
+      <a href={withLanguageOverride('/pro#pricing')} className="text-wm-green underline">{t('pricing.review.compare')}</a>
     </main>
   );
   if (!key || extraKey !== undefined || extraPeriod !== undefined || !tier ||
@@ -55,7 +55,7 @@ export default function CheckoutReview({ onCheckout }: { onCheckout: (productId:
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
           <Logo compactOnNarrow />
           <a className="flex items-center gap-2 min-w-0 text-end text-sm text-wm-muted hover:text-wm-text"
-            href={`/pro?billing=${period}#plan-${encodeURIComponent(key)}`}>
+            href={withLanguageOverride(`/pro?billing=${period}#plan-${encodeURIComponent(key)}`)}>
             <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />{t('pricing.review.compare')}
           </a>
         </div>

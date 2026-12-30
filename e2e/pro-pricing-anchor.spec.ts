@@ -251,9 +251,12 @@ test('review keeps the live catalog and locale when billing changes', async ({ p
   await page.getByRole('radio', { name: /52/ }).check();
   await expect(page).toHaveURL(ORIGIN + '/pro?billing=monthly&review=proBusiness&lang=fr');
   expect(loads).toBe(initialLoads);
+  await page.getByRole('link', { name: 'Comparer les forfaits' }).click();
+  await expect(page).toHaveURL(ORIGIN + '/pro?billing=monthly&lang=fr#plan-proBusiness');
+  await expect(page.locator('#pricing')).toContainText('Combien coûte World Monitor');
   await page.route('**/product-catalog', route => route.fulfill({ json: { tiers: [{ ...tier, annualProductId: null }] } }));
-  await page.goto(ORIGIN + '/pro?billing=annual&review=proBusiness');
-  await expect(page.getByRole('link', { name: 'Compare plans' })).toHaveAttribute('href', '/pro#pricing');
+  await page.goto(ORIGIN + '/pro?billing=annual&review=proBusiness&lang=fr&wm_checkout_product=other');
+  await expect(page.getByRole('link', { name: 'Comparer les forfaits' })).toHaveAttribute('href', '/pro?lang=fr#pricing');
   await expect(page.getByRole('button')).toHaveCount(0);
   await page.route('**/product-catalog', route => route.fulfill({ json: { tiers: [] } }));
   await page.goto(ORIGIN + '/pro?billing=monthly&review=pro');
