@@ -65,6 +65,19 @@ test('distinguishes notifications and OAuth MCP from keyed API access', () => {
   assert.equal(answerPricingQuestion('API Business yearly cost?', tiers).href, '/pro?billing=annual#plan-apiBusiness');
 });
 
+test('usage descriptions keep the named API plan and its review link', () => {
+  for (const [question, name, key] of [
+    ['API Starter pricing for internal company tools?', 'API Starter', 'api'],
+    ['Can I use API Starter at work?', 'API Starter', 'api'],
+    ['API Business pricing for personal use?', 'API Business', 'apiBusiness'],
+  ]) {
+    const answer = answerPricingQuestion(question, tiers, 'proBusiness');
+    assert.equal(answer.href, '/pro?billing=monthly#plan-' + key);
+    assert.ok(answer.text.startsWith(name + ' costs'), answer.text);
+    assert.equal(answerPricingQuestion('And annually?', tiers, answer.plan).href, '/pro?billing=annual#plan-' + key);
+  }
+});
+
 test('compares both named plans even when an API or an integration is mentioned', () => {
   for (const [question, first, second] of [
     ['Is Pro cheaper than Pro Business?', 'Pro costs', 'Pro Business costs'],
@@ -79,17 +92,26 @@ test('compares both named plans even when an API or an integration is mentioned'
   }
   assert.equal(answerPricingQuestion('Which plan includes REST API keys?', tiers).plan, 'api');
   assert.equal(answerPricingQuestion('Enterprise with Pro', tiers).href, '/pro#enterprise-contact');
+  assert.equal(answerPricingQuestion('Do Pro and Pro Business include SSO?', tiers).href, '/pro#enterprise-contact');
+  assert.match(answerPricingQuestion('Can I cancel Pro and Pro Business?', tiers).text, /end of the period/);
 });
 
 test('free trial wording keeps the paid tier for the next billing question', () => {
   const initial = answerPricingQuestion('Pro Business pricing?', tiers);
-  for (const q of ['Does Pro Business have a free trial?', 'Is there a free trial?', 'Can I try it free?']) {
+  for (const q of [
+    'Does Pro Business have a free trial?', 'Is there a free trial?', 'Can I try it free?',
+    'Is there a free trial or demo?', 'Does Pro Business have a free trial or demo?',
+  ]) {
     const trial = answerPricingQuestion(q, tiers, initial.plan);
     assert.match(trial.text, /Pro Business trial/);
     assert.equal(trial.href, '/dashboard');
     assert.equal(answerPricingQuestion('And annually?', tiers, trial.plan).href, '/pro?billing=annual#plan-proBusiness');
   }
   assert.equal(answerPricingQuestion('Compare Free and Pro', tiers, initial.plan).plan, undefined);
+  assert.match(answerPricingQuestion('Free or Pro?', tiers, initial.plan).text, /free dashboard.*Pro costs/i);
+  const free = answerPricingQuestion('Can I try the Free dashboard?', tiers, initial.plan);
+  assert.equal(free.href, '/dashboard');
+  assert.equal(free.plan, undefined);
 });
 
 test('a plan name alone is a shortcut but does not make unrelated questions pricing requests', () => {

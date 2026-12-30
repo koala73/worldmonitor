@@ -53,8 +53,8 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   const names = new Set(q.match(planNames));
   const topic = q.replace(planNames, ' ');
   // "Free trial" describes the offer. "Free vs Pro" names two tiers.
-  const comparison = /\b(compare|difference|vs|versus|or|between)\b/.test(q);
-  if (!comparison && /\b(trial|try|demo)\b/.test(q) && !/\bfree (plan|tier)\b/.test(q)) names.delete('free');
+  const comparison = /\b(compare|difference|vs|versus|between)\b/.test(q);
+  if (!comparison && /\b(trial|try|demo)\b/.test(q) && !/\bfree (plan|tier|dashboard)\b/.test(q)) names.delete('free');
   // Neutral replies keep the selection. A comparison has no single named plan.
   const named = names.size === 1 ? tiers.find(t => names.has(t.name.toLowerCase())) : undefined;
   const selected = names.size ? planKey(named) : previous;
@@ -62,7 +62,13 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     return { text, label: 'Compare plans', href: '/pro#pricing', plan };
   }
 
-  if (names.size > 1 && (comparison || (!names.has('free') && !names.has('enterprise')))) {
+  // "Or" can join offers ("trial or demo"). Only consider it after resolving the tiers.
+  const compareTiers = names.size > 1 && (comparison || /\bor\b/.test(q));
+  if (/\b(on[- ]premises?|sso|scim)\b/.test(q) || (names.has('enterprise') && !compareTiers)) {
+    return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact', plan: undefined };
+  }
+  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime);
+  if (compareTiers || (names.size > 1 && !names.has('free'))) {
     const summaries = Array.from(names, name => {
       if (name === 'free') return 'The free dashboard needs no account.';
       if (name === 'enterprise') return 'Enterprise has custom pricing for shared deployments.';
@@ -73,10 +79,6 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
     });
     return compare(summaries.includes(undefined) ? 'Check the plan cards for the current options and prices.' : summaries.join(' '));
   }
-  if (/\b(enterprise|on[- ]premises?|sso|scim)\b/.test(q)) {
-    return { text: 'Enterprise has custom pricing for shared deployments, SSO and on-premises hosting. The other plans are available online without a call.', label: 'Enterprise enquiries', href: '/pro#enterprise-contact', plan: undefined };
-  }
-  if (/\b(cancel|cancellation|unsubscribe)\b/.test(q)) return compare(en.pricing.cancelAnytime);
   const work = /\b(commercial(?:ly)?|clients?|employer|company|at work|for work|work use|exports?)\b/.test(topic);
   const integration = /\b(integrations?|integrate|slack|teams|discord|telegram|email|alerts?|digests?|webhooks?|mcp|claude|gpt|chatgpt)\b/.test(q);
   const api = /\b(apis?|rest|sdks?|python|programmatic)\b/.test(topic);
@@ -114,10 +116,11 @@ export function answerPricingQuestion(question: string, tiers: PricingTier[], pr
   let plan: Plan;
   if (/\b(redistribution|customer-facing)\b/.test(topic)) plan = 'apiBusiness';
   else if (api) plan = selected === 'apiBusiness' ? selected : 'api';
-  else if (work) plan = selected === 'apiBusiness' ? selected : 'proBusiness';
-  else if (personal) plan = 'pro';
-  else if (shortcut || analyst || integration || price || /^\s*plans?\s*[?.!]*$/.test(topic)) plan = selected ?? 'pro';
-  else return compare('I can help with pricing, annual billing, personal or business use, the free dashboard and integrations. Try “What does Pro cost?”');
+  else if (work || personal) {
+    if (selected === 'api' || selected === 'apiBusiness') plan = selected;
+    else plan = work ? 'proBusiness' : 'pro';
+  } else if (shortcut || analyst || integration || price || /^\s*plans?\s*[?.!]*$/.test(topic)) plan = selected ?? 'pro';
+  else return compare('I can help with pricing, billing, licenses and integrations. Try “What does Pro cost?”');
 
   const tier = tiers.find(t => t.localeKey === plan);
   const prices = tier && listPrice(tier, annual);
