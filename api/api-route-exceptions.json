@@ -26,7 +26,7 @@
     {
       "path": "api/dashboard-shell.ts",
       "category": "non-json",
-      "reason": "Serves the built dashboard HTML page with the current World Brief added to it, so the brief is part of the first paint. middleware.ts rewrites www /dashboard here. The response is an HTML document.",
+      "reason": "Serves the built dashboard HTML page with the current World Brief added to it, so the brief is part of the first paint. middleware.ts rewrites www and the covered variant hosts' /dashboard here. The response is an HTML document.",
       "owner": "@koala73",
       "removal_issue": null
     },
