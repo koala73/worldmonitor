@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notificări Telegram",
-    "message": "Trimiterea rezumatelor pe Telegram este suspendată. Confirmă conversația în setările de notificare.",
+    "message": "Notificările Telegram sunt puse în pauză. Confirmă conversația în setările de notificări.",
     "action": "Reconectează Telegram"
   },
   "connectivity": {
@@ -6358,5 +6358,10 @@
       "loadFailed": "Încărcarea a eșuat",
       "saveFailed": "Nu am putut salva. Încearcă din nou."
     }
+  },
+  "emailReconnect": {
+    "label": "Notificări prin e-mail",
+    "message": "Notificările prin e-mail sunt puse în pauză. Conectează e-mailul tău în setările de notificări.",
+    "action": "Reconectează e-mailul"
   }
 }

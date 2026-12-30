@@ -4960,7 +4960,7 @@
   },
   "telegramReconnect": {
     "label": "Notifications Telegram",
-    "message": "Les envois de synthèses sur Telegram sont suspendus. Confirmez votre discussion dans les paramètres de notification.",
+    "message": "Les notifications Telegram sont en pause. Confirmez votre conversation dans les paramètres de notification.",
     "action": "Reconnecter Telegram"
   },
   "connectivity": {
@@ -6358,5 +6358,10 @@
       "loadFailed": "Échec du chargement",
       "saveFailed": "Impossible d'enregistrer. Réessayez."
     }
+  },
+  "emailReconnect": {
+    "label": "Notifications par e-mail",
+    "message": "Les notifications par e-mail sont en pause. Liez votre e-mail de compte dans les paramètres de notification.",
+    "action": "Reconnecter l'e-mail"
   }
 }

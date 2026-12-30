@@ -17,7 +17,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Snapshot = { planKey: string; features: { tier: number }; validUntil: number; telegramReconnectRequired?: boolean } | null;
+type Snapshot = {
+  planKey: string;
+  features: { tier: number };
+  validUntil: number;
+  telegramReconnectRequired?: boolean;
+  emailReconnectRequired?: boolean;
+} | null;
 type UpdateCallback = (result: Snapshot) => void;
 
 /** The callback `initEntitlementSubscription` registers with `client.onUpdate`. */
@@ -80,11 +86,11 @@ function subscribe(fn: (state: Snapshot) => void): void {
 
 describe('Convex watch fan-out (#5632)', () => {
   it('retires the reminder at the latest expiry without another watch update', async () => {
-    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
     vi.useFakeTimers();
     try {
       const root = document.createElement('div');
-      const dispose = mountTelegramReconnectNotice(root, vi.fn());
+      const dispose = mountChannelReconnectNotice(root, vi.fn());
       cleanup.push(dispose);
       const pending = { ...PRO!, telegramReconnectRequired: true };
       captured!({ ...pending, validUntil: Date.now() + 100 });
@@ -105,10 +111,10 @@ describe('Convex watch fan-out (#5632)', () => {
   it('opens web notification settings instead of the desktop settings fallback', async () => {
     const { isDesktopRuntime } = await import('@/services/desktop-runtime');
     const { openExternalUrl } = await import('@/services/external-navigation');
-    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
     const root = document.createElement('div');
     const open = vi.fn();
-    cleanup.push(mountTelegramReconnectNotice(root, open));
+    cleanup.push(mountChannelReconnectNotice(root, open));
     captured!({ ...PRO!, telegramReconnectRequired: true });
     vi.mocked(isDesktopRuntime).mockReturnValueOnce(true);
     root.querySelector('button')!.click();
@@ -118,14 +124,14 @@ describe('Convex watch fan-out (#5632)', () => {
 
   it('localizes the Telegram reminder and its accessible label', async () => {
     const { i18nEngine } = await import('@/services/i18n');
-    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
     const { telegramReconnect } = (await import('@/locales/es.json')).default;
     const previous = i18nEngine.language;
     i18nEngine.addResourceBundle('es', { telegramReconnect }, true, true);
     i18nEngine.changeLanguage('es');
     cleanup.push(() => i18nEngine.changeLanguage(previous));
     const root = document.createElement('div');
-    cleanup.push(mountTelegramReconnectNotice(root, vi.fn()));
+    cleanup.push(mountChannelReconnectNotice(root, vi.fn()));
     captured!({ ...PRO!, telegramReconnectRequired: true });
     expect(root.querySelector('aside')?.getAttribute('aria-label')).toBe(telegramReconnect.label);
     expect(root.querySelector('span')?.textContent).toBe(telegramReconnect.message);
@@ -133,12 +139,12 @@ describe('Convex watch fan-out (#5632)', () => {
   });
 
   it('shows one Telegram reminder, opens settings and clears on pairing, logout or teardown', async () => {
-    const { mountTelegramReconnectNotice } = await import('@/app/telegram-reconnect-notice');
+    const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
     const root = document.createElement('div');
     const open = vi.fn();
     const pending = { ...PRO!, telegramReconnectRequired: true };
     captured!(pending);
-    const dispose = mountTelegramReconnectNotice(root, open);
+    const dispose = mountChannelReconnectNotice(root, open);
     cleanup.push(dispose);
     captured!(pending);
     expect(root.querySelectorAll('button')).toHaveLength(1);
@@ -153,6 +159,50 @@ describe('Convex watch fan-out (#5632)', () => {
     dispose();
     captured!(pending);
     expect(root.childElementCount).toBe(0);
+  });
+
+  it('shows the email reminder on the free plan and stacks it with the Telegram one', async () => {
+    const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
+    const root = document.body.appendChild(document.createElement('div'));
+    cleanup.push(() => root.remove());
+    const open = vi.fn();
+    cleanup.push(mountChannelReconnectNotice(root, open));
+    // Email is a free channel: the free snapshot has no plan expiry to wait for.
+    captured!({ planKey: 'free', features: { tier: 0 }, validUntil: 0, emailReconnectRequired: true });
+    expect([...root.querySelectorAll('aside')].map(el => el.dataset.channel)).toEqual(['email']);
+    expect(root.querySelector('span')?.textContent).toBe(
+      'Email notifications are paused. Link your account email in notification settings.',
+    );
+    const emailButton = root.querySelector('button')!;
+    emailButton.click();
+    expect(open).toHaveBeenCalledOnce();
+    captured!({ ...PRO!, telegramReconnectRequired: true, emailReconnectRequired: true });
+    expect([...root.querySelectorAll('aside')].map(el => el.dataset.channel)).toEqual(['telegram', 'email']);
+    // A rebuilt banner would drop keyboard focus from its button.
+    expect(root.querySelector('[data-channel="email"] button')).toBe(emailButton);
+    expect(root.querySelector('[data-channel="telegram"] span')?.textContent).toBe(
+      'Telegram notifications are paused. Confirm your chat in notification settings.',
+    );
+    captured!({ ...PRO!, telegramReconnectRequired: true });
+    expect([...root.querySelectorAll('aside')].map(el => el.dataset.channel)).toEqual(['telegram']);
+    captured!(PRO);
+    expect(root.childElementCount).toBe(0);
+  });
+
+  it('localizes the email reminder and its accessible label', async () => {
+    const { i18nEngine } = await import('@/services/i18n');
+    const { mountChannelReconnectNotice } = await import('@/app/channel-reconnect-notice');
+    const { emailReconnect } = (await import('@/locales/es.json')).default;
+    const previous = i18nEngine.language;
+    i18nEngine.addResourceBundle('es', { emailReconnect }, true, true);
+    i18nEngine.changeLanguage('es');
+    cleanup.push(() => i18nEngine.changeLanguage(previous));
+    const root = document.createElement('div');
+    cleanup.push(mountChannelReconnectNotice(root, vi.fn()));
+    captured!({ ...PRO!, emailReconnectRequired: true });
+    expect(root.querySelector('aside')?.getAttribute('aria-label')).toBe(emailReconnect.label);
+    expect(root.querySelector('span')?.textContent).toBe(emailReconnect.message);
+    expect(root.querySelector('button')?.textContent).toBe(emailReconnect.action);
   });
 
   it('keeps notifying later listeners when an earlier one throws', () => {

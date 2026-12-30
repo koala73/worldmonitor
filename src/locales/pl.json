@@ -4993,7 +4993,7 @@
   },
   "telegramReconnect": {
     "label": "Powiadomienia w Telegramie",
-    "message": "Wysyłanie podsumowań w Telegramie jest wstrzymane. Potwierdź czat w ustawieniach powiadomień.",
+    "message": "Powiadomienia Telegram są wstrzymane. Potwierdź swoją rozmowę w ustawieniach powiadomień.",
     "action": "Połącz ponownie z Telegramem"
   },
   "connectivity": {
@@ -6405,5 +6405,10 @@
       "loadFailed": "Nie udało się załadować",
       "saveFailed": "Nie udało się zapisać. Spróbuj ponownie."
     }
+  },
+  "emailReconnect": {
+    "label": "Powiadomienia e-mail",
+    "message": "Powiadomienia e-mail są wstrzymane. Powiąż swój adres e-mail w ustawieniach powiadomień.",
+    "action": "Połącz ponownie e-mail"
   }
 }

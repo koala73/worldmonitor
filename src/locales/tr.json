@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram bildirimleri",
-    "message": "Telegram özetlerinin gönderimi duraklatıldı. Bildirim ayarlarından sohbetinizi onaylayın.",
+    "message": "Telegram bildirimleri duraklatıldı. Bildirim ayarlarında sohbetinizi onaylayın.",
     "action": "Telegram’ı yeniden bağla"
   },
   "connectivity": {
@@ -6311,5 +6311,10 @@
       "loadFailed": "Yükleme başarısız",
       "saveFailed": "Kaydedilemedi. Lütfen tekrar deneyin."
     }
+  },
+  "emailReconnect": {
+    "label": "E-posta bildirimleri",
+    "message": "E-posta bildirimleri duraklatıldı. Bildirim ayarlarında hesap e-postanızı bağlayın.",
+    "action": "E-postayı yeniden bağla"
   }
 }
