@@ -966,16 +966,17 @@ function releaseAccountRestoreHold(): void {
   accountRestoreSettledUserId = accountRestoreUserId;
   if (!accountRestoreHold) return;
   accountRestoreHold = false;
+  for (const resolve of accountRestoreWaiters.splice(0)) resolve();
   if (isAnalyticsOptedOut()) pendingUmamiCalls.length = 0;
   else flushPendingUmamiCalls();
 }
 
 /**
- * Resolves once the account-restore gate opens (at once when no gate is set),
+ * Wait for the initial gate or a later sign-in hold after slow auth,
  * so other analytics vendors start no earlier than Umami does.
  */
 export function whenAccountRestoreSettled(): Promise<void> {
-  if (!accountRestoreGateEnabled || accountRestoreGateOpen) return Promise.resolve();
+  if (!isAnalyticsHeldForAccountRestore()) return Promise.resolve();
   startAccountRestoreCap();
   return new Promise((resolve) => { accountRestoreWaiters.push(resolve); });
 }
