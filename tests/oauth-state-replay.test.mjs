@@ -116,6 +116,7 @@ function makeFetchStub(provider, { failAtomicConsume = false, stateRecord = 'use
     deletes: 0,
     tokenExchanges: 0,
     relayWrites: 0,
+    tokenUserAgents: [],
   };
   let consumed = false;
 
@@ -148,6 +149,7 @@ function makeFetchStub(provider, { failAtomicConsume = false, stateRecord = 'use
 
     if (url === config.tokenUrl) {
       calls.tokenExchanges += 1;
+      calls.tokenUserAgents.push(new Headers(init?.headers).get('user-agent'));
       return jsonResponse(config.tokenResponse);
     }
 
@@ -296,6 +298,22 @@ describe('OAuth callback state consumption', () => {
       assert.ok(body.includes(providers[provider].successType));
       assert.ok(body.includes(`,"${OPENER_ORIGIN}");`), `${provider}: success must target the opener origin`);
       assert.ok(!body.includes(",'*');"), `${provider}: success must not broadcast to any opener`);
+    }
+  });
+
+  it('identifies itself with a User-Agent on the provider token exchange', async () => {
+    setTestEnv();
+
+    for (const provider of Object.keys(providers)) {
+      const { record, cookie } = await makeState(provider);
+      const { calls, fetchStub } = makeFetchStub(provider, { stateRecord: record });
+      globalThis.fetch = fetchStub;
+      const handler = await loadHandler(provider);
+
+      await handler(callbackRequest(provider, cookie), { waitUntil() {} });
+
+      assert.equal(calls.tokenUserAgents.length, 1, `${provider}: one token exchange`);
+      assert.ok(calls.tokenUserAgents[0], `${provider}: token exchange must send a User-Agent`);
     }
   });
 });
