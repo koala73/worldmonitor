@@ -6409,6 +6409,6 @@
   "emailReconnect": {
     "label": "Powiadomienia e-mail",
     "message": "Powiadomienia e-mail są wstrzymane. Powiąż swój adres e-mail w ustawieniach powiadomień.",
-    "action": "Reconnect e-mail"
+    "action": "Połącz ponownie e-mail"
   }
 }

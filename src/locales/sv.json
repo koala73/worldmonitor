@@ -6314,7 +6314,7 @@
   },
   "emailReconnect": {
     "label": "E-postmeddelanden",
-    "message": "E-postmeddelanden är pausade. Länka ditt kontoe-postadress i meddelandeinställningarna.",
+    "message": "E-postmeddelanden är pausade. Länka e-postadressen för ditt konto i meddelandeinställningarna.",
     "action": "Återanslut e-post"
   }
 }

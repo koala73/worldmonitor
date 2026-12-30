@@ -6314,7 +6314,7 @@
   },
   "emailReconnect": {
     "label": "E-mail értesítések",
-    "message": "Az e-mail értesítések szünetelnek. Csatold össze az e-mail fiókod az értesítési beállításokban.",
+    "message": "Az e-mail értesítések szünetelnek. Kapcsold össze a fiókod e-mail-címét az értesítési beállításokban.",
     "action": "E-mail újracsatlakoztatása"
   }
 }

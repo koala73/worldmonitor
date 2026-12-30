@@ -4927,7 +4927,7 @@
   },
   "telegramReconnect": {
     "label": "Telegram-meldingen",
-    "message": "Telegrammeldingen zijn onderbroken. Bevestig uw chat in meldingsinstellingen.",
+    "message": "Telegram-meldingen zijn onderbroken. Bevestig uw chat in de meldingsinstellingen.",
     "action": "Telegram opnieuw verbinden"
   },
   "connectivity": {
@@ -6314,7 +6314,7 @@
   },
   "emailReconnect": {
     "label": "E-mailmeldingen",
-    "message": "E-mailmeldingen zijn onderbroken. Koppel uw accounte-mail in meldingsinstellingen.",
+    "message": "E-mailmeldingen zijn onderbroken. Koppel het e-mailadres van uw account in de meldingsinstellingen.",
     "action": "E-mail opnieuw verbinden"
   }
 }

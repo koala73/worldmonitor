@@ -4901,7 +4901,7 @@
   },
   "telegramReconnect": {
     "label": "Obavijesti na Telegramu",
-    "message": "Telegram obavijesti su pauzirati. Potvrdite razgovor u postavkama obavijesti.",
+    "message": "Obavijesti na Telegramu su pauzirane. Potvrdite razgovor u postavkama obavijesti.",
     "action": "Ponovno poveži Telegram"
   },
   "connectivity": {
@@ -6372,7 +6372,7 @@
   "app": {},
   "emailReconnect": {
     "label": "Obavijesti e-poštom",
-    "message": "Obavijesti e-poštom su pauzirao. Povežite e-poštu računa u postavkama obavijesti.",
+    "message": "Obavijesti e-poštom su pauzirane. Povežite e-poštu računa u postavkama obavijesti.",
     "action": "Ponovno povežite e-poštu"
   }
 }
