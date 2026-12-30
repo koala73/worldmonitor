@@ -49,11 +49,14 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
     if (hostname === 'www.cbsnews.com') return new Response(`<rss><channel><item>
       <title>Several hurt in Chicago</title><link>https://www.cbsnews.com/chicago/news/story/</link>
       <description>Excluded text</description><pubDate>${new Date(time).toUTCString()}</pubDate>
+      </item><item>
+      <title>Robbery at a pharmacy in Chicago</title><link>https://www.cbsnews.com/chicago/news/pharmacy/</link>
+      <pubDate>${new Date(time).toUTCString()}</pubDate>
       </item></channel></rss>`);
     return new Response('<rss><channel></channel></rss>');
   });
   const summary = await seedEuPublicSafetyReports();
-  assert.equal(rows.length, 3, JSON.stringify(summary.sources.slice(-2)));
+  assert.equal(rows.length, 4, JSON.stringify(summary.sources.slice(-2)));
   assert.ok(rows.every(r => !r.permittedSnippet));
   const read = async (cmd, key) => {
     if (key.endsWith(':last-run')) return JSON.stringify(summary);
@@ -70,9 +73,10 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
     } };
   const at = now + 10000;
   const { store } = await produceIncidents(read, at, undefined, live);
-  assert.equal(calls.length, 2);
-  assert.ok(calls.every(c => c.state === 'Several hurt in Chicago' && c.questions.incident.instructions.includes('US news item')));
-  assert.equal(store.incidents.length, 3);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(new Set(calls.map(c => c.state)), new Set(['Several hurt in Chicago', 'Robbery at a pharmacy in Chicago']));
+  assert.ok(calls.every(c => c.questions.incident.instructions.includes('US news item')));
+  assert.equal(store.incidents.length, 4);
   assert.ok(store.incidents.every(i => i.location.countryCode === 'US'));
   assert.equal(store.incidents.filter(i => i.location.precision === 'point').length, 2);
   const { executeListIncidents } = await import('../server/worldmonitor/incidents/v1/list-incidents.ts');
@@ -92,13 +96,15 @@ test('US pilot from scheduled feeds through incident classification, list, sync 
   assert.equal(coverage.countries[0].state, 'partial');
   assert.equal((await executeListIncidents({ euOnly: true }, options)).incidents.length, 0);
   const list = await executeListIncidents(query, options);
-  assert.equal(list.incidents.length, 3);
+  const chicago = list.incidents.filter(i => i.location.label === 'Chicago');
+  assert.equal(new Set(chicago.map(i => i.id)).size, 2);
+  assert.equal(list.incidents.length, 4);
   const changes = await executeListIncidentChanges({ ...query, checkpoint: list.syncCheckpoint }, options);
   assert.deepEqual(changes.changes, []);
   process.env.US_INCIDENT_CBS_RIGHTS = '0';
   assert.deepEqual(usIncidentSources().map(s => s.sourceId), [USGS]);
   assert.equal((await produceIncidents(read, at, undefined, live)).store.incidents.length, 2);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
   process.env.US_INCIDENT_PILOT = '0';
   assert.equal((await produceIncidents(read, at)).store.incidents.length, 0);
 });

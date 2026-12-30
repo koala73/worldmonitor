@@ -173,6 +173,9 @@ function eligibleReports(latest, sources, revoked, now) {
       publishedAt: row.sourcePublishedAt, ingestedAt: row.ingestedAt,
       expiresAt: row.sourceId === USGS ? row.sourcePublishedAt + DAY : expiresAt,
       ...(row.sourceId === USGS ? { providerGeometry: { ...row.eventLocation, provenance: 'official_notice' }, externalEventKey: canonicalUrl } : {}),
+      // CBS supplies only a headline and a coarse location. Match revisions
+      // of the same article, never separate stories by city and class alone.
+      ...(row.sourceId === CBS ? { externalEventKey: row.reportId } : {}),
       // geographicScope describes the publisher, never the event.
     });
   }
