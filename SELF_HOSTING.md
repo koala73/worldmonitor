@@ -325,7 +325,7 @@ set -a; . ./.env; set +a
 export UPSTASH_REDIS_REST_URL=http://localhost:8079
 export UPSTASH_REDIS_REST_TOKEN="${REDIS_TOKEN:?set REDIS_TOKEN in .env first}"
 # Required by seed-resilience-scores.mjs; sets the local API for other seeders.
-export API_BASE_URL=http://localhost:3000
+export API_BASE_URL="http://localhost:${WM_PORT:-3000}"
 node scripts/seed-earthquakes.mjs
 node scripts/seed-military-flights.mjs
 # ... etc

@@ -294,6 +294,7 @@ describe('API_BASE_URL requirement', () => {
         env: {
           PATH: process.env.PATH,
           NODE_TEST_CONTEXT: 'child',
+          API_BASE_URL: '',
           WORLDMONITOR_SEED_REFRESH_KEY: 'test-refresh-key',
         },
       });
