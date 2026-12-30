@@ -126,6 +126,27 @@ describe('dark-ship last fixes under a busy feed', () => {
       'one of feed B\'s older fixes is the one evicted');
   });
 
+  it('holds the count back longer when a shared outage follows an eviction', () => {
+    // An evicted fix would have shifted forward with its feed after an outage
+    // nobody watched, so the count stays incomplete for that much longer.
+    const a = { id: 'aisstream', enabled: true, lastObservedMono: 0 };
+    const b = { id: 'pelyr', enabled: true, lastObservedMono: 0 };
+    const h = harness({ maxLastFix: 2, feeds: [a, b] });
+    const start = h.clock.now;
+    h.report(211_300_001, a);
+    h.minutes(1, 0);
+    h.report(211_300_002, a);
+    h.report(211_300_003, b);
+    h.minutes(1, 0);
+    assert.equal(h.vesselLastFixSeen.has('211300001'), false, 'the oldest fix was evicted');
+    const before = h.lastFixCapBlindUntil();
+    assert.equal(before, start + 6 * 60 * MINUTE + 10 * MINUTE);
+    h.minutes(119, 0);
+    h.report(211_300_002, a);
+    assert.equal(h.lastFixCapBlindUntil(), before + 120 * MINUTE,
+      'the 120 minutes nobody watched extend the deadline');
+  });
+
   it('counts an eviction of a fix already silent for over an hour', () => {
     const h = harness({ maxLastFix: 120 });
     h.report(211_000_003);
