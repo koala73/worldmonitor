@@ -118,14 +118,16 @@ Browser -> Railway Relay -> External APIs
 
 | Endpoint | Purpose | Authentication |
 |----------|---------|----------------|
-| `/` (WebSocket) | AIS vessel stream | AISStream API key |
+| `/` (WebSocket) | AIS vessel stream | API key for the configured AIS provider |
 | `/opensky` | Military aircraft | OAuth2 Bearer token |
 | `/rss` | Blocked RSS feeds | None (user-agent spoofing) |
 | `/health` | Status check | None |
 
 **Environment Variables** (Railway):
 
-- `AISSTREAM_API_KEY` - AIS data access
+- `AIS_FEED_PROVIDER` - AIS provider of ship positions: `aisstream` (default), `openwaters` or `pelyr`
+- `AIS_SECONDARY_FEED_PROVIDER` - optional second AIS provider that runs beside the first
+- `AISSTREAM_API_KEY`, `OPENWATERS_API_KEY` or `PELYR_API_KEY` - key for each AIS provider you select
 - `OPENSKY_CLIENT_ID` - OAuth2 client ID
 - `OPENSKY_CLIENT_SECRET` - OAuth2 client secret
 
