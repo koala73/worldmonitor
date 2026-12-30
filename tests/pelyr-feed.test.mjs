@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  buildPelyrSubscription,
+  buildPelyrSubscriptions,
   createPelyrTranslator,
   pelyrCloseDetail,
   pelyrErrorDetail,
@@ -68,12 +68,19 @@ describe('pelyr feed adapter', () => {
     ]) assert.equal(translate(frame), null);
   });
 
-  test('the worldwide subscription has no box and asks for static data', () => {
-    assert.deepEqual(buildPelyrSubscription(), {
-      type: 'subscribe', id: 'world', msg_types: [1, 2, 3, 5], fields: 'full', include_positionless: true,
-    });
+  test('positions use the compact profile and ship details keep the full one', () => {
+    assert.deepEqual(buildPelyrSubscriptions(), [
+      { type: 'subscribe', id: 'positions', msg_types: [1, 2, 3], fields: 'position' },
+      { type: 'subscribe', id: 'static', msg_types: [5], fields: 'full', include_positionless: true },
+    ]);
+  });
+
+  test('a boxed subscription asks for positions only', () => {
+    // Static frames carry no coordinates, so a box never matches one.
     const bbox = [{ west: 1, south: 2, east: 3, north: 4 }];
-    assert.deepEqual(buildPelyrSubscription(bbox).bbox, bbox);
+    assert.deepEqual(buildPelyrSubscriptions(bbox), [
+      { type: 'subscribe', id: 'positions', msg_types: [1, 2, 3], fields: 'position', bbox },
+    ]);
   });
 
   test('refusals only the account can fix are told apart from transient errors', () => {
