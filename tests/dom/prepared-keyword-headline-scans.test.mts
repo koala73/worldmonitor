@@ -274,6 +274,12 @@ describe('headline scans over static keyword lists', () => {
     ['North Iran-backed Korea talks', null],
     ['South US-backed Sudan militia clashes', [15.5, 30]],
     ['US-backed South Sudan force deploys', null],
+    ['Wildfire forces evacuations in New Mexico', null],
+    ['New Mexico: New Mexico evacuates residents', null],
+    ['Tropical storm forms in the Gulf of Mexico', null],
+    ['Taiwan tracks ships in South China Sea', [25.03, 121.5]],
+    ['New Mexico and Mexico sign border pact', [23.6, -102.5]],
+    ['China deploys ships in South China Sea', [39.9, 116.4]],
   ])('places %j', async (title, expected) => {
     const { findFlashLocation } = await import('@/services/news-map-flash');
     const location = findFlashLocation(item(title, 0));
@@ -289,6 +295,25 @@ describe('headline scans over static keyword lists', () => {
       return [id, count, count > 0, count / 2];
     });
     expect(vi.mocked(updateHotspotEscalation).mock.calls).toEqual(expected);
+  });
+
+  it('does not raise hotspots for excluded phrases or non-place lookalikes', () => {
+    vi.mocked(updateHotspotEscalation).mockClear();
+    updateDeckHotspots([
+      'Kim Kardashian launches skincare line',
+      "Brazil's Supreme Court rules on tax",
+      'French Senate votes on budget',
+      'Pope Leo XI speaks',
+      'Young Nigerian tech innovators win prize',
+      'Wildfire forces evacuations in New Mexico',
+      'Tropical storm forms in the Gulf of Mexico',
+      'Taiwan tracks ships in South China Sea',
+      'Drones spotted over U.K. airbase',
+    ]);
+    const raised = vi.mocked(updateHotspotEscalation).mock.calls
+      .filter(([, count]) => count > 0)
+      .map(([id, count]) => [id, count]);
+    expect(raised).toEqual([['taipei', 1], ['london', 1]]);
   });
 
   it.each([

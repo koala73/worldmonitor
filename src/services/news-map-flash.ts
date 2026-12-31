@@ -21,8 +21,6 @@ const MAX_GOOGLE_CREDIT_CHARS = 60;
 const OTHER_CREDIT_SEPARATORS = /[\u2013\u2014|]/;
 // In "Iran-backed Houthis", Iran is not where the story happened.
 const sponsor = /[\p{L}.]{1,40}[-\u2010\u2011](?:backed|aligned|allied|linked|led|funded|sponsored)(?!\p{L})/giu;
-// "U.S. Sudan sanctions" must not read as "S. Sudan".
-const initials = /\b(?:\p{L}\.){2,}/gu;
 
 function googleNewsPublisher(title: string, link: string): string {
   if (!/^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(link)) return '';
@@ -59,36 +57,43 @@ const tiers = ['places', 'capitals', 'fallback', 'actors'] as const;
 
 // Merge aliases of the same pin across both catalogs, keeping hotspot order.
 function prepareTargets() {
-  const pins = new Map<string, FlashKeywords & { lat: number; lon: number }>();
+  const pins = new Map<string, FlashKeywords & { lat: number; lon: number; ignore: RegExp[] }>();
   for (const entry of [...INTEL_HOTSPOTS, ...CONFLICT_ZONES]) {
     if (!entry.flashKeywords) continue;
     const [lon, lat] = 'center' in entry ? entry.center : [entry.lon, entry.lat];
     const key = `${lat},${lon}`;
-    const pin = pins.get(key) ?? { lat, lon, places: [], capitals: [], fallback: [], actors: [] };
+    const pin = pins.get(key) ?? { lat, lon, places: [], capitals: [], fallback: [], actors: [], ignore: [] };
     for (const tier of tiers) pin[tier].push(...entry.flashKeywords[tier].map(flashText));
     // Tokens match exactly, so an actor also needs its plural ("Houthis").
     pin.actors.push(...entry.flashKeywords.actors.map(name => flashText(`${name}s`)));
+    for (const name of entry.ignorePhrases ?? []) {
+      const pattern = flashText(name).trimEnd();
+      if (pattern.trim()) pin.ignore.push(new RegExp(`${pattern}(?= )`, 'g'));
+    }
     pins.set(key, pin);
   }
   return [...pins.values()];
 }
 const targets = prepareTargets();
-// "South Sudan" contains a catalog name but is a different place.
-// The lookahead leaves the space that a repeated name starts with.
-const otherNames = CONFLICT_ZONES.flatMap(zone => zone.ignorePhrases ?? [])
-  .map(name => new RegExp(`${flashText(name).trimEnd()}(?= )`, 'g'));
 
 export function findFlashLocation(item: NewsItem): { lat: number; lon: number } | null {
-  const title = flashHeadline(item)
-    .replace(initials, abbr => abbr.replace(/\./g, ''));
+  const title = flashHeadline(item);
   // Tokenize each segment around a stripped sponsor separately so the break
   // survives tokenization and prevents adjacent words from joining into a place.
   const tokenized = title.split(sponsor).map(flashText).join('|');
-  const headline = otherNames.reduce((text, name) => text.replace(name, ' |'), tokenized);
   for (const tier of tiers) {
     const matches = new Set<string>();
     for (const target of targets) {
+      if (!target.ignore.length) {
+        for (const place of target[tier]) {
+          if (tokenized.includes(place)) matches.add(place);
+        }
+        continue;
+      }
+      let headline: string | null = null;
       for (const place of target[tier]) {
+        if (!tokenized.includes(place)) continue;
+        headline ??= target.ignore.reduce((text, name) => text.replace(name, ' |'), tokenized);
         if (headline.includes(place)) matches.add(place);
       }
     }

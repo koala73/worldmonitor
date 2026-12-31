@@ -8,16 +8,25 @@ const MIN_SUFFIX_KEYWORD_LEN = 4;
 
 const LATIN_COMBINING_MARKS = /(\p{Script=Latin})\p{M}+/gu;
 const APOSTROPHES = /[\u2018\u2019\u02BC\u0060\u00B4]/g;
+const DOTTED_INITIALS = /(?<![\p{L}\p{N}.])(?:\p{L}\.){2,}(?![\p{L}\p{N}])/gu;
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
 const NON_WORD = /[^\p{L}\p{N}\p{M}]+/u;
 const POSSESSIVE = /'s$/;
 
 /**
  * Normalize headlines and keywords with NFKD, fold Latin accents and curly
- * apostrophes, and lowercase. Preserve meaningful marks in non-Latin scripts.
+ * apostrophes, collapse dotted initialisms, and lowercase. Preserve meaningful
+ * marks in non-Latin scripts.
  */
 export function normalizeForMatch(text: string): string {
-  return text.normalize('NFKD').replace(LATIN_COMBINING_MARKS, '$1').toLowerCase().replace(APOSTROPHES, "'");
+  const normalized = text
+    .normalize('NFKD')
+    .replace(LATIN_COMBINING_MARKS, '$1')
+    .toLowerCase()
+    .replace(APOSTROPHES, "'");
+  return normalized.includes('.')
+    ? normalized.replace(DOTTED_INITIALS, abbr => abbr.replace(/\./g, ''))
+    : normalized;
 }
 
 export function tokenizeForMatch(title: string): TokenizedTitle {
@@ -120,4 +129,39 @@ export function matchesAnyKeyword(tokens: TokenizedTitle, keywords: string[]): b
 
 export function findMatchingKeywords(tokens: TokenizedTitle, keywords: string[]): string[] {
   return keywords.filter(kw => matchKeyword(tokens, kw));
+}
+
+/** Return a copy of `tokens` with every occurrence of `phrases` masked out. */
+export function withoutTokenizedPhrases(tokens: TokenizedTitle, phrases: readonly (readonly string[])[]): TokenizedTitle {
+  if (phrases.length === 0 || tokens.ordered.length === 0) return tokens;
+  const { ordered } = tokens;
+  let masked: boolean[] | null = null;
+  for (const phrase of phrases) {
+    const len = phrase.length;
+    if (ordered.length < len || !phrase.every(part => tokens.words.has(part))) continue;
+    for (let i = 0; i <= ordered.length - len; i++) {
+      let match = true;
+      for (let j = 0; j < len; j++) {
+        if (ordered[i + j] !== phrase[j]) { match = false; break; }
+      }
+      if (match) {
+        masked ??= new Array<boolean>(ordered.length).fill(false);
+        for (let j = 0; j < len; j++) masked[i + j] = true;
+      }
+    }
+  }
+  if (!masked) return tokens;
+  const maskedOrdered = ordered.map((word, index) => (masked[index] ? '' : word));
+  const words = new Set<string>();
+  for (const word of maskedOrdered) {
+    if (word) words.add(word);
+  }
+  for (const word of tokens.words) {
+    if (words.has(word)) continue;
+    const parts = word.replace(POSSESSIVE, '').match(WORD);
+    if (parts && parts.length > 0 && parts.every(part => words.has(part))) {
+      words.add(word);
+    }
+  }
+  return { words, ordered: maskedOrdered };
 }

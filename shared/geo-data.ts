@@ -37,6 +37,8 @@ export interface Hotspot {
   keywords: string[];
   /** Entries of `keywords` that name a subject reported worldwide. They count only beside another keyword. */
   contextKeywords?: string[];
+  /** Other places or groups whose name contains a keyword (New Mexico for Mexico), removed before matching. */
+  ignorePhrases?: string[];
   flashKeywords?: FlashKeywords;
   subtext?: string;
   location?: string;
@@ -167,6 +169,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -1.0,
     location: 'Sahel Region (Mali, Burkina Faso, Niger)',
     ...newsKeywords(fallbackPlaces('burkina faso', 'mali', 'niger', 'sahel'), topics('junta', 'coup'), 'wagner', 'africa corps'),
+    ignorePhrases: ['nigerian', 'nigerians'],
     agencies: ['Wagner', 'Junta Forces'],
     description: 'Region of instability, military coups, and Islamist insurgency. Russian influence growing.',
     status: 'Monitoring',
@@ -262,8 +265,8 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lon: -77.0,
     location: 'Washington D.C., USA',
     ...newsKeywords(
-      actors('pentagon', 'white house'), 'congress', 'cia', 'nsa', capitals('washington'), 'biden', 'trump', 'senate',
-      'supreme court', 'vance', 'elon',
+      actors('pentagon', 'white house'), 'congress', 'cia', 'nsa', capitals('washington'), 'biden', 'trump',
+      'us senate', 'us supreme court', topics('senate', 'supreme court'), 'vance', 'elon',
     ),
     agencies: ['Pentagon', 'CIA', 'NSA', 'State Dept'],
     description: 'US government and military headquarters. Intelligence community center.',
@@ -341,7 +344,8 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 39.9,
     lon: 116.4,
     location: 'China',
-    ...newsKeywords(capitals('beijing'), 'xi', fallbackPlaces('china'), 'pla', 'ccp', 'chinese', 'jinping'),
+    ...newsKeywords(capitals('beijing'), 'president xi', topics('xi'), fallbackPlaces('china'), 'pla', 'ccp', 'chinese', 'jinping'),
+    ignorePhrases: ['south china sea'],
     agencies: ['PLA', 'MSS', 'CCP Politburo'],
     description: 'Chinese Communist Party headquarters. PLA command center.',
     status: 'Monitoring',
@@ -456,7 +460,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
     lat: 39.0,
     lon: 125.75,
     location: 'North Korea',
-    ...newsKeywords(fallbackPlaces('north korea'), 'kim', capitals('pyongyang'), fallbackPlaces('dprk'), topics('korean')),
+    ...newsKeywords(fallbackPlaces('north korea'), 'kim jong', 'kim yo jong', topics('kim'), capitals('pyongyang'), fallbackPlaces('dprk'), topics('korean')),
     agencies: ['KPA', 'RGB', 'Lazarus Group'],
     description: 'Nuclear weapons program. Missile testing. Cyber operations.',
     status: 'Monitoring',
@@ -520,6 +524,7 @@ export const INTEL_HOTSPOTS: Hotspot[] = [
       'national guard mexico', 'zetas', places('michoacan', 'juarez', 'tijuana'), topics('border violence'), 'mexican army', 'sedena',
       'extradition mexico',
     ),
+    ignorePhrases: ['new mexico', 'gulf of mexico'],
     agencies: ['Sedena', 'National Guard', 'DEA', 'FGR'],
     description: 'Cartel warfare, fentanyl trafficking, military deployments, state fragility in multiple regions.',
     status: 'Monitoring',
