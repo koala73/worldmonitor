@@ -564,8 +564,10 @@ interface DisambiguatedPlaces {
 }
 
 const NEGATED_PLACE_PREFIX = /\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u;
-// A person's residence ("un jeune homme résidant à Genève", "originaire d'Île-de-France") is biographical context, not the incident site.
+// A person's residence ("un jeune homme résidant à Genève", "originaire d'Île-de-France") is biographical context, not the incident site,
+// unless the text explicitly places the incident at that residence ("poignardé à son domicile").
 const RESIDENCE_PLACE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?) (?:(?:a|au|aux|de|du|des|en) |d')$/;
+const INCIDENT_AT_RESIDENCE_RE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
 
 function findPlacesInEvidence(report: RawIncidentReport, normBody: string): DisambiguatedPlaces {
   const contextCountries = detectContextCountries(normBody, report);
@@ -588,7 +590,7 @@ function findPlacesInEvidence(report: RawIncidentReport, normBody: string): Disa
         const prefix = aliasSearchCorpus.slice(Math.max(0, match.index - 160), match.index);
         if (/\b(?:crews|responders|firefighters) (?:arrive |arrived )?from $/.test(prefix)) continue;
         if (NEGATED_PLACE_PREFIX.test(prefix)) continue;
-        if (RESIDENCE_PLACE_PREFIX.test(prefix)) continue;
+        if (RESIDENCE_PLACE_PREFIX.test(prefix) && !INCIDENT_AT_RESIDENCE_RE.test(aliasSearchCorpus.slice(match.index))) continue;
         if (alias === 'nice' && report.language.toLowerCase().startsWith('en') &&
           !hintNorms.includes(alias) && regionNorm !== alias &&
           !/^nice (?:cote d'azur )?airport\b/.test(aliasSearchCorpus.slice(match.index)) &&

@@ -279,6 +279,9 @@ it('rejects future French trial dates with day numbers, quizzes, recaps, callout
     ['Une panne d’électricité, des spectateurs bloqués : un spectacle rend hommage aux métiers de l’ombre du théâtre à La Garde', 'Fred Radix revient sur scène.'],
     ['Un hommage rendu à Lunel-Viel pour la fillette décédée dans un accident de manège à La Grande-Motte', 'Un temps de recueillement sera organisé samedi.'],
     ['Incendie de Crans-Montana : absence de certaines familles... Que sait-on de la cérémonie d\'hommage aux victimes ?', 'Une cérémonie de commémoration se tiendra le 1er janvier 2027.'],
+    ['Paris : cérémonie d’hommage aux victimes de la fusillade', ''],
+    ['Cinéma : un blockbuster sur une prise d’otage en tête du box-office à Paris', ''],
+    ['Ce matin, le parquet annonce que l\'homme qui a ouvert le feu sera jugé le 8 janvier', ''],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, false, title);
   }
@@ -288,11 +291,17 @@ it('rejects future French trial dates with day numbers, quizzes, recaps, callout
     'Cinéma : incendie à Lyon, 200 spectateurs évacués',
     'Cinéma : incendie dans une salle à Lyon, 200 spectateurs évacués',
     'Incendie lors de la projection d\'un blockbuster à Lyon : 200 spectateurs évacués',
+    'Cinéma : un spectateur visé par des coups de couteau à Lyon',
+    'Cinéma : un vigile agressé à l\'arme blanche à Lyon',
     'Alerte à la bombe lors d\'une cérémonie d\'hommage à Paris',
     'Alerte à la bombe à la cérémonie d\'hommage à Paris : 200 personnes évacuées',
     'Une fusillade éclate au cours de la cérémonie d’hommage à Paris',
+    'Un hommage aux victimes interrompu par une fusillade à Paris',
+    'Incendie lors d’une cérémonie d’hommage à Lyon : une salle en flammes',
+    'Fuite de gaz pendant une cérémonie d’hommage à Lyon : 50 personnes hospitalisées',
     'Fusillade à Paris ce matin : le suspect sera jugé le 8 janvier prochain',
     'Paris : un homme ouvre le feu ce matin, il sera jugé le 8 janvier prochain',
+    'Paris : ce matin, un homme ouvre le feu, il sera jugé le 8 janvier prochain',
   ]) {
     assert.equal(classify(title).inclusion.included, true, title);
   }
@@ -357,4 +366,18 @@ it('avoids false substring context tokens and resident-city pins in French repor
   assert.equal(elidedRegion.precision, 'locality');
   assert.equal(elidedRegion.countryCode, 'FR');
   assert.equal(elidedRegion.label, 'Lyon');
+
+  const atHome = geolocateReport({
+    reportId: 'lyon-domicile',
+    source: 'Le Progrès',
+    language: 'fr',
+    title: 'Un homme domicilié à Lyon poignardé à son domicile',
+    summary: '',
+    url: 'https://www.leprogres.fr/test-3',
+    publishedAt,
+    ingestedAt: publishedAt,
+  });
+  assert.equal(atHome.precision, 'locality');
+  assert.equal(atHome.countryCode, 'FR');
+  assert.equal(atHome.label, 'Lyon');
 });
