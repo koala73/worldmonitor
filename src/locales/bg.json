@@ -178,8 +178,8 @@
       "ccfiSource": "Шанхайска корабна борса",
       "comtradeSource": "UN Comtrade, докладваща страна 156",
       "sourceUnavailable": "Източникът не е наличен",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Недостъпно",
+      "policyPartial": "Влошено: {{count}}",
       "status": {
         "loading": "Зареждане",
         "available": "Налично",
@@ -4910,19 +4910,19 @@
     "proBadge": "PRO",
     "preflightProUnavailable": "PRO агент за уиджети недостъпен. Провери PRO_WIDGET_KEY на сървъра.",
     "preflightInvalidProKey": "PRO ключ отхвърлен. Актуализирай wm-pro-key и презареди.",
-    "preflightProSubscriptionRequired": "Wymagana subskrypcja Pro. Ако ще си модернизирал, опресни страницата; в противен случай се свържи със поддръжка.",
-    "preflightProRequired": "Wymagana subskrypcja Pro, aby korzystać z Widget Builder. Uaktualnij, aby odblokować.",
+    "preflightProSubscriptionRequired": "Изисква се абонамент Pro. Ако току-що си надградил, опресни страницата; в противен случай се свържи с поддръжката.",
+    "preflightProRequired": "За използване на конструктора на уиджети е необходим абонамент Pro. Надгради, за да го отключиш.",
     "examples": {
-      "oilGold": "Pokaż mi dzisiejszą cenę ropy naftowej w stosunku do złota",
-      "cryptoMovers": "Utwórz widżet dla największych zmian kryptowalut w ostatnich 24 godzinach",
-      "flightDelays": "Podsumuj najgorsze międzynarodowe opóźnienia lotów teraz",
-      "conflictHotspots": "Mapuj najnowsze punkty zapalne konfliktów UCDP z krótkimi etykietami"
+      "oilGold": "Покажи ми днешната цена на суровия петрол спрямо златото",
+      "cryptoMovers": "Създай уиджет с най-големите движения при криптовалутите за последните 24 часа",
+      "flightDelays": "Обобщи най-тежките закъснения на международни полети в момента",
+      "conflictHotspots": "Покажи на картата най-новите горещи точки на конфликти по данни на UCDP с кратки етикети"
     },
     "proExamples": {
-      "interactiveChart": "Interaktywny wykres Chart.js porównujący ceny ropy i złota",
-      "sortableTable": "Sortowalna tabela cen kryptowalut z filtrem wyszukiwania",
-      "animatedCounters": "Animowane liczniki dla kluczowych wskaźników ekonomicznych",
-      "tabbedComparison": "Tabbowe porównanie zdarzeń konfliktowych według regionów"
+      "interactiveChart": "Интерактивна графика с Chart.js, сравняваща цените на петрола и златото",
+      "sortableTable": "Сортируема таблица с цени на криптовалути и филтър за търсене",
+      "animatedCounters": "Анимирани броячи за ключови икономически показатели",
+      "tabbedComparison": "Сравнение на конфликтни събития по региони в отделни раздели"
     }
   },
   "telegramReconnect": {
@@ -4945,8 +4945,8 @@
     "features": {
       "orefSirens1": "Алерти в реално време за израелски ракети и снаряди",
       "orefSirens2": "Карта на зоните на сирените с класификация на заплахите",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Подбрани новинарски акаунти в X",
+      "xIntel2": "Пресни публикации и постоянни връзки през API",
       "ukraineSirens1": "Украински въздушни тревоги по област в реално време",
       "ukraineSirens2": "Киевски източник, съсредоточен върху DST, със защита от остарелост и замръзване на източника"
     }

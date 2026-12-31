@@ -4939,8 +4939,8 @@
     "features": {
       "orefSirens1": "रियल-टाइम इज़राइल मिसाइल और रॉकेट अलर्ट",
       "orefSirens2": "सायरन क्षेत्र का नक्शा और खतरे की श्रेणीकरण",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "चुनिंदा X समाचार अकाउंट",
+      "xIntel2": "API से ताज़ा पोस्ट और स्थायी लिंक",
       "ukraineSirens1": "रीयल-टाइम प्रति-ओब्लास्ट यूक्रेनी वायु-हमले की सतर्कता",
       "ukraineSirens2": "DST-जागरूक कीव फीड स्टेलनेस और फ्रोजन-अपस्ट्रीम सुरक्षा के साथ"
     }

@@ -110,7 +110,7 @@
     "title": "APIs और एजेंट World Monitor का कैसे उपयोग करते हैं?",
     "subtitle": "World Monitor data पर build करने वाले developers, analysts और teams के लिए। Pro से अलग — दोनों या कोई एक use करें।",
     "restApi": "सेवा डोमेन के पार REST API — JavaScript, Python, Ruby, Go के लिए आधिकारिक SDKs",
-    "authenticated": "Per-key authenticated, per-tier rate-limited",
+    "authenticated": "हर key के लिए authentication, हर tier के हिसाब से rate limit",
     "structured": "Cache headers और OpenAPI 3.1 docs के साथ structured JSON",
     "starter": "Starter",
     "starterReqs": "1,000 अनुरोध/दिन",

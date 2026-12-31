@@ -186,8 +186,8 @@
       "ccfiSource": "بورصة شنغهاي للشحن",
       "comtradeSource": "قاعدة الأمم المتحدة كومتريد، الجهة المبلغة 156",
       "sourceUnavailable": "المصدر غير متاح",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "غير متاح",
+      "policyPartial": "متدهور: {{count}}",
       "status": {
         "loading": "جارٍ التحميل",
         "available": "متاح",
@@ -5077,8 +5077,8 @@
     "features": {
       "orefSirens1": "تنبيهات الصواريخ والقذائف الإسرائيلية في الوقت الفعلي",
       "orefSirens2": "خريطة مناطق الإنذار مع تصنيف التهديدات",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "حسابات إخبارية منتقاة على X",
+      "xIntel2": "منشورات وروابط دائمة محدَّثة عبر API",
       "ukraineSirens1": "تنبيهات غارات جوية أوكرانية فورية حسب الأوبلاست",
       "ukraineSirens2": "خدمة كييف مع دعم التوقيت الصيفي وحماية الكشف عن عدم التحديث والخدمات المتوقفة"
     }

@@ -4912,8 +4912,8 @@
     "features": {
       "orefSirens1": "实时以色列导弹和火箭警报",
       "orefSirens2": "警报区域地图及威胁分类",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "精选 X 新闻账号",
+      "xIntel2": "通过 API 获取的最新帖文与固定链接",
       "ukraineSirens1": "实时按州乌克兰防空警报",
       "ukraineSirens2": "支持 DST 的基辅源，具有过期和上游冻结防护"
     }
