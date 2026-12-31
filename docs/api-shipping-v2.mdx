@@ -226,7 +226,7 @@ The `{subscriberId}` sub-routes below are hand-written edge handlers, not genera
 
 ### `GET /api/v2/shipping/webhooks/{subscriberId}`
 
-Status read for a single webhook. Returns the same record shape as in `GET /webhooks` (no `secret`) plus the delivery counters `failureCount`, `lastDeliveryAt`, and `lastDeliveryStatus` described under [Delivery worker](#delivery-worker). `404` if unknown, `403` if owned by a different API key.
+Status read for a single webhook. Returns the same record shape as in `GET /webhooks` (no `secret`) plus the delivery counters `failureCount`, `lastDeliveryAt`, and `lastDeliveryStatus` described under [Delivery worker](#delivery-worker). `404` if unknown, `403` if owned by a different API key, `503` if the webhook record cannot be read from storage (retry).
 
 ### `DELETE /api/v2/shipping/webhooks/{subscriberId}`
 
