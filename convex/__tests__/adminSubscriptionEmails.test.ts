@@ -156,6 +156,7 @@ describe("admin new-subscription email: conversion context", () => {
 
   test.each([
     { source: "perplexity", sourceName: undefined, connected: undefined, connectedName: undefined, expected: "Perplexity" },
+    { source: undefined, sourceName: undefined, connected: "chatgpt", connectedName: undefined, expected: "ChatGPT (connected client)" },
     { source: undefined, sourceName: undefined, connected: "cursor", connectedName: undefined, expected: "Cursor (connected client)" },
     { source: "other", sourceName: "Hermes Agent", connected: undefined, connectedName: undefined, expected: "Hermes Agent" },
     { source: undefined, sourceName: undefined, connected: "other", connectedName: "Muse", expected: "Muse (connected client)" },

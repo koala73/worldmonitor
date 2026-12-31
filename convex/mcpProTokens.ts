@@ -274,7 +274,8 @@ function isNonChatGptGrantRow(row: {
 /**
  * Returns whether the user has at least one active (non-revoked) MCP OAuth
  * grant issued to a non-ChatGPT client. Checkout can also ask for the source
- * of a sole eligible grant. Bounded to the active set (cap 5).
+ * of a sole eligible grant or a lone confirmed ChatGPT connection.
+ * Connected-client evidence never grants eligibility. Active set capped at 5.
  */
 export const hasNonChatGptMcpGrant = internalQuery({
   args: { userId: v.string(), includeClientSource: v.optional(v.boolean()) },
@@ -289,9 +290,14 @@ export const hasNonChatGptMcpGrant = internalQuery({
     const soleGrant = eligible.length === 1 ? eligible[0] : undefined;
     const storedSource = soleGrant ? normalizeAgentClientSource(soleGrant.clientSource) : undefined;
     const nameSource = soleGrant ? mcpGrantClientSource(soleGrant.name) : null;
-    const connectedClientSource = args.includeClientSource && soleGrant
-      ? (storedSource && storedSource !== "other" ? storedSource : nameSource ?? storedSource ?? null)
-      : null;
+    let connectedClientSource = null;
+    if (args.includeClientSource) {
+      if (soleGrant) {
+        connectedClientSource = storedSource && storedSource !== "other" ? storedSource : nameSource ?? storedSource;
+      } else if (active.length === 1 && active[0]?.isChatGpt === true) {
+        connectedClientSource = "chatgpt" as const;
+      }
+    }
     const connectedClientName = args.includeClientSource && soleGrant && connectedClientSource === "other"
       ? mcpGrantClientName(soleGrant.name)
       : null;
