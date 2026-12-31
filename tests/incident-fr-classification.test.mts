@@ -266,3 +266,67 @@ it('distinguishes future reopening language from confirmed recovery', () => {
     assert.equal(classify('Tempête à Nice : ' + actual).lifecycleSignal, 'resolved', actual);
   }
 });
+
+it('rejects future French trial dates with day numbers, quizzes, recaps, callouts, and memorials', () => {
+  for (const [title, summary] of [
+    ['Paris. Cyberattaque contre les francs-maçons : le hacker présumé sera jugé le 8 janvier prochain', 'Arrêté en novembre, un homme de 22 ans sera jugé en janvier.'],
+    ['Grenoble : blessé par balles après un refus d’obtempérer, l’automobiliste sera jugé le 16 février 2027', 'Blessé à l’épaule par des tirs policiers.'],
+    ['Le président du BHV sera jugé le 20 septembre 2027 pour travail dissimulé', 'Après la fermeture des BHV de Paris ce dimanche.'],
+    ['QUIZ - Avez-vous bien suivi l\'actualité en 2026 ?', 'Marquée par les canicules, les incendies et l\'attentat raciste dans les Yvelines.'],
+    ['Quiz. Canicule, sécurité routière, justice... Avez-vous bien suivi l\'année 2026 dans la Loire ?', 'De la fermeture de la station à un été caniculaire.'],
+    ['Cinéma : blockbuster, canicule... les Français ont davantage fréquenté les salles en 2026', 'Avec 180 millions d\'entrées en France.'],
+    ['Tempête Eric : trajets annulés, retards, galères de correspondances… Votre voyage en train est-il perturbé ? Racontez-nous', 'La tempête Eric entraîne des modifications.'],
+    ['Une panne d’électricité, des spectateurs bloqués : un spectacle rend hommage aux métiers de l’ombre du théâtre à La Garde', 'Fred Radix revient sur scène.'],
+    ['Un hommage rendu à Lunel-Viel pour la fillette décédée dans un accident de manège à La Grande-Motte', 'Un temps de recueillement sera organisé samedi.'],
+    ['Incendie de Crans-Montana : absence de certaines familles... Que sait-on de la cérémonie d\'hommage aux victimes ?', 'Une cérémonie de commémoration se tiendra le 1er janvier 2027.'],
+  ] as const) {
+    assert.equal(classify(title, summary).inclusion.included, false, title);
+  }
+  // Active emergencies targeting a ceremony or cinema, or reporting a fresh event today alongside a trial date, stay included.
+  assert.equal(classify('Incendie dans un cinéma à Lyon : 200 spectateurs évacués').inclusion.included, true);
+  assert.equal(classify('Alerte à la bombe lors d\'une cérémonie d\'hommage à Paris').inclusion.included, true);
+  assert.equal(classify('Fusillade à Paris ce matin : le suspect sera jugé le 8 janvier prochain').inclusion.included, true);
+});
+
+it('avoids false substring context tokens and resident-city pins in French reports', async () => {
+  const { geolocateReport } = await import('../server/worldmonitor/incidents/geolocate.ts');
+  const publishedAt = Date.UTC(2026, 11, 31);
+  const tgv = geolocateReport({
+    reportId: 'tgv-paris-toulon',
+    source: 'La Dépêche du Midi',
+    language: 'fr',
+    title: '"Toilettes inaccessibles", "le chauffeur est parti"... Le TGV part à 18 h de Paris, ses passagers arrivent à 6 h le lendemain à Toulon',
+    summary: 'Un TGV Paris-Toulon a été bloqué à cause d\'un problème technique entre Le Creusot et Mâcon, causant huit heures de retard pour ses 500 passagers.',
+    url: 'https://www.ladepeche.fr/test',
+    publishedAt,
+    ingestedAt: publishedAt,
+  });
+  assert.equal(tgv.countryCode, 'FR');
+  assert.equal(tgv.label, 'Paris');
+
+  const parisTx = geolocateReport({
+    reportId: 'paris-tx',
+    source: 'Local News',
+    language: 'en',
+    title: 'Severe storm knocks out power in Paris, TX',
+    summary: 'Northeast Texas crews respond across Lamar County.',
+    url: 'https://example.com/paris-tx',
+    publishedAt,
+    ingestedAt: publishedAt,
+  });
+  assert.equal(parisTx.countryCode, 'US');
+  assert.equal(parisTx.label, 'Paris, Texas');
+
+  const gex = geolocateReport({
+    reportId: 'ain-pays-de-gex',
+    source: 'Le Progrès',
+    language: 'fr',
+    title: 'Ain. Un jeune homme poignardé parce qu’il est Suisse ? Cinq jeunes écroués après une agression dans le Pays de Gex',
+    summary: 'Le 15 décembre dernier, à Saint-Genis-Pouilly, dans le pays de Gex, un jeune homme résidant à Genève avait été accosté dans une rue.',
+    url: 'https://www.leprogres.fr/test',
+    publishedAt,
+    ingestedAt: publishedAt,
+  });
+  assert.equal(gex.precision, 'unknown');
+  assert.notEqual(gex.countryCode, 'CH');
+});

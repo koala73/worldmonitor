@@ -54,7 +54,15 @@ const FRENCH_HISTORICAL_RE =
 
 const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/;
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
-const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
+const FRENCH_TRIAL_MONTH_RE = new RegExp(
+  String.raw`\bser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)\b`,
+);
+// Editorial quizzes, reader callouts, box-office recaps, and tribute ceremonies
+// (unless an attack/emergency targets the ceremony itself) are not live incidents.
+const FRENCH_NON_INCIDENT_TITLE_RE =
+  /(?:^\s*quiz\b|\bavez-vous bien suivi l'(?:actualite|annee)\b|\bracontez-nous\b|^(?:cinema|box-office)\s*:|\b(?:blockbuster|box-office)\b|\b(?:un )?spectacle rend hommage\b|^\s*un hommage(?: rendu)?\b)/;
+const FRENCH_MEMORIAL_CEREMONY_RE = /\bceremonie d'hommage\b/;
+const FRENCH_MEMORIAL_INCIDENT_RE = /\b(?:lors d'|pendant |vise(?:nt|e)? )(?:une |la )?ceremonie d'hommage\b/;
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
@@ -685,6 +693,13 @@ export function classifyReport(
       reportKind: 'historical_reference',
       reason: 'Retrospective or anniversary coverage rather than an active public-safety incident.',
     };
+  } else if (
+    !targetedLifecycle && (
+      FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
+      (FRENCH_MEMORIAL_CEREMONY_RE.test(title) && !FRENCH_MEMORIAL_INCIDENT_RE.test(title))
+    )
+  ) {
+    inclusion = { included: false, reportKind: 'unrelated', reason: 'Editorial quiz, callout, recap, or memorial rather than an active public-safety incident.' };
   } else if (DENIAL_RE.test(normText)) {
     inclusion = {
       included: true,
