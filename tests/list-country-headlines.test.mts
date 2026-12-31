@@ -590,7 +590,11 @@ describe('shared country headline index', () => {
     );
     assert.deepEqual(Object.keys(payload.countries), ['PW']);
     assert.equal(payload.countries.PW.items[0].title, 'Palau approves maritime surveillance funding');
-    assert.equal(indexes.size, 0, 'index write is deferred off the response path');
+    // Drain microtasks — background ranking must yield past the response's microtask chain.
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(indexes.size, 0, 'background ranking and index write yield past the response microtask chain');
+    assert.equal(commands.some(([verb]) => verb === 'SET'), false, 'SET has not started during response microtasks');
     assert.equal(background.length, 1);
     await Promise.all(background);
     assert.equal(indexes.size, 1, 'waitUntil completes full-catalog index publish');

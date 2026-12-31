@@ -182,7 +182,9 @@ export async function listCountryHeadlines(
       const remainingTerms = catalog.terms.filter(term => !requestedSet.has(term.code));
       const snapshotBase = { ...requested };
       waitUntil(
-        Promise.resolve().then(async () => {
+        // Yield a macrotask so the gateway's microtask chain can serialize and
+        // flush the HTTP response before ranking the remaining catalog countries.
+        new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
           const rest = remainingTerms.length > 0
             ? selectHeadlines(items, submittedLinks, remainingTerms)
             : {};
