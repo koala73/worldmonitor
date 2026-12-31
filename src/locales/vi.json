@@ -176,8 +176,8 @@
       "ccfiSource": "Sàn giao dịch vận tải biển Thượng Hải",
       "comtradeSource": "UN Comtrade, bên báo cáo 156",
       "sourceUnavailable": "Không có nguồn",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Không khả dụng",
+      "policyPartial": "Suy giảm: {{count}}",
       "status": {
         "loading": "Đang tải",
         "available": "Khả dụng",
@@ -4912,8 +4912,8 @@
     "features": {
       "orefSirens1": "Cảnh báo tên lửa và rocket Israel theo thời gian thực",
       "orefSirens2": "Lập bản đồ vùng còi với phân loại mối đe dọa",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Tài khoản tin tức X được tuyển chọn",
+      "xIntel2": "Bài đăng và liên kết cố định mới nhất qua API",
       "ukraineSirens1": "Cảnh báo không quân Ukraine theo từng vùng theo thời gian thực",
       "ukraineSirens2": "Nguồn cấp Kyiv có hỗ trợ DST với các bảo vệ dấu thời gian cũ và hạ nguồn đóng băng"
     }

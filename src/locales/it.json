@@ -180,8 +180,8 @@
       "ccfiSource": "Borsa marittima di Shanghai",
       "comtradeSource": "UN Comtrade, dichiarante 156",
       "sourceUnavailable": "Fonte non disponibile",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Non disponibile",
+      "policyPartial": "Degradato: {{count}}",
       "status": {
         "loading": "Caricamento",
         "available": "Disponibile",
@@ -4978,8 +4978,8 @@
     "features": {
       "orefSirens1": "Avvisi in tempo reale di missili e razzi israeliani",
       "orefSirens2": "Mappatura zone sirene con classificazione delle minacce",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Account di notizie X selezionati",
+      "xIntel2": "Post e permalink aggiornati via API",
       "ukraineSirens1": "Segnali d'allarme aereo ucraini in tempo reale per oblast",
       "ukraineSirens2": "Feed di Kyiv con consapevolezza dell'ora legale e protezioni contro il decadimento e il congelamento upstream"
     }

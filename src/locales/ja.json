@@ -176,8 +176,8 @@
       "ccfiSource": "上海航運取引所",
       "comtradeSource": "国連Comtrade（報告国156）",
       "sourceUnavailable": "出典不明",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "利用できません",
+      "policyPartial": "低下: {{count}}",
       "status": {
         "loading": "読み込み中",
         "available": "利用可能",
@@ -4912,8 +4912,8 @@
     "features": {
       "orefSirens1": "イスラエルのミサイル・ロケット警報をリアルタイム配信",
       "orefSirens2": "サイレンゾーンマッピングと脅威分類",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "厳選されたXのニュースアカウント",
+      "xIntel2": "APIで取得する最新の投稿とパーマリンク",
       "ukraineSirens1": "リアルタイム州別ウクライナ防空警報",
       "ukraineSirens2": "DST対応キーウ向けフィード（鮮度確認・アップストリーム凍結対策付き）"
     }
