@@ -3,7 +3,6 @@ import {
   prepareKeyword,
   tokenizeForMatch,
   withoutTokenizedPhrases,
-  type PreparedKeyword,
   type TokenizedTitle,
 } from './keyword-match';
 
@@ -13,12 +12,16 @@ export interface HotspotKeywords {
   ignorePhrases?: string[];
 }
 
-function countPreparedMatches(tokens: TokenizedTitle, keywords: readonly PreparedKeyword[]): number {
-  let count = 0;
-  for (const keyword of keywords) {
-    if (matchPreparedKeyword(tokens, keyword)) count++;
+function containsTokenSequence(haystack: readonly string[], needle: readonly string[]): boolean {
+  if (needle.length === 0 || haystack.length < needle.length) return false;
+  for (let i = 0; i <= haystack.length - needle.length; i++) {
+    let match = true;
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) { match = false; break; }
+    }
+    if (match) return true;
   }
-  return count;
+  return false;
 }
 
 /**
@@ -29,13 +32,34 @@ function countPreparedMatches(tokens: TokenizedTitle, keywords: readonly Prepare
  */
 export function hotspotKeywordCounter({ keywords = [], contextKeywords = [], ignorePhrases = [] }: HotspotKeywords): (tokens: TokenizedTitle) => number {
   const own = keywords.filter(keyword => !contextKeywords.includes(keyword)).map(prepareKeyword);
-  const context = contextKeywords.map(prepareKeyword);
+  const ownTokens = own.map(keyword => (keyword.phrase.length > 0 ? keyword.phrase : keyword.words));
+  const context = contextKeywords.map((keyword) => {
+    const prepared = prepareKeyword(keyword);
+    const tokens = prepared.phrase.length > 0 ? prepared.phrase : prepared.words;
+    const subsumedBy: number[] = [];
+    for (let i = 0; i < ownTokens.length; i++) {
+      if (containsTokenSequence(ownTokens[i]!, tokens)) subsumedBy.push(i);
+    }
+    return { prepared, subsumedBy };
+  });
   const ignored = ignorePhrases
     .map(phrase => tokenizeForMatch(phrase).ordered)
     .filter(parts => parts.length > 0);
   return (tokens) => {
     const effective = withoutTokenizedPhrases(tokens, ignored);
-    const count = countPreparedMatches(effective, own);
-    return count && count + countPreparedMatches(effective, context);
+    let count = 0;
+    let matchedOwn: Set<number> | null = null;
+    for (let i = 0; i < own.length; i++) {
+      if (matchPreparedKeyword(effective, own[i]!)) {
+        count++;
+        if (context.length > 0) (matchedOwn ??= new Set()).add(i);
+      }
+    }
+    if (count === 0) return 0;
+    for (const { prepared, subsumedBy } of context) {
+      if (subsumedBy.some(index => matchedOwn!.has(index))) continue;
+      if (matchPreparedKeyword(effective, prepared)) count++;
+    }
+    return count;
   };
 }

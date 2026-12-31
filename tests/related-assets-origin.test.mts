@@ -42,6 +42,12 @@ test('a story that names a hotspot place keeps its nearby assets', async () => {
   assert.equal(await originFor('Drones spotted over U.K. airbase'), 'London');
   assert.equal(await originFor('Sudan and South Sudan reopen oil pipeline'), 'Sudan Civil War');
   assert.equal(await originFor('U.S. Sudan pipeline sanctions target military leaders'), 'Sudan Civil War');
+  assert.equal(await originFor('Fighting spreads south. Sudan shuts oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('Fighting spreads south \u2014 Sudan shuts oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('Fighting spreads south \u2013 Sudan shuts oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('US Senate reviews London UK nuclear safety'), 'London');
+  assert.equal(await originFor('President Xi reviews London UK nuclear safety'), 'London');
+  assert.equal(await originFor('Kim Jong Un threatens London UK nuclear plant'), 'London');
 });
 
 test('ignored phrases do not place a story at a hotspot or conflict zone', async () => {

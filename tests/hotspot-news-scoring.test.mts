@@ -58,13 +58,14 @@ describe('hotspot news scoring', () => {
   it('keeps scoring people and groups that belong to the hotspot', () => {
     assert.equal(count('sanaa', 'Coalition intercepts two missiles launched by Houthis'), 1);
     assert.equal(count('dc', 'Trump signs sanctions bill'), 1);
-    assert.equal(count('dc', 'US Senate votes on sanctions'), 2);
-    assert.equal(count('dc', 'U.S. Supreme Court rules on tariffs'), 2);
+    assert.equal(count('dc', 'US Senate votes on sanctions'), 1);
+    assert.equal(count('dc', 'U.S. Supreme Court rules on tariffs'), 1);
+    assert.equal(count('dc', 'White House urges Senate to pass bill'), 2);
     assert.equal(count('pyongyang', 'North Korean military launches missiles'), 2);
-    assert.equal(count('pyongyang', 'Kim Jong Un oversees missile test'), 2);
-    assert.equal(count('pyongyang', 'Kim Yo Jong warns South Korea'), 2);
+    assert.equal(count('pyongyang', 'Kim Jong Un oversees missile test'), 1);
+    assert.equal(count('pyongyang', 'Kim Yo Jong warns South Korea'), 1);
     assert.equal(count('beijing', 'Xi Jinping meets officials'), 2);
-    assert.equal(count('beijing', 'President Xi speaks at summit'), 2);
+    assert.equal(count('beijing', 'President Xi speaks at summit'), 1);
     assert.equal(count('sahel', 'Niger junta expels French forces'), 2);
     assert.equal(count('london', 'Drones spotted over U.K. airbase'), 1);
     assert.deepEqual(scoredByNews('Drones spotted over U.K. airbase'), ['london']);
