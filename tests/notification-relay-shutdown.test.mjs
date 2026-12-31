@@ -146,6 +146,18 @@ test('a settings flush that could not be re-queued goes back on the queue at SIG
   assert.deepEqual(queue, [flush]);
 });
 
+test('SIGTERM while a settings flush is being re-queued queues it once and pops nothing more', async () => {
+  const flush = JSON.stringify({ eventType: 'flush_quiet_held', userId: 'u0', variant: 'full' });
+  const world = {
+    rules: [rule('u0')], queue: [event('next'), flush], held: { 'digest:quiet-held:u0:full': [event('held')] },
+    claimed: { 'digest:quiet-held-drain:u0:full': 'other-relay' }, failedPushes: 1, pushMs: 200,
+  };
+  const { sent, popped, queue } = await runRelay(world, once('requeued'));
+  assert.equal(popped, 1);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(queue, [flush, event('next')]);
+});
+
 test('Railway runs node directly', () => {
   // Under `npm run`, npm signals its shell, which dies without passing SIGTERM to node.
   const services = JSON.parse(readFileSync(file('../scripts/railway-services.json'), 'utf8'));

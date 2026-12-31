@@ -12,7 +12,7 @@ Module._load = function (request, ...rest) {
 
 const {
   queue = [], held = {}, rules = [], popMs = 0, sendMs = 20, firstSendMs = sendMs, pollEveryMs = 0,
-  channels = 'up', lateClaim = false, claimed = {}, failedPushes = 0,
+  channels = 'up', lateClaim = false, claimed = {}, failedPushes = 0, pushMs = 0,
 } = JSON.parse(process.env.RELAY_WORLD);
 
 // The shutdown bounds are tens of seconds: run them, and only them, 100 times faster.
@@ -97,6 +97,7 @@ globalThis.fetch = async (input, init) => {
       say('popped');
       await wait(popMs);
     }
+    if (body[0] === 'LPUSH') await wait(pushMs);
     if (body[0] === 'LPUSH' && channels.startsWith('late')) await wait(100);
     if (body[0] === 'RPOP' && !result) {
       say('idle');

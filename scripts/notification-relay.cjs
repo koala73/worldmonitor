@@ -3933,7 +3933,10 @@ async function subscribe() {
 
       if (pendingFlushes.size && nowMs - lastFlushRetryMs >= PENDING_FLUSH_RETRY_MS) {
         lastFlushRetryMs = nowMs;
-        await requeuePendingFlushes();
+        // SIGTERM waits for this too, and nothing more is popped after it.
+        eventInProgress = requeuePendingFlushes();
+        await eventInProgress;
+        if (shuttingDown) break;
       }
 
       eventInProgress = deliverNextEvent(pollNumber++);
