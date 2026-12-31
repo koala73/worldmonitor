@@ -4910,7 +4910,7 @@
     "proBadge": "PRO",
     "preflightProUnavailable": "PRO агент за уиджети недостъпен. Провери PRO_WIDGET_KEY на сървъра.",
     "preflightInvalidProKey": "PRO ключ отхвърлен. Актуализирай wm-pro-key и презареди.",
-    "preflightProSubscriptionRequired": "Wymagana subskrypcja Pro. Ако щe си модернизирал, опресни страницата; в противен случай се свържи със поддръжка.",
+    "preflightProSubscriptionRequired": "Wymagana subskrypcja Pro. Ако ще си модернизирал, опресни страницата; в противен случай се свържи със поддръжка.",
     "preflightProRequired": "Wymagana subskrypcja Pro, aby korzystać z Widget Builder. Uaktualnij, aby odblokować.",
     "examples": {
       "oilGold": "Pokaż mi dzisiejszą cenę ropy naftowej w stosunku do złota",
