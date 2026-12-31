@@ -40,6 +40,9 @@ async function measureSharedPanelControls(page: Page) {
     const fdiFilters = document.createElement('div');
     fdiFilters.className = 'fdi-filters fdi-filters-open';
 
+    const fdiFilters = document.createElement('div');
+    fdiFilters.className = 'fdi-filters fdi-filters-open';
+
     const selectEl = document.createElement('select');
     selectEl.className = 'panel-select fdi-filter';
     selectEl.setAttribute('aria-label', 'Filter probe');
@@ -47,6 +50,16 @@ async function measureSharedPanelControls(page: Page) {
     opt.value = 'all';
     opt.textContent = 'All Sectors';
     selectEl.appendChild(opt);
+
+    const selectEl2 = document.createElement('select');
+    selectEl2.className = 'panel-select fdi-filter';
+    selectEl2.setAttribute('aria-label', 'Filter probe 2');
+    const opt2 = document.createElement('option');
+    opt2.value = 'all';
+    opt2.textContent = 'All Countries';
+    selectEl2.appendChild(opt2);
+
+    fdiFilters.append(selectEl, selectEl2);
 
     const selectEl2 = document.createElement('select');
     selectEl2.className = 'panel-select fdi-filter';
@@ -88,15 +101,18 @@ async function measureSharedPanelControls(page: Page) {
         height: rect.height,
         width: rect.width,
         right: rect.right,
+        right: rect.right,
         fontSize: Number.parseFloat(style.fontSize),
       };
     };
 
     const panelRect = probePanel.getBoundingClientRect();
+    const panelRect = probePanel.getBoundingClientRect();
     const result = {
       tab: measure(tab),
       filter: measure(filterBtn),
       select: measure(selectEl),
+      select2: measure(selectEl2),
       select2: measure(selectEl2),
       input: measure(inputEl),
       textarea: measure(textareaEl),
