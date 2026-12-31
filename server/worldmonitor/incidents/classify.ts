@@ -54,16 +54,34 @@ const FRENCH_HISTORICAL_RE =
 
 const FRENCH_MONTH = /(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/;
 const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.source}\s+((?:19|20)\d{2})\b`);
-const FRENCH_TRIAL_MONTH_RE = new RegExp(String.raw`\bser(?:a|ont) jugee?s? en ${FRENCH_MONTH.source}\b`);
+const FRENCH_TRIAL_MONTH_RE = new RegExp(
+  String.raw`\bser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)\b`,
+);
+// Editorial quizzes, reader callouts, and theater tribute reviews are not live incidents.
+const FRENCH_NON_INCIDENT_TITLE_RE =
+  /(?:^\s*quiz\b|\bavez-vous bien suivi l'(?:actualite|annee)\b|\bracontez-nous\b|\b(?:un )?spectacle rend hommage\b)/;
+// Cinema/box-office recaps are excluded only when the headline contains no live emergency
+// outside a film-plot description ("un blockbuster sur une prise d'otage").
+const FRENCH_CINEMA_RECAP_RE = /(?:^(?:cinema|box-office)\s*:|\b(?:blockbuster|box-office)\b)/;
+const FRENCH_FILM_PLOT_RE =
+  /\b(?:film|blockbuster|documentaire|serie|thriller|polar|drame|biopic) (?:sur|consacre a|racontant|inspire d[e']|autour d[e']) (?:un |une |des |le |la |l'|les )(?:(?!(?:finit|tourne|vire|eclate|declenche|interrompue?|perturbee?|provoque|cause|fait|laisse|mene|en|a|au|aux|dans|pendant|lors|sous|apres|par|avec|pour|face|suite|malgre|de|du|des|d')\b)[a-z'-]+ ){0,2}(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|attaque(?: au couteau)?|coups? de couteau|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|agression)\b/g;
+const FRENCH_LIVE_EMERGENCY_TITLE_RE =
+  /\b(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|coups? de couteau|a l'arme blanche|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|evacuee?s?|blesses?|morts?|tuee?s?|poignardee?s?|agressee?s?)\b/;
+// Memorials and tributes are excluded unless a live emergency targets or interrupts the tribute itself.
+const FRENCH_TRIBUTE_RE = /(?:^\s*un hommage(?: rendu)?\b|\bceremonie d'hommage\b)/;
+const FRENCH_TRIBUTE_EMERGENCY_RE =
+  /\b(?:interrompue? par|perturbee? par|eclate|vise(?:nt|e)?|frappe(?:nt|e)?)\b|\b(?:alerte a la bombe|colis suspect|fuite de gaz|fuite chimique|effondrement|evacuation|evacuee?s?|en flammes|hospitalisee?s?)\b|\b(?:fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|coups? de couteau|a l'arme blanche|attentat|braquage|prise d'otage|explosion|incendie)\b.{0,30}\b(?:lors d'|au cours d'|pendant |en marge d'|a (?:la |l')?)(?:une |la )?(?:ceremonie d')?hommage\b/;
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
+const EVENT_ACTION_RE =
+  /\b(?:(?:ouvre|ouvrent|(?:a|ont) ouvert) le feu|(?:tire|tirent|(?:a|ont) tire) (?:des coups de feu|au fusil|sur [a-z'-]+)|(?:poignarde|a poignarde|ont poignarde) (?:un|une|des|le|la|les) [a-z'-]+)\b/;
 // Allow a place with an optional article, without skipping an announcement clause.
 const PLACE_RE = /(?:(?:le|la|les) )?[a-z][a-z'-]*/;
 const EVENT_PLACE = `(?: (?:a|au|aux|en) ${PLACE_RE.source})?`;
 const RECENT_EVENT_RE = new RegExp(
-  `${EVENT_NOUN_RE.source}${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
-  `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:une? |des |l')?${EVENT_NOUN_RE.source}`,
+  `(?:${EVENT_NOUN_RE.source}|${EVENT_ACTION_RE.source})${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
+  `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:(?:une? |des |l')?${EVENT_NOUN_RE.source}|(?:[a-z'-]+ ){0,2}${EVENT_ACTION_RE.source})`,
 );
 const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
 const SERVICE_CLOSURE_RE = new RegExp(
@@ -685,6 +703,16 @@ export function classifyReport(
       reportKind: 'historical_reference',
       reason: 'Retrospective or anniversary coverage rather than an active public-safety incident.',
     };
+  } else if (
+    !targetedLifecycle && (
+      FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
+      (FRENCH_CINEMA_RECAP_RE.test(title) &&
+        !FRENCH_LIVE_EMERGENCY_TITLE_RE.test(title.replace(FRENCH_FILM_PLOT_RE, ' ')) &&
+        !hasHumanImpact(impact)) ||
+      (FRENCH_TRIBUTE_RE.test(title) && !FRENCH_TRIBUTE_EMERGENCY_RE.test(title))
+    )
+  ) {
+    inclusion = { included: false, reportKind: 'unrelated', reason: 'Editorial quiz, callout, recap, or memorial rather than an active public-safety incident.' };
   } else if (DENIAL_RE.test(normText)) {
     inclusion = {
       included: true,
