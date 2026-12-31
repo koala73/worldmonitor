@@ -118,16 +118,16 @@ Free 与未登录的仪表盘用户在信息流增强上仍可使用常规的关
 | 端点 | 限制 | 窗口 | 范围 |
 |----------|-------|--------|-------|
 | `POST /api/oauth/register` | 5 | 60 秒 | 按 IP |
-| `POST /api/oauth/authorize`（同意页提交） | 10 | 60 秒 | 按 IP |
-| `POST /api/oauth/token` | 10 | 60 秒 | 按凭证 / 客户端 / IP 兜底 |
+| `POST /api/oauth/authorize`（同意页与提交） | 10 | 60 秒 | 按 IP |
+| `POST /api/oauth/token` | 10（`jwt-bearer` 为 120） | 60 秒 | 按 IP |
 
 与 `api/oauth/register.js`、`api/oauth/authorize.js` 和 `api/oauth/token.ts` 中的实现保持一致。
 
-对于 `/api/oauth/token`，限流器键在 `client_credentials` 下为 `client_secret` 哈希，其次为 `client_id`（若存在），仅当两个凭证标识均不可用时才回退到调用方 IP。
+对于 `/api/oauth/token`，所有授权类型的限流器键都是调用方 IP。请求中的 `client_secret` 或 `client_id` 不会获得独立额度。[Enterprise Managed Auth](/zh/api-oauth#enterprise-managed-auth) 交换（`jwt-bearer`）使用单独的按 IP 额度（每 60 秒 120 次），断言验证通过后每位成员另限每 60 秒 10 次。
 
-三种授权类型（`authorization_code`、`refresh_token`、`client_credentials`）在 Upstash 限流器未配置或抛错时均 **失败开放**。令牌持久化在 Redis 存储不可用时仍会失败关闭；仅因限流器超时而返回 503 会在管道路径仍可用时中断 MCP 客户端握手。`client_credentials` 仍以运营方环境密钥允许列表作为第二道门。降级可观测：有界/去重的 `[rate-limit] redis-error` 日志与 Sentry 捕获、响应上的 `X-RateLimit-Mode: degraded`（已列入 `Access-Control-Expose-Headers`，跨域 JS 可读）、以及用量 `reason` 为 `rate_limit_degraded`。真正耗尽额度时仍返回 HTTP **429** `rate_limit_exceeded`。
+所有授权类型（`authorization_code`、`refresh_token`、`client_credentials`、`jwt-bearer`）在 Upstash 限流器未配置或抛错时均 **失败开放**。令牌持久化在 Redis 存储不可用时仍会失败关闭；仅因限流器超时而返回 503 会在管道路径仍可用时中断 MCP 客户端握手。`client_credentials` 仍以运营方环境密钥允许列表作为第二道门。降级可观测：有界/去重的 `[rate-limit] redis-error` 日志与 Sentry 捕获、响应上的 `X-RateLimit-Mode: degraded`（已列入 `Access-Control-Expose-Headers`，跨域 JS 可读）、以及用量 `reason` 为 `rate_limit_degraded`。真正耗尽额度时仍返回 HTTP **429** `rate_limit_exceeded`。
 
-在 OAuth 流程中超过以上任一限制都会导致 MCP 客户端连接握手失败 — 请等待 60 秒后重试。
+在 OAuth 流程中超过以上任一限制都会导致 MCP 客户端连接握手失败。429 响应携带 `Retry-After`（增量秒数，至少为 1）、`RateLimit` 头字段以及 `Cache-Control: no-store`。请等待该时长后重试。唯一例外是 Enterprise Managed Auth 的按成员限制：其 429 不带 `Retry-After` 或 `RateLimit` 字段，请等待 60 秒。
 
 ## 提供方代理
 

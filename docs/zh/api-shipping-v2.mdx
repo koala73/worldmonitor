@@ -157,7 +157,7 @@ GET /api/v2/shipping/route-intelligence?fromIso2=AE&toIso2=NL&cargoType=tanker&h
 
 ### `GET /api/v2/shipping/webhooks/{subscriberId}`
 
-单个 webhook 的状态读取。返回与 `GET /webhooks` 相同的记录结构（不含 `secret`），另加下文“投递 worker”一节说明的投递计数器 `failureCount`、`lastDeliveryAt` 和 `lastDeliveryStatus`。未知则返回 `404`，由其他 API 密钥拥有则返回 `403`。
+单个 webhook 的状态读取。返回与 `GET /webhooks` 相同的记录结构（不含 `secret`），另加下文“投递 worker”一节说明的投递计数器 `failureCount`、`lastDeliveryAt` 和 `lastDeliveryStatus`。未知则返回 `404`，由其他 API 密钥拥有则返回 `403`，无法从存储读取 webhook 记录则返回 `503`（请重试）。
 
 ### `POST /api/v2/shipping/webhooks/{subscriberId}/rotate-secret`
 
