@@ -11,7 +11,9 @@ const BASE = {
 const ROUTES = [
   { name: "list-country-headlines", p95: 2110.74 },
   { name: "search-claim-headlines", p95: 2240.35 },
-  { name: "list-feed-digest", p95: 5246.41 },
+  // Excludes internal warmer pings (api-key/anon with the truncated warmer UA and Accept-Language: *)
+  // while keeping real wms_ session-token readers in ok and p95_ms.
+  { name: "list-feed-digest", p95: 865.90 },
   { name: "list-media-perspective", p95: null }, // Only 46 HTTP 200s in the baseline.
 ];
 const MIN_OK = 100;
@@ -31,8 +33,9 @@ const ROUTE_QUERY = `['wm_api_usage']
 | where event_type == "request" and execution_plane == "vercel-edge"
 | where host in ("api.worldmonitor.app", "www.worldmonitor.app")
 | where route in (${ROUTES.map(({ name }) => `"/api/news/v1/${name}"`).join(", ")})
-| summarize requests = count(), ok = countif(status == 200), failed = countif(status >= 500 and status < 600),
-    p95_ms = percentileif(duration_ms, 95, status == 200) by route`;
+| extend digest_warmer = route == "/api/news/v1/list-feed-digest" and origin_kind == "api-key" and auth_kind == "anon" and accept_language == "*" and user_agent == "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+| summarize requests = count(), ok = countif(status == 200 and not(digest_warmer)), failed = countif(status >= 500 and status < 600),
+    p95_ms = percentileif(duration_ms, 95, status == 200 and not(digest_warmer)) by route`;
 
 const LATENCY = { id: "p95", label: "Route p95 above +10%", severity: "red" } as const;
 const ERRORS = { id: "5xx", label: "News route 5xx", severity: "amber" } as const;
@@ -173,7 +176,7 @@ async function evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
         title: "News routes · HTTP 200 p95 vs baseline (+10% limit)",
         headers: ["Route", "200s", "p95 ms", "5xx/all"],
         rows: table,
-        note: `At least ${MIN_OK} HTTP 200s per route. Media perspective had only 46 at baseline.`,
+        note: `At least ${MIN_OK} HTTP 200s per route. Digest p95 excludes internal warmer rebuilds; media perspective had only 46 at baseline.`,
       },
     ],
   };

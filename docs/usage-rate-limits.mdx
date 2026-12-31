@@ -139,16 +139,16 @@ The 200 ceiling is four full 50-symbol Pro watchlist hydrations. Cached repeats 
 | Endpoint | Limit | Window | Scope |
 |----------|-------|--------|-------|
 | `POST /api/oauth/register` | 5 | 60 s | Per IP |
-| `POST /api/oauth/authorize` (consent submit) | 10 | 60 s | Per IP |
-| `POST /api/oauth/token` | 10 | 60 s | Per credential / client / IP fallback |
+| `POST /api/oauth/authorize` (consent page and submit) | 10 | 60 s | Per IP |
+| `POST /api/oauth/token` | 10 (120 for `jwt-bearer`) | 60 s | Per IP |
 
 Matches the implementations in `api/oauth/register.js`, `api/oauth/authorize.js`, and `api/oauth/token.ts`.
 
-For `/api/oauth/token`, the limiter key is `client_secret` hash for `client_credentials`, then `client_id` when present, and only falls back to caller IP when neither credential identifier is available.
+For `/api/oauth/token`, the limiter key is the caller IP for every grant type. A `client_secret` or `client_id` in the request never selects its own budget. [Enterprise Managed Auth](/api-oauth#enterprise-managed-auth) exchanges (`jwt-bearer`) have a separate per-IP budget of 120 per 60 s, plus 10 per 60 s per member once the assertion is verified.
 
-All three grant types (`authorization_code`, `refresh_token`, `client_credentials`) **fail open** when the Upstash limiter is unconfigured or throws. Token persistence still fails closed when Redis storage is down; a limiter-only 503 would abort MCP client handshakes during an SDK timeout even when the pipeline path still works. `client_credentials` keeps the operator env-key allowlist as a second gate. Degradation is observable: a bounded/deduplicated `[rate-limit] redis-error` log and Sentry capture, `X-RateLimit-Mode: degraded` on the response (listed in `Access-Control-Expose-Headers` so cross-origin JS can read it), and a usage `reason` of `rate_limit_degraded`. Genuine budget exhaustion remains HTTP **429** `rate_limit_exceeded`.
+All grant types (`authorization_code`, `refresh_token`, `client_credentials`, `jwt-bearer`) **fail open** when the Upstash limiter is unconfigured or throws. Token persistence still fails closed when Redis storage is down; a limiter-only 503 would abort MCP client handshakes during an SDK timeout even when the pipeline path still works. `client_credentials` keeps the operator env-key allowlist as a second gate. Degradation is observable: a bounded/deduplicated `[rate-limit] redis-error` log and Sentry capture, `X-RateLimit-Mode: degraded` on the response (listed in `Access-Control-Expose-Headers` so cross-origin JS can read it), and a usage `reason` of `rate_limit_degraded`. Genuine budget exhaustion remains HTTP **429** `rate_limit_exceeded`.
 
-Exceeding any of these during the OAuth flow will cause the MCP client to fail the connection handshake — wait 60 s and retry.
+Exceeding any of these during the OAuth flow will cause the MCP client to fail the connection handshake. The 429 carries `Retry-After` (delta-seconds, at least 1) and the `RateLimit` header fields, plus `Cache-Control: no-store`. Wait that long before retrying. The exception is the Enterprise Managed Auth per-member limit: its 429 has no `Retry-After` or `RateLimit` fields, so wait 60 s.
 
 ## Provider proxies
 
