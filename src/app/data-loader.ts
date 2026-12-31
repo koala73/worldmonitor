@@ -53,7 +53,6 @@ import {
   type DigestPersistenceEnvelope,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
-import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch, type PreparedKeyword } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
 import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
@@ -381,17 +380,6 @@ const HYDRATION_TIER_FOUR = new Set([
   'crossSourceSignals',
 ]);
 const HYDRATION_TIERS: HydrationTier[] = [1, 2, 3, 4];
-
-interface FlashTarget {
-  lat: number;
-  lon: number;
-  /** Prepared once, because every headline is matched against every target. */
-  keywords: PreparedKeyword[];
-}
-
-function prepareFlashKeywords(keywords: string[] = []): PreparedKeyword[] {
-  return keywords.map(keyword => keyword.trim().toLowerCase()).filter(keyword => keyword.length >= 3).map(prepareKeyword);
-}
 
 type NewsClusteringProfilePath = 'hybrid' | 'analysis-worker';
 
@@ -2073,35 +2061,6 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  private flashTargetsPromise: Promise<FlashTarget[]> | null = null;
-
-  private getFlashTargets(): Promise<FlashTarget[]> {
-    if (!this.flashTargetsPromise) {
-      this.flashTargetsPromise = import('@/config/geo').then(({ INTEL_HOTSPOTS, CONFLICT_ZONES }) => [
-        ...INTEL_HOTSPOTS.map(({ lat, lon, keywords }) => ({ lat, lon, keywords: prepareFlashKeywords(keywords) })),
-        ...CONFLICT_ZONES.map(({ center, keywords }) => ({ lat: center[1], lon: center[0], keywords: prepareFlashKeywords(keywords) })),
-      ]).catch((err) => {
-        this.flashTargetsPromise = null;
-        throw err;
-      });
-    }
-    return this.flashTargetsPromise;
-  }
-
-  private findFlashLocation(title: string, targets: FlashTarget[]): { lat: number; lon: number } | null {
-    const tokens = tokenizeForMatch(title);
-    let bestMatch: { lat: number; lon: number; matches: number } | null = null;
-
-    for (const { lat, lon, keywords } of targets) {
-      const matches = keywords.filter(keyword => matchPreparedKeyword(tokens, keyword)).length;
-      if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
-        bestMatch = { lat, lon, matches };
-      }
-    }
-
-    return bestMatch;
-  }
-
   private flashMapForNews(items: NewsItem[]): void {
     if (!this.ctx.map || !this.ctx.initialLoadComplete) return;
     if (!getAiFlowSettings().mapNewsFlash) return;
@@ -2124,14 +2083,14 @@ export class DataLoaderManager implements AppModule {
     }
     if (candidates.length === 0) return;
 
-    void this.getFlashTargets()
-      .then((targets) => {
+    void import('@/services/news-map-flash')
+      .then(({ findFlashLocation }) => {
         if (this.ctx.isDestroyed || !this.ctx.map || !getAiFlowSettings().mapNewsFlash) return;
         const flashNow = Date.now();
         for (const { item, cacheKey } of candidates) {
           const lastSeen = this.mapFlashCache.get(cacheKey);
           if (lastSeen && flashNow - lastSeen < this.MAP_FLASH_COOLDOWN_MS) continue;
-          const location = this.findFlashLocation(item.title, targets);
+          const location = findFlashLocation(item);
           if (!location) continue;
           this.ctx.map.flashLocation(location.lat, location.lon);
           this.mapFlashCache.set(cacheKey, flashNow);

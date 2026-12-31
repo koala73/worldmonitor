@@ -232,14 +232,15 @@ function isConfirmedPublisherCredit(tail, publisher) {
     && OUTLET_NAME_WORD_RE.test(normalizedTail);
 }
 
-function isQuestionHeadline(text, publisher) {
-  let body = text.trim();
-  const credit = TRAILING_CREDIT_RE.exec(body);
+export function withoutPublisherCredit(text, publisher) {
+  const body = text.trim();
+  // Keep the credit scan bounded even for untruncated feed titles.
+  const start = Math.max(0, body.length - MAX_TITLE_CHARS);
+  const credit = TRAILING_CREDIT_RE.exec(body.slice(start));
   if (credit && isConfirmedPublisherCredit(credit[1], publisher)) {
-    const prefix = body.slice(0, credit.index).trim();
-    if (prefix) body = prefix;
+    return body.slice(0, start + credit.index).trim() || body;
   }
-  return QUESTION_END_RE.test(body);
+  return body;
 }
 
 function hasOpinionUrlSegment(link) {
@@ -269,7 +270,7 @@ export function isNonEventAlertHeadline(title, link, publisher) {
   if (COVERAGE_INDEX_RE.some((re) => re.test(text))) return true;
   if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
   if (OPINION_PREFIX_RE.test(text)) return true;
-  if (isQuestionHeadline(text, publisher)) return true;
+  if (QUESTION_END_RE.test(withoutPublisherCredit(text, publisher))) return true;
   if (hasRetrospectivePrefix(text)) return true;
   if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;

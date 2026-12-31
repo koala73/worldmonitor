@@ -1,5 +1,6 @@
 import type { ClusteredEvent, RelatedAsset, AssetType, RelatedAssetContext, NuclearFacility } from '@/types';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
+import type { HotspotKeywords } from '../../shared/hotspot-news';
 import {
   INTEL_HOTSPOTS,
   CONFLICT_ZONES,
@@ -188,12 +189,10 @@ function countKeywordMatches(titles: string[], keywords: string[]): number {
   }, 0);
 }
 
-// Hotspot keywords mix place names with subjects reported worldwide; a subject
-// alone must not place a story at that hotspot.
-const NON_GEOGRAPHIC_KEYWORDS = new Set(['ai', 'artificial intelligence', 'tech layoffs', 'oil', 'energy', 'lng']);
-
-function countPlaceMatches(titles: string[], keywords: string[]): number {
-  return countKeywordMatches(titles, keywords.filter(keyword => !NON_GEOGRAPHIC_KEYWORDS.has(keyword)));
+// Keywords mix place names with subjects reported worldwide; a subject alone
+// must not place a story there.
+function namesPlace(titles: string[], { keywords = [], contextKeywords = [] }: HotspotKeywords): boolean {
+  return countKeywordMatches(titles, keywords.filter(keyword => !contextKeywords.includes(keyword))) > 0;
 }
 
 function inferOrigin(titles: string[]): AssetOrigin | null {
@@ -202,7 +201,7 @@ function inferOrigin(titles: string[]): AssetOrigin | null {
     lat: hotspot.lat,
     lon: hotspot.lon,
     score: countKeywordMatches(titles, hotspot.keywords),
-    placed: countPlaceMatches(titles, hotspot.keywords) > 0,
+    placed: namesPlace(titles, hotspot),
   })).filter(candidate => candidate.placed);
 
   const conflictCandidates = CONFLICT_ZONES.map((conflict) => ({
@@ -210,7 +209,7 @@ function inferOrigin(titles: string[]): AssetOrigin | null {
     lat: conflict.center[1],
     lon: conflict.center[0],
     score: countKeywordMatches(titles, conflict.keywords ?? []),
-    placed: countPlaceMatches(titles, conflict.keywords ?? []) > 0,
+    placed: namesPlace(titles, conflict),
   })).filter(candidate => candidate.placed);
 
   const allCandidates = [...hotspotCandidates, ...conflictCandidates];

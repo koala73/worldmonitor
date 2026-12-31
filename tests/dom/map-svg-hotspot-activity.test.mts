@@ -48,6 +48,14 @@ describe('phone map hotspot activity', () => {
     ]);
   });
 
+  it('counts a topic word only beside a keyword that belongs to the hotspot', () => {
+    const border = { ...hotspot('border', ['pakistan', 'airstrike']), contextKeywords: ['airstrike'] };
+    updateActivity([border], [item('US airstrikes on Cuba', 1, true), item('Pope urges talks after airstrikes', 1)]);
+    expect([border.level, border.activity, border.hasBreaking]).toEqual(['low', 'monitoring', false]);
+    updateActivity([border], [item('Airstrike in Pakistan')]);
+    expect([border.level, border.activity]).toEqual(['elevated', 'elevated']);
+  });
+
   it('does not repeat text work for every headline and hotspot pair', () => {
     const news = Array.from({ length: 40 }, (_, index) => item(`Headline number ${index}`));
     const normalize = vi.spyOn(String.prototype, 'normalize');
