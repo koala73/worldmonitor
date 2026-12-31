@@ -200,6 +200,43 @@ input.panel-input {
   cursor: not-allowed;
 }
 
+/* Fulfill the touch-override contract for shared panel tabs, filter chips,
+   selects, and inputs on coarse-pointer devices and prevent iOS Safari
+   focus auto-zoom on narrow viewports. */
+@media (pointer: coarse) {
+  .panel-tab {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .panel-filter {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .panel-select,
+  input.panel-input {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .panel-select {
+    padding: 8px 28px 8px 10px;
+  }
+
+  input.panel-input {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 768px) {
+  .panel-select,
+  .panel-input {
+    font-size: var(--fs-xl);
+  }
+}
+
+
 /* ----------------------------------------------------------
    Panel stat tiles
    A repeated cell of one figure and its label that sums up a panel.
@@ -2027,6 +2064,26 @@ input.panel-input {
   transition: all 0.15s;
   white-space: nowrap;
 }
+
+@media (pointer: coarse) {
+  .fdi-filter-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .fdi-sort {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 768px) {
+  .fdi-filter {
+    max-width: none;
+    flex: 1 1 140px;
+  }
+}
+
 
 .fdi-sort:hover {
   border-color: var(--text-faint);

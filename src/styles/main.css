@@ -30352,15 +30352,15 @@ body.map-width-resizing {
   }
 
   #panelsGrid .panel {
-    scroll-margin-top: 140px;
+    scroll-margin-top: 152px;
   }
 
   .mobile-panel-nav-chip {
     flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
-    padding: 4px 14px;
+    min-height: 44px;
+    padding: 8px 14px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--surface);

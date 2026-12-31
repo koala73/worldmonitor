@@ -1,0 +1,144 @@
+﻿import { expect, test, type Page } from '@playwright/test';
+
+async function openDashboard(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    localStorage.setItem('wm-layer-warning-dismissed', 'true');
+    localStorage.setItem('worldmonitor-mission-preset-dismissed-v1', '1');
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.locator('#panelsGrid').waitFor({ timeout: 20000 });
+}
+
+async function measureSharedPanelControls(page: Page) {
+  return page.evaluate(() => {
+    const grid = document.getElementById('panelsGrid');
+    if (!grid) throw new Error('#panelsGrid not found');
+
+    const probePanel = document.createElement('section');
+    probePanel.className = 'panel';
+    probePanel.dataset.panel = 'touch-probe';
+
+    const content = document.createElement('div');
+    content.className = 'panel-content';
+
+    const tabs = document.createElement('div');
+    tabs.className = 'panel-tabs';
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'panel-tab active';
+    tab.textContent = 'Overview';
+    tabs.appendChild(tab);
+
+    const filters = document.createElement('div');
+    filters.className = 'panel-filters';
+    const filterBtn = document.createElement('button');
+    filterBtn.type = 'button';
+    filterBtn.className = 'panel-filter active';
+    filterBtn.textContent = 'All';
+    filters.appendChild(filterBtn);
+
+    const selectEl = document.createElement('select');
+    selectEl.className = 'panel-select fdi-filter';
+    selectEl.setAttribute('aria-label', 'Filter probe');
+    const opt = document.createElement('option');
+    opt.value = 'all';
+    opt.textContent = 'All Sectors';
+    selectEl.appendChild(opt);
+
+    const inputEl = document.createElement('input');
+    inputEl.type = 'text';
+    inputEl.className = 'panel-input';
+    inputEl.placeholder = 'Filter...';
+
+    const fdiToggle = document.createElement('button');
+    fdiToggle.type = 'button';
+    fdiToggle.className = 'fdi-filter-toggle';
+    fdiToggle.textContent = 'F';
+
+    const fdiSort = document.createElement('button');
+    fdiSort.type = 'button';
+    fdiSort.className = 'fdi-sort';
+    fdiSort.textContent = 'Amount';
+
+    content.append(tabs, filters, selectEl, inputEl, fdiToggle, fdiSort);
+    probePanel.appendChild(content);
+    grid.prepend(probePanel);
+
+    const measure = (el: HTMLElement) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        height: rect.height,
+        width: rect.width,
+        fontSize: Number.parseFloat(style.fontSize),
+      };
+    };
+
+    const result = {
+      tab: measure(tab),
+      filter: measure(filterBtn),
+      select: measure(selectEl),
+      input: measure(inputEl),
+      fdiToggle: measure(fdiToggle),
+      fdiSort: measure(fdiSort),
+    };
+
+    probePanel.remove();
+    return result;
+  });
+}
+
+for (const { width, height } of [
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`Mobile touch controls & overflow (${width}x${height})`, () => {
+    test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+
+    test('shared panel controls and category chips meet 44px touch targets with 16px inputs and no horizontal overflow', async ({ page }) => {
+      await openDashboard(page);
+
+      const navChips = page.locator('.mobile-panel-nav-chip');
+      await expect(navChips.first()).toBeVisible({ timeout: 20000 });
+
+      const chipHeights = await navChips.evaluateAll((els) =>
+        els.map((el) => el.getBoundingClientRect().height),
+      );
+      expect(chipHeights.length).toBeGreaterThan(0);
+      for (const h of chipHeights) {
+        expect(h).toBeGreaterThanOrEqual(44);
+      }
+
+      const controls = await measureSharedPanelControls(page);
+      expect(controls.tab.height).toBeGreaterThanOrEqual(44);
+      expect(controls.filter.height).toBeGreaterThanOrEqual(44);
+      expect(controls.select.height).toBeGreaterThanOrEqual(44);
+      expect(controls.input.height).toBeGreaterThanOrEqual(44);
+      expect(controls.fdiToggle.height).toBeGreaterThanOrEqual(44);
+      expect(controls.fdiToggle.width).toBeGreaterThanOrEqual(44);
+      expect(controls.fdiSort.height).toBeGreaterThanOrEqual(44);
+
+      expect(controls.select.fontSize).toBeGreaterThanOrEqual(16);
+      expect(controls.input.fontSize).toBeGreaterThanOrEqual(16);
+
+      const overflow = await page.evaluate(() => ({
+        clientWidth: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }));
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    });
+  });
+}
+
+test.describe('Desktop panel controls regression check (1440x900)', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
+
+  test('desktop shared panel controls keep compact sizing', async ({ page }) => {
+    await openDashboard(page);
+    const controls = await measureSharedPanelControls(page);
+    expect(controls.select.height).toBeLessThan(44);
+    expect(controls.tab.height).toBeLessThan(44);
+    expect(controls.filter.height).toBeLessThan(44);
+    expect(controls.select.fontSize).toBeLessThan(16);
+  });
+});
