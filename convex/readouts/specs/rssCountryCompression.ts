@@ -11,9 +11,9 @@ const BASE = {
 const ROUTES = [
   { name: "list-country-headlines", p95: 2110.74 },
   { name: "search-claim-headlines", p95: 2240.35 },
-  // Excludes internal warmer pings (origin_kind == "api-key" and auth_kind == "anon")
-  // so #13034 shifting cold digest rebuilds onto the warmer does not false-kill the readout.
-  { name: "list-feed-digest", p95: 937.87 },
+  // Excludes internal warmer pings (api-key/anon with the truncated warmer UA and Accept-Language: *)
+  // while keeping real wms_ session-token readers in ok and p95_ms.
+  { name: "list-feed-digest", p95: 865.90 },
   { name: "list-media-perspective", p95: null }, // Only 46 HTTP 200s in the baseline.
 ];
 const MIN_OK = 100;
@@ -33,7 +33,7 @@ const ROUTE_QUERY = `['wm_api_usage']
 | where event_type == "request" and execution_plane == "vercel-edge"
 | where host in ("api.worldmonitor.app", "www.worldmonitor.app")
 | where route in (${ROUTES.map(({ name }) => `"/api/news/v1/${name}"`).join(", ")})
-| extend digest_warmer = route == "/api/news/v1/list-feed-digest" and origin_kind == "api-key" and auth_kind == "anon"
+| extend digest_warmer = route == "/api/news/v1/list-feed-digest" and origin_kind == "api-key" and auth_kind == "anon" and accept_language == "*" and user_agent == "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 | summarize requests = count(), ok = countif(status == 200 and not(digest_warmer)), failed = countif(status >= 500 and status < 600),
     p95_ms = percentileif(duration_ms, 95, status == 200 and not(digest_warmer)) by route`;
 

@@ -12,7 +12,7 @@ const redis = {
 const routes = [
   { route: "/api/news/v1/list-country-headlines", requests: 120, ok: 100, failed: 0, p95_ms: 2000 },
   { route: "/api/news/v1/search-claim-headlines", requests: 120, ok: 100, failed: 0, p95_ms: 2000 },
-  { route: "/api/news/v1/list-feed-digest", requests: 120, ok: 100, failed: 0, p95_ms: 900 },
+  { route: "/api/news/v1/list-feed-digest", requests: 120, ok: 100, failed: 0, p95_ms: 800 },
 ];
 
 function context(meter: AxiomRow = redis, traffic: AxiomRow[] = routes, partial = false) {
@@ -37,7 +37,7 @@ function context(meter: AxiomRow = redis, traffic: AxiomRow[] = routes, partial 
       } else {
         expect(apl).toContain('event_type == "request" and execution_plane == "vercel-edge"');
         expect(apl).toContain('host in ("api.worldmonitor.app", "www.worldmonitor.app")');
-        expect(apl).toContain('extend digest_warmer = route == "/api/news/v1/list-feed-digest" and origin_kind == "api-key" and auth_kind == "anon"');
+        expect(apl).toContain('extend digest_warmer = route == "/api/news/v1/list-feed-digest" and origin_kind == "api-key" and auth_kind == "anon" and accept_language == "*" and user_agent == "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"');
         expect(apl).toContain("ok = countif(status == 200 and not(digest_warmer))");
         expect(apl).toContain("percentileif(duration_ms, 95, status == 200 and not(digest_warmer)) by route");
         expect(apl).toContain("countif(status >= 500 and status < 600)");
