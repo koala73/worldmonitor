@@ -40,9 +40,6 @@ async function measureSharedPanelControls(page: Page) {
     const fdiFilters = document.createElement('div');
     fdiFilters.className = 'fdi-filters fdi-filters-open';
 
-    const fdiFilters = document.createElement('div');
-    fdiFilters.className = 'fdi-filters fdi-filters-open';
-
     const selectEl = document.createElement('select');
     selectEl.className = 'panel-select fdi-filter';
     selectEl.setAttribute('aria-label', 'Filter probe');
@@ -50,16 +47,6 @@ async function measureSharedPanelControls(page: Page) {
     opt.value = 'all';
     opt.textContent = 'All Sectors';
     selectEl.appendChild(opt);
-
-    const selectEl2 = document.createElement('select');
-    selectEl2.className = 'panel-select fdi-filter';
-    selectEl2.setAttribute('aria-label', 'Filter probe 2');
-    const opt2 = document.createElement('option');
-    opt2.value = 'all';
-    opt2.textContent = 'All Countries';
-    selectEl2.appendChild(opt2);
-
-    fdiFilters.append(selectEl, selectEl2);
 
     const selectEl2 = document.createElement('select');
     selectEl2.className = 'panel-select fdi-filter';
@@ -80,6 +67,33 @@ async function measureSharedPanelControls(page: Page) {
     textareaEl.className = 'panel-input deduction-input';
     textareaEl.placeholder = 'Context...';
 
+    const geoTextareaEl = document.createElement('textarea');
+    geoTextareaEl.className = 'panel-input deduction-geo-input';
+    geoTextareaEl.placeholder = 'Geo...';
+
+    const chatTextareaEl = document.createElement('textarea');
+    chatTextareaEl.className = 'panel-input chat-analyst-input';
+    chatTextareaEl.placeholder = 'Ask analyst...';
+
+    const priceControls = document.createElement('div');
+    priceControls.className = 'price-controls';
+    const priceFrom = document.createElement('input');
+    priceFrom.className = 'price-input panel-input';
+    priceFrom.setAttribute('maxlength', '3');
+    priceFrom.style.width = '54px';
+    const priceDep = document.createElement('input');
+    priceDep.className = 'price-input panel-input';
+    priceDep.type = 'date';
+    priceDep.style.width = '128px';
+    const priceCabin = document.createElement('select');
+    priceCabin.className = 'price-input panel-select';
+    priceCabin.style.width = '110px';
+    const cabinOpt = document.createElement('option');
+    cabinOpt.value = 'ECONOMY';
+    cabinOpt.textContent = 'Economy';
+    priceCabin.appendChild(cabinOpt);
+    priceControls.append(priceFrom, priceDep, priceCabin);
+
     const fdiToggle = document.createElement('button');
     fdiToggle.type = 'button';
     fdiToggle.className = 'fdi-filter-toggle';
@@ -90,7 +104,18 @@ async function measureSharedPanelControls(page: Page) {
     fdiSort.className = 'fdi-sort';
     fdiSort.textContent = 'Amount';
 
-    content.append(tabs, filters, fdiFilters, inputEl, textareaEl, fdiToggle, fdiSort);
+    content.append(
+      tabs,
+      filters,
+      fdiFilters,
+      inputEl,
+      textareaEl,
+      geoTextareaEl,
+      chatTextareaEl,
+      priceControls,
+      fdiToggle,
+      fdiSort,
+    );
     probePanel.appendChild(content);
     grid.prepend(probePanel);
 
@@ -101,21 +126,23 @@ async function measureSharedPanelControls(page: Page) {
         height: rect.height,
         width: rect.width,
         right: rect.right,
-        right: rect.right,
         fontSize: Number.parseFloat(style.fontSize),
       };
     };
 
-    const panelRect = probePanel.getBoundingClientRect();
     const panelRect = probePanel.getBoundingClientRect();
     const result = {
       tab: measure(tab),
       filter: measure(filterBtn),
       select: measure(selectEl),
       select2: measure(selectEl2),
-      select2: measure(selectEl2),
       input: measure(inputEl),
       textarea: measure(textareaEl),
+      geoTextarea: measure(geoTextareaEl),
+      chatTextarea: measure(chatTextareaEl),
+      priceFrom: measure(priceFrom),
+      priceDep: measure(priceDep),
+      priceCabin: measure(priceCabin),
       fdiToggle: measure(fdiToggle),
       fdiSort: measure(fdiSort),
       panelClientWidth: probePanel.clientWidth,
@@ -165,6 +192,15 @@ for (const { width, height } of [
       expect(controls.select.fontSize).toBeGreaterThanOrEqual(16);
       expect(controls.input.fontSize).toBeGreaterThanOrEqual(16);
       expect(controls.textarea.fontSize).toBeGreaterThanOrEqual(16);
+      expect(controls.geoTextarea.fontSize).toBeGreaterThanOrEqual(16);
+      expect(controls.chatTextarea.fontSize).toBeGreaterThanOrEqual(16);
+
+      expect(controls.priceFrom.width).toBeGreaterThanOrEqual(72);
+      expect(controls.priceDep.width).toBeGreaterThanOrEqual(160);
+      expect(controls.priceCabin.width).toBeGreaterThanOrEqual(140);
+      expect(controls.priceFrom.right).toBeLessThanOrEqual(controls.panelRight);
+      expect(controls.priceDep.right).toBeLessThanOrEqual(controls.panelRight);
+      expect(controls.priceCabin.right).toBeLessThanOrEqual(controls.panelRight);
 
       expect(controls.panelScrollWidth).toBeLessThanOrEqual(controls.panelClientWidth);
       expect(controls.contentScrollWidth).toBeLessThanOrEqual(controls.contentClientWidth);
