@@ -786,7 +786,7 @@
         "OTX_API_KEY": "サイバー脅威レイヤーのオプション追加ソース。",
         "ABUSEIPDB_API_KEY": "悪意あるIPレピュテーションのオプション追加ソース。",
         "FINNHUB_API_KEY": "遅延またはシード済みの株価・市場データ。キーがあってもライブ配信ではありません。",
-        "NASA_FIRMS_API_KEY": "Fire Information for Resource Management System。",
+        "NASA_FIRMS_API_KEY": "資源管理向け火災情報システム（Fire Information for Resource Management System）。",
         "OLLAMA_API_URL": "e.g. http://127.0.0.1:11434 (Ollama) or http://127.0.0.1:1234/v1 (LM Studio) — OpenAI-compatible endpoint.",
         "OLLAMA_MODEL": "例: llama3.1:8b — 要約に使用するモデルタグ。"
       },

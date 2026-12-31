@@ -1,7 +1,8 @@
 // Machine translation sometimes emits letters from the wrong writing system: Cyrillic
 // inside Latin words ("недostupni" in hr), Chinese inside Bulgarian or Thai, a Latin
 // "i" inside Ukrainian. It also sometimes answers in the wrong language altogether
-// (Polish in the Bulgarian catalog). Every shipped catalog is checked for both.
+// (Polish in the Bulgarian catalog). Every catalog is checked for the first; catalogs
+// with their own script are also checked for whole sentences in a Latin-script language.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
@@ -71,7 +72,7 @@ for (const dir of CATALOG_DIRS) {
       it(`${file} has no sentence in another Latin-script language or outdated English`, () => {
         const nativeLetter = scriptClass(native);
         const offenders = [...catalog]
-          .filter(([path, text]) => !nativeLetter.test(text) && text !== english.get(path) && (text.replace(/\{\{[^}]*\}\}/g, '').match(/\p{L}{2,}/gu) ?? []).length >= 4)
+          .filter(([path, text]) => !(text.match(/\p{L}/gu) ?? []).some((letter) => nativeLetter.test(letter)) && text !== english.get(path) && (text.replace(/\{\{[^}]*\}\}/g, '').match(/\p{L}{2,}/gu) ?? []).length >= 4)
           .map(([path, text]) => `${path}: ${text}`);
         assert.deepEqual(offenders, []);
       });
