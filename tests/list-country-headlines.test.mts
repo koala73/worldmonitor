@@ -6,6 +6,7 @@ import { rssFeedCacheKey, rssFeedCountryCacheKey } from '../server/worldmonitor/
 import { REVOKED_URLS_KEY, __resetRevocationMemoForTest } from '../server/_shared/digest-revocations';
 import { drainResponseHeaders } from '../server/_shared/response-headers';
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis';
+import { runWithUsageScope } from '../server/_shared/usage';
 import { createNewsServiceRoutes, type ListCountryHeadlinesResponse } from '../src/generated/server/worldmonitor/news/v1/service_server';
 import { validateGeneratedRequest } from '../server/request-validator';
 import { selectCountryHeadlines } from '../scripts/freeze-crawlable-live-pulse.mjs';
@@ -466,7 +467,8 @@ describe('shared country headline index', () => {
       revoked = [url];
       commands = [];
       assert.deepEqual((await request()).payload.countries.PW.items, rows.slice(1));
-      assert.ok(commands.every(([verb]) => verb === 'SMEMBERS' || verb === 'GET'));
+      assert.ok(commands.every(([verb]) => verb === 'SMEMBERS' || verb === 'GETRANGE' || verb === 'GET'));
+      assert.ok(commands.some(([verb]) => verb === 'GET'), 'revocations bypass the warm index and scan feeds');
     }
     failRevocations = true;
     const { req, payload } = await request();
@@ -570,5 +572,35 @@ describe('shared country headline index', () => {
     };
     await request();
     assert.equal(indexes.size, 0);
+  });
+
+  it('returns requested countries before background catalog ranking and index write when waitUntil is available', async () => {
+    put(source, [
+      article(source, { title: 'Palau approves maritime surveillance funding', link: 'https://islandtimes.org/palau' }),
+      article(source, { title: 'Japan opens maritime forum in Tokyo', link: 'https://islandtimes.org/japan' }),
+    ]);
+    const background: Promise<unknown>[] = [];
+    const { payload } = await runWithUsageScope(
+      {
+        ctx: { waitUntil: (p) => { background.push(p); } },
+        requestId: 'test-req',
+        route: '/api/news/v1/list-country-headlines',
+      },
+      () => request(['PW']),
+    );
+    assert.deepEqual(Object.keys(payload.countries), ['PW']);
+    assert.equal(payload.countries.PW.items[0].title, 'Palau approves maritime surveillance funding');
+    // Drain microtasks — background ranking must yield past the response's microtask chain.
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(indexes.size, 0, 'background ranking and index write yield past the response microtask chain');
+    assert.equal(commands.some(([verb]) => verb === 'SET'), false, 'SET has not started during response microtasks');
+    assert.equal(background.length, 1);
+    await Promise.all(background);
+    assert.equal(indexes.size, 1, 'waitUntil completes full-catalog index publish');
+    commands = [];
+    const hit = await request(['JP']);
+    assert.equal(hit.payload.countries.JP.items[0].title, 'Japan opens maritime forum in Tokyo');
+    assert.deepEqual(commands.map(([verb]) => verb), ['SMEMBERS', 'GETRANGE']);
   });
 });

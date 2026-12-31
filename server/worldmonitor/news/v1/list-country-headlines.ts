@@ -6,6 +6,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { readRevokedUrlSet } from '../../../_shared/digest-revocations';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
+import { getUsageScope } from '../../../_shared/usage';
 import { CODE_TOKEN_ALLOWLIST, countryMentionTerms, mentionsCountry, normalizeMentionText, type CountryMentionTerms } from '../../../../shared/country-mention.js';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
@@ -110,19 +111,22 @@ export async function listCountryHeadlines(
     countries: {}, state: 'unavailable', feedTotal: feeds.length, feedCached: 0, readAt: new Date(now).toISOString(),
   };
   if (codes.length === 0) return response;
-  const revoked = await readRevokedUrlSet({ fresh: true });
+  const maxAge = resolveMaxAgeMs();
+  const cutoff = now - maxAge;
+  const catalog = process.env.LOCAL_API_MODE !== 'tauri-sidecar'
+    ? headlineCatalog(feeds, linkSharing) : null;
+  const key = catalog && `news:country-headlines:v1:${catalog.fingerprint}:${maxAge}`;
+  const [revoked, rawIndex] = await Promise.all([
+    readRevokedUrlSet({ fresh: true }),
+    key ? readIndex(key, now) : Promise.resolve(null),
+  ]);
   if (!revoked.readable) {
     markNoCacheResponse(ctx.request);
     return response;
   }
-  const maxAge = resolveMaxAgeMs();
-  const cutoff = now - maxAge;
   // A revocation can expose a different duplicate or sixth-ranked article.
   // Only reuse snapshots for the empty set, otherwise run the full selection.
-  const catalog = revoked.urls.size === 0 && process.env.LOCAL_API_MODE !== 'tauri-sidecar'
-    ? headlineCatalog(feeds, linkSharing) : null;
-  const key = catalog && `news:country-headlines:v1:${catalog.fingerprint}:${maxAge}`;
-  const index = key && await readIndex(key, now);
+  const index = revoked.urls.size === 0 ? rawIndex : null;
   if (index && index !== 'miss') {
     response.readAt = new Date(index.readAt).toISOString();
     response.state = 'complete';
@@ -170,9 +174,31 @@ export async function listCountryHeadlines(
   response.state = response.feedCached === feeds.length ? 'complete' : response.feedCached > 0 ? 'partial' : 'unavailable';
   if (response.state !== 'complete') markNoCacheResponse(ctx.request);
   const fill = index === 'miss' && !failed && response.state === 'complete' && expiresAt > Date.now();
-  const terms = fill && catalog ? catalog.terms : codes.map(countryMentionTerms);
-  const countries = selectHeadlines(items, submittedLinks, terms);
-  if (fill && key) await writeIndex(key, { readAt: now, expiresAt, countries });
-  response.countries = requestedCountries(countries, codes);
+  if (fill && key && catalog) {
+    const waitUntil = getUsageScope()?.ctx?.waitUntil;
+    if (waitUntil) {
+      const requested = selectHeadlines(items, submittedLinks, codes.map(countryMentionTerms));
+      const requestedSet = new Set(codes);
+      const remainingTerms = catalog.terms.filter(term => !requestedSet.has(term.code));
+      const snapshotBase = { ...requested };
+      waitUntil(
+        // Yield a macrotask so the gateway's microtask chain can serialize and
+        // flush the HTTP response before ranking the remaining catalog countries.
+        new Promise<void>(resolve => setTimeout(resolve, 0)).then(async () => {
+          const rest = remainingTerms.length > 0
+            ? selectHeadlines(items, submittedLinks, remainingTerms)
+            : {};
+          await writeIndex(key, { readAt: now, expiresAt, countries: { ...rest, ...snapshotBase } });
+        }).catch(() => {}),
+      );
+      response.countries = requested;
+      return response;
+    }
+    const countries = selectHeadlines(items, submittedLinks, catalog.terms);
+    await writeIndex(key, { readAt: now, expiresAt, countries });
+    response.countries = requestedCountries(countries, codes);
+    return response;
+  }
+  response.countries = selectHeadlines(items, submittedLinks, codes.map(countryMentionTerms));
   return response;
 }
