@@ -36,7 +36,9 @@ function netLabel(totalBuys: number, totalSells: number): string | undefined {
   vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
   panel.getElement().querySelector<HTMLElement>('.watchlist-row')!.click();
   vi.advanceTimersByTime(CONTENT_DEBOUNCE_MS);
-  return /Net:\s*(\S+)/.exec(panel.getElement().textContent ?? '')?.[1];
+  const label = /Net:\s*(\S+)/.exec(panel.getElement().textContent ?? '')?.[1];
+  panel.destroy();
+  return label;
 }
 
 it.each([
