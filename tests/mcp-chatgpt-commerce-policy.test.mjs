@@ -356,6 +356,25 @@ describe('denials sent to ChatGPT inform without selling', () => {
     assert.equal(await out.text(), await ok.text());
   });
 
+  for (const host of [CHATGPT_UA, CODEX_UA]) it(`keeps exhausted payment-paused accounts off the guide for ${host}`, async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly', features: { tier: 0, mcpAccess: false },
+        validUntil: 0, billingStatus: 'payment_failed',
+      }),
+      pipelineOpts: { initialCount: 5 },
+    });
+    const response = await mcpHandler(proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
+      'User-Agent': host, 'MCP-Protocol-Version': '2025-11-25', Accept: 'application/json',
+    }), deps);
+    const { result } = await response.json();
+    const refusal = result._meta['worldmonitor/refusal'];
+    assert.equal(refusal.reason, 'allowance-exhausted');
+    assert.ok(!JSON.stringify(result).includes(ACCESS_URL));
+    assert.equal(refusal.paymentFailed, true);
+    assert.ok(result.content[0].text.includes(refusal.nextStep));
+  });
+
   for (const host of [CHATGPT_UA, CODEX_UA]) it(`JSON and SSE refusals link the guide without commerce for ${host}`, async () => {
     process.env.MCP_PROTOCOL_2026_07_28 = 'on';
     const ZERO_COMMERCE = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
