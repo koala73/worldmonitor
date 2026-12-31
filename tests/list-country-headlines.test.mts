@@ -574,11 +574,17 @@ describe('shared country headline index', () => {
     assert.equal(indexes.size, 0);
   });
 
-  it('returns requested countries before background catalog ranking and index write when waitUntil is available', async () => {
+  it('returns requested countries before background catalog ranking and index write when waitUntil is available', async (t) => {
     put(source, [
       article(source, { title: 'Palau approves maritime surveillance funding', link: 'https://islandtimes.org/palau' }),
       article(source, { title: 'Japan opens maritime forum in Tokyo', link: 'https://islandtimes.org/japan' }),
     ]);
+    const timeouts: number[] = [];
+    const origTimeout = AbortSignal.timeout.bind(AbortSignal);
+    t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+      timeouts.push(ms);
+      return origTimeout(ms);
+    });
     const background: Promise<unknown>[] = [];
     const { payload } = await runWithUsageScope(
       {
@@ -596,8 +602,10 @@ describe('shared country headline index', () => {
     assert.equal(indexes.size, 0, 'background ranking and index write yield past the response microtask chain');
     assert.equal(commands.some(([verb]) => verb === 'SET'), false, 'SET has not started during response microtasks');
     assert.equal(background.length, 1);
+    const timeoutsBeforeBg = timeouts.length;
     await Promise.all(background);
     assert.equal(indexes.size, 1, 'waitUntil completes full-catalog index publish');
+    assert.deepEqual(timeouts.slice(timeoutsBeforeBg), [3_000], 'background SET uses the 3s timeout budget instead of 500ms');
     commands = [];
     const hit = await request(['JP']);
     assert.equal(hit.payload.countries.JP.items[0].title, 'Japan opens maritime forum in Tokyo');

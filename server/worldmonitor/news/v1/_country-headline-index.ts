@@ -6,7 +6,10 @@ import type { ServerFeed } from './_feeds';
 
 export const INDEX_WINDOW_MS = 60_000;
 const MAX_BYTES = 512 * 1024;
-const TIMEOUT_MS = 500;
+const READ_TIMEOUT_MS = 500;
+// Background waitUntil fills upload ~230 KB off the response path; 500 ms
+// routinely aborts before headers arrive under Edge CPU throttling / cross-region RTT.
+export const BACKGROUND_WRITE_TIMEOUT_MS = 3_000;
 
 type Index = {
   readAt: number;
@@ -35,7 +38,7 @@ export function headlineCatalog(feeds: ServerFeed[], linkSharing: Set<ServerFeed
 // ranking version and age policy so a damaged or misplaced bucket cannot
 // silently turn into an empty country. Only a confirmed miss permits a fill.
 export async function readIndex(key: string, now: number): Promise<Index | 'miss' | null> {
-  const [reply] = await runRedisPipeline([['GETRANGE', key, 0, MAX_BYTES]], false, TIMEOUT_MS);
+  const [reply] = await runRedisPipeline([['GETRANGE', key, 0, MAX_BYTES]], false, READ_TIMEOUT_MS);
   const value = reply?.result;
   if (reply?.error || typeof value !== 'string') return null;
   if (!value) return 'miss';
@@ -54,12 +57,12 @@ export async function readIndex(key: string, now: number): Promise<Index | 'miss
   }
 }
 
-export async function writeIndex(key: string, index: Index): Promise<void> {
+export async function writeIndex(key: string, index: Index, timeoutMs = READ_TIMEOUT_MS): Promise<void> {
   const json = JSON.stringify(index);
   if (json.length + 64 > MAX_BYTES || new TextEncoder().encode(json).length + 64 > MAX_BYTES) return;
   const value = await sha256Hex(key + json) + json;
   // Absolute expiry includes scan, transfer and Redis queue time. A slower
   // concurrent reader must never replace a newer snapshot.
   if (index.expiresAt <= Date.now()) return;
-  await runRedisPipeline([['SET', key, value, 'PXAT', index.expiresAt, 'NX']], false, TIMEOUT_MS);
+  await runRedisPipeline([['SET', key, value, 'PXAT', index.expiresAt, 'NX']], false, timeoutMs);
 }

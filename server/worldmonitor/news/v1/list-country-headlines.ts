@@ -10,7 +10,7 @@ import { getUsageScope } from '../../../_shared/usage';
 import { CODE_TOKEN_ALLOWLIST, countryMentionTerms, mentionsCountry, normalizeMentionText, type CountryMentionTerms } from '../../../../shared/country-mention.js';
 import { publisherFamilyFor } from '../../../../shared/publisher-families.js';
 import { isVerifiableArticleUrl } from '../../../../shared/article-url.js';
-import { headlineCatalog, INDEX_WINDOW_MS, readIndex, writeIndex } from './_country-headline-index';
+import { BACKGROUND_WRITE_TIMEOUT_MS, headlineCatalog, INDEX_WINDOW_MS, readIndex, writeIndex } from './_country-headline-index';
 import { INTEL_SOURCES, isLinkAggregatorFeed, isServerFeedReachableForLanguage, VARIANT_FEEDS } from './_feeds';
 import { FUTURE_DATE_TOLERANCE_MS, feedRowsWithCountryItems, readFeedBatch, resolveMaxAgeMs, rssFeedCacheKey, rssFeedCountryCacheKey } from './_rss-cache';
 
@@ -188,7 +188,7 @@ export async function listCountryHeadlines(
           const rest = remainingTerms.length > 0
             ? selectHeadlines(items, submittedLinks, remainingTerms)
             : {};
-          await writeIndex(key, { readAt: now, expiresAt, countries: { ...rest, ...snapshotBase } });
+          await writeIndex(key, { readAt: now, expiresAt, countries: { ...rest, ...snapshotBase } }, BACKGROUND_WRITE_TIMEOUT_MS);
         }).catch(() => {}),
       );
       response.countries = requested;
