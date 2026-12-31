@@ -281,6 +281,7 @@ it('rejects future French trial dates with day numbers, quizzes, recaps, callout
     ['Incendie de Crans-Montana : absence de certaines familles... Que sait-on de la cérémonie d\'hommage aux victimes ?', 'Une cérémonie de commémoration se tiendra le 1er janvier 2027.'],
     ['Paris : cérémonie d’hommage aux victimes de la fusillade', ''],
     ['Cinéma : un blockbuster sur une prise d’otage en tête du box-office à Paris', ''],
+    ['Cinéma : un film sur une terrible fusillade en tête du box-office à Lyon', ''],
     ['Ce matin, le parquet annonce que l\'homme qui a ouvert le feu sera jugé le 8 janvier', ''],
   ] as const) {
     assert.equal(classify(title, summary).inclusion.included, false, title);
