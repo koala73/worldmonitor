@@ -337,6 +337,7 @@ export interface Hotspot {
   lon: number;
   keywords: string[];
   contextKeywords?: string[];
+  ignorePhrases?: string[];
   flashKeywords?: FlashKeywords;
   subtext?: string;
   location?: string;  // Human-readable location (e.g., "Sahel Region, West Africa")

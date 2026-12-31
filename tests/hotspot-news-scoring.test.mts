@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { scoreHotspotEscalation } from '../shared/analysis-mcp-adapters';
-import { INTEL_HOTSPOTS } from '../shared/geo-data';
+import { CONFLICT_ZONES, INTEL_HOTSPOTS } from '../shared/geo-data';
 import { hotspotKeywordCounter } from '../shared/hotspot-news';
 import { tokenizeForMatch } from '../shared/keyword-match';
-import { matchRelatedNews } from '../src/utils/related-news-match';
+import { matchConflictNews, matchRelatedNews } from '../src/utils/related-news-match';
 
 const hotspot = (id: string) => {
   const found = INTEL_HOTSPOTS.find((entry) => entry.id === id);
@@ -30,6 +30,14 @@ const TOPIC_ONLY: [string, string][] = [
   ['baghdad', 'Militia fighters surrender in Colombia'],
   ['pyongyang', 'South Korean won falls against the dollar'],
   ['ankara', 'MIT researchers build a cheaper battery'],
+  ['pyongyang', 'Kim Kardashian launches skincare line'],
+  ['dc', "Brazil's Supreme Court rules on tax"],
+  ['dc', 'French Senate votes on budget'],
+  ['beijing', 'Pope Leo XI speaks'],
+  ['sahel', 'Young Nigerian tech innovators win prize'],
+  ['mexico', 'Wildfire forces evacuations in New Mexico'],
+  ['mexico', 'Tropical storm forms in the Gulf of Mexico'],
+  ['beijing', 'Taiwan tracks ships in South China Sea'],
 ];
 
 describe('hotspot news scoring', () => {
@@ -50,7 +58,37 @@ describe('hotspot news scoring', () => {
   it('keeps scoring people and groups that belong to the hotspot', () => {
     assert.equal(count('sanaa', 'Coalition intercepts two missiles launched by Houthis'), 1);
     assert.equal(count('dc', 'Trump signs sanctions bill'), 1);
+    assert.equal(count('dc', 'US Senate votes on sanctions'), 1);
+    assert.equal(count('dc', 'U.S. Supreme Court rules on tariffs'), 1);
+    assert.equal(count('dc', 'White House urges Senate to pass bill'), 2);
     assert.equal(count('pyongyang', 'North Korean military launches missiles'), 2);
+    assert.equal(count('pyongyang', 'Kim Jong Un oversees missile test'), 1);
+    assert.equal(count('pyongyang', 'Kim Yo Jong warns South Korea'), 1);
+    assert.equal(count('beijing', 'Xi Jinping meets officials'), 2);
+    assert.equal(count('beijing', 'President Xi speaks at summit'), 1);
+    assert.equal(count('sahel', 'Niger junta expels French forces'), 2);
+    assert.equal(count('london', 'Drones spotted over U.K. airbase'), 1);
+    assert.deepEqual(scoredByNews('Drones spotted over U.K. airbase'), ['london']);
+  });
+
+  it('strips ignored phrases before matching without losing a real mention in the same headline', () => {
+    assert.equal(count('mexico', "Wildfire in New Mexico's hills"), 0);
+    assert.equal(count('mexico', 'New Mexico: New Mexico evacuates residents'), 0);
+    assert.equal(count('mexico', 'New Mexico and Mexico sign border pact'), 1);
+    assert.equal(count('beijing', 'China deploys ships to South China Sea'), 1);
+    assert.deepEqual(scoredByNews('Taiwan tracks ships in South China Sea'), ['taipei']);
+
+    const counter = hotspotKeywordCounter({ keywords: ["sana'a", 'mexico'], ignorePhrases: ['new mexico'] });
+    assert.equal(counter(tokenizeForMatch("New Mexico envoy visits Sana'a")), 1);
+    assert.equal(hotspotKeywordCounter({ keywords: ['new deal'], ignorePhrases: ['mexico'] })(tokenizeForMatch('New Mexico deal')), 0);
+  });
+
+  it('keeps U.S. Sudan headlines in the Sudan conflict popup while dropping South Sudan', () => {
+    const sudan = CONFLICT_ZONES.find((zone) => zone.id === 'sudan');
+    assert.ok(sudan);
+    assert.equal(matchConflictNews([{ title: 'U.S. Sudan sanctions target military leaders' }], sudan).length, 1);
+    assert.equal(matchConflictNews([{ title: 'S. Sudan rebels attack Juba' }], sudan).length, 0);
+    assert.equal(matchConflictNews([{ title: 'South Sudan elections delayed' }], sudan).length, 0);
   });
 
   it('scores the server reading on whole words, not letters inside other words', () => {

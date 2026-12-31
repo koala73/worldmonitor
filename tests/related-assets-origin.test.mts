@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 
 const stubs: Record<string, string> = {
   '@/config': "export { INTEL_HOTSPOTS, CONFLICT_ZONES } from './src/config/geo'; export { PIPELINES } from './src/config/pipelines';",
-  '@/services/military-base-config': 'export const preloadMilitaryBases = async () => {}; export const getMilitaryBases = () => [];',
+  '@/services/military-base-config': 'export const preloadMilitaryBases = async () => []; export const getMilitaryBases = () => [];',
 };
 
 async function loadRelatedAssets() {
@@ -39,4 +39,20 @@ test('a story that names a hotspot place keeps its nearby assets', async () => {
   assert.equal(await originFor('Houston pipeline explosion injures workers'), 'Houston');
   assert.equal(await originFor('Congress questions Palo Alto AI data center power use'), 'Silicon Valley', 'topic words still rank hotspots that have place evidence');
   assert.equal(await originFor('Houston energy firm shields oil pipeline from missile and drone threats'), 'Houston', 'a named place outranks conflict-zone subject words');
+  assert.equal(await originFor('Drones spotted over U.K. airbase'), 'London');
+  assert.equal(await originFor('Sudan and South Sudan reopen oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('U.S. Sudan pipeline sanctions target military leaders'), 'Sudan Civil War');
+  assert.equal(await originFor('Fighting spreads south. Sudan shuts oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('Fighting spreads south \u2014 Sudan shuts oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('Fighting spreads south \u2013 Sudan shuts oil pipeline'), 'Sudan Civil War');
+  assert.equal(await originFor('US Senate reviews London UK nuclear safety'), 'London');
+  assert.equal(await originFor('President Xi reviews London UK nuclear safety'), 'London');
+  assert.equal(await originFor('Kim Jong Un threatens London UK nuclear plant'), 'London');
+});
+
+test('ignored phrases do not place a story at a hotspot or conflict zone', async () => {
+  assert.equal(await originFor('South Sudan pipeline leak shuts refinery'), undefined);
+  assert.equal(await originFor('S. Sudan pipeline leak shuts refinery'), undefined);
+  assert.equal(await originFor('Wildfire forces evacuations near New Mexico pipeline'), undefined);
+  assert.equal(await originFor('Tropical storm threatens Gulf of Mexico pipeline'), undefined);
 });

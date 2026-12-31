@@ -56,6 +56,17 @@ describe('phone map hotspot activity', () => {
     expect([border.level, border.activity]).toEqual(['elevated', 'elevated']);
   });
 
+  it('ignores excluded phrases when computing hotspot activity', () => {
+    const mexico = { ...hotspot('mexico', ['mexico']), ignorePhrases: ['new mexico', 'gulf of mexico'] };
+    updateActivity([mexico], [
+      item('Wildfire forces evacuations in New Mexico', 1, true),
+      item('Tropical storm forms in the Gulf of Mexico', 1),
+    ]);
+    expect([mexico.level, mexico.activity, mexico.hasBreaking]).toEqual(['low', 'monitoring', false]);
+    updateActivity([mexico], [item('New Mexico and Mexico sign border pact')]);
+    expect([mexico.level, mexico.activity]).toEqual(['low', 'recent']);
+  });
+
   it('does not repeat text work for every headline and hotspot pair', () => {
     const news = Array.from({ length: 40 }, (_, index) => item(`Headline number ${index}`));
     const normalize = vi.spyOn(String.prototype, 'normalize');

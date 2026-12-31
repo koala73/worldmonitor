@@ -18,6 +18,7 @@ export interface RelatedNewsTarget {
   name: string;
   keywords?: string[];
   contextKeywords?: string[];
+  ignorePhrases?: string[];
   agencies?: string[];
 }
 
