@@ -37,6 +37,9 @@ async function measureSharedPanelControls(page: Page) {
     filterBtn.textContent = 'All';
     filters.appendChild(filterBtn);
 
+    const fdiFilters = document.createElement('div');
+    fdiFilters.className = 'fdi-filters fdi-filters-open';
+
     const selectEl = document.createElement('select');
     selectEl.className = 'panel-select fdi-filter';
     selectEl.setAttribute('aria-label', 'Filter probe');
@@ -44,6 +47,16 @@ async function measureSharedPanelControls(page: Page) {
     opt.value = 'all';
     opt.textContent = 'All Sectors';
     selectEl.appendChild(opt);
+
+    const selectEl2 = document.createElement('select');
+    selectEl2.className = 'panel-select fdi-filter';
+    selectEl2.setAttribute('aria-label', 'Filter probe 2');
+    const opt2 = document.createElement('option');
+    opt2.value = 'all';
+    opt2.textContent = 'All Countries';
+    selectEl2.appendChild(opt2);
+
+    fdiFilters.append(selectEl, selectEl2);
 
     const inputEl = document.createElement('input');
     inputEl.type = 'text';
@@ -64,7 +77,7 @@ async function measureSharedPanelControls(page: Page) {
     fdiSort.className = 'fdi-sort';
     fdiSort.textContent = 'Amount';
 
-    content.append(tabs, filters, selectEl, inputEl, textareaEl, fdiToggle, fdiSort);
+    content.append(tabs, filters, fdiFilters, inputEl, textareaEl, fdiToggle, fdiSort);
     probePanel.appendChild(content);
     grid.prepend(probePanel);
 
@@ -74,18 +87,28 @@ async function measureSharedPanelControls(page: Page) {
       return {
         height: rect.height,
         width: rect.width,
+        right: rect.right,
         fontSize: Number.parseFloat(style.fontSize),
       };
     };
 
+    const panelRect = probePanel.getBoundingClientRect();
     const result = {
       tab: measure(tab),
       filter: measure(filterBtn),
       select: measure(selectEl),
+      select2: measure(selectEl2),
       input: measure(inputEl),
       textarea: measure(textareaEl),
       fdiToggle: measure(fdiToggle),
       fdiSort: measure(fdiSort),
+      panelClientWidth: probePanel.clientWidth,
+      panelScrollWidth: probePanel.scrollWidth,
+      contentClientWidth: content.clientWidth,
+      contentScrollWidth: content.scrollWidth,
+      panelRight: panelRect.right,
+      docClientWidth: document.documentElement.clientWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
     };
 
     probePanel.remove();
@@ -127,11 +150,11 @@ for (const { width, height } of [
       expect(controls.input.fontSize).toBeGreaterThanOrEqual(16);
       expect(controls.textarea.fontSize).toBeGreaterThanOrEqual(16);
 
-      const overflow = await page.evaluate(() => ({
-        clientWidth: document.documentElement.clientWidth,
-        scrollWidth: document.documentElement.scrollWidth,
-      }));
-      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+      expect(controls.panelScrollWidth).toBeLessThanOrEqual(controls.panelClientWidth);
+      expect(controls.contentScrollWidth).toBeLessThanOrEqual(controls.contentClientWidth);
+      expect(controls.select.right).toBeLessThanOrEqual(controls.panelRight);
+      expect(controls.select2.right).toBeLessThanOrEqual(controls.panelRight);
+      expect(controls.docScrollWidth).toBeLessThanOrEqual(controls.docClientWidth);
     });
   });
 }

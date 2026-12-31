@@ -232,7 +232,7 @@ input.panel-input {
   select.panel-select,
   input.panel-input,
   textarea.panel-input {
-    font-size: var(--fs-xl);
+    font-size: max(var(--fs-xl), calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)));
   }
 }
 
