@@ -214,13 +214,12 @@ input.panel-input {
     padding: 8px 12px;
   }
 
-  .panel-select,
+  select.panel-select,
   input.panel-input {
     height: auto;
     min-height: 44px;
   }
-
-  .panel-select {
+  select.panel-select {
     padding: 8px 28px 8px 10px;
   }
 
@@ -230,8 +229,9 @@ input.panel-input {
 }
 
 @media (max-width: 768px) {
-  .panel-select,
-  .panel-input {
+  select.panel-select,
+  input.panel-input,
+  textarea.panel-input {
     font-size: var(--fs-xl);
   }
 }
@@ -2726,6 +2726,20 @@ input.panel-input {
 
 .price-input {
   text-transform: uppercase;
+}
+
+@media (max-width: 768px) {
+  .price-controls .price-input[maxlength="3"] {
+    min-width: 72px;
+  }
+
+  .price-controls .price-input[type="date"] {
+    min-width: 160px;
+  }
+
+  .price-controls select.price-input {
+    min-width: 140px;
+  }
 }
 
 .price-mode-toggle {

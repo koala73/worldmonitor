@@ -50,6 +50,10 @@ async function measureSharedPanelControls(page: Page) {
     inputEl.className = 'panel-input';
     inputEl.placeholder = 'Filter...';
 
+    const textareaEl = document.createElement('textarea');
+    textareaEl.className = 'panel-input deduction-input';
+    textareaEl.placeholder = 'Context...';
+
     const fdiToggle = document.createElement('button');
     fdiToggle.type = 'button';
     fdiToggle.className = 'fdi-filter-toggle';
@@ -60,7 +64,7 @@ async function measureSharedPanelControls(page: Page) {
     fdiSort.className = 'fdi-sort';
     fdiSort.textContent = 'Amount';
 
-    content.append(tabs, filters, selectEl, inputEl, fdiToggle, fdiSort);
+    content.append(tabs, filters, selectEl, inputEl, textareaEl, fdiToggle, fdiSort);
     probePanel.appendChild(content);
     grid.prepend(probePanel);
 
@@ -79,6 +83,7 @@ async function measureSharedPanelControls(page: Page) {
       filter: measure(filterBtn),
       select: measure(selectEl),
       input: measure(inputEl),
+      textarea: measure(textareaEl),
       fdiToggle: measure(fdiToggle),
       fdiSort: measure(fdiSort),
     };
@@ -120,6 +125,7 @@ for (const { width, height } of [
 
       expect(controls.select.fontSize).toBeGreaterThanOrEqual(16);
       expect(controls.input.fontSize).toBeGreaterThanOrEqual(16);
+      expect(controls.textarea.fontSize).toBeGreaterThanOrEqual(16);
 
       const overflow = await page.evaluate(() => ({
         clientWidth: document.documentElement.clientWidth,

@@ -80,7 +80,7 @@ describe('dogfood #13098 regressions', () => {
   });
 
   it('offsets mobile panel scroll targets below the sticky category bar', () => {
-    expect(css).toMatch(/#panelsGrid \.panel \{\s*scroll-margin-top:\s*140px;\s*\}/);
+    expect(css).toMatch(/#panelsGrid \.panel \{\s*scroll-margin-top:\s*152px;\s*\}/);
   });
 
   it('preserves mobile map expanded/collapsed state across Today and Alerts tab switches', () => {
