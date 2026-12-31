@@ -63,6 +63,22 @@ describe('selectRelatedTests', () => {
     assert.deepEqual(selectRelatedTests({ root, inventory, changed: ['scripts/railway-services.json'] }), ['tests/reads-config.test.mjs']);
   });
 
+  it('selects tests that import a helper which names a changed path', () => {
+    const named = fixture({
+      'package.json': FILES['package.json'],
+      'scripts/ais-relay.cjs': 'module.exports = {};\n',
+      'tests/helpers/reads-by-path.mjs': "readFileSync(new URL('../../scripts/ais-relay.cjs', import.meta.url));\n",
+      'tests/helpers/wraps-reader.mjs': "export { replay } from './reads-by-path.mjs';\n",
+      'tests/via-path-helper.test.mjs': "import './helpers/reads-by-path.mjs';\n",
+      'tests/via-nested-helper.test.mjs': "import './helpers/wraps-reader.mjs';\n",
+      'tests/unrelated.test.mjs': "import assert from 'node:assert';\n",
+    });
+    assert.deepEqual(
+      selectRelatedTests({ root: named, inventory: listInventory(named), changed: ['scripts/ais-relay.cjs'] }),
+      ['tests/via-nested-helper.test.mjs', 'tests/via-path-helper.test.mjs'],
+    );
+  });
+
   it('selects a changed test file itself', () => {
     assert.deepEqual(selectRelatedTests({ root, inventory, changed: ['tests/unrelated.test.mjs'] }), ['tests/unrelated.test.mjs']);
   });
