@@ -295,6 +295,7 @@ it('rejects future French trial dates with day numbers, quizzes, recaps, callout
     'Cinéma : un spectateur visé par des coups de couteau à Lyon',
     'Cinéma : un vigile agressé à l\'arme blanche à Lyon',
     'Cinéma : la projection d’un film sur Elvis finit en fusillade à Lyon',
+    'Cinéma : projection du documentaire sur Gaza sous alerte à la bombe à Lyon',
     'Alerte à la bombe lors d\'une cérémonie d\'hommage à Paris',
     'Alerte à la bombe à la cérémonie d\'hommage à Paris : 200 personnes évacuées',
     'Une fusillade éclate au cours de la cérémonie d’hommage à Paris',
