@@ -14,25 +14,42 @@ function flashText(text: string): string {
 // "Kyiv TV Tower" and "Iran Press Conference" read like outlets, but they are
 // part of the story.
 const notAnOutlet = /\s(?:tower|station|building|headquarters|hq|studios?|cent(?:re|er)|conference)$/i;
+// When a publisher is already known, a trailing place + "Today" ("Air raid
+// sirens - Kyiv Today - Reuters") is headline copy, not a second credit.
+const secondaryNonOutlet = /\stoday$/i;
+const MAX_GOOGLE_CREDIT_CHARS = 60;
+const OTHER_CREDIT_SEPARATORS = /[\u2013\u2014|]/;
 // In "Iran-backed Houthis", Iran is not where the story happened.
 const sponsor = /[\p{L}.]{1,40}[-\u2010\u2011](?:backed|aligned|allied|linked|led|funded|sponsored)(?!\p{L})/giu;
+// "U.S. Sudan sanctions" must not read as "S. Sudan".
+const initials = /\b(?:\p{L}\.){2,}/gu;
+
+function googleNewsPublisher(title: string, link: string): string {
+  if (!/^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(link)) return '';
+  const candidate = splitGoogleNewsTitle(title).source;
+  if (!candidate || candidate.length > MAX_GOOGLE_CREDIT_CHARS) return '';
+  if (OTHER_CREDIT_SEPARATORS.test(candidate) || notAnOutlet.test(title.trimEnd())) return '';
+  return candidate;
+}
 
 function flashHeadline({ title, publisher, source, link }: NewsItem): string {
   const outlet = publisher?.trim();
   // The RSS fallback has a feed label instead of the Google News publisher.
   // Split only once so a location before a repeated credit survives.
-  const google = !outlet && /^https?:\/\/news\.google\.com\/(?:rss\/)?articles\//i.test(link)
-    ? splitGoogleNewsTitle(title).source : '';
-  const known = outlet || google;
+  const known = outlet || googleNewsPublisher(title, link);
   const credit = known || source;
-  // Feeds disagree on a leading "The". With a known publisher, no other ending
-  // is a credit: "Explosion reported - Kyiv TV Tower" keeps its place.
+  // Feeds disagree on a leading "The".
   const bare = credit.replace(/^the\s+/i, '');
   let headline = title;
   while (true) {
     const exact = [credit, bare, bare && `The ${bare}`].reduce(withoutOwnSourceSuffix, headline);
-    const shorter = exact === headline && !known && !notAnOutlet.test(headline.trimEnd())
-      ? withoutPublisherCredit(headline) : exact;
+    if (exact !== headline) {
+      headline = exact;
+      continue;
+    }
+    const trimmed = headline.trimEnd();
+    const allowFallback = !notAnOutlet.test(trimmed) && !(known && secondaryNonOutlet.test(trimmed));
+    const shorter = allowFallback ? withoutPublisherCredit(headline) : headline;
     if (shorter === headline) return headline;
     headline = shorter;
   }
@@ -62,12 +79,12 @@ const otherNames = CONFLICT_ZONES.flatMap(zone => zone.ignorePhrases ?? [])
   .map(name => new RegExp(`${flashText(name).trimEnd()}(?= )`, 'g'));
 
 export function findFlashLocation(item: NewsItem): { lat: number; lon: number } | null {
-  // The break keeps the words around a removed name from joining into a new one.
   const title = flashHeadline(item)
-    .replace(sponsor, ' | ')
-    // "U.S. Sudan sanctions" must not read as "S. Sudan".
-    .replace(/\b(?:\p{L}\.){2,}/gu, initials => initials.replace(/\./g, ''));
-  const headline = otherNames.reduce((text, name) => text.replace(name, ' |'), flashText(title));
+    .replace(initials, abbr => abbr.replace(/\./g, ''));
+  // Tokenize each segment around a stripped sponsor separately so the break
+  // survives tokenization and prevents adjacent words from joining into a place.
+  const tokenized = title.split(sponsor).map(flashText).join('|');
+  const headline = otherNames.reduce((text, name) => text.replace(name, ' |'), tokenized);
   for (const tier of tiers) {
     const matches = new Set<string>();
     for (const target of targets) {

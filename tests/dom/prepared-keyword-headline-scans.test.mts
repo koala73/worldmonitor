@@ -184,47 +184,67 @@ describe('headline scans over static keyword lists', () => {
   });
 
   it('removes repeated outlet credits without cutting a location out of the headline', async () => {
+    const { findFlashLocation } = await import('@/services/news-map-flash');
     const google = 'https://news.google.com/rss/articles/';
     const credit = ' - Yahoo News UK - Yahoo News UK';
-    expect(await flash([
-      { ...item('What’s next after US airstrikes on Cuba?' + credit, 0), link: google + 'cuba' },
-      { ...item('Missiles intercepted' + credit, 1), source: 'Yahoo News UK' },
-      { ...item('Flood alert - Caracas' + credit, 2), link: google + 'flood' },
-      'Air defenses intercept drones' + credit,
-    ])).toEqual([[10.5, -66.9]]);
+    const cases: [NewsItem, [number, number] | null][] = [
+      [{ ...item('What’s next after US airstrikes on Cuba?' + credit, 0), link: google + 'cuba' }, null],
+      [{ ...item('Missiles intercepted' + credit, 1), source: 'Yahoo News UK' }, null],
+      [{ ...item('Flood alert - Caracas' + credit, 2), link: google + 'flood' }, [10.5, -66.9]],
+      [item('Air defenses intercept drones' + credit, 3), null],
+    ];
+    for (const [entry, expected] of cases) {
+      expect(findFlashLocation(entry), entry.title).toEqual(expected && { lat: expected[0], lon: expected[1] });
+    }
   });
 
   it('ignores publisher locations without losing genuine places after a dash', async () => {
+    const { findFlashLocation } = await import('@/services/news-map-flash');
     const google = 'https://news.google.com/rss/articles/';
-    expect(await flash([
-      {
+    const cases: [NewsItem, [number, number] | null][] = [
+      [{
         ...item('Dominican Republic seizes more than 70,000 gallons of diesel bound for Cuba amid rising US pressure - Yahoo News UK', 0),
         source: 'Energy Crisis & Shortages', link: google + 'diesel',
-      },
-      { ...item('Air defenses intercept drones — Kyiv Independent', 1), source: 'Kyiv Independent' },
-      { ...item('Missiles intercepted - Kyiv - Yahoo News UK', 2), link: google + 'missiles' },
-      { ...item('Storm warnings - London', 3), publisher: 'Yahoo News UK', link: google + 'storm' },
-      'Flood alert - Caracas',
-      'Trump signs sweeping Russia sanctions bill into law - The Kyiv Independent',
-      'Air defenses intercept drones - Yahoo News UK',
-      { ...item('Air defenses intercept drones — Yahoo News UK', 8), link: google + 'drones' },
-      { ...item('Air defenses intercept drones - Iran International', 9), link: google + 'air' },
-      'Breaking news - Iran attacks shipping in the Red Sea',
-      { ...item('Missiles hit Moscow as Russia reports explosions - The Kyiv Independent', 11), publisher: 'Kyiv Independent' },
-      { ...item('Explosion reported - Kyiv TV Tower', 12), publisher: 'Reuters' },
-      { ...item('Air raid sirens - Kyiv Today - Reuters', 13), publisher: 'Reuters' },
-    ])).toEqual([
-      [50.45, 30.5], [51.5, -0.12], [10.5, -66.9], [55.75, 37.6], [14.5, 46], [55.75, 37.6], [50.45, 30.5], [50.45, 30.5],
-    ]);
+      }, null],
+      [{ ...item('Air defenses intercept drones — Kyiv Independent', 1), source: 'Kyiv Independent' }, null],
+      [{ ...item('Missiles intercepted - Kyiv - Yahoo News UK', 2), link: google + 'missiles' }, [50.45, 30.5]],
+      [{ ...item('Storm warnings - London', 3), publisher: 'Yahoo News UK', link: google + 'storm' }, [51.5, -0.12]],
+      [item('Flood alert - Caracas', 4), [10.5, -66.9]],
+      [item('Trump signs sweeping Russia sanctions bill into law - The Kyiv Independent', 5), [55.75, 37.6]],
+      [item('Air defenses intercept drones - Yahoo News UK', 6), null],
+      [{ ...item('Air defenses intercept drones — Yahoo News UK', 8), link: google + 'drones' }, null],
+      [{ ...item('Air defenses intercept drones - Iran International', 9), link: google + 'air' }, null],
+      [item('Breaking news - Iran attacks shipping in the Red Sea', 10), [14.5, 46]],
+      [{ ...item('Missiles hit Moscow as Russia reports explosions - The Kyiv Independent', 11), publisher: 'Kyiv Independent' }, [55.75, 37.6]],
+      [{ ...item('Explosion reported - Kyiv TV Tower', 12), publisher: 'Reuters' }, [50.45, 30.5]],
+      [{ ...item('Air raid sirens - Kyiv Today - Reuters', 13), publisher: 'Reuters' }, [50.45, 30.5]],
+      // Syndicated double credits, variant publishers, trailing URLs with publisher set, and Google News internal hyphens.
+      [{ ...item("What's next after US airstrikes on Cuba? - The Kyiv Independent - Yahoo News UK", 14), publisher: 'Yahoo News UK', source: 'World', link: google + 'cuba-syndicated' }, null],
+      [{ ...item("What's next after US airstrikes on Cuba? - The Kyiv Independent - Yahoo News UK", 15), source: 'World', link: google + 'cuba-syndicated-rss' }, null],
+      [{ ...item('Air defenses intercept drones - Yahoo News UK', 16), publisher: 'Yahoo News', source: 'World' }, null],
+      [{ ...item('Air defenses intercept drones - https://example.org/kyiv/station', 17), publisher: 'Reuters', source: 'Reuters' }, null],
+      [{ ...item('Breaking - Missiles hit Kyiv — Yahoo News UK', 18), source: 'World', link: google + 'emdash-credit' }, [50.45, 30.5]],
+      [{ ...item('Explosion reported - Kyiv TV Tower', 19), source: 'World', link: google + 'tv-tower' }, [50.45, 30.5]],
+      [{ ...item('Breaking - Kyiv Radio Station - Reuters', 20), source: 'World', link: google + 'radio-station' }, [50.45, 30.5]],
+      [item(`Kyiv ${'update '.repeat(50)}- Yahoo News UK`, 21), [50.45, 30.5]],
+      [item(`Air defenses ${'update '.repeat(50)}- Yahoo News UK`, 22), null],
+    ];
+    for (const [entry, expected] of cases) {
+      expect(findFlashLocation(entry), entry.title).toEqual(expected && { lat: expected[0], lon: expected[1] });
+    }
   });
 
   it('keeps a site named like an outlet when no publisher is known', async () => {
-    expect(await flash([
-      'Explosion reported - Kyiv TV Tower',
-      'Fire crews respond - Kyiv Radio Station',
-      { ...item('Air raid sirens - Kyiv Today - Reuters', 2), link: 'https://news.google.com/rss/articles/sirens' },
-      'Air defenses intercept drones - Kyiv TV',
-    ])).toEqual([[50.45, 30.5], [50.45, 30.5], [50.45, 30.5]]);
+    const { findFlashLocation } = await import('@/services/news-map-flash');
+    const cases: [NewsItem, [number, number] | null][] = [
+      [item('Explosion reported - Kyiv TV Tower', 0), [50.45, 30.5]],
+      [item('Fire crews respond - Kyiv Radio Station', 1), [50.45, 30.5]],
+      [{ ...item('Air raid sirens - Kyiv Today - Reuters', 2), link: 'https://news.google.com/rss/articles/sirens' }, [50.45, 30.5]],
+      [item('Air defenses intercept drones - Kyiv TV', 3), null],
+    ];
+    for (const [entry, expected] of cases) {
+      expect(findFlashLocation(entry), entry.title).toEqual(expected && { lat: expected[0], lon: expected[1] });
+    }
   });
 
   it('prefers a named city over a US state', async () => {
@@ -250,6 +270,10 @@ describe('headline scans over static keyword lists', () => {
     ['Airstrikes hit Sana\u2019a overnight', [15.4, 44.2]],
     ['Drones spotted over U.K. airbase', [51.5, -0.12]],
     ['Ballistic missiles target Tel Aviv', [32.1, 34.8]],
+    ['Red Cross-led sea rescue', null],
+    ['North Iran-backed Korea talks', null],
+    ['South US-backed Sudan militia clashes', [15.5, 30]],
+    ['US-backed South Sudan force deploys', null],
   ])('places %j', async (title, expected) => {
     const { findFlashLocation } = await import('@/services/news-map-flash');
     const location = findFlashLocation(item(title, 0));
