@@ -283,9 +283,23 @@ it('rejects future French trial dates with day numbers, quizzes, recaps, callout
     assert.equal(classify(title, summary).inclusion.included, false, title);
   }
   // Active emergencies targeting a ceremony or cinema, or reporting a fresh event today alongside a trial date, stay included.
-  assert.equal(classify('Incendie dans un cinéma à Lyon : 200 spectateurs évacués').inclusion.included, true);
-  assert.equal(classify('Alerte à la bombe lors d\'une cérémonie d\'hommage à Paris').inclusion.included, true);
-  assert.equal(classify('Fusillade à Paris ce matin : le suspect sera jugé le 8 janvier prochain').inclusion.included, true);
+  for (const title of [
+    'Incendie dans un cinéma à Lyon : 200 spectateurs évacués',
+    'Cinéma : incendie à Lyon, 200 spectateurs évacués',
+    'Cinéma : incendie dans une salle à Lyon, 200 spectateurs évacués',
+    'Incendie lors de la projection d\'un blockbuster à Lyon : 200 spectateurs évacués',
+    'Alerte à la bombe lors d\'une cérémonie d\'hommage à Paris',
+    'Alerte à la bombe à la cérémonie d\'hommage à Paris : 200 personnes évacuées',
+    'Une fusillade éclate au cours de la cérémonie d’hommage à Paris',
+    'Fusillade à Paris ce matin : le suspect sera jugé le 8 janvier prochain',
+    'Paris : un homme ouvre le feu ce matin, il sera jugé le 8 janvier prochain',
+  ]) {
+    assert.equal(classify(title).inclusion.included, true, title);
+  }
+  assert.equal(
+    classify('Alerte à la bombe à la cérémonie d\'hommage à Paris : 200 personnes évacuées').incidentClass,
+    'security_threat',
+  );
 });
 
 it('avoids false substring context tokens and resident-city pins in French reports', async () => {
@@ -329,4 +343,18 @@ it('avoids false substring context tokens and resident-city pins in French repor
   });
   assert.equal(gex.precision, 'unknown');
   assert.notEqual(gex.countryCode, 'CH');
+
+  const elidedRegion = geolocateReport({
+    reportId: 'lyon-originaire-idf',
+    source: 'Le Progrès',
+    language: 'fr',
+    title: 'Un homme poignardé à Lyon, originaire d’Île-de-France',
+    summary: 'Un suspect originaire d’Occitanie a été interpellé.',
+    url: 'https://www.leprogres.fr/test-2',
+    publishedAt,
+    ingestedAt: publishedAt,
+  });
+  assert.equal(elidedRegion.precision, 'locality');
+  assert.equal(elidedRegion.countryCode, 'FR');
+  assert.equal(elidedRegion.label, 'Lyon');
 });

@@ -564,8 +564,8 @@ interface DisambiguatedPlaces {
 }
 
 const NEGATED_PLACE_PREFIX = /\b(?:not|pas|non|ni) (?:(?:in|at|a|en) )?(?:[\p{L}'-]+(?:, | (?:or|and|ou|et|ni) )(?:(?:in|at|a|en) )?)*$/u;
-// A person's residence ("un jeune homme résidant à Genève") is biographical context, not the incident site.
-const RESIDENCE_PLACE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?) (?:a|au|aux|de|du|des|d'|en) $/;
+// A person's residence ("un jeune homme résidant à Genève", "originaire d'Île-de-France") is biographical context, not the incident site.
+const RESIDENCE_PLACE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?) (?:(?:a|au|aux|de|du|des|en) |d')$/;
 
 function findPlacesInEvidence(report: RawIncidentReport, normBody: string): DisambiguatedPlaces {
   const contextCountries = detectContextCountries(normBody, report);

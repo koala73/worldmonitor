@@ -57,20 +57,26 @@ const FRENCH_FULL_DATE_RE = new RegExp(String.raw`\b\d{1,2}\s+${FRENCH_MONTH.sou
 const FRENCH_TRIAL_MONTH_RE = new RegExp(
   String.raw`\bser(?:a|ont) jugee?s? (?:en ${FRENCH_MONTH.source}|le (?:\d{1,2}|1er) ${FRENCH_MONTH.source}(?: (?:prochain|20\d{2}))?)\b`,
 );
-// Editorial quizzes, reader callouts, box-office recaps, and tribute ceremonies
-// (unless an attack/emergency targets the ceremony itself) are not live incidents.
+// Editorial quizzes, reader callouts, and tribute stories are not live incidents.
 const FRENCH_NON_INCIDENT_TITLE_RE =
-  /(?:^\s*quiz\b|\bavez-vous bien suivi l'(?:actualite|annee)\b|\bracontez-nous\b|^(?:cinema|box-office)\s*:|\b(?:blockbuster|box-office)\b|\b(?:un )?spectacle rend hommage\b|^\s*un hommage(?: rendu)?\b)/;
+  /(?:^\s*quiz\b|\bavez-vous bien suivi l'(?:actualite|annee)\b|\bracontez-nous\b|\b(?:un )?spectacle rend hommage\b|^\s*un hommage(?: rendu)?\b)/;
+// Cinema/box-office recaps are excluded only when the headline contains no live emergency.
+const FRENCH_CINEMA_RECAP_RE = /(?:^(?:cinema|box-office)\s*:|\b(?:blockbuster|box-office)\b)/;
+const FRENCH_LIVE_EMERGENCY_TITLE_RE =
+  /\b(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|evacuee?s?|blesses?|morts?|tuee?s?|poignardee?s?)\b/;
 const FRENCH_MEMORIAL_CEREMONY_RE = /\bceremonie d'hommage\b/;
-const FRENCH_MEMORIAL_INCIDENT_RE = /\b(?:lors d'|pendant |vise(?:nt|e)? )(?:une |la )?ceremonie d'hommage\b/;
+const FRENCH_CEREMONY_EMERGENCY_RE =
+  /\b(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|attentat|braquage|prise d'otage|explosion|effondrement|evacuation|evacuee?s?|poignardee?s?)\b/;
 
 const RECENT_TIME_RE = /\b(?:ce matin|ce soir|cet apres-midi|cette nuit|la nuit derniere|hier|aujourd'hui|en cours)\b/;
 const EVENT_NOUN_RE = /\b(?:attaque(?: au couteau)?|agression|attentat|fusillade|coups? de feu|incendie|accident|explosion|braquage)\b/;
+const EVENT_ACTION_RE =
+  /\b(?:(?:ouvre|ouvrent|(?:a|ont) ouvert) le feu|(?:tire|tirent|(?:a|ont) tire) (?:des coups de feu|au fusil|sur [a-z'-]+)|(?:poignarde|a poignarde|ont poignarde) (?:un|une|des|le|la|les) [a-z'-]+)\b/;
 // Allow a place with an optional article, without skipping an announcement clause.
 const PLACE_RE = /(?:(?:le|la|les) )?[a-z][a-z'-]*/;
 const EVENT_PLACE = `(?: (?:a|au|aux|en) ${PLACE_RE.source})?`;
 const RECENT_EVENT_RE = new RegExp(
-  `${EVENT_NOUN_RE.source}${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
+  `(?:${EVENT_NOUN_RE.source}|${EVENT_ACTION_RE.source})${EVENT_PLACE} (?:de |d'|survenue?s? |commis(?:es?)? )?${RECENT_TIME_RE.source}|` +
   `${RECENT_TIME_RE.source}(?: matin| soir)?${EVENT_PLACE},? (?:une? |des |l')?${EVENT_NOUN_RE.source}`,
 );
 const FRENCH_OUTAGE_RE = /\b(?:panne|privee?s? (?:de courant|d'electricite)|sans (?:electricite|courant))\b/;
@@ -696,7 +702,8 @@ export function classifyReport(
   } else if (
     !targetedLifecycle && (
       FRENCH_NON_INCIDENT_TITLE_RE.test(title) ||
-      (FRENCH_MEMORIAL_CEREMONY_RE.test(title) && !FRENCH_MEMORIAL_INCIDENT_RE.test(title))
+      (FRENCH_CINEMA_RECAP_RE.test(title) && !FRENCH_LIVE_EMERGENCY_TITLE_RE.test(title) && !hasHumanImpact(impact)) ||
+      (FRENCH_MEMORIAL_CEREMONY_RE.test(title) && !FRENCH_CEREMONY_EMERGENCY_RE.test(title))
     )
   ) {
     inclusion = { included: false, reportKind: 'unrelated', reason: 'Editorial quiz, callout, recap, or memorial rather than an active public-safety incident.' };
