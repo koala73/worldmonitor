@@ -4874,7 +4874,7 @@
     "modifyWithAi": "Τροποποίηση widget με AI",
     "ready": "Widget έτοιμο: {{title}}",
     "fetching": "Λήψη {{target}}...",
-    "requestTimedOut": "Λήψη ορίου χρόνου. Προσπαθήστε ξανά.",
+    "requestTimedOut": "Το αίτημα έληξε λόγω χρονικού ορίου. Προσπαθήστε ξανά.",
     "serverError": "Σφάλμα διακομιστή: {{status}}",
     "unknownError": "Άγνωστο σφάλμα",
     "generatedWidget": "Δημιουργημένο widget: {{title}}",

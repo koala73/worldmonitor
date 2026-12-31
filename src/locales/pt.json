@@ -879,7 +879,7 @@
         "moderate": "MODERADO",
         "normal": "NORMAL"
       },
-      "infoTooltip": "<strong>Climate Anomaly Monitor</strong> Temperature and precipitation deviations from 30-day baseline. Dados do Open-Meteo (reanálise ERA5).<ul><li><strong>Extremo</strong>: >5°C ou >80mm/dia de desvio</li><li><strong>Moderado</strong>: >3°C ou >40mm/dia de desvio</li></ul>Monitora 15 zonas propensas a conflitos/desastres."
+      "infoTooltip": "<strong>Monitor de Anomalias Climáticas</strong> Anomalias de temperatura e precipitação de 7 dias em relação às normais mensais de 1991-2020. Dados do Open-Meteo (reanálise ERA5).<ul><li><strong>Extremo</strong>: anomalia >5°C ou >12mm/dia</li><li><strong>Moderado</strong>: anomalia >3°C ou >6mm/dia</li></ul>Acompanha zonas sensíveis ao clima em busca de desvios persistentes em relação às linhas de base da OMM."
     },
     "newsPanel": {
       "close": "Fechar",
