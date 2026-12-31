@@ -64,7 +64,7 @@ const FRENCH_NON_INCIDENT_TITLE_RE =
 // outside a film-plot description ("un blockbuster sur une prise d'otage").
 const FRENCH_CINEMA_RECAP_RE = /(?:^(?:cinema|box-office)\s*:|\b(?:blockbuster|box-office)\b)/;
 const FRENCH_FILM_PLOT_RE =
-  /\b(?:film|blockbuster|documentaire|serie|thriller|polar|drame|biopic) (?:sur|consacre a|racontant|inspire d[e']|autour d[e']) (?:un |une |des |le |la |l'|les )?[a-z'-]+(?: [a-z'-]+){0,3}/g;
+  /\b(?:film|blockbuster|documentaire|serie|thriller|polar|drame|biopic) (?:sur|consacre a|racontant|inspire d[e']|autour d[e']) (?:un |une |des |le |la |l'|les )?(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|attaque(?: au couteau)?|coups? de couteau|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|agression)\b/g;
 const FRENCH_LIVE_EMERGENCY_TITLE_RE =
   /\b(?:alerte a la bombe|colis suspect|fusillade|coups? de feu|(?:ouvre|ouvrent|ouvert) le feu|attaque(?: au couteau)?|coups? de couteau|a l'arme blanche|attentat|braquage|prise d'otage|explosion|effondrement|fuite de gaz|fuite chimique|incendie|evacuation|evacuee?s?|blesses?|morts?|tuee?s?|poignardee?s?|agressee?s?)\b/;
 // Memorials and tributes are excluded unless a live emergency targets or interrupts the tribute itself.
