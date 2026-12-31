@@ -34,7 +34,7 @@ import { dispatchToolsCall } from './dispatch';
 import { MCP_GUIDE_MARKDOWN, MCP_SERVER_CARD_WITHOUT_TOOLS_JSON, MCP_SETUP_HTML } from './discovery-documents.generated';
 import { serverCardTools } from './server-card-tools';
 import { buildPromptResponse, PROMPT_LIST_RESPONSE, WITHOUT_SUMMARY_TOOLS_PROMPT_LIST_RESPONSE } from './prompts/index';
-import { CHATGPT_TOOL_LIST_RESPONSE, CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE, FREE_TIER_TOOL_NAMES, TOOL_LIST_BYTES, TOOL_LIST_RESPONSE, TRAVEL_RISK_TOOL_NAMES } from './registry/index';
+import { CHATGPT_TOOL_LIST_RESPONSE, CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE, FREE_TIER_TOOL_NAMES, INFORM_ONLY_TOOLS, TOOL_LIST_BYTES, TOOL_LIST_RESPONSE, TRAVEL_RISK_TOOL_NAMES } from './registry/index';
 import { applyInformOnlyCommercePolicy, applyViewDomainPolicy, CLAUDE_HIDDEN_TOOLS, declaredClientName, hostPolicyForRequest, mintSessionId } from './host-policy';
 import {
   ACCOUNT_RESOURCE_LIST_RESPONSE,
@@ -861,6 +861,12 @@ const CLAUDE_DIRECTORY_CATALOG = {
   instructions: CLAUDE_DIRECTORY_SERVER_INSTRUCTIONS, modernInstructions: CLAUDE_DIRECTORY_MODERN_SERVER_INSTRUCTIONS, guide: CLAUDE_DIRECTORY_AGENT_GUIDE,
 };
 
+const HOSTED_CODEX_CATALOG = {
+  ...CLAUDE_DIRECTORY_CATALOG,
+  profile: 'hosted-codex',
+  tools: INFORM_ONLY_TOOLS, bytes: utf8ByteLength(JSON.stringify(INFORM_ONLY_TOOLS)),
+};
+
 function withoutClaudeRestrictedTools(catalog: typeof DEFAULT_CATALOG) {
   const tools = catalog.tools.filter(tool => !CLAUDE_HIDDEN_TOOLS.has(tool.name));
   return { ...catalog, profile: `${catalog.profile}-claude`, tools, bytes: utf8ByteLength(JSON.stringify(tools)) };
@@ -868,9 +874,10 @@ function withoutClaudeRestrictedTools(catalog: typeof DEFAULT_CATALOG) {
 const CLAUDE_CATALOG = withoutClaudeRestrictedTools(DEFAULT_CATALOG);
 const MIXED_CATALOG = withoutClaudeRestrictedTools(CHATGPT_CATALOG);
 
-function catalogForPolicy({ chatGpt, directory, claude }: ReturnType<typeof hostPolicyForRequest>) {
+function catalogForPolicy({ chatGpt, directory, claude, showAccessGuide }: ReturnType<typeof hostPolicyForRequest>) {
   if (chatGpt) return claude ? MIXED_CATALOG : CHATGPT_CATALOG;
   if (directory) return CLAUDE_DIRECTORY_CATALOG;
+  if (showAccessGuide) return claude ? CLAUDE_DIRECTORY_CATALOG : HOSTED_CODEX_CATALOG;
   return claude ? CLAUDE_CATALOG : DEFAULT_CATALOG;
 }
 
@@ -898,7 +905,8 @@ export async function mcpHandler(
     // Before modern shaping, which may re-frame a JSON body as SSE.
     res = await attachRequestIdToErrors(res, deriveRequestId(req));
     // Before modern shaping too: it reads the legacy denial envelope.
-    if (hostPolicyForRequest(req).informOnly) res = await applyInformOnlyCommercePolicy(res);
+    const policy = hostPolicyForRequest(req);
+    if (policy.informOnly) res = await applyInformOnlyCommercePolicy(res, policy.showAccessGuide);
     if (usage.era === 'modern') {
       res = await shapeModernResponse(res, {
         method: exchange.method,
@@ -1055,7 +1063,7 @@ async function mcpHandlerInner(
     }
     // The general setup guide links the pricing page. Directory discovery uses
     // the same restricted guide as resources/read.
-    if (requestPolicy.directory) {
+    if (requestPolicy.informOnly) {
       usage.skip = true;
       return new Response(head ? null : catalogForPolicy(requestPolicy).guide, {
         headers: { ...corsHeaders, 'Content-Type': 'text/markdown; charset=utf-8', Vary: DISCOVERY_VARY },
@@ -1401,7 +1409,7 @@ async function mcpHandlerInner(
           corsHeaders,
         );
         refusalRes = await attachRequestIdToErrors(refusalRes, deriveRequestId(req));
-        if (informOnly) refusalRes = await applyInformOnlyCommercePolicy(refusalRes);
+        if (informOnly) refusalRes = await applyInformOnlyCommercePolicy(refusalRes, requestPolicy.showAccessGuide);
         return modernEra ? refusalRes : maybeStreamJsonRpcResponse(req, null, refusalRes);
       }
       return preCheck.response;
@@ -1445,7 +1453,7 @@ async function mcpHandlerInner(
     // framing so HTTP 200 JSON-RPC results (including isError: true refusals)
     // are scrubbed while still application/json.
     shaped = await attachRequestIdToErrors(shaped, deriveRequestId(req));
-    if (informOnly) shaped = await applyInformOnlyCommercePolicy(shaped);
+    if (informOnly) shaped = await applyInformOnlyCommercePolicy(shaped, policy.showAccessGuide);
     return modernEra
       ? shaped
       : maybeStreamJsonRpcResponse(req, (noReplay || usage.noReplay) ? null : sseOwner, shaped);

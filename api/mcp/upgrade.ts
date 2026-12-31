@@ -564,6 +564,7 @@ export function buildMcpToolResultRefusal(
           // host-policy re-cleans this message by planFeature (#12443); without
           // it the plan-feature fact is swapped for the generic Pro message.
           ...('planFeature' in data ? { planFeature: data.planFeature } : {}),
+          ...('paymentFailed' in data && data.paymentFailed ? { paymentFailed: true as const } : {}),
           message,
           nextStep,
           ...(opts.resetsAt ? { resetsAt: opts.resetsAt } : {}),

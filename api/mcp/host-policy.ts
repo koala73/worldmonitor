@@ -8,15 +8,14 @@
  * (https://developers.openai.com/apps-sdk/app-submission-guidelines,
  * "Commerce and monetization").
  *
- * So for ChatGPT the server drops the plan hint from denials and rewrites
+ * For ChatGPT and hosted Codex the server drops the plan hint from denials and rewrites
  * their copy to state the plan fact. Plan gating and limits stay the same.
  * No host gets a checkout tool: MCP sells nothing in the chat, and a refusal
  * on other hosts links a pricing page the user opens in a browser.
  *
  * OpenAI's review on 2026-11-13 still rejected the app for facilitating
- * commerce in digital services, so ChatGPT also loses the plans page link
- * (`upgradeUrl`), the API-plan billing wording in tool descriptions and
- * schemas, and the call-weight metadata (chatgpt-copy.ts).
+ * commerce in digital services, so keep the transactional plans link out
+ * along with billing copy and weights. Only link the static access guide.
  */
 
 import { classifyAgentClient } from '../../shared/agent-client-source';
@@ -32,9 +31,7 @@ import {
 
 /**
  * ChatGPT sends `openai-mcp/<version>` on every MCP request, plain or followed
- * by ` (ChatGPT)`. The same product token followed by ` (Codex)` (the Codex
- * CLI) or ` (Responses API)` (a developer's MCP tool on OpenAI's API) is not a
- * ChatGPT app surface, so it keeps the default.
+ * by ` (ChatGPT)`. Codex and Responses API keep their own tool visibility.
  * Observed in wm_api_usage over 2026-07-01..2026-11-13.
  */
 export function isChatGptHost(req: Request): boolean {
@@ -62,13 +59,15 @@ export function isClaudeCodeClient(req: Request): boolean {
   return /^claude-code\//i.test(userAgent);
 }
 
+const CODEX_LOGIN = 'Run `codex mcp login worldmonitor` in a terminal, then restart Codex. A free World Monitor account works.';
+
 /**
  * The sign-in step for clients that do not start OAuth by themselves after the
  * anonymous 401. `null` for every other client: its generic `nextStep` stands.
  */
 export function connectInstruction(req: Request): string | null {
   if (isCodexClient(req)) {
-    return 'Run `codex mcp login worldmonitor` in a terminal, then restart Codex. A free World Monitor account works.';
+    return CODEX_LOGIN;
   }
   if (isClaudeCodeClient(req)) {
     return 'In Claude Code run /mcp, select worldmonitor and choose Authenticate. A free World Monitor account works.';
@@ -253,9 +252,13 @@ export function hostPolicyForRequest(req: Request, body?: unknown, context?: Mcp
     || classifyAgentClient(req.headers.get('User-Agent')) === 'claude' || isClaudeSite(req.headers.get('Origin'))
     || isClaudeInfo(params?.clientInfo) || isClaudeInfo(params?._meta?.[CLIENT_INFO_META_KEY]);
   const chatGpt = isChatGptHost(req);
+  // Hosted Codex can use the same directory plugin as ChatGPT. Keep
+  // standalone codex-mcp-client and Responses API connections independent.
+  const hostedCodex = /^openai-mcp\//i.test(req.headers.get('User-Agent') ?? '') && isCodexClient(req);
+  const showAccessGuide = !directory && (chatGpt || hostedCodex);
   const hiddenTools = chatGpt ? (claude ? MIXED_HIDDEN_TOOLS : CHATGPT_HIDDEN_TOOLS)
     : claude ? CLAUDE_HIDDEN_TOOLS : undefined;
-  return { claude, directory, chatGpt, hiddenTools, informOnly: chatGpt || directory };
+  return { claude, directory, chatGpt, hiddenTools, showAccessGuide, informOnly: showAccessGuide || directory };
 }
 
 const DENIAL_REASONS: ReadonlySet<string> = new Set<McpDenialReason>([
@@ -273,7 +276,13 @@ const COMMERCE_RESULT_KEYS = ['upgradeOffer', 'upgradeUrl', 'checkoutTool', 'rec
 const REFUSAL_COMMERCE_KEYS = [...COMMERCE_RESULT_KEYS, 'priceUsd'] as const;
 const COMMERCE_TEXT_PATTERN = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
 
-function rewriteError(message: unknown): boolean {
+function accessGuide(reason: McpDenialReason, show: boolean, paymentFailed: unknown): string {
+  return show && !paymentFailed && (reason === 'upgrade-required' || reason === 'allowance-exhausted')
+    ? ' See plan details at https://www.worldmonitor.app/mcp-access.html'
+    : '';
+}
+
+function rewriteError(message: unknown, showAccessGuide: boolean): boolean {
   if (!message || typeof message !== 'object') return false;
   const error = (message as { error?: unknown }).error;
   if (!error || typeof error !== 'object') return false;
@@ -286,7 +295,7 @@ function rewriteError(message: unknown): boolean {
   const isApiPlanError = originalMessage === API_PLAN_REQUIRED_MESSAGE
     || originalMessage.startsWith('API access subscription required.');
 
-  data.nextStep = isApiPlanError
+  const nextStep = isApiPlanError
     ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
     : informOnlyNextStep({
       reason,
@@ -295,6 +304,9 @@ function rewriteError(message: unknown): boolean {
       planFeature: data.planFeature,
       paymentFailed: data.paymentFailed,
     });
+  if (reason !== 'no-account' || data.nextStep !== CODEX_LOGIN) {
+    data.nextStep = nextStep + accessGuide(reason, showAccessGuide, data.paymentFailed);
+  }
   for (const key of REFUSAL_COMMERCE_KEYS) delete data[key];
   if (typeof err.message === 'string') {
     err.message = informOnlyMessageForDenial(reason, err.message, { planFeature: data.planFeature });
@@ -338,7 +350,7 @@ function stripCommerceKeysFromJsonText(text: string): string | null {
   return null;
 }
 
-function rewriteResult(message: unknown): boolean {
+function rewriteResult(message: unknown, showAccessGuide: boolean): boolean {
   if (!message || typeof message !== 'object') return false;
   const result = (message as { result?: unknown }).result;
   if (!result || typeof result !== 'object') return false;
@@ -366,7 +378,7 @@ function rewriteResult(message: unknown): boolean {
         const isApiPlanError = originalMsg === API_PLAN_REQUIRED_MESSAGE
           || originalMsg.startsWith('API access subscription required.');
         const cleanMsg = informOnlyMessageForDenial(reason, originalMsg, { planFeature: refObj.planFeature });
-        const cleanNext = isApiPlanError
+        const nextStep = isApiPlanError
           ? API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP
           : informOnlyNextStep({
             reason,
@@ -375,6 +387,7 @@ function rewriteResult(message: unknown): boolean {
             planFeature: refObj.planFeature,
             paymentFailed: refObj.paymentFailed,
           });
+        const cleanNext = nextStep + accessGuide(reason, showAccessGuide, refObj.paymentFailed);
         if (refObj.message !== cleanMsg) {
           refObj.message = cleanMsg;
           changed = true;
@@ -439,9 +452,9 @@ function rewriteResult(message: unknown): boolean {
   return changed;
 }
 
-function rewriteMessage(message: unknown): boolean {
-  const errChanged = rewriteError(message);
-  const resChanged = rewriteResult(message);
+function rewriteMessage(message: unknown, showAccessGuide: boolean): boolean {
+  const errChanged = rewriteError(message, showAccessGuide);
+  const resChanged = rewriteResult(message, showAccessGuide);
   return errChanged || resChanged;
 }
 
@@ -454,7 +467,7 @@ const SCRUB_TRIGGER_PATTERN = /"(?:reason|worldmonitor\/refusal|upgradeOffer|upg
  * Runs BEFORE legacy SSE framing and modern-era shaping so every JSON and SSE
  * response is scrubbed while still `application/json`.
  */
-export async function applyInformOnlyCommercePolicy(res: Response): Promise<Response> {
+export async function applyInformOnlyCommercePolicy(res: Response, showAccessGuide = false): Promise<Response> {
   if (res.body === null) return res;
   if (!/application\/json/i.test(res.headers.get('Content-Type') ?? '')) return res;
   const text = await res.clone().text();
@@ -466,8 +479,8 @@ export async function applyInformOnlyCommercePolicy(res: Response): Promise<Resp
     return res;
   }
   const changed = Array.isArray(parsed)
-    ? parsed.map(rewriteMessage).some(Boolean)
-    : rewriteMessage(parsed);
+    ? parsed.map(item => rewriteMessage(item, showAccessGuide)).some(Boolean)
+    : rewriteMessage(parsed, showAccessGuide);
   if (!changed) return res;
 
   const body = JSON.stringify(parsed);
