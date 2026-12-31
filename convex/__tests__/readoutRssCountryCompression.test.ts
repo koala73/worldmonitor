@@ -79,7 +79,9 @@ describe("RSS country compression daily readout", () => {
 
   test("compares raw values at the 30-day and +10% boundaries", async () => {
     const atLimit = [
-      { ...routes[0], p95_ms: 2321.814 }, ...routes.slice(1),
+      { ...routes[0], p95_ms: 2321.814 },
+      routes[1]!,
+      { ...routes[2], p95_ms: 952.49 },
       { ...routes[0], route: "/api/news/v1/list-media-perspective", ok: 8 },
     ];
     const below = await spec.evaluate(context({ ...redis, received: 160_666_666_666 }, atLimit));
@@ -88,6 +90,8 @@ describe("RSS country compression daily readout", () => {
     expect(above.verdict).toBe("INCONCLUSIVE");
     expect(above.needsAction).toBe(true);
     expect(above.cause).toContain("above previous 5120 GB");
+    const digestOver = atLimit.map((row) => row.route.endsWith("list-feed-digest") ? { ...row, p95_ms: 952.491 } : row);
+    expect((await spec.evaluate(context(redis, digestOver))).verdict).toBe("KILL");
     atLimit[0]!.p95_ms += 0.001;
     expect((await spec.evaluate(context(redis, atLimit))).verdict).toBe("KILL");
   });
