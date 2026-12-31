@@ -8,7 +8,7 @@ const MIN_SUFFIX_KEYWORD_LEN = 4;
 
 const LATIN_COMBINING_MARKS = /(\p{Script=Latin})\p{M}+/gu;
 const APOSTROPHES = /[\u2018\u2019\u02BC\u0060\u00B4]/g;
-const DOTTED_INITIALS = /(?<![\p{L}\p{N}.])(?:\p{L}\.){2,}(?![\p{L}\p{N}])/gu;
+const DOTTED_INITIALS = /(^|[^\p{L}\p{N}.])((?:\p{L}\.){2,})(?![\p{L}\p{N}])/gu;
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
 const NON_WORD = /[^\p{L}\p{N}\p{M}]+/u;
 const POSSESSIVE = /'s$/;
@@ -25,7 +25,7 @@ export function normalizeForMatch(text: string): string {
     .toLowerCase()
     .replace(APOSTROPHES, "'");
   return normalized.includes('.')
-    ? normalized.replace(DOTTED_INITIALS, abbr => abbr.replace(/\./g, ''))
+    ? normalized.replace(DOTTED_INITIALS, (_, prefix: string, abbr: string) => prefix + abbr.replace(/\./g, ''))
     : normalized;
 }
 

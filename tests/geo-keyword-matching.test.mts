@@ -61,6 +61,8 @@ describe('tokenizeForMatch', () => {
     assert.ok(matchKeyword(tokenizeForMatch('U.A.E. and E.U. sign U.S.A. deal'), 'uae'));
     assert.ok(matchKeyword(tokenizeForMatch('U.A.E. and E.U. sign U.S.A. deal'), 'eu'));
     assert.ok(matchKeyword(tokenizeForMatch('U.A.E. and E.U. sign U.S.A. deal'), 'usa'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.S./U.K. joint patrol'), 'us'));
+    assert.ok(matchKeyword(tokenizeForMatch('U.S./U.K. joint patrol'), 'uk'));
 
     const usSudan = tokenizeForMatch('U.S. Sudan sanctions target military leaders');
     assert.deepStrictEqual(usSudan.ordered.slice(0, 2), ['us', 'sudan']);
