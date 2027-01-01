@@ -832,14 +832,15 @@ async function runHeldDrainScript(action, script, claimKey, ...args) {
       body: JSON.stringify(['EVAL', script, '1', claimKey, ...args]),
       signal: AbortSignal.timeout(3000),
     });
-    if (!res.ok) console.warn(`[relay] Held drain claim ${action} failed: ${res.status}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()).result;
   } catch (err) {
     console.warn(`[relay] Held drain claim ${action} failed:`, err.message);
   }
 }
 
-// False when `waitMs` ran out before this drain could claim the list; nothing was sent then.
-// Throws when Redis does.
+// False when the claim could not be acquired or was lost during delivery.
+// A settings flush must retry from the current held list in either case.
 async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats = null, { waitMs = 0 } = {}) {
   const key = `digest:quiet-held:${userId}:${variant}`;
   const claimKey = `digest:quiet-held-drain:${userId}:${variant}`;
@@ -849,6 +850,24 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   const ask = (...args) => upstashRequest(args, waitMs ? { signal: AbortSignal.timeout(Math.max(1000, giveUpAt - Date.now())) } : {});
   let claimSent = false;
   let renewal;
+  let validUntil = 0;
+  const ownsClaim = () => Date.now() < validUntil;
+  async function renewClaim() {
+    if (!ownsClaim()) return false;
+    const started = Date.now();
+    const result = await runHeldDrainScript('renewal', RENEW_HELD_DRAIN_SCRIPT, claimKey, token, String(HELD_DRAIN_CLAIM_SECONDS * 1000));
+    // A late response must never revive an expired or superseded claim.
+    if (!ownsClaim()) return false;
+    if (result?.[0] === 0) validUntil = 0;
+    if (result?.[0] !== 1) return false;
+    validUntil = Math.max(validUntil, started + HELD_DRAIN_CLAIM_SECONDS * 1000);
+    return true;
+  }
+  async function canRetry() {
+    if (await renewClaim()) return true;
+    validUntil = 0;
+    return false;
+  }
   try {
     for (;;) {
       const len = await ask('LLEN', key);
@@ -856,20 +875,19 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
       // null is a failed read, not an empty list.
       if (len !== null) {
         claimSent = true;
+        validUntil = Date.now() + HELD_DRAIN_CLAIM_SECONDS * 1000;
         if ((await ask('SET', claimKey, token, 'NX', 'EX', String(HELD_DRAIN_CLAIM_SECONDS))) === 'OK') break;
       }
       if (shuttingDown || Date.now() >= giveUpAt) return false;
       await new Promise(r => setTimeout(r, HELD_DRAIN_CLAIM_RETRY_MS));
     }
     // A long 429 wait must not let the claim expire under a live drain.
-    renewal = setInterval(() => {
-      void runHeldDrainScript('renewal', RENEW_HELD_DRAIN_SCRIPT, claimKey, token, String(HELD_DRAIN_CLAIM_SECONDS * 1000));
-    }, HELD_DRAIN_RENEW_MS);
+    renewal = setInterval(renewClaim, HELD_DRAIN_RENEW_MS);
     renewal.unref();
     const items = await upstashRest('LRANGE', key, String(-QUIET_HELD_MAX), '-1');
     if (!Array.isArray(items)) throw new Error('held alerts could not be read');
-    if (items.length > 0) await deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats);
-    return true;
+    if (items.length > 0) await deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats, ownsClaim, canRetry);
+    return ownsClaim();
   } finally {
     clearInterval(renewal);
     // Also after a claim request that failed here but may have reached Redis.
@@ -881,7 +899,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
 // Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change), through drainHeldForUser.
 // allowedChannelTypes: which channels to attempt delivery on; null = use rule's channels.
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
-async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats) {
+async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats, ownsClaim, canRetry) {
   const key = `digest:quiet-held:${userId}:${variant}`;
   const parsedEvents = [];
   const itemIndex = new Map(); // parsed event -> its position in `items`
@@ -921,7 +939,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
   // What a successful drain may remove: everything except clamp-held entries.
   const removable = items.filter((raw) => !clampHeld.has(raw));
   if (events.length === 0) {
-    if (removable.length > 0) await removeHeldItems(key, removable);
+    if (removable.length > 0 && ownsClaim()) await removeHeldItems(key, removable);
     return;
   }
 
@@ -966,14 +984,15 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
     discord: { limit: DISCORD_MAX_CONTENT, measure: (t) => escapeDiscordText(t).length },
   };
   const sendTextPart = (ch, part, onUnconfirmed) => {
-    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part, 0, onUnconfirmed);
+    if (ch.channelType === 'telegram' && ch.chatId) return sendTelegram(userId, ch.chatId, part, 0, onUnconfirmed, canRetry);
     if (ch.channelType === 'slack' && ch.webhookEnvelope) return sendSlack(userId, ch.webhookEnvelope, part, ch);
-    if (ch.channelType === 'discord' && ch.webhookEnvelope) return sendDiscord(userId, ch.webhookEnvelope, part, 0, ch);
+    if (ch.channelType === 'discord' && ch.webhookEnvelope) return sendDiscord(userId, ch.webhookEnvelope, part, 0, ch, canRetry);
     return false;
   };
   let handledThrough = 0;
   const confirmedChannels = events.map(() => []);
   for (const ch of verifiedChannels) {
+    if (!ownsClaim()) return;
     let ok = false;
     let handled = 0;
     const recordPart = (count, confirmed) => {
@@ -987,6 +1006,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
       if (textLimits[ch.channelType]) {
         const parts = buildHeldTextParts(heldLines, textLimits[ch.channelType]);
         for (const part of parts) {
+          if (!ownsClaim()) return;
           let uncertain = false;
           const sent = await sendTextPart(ch, part.text, () => { uncertain = true; });
           if (!sent && !uncertain) break;
@@ -999,7 +1019,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
         for (let i = 0; i < groups.length; i += 1) {
           const title = groups.length > 1 ? `${lines[0]} (part ${i + 1} of ${groups.length})` : lines[0];
           const payloads = buildTeamsNoticePayloads({ title, lines: groups[i], link: NOTIFY_DASHBOARD_URL, linkTitle: 'Open dashboard' });
-          if (!(await sendTeamsCards(userId, ch.webhookEnvelope, payloads, ch))) break;
+          if (!(await sendTeamsCards(userId, ch.webhookEnvelope, payloads, ch, ownsClaim))) break;
           recordPart(groups[i].length, true);
         }
       }
@@ -1022,6 +1042,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
       }
       else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
         const slot = await tryReserveRelayWebhookSlot(userId, drainTier);
+        if (!ownsClaim()) return;
         if (!slot.allowed) {
           console.log(`[relay] Webhook daily cap reached for ${userId} during quiet-hours drain (limit=${slot.limit})`);
           ok = false;
@@ -1063,7 +1084,7 @@ async function deliverHeldForUser(items, userId, variant, allowedChannelTypes, r
     if (ok) recordPart(events.length, true);
     handledThrough = Math.max(handledThrough, handled);
   }
-  if (!handledThrough) return;
+  if (!handledThrough || !ownsClaim()) return;
   // Remove by value, since a concurrent hold at the cap shifts every index.
   // An ambiguous Telegram send must not be retried or recorded as a receipt.
   const retired = handledThrough === events.length
@@ -1109,7 +1130,11 @@ async function drainBatchOnWakeDelivery() {
   for (const rule of batchRules) {
     if (shuttingDown) return;
     // A user whose drain is already running is skipped; the next timer retries what it leaves held.
-    await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
+    try {
+      await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
+    } catch (err) {
+      console.warn(`[relay] Wake drain failed for ${rule.userId} (${rule.variant ?? 'full'}):`, err.message);
+    }
   }
 }
 
@@ -1175,7 +1200,7 @@ async function processFlushQuietHeld(event) {
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
 
-async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed) {
+async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed, canRetry) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[relay] Telegram: TELEGRAM_BOT_TOKEN not set — skipping');
     return false;
@@ -1204,6 +1229,7 @@ async function sendTelegram(userId, chatId, text, _retryCount = 0, onUnconfirmed
     const body = await res.json().catch(() => ({}));
     const wait = ((body.parameters?.retry_after ?? 5) + 1) * 1000;
     await new Promise(r => setTimeout(r, wait));
+    if (canRetry && !(await canRetry())) return false;
     return sendTelegram(userId, chatId, text, _retryCount + 1, onUnconfirmed); // single retry
   }
   if (res.status === 401) {
@@ -1305,7 +1331,7 @@ function buildDiscordMessagePayload(text) {
   return { content, allowed_mentions: { parse: [] }, flags: DISCORD_SUPPRESS_EMBEDS };
 }
 
-async function sendDiscord(userId, webhookEnvelope, text, retryCount = 0, channel) {
+async function sendDiscord(userId, webhookEnvelope, text, retryCount = 0, channel, canRetry) {
   let webhookUrl;
   try {
     webhookUrl = decrypt(webhookEnvelope);
@@ -1340,6 +1366,7 @@ async function sendDiscord(userId, webhookEnvelope, text, retryCount = 0, channe
     const body = await res.json().catch(() => ({}));
     const wait = ((body.retry_after ?? 1) + 0.5) * 1000;
     await new Promise(r => setTimeout(r, wait));
+    if (canRetry && !(await canRetry())) return false;
     return sendDiscord(userId, webhookEnvelope, text, retryCount + 1, channel);
   }
   return recordDelivery(userId, 'discord', channel, res.ok ? null : `HTTP ${res.status}`);
@@ -1364,8 +1391,9 @@ async function sendTeams(userId, webhookEnvelope, payload, channel) {
  * them are: a partly delivered quiet-hours batch keeps its held queue, so a
  * retry may repeat earlier cards but never drops an alert.
  */
-async function sendTeamsCards(userId, webhookEnvelope, payloads, channel) {
+async function sendTeamsCards(userId, webhookEnvelope, payloads, channel, ownsClaim) {
   for (const payload of payloads) {
+    if (ownsClaim && !ownsClaim()) return false;
     if (!(await sendTeams(userId, webhookEnvelope, payload, channel))) return false;
   }
   return payloads.length > 0;

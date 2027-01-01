@@ -506,7 +506,7 @@ describe('one drain per user and edition at a time (#12997)', () => {
 
   // A Redis that keeps claims and runs the relay's real Lua, and a Telegram whose first send waits for `release`.
   // `fault(command)` answers 'http' (non-OK) or 'throw' (the request rejects).
-  function world({ firstSendFails = false, fault = () => null } = {}) {
+  function world({ firstSendFails = false, retryAfter, users = ['user-1'], fault = () => null } = {}) {
     const held = asHeld(heldEvents(2));
     const keys = new Map();
     const queue = [];
@@ -545,12 +545,13 @@ describe('one drain per user and edition at a time (#12997)', () => {
         if (first) {
           started();
           await released;
+          if (retryAfter != null) return Response.json({ parameters: { retry_after: retryAfter } }, { status: 429 });
           if (firstSendFails) return Response.json({}, { status: 500 });
         }
         return Response.json({ ok: true, result: { message_id: 1 } });
       }
       if (pathname === '/relay/enabled-rules') {
-        return Response.json([{ userId: 'user-1', digestMode: 'realtime', eventTypes: [], sensitivity: 'critical', channels: ['telegram'], variant: 'full', quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 0, quietHoursOverride: 'batch_on_wake' }]);
+        return Response.json(users.map(userId => ({ userId, digestMode: 'realtime', eventTypes: [], sensitivity: 'critical', channels: ['telegram'], variant: 'full', quietHoursEnabled: true, quietHoursStart: 0, quietHoursEnd: 0, quietHoursOverride: 'batch_on_wake' })));
       }
       if (pathname === '/relay/channels') return Response.json([{ channelType: 'telegram', verified: true, telegramOwnership: 'verified_callback', chatId: 'chat-1' }]);
       if (pathname === '/relay/entitlement') return Response.json({ tier: 1 });
@@ -570,6 +571,73 @@ describe('one drain per user and edition at a time (#12997)', () => {
     console.log = console.warn = console.error = () => {};
     try { await run(); } finally { [console.log, console.warn, console.error] = loud; }
   };
+
+  it('continues the wake sweep after a failed held-list read for one user', () => quietly(async () => {
+    const { sent, release } = world({
+      users: ['user-1', 'user-2'],
+      fault: ([verb, key]) => verb === 'LRANGE' && key === 'digest:quiet-held:user-1:full' ? 'http' : null,
+    });
+    release();
+    await relay.drainBatchOnWake();
+    assert.equal(sent.length, 1);
+  }));
+
+  it('leaves cleanup to the new owner when a heartbeat detects takeover mid-send', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const { keys, held, sending, release } = world();
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    keys.set(CLAIM, 'other-relay');
+    t.mock.timers.tick(30_000);
+    await new Promise(setImmediate);
+    release();
+    await wake;
+    assert.equal(held.length, 2);
+    assert.equal(keys.get(CLAIM), 'other-relay');
+  }));
+
+  it('does not retry a 429 after a new owner has delivered the batch', (t) => quietly(async () => {
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+    let down = true;
+    const { keys, held, sent, sending, release } = world({
+      retryAfter: 159,
+      fault: ([verb]) => down && verb === 'EVAL' ? 'http' : null,
+    });
+    const wake = relay.drainBatchOnWake();
+    await sending;
+    release();
+    await new Promise(setImmediate);
+    t.mock.timers.tick(121_000);
+    await new Promise(setImmediate);
+    keys.delete(CLAIM); // Simulate Redis expiring the unrenewed 120-second claim.
+    down = false;
+    await relay.processEvent(flush);
+    assert.equal(held.length, 0);
+    t.mock.timers.tick(40_000);
+    await wake;
+    assert.equal(sent.length, 2, 'one 429 and one successful send');
+  }));
+
+  for (const owner of ['same', 'changed', 'unreachable']) {
+    it(`rechecks ownership after a short 429 wait: ${owner}`, (t) => quietly(async () => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const { keys, held, sent, sending, release, queue } = world({
+        retryAfter: 1,
+        fault: ([verb, script]) => owner === 'unreachable' && verb === 'EVAL' && script === SEED_LOCK_RENEW_SCRIPT ? 'http' : null,
+      });
+      const draining = relay.processEvent(flush);
+      await sending;
+      if (owner === 'changed') keys.set(CLAIM, 'other-relay');
+      release();
+      await new Promise(setImmediate);
+      t.mock.timers.tick(2000);
+      await draining;
+      assert.equal(sent.length, owner === 'same' ? 2 : 1);
+      assert.equal(held.length, owner === 'same' ? 0 : 2);
+      assert.deepEqual(queue.map(raw => JSON.parse(raw)), owner === 'same' ? [] : [flush]);
+      if (owner === 'changed') assert.equal(keys.get(CLAIM), 'other-relay');
+    }));
+  }
 
   it('a settings flush during a wake drain sends each held alert once', () => quietly(async () => {
     const { held, keys, queue, sent, sending, release } = world();
