@@ -76,7 +76,7 @@ import {
  *
  * Canonical env var: DODO_API_KEY.
  */
-function getDodoClient(
+export function getDodoClient(
   options: { timeout?: number; maxRetries?: number } = {},
 ): DodoPayments {
   const apiKey = process.env.DODO_API_KEY;
@@ -4610,13 +4610,19 @@ export const claimProBusinessUpgrade = internalMutation({
 
 /** Drops the claim after a failed change so the user can retry at once. */
 export const releaseProBusinessUpgrade = internalMutation({
-  args: { dodoSubscriptionId: v.string() },
+  args: {
+    dodoSubscriptionId: v.string(),
+    /** When given, deletes the claim only if it still carries this exact timestamp. */
+    expectedClaimedAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("proBusinessUpgradeClaims")
       .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
       .first();
-    if (existing) await ctx.db.delete(existing._id);
+    if (!existing) return;
+    if (args.expectedClaimedAt !== undefined && existing.claimedAt !== args.expectedClaimedAt) return;
+    await ctx.db.delete(existing._id);
   },
 });
 
