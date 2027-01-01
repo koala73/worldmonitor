@@ -1,0 +1,232 @@
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { internal } from "../_generated/api";
+import { PRODUCT_CATALOG } from "../config/productCatalog";
+import {
+  decideRenewalMove,
+  type RenewalPreview,
+  type RenewalSubscription,
+  skipReason,
+} from "../payments/annualRenewalPrice";
+import schema from "../schema";
+
+const dodo = vi.hoisted(() => ({
+  list: vi.fn(), retrieve: vi.fn(), previewChangePlan: vi.fn(), changePlan: vi.fn(),
+}));
+vi.mock("dodopayments", async (importOriginal) => ({
+  ...await importOriginal<typeof import("dodopayments")>(),
+  DodoPayments: class {
+    subscriptions = dodo;
+  },
+}));
+
+const modules = import.meta.glob("../**/*.ts");
+const reprice = internal.payments.annualRenewalPrice.repriceAnnualRenewals;
+const DAY_MS = 86_400_000;
+const NOW = Date.parse("2027-04-10T09:10:00Z");
+const PRODUCT = PRODUCT_CATALOG.pro_annual!.dodoProductId!;
+const LIST = PRODUCT_CATALOG.pro_annual!.priceCents!;
+
+function sub(id: string, overrides: Partial<RenewalSubscription> = {}): RenewalSubscription {
+  return {
+    subscription_id: id,
+    product_id: PRODUCT,
+    status: "active",
+    quantity: 1,
+    currency: "USD",
+    recurring_pre_tax_amount: 39999,
+    tax_inclusive: false,
+    previous_billing_date: "2026-04-27T06:00:00Z",
+    next_billing_date: new Date(NOW + 20 * DAY_MS).toISOString(),
+    cancel_at_next_billing_date: false,
+    addons: [],
+    scheduled_change: null,
+    ...overrides,
+  };
+}
+
+function quote(of: RenewalSubscription, overrides: {
+  charge?: number; credits?: number; price?: number; currency?: string; date?: string; next?: { amount: number; tax: number } | null;
+} = {}): RenewalPreview {
+  const price = overrides.price ?? LIST;
+  return {
+    immediate_charge: { summary: { total_amount: overrides.charge ?? 0, customer_credits: overrides.credits ?? 0 } },
+    new_plan: {
+      recurring_pre_tax_amount: price,
+      currency: overrides.currency ?? of.currency,
+      next_billing_date: overrides.date ?? of.next_billing_date,
+    },
+    future_payments: overrides.next === null ? [] : [overrides.next ?? { amount: price, tax: 0 }],
+  };
+}
+
+describe("which subscriptions are due", () => {
+  test.each([
+    ["renews inside 30 days", {}, null],
+    ["renews later", { next_billing_date: new Date(NOW + 31 * DAY_MS).toISOString() }, "not_due"],
+    ["is set to cancel", { cancel_at_next_billing_date: true }, "cancelling"],
+    ["was sold after the price change", { previous_billing_date: "2027-01-01T10:39:21Z" }, "sold_at_current_price"],
+    ["was sold minutes before the price change", { previous_billing_date: "2027-01-01T10:10:04Z" }, null],
+    ["is another product", { product_id: "pdt_other" }, "other_product"],
+    ["is on hold", { status: "on_hold" }, "not_active"],
+    ["has add-ons", { addons: [{}] }, "has_addons"],
+    ["has a change scheduled", { scheduled_change: {} }, "has_scheduled_change"],
+  ])("%s", (_name, overrides, expected) => {
+    expect(skipReason(sub("sub_1", overrides), NOW, false)).toBe(expected);
+  });
+
+  test("a named subscription may renew later, and every other check still holds", () => {
+    const later = { next_billing_date: new Date(NOW + 200 * DAY_MS).toISOString() };
+    expect(skipReason(sub("sub_1", later), NOW, true)).toBeNull();
+    expect(skipReason(sub("sub_1", { ...later, cancel_at_next_billing_date: true }), NOW, true)).toBe("cancelling");
+  });
+});
+
+describe("whether to move one", () => {
+  const usd = sub("sub_1");
+  test("moves a customer who will pay less", () => {
+    expect(decideRenewalMove(usd, quote(usd))).toEqual({ action: "move", newAmount: LIST });
+  });
+
+  // Live amounts from 2027-01-01: an older price that includes tax.
+  test("keeps a tax-inclusive price that is already lower than the new price plus tax", () => {
+    const eur = sub("sub_eur", { currency: "EUR", recurring_pre_tax_amount: 23755, tax_inclusive: true });
+    expect(decideRenewalMove(eur, quote(eur, { price: 22670, next: { amount: 26978, tax: 4307 } }))).toEqual({ action: "keep" });
+  });
+
+  test("moves a tax-inclusive price that falls even with tax added", () => {
+    const gbp = sub("sub_gbp", { currency: "GBP", recurring_pre_tax_amount: 29554, tax_inclusive: true });
+    expect(decideRenewalMove(gbp, quote(gbp, { price: 18854, next: { amount: 22625, tax: 3771 } }))).toMatchObject({ action: "move" });
+  });
+
+  test("reads the tax rate, not the amount, when the next payment is in another currency", () => {
+    const inclusive = sub("sub_chf", { tax_inclusive: true });
+    expect(decideRenewalMove(inclusive, quote(inclusive, { next: { amount: 23512, tax: 1762 } }))).toMatchObject({ action: "move" });
+    const cheap = sub("sub_chf", { tax_inclusive: true, recurring_pre_tax_amount: 25000 });
+    expect(decideRenewalMove(cheap, quote(cheap, { next: { amount: 23512, tax: 1762 } }))).toEqual({ action: "keep" });
+  });
+
+  test("a moved subscription is not moved again when the exchange rate shifts", () => {
+    const moved = sub("sub_eur", { currency: "EUR", recurring_pre_tax_amount: 22670 });
+    expect(decideRenewalMove(moved, quote(moved, { price: 22100 }))).toEqual({ action: "keep" });
+  });
+
+  test.each([
+    ["a charge", { charge: 1 }],
+    ["a credit", { credits: 500 }],
+    ["a moved renewal date", { date: "2028-04-10T00:00:00Z" }],
+    ["another currency", { currency: "EUR" }],
+    ["a price that is not the catalog's", { price: LIST - 100 }],
+    ["no quoted next payment", { next: null }],
+  ])("refuses a quote with %s", (_name, overrides) => {
+    expect(decideRenewalMove(usd, quote(usd, overrides))).toMatchObject({ action: "refuse" });
+  });
+});
+
+describe("repriceAnnualRenewals", () => {
+  let store: Map<string, RenewalSubscription>;
+  let errors: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.stubEnv("DODO_API_KEY", "test-key");
+    vi.stubEnv("ANNUAL_RENEWAL_REPRICING_ENABLED", "");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    store = new Map();
+    dodo.list.mockImplementation(async function* () { yield* [...store.values()].map((s) => ({ ...s })); });
+    dodo.retrieve.mockImplementation(async (id: string) => ({ ...store.get(id)! }));
+    dodo.previewChangePlan.mockImplementation(async (id: string) => quote(store.get(id)!));
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST });
+    });
+  });
+  afterEach(() => {
+    for (const mock of Object.values(dodo)) mock.mockReset();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const add = (...subs: RenewalSubscription[]) => { for (const s of subs) store.set(s.subscription_id, s); };
+  const claims = (t: ReturnType<typeof convexTest>) => t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect());
+
+  test("only reports while the switch is off", async () => {
+    add(sub("sub_1"));
+    const result = await convexTest(schema, modules).action(reprice, {});
+    expect(result).toMatchObject({ applied: false, due: 1, wouldMove: ["sub_1"], moved: [] });
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("reports an error when the switch is still off and an old-price renewal is close", async () => {
+    add(sub("sub_1", { next_billing_date: new Date(NOW + 13 * DAY_MS).toISOString() }));
+    await convexTest(schema, modules).action(reprice, {});
+    expect(errors.mock.calls.flat().join(" ")).toMatch(/is off and 1 subscription/);
+  });
+
+  test("moves the due ones for free, leaves the rest, and a second run does nothing", async () => {
+    vi.stubEnv("ANNUAL_RENEWAL_REPRICING_ENABLED", "true");
+    add(
+      sub("sub_due"),
+      sub("sub_later", { next_billing_date: new Date(NOW + 90 * DAY_MS).toISOString() }),
+      sub("sub_cancelling", { cancel_at_next_billing_date: true }),
+    );
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, {})).toMatchObject({ applied: true, due: 1, moved: ["sub_due"], failed: [] });
+    expect(dodo.changePlan.mock.calls).toEqual([["sub_due", {
+      product_id: PRODUCT, quantity: 1, proration_billing_mode: "do_not_bill", effective_at: "immediately",
+    }]]);
+    expect(await claims(t)).toEqual([]);
+    expect(await t.action(reprice, {})).toMatchObject({ moved: [], kept: ["sub_due"] });
+    expect(dodo.changePlan).toHaveBeenCalledTimes(1);
+  });
+
+  test("one failure is reported, releases its claim, and does not stop the others", async () => {
+    add(sub("sub_bad", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString() }), sub("sub_good"));
+    const change = dodo.changePlan.getMockImplementation()!;
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      if (id === "sub_bad") throw new Error("503 unavailable");
+      return change(id);
+    });
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({
+      moved: ["sub_good"], failed: [{ subscriptionId: "sub_bad", reason: "503 unavailable" }],
+    });
+    expect(errors.mock.calls.flat().join(" ")).toContain("sub_bad");
+    expect(await claims(t)).toEqual([]);
+  });
+
+  test("a change that Dodo accepts but does not show is a failure", async () => {
+    add(sub("sub_1"));
+    dodo.changePlan.mockResolvedValue(undefined);
+    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({
+      moved: [], failed: [{ subscriptionId: "sub_1" }],
+    });
+  });
+
+  test("leaves a subscription alone while the customer's own change is running", async () => {
+    add(sub("sub_1"));
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: "sub_1", claimedAt: NOW - 1000 }));
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ busy: ["sub_1"], moved: [] });
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+    expect(await claims(t)).toHaveLength(1);
+  });
+
+  test("sees a cancellation made after the listing", async () => {
+    add(sub("sub_1"));
+    dodo.retrieve.mockResolvedValue(sub("sub_1", { cancel_at_next_billing_date: true }));
+    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({ moved: [], failed: [] });
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+  });
+
+  test("a named subscription moves alone, before its window", async () => {
+    add(sub("sub_1", { next_billing_date: new Date(NOW + 200 * DAY_MS).toISOString() }), sub("sub_2"));
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { subscriptionId: "sub_1", apply: true })).toMatchObject({ due: 1, moved: ["sub_1"] });
+    expect(dodo.list).not.toHaveBeenCalled();
+    add(sub("sub_3", { cancel_at_next_billing_date: true }));
+    await expect(t.action(reprice, { subscriptionId: "sub_3", apply: true })).rejects.toThrow(/cancelling/);
+  });
+});

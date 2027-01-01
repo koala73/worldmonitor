@@ -99,6 +99,7 @@ import type * as lifecycle_send from "../lifecycle/send.js";
 import type * as mcpProTokens from "../mcpProTokens.js";
 import type * as notificationChannels from "../notificationChannels.js";
 import type * as paginationCursor from "../paginationCursor.js";
+import type * as payments_annualRenewalPrice from "../payments/annualRenewalPrice.js";
 import type * as payments_backfillCustomerNormalizedEmail from "../payments/backfillCustomerNormalizedEmail.js";
 import type * as payments_billing from "../payments/billing.js";
 import type * as payments_businessSeats from "../payments/businessSeats.js";
@@ -229,6 +230,7 @@ declare const fullApi: ApiFromModules<{
   mcpProTokens: typeof mcpProTokens;
   notificationChannels: typeof notificationChannels;
   paginationCursor: typeof paginationCursor;
+  "payments/annualRenewalPrice": typeof payments_annualRenewalPrice;
   "payments/backfillCustomerNormalizedEmail": typeof payments_backfillCustomerNormalizedEmail;
   "payments/billing": typeof payments_billing;
   "payments/businessSeats": typeof payments_businessSeats;
