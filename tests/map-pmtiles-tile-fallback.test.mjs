@@ -67,7 +67,7 @@ function createHarness() {
       setWorkerUrl() {},
       Map: class {
         constructor() {
-          return map;
+          Object.assign(this, map);
         }
       },
     },
