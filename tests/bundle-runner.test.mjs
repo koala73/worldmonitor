@@ -2361,13 +2361,13 @@ describe('pauseRepeatedFailures', () => {
   });
 
   test('a paused source leaves the budget to a healthy section it used to starve', async () => {
-    // seed-bundle-macro 2027-01-01: ten failing sources used about 340s of the
-    // 550s budget on every tick, and three healthy sections aged past 2x their interval.
+    // seed-bundle-macro 2027-01-01: failing sources used 219s to 343s of the 550s
+    // budget on each tick, and three healthy sections aged past 2x their interval.
     const script = '_bundle-fixture-paced-healthy.mjs';
     const failing = '_bundle-fixture-paced-slow-fail.mjs';
     const cleanups = [
       writeFixture(script, "console.log('healthy-ran');\n"),
-      writeFixture(failing, `setTimeout(() => process.exit(${GRACEFUL_FETCH_FAILURE_EXIT_CODE}), 2_000);\n`),
+      writeFixture(failing, `setTimeout(() => process.exit(${GRACEFUL_FETCH_FAILURE_EXIT_CODE}), 3_000);\n`),
     ];
     const run = async (opts) => {
       const now = Date.now();
@@ -2382,7 +2382,7 @@ describe('pauseRepeatedFailures', () => {
           { label: 'OTHER', script, intervalMs: 1, timeoutMs: 5_000 },
           { label: 'DEAD', script: failing, seedMetaKey: 'dead', intervalMs: DAY, timeoutMs: 35_000 },
           { label: 'VICTIM', script, seedMetaKey: 'victim', intervalMs: HOUR, timeoutMs: 35_000 },
-        ], { maxBundleMs: 60_000, prefetchFreshness: true, ...opts }, {
+        ], { maxBundleMs: 70_000, prefetchFreshness: true, ...opts }, {
           UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: '',
         }, { compressTime: { clock: STARVE_TIME_SCALE } });
       } finally {

@@ -284,7 +284,7 @@ async function writeSectionOutcomes(label, commands) {
  * `pauseRepeatedFailures`: how long to leave a failing section alone.
  *
  * A source that is down fails on every tick of the day and can use most of the
- * budget each time. On 2027-01-01 ten of them used about 340s of
+ * budget each time. On 2027-01-01 eight to ten of them used 219s to 343s of
  * seed-bundle-macro's 550s on each tick, and healthy sections that never fit
  * aged into a stall. After a first failure the section gets one retry. From the
  * second failure in a row it gets one attempt per UTC day until it succeeds.
