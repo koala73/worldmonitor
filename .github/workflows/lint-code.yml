@@ -27,7 +27,7 @@ jobs:
   # `biome` keeps its name: branch protection requires that check-run name.
   biome:
     if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
       pull-requests: read
@@ -61,11 +61,11 @@ jobs:
         uses: ./.github/actions/install-root-deps
       - name: Run lint and invariant checks
         if: steps.diff.outputs.code == 'true'
-        # Biome already saturates the runner's 2 physical cores, so run `lint`
-        # alone first, then run the 13 single-threaded Node/tsx checks at
-        # concurrency=2 (matching the 2 physical cores to avoid SMT thrashing).
+        # Biome already saturates the runner's 4 physical Cobalt 100 cores, so run
+        # `lint` alone first, then run the 13 single-threaded Node/tsx checks at
+        # concurrency=4 (matching the 4 physical cores on ubuntu-24.04-arm).
         run: >-
-          node scripts/run-parallel-checks.mjs --concurrency=2 --serial=lint
+          node scripts/run-parallel-checks.mjs --concurrency=4 --serial=lint
           lint:overlay-reload-policy
           lint:outbound-deadlines
           lint:rate-limit-policies
