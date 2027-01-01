@@ -46,6 +46,8 @@ export const CHECKOUT_AVAILABILITY_EVENTS = [
   "checkout-handoff",
   "checkout-hosted-return",
   "checkout-cancel-return",
+  "checkout-active-subscription",
+  "checkout-payment-pending",
   CHECKOUT_UNAVAILABLE_EVENT,
   AUTH_UNAVAILABLE_EVENT,
   AUTH_FORM_DELAYED_EVENT,
@@ -188,6 +190,8 @@ export function evaluateCheckoutAvailability(
   const startsDashboardResume = startSurface["dashboard-resume"] ?? 0;
 
   const unavailableTotal = totals[CHECKOUT_UNAVAILABLE_EVENT] ?? 0;
+  const activeSubscriptionBlocks = totals["checkout-active-subscription"] ?? 0;
+  const pendingPaymentBlocks = totals["checkout-payment-pending"] ?? 0;
   const unavailSurface = props[CHECKOUT_UNAVAILABLE_EVENT]?.surface ?? {};
   const unavailProPage = unavailSurface["pro-page"] ?? umami.totalsBySurface[CHECKOUT_UNAVAILABLE_EVENT]?.proPage ?? 0;
   const unavailDashboard = unavailSurface.dashboard ?? umami.totalsBySurface[CHECKOUT_UNAVAILABLE_EVENT]?.dashboard ?? 0;
@@ -235,8 +239,10 @@ export function evaluateCheckoutAvailability(
     (totalStarts >= CHECKOUT_UNAVAILABLE_MIN_STARTS_FOR_RATE &&
       unavailableRatePct !== null &&
       unavailableRatePct >= CHECKOUT_UNAVAILABLE_RED_RATE_PCT);
-  const zeroSessionsWithStarts =
-    totalStarts >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS && sessions.sessions === 0;
+  // Aggregate blocks can explain starts, but cannot prove which ones they match.
+  const expectedBlocks = activeSubscriptionBlocks + pendingPaymentBlocks;
+  const noSessions = totalStarts >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS && sessions.sessions === 0;
+  const zeroSessionsWithStarts = noSessions && totalStarts - expectedBlocks >= CHECKOUT_ZERO_SESSIONS_MIN_STARTS;
   const anyAuthUnavailable = actionableAuthUnavailable > 0;
   const elevatedAuthUnavailable = actionableAuthUnavailable >= AUTH_UNAVAILABLE_RED_COUNT;
   const anyEntitlementTimeout = entitlementTimeoutTotal > 0;
@@ -282,7 +288,14 @@ export function evaluateCheckoutAvailability(
       label: "Checkout starts without server Dodo sessions",
       severity: "red",
       triggered: zeroSessionsWithStarts,
-      summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events`,
+      summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events (${expectedBlocks} expected blocks)`,
+    },
+    {
+      id: "zero_sessions_with_expected_blocks",
+      label: "Checkout starts without server Dodo sessions (expected blocks present)",
+      severity: "amber",
+      triggered: noSessions && !zeroSessionsWithStarts,
+      summary: `${sessions.sessions} Dodo sessions (${sessions.accounts} accounts) vs ${totalStarts} checkout-start events (${expectedBlocks} expected blocks — cannot match per attempt)`,
     },
     {
       id: "auth_unavailable_elevated",
@@ -402,6 +415,11 @@ export function evaluateCheckoutAvailability(
     cause = `${checkoutDeclinedTotal} Dodo payment declines/failures in 24h (${fmtPct(checkoutDeclinedTotal, sessions.sessions)} of ${sessions.sessions} sessions · ${checkoutFailedBreakdown})`;
     nextAction =
       "Inspect Dodo payment decline codes (3DS, issuer, fraud filter) in Dodo dashboard";
+  } else if (noSessions) {
+    verdict = "INCONCLUSIVE";
+    needsAction = true;
+    cause = `${totalStarts} checkout starts, ${expectedBlocks} expected blocks and no Dodo sessions. The counts cannot be matched per attempt.`;
+    nextAction = "Check checkout responses for starts without a subscription or pending payment block.";
   } else {
     verdict = "PASS";
     needsAction = false;
@@ -432,6 +450,10 @@ export function evaluateCheckoutAvailability(
         {
           label: "By reason",
           value: reasonBreakdown,
+        },
+        {
+          label: "Expected checkout blocks",
+          value: `Active subscription=${activeSubscriptionBlocks} · payment pending=${pendingPaymentBlocks}`,
         },
         {
           label: "auth-unavailable",
@@ -506,6 +528,8 @@ export function evaluateCheckoutAvailability(
     guardrails,
     snapshot: {
       unavailableTotal,
+      activeSubscriptionBlocks,
+      pendingPaymentBlocks,
       unavailProPage,
       unavailDashboard,
       unavailReasons,
@@ -554,6 +578,7 @@ export const checkoutAvailabilitySpec: ReadoutSpecDefinition = {
     { id: "checkout_unavailable_elevated", label: "Elevated checkout-unavailable errors (24h)", severity: "red" },
     { id: "checkout_unavailable_any", label: "Any buyer shown checkout-unavailable error (24h)", severity: "amber" },
     { id: "zero_sessions_with_starts", label: "Checkout starts without server Dodo sessions", severity: "red" },
+    { id: "zero_sessions_with_expected_blocks", label: "Checkout starts without server Dodo sessions (expected blocks present)", severity: "amber" },
     { id: "auth_unavailable_elevated", label: "Elevated sign-in / sign-up failures (24h)", severity: "red" },
     { id: "auth_unavailable_any", label: "Any sign-in / sign-up failure (24h)", severity: "amber" },
     { id: "entitlement_timeout_elevated", label: "Elevated post-checkout Pro activation timeouts (24h)", severity: "red" },
@@ -561,7 +586,7 @@ export const checkoutAvailabilitySpec: ReadoutSpecDefinition = {
     { id: "checkout_failed_elevated", label: "Elevated Dodo payment declines/failures (24h)", severity: "amber" },
   ],
   passLine: "0 checkout-unavailable, 0 auth-unavailable, and 0 entitlement-timeout errors in 24h with healthy server Dodo sessions",
-  killLine: ">=5 checkout/auth errors, >=10% checkout failure rate (n>=10), >=3 activation timeouts, or 0 Dodo sessions on >=10 starts",
+  killLine: ">=5 checkout/auth errors, >=10% checkout failure rate (n>=10), >=3 activation timeouts, or 0 Dodo sessions with >=10 unexplained starts (starts minus expected blocks)",
   window: { kind: "rolling", days: CHECKOUT_AVAILABILITY_WINDOW_DAYS },
   retireOnFinal: false,
   frozenBaseline: "Day-over-day ledger snapshot",

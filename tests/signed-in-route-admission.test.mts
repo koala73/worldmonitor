@@ -140,6 +140,130 @@ for (const route of ROUTES) {
   });
 }
 
+describe('api/me/entitlement plan hint', () => {
+  const route = ROUTES.find((r) => r.file === 'me/entitlement')!;
+  const monthly = { planKey: 'pro_monthly', features: { tier: 1 }, validUntil: Date.now() + 60_000 };
+
+  for (const hint of [undefined, 0, monthly.validUntil]) {
+    it(`refreshes only unclassified Monthly cache rows (hint ${hint})`, async () => {
+      const fetchRoute = globalThis.fetch;
+      let reads = 0;
+      let cacheReads = 0;
+      globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        if (url === `https://api.clerk.com/v1/users/${userId}`) {
+          return Response.json({ public_metadata: { plan: 'pro' } });
+        }
+        if (url.startsWith(`${REDIS}/get/entitlements`)) {
+          cacheReads++;
+          return Response.json({ result: JSON.stringify({
+            ...monthly, monthlySubscriptionUntil: hint,
+            features: { tier: 1, embedAccess: false, mcpAccess: false, planLimits: { dashboardAiCallsPerDay: 10 } },
+          }) });
+        }
+        if (url === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+          reads++;
+          return Response.json({ ...monthly, monthlySubscriptionUntil: monthly.validUntil });
+        }
+        return fetchRoute(input, init);
+      };
+      const response = await call(route);
+      assert.deepEqual(await response.json(), hint === 0 ? { isPro: true } : { isPro: true, planKey: 'pro_monthly' });
+      assert.ok(cacheReads > 0);
+      assert.equal(reads, hint === undefined ? 1 : 0);
+    });
+  }
+
+  it('verifies Annual despite a cached lapse and a free Clerk role', async () => {
+    const fetchRoute = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === `https://api.clerk.com/v1/users/${userId}`) return Response.json({ public_metadata: { plan: 'free' } });
+      if (url.startsWith(`${REDIS}/get/entitlements`)) {
+        return Response.json({ result: JSON.stringify({
+          ...monthly, validUntil: 0, billingStatus: 'subscription_lapsed', features: { tier: 0, embedAccess: false },
+        }) });
+      }
+      if (url === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) return Response.json({ ...monthly, planKey: 'pro_annual' });
+      return fetchRoute(input, init);
+    };
+    const response = await call({ ...route, query: '?verify=annual' });
+    assert.deepEqual(await response.json(), { isPro: true, planKey: 'pro_annual' });
+  });
+
+  it('reads Convex once without calling Clerk when Convex already grants Pro', async () => {
+    const fetchRoute = globalThis.fetch;
+    let clerkCalls = 0;
+    let convexCalls = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === `https://api.clerk.com/v1/users/${userId}`) {
+        clerkCalls++;
+        return Response.json({ public_metadata: { plan: 'pro' } });
+      }
+      if (url === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+        convexCalls++;
+        return Response.json({ ...monthly, planKey: 'pro_annual' });
+      }
+      return fetchRoute(input, init);
+    };
+    const response = await call({ ...route, query: '?verify=annual' });
+    assert.deepEqual(await response.json(), { isPro: true, planKey: 'pro_annual' });
+    assert.equal(convexCalls, 1);
+    assert.equal(clerkCalls, 0);
+    assert.ok(limiterBodies.some((b) => b.includes('rl:me-entitlement-verify-annual')));
+    assert.ok(!backend.some(url => url.includes('entitlements')));
+  });
+
+  it('bounds ?verify=annual with a stricter fail-closed rate limit', async () => {
+    limiterMode = 'outage';
+    const outageResp = await call({ ...route, query: '?verify=annual' });
+    assert.equal(outageResp.status, 503);
+    assert.deepEqual(backend, []);
+
+    limiterMode = 'deny';
+    const denyResp = await call({ ...route, query: '?verify=annual' });
+    assert.equal(denyResp.status, 429);
+    assert.deepEqual(backend, []);
+  });
+
+  for (const [name, clerkPro, entitlement, expected] of [
+    ['pass only', false, monthly, { isPro: true }],
+    ['ended subscription', false, { ...monthly, monthlySubscriptionUntil: 1 }, { isPro: true }],
+    ['monthly', false, { ...monthly, monthlySubscriptionUntil: monthly.validUntil }, { isPro: true, planKey: 'pro_monthly' }],
+    ['annual', false, { ...monthly, planKey: 'pro_annual' }, { isPro: true, planKey: 'pro_annual' }],
+    ['free', false, null, { isPro: false }],
+    ['Clerk only', true, null, { isPro: true }],
+    ['expired (Clerk fallback)', true, { ...monthly, validUntil: 1 }, { isPro: true }],
+    ['paused (Clerk fallback)', true, { ...monthly, billingStatus: 'payment_failed' }, { isPro: true }],
+    ['lapsed (Clerk fallback)', true, { ...monthly, billingStatus: 'subscription_lapsed' }, { isPro: true }],
+    ['unverified (Clerk fallback)', true, { ...monthly, verificationUnavailable: true }, { isPro: true }],
+    ['expired (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', validUntil: 1 }, { isPro: false }],
+    ['paused (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', billingStatus: 'payment_failed' }, { isPro: false }],
+    ['lapsed (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', billingStatus: 'subscription_lapsed' }, { isPro: false }],
+    ['unverified (no Clerk Pro)', false, { ...monthly, planKey: 'pro_annual', verificationUnavailable: true }, { isPro: false }],
+    ['enterprise', false, { ...monthly, planKey: 'enterprise' }, { isPro: true }],
+    ['contract member', false, { ...monthly, account: { id: 'private' } }, { isPro: true }],
+    ['unpaid tier', true, { ...monthly, features: { tier: 0 } }, { isPro: true }],
+  ] as const) {
+    it(name, async () => {
+      const fetchRoute = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        if (String(input) === `https://api.clerk.com/v1/users/${userId}`) {
+          return Response.json({ public_metadata: { plan: clerkPro ? 'pro' : 'free' } });
+        }
+        if (String(input) === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+          return Response.json(JSON.parse(String(init?.body)).userId === userId ? entitlement : null);
+        }
+        return fetchRoute(input, init);
+      };
+      const response = await call(route);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), expected);
+    });
+  }
+});
+
 describe('api/invalidate-user-api-key-cache body validation', () => {
   const route = ROUTES.find((r) => r.file === 'invalidate-user-api-key-cache')!;
 

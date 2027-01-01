@@ -90,6 +90,7 @@ import {
 } from './checkout-entitlement-wait';
 import { isAffiliateCode, loadActiveReferral } from './referral-capture';
 import {
+  track,
   trackCheckoutHandoff,
   trackCheckoutEntitlementTimeout,
   trackCheckoutStart,
@@ -689,6 +690,7 @@ export async function startCheckout(
       // uses only the whitelisted plan name (NEVER the raw server
       // `message` or `displayName` string) per PR-3's taxonomy rule.
       if (error.code === 'duplicate_subscription') {
+        track('checkout-active-subscription', { surface: 'dashboard' });
         clearPendingCheckoutIntent();
         clearCheckoutAttempt('duplicate');
         const planKey = body?.subscription?.planKey;
@@ -736,6 +738,7 @@ export async function startCheckout(
       // bypassPendingGuard so the backend skips this guard and the redirect
       // proceeds. Dialog content uses only the whitelisted plan name.
       if (error.code === 'payment_in_progress') {
+        track('checkout-payment-pending', { surface: 'dashboard' });
         if (previous && restorePendingCheckoutAttempt(previous, returnId)) behavior?.onAttemptSaved?.(previous);
         const pendingPlanKey = body?.pendingPayment?.planKey;
         const planDisplayName = resolvePlanDisplayName(pendingPlanKey);

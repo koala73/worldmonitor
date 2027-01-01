@@ -255,8 +255,8 @@ describe('Pro Monthly → Pro Yearly switch copy', () => {
       k('previewTerms'),
       en.title,
       en.confirmLabel,
-      en.successTitle,
-      en.successBody,
+      // /pro waits for verified entitlement before announcing success.
+      'Pro Annual is active',
       en.cancelScheduledTitle,
       en.cancelScheduledBody,
       en.failedTitle,

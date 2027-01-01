@@ -30,6 +30,7 @@ const originalFetch = globalThis.fetch;
 let privateKey: CryptoKey;
 let relayCalls: Array<{ path: string; body: unknown }> = [];
 let limiterCalls = 0;
+let idempotencyCommands: unknown[][] = [];
 let relayResponse: () => Response = () => Response.json({ kind: 'preview' });
 let relayFailure: Error | null = null;
 
@@ -41,9 +42,18 @@ before(async () => {
     const url = new URL(String(input));
     if (url.origin === 'https://clerk.upgrade.test') return Response.json({ keys: [jwk] });
     if (url.origin === 'https://upgrade-redis.test') {
-      limiterCalls += 1;
       const commands = JSON.parse(String(init?.body)) as unknown[][];
-      // Every limiter call is under its quota; idempotency keys are not used here.
+      const isIdem = commands.some((cmd) => cmd.some((part) => typeof part === 'string' && part.startsWith('idem:')));
+      if (isIdem) {
+        idempotencyCommands.push(...commands);
+        return Response.json(commands.map((cmd) => {
+          if (cmd[0] === 'GET') return { result: null };
+          if (cmd[0] === 'SET') return { result: 'OK' };
+          return { result: 1 };
+        }));
+      }
+      limiterCalls += 1;
+      // Every limiter call is under its quota.
       return Response.json(commands.map(() => ({ result: [4, 5] })));
     }
     assert.equal(url.origin, 'https://upgrade.convex.site');
@@ -56,6 +66,7 @@ after(() => { globalThis.fetch = originalFetch; });
 beforeEach(() => {
   relayCalls = [];
   limiterCalls = 0;
+  idempotencyCommands = [];
   relayFailure = null;
   relayResponse = () => Response.json({ kind: 'preview' });
 });
@@ -74,10 +85,10 @@ async function postUpgrade(body: unknown): Promise<Response> {
   }));
 }
 
-async function postSwitch(body: unknown): Promise<Response> {
+async function postSwitch(body: unknown, extraHeaders: Record<string, string> = {}): Promise<Response> {
   return switchHandler(new Request('https://worldmonitor.app/api/pro-annual-switch', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${await bearer()}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${await bearer()}`, 'Content-Type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body),
   }));
 }
@@ -214,6 +225,44 @@ describe('api/pro-annual-switch', () => {
       assert.deepEqual(relayCalls, []);
       assert.equal((await postSwitch({ confirm: false, listPrice: true })).status, 200);
       assert.deepEqual(relayBodies(), [{ userId: 'user_switch', confirm: false, listPrice: true }]);
+    });
+  });
+
+  describe('idempotency processing lock retention', () => {
+    const confirm = { confirm: true, discounted: true };
+
+    it('holds the processing lock on relay timeout, truncated 200 body, and uncertain 5xx', async () => {
+      for (const setup of [
+        () => { relayFailure = new DOMException('timed out', 'TimeoutError'); },
+        () => {
+          relayResponse = () => new Response('{"kind":"upgraded"', {
+            status: 200, headers: { 'Content-Type': 'application/json' },
+          });
+        },
+        () => { relayResponse = () => Response.json({ error: 'DODO_PLAN_CHANGE_ERROR' }, { status: 500 }); },
+      ]) {
+        idempotencyCommands = [];
+        relayFailure = null;
+        relayResponse = () => Response.json({ kind: 'preview' });
+        setup();
+        const res = await postSwitch(confirm, { 'Idempotency-Key': 'idem-hold-1' });
+        assert.equal(res.status, 502);
+        assert.ok(idempotencyCommands.some((cmd) => cmd[0] === 'SET' && cmd.includes('NX')), 'acquired processing lock');
+        assert.ok(!idempotencyCommands.some((cmd) => cmd[0] === 'EVAL' || cmd[0] === 'DEL'), 'did not release processing lock');
+      }
+    });
+
+    it('releases the processing lock when Convex proves no plan change ran', async () => {
+      for (const makeResp of [
+        () => Response.json({ error: 'DODO_PLAN_CHANGE_NOT_APPLIED' }, { status: 500 }),
+        () => new Response('No matching routes found', { status: 404 }),
+      ]) {
+        idempotencyCommands = [];
+        relayResponse = makeResp;
+        const res = await postSwitch(confirm, { 'Idempotency-Key': 'idem-release-1' });
+        assert.equal(res.status, 502);
+        assert.ok(idempotencyCommands.some((cmd) => cmd[0] === 'EVAL'), 'released processing lock via compare-and-delete');
+      }
     });
   });
 });

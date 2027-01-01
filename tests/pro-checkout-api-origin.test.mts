@@ -112,7 +112,11 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
 
   before(async () => {
     const result = await build({
-      entryPoints: ['pro-test/src/services/checkout.ts'],
+      stdin: {
+        resolveDir: process.cwd(),
+        contents: `export * from './pro-test/src/services/checkout';
+                   export * from './pro-test/src/services/annual-switch-state';`,
+      },
       bundle: true,
       write: false,
       format: 'esm',
@@ -202,6 +206,66 @@ describe('/pro checkout same-origin routing, failover, and upstream telemetry', 
     const checkout = await import(`${moduleUrl}#${Math.random()}`);
     return { checkout, navigations, requests, messages, exceptions, analyticsEvents };
   }
+
+  it('previews a known monthly switch directly and blocks repeat payment while pending or annual', async () => {
+    const { checkout, requests, analyticsEvents } = await setupProCheckout({
+      onFetch: async () => Response.json({ error: 'NOT_SWITCHABLE' }, { status: 409 }),
+    });
+    const user = 'user_test';
+    checkout.recordProPlan(user, { isPro: true, planKey: 'pro_monthly' });
+    await checkout.startCheckout(PRO_YEARLY_PRODUCT_ID, { switchUserId: 'previous_user' });
+    assert.equal(requests.length, 0);
+    await checkout.startCheckout(PRO_YEARLY_PRODUCT_ID, { switchUserId: user });
+    assert.deepEqual(requests.map(r => r.url), ['https://www.worldmonitor.app/api/pro-annual-switch']);
+    assert.deepEqual(JSON.parse(String(requests[0]!.init.body)), { confirm: false });
+    checkout.beginAnnualSwitch(user);
+    await checkout.startCheckout(PRO_YEARLY_PRODUCT_ID);
+    await checkout.startCheckout('another-product');
+    checkout.endAnnualSwitch(user);
+    assert.equal(checkout.annualSwitchState(user), 'pro_monthly');
+    checkout.recordProPlan(user, { isPro: true, planKey: 'pro_annual' });
+    await checkout.startCheckout(PRO_YEARLY_PRODUCT_ID);
+    assert.equal(requests.length, 1);
+    assert.ok(!analyticsEvents.some(e => e.event === 'checkout-start'));
+  });
+
+  it('requires a matching active annual entitlement and ignores late responses after an account change', async () => {
+    const user = 'user_test';
+    let current = user;
+    let data = { isPro: false, planKey: 'pro_annual' };
+    let changeAccount = false;
+    const { checkout, requests } = await setupProCheckout({
+      onFetch: async url => {
+        if (url.startsWith('https://www.')) return new Response('', { status: 403 });
+        if (changeAccount) current = 'other';
+        return Response.json(data);
+      },
+    });
+    const options = {
+      apiBase: 'https://www.worldmonitor.app/api',
+      getUserId: async () => current,
+      getToken: async () => 'synthetic-token',
+    };
+    checkout.recordProPlan(user, data);
+    assert.equal(checkout.annualSwitchState(user), undefined);
+    checkout.beginAnnualSwitch(user);
+    assert.equal(await checkout.checkAnnualSwitch({ ...options, getToken: async () => { throw new Error('offline'); } }, user), 'pending');
+    assert.equal(requests.length, 0);
+    assert.equal(await checkout.checkAnnualSwitch(options, user), 'pending');
+    data = { isPro: true, planKey: 'pro_monthly' };
+    assert.equal(await checkout.checkAnnualSwitch(options, user), 'pending');
+    data.planKey = 'pro_annual';
+    changeAccount = true;
+    assert.equal(await checkout.checkAnnualSwitch(options, user), 'changed');
+    assert.equal(checkout.annualSwitchState('other'), undefined);
+    assert.equal(checkout.annualSwitchState(user), 'pending');
+    current = user;
+    changeAccount = false;
+    assert.equal(await checkout.checkAnnualSwitch(options, user), 'active');
+    assert.equal(checkout.annualSwitchState(user), 'pro_annual');
+    assert.equal(requests.at(-1)?.url, 'https://api.worldmonitor.app/api/me/entitlement?verify=annual');
+    assert.ok(requests.every(r => !r.init.body && r.init.signal && r.url.endsWith('/me/entitlement?verify=annual')));
+  });
 
   it('sends create-checkout same-origin on https://www.worldmonitor.app/pro', async () => {
     const f = await setupProCheckout({

@@ -47,6 +47,7 @@ export type BillingVerificationStatus =
 
 export interface CachedEntitlements {
   planKey: string;
+  monthlySubscriptionUntil?: number;
   features: {
     tier: number;
     historyDays?: number;
@@ -583,9 +584,12 @@ export interface GetEntitlementsOptions {
    * MCP pre-check for that one tool turns it on.
    */
   requireTravelRiskShape?: boolean;
+  /** Pricing must distinguish a recurring subscription from a one-time pass. */
+  requireMonthlySubscriptionShape?: boolean;
   /**
-   * Skip the Redis entitlement cache and in-process negative cache so
-   * post-payment activation polling observes Convex state immediately.
+   * Skip the Redis entitlement cache so post-payment activation polling
+   * observes Convex state immediately, while still honoring the in-process
+   * Convex outage/429 backoff (`_unavailableUntil`).
    */
   bypassCache?: boolean;
 }
@@ -614,14 +618,12 @@ export async function getEntitlements(
   // rather than re-paying the backend's 3s budget. Only the synthesized
   // verificationUnavailable answer is cached here — never a confirmed row and
   // never a fail-closed null, both of which have their own (Redis) cache policy.
-  if (!options.bypassCache) {
-    const unavailable = _unavailableUntil.get(userId);
-    if (unavailable !== undefined) {
-      if (unavailable.expiresAt > Date.now()) {
-        return unavailableEntitlements(unavailable.retryAfterSeconds);
-      }
-      _unavailableUntil.delete(userId);
+  const unavailable = _unavailableUntil.get(userId);
+  if (unavailable !== undefined) {
+    if (unavailable.expiresAt > Date.now()) {
+      return unavailableEntitlements(unavailable.retryAfterSeconds);
     }
+    _unavailableUntil.delete(userId);
   }
 
   // Coalesced per (user, shape requirement): a desktop-shape read must not be
@@ -629,6 +631,7 @@ export async function getEntitlements(
   let inFlightKey = userId;
   if (options.requireDesktopKeyShape) inFlightKey += '\u0000desktop-key-shape';
   if (options.requireTravelRiskShape) inFlightKey += '\u0000travel-risk-shape';
+  if (options.requireMonthlySubscriptionShape) inFlightKey += '\u0000monthly-subscription-shape';
   if (options.bypassCache) inFlightKey += '\u0000bypass-cache';
   const existing = _inFlight.get(inFlightKey);
   if (existing) return existing;
@@ -670,6 +673,11 @@ function acceptCachedEntitlementRow(
   // `travelRiskAssessment` existed would otherwise admit the account at the
   // MCP pre-check and then deny the tool as a missing plan feature.
   const hasRequestedTravelShape = !options.requireTravelRiskShape || hasTravelRiskShape(ent);
+  const hasRequestedMonthlyShape = !options.requireMonthlySubscriptionShape
+    || ent.planKey !== 'pro_monthly'
+    || Boolean(ent.account)
+    || typeof ent.monthlySubscriptionUntil === 'number';
+  if (!hasRequestedMonthlyShape) return null;
   if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
   if (!ent.features) return null;
   // Only use cached data if it hasn't expired AND has the current post-U10 shape.

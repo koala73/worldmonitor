@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { Check, ShieldCheck, ArrowRight, Loader2, Link2 } from 'lucide-react';
 import { planReviewPath } from '../../../shared/plan-review';
-import { subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
+import { reopenAnnualSwitchStatus, subscribeCheckoutPhase, type CheckoutPhase } from '../services/checkout';
+import { annualSwitchState, subscribeAnnualSwitch } from '../services/annual-switch-state';
 import { createTimeoutSignal } from '../services/timeout-signal';
 import { CheckoutConsent } from './CheckoutConsent';
 import { PricingAssistant } from './PricingAssistant';
@@ -317,7 +318,7 @@ function getCtaProps(tier: Tier, billing: 'monthly' | 'annual'): CtaProps {
 const PRIMARY_CTA_CLASS = 'border border-wm-green bg-wm-green text-wm-bg hover:bg-green-300';
 // Every plan's CTA must read as a button: grey-on-grey made the non-Pro plans
 // look like they had no way to buy (a customer asked how to get API Starter).
-const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
+export const SECONDARY_CTA_CLASS = 'border border-wm-green text-wm-green bg-wm-green/10 hover:bg-wm-green/20';
 
 function PlanLink({ path, name }: { path: string; name: string }) {
   const [result, setResult] = useState<'copied' | 'manual'>();
@@ -475,9 +476,11 @@ export function useCheckoutStatus() {
   return { loadingProductId, rateLimited };
 }
 
-export function PricingSection({ onCheckout }: {
-  onCheckout: (productId: string, review?: string) => void;
+export function PricingSection({ onCheckout, userId }: {
+  userId?: string;
+  onCheckout: (productId: string, review?: string, switchUserId?: string) => void;
 }) {
+  const plan = useSyncExternalStore(subscribeAnnualSwitch, () => annualSwitchState(userId ?? null), () => undefined);
   // Capture the product before App consumes the one-use sign-in URL.
   const [resumeProduct] = useState(() => {
     const previous: unknown = window.history.state?.pricingProductId;
@@ -629,6 +632,7 @@ export function PricingSection({ onCheckout }: {
             // Build a localized tier shape so getCtaProps picks the right
             // CTA label per locale (link CTAs read tier.cta directly).
             const localizedTier: Tier = { ...tier, cta: localized.cta };
+            const proPlan = tierKey(tier) === 'pro' ? plan : undefined;
             const cta = getCtaProps(localizedTier, billing);
             const tierPromo = promoPricingForTier(tier, promo);
             const period = cta.type === 'checkout' && cta.billedMonthlyOnly ? 'monthly' : billing;
@@ -740,7 +744,7 @@ export function PricingSection({ onCheckout }: {
                         )}
                       </>
                     )}
-                    {tierKey(tier) === 'pro' && cta.type === 'checkout' && !cta.billedMonthlyOnly &&
+                    {!proPlan && tierKey(tier) === 'pro' && cta.type === 'checkout' && !cta.billedMonthlyOnly &&
                       !hasDiscount && !tierPromo && promo?.productId !== cta.productId && (
                         <ProPriceEstimate productId={cta.productId} billing={billing} />
                       )}
@@ -768,14 +772,30 @@ export function PricingSection({ onCheckout }: {
                 {/* CTA above the features, bottom-aligned so a link CTA without
                     the consent line still lines up with checkout buttons. */}
                 <div className="flex flex-col justify-end">
-                  <TierCta
-                    cta={cta}
-                    highlighted={!!tier.highlighted}
-                    loadingProductId={loadingProductId}
-                    rateLimited={rateLimited}
-                    onCheckout={productId => onCheckout(productId, `${tier.name} · ${reviewPrice} USD`)}
-                  />
-                  {showWeChatPass && cta.type === 'checkout' && (() => {
+                  {proPlan === 'pro_annual' || (proPlan === 'pro_monthly' && billing === 'monthly') ? (
+                    <p role="status" className="rounded-md border border-wm-green/40 bg-wm-green/10 py-2.5 text-center text-sm font-medium text-wm-green">
+                      {proPlan === 'pro_annual'
+                        ? t('pricing.currentPlanProAnnual', { defaultValue: 'Current plan · Pro Annual' })
+                        : t('pricing.currentPlanProMonthly', { defaultValue: 'Current plan · Pro Monthly' })}
+                    </p>
+                  ) : proPlan === 'pending' && userId ? (
+                    <button type="button" className={`rounded-md py-2.5 text-sm font-medium ${SECONDARY_CTA_CLASS}`}
+                      onClick={() => reopenAnnualSwitchStatus(userId)}>
+                      {t('pricing.checkStatus', { defaultValue: 'Check status' })}
+                    </button>
+                  ) : (
+                    <TierCta
+                      cta={proPlan === 'pro_monthly' && cta.type === 'checkout' && billing === 'annual'
+                        ? { ...cta, label: t('pricing.switchToAnnual', { defaultValue: 'Switch to Annual' }) } : cta}
+                      highlighted={!!tier.highlighted}
+                      loadingProductId={loadingProductId}
+                      rateLimited={rateLimited || plan === 'pending'}
+                      onCheckout={productId => proPlan === 'pro_monthly'
+                        ? onCheckout(productId, undefined, userId)
+                        : onCheckout(productId, `${tier.name} · ${reviewPrice} USD`)}
+                    />
+                  )}
+                  {!proPlan && plan !== 'pending' && showWeChatPass && cta.type === 'checkout' && (() => {
                     const passProductId = weChatPassProductId(tierKey(tier));
                     return passProductId ? (
                       <WeChatPassCta
@@ -862,7 +882,7 @@ export function PricingSection({ onCheckout }: {
                   cta={cta}
                   highlighted={!!bandTier.highlighted}
                   loadingProductId={loadingProductId}
-                  rateLimited={rateLimited}
+                  rateLimited={rateLimited || plan === 'pending'}
                   onCheckout={onCheckout}
                 />
               </div>

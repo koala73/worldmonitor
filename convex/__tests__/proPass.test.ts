@@ -174,6 +174,8 @@ describe("pass payment webhooks", () => {
 
     const row = await entitlement(t);
     expect(row?.planKey).toBe("pro_monthly");
+    expect(await t.query(internal.entitlements.getEntitlementsByUserId, { userId: USER_ID }))
+      .toHaveProperty("monthlySubscriptionUntil", 0);
     expect(row?.features.tier).toBe(1);
     expect(row!.validUntil).toBe(paidAt + 30 * DAY_MS);
     expect(await t.run((ctx) => ctx.db.query("subscriptions").collect())).toHaveLength(0);

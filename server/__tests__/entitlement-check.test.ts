@@ -1585,4 +1585,39 @@ describe("getEntitlements bypassCache", () => {
       expect(mockSet).not.toHaveBeenCalled();
     });
   });
+
+  test("still honors Convex 429/outage negative-cache backoff", async () => {
+    vi.stubEnv("CONVEX_SITE_URL", "https://entitlement-test.convex.site");
+    vi.stubEnv("CONVEX_SERVER_SHARED_SECRET", "test-secret");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response("rate limited", { status: 429, headers: { "Retry-After": "12" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const first = await getEntitlements("bypass-backoff-user", { bypassCache: true });
+      expect(first?.verificationUnavailable).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const second = await getEntitlements("bypass-backoff-user", { bypassCache: true });
+      expect(second?.verificationUnavailable).toBe(true);
+      expect(second?.retryAfterSeconds).toBe(12);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("requireMonthlySubscriptionShape rejects legacy pro_monthly billing-marker rows without monthlySubscriptionUntil", () => {
+    const accept = (getEntitlements as typeof getEntitlements & {
+      acceptCachedRow?: (cached: unknown, options?: { requireMonthlySubscriptionShape?: boolean }) => unknown;
+    }).acceptCachedRow!;
+    const legacyMarker = {
+      ...makeEntitlements(1, "pro_monthly"),
+      billingStatus: "renewal_verification_failed",
+    };
+    expect(accept(legacyMarker, { requireMonthlySubscriptionShape: true })).toBeNull();
+    expect(accept({ ...legacyMarker, monthlySubscriptionUntil: 0 }, { requireMonthlySubscriptionShape: true })).not.toBeNull();
+    expect(accept({ ...legacyMarker, monthlySubscriptionUntil: Date.now() + 60_000 }, { requireMonthlySubscriptionShape: true })).not.toBeNull();
+  });
 });

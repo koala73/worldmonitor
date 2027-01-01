@@ -163,7 +163,18 @@ export const getEntitlementsByUserId = internalQuery({
   handler: async (ctx, args) => {
     const entitlement = await getEntitlementsHandler(ctx, args.userId);
     const account = await liveAccountBlockForUser(ctx, args.userId, Date.now());
-    return account ? { ...entitlement, account } : entitlement;
+    if (account) return { ...entitlement, account };
+    // A one-time pass grants the same entitlement as a monthly subscription.
+    if (entitlement.planKey === "pro_monthly") {
+      const monthly = await ctx.db.query("subscriptions")
+        .withIndex("by_userId_status_currentPeriodEnd", q =>
+          q.eq("userId", args.userId).eq("status", "active").gt("currentPeriodEnd", Date.now()))
+        .filter(q => q.eq(q.field("planKey"), "pro_monthly"))
+        .first();
+      // Zero identifies a checked non-subscriber. Missing means the cache predates this check.
+      return { ...entitlement, monthlySubscriptionUntil: monthly?.currentPeriodEnd ?? 0 };
+    }
+    return entitlement;
   },
 });
 

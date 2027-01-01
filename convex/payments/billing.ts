@@ -1445,6 +1445,12 @@ export const getOnDemandRenewalFallbackState = internalQuery({
       currentEntitlement: currentSubscription
         ? {
             planKey: currentSubscription.planKey,
+            // A cancelled or paused subscription can still grant access without qualifying for a switch.
+            ...(currentSubscription.planKey === "pro_monthly" ? {
+              monthlySubscriptionUntil: currentSubscriptions.find((s) =>
+                s.planKey === "pro_monthly" && s.status === "active" && s.currentPeriodEnd > args.now,
+              )?.currentPeriodEnd ?? 0,
+            } : {}),
             features: mergeEntitlementFeatures(
               currentSubscription.planKey,
               getFeaturesForPlan(currentSubscription.planKey),
@@ -5289,6 +5295,9 @@ export async function runPlanChange(
     // the user re-previews and sees the real price first.
     if (sentDiscountCode && isDiscountRejection(err)) {
       throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
+    }
+    if (kind === "pro_annual" && (!changePlanSent || providerRefused)) {
+      throw new ConvexError({ kind: "DODO_PLAN_CHANGE_NOT_APPLIED" });
     }
     throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
   }

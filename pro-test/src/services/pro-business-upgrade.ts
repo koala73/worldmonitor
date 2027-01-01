@@ -11,9 +11,11 @@
  */
 
 import * as Sentry from '@sentry/react';
+import { beginAnnualSwitch, checkAnnualSwitch, endAnnualSwitch } from './annual-switch-state';
 import { createTimeoutSignal } from './timeout-signal';
 import {
   fetchWithProFailover,
+  isRetryableProFailoverStatus,
   resolveProEndpointFallbackUrl,
 } from '../../../shared/checkout-api-origin';
 import { PLAN_CHANGE_REFUSAL_KINDS } from '../../../shared/plan-change-refusals';
@@ -124,9 +126,6 @@ const DECLINED_BODY =
 const SWITCH_TITLE = 'Switch to Pro Yearly';
 const SWITCH_CONFIRM_LABEL = 'Switch now';
 const SWITCH_DISMISS_LABEL = 'Not now';
-const SWITCH_SUCCESS_TITLE = 'Switched to Pro Yearly';
-const SWITCH_SUCCESS_BODY =
-  'Your plan changes as soon as the payment confirms, usually within a minute.';
 const SWITCH_CANCEL_SCHEDULED_TITLE = 'Resume Pro Monthly first';
 const SWITCH_CANCEL_SCHEDULED_BODY =
   'Your Pro Monthly subscription is set to cancel at the end of this period. Resume it in the billing portal first, then switch to Pro Yearly.';
@@ -143,6 +142,30 @@ const SWITCH_CHARGE_CHANGED_NOTICE =
   'The price changed since your quote and your plan has not changed. Here is the new price.';
 /** Typed refusals that mean the quote's price no longer holds and nothing changed. */
 const SWITCH_REQUOTE_ERRORS: ReadonlySet<string> = new Set(['PROMO_ENDED', 'PROMO_CODE_REJECTED']);
+// These failures occur before the relay sends a plan change. A lost response
+// or provider error can leave the charge unresolved.
+const SWITCH_NOT_SENT = new Set([
+  'no_token', 'http_404', 'Unauthorized', 'INVALID_BODY', 'INVALID_JSON',
+  'Too many requests', 'Service unavailable', 'Rate-limit service temporarily unavailable',
+]);
+
+async function isProxyFailoverResponse(resp: Response): Promise<boolean> {
+  if (!isRetryableProFailoverStatus(resp.status)) return false;
+  // Both www and api hosts route to the same Vercel deployment and Convex
+  // backend. A JSON { error: string } body on 502/503 came from our own Edge
+  // relay or rate limiter, so failing over would re-hit the same backend.
+  // Keep 403 retryable even if JSON (api/_plan-change-relay.ts never emits 403).
+  if (resp.status !== 403 && (resp.headers.get('content-type') ?? '').includes('application/json')) {
+    const body = await resp.clone().json().catch(() => null);
+    if (typeof body?.error === 'string') return false;
+  }
+  return true;
+}
+
+function switchDefinitelyFailed(error: string): boolean {
+  return error === 'DODO_PLAN_CHANGE_NOT_APPLIED' || SWITCH_NOT_SENT.has(error) ||
+    (PLAN_CHANGE_REFUSAL_KIND_SET.has(error) && error !== 'UPGRADE_IN_PROGRESS' && error !== 'ALREADY_PRO_ANNUAL');
+}
 
 // One shape rather than a union: this build's tsconfig does not narrow on `ok`.
 interface UpgradeCallResult {
@@ -200,7 +223,22 @@ export async function callUpgrade(
     signal: createTimeoutSignal(30_000),
   });
   try {
-    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, send);
+    let primary: Response | undefined;
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, async url => {
+      const response = await send(url);
+      if (url === primaryUrl) primary = response;
+      return response;
+    }, isProxyFailoverResponse);
+    // Only trust a fallback refusal if the first host also ruled out a charge
+    // (including a host/WAF 403 block, since api/_plan-change-relay.ts never emits 403).
+    if (resp !== primary && confirm && route === 'pro-annual-switch' && !resp.ok) {
+      if (primary?.status !== 403) {
+        const first = await primary?.json().catch(() => null);
+        if (!switchDefinitelyFailed(first?.error)) {
+          return { ok: false, data: {}, error: 'SWITCH_OUTCOME_UNKNOWN' };
+        }
+      }
+    }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return { ok: false, data: {}, error: typeof data?.error === 'string' ? data.error : `http_${resp.status}` };
@@ -221,14 +259,15 @@ function escapeText(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+let dismissCurrentDialog: (() => void) | undefined;
+
 function showDialog(options: {
   title: string;
   body: string;
-  confirmLabel: string;
   dismissLabel: string;
-  onConfirm: () => void;
-}): void {
-  document.getElementById(DIALOG_ID)?.remove();
+  onSecondary?: () => void;
+} & ({ confirmLabel: string; onConfirm: () => void } | { busy: true })): HTMLElement {
+  dismissCurrentDialog?.();
   const backdrop = document.createElement('div');
   backdrop.id = DIALOG_ID;
   backdrop.setAttribute('role', 'dialog');
@@ -262,15 +301,22 @@ function showDialog(options: {
     <p style="font-size:13px;line-height:1.5;margin:0 0 18px 0;color:#c8c8c8;">${escapeText(options.body)}</p>
     <div style="display:flex;justify-content:flex-end;gap:10px;">
       <button id="${DIALOG_ID}-dismiss" type="button" style="background:transparent;color:#aaa;border:1px solid #2a2a2a;border-radius:4px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">${escapeText(options.dismissLabel)}</button>
-      <button id="${DIALOG_ID}-confirm" type="button" style="background:#44ff88;color:#0a0a0a;border:none;border-radius:4px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">${escapeText(options.confirmLabel)}</button>
+      ${'busy' in options ? '' : `<button id="${DIALOG_ID}-confirm" type="button" style="background:#44ff88;color:#0a0a0a;border:none;border-radius:4px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;">${escapeText(options.confirmLabel)}</button>`}
     </div>
   `;
+  if ('busy' in options) {
+    const title = card.querySelector('h2')!;
+    title.setAttribute('role', 'status');
+    title.insertAdjacentHTML('afterbegin', `
+      <span aria-hidden="true" class="motion-safe:animate-spin" style="display:inline-block;width:16px;height:16px;border:2px solid #245538;border-top-color:#44ff88;border-radius:50%;margin-right:9px;vertical-align:middle;"></span>`.trim());
+  }
   backdrop.appendChild(card);
   document.body.appendChild(backdrop);
 
   let resolved = false;
   const keyHandler = (e: KeyboardEvent) => { if (e.key === 'Escape') dismiss(); };
   const close = () => {
+    dismissCurrentDialog = undefined;
     document.removeEventListener('keydown', keyHandler, true);
     backdrop.remove();
   };
@@ -279,17 +325,23 @@ function showDialog(options: {
     resolved = true;
     close();
   };
+  dismissCurrentDialog = dismiss;
   document.addEventListener('keydown', keyHandler, true);
   const confirmBtn = document.getElementById(`${DIALOG_ID}-confirm`) as HTMLButtonElement | null;
   confirmBtn?.addEventListener('click', () => {
-    if (resolved) return;
+    if (resolved || 'busy' in options) return;
     resolved = true;
     close();
     options.onConfirm();
   });
-  document.getElementById(`${DIALOG_ID}-dismiss`)?.addEventListener('click', dismiss);
+  document.getElementById(`${DIALOG_ID}-dismiss`)?.addEventListener('click', () => {
+    if (resolved) return;
+    dismiss();
+    options.onSecondary?.();
+  });
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
-  confirmBtn?.focus();
+  (confirmBtn ?? card.querySelector('button'))?.focus();
+  return backdrop;
 }
 
 /**
@@ -417,25 +469,77 @@ export async function runProBusinessUpgradeFlow(options: {
   });
 }
 
-/**
- * In-place Pro Monthly → Pro Yearly switch, mirroring runProAnnualSwitchFlow
- * in src/services/pro-business-upgrade-dialog.ts. The confirm echoes the
- * quote's `discounted` flag; on PROMO_ENDED / PROMO_CODE_REJECTED (the server
- * refused before any change) it fetches one fresh quote and shows it.
- */
-export async function runProAnnualSwitchFlow(options: {
+interface AnnualSwitchOptions {
   apiBase: string;
   getToken: () => Promise<string | null>;
   getUserId: () => Promise<string | null>;
   openPortal: () => void;
   fallback: () => void;
-}): Promise<void> {
+}
+
+function showAnnualProgress() {
+  return showDialog({
+    title: 'Upgrading your subscription…',
+    body: 'We’re waiting for confirmation. You can close this window and check the status later.',
+    dismissLabel: 'Close',
+    busy: true,
+  });
+}
+
+function showPendingSwitch(options: AnnualSwitchOptions, userId: string) {
+  showDialog({
+    title: SWITCH_FAILED_TITLE,
+    body: 'We haven’t verified Pro Annual yet. Check your status without submitting another payment, or contact support@worldmonitor.app.',
+    confirmLabel: 'Check status',
+    dismissLabel: 'Close',
+    onConfirm: () => showAnnualSwitchStatus(options, userId),
+  });
+}
+
+async function verifyAnnualSwitch(options: AnnualSwitchOptions, userId: string, progress: HTMLElement) {
+  const deadline = Date.now() + 30_000;
+  while (progress.isConnected) {
+    const status = await checkAnnualSwitch(options, userId);
+    if (!progress.isConnected) return;
+    if (status === 'changed') {
+      dismissCurrentDialog?.();
+      return;
+    }
+    if (status === 'active') {
+      showDialog({
+        title: 'Pro Annual is active',
+        body: 'Your subscription has been upgraded to Pro Annual.',
+        confirmLabel: 'Go to dashboard',
+        dismissLabel: 'View billing',
+        onSecondary: options.openPortal,
+        onConfirm: () => { window.location.assign('https://www.worldmonitor.app/dashboard'); },
+      });
+      return;
+    }
+    if (Date.now() >= deadline) {
+      showPendingSwitch(options, userId);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+  }
+}
+
+const confirmations = new Map<string, { progress: HTMLElement }>();
+
+export function showAnnualSwitchStatus(options: AnnualSwitchOptions, userId: string): void {
+  const progress = showAnnualProgress();
+  const confirmation = confirmations.get(userId);
+  if (confirmation) confirmation.progress = progress;
+  else void verifyAnnualSwitch(options, userId, progress);
+}
+
+export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Promise<void> {
   const previewUserId = await options.getUserId();
   if (!previewUserId) {
     options.fallback();
     return;
   }
-  const closeOnly = (title: string, body: string): void => showDialog({
+  const closeOnly = (title: string, body: string) => showDialog({
     title,
     body,
     confirmLabel: 'Close',
@@ -444,11 +548,17 @@ export async function runProAnnualSwitchFlow(options: {
   });
 
   // Resolves to a quote, or null after it handled the failure itself.
-  const fetchQuote = async (onFailure: () => void, listPrice = false): Promise<SwitchPreview | null> => {
-    const token = await options.getToken();
+  const fetchQuote = async (onFailure: () => void, listPrice = false, progress?: HTMLElement): Promise<SwitchPreview | null> => {
+    const token = await options.getToken().catch(() => null);
     const result = token
       ? await callUpgrade(options.apiBase, token, false, listPrice ? { listPrice: true } : {}, 'pro-annual-switch')
       : { ok: false, data: {}, error: 'no_token' };
+    const currentUserId = await options.getUserId().catch(() => null);
+    if (progress && !progress.isConnected) return null;
+    if (currentUserId !== previewUserId) {
+      closeOnly('Account changed', SWITCH_ACCOUNT_CHANGED_BODY);
+      return null;
+    }
     const data = result.data;
     // Only a quote for Pro Yearly may reach this dialog.
     if (
@@ -469,6 +579,11 @@ export async function runProAnnualSwitchFlow(options: {
         acceptsQuoteGuards: data.acceptsQuoteGuards === true,
         offerNotApplied: data.offerNotApplied === true,
       };
+    }
+    if (result.error === 'ALREADY_PRO_ANNUAL' || result.error === 'UPGRADE_IN_PROGRESS') {
+      beginAnnualSwitch(previewUserId);
+      showAnnualSwitchStatus(options, previewUserId);
+      return null;
     }
     if (result.error === 'PRO_CANCEL_SCHEDULED') {
       showDialog({
@@ -502,13 +617,18 @@ export async function runProAnnualSwitchFlow(options: {
       confirmLabel: SWITCH_CONFIRM_LABEL,
       dismissLabel: SWITCH_DISMISS_LABEL,
       onConfirm: () => {
+        beginAnnualSwitch(previewUserId);
+        const confirmation = { progress: showAnnualProgress() };
+        confirmations.set(previewUserId, confirmation);
         void (async () => {
           // Clerk tokens live ~60 s; the user may have read the dialog longer.
-          const freshToken = await options.getToken();
+          const freshToken = await options.getToken().catch(() => null);
           // After the token: its retry reads the active session again, and the
           // account can change while it waits.
-          if (await options.getUserId() !== previewUserId) {
-            closeOnly('Account changed', SWITCH_ACCOUNT_CHANGED_BODY);
+          if (await options.getUserId().catch(() => null) !== previewUserId) {
+            endAnnualSwitch(previewUserId);
+            confirmations.delete(previewUserId);
+            if (confirmation.progress.isConnected) closeOnly('Account changed', SWITCH_ACCOUNT_CHANGED_BODY);
             return;
           }
           const applied = freshToken
@@ -520,21 +640,30 @@ export async function runProAnnualSwitchFlow(options: {
                 : {}),
             }, 'pro-annual-switch')
             : { ok: false, data: {}, error: 'no_token' };
-          // Only a reply that says the plan is now Pro Yearly is a switch.
-          if (applied.ok && applied.data.kind === 'upgraded' && applied.data.toPlanKey === 'pro_annual') {
-            showDialog({
-              title: SWITCH_SUCCESS_TITLE,
-              body: SWITCH_SUCCESS_BODY,
-              confirmLabel: 'Go to dashboard',
-              dismissLabel: 'Close',
-              onConfirm: () => { window.location.assign('https://www.worldmonitor.app/dashboard'); },
+          confirmations.delete(previewUserId);
+          const { progress } = confirmation;
+          if (applied.ok && applied.data?.kind === 'upgraded' && applied.data.toPlanKey === 'pro_annual') {
+            await verifyAnnualSwitch(options, previewUserId, progress);
+            return;
+          }
+          const rejected = switchDefinitelyFailed(applied.error);
+          if (rejected) endAnnualSwitch(previewUserId);
+          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
+            Sentry.captureMessage('Pro Yearly switch failed', {
+              level: 'warning',
+              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
             });
+          }
+          const currentUserId = await options.getUserId().catch(() => null);
+          if (!progress.isConnected) return;
+          if (currentUserId !== previewUserId) {
+            dismissCurrentDialog?.();
             return;
           }
           if (!requoted && SWITCH_REQUOTE_ERRORS.has(applied.error)) {
             // Ask for the list price outright: re-sending a code the confirm
             // refused could quote it again, and the switch would never go through.
-            const fresh = await fetchQuote(() => closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY), quote.acceptsQuoteGuards);
+            const fresh = await fetchQuote(() => closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY), quote.acceptsQuoteGuards, progress);
             // The notice says the offer is gone; a fresh quote that still
             // carries it would contradict that, so it ends here instead.
             if (fresh && !fresh.discounted) showQuote(fresh, SWITCH_QUOTE_CHANGED_NOTICE);
@@ -543,7 +672,7 @@ export async function runProAnnualSwitchFlow(options: {
           }
           // The charge grew past the one accepted; the server sent nothing.
           if (!requoted && applied.error === 'CHARGE_CHANGED') {
-            const fresh = await fetchQuote(() => closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY));
+            const fresh = await fetchQuote(() => closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY), false, progress);
             const lostOffer = quote.discounted && fresh?.discounted !== true;
             if (fresh) showQuote(fresh, lostOffer ? SWITCH_QUOTE_CHANGED_NOTICE : SWITCH_CHARGE_CHANGED_NOTICE);
             return;
@@ -552,13 +681,8 @@ export async function runProAnnualSwitchFlow(options: {
             showDeclined(options.openPortal);
             return;
           }
-          if (!PLAN_CHANGE_REFUSAL_KIND_SET.has(applied.error)) {
-            Sentry.captureMessage('Pro Yearly switch failed', {
-              level: 'warning',
-              tags: { surface: 'pro-marketing', code: applied.error || 'unexpected_shape' },
-            });
-          }
-          closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY);
+          if (rejected) closeOnly(SWITCH_FAILED_TITLE, SWITCH_FAILED_BODY);
+          else showPendingSwitch(options, previewUserId);
         })();
       },
     });
@@ -650,7 +774,7 @@ export async function runApiStarterSwitchFlow(options: {
 }): Promise<'shown' | 'not-switchable'> {
   const previewUserId = await options.getUserId();
   if (!previewUserId) return 'not-switchable';
-  const closeOnly = (title: string, body: string): void => showDialog({
+  const closeOnly = (title: string, body: string) => showDialog({
     title,
     body,
     confirmLabel: 'Close',

@@ -106,10 +106,12 @@ import {
 } from './checkout-transport';
 import { createTimeoutSignal } from './timeout-signal';
 import { watchAuthModalDismissal } from './auth-modal-watch';
+import { annualSwitchState } from './annual-switch-state';
 import {
   IN_PLACE_UPGRADE_SOURCE_PLANS,
   runApiStarterSwitchFlow,
   runProAnnualSwitchFlow,
+  showAnnualSwitchStatus,
   runProBusinessUpgradeFlow,
 } from './pro-business-upgrade';
 import {
@@ -343,6 +345,7 @@ export async function startCheckout(
   options?: {
     /** Display only. Never put review text into a return URL or a payment request. */
     review?: string;
+    switchUserId?: string;
     referralCode?: string;
     discountCode?: string;
     attributionSource?: string;
@@ -425,7 +428,13 @@ async function startCheckoutInner(
     return false;
   }
 
-  // Funnel (#4931): every /pro pricing CTA routes through here. authed:false
+  if (options?.switchUserId && c.user?.id !== options.switchUserId) return false;
+  // A plan change or status check cannot create a checkout session.
+  const plan = annualSwitchState(c.user?.id ?? null);
+  if (options?.switchUserId || plan === 'pending' || (plan && productId === PRO_YEARLY_PRODUCT_ID)) {
+    return checkoutAs(c, productId, options ?? {});
+  }
+  // Funnel (#4931): every /pro checkout CTA routes through here. authed:false
   // marks intent clicks that detour through the Clerk sign-in modal first.
   const checkoutAttribution = parseMissionPreviewAttribution(
     options?.checkoutAttribution?.missionId,
@@ -597,6 +606,14 @@ async function confirmDesktopAccount(
 async function checkoutAs(c: LoadedClerk, productId: string, options: ProCheckoutOptions): Promise<boolean> {
   const confirmed = await confirmDesktopAccount(c, productId, options);
   if (!confirmed) return false;
+  const { userId } = confirmed;
+  const plan = annualSwitchState(userId ?? null);
+  if (options.switchUserId && (userId !== options.switchUserId || plan !== 'pro_monthly' || productId !== PRO_YEARLY_PRODUCT_ID)) return false;
+  if (plan === 'pending') return false;
+  if (userId && productId === PRO_YEARLY_PRODUCT_ID && plan) {
+    if (plan === 'pro_monthly') await runProAnnualSwitchFlow(annualSwitchOptions(userId));
+    return false;
+  }
   // An individual Pro holder moves to API Starter in place instead of buying a
   // second subscription. Every other account continues to checkout.
   if (API_STARTER_PRODUCT_IDS.has(productId) && await offerApiStarterSwitch() === 'shown') return false;
@@ -674,6 +691,7 @@ async function doCheckout(
   options: ProCheckoutOptions,
   account?: { userId: string; restart: () => Promise<boolean> },
 ): Promise<boolean> {
+  if (account && annualSwitchState(account.userId) === 'pending') return false;
   const cooldownSeconds = currentCheckoutRateLimitSeconds();
   if (cooldownSeconds > 0) {
     showCheckoutRateLimitToast(cooldownSeconds);
@@ -762,6 +780,7 @@ async function doCheckout(
       return false;
     }
 
+    if (account && annualSwitchState(account.userId) === 'pending') return false;
     // Transient CF/origin 502s on this POST are retried once with an
     // Idempotency-Key (server dedupes replays — api/_idempotency.ts).
     // WORLDMONITOR-Q4: without this, every transient was a lost checkout.
@@ -806,6 +825,7 @@ async function doCheckout(
           extra: { retryAfterSeconds },
         });
       } else if (resp.status === 409 && err?.error === ACTIVE_SUBSCRIPTION_EXISTS) {
+        trackFunnelEvent('checkout-active-subscription', { surface: 'pro-page' });
         // Confirm with the user before taking them to the portal.
         // Uses the whitelisted plan name ONLY — raw server message is
         // logged to Sentry above but never rendered. Dialog is inline
@@ -858,7 +878,8 @@ async function doCheckout(
         // An active Pro Monthly moves to Pro Yearly in place, with the offer
         // while it runs; the guided dialog stays the fallback.
         if (!paused && planKey === 'pro_monthly' && productId === PRO_YEARLY_PRODUCT_ID) {
-          void runProAnnualSwitchFlow({
+          unmountCheckoutInterstitial();
+          await runProAnnualSwitchFlow({
             apiBase: respondingApiBase,
             getToken: getAuthToken,
             getUserId: async () => (await ensureClerk().catch(() => null))?.user?.id ?? null,
@@ -890,6 +911,7 @@ async function doCheckout(
           extra: { serverMessage: err?.message },
         });
       } else if (resp.status === 409 && err?.error === PAYMENT_IN_PROGRESS) {
+        trackFunnelEvent('checkout-payment-pending', { surface: 'pro-page' });
         restorePendingCheckoutAttempt(previous, returnId);
         // #4438: a recent same-tier 3DS payment is still pending. Confirm before
         // stacking a duplicate — the pending one may still be completing. On
@@ -1388,6 +1410,31 @@ async function offerApiStarterSwitch(): Promise<'shown' | 'not-switchable'> {
   } catch {
     return 'not-switchable';
   }
+}
+
+function annualSwitchOptions(userId: string) {
+  const getUserId = async () => (await ensureClerk().catch(() => null))?.user?.id ?? null;
+  const getToken = async () => {
+    const token = await getAuthToken();
+    return await getUserId() === userId ? token : null;
+  };
+  return {
+    apiBase: resolveProApiBase(),
+    getUserId,
+    getToken,
+    openPortal: () => {
+      const tab = prereserveBillingPortalTab();
+      void getToken().then(token => {
+        if (token) void openBillingPortal(token, tab);
+        else tab?.close();
+      });
+    },
+    fallback: () => showCheckoutErrorToast('Could not preview the annual switch. Refresh and try again.'),
+  };
+}
+
+export function reopenAnnualSwitchStatus(userId: string): void {
+  if (annualSwitchState(userId) === 'pending') showAnnualSwitchStatus(annualSwitchOptions(userId), userId);
 }
 
 /** Pro Yearly's product id, from the same tier data; the Pro Monthly → Pro Yearly switch target. */

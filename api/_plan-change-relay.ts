@@ -44,6 +44,7 @@ export const PLAN_CHANGE_RATE_LIMIT = {
 const PASSTHROUGH_ERRORS = new Set<string>([
   ...PLAN_CHANGE_REFUSAL_KINDS,
   'DODO_PLAN_CHANGE_ERROR',
+  'DODO_PLAN_CHANGE_NOT_APPLIED',
 ]);
 
 type EdgeCtx = { waitUntil: (p: Promise<unknown>) => void };
@@ -177,7 +178,16 @@ export function createPlanChangeHandler(route: PlanChangeRoute) {
           });
         }
         const status = resp.status === 409 ? 409 : 502;
-        return completeStandaloneIdempotency(idempotency, json({ error: code }, status, cors));
+        const response = json({ error: code }, status, cors);
+        // Only finalize/release the idempotency lock when Convex proved no plan
+        // change ran (409 refusal, missing route 404, or explicit NOT_APPLIED).
+        // For uncertain 5xx / DODO_PLAN_CHANGE_ERROR outcomes, hold the 180s
+        // processing lock so immediate retries with the same Idempotency-Key
+        // get 409 idempotency_conflict instead of invoking changePlan twice.
+        if (resp.status === 409 || resp.status === 404 || code === 'DODO_PLAN_CHANGE_NOT_APPLIED') {
+          return completeStandaloneIdempotency(idempotency, response);
+        }
+        return response;
       }
 
       return completeStandaloneIdempotency(idempotency, json(data, 200, cors));
@@ -188,7 +198,10 @@ export function createPlanChangeHandler(route: PlanChangeRoute) {
         fingerprint: [`api/${route.routeName}`, 'relay', err instanceof Error ? err.name : 'Error'],
         ctx,
       });
-      return completeStandaloneIdempotency(idempotency, json({ error: 'Upgrade unavailable' }, 502, cors));
+      // Do not release the idempotency processing lock on relay timeout,
+      // truncated 200 body, or transport drop: Convex may still be running
+      // changePlan. Keeping the 180s processing key blocks duplicate retries.
+      return json({ error: 'Upgrade unavailable' }, 502, cors);
     }
   };
 }

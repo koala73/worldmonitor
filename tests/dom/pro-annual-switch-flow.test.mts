@@ -6,6 +6,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const annual = vi.hoisted(() => ({
+  beginAnnualSwitch: vi.fn(),
+  endAnnualSwitch: vi.fn(),
+  checkAnnualSwitch: vi.fn<() => Promise<'active' | 'pending' | 'changed'>>(),
+}));
+vi.mock('../../pro-test/src/services/annual-switch-state', () => annual);
+
 const { captureMessage } = vi.hoisted(() => ({ captureMessage: vi.fn() }));
 vi.mock('@sentry/react', () => ({
   addBreadcrumb: vi.fn(),
@@ -26,7 +33,8 @@ type RunProAnnualSwitchFlow = (options: {
 }) => Promise<void>;
 type RunProBusinessUpgradeFlow = (options: Parameters<RunProAnnualSwitchFlow>[0] & { planDisplayName: string }) => Promise<void>;
 type RunApiStarterSwitchFlow = (options: Omit<Parameters<RunProAnnualSwitchFlow>[0], 'fallback'>) => Promise<'shown' | 'not-switchable'>;
-const { runProAnnualSwitchFlow, runProBusinessUpgradeFlow, runApiStarterSwitchFlow } = (await import(/* @vite-ignore */ PRO_UPGRADE_MODULE)) as {
+const { runProAnnualSwitchFlow, runProBusinessUpgradeFlow, runApiStarterSwitchFlow, showAnnualSwitchStatus } = (await import(/* @vite-ignore */ PRO_UPGRADE_MODULE)) as {
+  showAnnualSwitchStatus: (options: Parameters<RunProAnnualSwitchFlow>[0], userId: string) => void;
   runProAnnualSwitchFlow: RunProAnnualSwitchFlow;
   runProBusinessUpgradeFlow: RunProBusinessUpgradeFlow;
   runApiStarterSwitchFlow: RunApiStarterSwitchFlow;
@@ -76,6 +84,9 @@ function dialog() {
 }
 
 beforeEach(() => {
+  annual.checkAnnualSwitch.mockReset().mockResolvedValue('active');
+  annual.beginAnnualSwitch.mockClear();
+  annual.endAnnualSwitch.mockClear();
   replies = [];
   bodies = [];
   paths = [];
@@ -92,18 +103,97 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
 
 describe('/pro Pro Yearly switch flow', () => {
-  it('quotes and confirms with the quote it showed', async () => {
+  it('allows one confirmation and only reads status after a delay', async () => {
+    vi.useFakeTimers();
+    annual.checkAnnualSwitch.mockResolvedValue('pending');
     replies = [{ status: 200, body: QUOTE }, { status: 200, body: UPGRADED }];
     await runProAnnualSwitchFlow(options());
+    const button = document.querySelector<HTMLButtonElement>('[id$="-confirm"]')!;
+    button.click();
+    button.click();
+    expect(annual.beginAnnualSwitch).toHaveBeenCalledWith('user_a');
+    expect(document.querySelector('[role="status"] span')).not.toBeNull();
+    expect(dialog().confirmLabel).toBe('');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(dialog().title).toBe('Upgrading your subscription…');
+    expect(annual.checkAnnualSwitch.mock.calls.length).toBeGreaterThan(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(dialog().confirmLabel).toBe('Check status');
+    expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+    annual.checkAnnualSwitch.mockResolvedValue('active');
+    dialog().confirm();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dialog().title).toBe('Pro Annual is active');
+    expect(bodies).toEqual([{ confirm: false }, { confirm: true, discounted: true }]);
+  });
+
+  it('delivers a decline to the reopened dialog before starting verification', async () => {
+    replies = [{ status: 200, body: QUOTE }, { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } }];
+    await runProAnnualSwitchFlow(options());
+    dialog().confirm();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    showAnnualSwitchStatus(options(), 'user_a');
+    await vi.waitFor(() => expect(dialog().title).toBe('Payment declined'));
+    expect(dialog().confirmLabel).toBe('Open billing portal');
+    expect(annual.checkAnnualSwitch).not.toHaveBeenCalled();
+    expect(bodies).toHaveLength(2);
+  });
+
+  it('keeps a lost confirmation pending when the fallback refuses it', async () => {
+    replies = [{ status: 200, body: QUOTE },
+      { status: 0, body: {} }, { status: 401, body: { error: 'Unauthorized' } }];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().confirmLabel).toBe('Check status'));
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).host))
+      .toEqual(['www.worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app']);
+    expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+  });
+
+  it('respects dismissal during verification and reopens without another charge', async () => {
+    let finish!: (value: 'active') => void;
+    const result = new Promise<'active'>(resolve => { finish = resolve; });
+    annual.checkAnnualSwitch.mockReturnValueOnce(result);
+    replies = [{ status: 200, body: QUOTE }, { status: 200, body: UPGRADED }];
+    await runProAnnualSwitchFlow(options());
+    dialog().confirm();
+    await vi.waitFor(() => expect(annual.checkAnnualSwitch).toHaveBeenCalledWith(expect.anything(), 'user_a'));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    finish('active');
+    await result;
+    expect(dialog().open).toBe(false);
+    showAnnualSwitchStatus(options(), 'user_a');
+    await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
+    expect(bodies).toHaveLength(2);
+  });
+
+  it('closes verification when the buyer changes', async () => {
+    annual.checkAnnualSwitch.mockResolvedValue('changed');
+    showAnnualSwitchStatus(options(), 'user_a');
+    await vi.waitFor(() => expect(dialog().open).toBe(false));
+    expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+    expect(bodies).toEqual([]);
+  });
+
+  it('quotes and confirms with the quote it showed', async () => {
+    replies = [{ status: 200, body: QUOTE }, { status: 200, body: UPGRADED }];
+    const openPortal = vi.fn();
+    await runProAnnualSwitchFlow({ ...options(), openPortal });
     expect(dialog().title).toBe('Switch to Pro Yearly');
     expect(dialog().body).toContain('You pay $56.56 today: your first year at 60% off, less the unused part of this month.');
     dialog().confirm();
-    await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
+    expect(dialog().title).toBe('Upgrading your subscription…');
+    await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
+    const billing = document.querySelector<HTMLButtonElement>('[id$="-dismiss"]')!;
+    expect(billing.textContent).toBe('View billing');
+    billing.click();
+    expect(openPortal).toHaveBeenCalledOnce();
     expect(bodies).toEqual([
       { confirm: false },
       { confirm: true, discounted: true },
@@ -143,7 +233,7 @@ describe('/pro Pro Yearly switch flow', () => {
       replies = [{ status: 200, body: QUOTE }, { status: 200, body: UPGRADED }];
       await runProAnnualSwitchFlow(options());
       dialog().confirm();
-      await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
+      await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
       expect(timeouts.length).toBeGreaterThanOrEqual(2);
       for (const ms of timeouts) expect(ms).toBeGreaterThanOrEqual(30_000);
     });
@@ -153,6 +243,10 @@ describe('/pro Pro Yearly switch flow', () => {
       await runProAnnualSwitchFlow(options());
       dialog().confirm();
       await vi.waitFor(() => expect(dialog().title).toBe('Switch not confirmed'));
+      expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+      expect(dialog().confirmLabel).toBe('Check status');
+      dialog().confirm();
+      await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
       expect(paths).toEqual(['/pro-annual-switch', '/pro-annual-switch']);
     });
 
@@ -168,6 +262,49 @@ describe('/pro Pro Yearly switch flow', () => {
     });
   });
 
+  it.each([
+    ['https://api.test', 502, 'DODO_PLAN_CHANGE_NOT_APPLIED'],
+    ['https://www.worldmonitor.app/api', 502, 'DODO_PLAN_CHANGE_NOT_APPLIED'],
+    ['https://www.worldmonitor.app/api', 503, 'Service unavailable'],
+    ['https://www.worldmonitor.app/api', 503, 'Rate-limit service temporarily unavailable'],
+  ] as const)('unlocks checkout without duplicate confirm when relay confirms no change at %s (%i %s)', async (apiBase, status, error) => {
+    replies = [{ status: 200, body: QUOTE }, { status, body: { error } }];
+    await runProAnnualSwitchFlow({ ...options(), apiBase });
+    dialog().confirm();
+    await vi.waitFor(() => expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a'));
+    expect(dialog().confirmLabel).not.toBe('Check status');
+    expect(bodies).toHaveLength(2);
+  });
+
+  it('keeps relay JSON 502 single-shot on www without failing over to api', async () => {
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 502, body: { error: 'Upgrade unavailable' } },
+      { status: 200, body: UPGRADED },
+    ];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().confirmLabel).toBe('Check status'));
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).host))
+      .toEqual(['www.worldmonitor.app', 'www.worldmonitor.app']);
+    expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+  });
+
+  it('trusts fallback payment decline and charge-changed refusals after a primary 403 WAF block', async () => {
+    replies = [
+      { status: 200, body: QUOTE },
+      { status: 403, body: { message: 'blocked by waf' } },
+      { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } },
+    ];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().title).toBe('Payment declined'));
+    expect(dialog().confirmLabel).toBe('Open billing portal');
+    expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a');
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).host))
+      .toEqual(['www.worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app']);
+  });
+
   it('re-quotes once after PROMO_ENDED and confirms only the new price', async () => {
     replies = [
       { status: 200, body: QUOTE },
@@ -178,9 +315,10 @@ describe('/pro Pro Yearly switch flow', () => {
     await runProAnnualSwitchFlow(options());
     dialog().confirm();
     await vi.waitFor(() => expect(dialog().body).toMatch(/^The offer is no longer available and your plan has not changed\./));
+    expect(annual.endAnnualSwitch).toHaveBeenCalledWith('user_a');
     expect(dialog().body).toContain('You pay $214.04 today: less the unused part of this month.');
     dialog().confirm();
-    await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
+    await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
     expect(bodies).toEqual([
       { confirm: false },
       { confirm: true, discounted: true },
@@ -217,7 +355,7 @@ describe('/pro Pro Yearly switch flow', () => {
       replies = [{ status: 200, body: GUARDED }, { status: 200, body: UPGRADED }];
       await runProAnnualSwitchFlow(options());
       dialog().confirm();
-      await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
+      await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
       expect(bodies[1]).toEqual({
         confirm: true, discounted: true, acceptedChargeAmount: 5656, acceptedChargeCurrency: 'USD',
       });
@@ -235,7 +373,7 @@ describe('/pro Pro Yearly switch flow', () => {
       await vi.waitFor(() => expect(dialog().body).toMatch(/^The price changed since your quote and your plan has not changed\./));
       expect(dialog().body).toContain('You pay $106.00 today: your first year at 60% off');
       dialog().confirm();
-      await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
+      await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
       expect(bodies.slice(2)).toEqual([
         { confirm: false },
         { confirm: true, discounted: true, acceptedChargeAmount: 10600, acceptedChargeCurrency: 'USD' },
@@ -261,7 +399,7 @@ describe('/pro Pro Yearly switch flow', () => {
       dialog().confirm();
       await vi.waitFor(() => expect(dialog().body).toMatch(/^The offer is no longer available and your plan has not changed\. Here is the price without it\. Your Pro Monthly/));
       dialog().confirm();
-      await vi.waitFor(() => expect(dialog().title).toBe('Switched to Pro Yearly'));
+      await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
       expect(bodies.slice(2)).toEqual([
         { confirm: false, listPrice: true },
         { confirm: true, discounted: false, acceptedChargeAmount: 21404, acceptedChargeCurrency: 'USD' },
@@ -362,16 +500,17 @@ describe('/pro Pro Yearly switch flow', () => {
     expect(fellBack).toBe(false);
   });
 
-  it('falls back cleanly without retrying or reporting to Sentry when a preview returns 409 UPGRADE_IN_PROGRESS', async () => {
-    replies = [{ status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } }];
-    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
-    expect(fellBack).toBe(true);
-    expect(dialog().open).toBe(false);
-    expect(paths).toEqual(['/api/pro-annual-switch']);
+  it.each(['UPGRADE_IN_PROGRESS', 'ALREADY_PRO_ANNUAL'])('restores status for %s without a second confirmation', async error => {
+    replies = [{ status: 409, body: { error } }];
+    await runProAnnualSwitchFlow(options());
+    expect(fellBack).toBe(false);
+    expect(annual.beginAnnualSwitch).toHaveBeenCalledWith('user_a');
+    await vi.waitFor(() => expect(dialog().title).toBe('Pro Annual is active'));
+    expect(bodies).toEqual([{ confirm: false }]);
     expect(captureMessage).not.toHaveBeenCalled();
+  });
 
-    fellBack = false;
-    paths = [];
+  it('keeps the Business fallback for a pending preview', async () => {
     replies = [{ status: 409, body: { error: 'UPGRADE_IN_PROGRESS' } }];
     await runProBusinessUpgradeFlow({
       ...options(),

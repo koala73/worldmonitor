@@ -386,6 +386,8 @@ const EVENTS = {
   'checkout-success': true,
   'checkout-failed': true,
   'checkout-unavailable': true,
+  'checkout-active-subscription': true,
+  'checkout-payment-pending': true,
   'checkout-entitlement-timeout': true,
   'auth-unavailable': true,
   [AUTH_FORM_DELAYED_EVENT]: true,
