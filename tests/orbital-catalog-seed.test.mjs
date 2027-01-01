@@ -8,15 +8,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
-import { buildCatalog, mergeRing, RING_DAYS, utcDay } from '../scripts/_orbital-catalog.mjs';
+import Papa from 'papaparse';
+
+import { buildCatalog, CELESTRAK_ACTIVE_URL, mergeRing, parseGpCsv, RING_DAYS, utcDay } from '../scripts/_orbital-catalog.mjs';
 import { fetchOrbitalCatalog, ORBITAL_CATALOG_ACTIVATION_KEY, ORBITAL_CATALOG_KEY } from '../scripts/seed-orbital-catalog.mjs';
-import { PUBLISH_BLOCKED_EXIT_CODE } from '../scripts/_seed-utils.mjs';
+import { GRACEFUL_FETCH_FAILURE_EXIT_CODE, PUBLISH_BLOCKED_EXIT_CODE } from '../scripts/_seed-utils.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const META_KEY = 'seed-meta:orbital:catalog';
 const COMPLETION_KEY = 'seed-completion:orbital:catalog';
 const DAY_MS = 86_400_000;
 const { records: fixtureRecords } = JSON.parse(readFileSync(new URL('./fixtures/orbital/celestrak-gp-2026-11-13.json', import.meta.url), 'utf8'));
+
+const recorded = JSON.parse(readFileSync(new URL('./fixtures/orbital/celestrak-gp-csv-2027-01-01.json', import.meta.url), 'utf8'));
 
 const PROFILED = fixtureRecords.slice(0, 10);
 const UNPROFILED = Array.from({ length: 50 }, (_, i) => ({
@@ -25,6 +29,7 @@ const UNPROFILED = Array.from({ length: 50 }, (_, i) => ({
   OBJECT_ID: `2023-${String(100 + i).padStart(3, '0')}A`,
   NORAD_CAT_ID: 80_000 + i,
 }));
+const toCsv = (records) => Papa.unparse(records, { columns: Object.keys(fixtureRecords[0]) });
 const ids = (list) => list.map((omm) => Number(omm.NORAD_CAT_ID)).sort((a, b) => a - b);
 
 describe('catalog selection and ring', () => {
@@ -64,10 +69,56 @@ describe('catalog selection and ring', () => {
   });
 });
 
+describe('parseGpCsv', () => {
+  it('yields the same records CelesTrak serves as JSON', () => {
+    assert.ok(recorded.records.length > 1);
+    assert.deepEqual(parseGpCsv(recorded.csv), recorded.records);
+  });
+
+  it('drops a row with a missing or unreadable number instead of reading it as 0', () => {
+    const [header, first, second] = recorded.csv.split('\r\n');
+    const cells = first.split(',');
+    const bstar = header.split(',').indexOf('BSTAR');
+    const withBstar = (value) => cells.with(bstar, value).join(',');
+    assert.deepEqual(parseGpCsv([header, withBstar(''), withBstar('n/a'), cells.slice(0, 5).join(','), second].join('\r\n')), [recorded.records[1]]);
+  });
+
+  it('returns null for a body that is not a GP table', () => {
+    for (const body of ['', 'No GP data found', '<html><body>busy</body></html>', '[{"OBJECT_NAME":"SCD 1"}]']) assert.equal(parseGpCsv(body), null, body);
+  });
+});
+
 describe('fetchOrbitalCatalog', () => {
+  const readPrevious = async () => null;
+
+  it('requests CSV, as the CelesTrak usage policy asks', async () => {
+    const requested = [];
+    const fetchImpl = async (url) => { requested.push(url); return new Response(recorded.csv); };
+    const catalog = await fetchOrbitalCatalog({ fetchImpl, readPrevious });
+    assert.deepEqual(requested, [CELESTRAK_ACTIVE_URL]);
+    assert.equal(new URL(CELESTRAK_ACTIVE_URL).searchParams.get('FORMAT'), 'csv');
+    assert.ok(catalog.satellites.length > 0);
+  });
+
+  it('blocks the publish when a 200 body is not a GP table', async () => {
+    const catalog = await fetchOrbitalCatalog({ fetchImpl: async () => new Response('No GP data found'), readPrevious });
+    assert.match(catalog.publishBlocked, /no element table/);
+  });
+
+  it('keeps the network cause of a failed connection', async () => {
+    const cause = Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' });
+    const fetchImpl = async () => { throw new TypeError('fetch failed', { cause }); };
+    await assert.rejects(fetchOrbitalCatalog({ fetchImpl, readPrevious }), (err) => {
+      assert.equal(err.cause, cause);
+      assert.equal(err.preservableFetchFailure, true);
+      assert.equal(err.nonRetryable, true);
+      return true;
+    });
+  });
+
   it('reads the stored catalog before downloading, so a Redis failure never spends a download', async () => {
     let downloads = 0;
-    const fetchImpl = async () => { downloads++; return Response.json(PROFILED); };
+    const fetchImpl = async () => { downloads++; return new Response(toCsv(PROFILED)); };
     const readPrevious = async () => { throw new Error('Redis GET failed: HTTP 503'); };
     await assert.rejects(fetchOrbitalCatalog({ fetchImpl, readPrevious }), /Redis GET failed/);
     assert.equal(downloads, 0);
@@ -129,8 +180,9 @@ globalThis.fetch = async (input, options = {}) => {
   if (url.hostname === 'celestrak.org') {
     celestrakCalls++;
     userAgent = new Headers(options.headers).get('user-agent');
+    if (process.env.TEST_MODE === 'unreachable') throw new TypeError('fetch failed', { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
     if (process.env.TEST_MODE === 'forbidden') return new Response('GP data has not updated since your last successful download', { status: 403 });
-    return new Response(readFileSync(process.env.TEST_CELESTRAK_FILE), { headers: { 'content-type': 'application/json' } });
+    return new Response(readFileSync(process.env.TEST_CELESTRAK_FILE), { headers: { 'content-type': 'text/plain; charset=UTF-8' } });
   }
   throw new Error('fixture source unavailable: ' + url.hostname);
 };
@@ -145,8 +197,8 @@ function runSeeder({ mode = 'ok', records = [], lastGood = null, extraEnv = {} }
   writeFileSync(preloadPath, preload);
   const envFile = join(dir, 'empty.env');
   writeFileSync(envFile, '');
-  const celestrakFile = join(dir, 'celestrak.json');
-  writeFileSync(celestrakFile, JSON.stringify(records));
+  const celestrakFile = join(dir, 'celestrak.csv');
+  writeFileSync(celestrakFile, toCsv(records));
   const stateFile = join(dir, 'state.json');
   try {
     const result = spawnSync(process.execPath, ['--import', preloadPath, 'seed-orbital-catalog.mjs'], {
@@ -199,6 +251,14 @@ describe('seed-orbital-catalog run', () => {
     assert.equal(activation, '1');
     assert.equal(JSON.parse(completion)?.fetchedAt, envelope._seed.fetchedAt, 'the bundle completion marker binds to this run');
     assert.match(userAgent, /WorldMonitor/);
+  });
+
+  it('logs why CelesTrak was unreachable, tries once and keeps the stored catalog', () => {
+    const r = runSeeder({ mode: 'unreachable', lastGood: lastGoodCatalog() });
+    assert.equal(r.status, GRACEFUL_FETCH_FAILURE_EXIT_CODE, r.stdout + r.stderr);
+    assert.match(r.stderr, /FETCH FAILED: CelesTrak unreachable: fetch failed \(cause: Connect Timeout Error\)/);
+    assert.equal(r.fixture.celestrakCalls, 1);
+    assert.equal(r.fixture.canonical, r.fixture.initial.canonical);
   });
 
   it('exits publish-blocked on an upstream 403 and leaves the catalog and its ring unchanged', () => {
