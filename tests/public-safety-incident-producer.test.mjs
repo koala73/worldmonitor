@@ -1123,14 +1123,18 @@ test('French contracted articles resolve Le/Les communes without summary destina
     assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
   }
 
-  // Origin ("originaire de") is never a current home even when "À son domicile" appears.
-  const originWithHome = await produceIncidents(reader([withSnippet(
-    'origin-with-home',
-    'À son domicile, une femme originaire de la commune de Granville poignardée',
-    'L’agression a eu lieu à Paris.',
-  )]), now);
-  assert.equal(originWithHome.store.incidents.length, 1);
-  assert.equal(originWithHome.store.incidents[0].location.label, 'Paris');
+  // Origin and birthplace ("originaire de", "née au") are never a current home even when "À son domicile" appears,
+  // and biographical residence forms ("qui réside", "qui habite", "demeurant") yield to an explicit summary site.
+  for (const [id, title, summary] of [
+    ['origin-with-home', 'À son domicile, une femme originaire de la commune de Granville poignardée', 'L’agression a eu lieu à Paris.'],
+    ['birthplace-lemans', 'Une femme née au Mans poignardée', 'L’agression a eu lieu à Paris.'],
+    ['qui-reside', 'Un homme qui réside à Samatan évacué après un incendie dans un immeuble', 'L’incendie s’est déclaré à Paris.'],
+    ['demeurant', 'Un retraité demeurant à Samatan blessé par balle', 'La fusillade a eu lieu à Paris.'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, 'Paris', title);
+  }
 
   // Another person's home arrest in a later clause must not disable the residence exclusion.
   const suspectHomeArrest = await produceIncidents(reader([withSnippet(
