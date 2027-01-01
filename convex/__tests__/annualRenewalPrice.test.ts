@@ -193,6 +193,40 @@ describe("repriceAnnualRenewals", () => {
     vi.restoreAllMocks();
   });
   const add = (...subs: RenewalSubscription[]) => { for (const s of subs) store.set(s.subscription_id, s); };
+  /** As Dodo shows a subscription after the move. */
+  const movedSub = (id: string, email: string, overrides: Partial<RenewalSubscription> = {}) =>
+    sub(id, { recurring_pre_tax_amount: LIST, customer: { email }, ...overrides });
+  const insertRow = (
+    t: ReturnType<typeof convexTest>,
+    id: string,
+    payloadEmail: string | null,
+    fields: { updatedAt?: number; billingEmailOverride?: { email: string; observedAt: number }; userId?: string } = {},
+  ) => t.run((ctx) => ctx.db.insert("subscriptions", {
+    userId: `user_${id}`,
+    dodoSubscriptionId: id,
+    dodoProductId: PRODUCT,
+    planKey: "pro_annual",
+    status: "active",
+    currentPeriodStart: NOW - 300 * DAY_MS,
+    currentPeriodEnd: NOW + 20 * DAY_MS,
+    rawPayload: payloadEmail === null ? {} : { customer: { email: payloadEmail } },
+    updatedAt: NOW - 1000,
+    ...fields,
+  }));
+  const send = internal.payments.annualRenewalPrice.sendAnnualRenewalPriceDropEmail;
+  const notice = (id: string) => ({
+    dodoSubscriptionId: id, newAmountMinor: LIST, currency: "USD",
+    nextBillingDateIso: new Date(NOW + 20 * DAY_MS).toISOString(),
+  });
+  const mockResend = (respond: () => Response | Promise<Response>) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async () => respond());
+  };
+  const ok = () => new Response(JSON.stringify({ id: "em_ok" }), { status: 200 });
+  const posted = (mock: { mock: { calls: unknown[][] } }, call = 0) =>
+    JSON.parse(String((mock.mock.calls[call]![1] as RequestInit).body)) as { to: string[]; html: string };
   const claims = (t: ReturnType<typeof convexTest>) => t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect());
 
   test("only reports while the switch is off", async () => {
@@ -411,7 +445,7 @@ describe("repriceAnnualRenewals", () => {
     expect(usdEmail.subject).toMatch(/lowered/i);
     expect(usdEmail.html).toContain("$239.00 USD");
     expect(usdEmail.html).toContain("28 April 2027");
-    expect(usdEmail.html).toContain("not charged today");
+    expect(usdEmail.html).toContain("You were not charged for this change.");
     expect(usdEmail.html).toContain("$0 receipt");
     expect(usdEmail.html).toContain("https://www.worldmonitor.app");
 
@@ -420,7 +454,11 @@ describe("repriceAnnualRenewals", () => {
       currency: "GBP",
       nextBillingDateIso: "2027-04-27T06:18:26Z",
     });
-    expect(gbpEmail.html).toContain("£188.54 GBP");
+    // The heading says the price is before tax: a customer who used to have tax
+    // included pays more than this figure.
+    expect(gbpEmail.html).toContain("Your Pro Yearly renewal is now £188.54 GBP before tax.");
+    // No list price: it would go stale with the catalog and is in dollars.
+    expect(gbpEmail.html.replace("$0 receipt", "")).not.toContain("$");
     expect(gbpEmail.html).toContain("27 April 2027");
   });
 
@@ -429,7 +467,7 @@ describe("repriceAnnualRenewals", () => {
     vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "em_1" }), { status: 200 }));
-    add(sub("sub_mail", { customer: { customer_id: "cus_mail", email: "buyer@example.com" } }));
+    add(sub("sub_mail", { customer: { email: "buyer@example.com" } }));
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
       await ctx.db.insert("subscriptions", {
@@ -474,7 +512,7 @@ describe("repriceAnnualRenewals", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test("prefers billingEmailOverride, rejects unsigned metadata ownership, and skips deleting accounts or hard-bounced addresses", async () => {
+  test("prefers billingEmailOverride, and skips a missing row, a deleting account or a hard-bounced address", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
@@ -483,7 +521,7 @@ describe("repriceAnnualRenewals", () => {
       sub("sub_override", { customer: { email: "old@example.com" } }),
       sub("sub_deleting", { customer: { email: "deleting@example.com" } }),
       sub("sub_bounced", { customer: { email: "bounced@example.com" } }),
-      sub("sub_unsigned", { customer: { email: "unsigned-owner@example.com" }, metadata: { wm_user_id: "spoofed_user" } }),
+      sub("sub_no_row", { customer: { email: "no-row@example.com" } }),
     );
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
@@ -540,7 +578,7 @@ describe("repriceAnnualRenewals", () => {
     });
 
     const result = await t.action(reprice, { apply: true });
-    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_override", "sub_unsigned"]);
+    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_no_row", "sub_override"]);
     expect(result.failed).toEqual([]);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -550,6 +588,7 @@ describe("repriceAnnualRenewals", () => {
 
   test("aborts a Resend 429 retry when account deletion begins during the backoff wait", async () => {
     vi.stubEnv("RESEND_API_KEY", "re_test");
+    add(movedSub("sub_retry_del", "retry-del@example.com"));
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
       await ctx.db.insert("subscriptions", {
@@ -587,7 +626,6 @@ describe("repriceAnnualRenewals", () => {
         newAmountMinor: LIST,
         currency: "USD",
         nextBillingDateIso: new Date(NOW + 20 * DAY_MS).toISOString(),
-        fallbackEmail: "retry-del@example.com",
       });
       expect(out).toEqual({ sent: false });
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -600,6 +638,7 @@ describe("repriceAnnualRenewals", () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
+    add(movedSub("sub_retry_repair", "old-repair@example.com"));
     const t = convexTest(schema, modules);
     let subDocId!: string;
     await t.run(async (ctx) => {
@@ -631,7 +670,6 @@ describe("repriceAnnualRenewals", () => {
         newAmountMinor: LIST,
         currency: "USD",
         nextBillingDateIso: new Date(NOW + 20 * DAY_MS).toISOString(),
-        fallbackEmail: "old-repair@example.com",
       });
       expect(out).toEqual({ sent: false });
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -645,24 +683,6 @@ describe("repriceAnnualRenewals", () => {
     } finally {
       restoreSleep();
     }
-  });
-
-  test("fails closed when a subscription row is missing even if customers has a matching dodoCustomerId", async () => {
-    const t = convexTest(schema, modules);
-    await t.run(async (ctx) => {
-      await ctx.db.insert("customers", {
-        userId: "user_reused_cust",
-        dodoCustomerId: "cus_reused",
-        email: "live-account@example.com",
-        createdAt: NOW - 300 * DAY_MS,
-        updatedAt: NOW - 300 * DAY_MS,
-      });
-    });
-    const recipient = await t.query(internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient, {
-      dodoSubscriptionId: "sub_missing_row",
-      fallbackEmail: "deleted-buyer@example.com",
-    });
-    expect(recipient).toBeNull();
   });
 
   test("retries transient Resend 5xx failures under the same idempotency key without failing the move or blocking later subscriptions", async () => {
@@ -708,5 +728,238 @@ describe("repriceAnnualRenewals", () => {
     const firstHeaders = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
     const retryHeaders = (fetchMock.mock.calls[2]![1] as RequestInit).headers as Record<string, string>;
     expect(retryHeaders["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
+  });
+
+  test("a missing row stops the notice even if a customers row has the address", async () => {
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("customers", {
+      userId: "user_reused_cust", dodoCustomerId: "cus_reused", email: "live-account@example.com",
+      createdAt: NOW - 300 * DAY_MS, updatedAt: NOW - 300 * DAY_MS,
+    }));
+    expect(await t.query(internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient, {
+      dodoSubscriptionId: "sub_missing_row", dodoEmail: "live-account@example.com",
+    })).toEqual({ email: null, reason: "no_subscription_row" });
+  });
+
+  const failed = (status: number, body = "error") => () => new Response(body, { status });
+  test.each([
+    ["a rejected address", failed(422), 1],
+    ["a reused key with other content", failed(409, '{"name":"invalid_idempotent_request"}'), 1],
+    ["an earlier attempt still in flight", failed(409, '{"name":"concurrent_idempotent_requests"}'), 5],
+    ["a server error", failed(500), 5],
+    ["a network error", () => Promise.reject(new TypeError("fetch failed")), 5],
+    // The shared sender already posts 4 times for each rate-limited attempt.
+    ["a rate limit", failed(429), 20],
+  ])("stops after a bounded number of posts on %s", async (_name, respond, posts) => {
+    const fetchMock = mockResend(respond);
+    const restoreSleep = setResendRetrySleepForTests(async () => {});
+    add(movedSub("sub_fail", "buyer@example.com"));
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_fail", "buyer@example.com");
+    try {
+      await t.action(send, notice("sub_fail"));
+      await t.finishAllScheduledFunctions(vi.runAllTimers, 20);
+    } finally {
+      restoreSleep();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(posts);
+    const keys = fetchMock.mock.calls.map((c) => ((c[1] as RequestInit).headers as Record<string, string>)["Idempotency-Key"]);
+    expect(new Set(keys).size).toBe(1);
+    expect(errors.mock.calls.flat().join(" ")).toContain("sub_fail");
+  });
+
+  test.each([
+    ["Dodo applies the change and then answers 503", () => {
+      const change = dodo.changePlan.getMockImplementation()!;
+      dodo.changePlan.mockImplementation(async (id: string) => {
+        await change(id);
+        throw Object.assign(new Error("503"), { status: 503 });
+      });
+    }],
+    ["the read-back fails once", () => {
+      const change = dodo.changePlan.getMockImplementation()!;
+      dodo.changePlan.mockImplementation(async (id: string) => {
+        await change(id);
+        dodo.retrieve.mockRejectedValueOnce(new Error("read-back timed out"));
+      });
+    }],
+  ])("still sends exactly one notice when %s", async (_name, arrange) => {
+    const fetchMock = mockResend(ok);
+    add(sub("sub_unsure", { customer: { email: "buyer@example.com" } }));
+    arrange();
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_unsure", "buyer@example.com");
+    expect(await t.action(reprice, { apply: true })).toMatchObject({
+      moved: [], failed: [{ subscriptionId: "sub_unsure" }], emailsScheduled: ["sub_unsure"],
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(posted(fetchMock).to).toEqual(["buyer@example.com"]);
+
+    vi.setSystemTime(NOW + DAY_MS);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ kept: ["sub_unsure"], emailsScheduled: [] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("sends nothing for a change that never applied, and drops the notice at once when Dodo refuses", async () => {
+    const fetchMock = mockResend(ok);
+    add(
+      sub("sub_lost", { customer: { email: "lost@example.com" } }),
+      sub("sub_refused", { customer: { email: "refused@example.com" } }),
+    );
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      throw Object.assign(new Error("no"), { status: id === "sub_refused" ? 422 : 503 });
+    });
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_lost", "lost@example.com");
+    await insertRow(t, "sub_refused", "refused@example.com");
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], emailsScheduled: ["sub_lost"] });
+    const queued = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(queued.map((f) => [(f.args[0] as { dodoSubscriptionId: string }).dodoSubscriptionId, f.state.kind]).sort())
+      .toEqual([["sub_lost", "pending"], ["sub_refused", "canceled"]]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers, 20);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("does not promise a renewal to a customer who cancelled before the notice went out", async () => {
+    const fetchMock = mockResend(ok);
+    add(movedSub("sub_left", "left@example.com", { cancel_at_next_billing_date: true }));
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_left", "left@example.com");
+    await t.action(send, notice("sub_left"));
+    await t.finishAllScheduledFunctions(vi.runAllTimers, 20);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("an attempt that dies leaves its successor queued", async () => {
+    const fetchMock = mockResend(ok);
+    add(movedSub("sub_killed", "buyer@example.com"));
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_killed", "buyer@example.com");
+    let queuedDuringSend = 0;
+    fetchMock.mockImplementationOnce(async () => {
+      queuedDuringSend = await t.run(async (ctx) =>
+        (await ctx.db.system.query("_scheduled_functions").collect()).filter((f) => f.state.kind === "pending").length);
+      return ok();
+    });
+    expect(await t.action(send, notice("sub_killed"))).toEqual({ sent: true });
+    expect(queuedDuringSend).toBe(1);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The move's own webhooks rewrite the row within seconds, so by send time an
+  // address the customer corrected is older than the row.
+  test("uses the address Dodo holds now, not the one in the row's last webhook", async () => {
+    const fetchMock = mockResend(ok);
+    add(movedSub("sub_fixed", "corrected@example.com"));
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_fixed", "old@example.com", {
+      updatedAt: NOW,
+      billingEmailOverride: { email: "corrected@example.com", observedAt: NOW - 1000 },
+    });
+    await t.action(send, notice("sub_fixed"));
+    expect(posted(fetchMock).to).toEqual(["corrected@example.com"]);
+  });
+
+  test("keeps the retry for a customer whose bounced address is corrected during a rate-limit wait", async () => {
+    const fetchMock = mockResend(ok);
+    fetchMock.mockImplementationOnce(async () => new Response("slow down", { status: 429 }));
+    add(movedSub("sub_bounce_fix", "bounced@example.com"));
+    const t = convexTest(schema, modules);
+    const rowId = await insertRow(t, "sub_bounce_fix", "bounced@example.com");
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("emailSuppressions", {
+          normalizedEmail: "bounced@example.com", reason: "bounce", source: "resend_webhook", suppressedAt: NOW,
+        });
+        await ctx.db.patch(rowId, { billingEmailOverride: { email: "working@example.com", observedAt: NOW + 1000 } });
+      });
+    });
+    try {
+      expect(await t.action(send, notice("sub_bounce_fix"))).toEqual({ sent: false });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    } finally {
+      restoreSleep();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(posted(fetchMock, 1).to).toEqual(["working@example.com"]);
+  });
+
+  test("a customer billed in pounds sees pounds", async () => {
+    const fetchMock = mockResend(ok);
+    add(sub("sub_gbp", {
+      currency: "GBP", recurring_pre_tax_amount: 29554, tax_inclusive: true, customer: { email: "uk@example.com" },
+    }));
+    dodo.previewChangePlan.mockImplementation(async (id: string) =>
+      quote(store.get(id)!, { price: 18854, next: { amount: 22625, tax: 3771 } }));
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: 18854, tax_inclusive: false });
+    });
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_gbp", "uk@example.com");
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: ["sub_gbp"] });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(posted(fetchMock).html).toContain("£188.54 GBP");
+  });
+
+  test("a broadcast unsubscribe does not stop this billing notice", async () => {
+    const fetchMock = mockResend(ok);
+    add(movedSub("sub_unsub", "unsub@example.com"));
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_unsub", "unsub@example.com");
+    await t.run((ctx) => ctx.db.insert("emailSuppressions", {
+      normalizedEmail: "unsub@example.com", reason: "unsubscribe", source: "resend_webhook", suppressedAt: NOW,
+    }));
+    expect(await t.action(send, notice("sub_unsub"))).toEqual({ sent: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("every skipped notice is logged with its reason and without the address", async () => {
+    const fetchMock = mockResend(ok);
+    const logs = vi.mocked(console.log);
+    add(
+      movedSub("sub_no_row", "secret-a@example.com"),
+      movedSub("sub_erased", "secret-b@example.com"),
+      movedSub("sub_no_address", "", { customer: null }),
+      movedSub("sub_suppressed", "secret-c@example.com"),
+      movedSub("sub_no_key", "secret-d@example.com"),
+    );
+    const t = convexTest(schema, modules);
+    await insertRow(t, "sub_erased", null, { userId: "deleted:hash_erased" });
+    await insertRow(t, "sub_no_address", null);
+    await insertRow(t, "sub_suppressed", "secret-c@example.com");
+    await insertRow(t, "sub_no_key", "secret-d@example.com");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: "deleted:hash_erased", userIdHash: "hash_erased", source: "self", status: "complete",
+        step: "complete", startedAt: NOW - 500, updatedAt: NOW - 500, externalAttempts: 0,
+      });
+      await ctx.db.insert("emailSuppressions", {
+        normalizedEmail: "secret-c@example.com", reason: "bounce", source: "resend_webhook", suppressedAt: NOW,
+      });
+    });
+    for (const id of ["sub_no_row", "sub_erased", "sub_no_address", "sub_suppressed"]) {
+      expect(await t.action(send, notice(id))).toEqual({ sent: false });
+    }
+    vi.stubEnv("RESEND_API_KEY", "");
+    expect(await t.action(send, notice("sub_no_key"))).toEqual({ sent: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const errorText = errors.mock.calls.flat().join("\n");
+    const logText = logs.mock.calls.flat().join("\n");
+    expect(errorText).toMatch(/sub_no_row.*no_subscription_row/);
+    expect(errorText).toMatch(/sub_no_address.*no_address/);
+    expect(errorText).toMatch(/sub_no_key.*RESEND_API_KEY/);
+    expect(logText).toMatch(/sub_erased.*account_deleting/);
+    expect(logText).toMatch(/sub_suppressed.*suppressed/);
+    expect(errorText + logText).not.toContain("secret-");
+
+    // The key may be restored: that notice alone is still queued, and then goes out.
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(posted(fetchMock).to).toEqual(["secret-d@example.com"]);
   });
 });

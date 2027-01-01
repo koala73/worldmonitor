@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { enterpriseInviteEmailHtml } from "../enterpriseSeats";
 import { businessInviteEmailHtml, teamAccessEndedEmailHtml } from "../payments/businessSeats";
+import { buildAnnualRenewalPriceDropEmail } from "../payments/annualRenewalPrice";
 import { stuckPaymentEmailHtml } from "../payments/billing";
 import { disabledChannelNotice } from "../notificationChannels";
 import { unattributedPaymentEmail } from "../payments/unattributedPayments";
@@ -64,6 +65,17 @@ describe("customer emails use the WorldMonitor frame", () => {
     expect(html).toContain("Pro &lt;Monthly&gt;");
     expect(html).toContain('href="https://checkout.example/pay?a=1&amp;b=2"');
     expect(html).toContain(">Continue checkout</a>");
+    expect(html).toContain('href="mailto:support@worldmonitor.app"');
+  });
+
+  test("Pro Yearly renewal price lowered", () => {
+    const { html } = buildAnnualRenewalPriceDropEmail({
+      newAmountMinor: 23900, currency: "USD", nextBillingDateIso: "<not a date>",
+    });
+    expectWorldMonitorFrame(html, "Billing");
+    expect(html).toContain("&lt;not a date&gt;");
+    expect(html).not.toContain("<not a date>");
+    expect(html).toContain(">Open dashboard</a>");
     expect(html).toContain('href="mailto:support@worldmonitor.app"');
   });
 

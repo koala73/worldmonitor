@@ -1,14 +1,13 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
-import { ResendSendError } from "../lib/resendEmail";
+import { isRetryableResendError, ResendSendError } from "../lib/resendEmail";
 import {
   BLOB_RETENTION_DAYS,
   MAX_DIGEST_PAYLOAD_BYTES,
   READOUT_RETRY_DELAYS_MS,
   READOUT_RETRY_MAX_AGE_MS,
   enforceDigestSizeBound,
-  isRetryableResendError,
   utf8ByteLength,
 } from "../readouts/ledger";
 import { DIGEST_EXPERIMENT_ID, type DigestRenderedData, type StoredEmailPayload } from "../readouts/types";
