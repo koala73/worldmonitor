@@ -1147,10 +1147,8 @@ jobs:
         with:
           node-version: '24'
       - uses: ./.github/actions/install-root-deps
-      # `npm run typecheck` only covers src/, so these files would otherwise
-      # never be type-checked — the first run of this config caught four real
-      # type errors in them.
-      - run: npm run typecheck:dom-tests
+      # typecheck:dom-tests runs in parallel in typecheck.yml so it no longer
+      # sits serially on the dom-tests critical path.
       # Vitest defaults to one worker fewer than the CPU count. Four workers, one
       # per vCPU, took the suite from 196.5s (74% CPU busy) to 176.1s (89%),
       # alternating on one VM; six reached 170.5s at 95% (bench run 44274790851).
