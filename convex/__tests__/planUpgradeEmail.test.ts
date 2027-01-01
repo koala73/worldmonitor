@@ -81,7 +81,7 @@ async function seedSubscription(t: ReturnType<typeof convexTest>, planKey: strin
 
 async function deliver(
   t: ReturnType<typeof convexTest>,
-  eventType: "subscription.plan_changed" | "subscription.updated" | "subscription.renewed",
+  eventType: "subscription.plan_changed" | "subscription.updated" | "subscription.renewed" | "subscription.active",
   planKey: string,
   amount: number,
   timestamp = NOW,
@@ -272,25 +272,27 @@ describe("admin plan-upgrade email", () => {
     expect(await read()).toEqual(before);
   });
 
-  test("a delayed same-product repricing webhook leaves an active customer upgrade claim intact", async () => {
-    mockResend();
-    vi.setSystemTime(NOW);
-    const t = convexTest(schema, modules);
-    await seedSubscription(t, "pro_annual", 35999);
-    await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
-    const subId = (await t.run((ctx) => ctx.db.query("subscriptions").first()))!.dodoSubscriptionId;
+  test.each(["subscription.plan_changed", "subscription.active"] as const)(
+    "a delayed same-product repricing %s webhook leaves an active customer upgrade claim intact",
+    async (eventType) => {
+      mockResend();
+      vi.setSystemTime(NOW);
+      const t = convexTest(schema, modules);
+      await seedSubscription(t, "pro_annual", 35999);
+      await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
+      const subId = (await t.run((ctx) => ctx.db.query("subscriptions").first()))!.dodoSubscriptionId;
 
-    // Customer confirm acquires a new claim after the repricing job finished and released its own.
-    const customerClaimedAt = NOW + 500;
-    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: customerClaimedAt }));
+      // Customer confirm acquires a new claim after the repricing job finished and released its own.
+      const customerClaimedAt = NOW + 500;
+      await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: customerClaimedAt }));
 
-    // Delayed repricing webhooks with the lower recurring price must not delete the customer's claim.
-    await deliver(t, "subscription.plan_changed", "pro_annual", 23900, NOW);
-    await deliver(t, "subscription.active", "pro_annual", 23900, NOW + 1000);
-    expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toMatchObject([
-      { dodoSubscriptionId: subId, claimedAt: customerClaimedAt },
-    ]);
-  });
+      // A delayed repricing webhook carrying the lower recurring price must not delete the customer's claim.
+      await deliver(t, eventType, "pro_annual", 23900, NOW);
+      expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toMatchObject([
+        { dodoSubscriptionId: subId, claimedAt: customerClaimedAt },
+      ]);
+    },
+  );
 
   test("a replayed upgrade event sends nothing the second time", async () => {
     const sends = mockResend();
