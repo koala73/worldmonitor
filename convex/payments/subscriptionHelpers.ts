@@ -1891,8 +1891,7 @@ export async function handleSubscriptionActive(
       accessEndsAt: undefined,
       cancelScheduledAt,
     });
-    const priceChanged = recurringPriceChanged(existing.rawPayload, data.recurring_pre_tax_amount);
-    await clearSettledPlanChangeClaim(ctx, existing.planKey, planKey, existing.dodoSubscriptionId, priceChanged);
+    await clearSettledPlanChangeClaim(ctx, existing.planKey, planKey, existing.dodoSubscriptionId);
     await notifyPlanUpgrade(ctx, existing, planKey, data, eventTimestamp);
   } else {
     await ctx.db.insert("subscriptions", {
@@ -2712,8 +2711,7 @@ async function notifyPlanUpgrade(
 
 /**
  * Clears the short-lived upgrade claim once a webhook moves the subscription
- * row to a new plan, or settles a same-product repricing whose recurring price
- * changed. Same-plan, same-price replays leave any live claim untouched so a
+ * row to a new plan. Same-plan replays leave any live claim untouched so a
  * duplicate delivery cannot clear a subsequent switch's claim.
  */
 async function clearSettledPlanChangeClaim(
@@ -2721,9 +2719,8 @@ async function clearSettledPlanChangeClaim(
   previousPlanKey: string,
   newPlanKey: string,
   dodoSubscriptionId: string,
-  samePlanPriceChanged = false,
 ): Promise<void> {
-  if (previousPlanKey === newPlanKey && !samePlanPriceChanged) return;
+  if (previousPlanKey === newPlanKey) return;
   const upgradeClaim = await ctx.db
     .query("proBusinessUpgradeClaims")
     .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", dodoSubscriptionId))
@@ -2731,11 +2728,6 @@ async function clearSettledPlanChangeClaim(
   if (upgradeClaim) {
     await ctx.db.delete(upgradeClaim._id);
   }
-}
-
-function recurringPriceChanged(existingRawPayload: unknown, incomingAmount: unknown): boolean {
-  const prev = (existingRawPayload as { recurring_pre_tax_amount?: unknown } | null | undefined)?.recurring_pre_tax_amount;
-  return typeof prev === "number" && typeof incomingAmount === "number" && prev !== incomingAmount;
 }
 
 /**
@@ -2784,8 +2776,7 @@ export async function handleSubscriptionPlanChanged(
     rawPayload: data,
     updatedAt: eventTimestamp,
   });
-  const priceChanged = recurringPriceChanged(existing.rawPayload, data.recurring_pre_tax_amount);
-  await clearSettledPlanChangeClaim(ctx, existing.planKey, newPlanKey, existing.dodoSubscriptionId, priceChanged);
+  await clearSettledPlanChangeClaim(ctx, existing.planKey, newPlanKey, existing.dodoSubscriptionId);
   await notifyPlanUpgrade(ctx, existing, newPlanKey, data, eventTimestamp);
 
   // Business Pro grants are tied to the owner's dodoSubscriptionId staying on

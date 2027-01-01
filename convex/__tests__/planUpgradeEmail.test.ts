@@ -272,22 +272,24 @@ describe("admin plan-upgrade email", () => {
     expect(await read()).toEqual(before);
   });
 
-  test("a same-product repricing webhook clears an unsettled claim once, and a same-price replay leaves a later claim alone", async () => {
+  test("a delayed same-product repricing webhook leaves an active customer upgrade claim intact", async () => {
     mockResend();
     vi.setSystemTime(NOW);
     const t = convexTest(schema, modules);
     await seedSubscription(t, "pro_annual", 35999);
     await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
     const subId = (await t.run((ctx) => ctx.db.query("subscriptions").first()))!.dodoSubscriptionId;
-    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: NOW - 1000 }));
 
+    // Customer confirm acquires a new claim after the repricing job finished and released its own.
+    const customerClaimedAt = NOW + 500;
+    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: customerClaimedAt }));
+
+    // Delayed repricing webhooks with the lower recurring price must not delete the customer's claim.
     await deliver(t, "subscription.plan_changed", "pro_annual", 23900, NOW);
-    expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toEqual([]);
-
-    // A later switch takes a fresh claim; a same-price replay must not clear it.
-    await t.run((ctx) => ctx.db.insert("proBusinessUpgradeClaims", { dodoSubscriptionId: subId, claimedAt: NOW + 1000 }));
-    await deliver(t, "subscription.plan_changed", "pro_annual", 23900, NOW + 2000);
-    expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toHaveLength(1);
+    await deliver(t, "subscription.active", "pro_annual", 23900, NOW + 1000);
+    expect(await t.run((ctx) => ctx.db.query("proBusinessUpgradeClaims").collect())).toMatchObject([
+      { dodoSubscriptionId: subId, claimedAt: customerClaimedAt },
+    ]);
   });
 
   test("a replayed upgrade event sends nothing the second time", async () => {

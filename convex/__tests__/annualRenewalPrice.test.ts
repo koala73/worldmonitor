@@ -348,14 +348,14 @@ describe("repriceAnnualRenewals", () => {
     expect(dodo.changePlan).not.toHaveBeenCalled();
   });
 
-  test("final claim release does not delete a newer customer claim taken after the repricing webhook cleared the job's claim", async () => {
+  test("final claim release does not delete a newer customer claim that replaced the job's claim", async () => {
     add(sub("sub_race"));
     const t = convexTest(schema, modules);
     const customerClaimedAt = NOW + 500;
     dodo.changePlan.mockImplementation(async (id: string) => {
       store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST });
-      // Simulate the repricing webhook clearing the job's claim, followed by a
-      // customer confirm acquiring a newer claim before read-back finishes.
+      // Simulate the job's claim being replaced by a newer customer claim before
+      // read-back finishes (e.g. reclaimed after TTL expiry during a slow call).
       await t.run(async (ctx) => {
         const existing = await ctx.db
           .query("proBusinessUpgradeClaims")
