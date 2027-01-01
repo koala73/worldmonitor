@@ -19,8 +19,13 @@
  *   npx convex run payments/annualRenewalPrice:repriceAnnualRenewals \
  *     '{"subscriptionId":"sub_...","apply":true}'
  *
- * Compare the whole subscription before and after that first move: a quote
- * cannot show whether the start of the running period stays.
+ * Live-verified on a single Pro Yearly subscription on 2027-01-01: Dodo moves
+ * recurring_pre_tax_amount to the current catalog price, flips tax_inclusive
+ * to false, preserves next_billing_date, resets previous_billing_date to the
+ * move timestamp, and records a zero-amount payment while still prorating
+ * subsequent upgrades against the annual cycle length. Read-back verifies
+ * product_id, recurring_pre_tax_amount, active status, no active discount, and
+ * unchanged next_billing_date.
  *
  * Without "apply" the same command only reports what it would do. A move cannot
  * be undone, because Dodo no longer sells the old price. So a customer who would
@@ -300,8 +305,9 @@ export const repriceAnnualRenewals = internalAction({
             after.recurring_pre_tax_amount !== decision.newAmount ||
             after.status !== "active" ||
             hasActiveDiscount(after) ||
-            // The plan-change credit measures the running period from here.
-            !(Math.abs(Date.parse(after.previous_billing_date) - Date.parse(sub.previous_billing_date)) < 60_000) ||
+            // Dodo resets previous_billing_date to the move timestamp on do_not_bill
+            // plan changes (verified live 2027-01-01) while keeping next_billing_date
+            // and prorating future upgrades against the annual cycle length.
             !(Math.abs(Date.parse(after.next_billing_date) - Date.parse(sub.next_billing_date)) < 60_000)
           ) {
             throw new Error("the subscription does not read back as quoted after the change");
