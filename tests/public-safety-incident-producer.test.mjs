@@ -1100,4 +1100,42 @@ test('French contracted articles resolve Le/Les communes without summary destina
     'Le feu s’est déclaré tôt ce matin à Paris.',
   )]), now);
   assert.equal(summaryOnly.store.incidents[0].location.label, 'Paris');
+
+  // Residence mention in headline must not override an explicit incident city in the summary.
+  const residentVsSite = await produceIncidents(reader([withSnippet(
+    'resident-vs-site',
+    'Un homme résidant à Lyon blessé par balle',
+    'La fusillade a eu lieu à Paris.',
+  )]), now);
+  assert.equal(residentVsSite.store.incidents.length, 1);
+  assert.equal(residentVsSite.store.incidents[0].location.label, 'Paris');
+
+  // Explicit incident at the victim's residence still preserves the headline commune.
+  const atResidence = await produceIncidents(reader([withSnippet(
+    'at-residence',
+    'Un homme domicilié au Mans poignardé à son domicile',
+  )]), now);
+  assert.equal(atResidence.store.incidents.length, 1);
+  assert.equal(atResidence.store.incidents[0].location.label, 'Le Mans');
+  assert.equal(atResidence.store.incidents[0].location.adminCodes.inseeCode, '72181');
+
+  // Capitalized SITE_CUE after "au" ("au Port de Granville") must keep the full site cue.
+  const portGranville = await produceIncidents(reader([withSnippet(
+    'port-granville',
+    'Incendie dans un entrepôt au Port de Granville',
+  )]), now);
+  assert.equal(portGranville.store.incidents.length, 1);
+  assert.equal(portGranville.store.incidents[0].location.label, 'Granville');
+  assert.equal(portGranville.store.incidents[0].location.adminCodes.inseeCode, '50218');
+
+  // Sentence-initial and post-punctuation contracted cues ("Aux Sables-d’Olonne") must resolve.
+  for (const [id, title] of [
+    ['initial-aux', 'Aux Sables-d’Olonne, un incendie ravage un immeuble'],
+    ['post-period-aux', 'Tempête Éric. Aux Sables-d’Olonne, un incendie ravage un immeuble'],
+  ]) {
+    const { store } = await produceIncidents(reader([withSnippet(id, title, 'Un feu est aussi signalé à Paris.')]), now);
+    assert.equal(store.incidents.length, 1, title);
+    assert.equal(store.incidents[0].location.label, "Les Sables-d'Olonne", title);
+    assert.equal(store.incidents[0].location.adminCodes.inseeCode, '85194', title);
+  }
 });

@@ -41,7 +41,12 @@ for (const { name, region, communes } of departments) {
 // Require an event-location construction or a local news heading. Bare dictionary
 // matching would turn common words (Orange, Sens, Tours) into false positives.
 const SITE_CUE = /(?:[Pp]ort|[Tt]unnel|[Cc]ommune|[Vv]ille|[Pp]rison|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville|[Cc]entre commercial) (?:de |d['’]|du |des )/u;
-const PLACE = new RegExp(String.raw`(?:^|[.:!?]\s+|\b${SITE_CUE.source}|(?:^|\s)(?:[àÀ]|[Aa]ux?) )((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`, 'gu');
+const PLACE = new RegExp(
+  String.raw`(?:(?:^|[.:!?]\s+|\s)(?:(?:[àÀ]|[Aa]ux?)\s+)?\b${SITE_CUE.source}|\b${SITE_CUE.source}|(?:^|[.:!?]\s+|\s)(?:[àÀ]|[Aa]ux?) |^|[.:!?]\s+)((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`,
+  'gu',
+);
+const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|originaires?)\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and
@@ -79,6 +84,7 @@ export function frenchLocality(text, fullEvidence = text) {
   for (const match of text.matchAll(PLACE)) {
     const prefix = text.slice(0, match.index);
     if (/(?:\b(?:pas|ni|non|contrairement|jusqu|de retour|envoyes?)|qu['’])$/iu.test(prefix)) continue;
+    const beforePlace = text.slice(0, match.index + match[0].length - match[1].length);
     const cue = match[0].slice(0, -match[1].length).trim();
     const isHeading = !/(?:à|au|aux|de|du|des|d['’])$/iu.test(cue);
     const contracted = /\b(?:au|du)$/iu.test(cue) ? 'Le ' : /\b(?:aux|des)$/iu.test(cue) ? 'Les ' : '';
@@ -86,6 +92,7 @@ export function frenchLocality(text, fullEvidence = text) {
     // Extend only while the gazetteer contains a longer name with this prefix.
     let name = contracted + match[1];
     let after = text.slice(match.index + match[0].length);
+    if (RESIDENCE_PREFIX.test(normalize(beforePlace)) && !INCIDENT_AT_RESIDENCE.test(normalize(after))) continue;
     while (namePrefixes.has(normalize(name))) {
       const next = after.match(/^\s+([\p{L}’'-]+)/u);
       if (!next) break;
