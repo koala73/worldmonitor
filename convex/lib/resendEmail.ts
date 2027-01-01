@@ -82,6 +82,20 @@ export class ResendSendError extends Error {
   }
 }
 
+/**
+ * True when sending again under the same Idempotency-Key may succeed: a network
+ * error, 408, 429, 5xx, or the 409 Resend gives while an earlier request with
+ * that key is still in progress.
+ */
+export function isRetryableResendError(err: unknown): boolean {
+  if (!(err instanceof ResendSendError)) return true;
+  if (err.status === 408 || err.status === 429 || err.status >= 500) return true;
+  if (err.status === 409 && err.body.toLowerCase().includes("concurrent_idempotent_requests")) {
+    return true;
+  }
+  return false;
+}
+
 type SuppressionReader = Pick<ActionCtx, "runQuery">;
 
 /**

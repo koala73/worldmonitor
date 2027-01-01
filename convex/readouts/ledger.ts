@@ -2,7 +2,6 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { type ActionCtx, internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
-import { ResendSendError } from "../lib/resendEmail";
 import { isDigestTrialEligible } from "../digestTrials";
 import { isLifecycleSendingEnabled } from "../lifecycle/enrollment";
 import {
@@ -40,15 +39,6 @@ export const MAX_DIGEST_PAYLOAD_BYTES = 512 * 1024;
 export const BLOB_RETENTION_DAYS = 90;
 /** 20 × 512 KiB max stored row = 10 MiB, safely below Convex's 16 MiB transaction read cap. */
 export const PRUNE_BATCH_SIZE = 20;
-
-export function isRetryableResendError(err: unknown): boolean {
-  if (!(err instanceof ResendSendError)) return true;
-  if (err.status === 408 || err.status === 429 || err.status >= 500) return true;
-  if (err.status === 409 && err.body.toLowerCase().includes("concurrent_idempotent_requests")) {
-    return true;
-  }
-  return false;
-}
 
 export function utf8ByteLength(str: string): number {
   return new TextEncoder().encode(str).byteLength;
