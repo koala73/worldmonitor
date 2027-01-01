@@ -1123,6 +1123,15 @@ test('French contracted articles resolve Le/Les communes without summary destina
     assert.equal(store.incidents[0].location.adminCodes.inseeCode, expectedInsee, title);
   }
 
+  // Origin ("originaire de") is never a current home even when "À son domicile" appears.
+  const originWithHome = await produceIncidents(reader([withSnippet(
+    'origin-with-home',
+    'À son domicile, une femme originaire de la commune de Granville poignardée',
+    'L’agression a eu lieu à Paris.',
+  )]), now);
+  assert.equal(originWithHome.store.incidents.length, 1);
+  assert.equal(originWithHome.store.incidents[0].location.label, 'Paris');
+
   // Another person's home arrest in a later clause must not disable the residence exclusion.
   const suspectHomeArrest = await produceIncidents(reader([withSnippet(
     'suspect-home-arrest',
