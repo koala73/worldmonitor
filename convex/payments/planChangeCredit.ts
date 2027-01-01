@@ -139,14 +139,14 @@ export function creditCodeExpiry(now: number): string {
  */
 export async function planChangeCreditCode(
   secret: string,
-  parts: { subscriptionId: string; toProductId: string; periodStart: string; bps: number; now: number },
+  parts: { subscriptionId: string; toProductId: string; periodStart: string; bps: number; now: number; attempt: number },
 ): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
   );
   const payload = [
-    "plan-change-credit", parts.subscriptionId, parts.toProductId, parts.periodStart, parts.bps, startOfUtcDay(parts.now),
+    "plan-change-credit", parts.subscriptionId, parts.toProductId, parts.periodStart, parts.bps, startOfUtcDay(parts.now), parts.attempt,
   ].join("|");
   const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(payload)));
   const hex = Array.from(digest.slice(0, 6), (b) => b.toString(16).padStart(2, "0")).join("");

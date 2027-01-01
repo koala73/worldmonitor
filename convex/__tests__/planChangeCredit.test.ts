@@ -41,7 +41,7 @@ const STORED = 30000;
 type Discount = { type: string; amount: number; code?: string; cycles_remaining?: number | null };
 const percent = (amount: number, code = "OFFER"): Discount => ({ type: "percentage", amount, code });
 
-let codes: Map<string, { amount: number; restricted_to: string[] }>;
+let codes: Map<string, { amount: number; restricted_to: string[]; times_used?: number; times_reserved?: number }>;
 
 function serve(options: { paid?: Discount[]; stored?: number; renewal?: Discount[]; payments?: unknown[] } = {}) {
   const stored = options.stored ?? STORED;
@@ -168,7 +168,7 @@ describe("credit for the unused period", () => {
       type: "percentage",
       restricted_to: [BUSINESS.dodoProductId],
       subscription_cycles: 1,
-      usage_limit: 3,
+      usage_limit: 1,
       expires_at: "2027-01-02T02:00:00.000Z",
     });
   });
@@ -240,6 +240,20 @@ describe("credit for the unused period", () => {
     await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
     expect(dodo.changePlan).toHaveBeenCalledTimes(1);
   });
+
+  // One use per code: our checkout accepts typed codes, so none may outlive its change.
+  test.each(["times_used", "times_reserved"] as const)(
+    "a code spent by a declined card (%s) is replaced by another with the same credit", async (spent) => {
+      serve({ paid: [percent(6000)] });
+      const user = await setup();
+      await user.action(api.payments.billing.upgradeToProBusiness, { confirm: false });
+      const [[first, body]] = [...codes];
+      codes.set(first!, { ...body!, [spent]: 1 });
+      await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
+      const sent = dodo.changePlan.mock.calls[0]![1] as { discount_code: string };
+      expect(sent.discount_code).not.toBe(first);
+      expect(codes.get(sent.discount_code)!.amount).toBe(body!.amount);
+    });
 
   test("a quote confirmed just after midnight keeps the credit it showed", async () => {
     serve({ paid: [percent(6000)] });

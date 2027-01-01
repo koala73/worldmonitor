@@ -4755,6 +4755,9 @@ function creditsYearlyPeriod(candidate: { fromPlanKey: string }): boolean {
   return PRODUCT_CATALOG[candidate.fromPlanKey]?.billingPeriod === "annual";
 }
 
+/** One credit code, plus two for cards declined earlier the same day. */
+const PLAN_CHANGE_CREDIT_CODE_ATTEMPTS = 3;
+
 /** What is left of a confirm's shared read window. A spent window fails as a Dodo timeout would. */
 function remainingConfirmReadOptions(deadline: number): { timeout: number } {
   const remainingMs = deadline - Date.now();
@@ -4811,33 +4814,40 @@ async function resolvePlanChangeCreditCode(
   });
   if (bps === null) throw new Error("credit for the running period does not fit the new plan's first period");
   const amount = Math.max(1, bps); // Dodo's smallest discount.
-  const code = await planChangeCreditCode(process.env.DODO_API_KEY!, {
-    subscriptionId: dodoSubscriptionId,
-    toProductId,
-    periodStart: subscription.previous_billing_date,
-    bps: amount,
-    now,
-  });
-  try {
-    await client.discounts.create({
-      code,
-      type: "percentage",
-      amount,
-      name: "Credit for unused time on the previous plan",
-      restricted_to: [toProductId],
-      subscription_cycles: 1,
-      // More than one so a declined card can be retried the same day.
-      usage_limit: 3,
-      expires_at: creditCodeExpiry(now),
-    }, requestOptions());
-  } catch (err) {
-    // An earlier quote today made it. Any other refusal leaves no such code.
-    const status = (err as { status?: unknown } | null)?.status;
-    if (typeof status !== "number" || status < 400 || status >= 500 || status === 429) throw err;
-    const existing = await client.discounts.retrieveByCode(code, requestOptions()).catch(() => null);
-    if (existing?.amount !== amount) throw err;
+  for (let attempt = 0; attempt < PLAN_CHANGE_CREDIT_CODE_ATTEMPTS; attempt++) {
+    const code = await planChangeCreditCode(process.env.DODO_API_KEY!, {
+      subscriptionId: dodoSubscriptionId,
+      toProductId,
+      periodStart: subscription.previous_billing_date,
+      bps: amount,
+      now,
+      attempt,
+    });
+    try {
+      await client.discounts.create({
+        code,
+        type: "percentage",
+        amount,
+        name: "Credit for unused time on the previous plan",
+        restricted_to: [toProductId],
+        subscription_cycles: 1,
+        // Our checkout accepts typed codes, so nothing may be left to redeem after the change.
+        usage_limit: 1,
+        expires_at: creditCodeExpiry(now),
+      }, requestOptions());
+      return code;
+    } catch (err) {
+      // An earlier quote today made it. Any other refusal leaves no such code.
+      const status = (err as { status?: unknown } | null)?.status;
+      if (typeof status !== "number" || status < 400 || status >= 500 || status === 429) throw err;
+      const existing = (await client.discounts.retrieveByCode(code, requestOptions()).catch(() => null)) as
+        { amount?: unknown; times_used?: number; times_reserved?: number } | null;
+      if (existing?.amount !== amount) throw err;
+      // A declined card may have spent it. The plan did not change, so the credit is still due.
+      if ((existing.times_used ?? 0) + (existing.times_reserved ?? 0) === 0) return code;
+    }
   }
-  return code;
+  throw new Error("today's credit codes for this change are all used");
 }
 
 /**
