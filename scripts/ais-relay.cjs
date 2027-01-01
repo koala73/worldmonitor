@@ -12957,12 +12957,12 @@ const RSS_CACHE_MAX_ENTRIES = 200; // hard cap — ~20 allowed domains × ~5 pat
 const RSS_NEGATIVE_CACHE_MAX_ENTRIES = 64; // short-lived failures need less headroom than feed bodies
 const RSS_CACHE_CLEANUP_INTERVAL_MS = Math.max(1, Number(process.env.RELAY_TEST_RSS_CACHE_CLEANUP_INTERVAL_MS) || 60 * 1000);
 
-// Relay only the publisher's charset. Keep serving the original bytes as XML.
-function rssXmlContentType(header, fallback = 'application/xml') {
+// Relay only the publisher's charset. Keep the original bytes inert in browsers.
+function rssTextContentType(header, fallback = 'text/plain') {
   if (!header) return fallback;
   try {
     const charset = new MIMEType(header).params.get('charset');
-    if (charset && /^[\w.:-]+$/.test(charset)) return `application/xml; charset=${charset}`;
+    if (charset && /^[\w.:-]+$/.test(charset)) return `text/plain; charset=${charset}`;
   } catch {
     // A malformed Content-Type should not discard an otherwise usable feed.
   }
@@ -14705,6 +14705,10 @@ async function handleRelayRequest(req, res) {
   // Always emit Vary: Origin on /rss (browser-direct via CDN) to prevent
   // cached no-CORS responses from being served to browser clients.
   const isRssRoute = pathname.startsWith('/rss');
+  if (isRssRoute) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+  }
   if (corsOrigin) {
     res.setHeader('Access-Control-Allow-Origin', corsOrigin);
     res.setHeader('Vary', 'Origin');
@@ -15278,7 +15282,7 @@ async function handleRelayRequest(req, res) {
       }
 
       const sendRssStale = (cacheEntry, cacheLabel = 'STALE', extraHeaders = {}) => sendCompressed(req, res, 200, {
-        'Content-Type': cacheEntry.contentType || 'application/xml',
+        'Content-Type': cacheEntry.contentType || 'text/plain',
         'Cache-Control': 'no-store',
         'CDN-Cache-Control': 'no-store',
         'X-Cache': cacheLabel,
@@ -15313,7 +15317,7 @@ async function handleRelayRequest(req, res) {
       if (rssCached && Date.now() - rssCached.timestamp < RSS_CACHE_TTL_MS) {
         incrementRelayMetric('rssServed');
         return sendCompressed(req, res, 200, {
-          'Content-Type': rssCached.contentType || 'application/xml',
+          'Content-Type': rssCached.contentType || 'text/plain',
           'Cache-Control': 'public, max-age=300',
           'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
           'X-Cache': 'HIT',
@@ -15328,7 +15332,7 @@ async function handleRelayRequest(req, res) {
             return sendRssStale(rssCached, 'NEGATIVE-STALE');
           }
           return sendCompressed(req, res, rssNegativeCached.statusCode || 502, {
-            'Content-Type': rssNegativeCached.contentType || 'application/xml',
+            'Content-Type': rssNegativeCached.contentType || 'text/plain',
             'Cache-Control': 'no-cache',
             'CDN-Cache-Control': 'no-store',
             'X-Cache': 'HIT',
@@ -15355,7 +15359,7 @@ async function handleRelayRequest(req, res) {
               return sendRssStale(deduped, 'DEDUP-STALE');
             }
             return sendCompressed(req, res, 200, {
-              'Content-Type': deduped.contentType || 'application/xml',
+              'Content-Type': deduped.contentType || 'text/plain',
               'Cache-Control': 'public, max-age=300',
               'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
               'X-Cache': 'DEDUP',
@@ -15365,7 +15369,7 @@ async function handleRelayRequest(req, res) {
           if (dedupedNegative) {
             recordRelayOutcome('rss', classifyUpstreamOutcome({ status: dedupedNegative.statusCode }));
             return sendCompressed(req, res, dedupedNegative.statusCode || 502, {
-              'Content-Type': dedupedNegative.contentType || 'application/xml',
+              'Content-Type': dedupedNegative.contentType || 'text/plain',
               'Cache-Control': 'no-cache',
               'CDN-Cache-Control': 'no-store',
               'X-Cache': 'DEDUP',
@@ -15502,12 +15506,12 @@ async function handleRelayRequest(req, res) {
             const outcome = recordAttemptOutcome(200);
             incrementRelayMetric('rssServed');
             rssCached.timestamp = Date.now();
-            rssCached.contentType = rssXmlContentType(response.headers['content-type'], rssCached.contentType);
+            rssCached.contentType = rssTextContentType(response.headers['content-type'], rssCached.contentType);
             rssResetFailure(feedUrl);
             resolveInFlight({ outcome });
             rss304s++;
             sendCompressed(req, res, 200, {
-              'Content-Type': rssCached.contentType || 'application/xml',
+              'Content-Type': rssCached.contentType || 'text/plain',
               'Cache-Control': 'public, max-age=300',
               'CDN-Cache-Control': 'public, max-age=600, stale-while-revalidate=300',
               'X-Cache': 'REVALIDATED',
@@ -15540,7 +15544,7 @@ async function handleRelayRequest(req, res) {
             responseHandled = true;
             const data = Buffer.concat(chunks);
             const isSuccess = response.statusCode >= 200 && response.statusCode < 300;
-            const contentType = rssXmlContentType(response.headers['content-type']);
+            const contentType = rssTextContentType(response.headers['content-type']);
             const cacheEntry = {
               data, contentType, statusCode: response.statusCode, timestamp: Date.now(),
             };
