@@ -3,7 +3,7 @@
 // warm recovery never replaces the canonical key. Redis is an in-memory stub
 // so repeated requests see the state the first one left behind.
 
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const redis = vi.hoisted(() => ({ store: new Map<string, unknown>(), ttl: new Map<string, number>(), errors: new Set<string>(), reads: [] as string[] }));
 vi.mock('../../server/_shared/redis', () => ({
@@ -24,9 +24,10 @@ vi.mock('../../server/_shared/redis', () => ({
 }));
 vi.mock('../../server/_shared/premium-check', () => ({ isCallerPremium: async () => true }));
 
-import { lazyFetchBilateralHs4, lazyFetchHeading } from '../../server/worldmonitor/supply-chain/v1/_bilateral-hs4-lazy';
+import { bilateralHs4Timing, lazyFetchBilateralHs4, lazyFetchHeading, UPSTREAM_GAP_MS } from '../../server/worldmonitor/supply-chain/v1/_bilateral-hs4-lazy';
 import { getCountryProducts } from '../../server/worldmonitor/supply-chain/v1/get-country-products';
 import { ValidationError } from '../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
+import { installVirtualBilateralClock, type VirtualBilateralClock } from './helpers/bilateral-hs4-clock.mts';
 
 const SENTINEL = (iso2: string) => `comtrade:bilateral-hs4-lazy-sentinel:${iso2}:v1`;
 const CANONICAL = (iso2: string) => `comtrade:bilateral-hs4:${iso2}:v1`;
@@ -47,10 +48,14 @@ const rows = (url: URL, data: Array<Record<string, unknown>>) =>
   Response.json({ data: data.filter(row => url.searchParams.get('cmdCode')!.split(',').includes(String(row.cmdCode))) });
 const read = (ctx: { iso2: string; hs4?: string }) => getCountryProducts({ request: new Request('https://example.test') } as never, ctx);
 
+let clock: VirtualBilateralClock;
+
 beforeEach(() => {
   redis.store.clear(); redis.ttl.clear(); redis.errors.clear(); redis.reads.length = 0;
   upstreamCalls = 0;
+  clock = installVirtualBilateralClock();
 });
+afterEach(() => { clock.dispose(); vi.restoreAllMocks(); });
 
 for (const [iso2, state] of [['DE', 'no_records'], ['ZZ', 'unsupported_reporter']] as const) {
   it(`${state} stays a permanent empty when the sentinel is read back`, async () => {
@@ -99,6 +104,7 @@ it('a cold success publishes the canonical key with NX and reports observed', as
   ]));
   const result = await lazyFetchBilateralHs4('JP');
   expect(result).toMatchObject({ comtradeSource: 'bilateral-hs4', state: 'observed' });
+  expect(clock.waitsMs).toContain(UPSTREAM_GAP_MS);
   expect(redis.ttl.get(CANONICAL('JP'))).toBe(40 * DAY);
   const stored = redis.store.get(CANONICAL('JP')) as { products: Array<Record<string, unknown>> };
   expect(stored.products.map(p => p.hs4)).toEqual(['2804']);
@@ -106,6 +112,17 @@ it('a cold success publishes the canonical key with NX and reports observed', as
   // 4.5 MB ceiling (KTD1). Partner detail belongs to the sibling key only.
   expect(stored.products[0]).not.toHaveProperty('partners');
   expect(stored.products[0]).not.toHaveProperty('worldNetWeightKg');
+});
+
+it('virtual clock shortens active timeout signals by elapsed sleep time', async () => {
+  const signal = bilateralHs4Timing.timeoutSignal(UPSTREAM_GAP_MS + 40);
+  await bilateralHs4Timing.sleep(UPSTREAM_GAP_MS);
+  expect(signal.aborted).toBe(false);
+  const aborted = await new Promise<boolean>(resolve => {
+    const guard = setTimeout(() => resolve(false), 500);
+    signal.addEventListener('abort', () => { clearTimeout(guard); resolve(true); }, { once: true });
+  });
+  expect(aborted).toBe(true);
 });
 
 it('a scheduled write that lands during a cold fetch is not overwritten', async () => {
@@ -576,13 +593,10 @@ for (const [label, catalogue, state] of [
 it('the heading attempt is skipped when the catalogue attempt used up the request budget', async () => {
   // Clock skew stands in for a slow provider: the catalogue attempt returns
   // with less budget left than a heading request needs.
-  const realNow = Date.now.bind(Date);
-  let skew = 0;
-  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
   const requested: string[] = [];
   upstream(url => {
     requested.push(url.searchParams.get('cmdCode')!);
-    skew = 8_500;
+    clock.setSkew(8_500);
     return largeImporter(helium())(url);
   });
 

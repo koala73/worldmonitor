@@ -141,7 +141,11 @@ export interface FetchWindow {
   deadlineAt?: number;
 }
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** Clock & timer seam for bilateral Comtrade fetches (default: real wall clock). */
+export const bilateralHs4Timing = {
+  sleep: (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms)),
+  timeoutSignal: (ms: number): AbortSignal => AbortSignal.timeout(ms),
+};
 
 /**
  * Fetch one or more batches of headings for a reporter. The default is the
@@ -151,11 +155,12 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export async function fetchComtradeBilateral(reporterCode: string, batches: string[][] = HS4_BATCHES, timing: FetchWindow = {}): Promise<ComtradeResult> {
   const records = [];
   const wait = (timing.notBefore ?? 0) - Date.now();
-  if (wait > 0) await sleep(wait);
+  if (wait > 0) await bilateralHs4Timing.sleep(wait);
   // Every batch shares one request deadline. No partial result is published.
-  const signal = AbortSignal.timeout(Math.max(1, Math.min(FETCH_TIMEOUT_MS, (timing.deadlineAt ?? Infinity) - Date.now())));
+  const signal = bilateralHs4Timing.timeoutSignal(Math.max(1, Math.min(FETCH_TIMEOUT_MS, (timing.deadlineAt ?? Infinity) - Date.now())));
   for (const [index, codes] of batches.entries()) {
-    if (index > 0) await sleep(UPSTREAM_GAP_MS);
+    if (index > 0) await bilateralHs4Timing.sleep(UPSTREAM_GAP_MS);
+    signal.throwIfAborted();
     const url = new URL(COMTRADE_BASE);
     url.searchParams.set('reporterCode', reporterCode);
     url.searchParams.set('cmdCode', codes.join(','));
