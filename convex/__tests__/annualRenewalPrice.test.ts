@@ -177,7 +177,11 @@ describe("repriceAnnualRenewals", () => {
     dodo.retrieve.mockImplementation(async (id: string) => ({ ...store.get(id)! }));
     dodo.previewChangePlan.mockImplementation(async (id: string) => quote(store.get(id)!));
     dodo.changePlan.mockImplementation(async (id: string) => {
-      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST });
+      store.set(id, {
+        ...store.get(id)!,
+        recurring_pre_tax_amount: LIST,
+        previous_billing_date: new Date(Date.now()).toISOString(),
+      });
     });
   });
   afterEach(() => {
@@ -300,14 +304,38 @@ describe("repriceAnnualRenewals", () => {
     expect(errors).not.toHaveBeenCalled(); // the switch is on
   });
 
-  test("a move that restarts the running period is a failure", async () => {
+  test("succeeds and releases the claim when Dodo resets previous_billing_date to now while keeping next_billing_date", async () => {
     add(sub("sub_1"));
     dodo.changePlan.mockImplementation(async (id: string) => {
-      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST, previous_billing_date: new Date(NOW).toISOString() });
+      store.set(id, {
+        ...store.get(id)!,
+        recurring_pre_tax_amount: LIST,
+        tax_inclusive: false,
+        previous_billing_date: new Date(NOW).toISOString(),
+      });
     });
-    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({
+      moved: ["sub_1"], failed: [],
+    });
+    expect(await claims(t)).toEqual([]);
+  });
+
+  test("a move that shifts next_billing_date is a failure and keeps the claim", async () => {
+    add(sub("sub_1"));
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, {
+        ...store.get(id)!,
+        recurring_pre_tax_amount: LIST,
+        previous_billing_date: new Date(NOW).toISOString(),
+        next_billing_date: new Date(NOW + 365 * DAY_MS).toISOString(),
+      });
+    });
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({
       moved: [], failed: [{ subscriptionId: "sub_1" }],
     });
+    expect(await claims(t)).toHaveLength(1);
   });
 
   test("leaves a subscription alone while the customer's own change is running", async () => {
