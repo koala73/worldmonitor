@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { adminNewSubscriptionHtml } from "../payments/subscriptionEmails";
+import { adminNewSubscriptionHtml, formatMoney } from "../payments/subscriptionEmails";
 
 // The admin alerts must report what the customer was charged. Shapes below are
 // the ones production stored for Black Friday 2026: the subscription events
@@ -189,6 +189,17 @@ describe("admin new-subscription alert: the amount actually charged", () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(sends().filter((s) => s.subject.startsWith("Welcome to World Monitor"))).toHaveLength(1);
   });
+});
+
+test.each([
+  [23900, "USD", "$239.00 USD"],
+  [18854, "gbp", "£188.54 GBP"],
+  [35000, "JPY", "¥35000 JPY"],
+  [330000, "KRW", "330000 KRW"],
+  [6123000, "VND", "6123000 VND"],
+  [215000, "clp", "215000 CLP"],
+])("formatMoney(%i, %s) is %s", (amount, currency, expected) => {
+  expect(formatMoney(amount, currency)).toBe(expected);
 });
 
 describe("adminNewSubscriptionHtml: tax and currency", () => {

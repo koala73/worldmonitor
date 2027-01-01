@@ -37,10 +37,196 @@
  * nothing left to do after May 2029. Delete it then.
  */
 import { ConvexError, v } from "convex/values";
+import {
+  EMAIL_ACCENT, emailButton, emailCard, emailFrame, emailHeading, emailNote, emailParagraph, escapeEmailHtml,
+} from "../../shared/email-frame";
 import { internal } from "../_generated/api";
-import { internalAction } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
+import { internalAction, internalQuery } from "../_generated/server";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { isRetryableResendError, sendResendEmail } from "../lib/resendEmail";
 import { getDodoClient } from "./billing";
+import { formatAccessEndDate } from "./cancellationEmailCopy";
+import { formatMoney } from "./subscriptionEmails";
+import { billingDeletionForUser, resolveBillingRecipient } from "./subscriptionHelpers";
+
+const RENEWAL_EMAIL_FROM = "World Monitor <noreply@worldmonitor.app>";
+const RENEWAL_SUPPORT_EMAIL = "support@worldmonitor.app";
+/**
+ * The notice is queued before the change is sent, so it waits until the change
+ * has settled: longer than the claim the job takes (2 minutes).
+ */
+const RENEWAL_EMAIL_DELAY_MS = 5 * 60_000;
+/**
+ * Waits between attempts. The first is longer than one attempt can take, and
+ * they add up to less than the 24 hours Resend remembers an Idempotency-Key.
+ */
+const RENEWAL_EMAIL_RETRY_DELAYS_MS: readonly number[] = [2 * 60_000, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+
+/**
+ * Customer notice sent after a Pro Yearly renewal price drop (30 days before
+ * renewal) so the subscriber knows why Dodo emailed a plan-change confirmation
+ * and a $0 receipt. It names only the customer's own price: the list price is
+ * in dollars and changes with the catalog.
+ */
+export function buildAnnualRenewalPriceDropEmail(args: {
+  newAmountMinor: number;
+  currency: string;
+  nextBillingDateIso: string;
+}): { subject: string; html: string } {
+  const price = formatMoney(args.newAmountMinor, args.currency);
+  const nextMs = Date.parse(args.nextBillingDateIso);
+  const renewalDate = Number.isFinite(nextMs) ? formatAccessEndDate(nextMs) : args.nextBillingDateIso;
+  const strong = (text: string) => `<strong style="color: #fff;">${escapeEmailHtml(text)}</strong>`;
+  return {
+    subject: "Your World Monitor Pro Yearly renewal price has been lowered",
+    html: emailFrame({
+      preheader: `Your renewal on ${renewalDate} is now ${price} before tax. You were not charged for this change.`,
+      kicker: "Billing",
+      bodyHtml: `${emailHeading(`Your Pro Yearly renewal is now ${price} before tax.`)}
+      ${emailCard(`${emailParagraph("We lowered the price of World Monitor Pro Yearly and automatically updated your subscription, so you get the lower rate.")}
+        ${emailParagraph(`Your next renewal on ${strong(renewalDate)} is now ${strong(price)}, plus any applicable tax. Nothing else changes &mdash; your access continues uninterrupted.`)}
+        ${emailParagraph("You were not charged for this change. Dodo Payments automatically sends a plan-change confirmation and a $0 receipt when a renewal price is updated &mdash; no action is needed on your part.")}`)}
+      ${emailButton("https://www.worldmonitor.app", "Open dashboard")}
+      ${emailNote(`Questions? Reply to this email or contact <a href="mailto:${RENEWAL_SUPPORT_EMAIL}" style="color: ${EMAIL_ACCENT};">${RENEWAL_SUPPORT_EMAIL}</a>.`)}`,
+      footerNote: "You're receiving this because your World Monitor Pro Yearly renewal price was lowered.",
+    }),
+  };
+}
+
+type RenewalEmailRecipient =
+  | { email: string }
+  | { email: null; reason: "no_subscription_row" | "account_deleting" | "no_address" };
+
+/**
+ * Who gets the notice. `dodoEmail` is the address Dodo holds now; it stands in
+ * for the one in the row's last webhook, so the order in which the move's
+ * webhooks and a corrected address arrive does not matter.
+ */
+export const resolveRenewalEmailRecipient = internalQuery({
+  args: { dodoSubscriptionId: v.string(), dodoEmail: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<RenewalEmailRecipient> => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    // Without the row nothing says whether the account was deleted. Looking up
+    // the Dodo customer instead is unsafe: a deleted buyer and a live account
+    // can share one.
+    if (!sub) return { email: null, reason: "no_subscription_row" };
+    if (await billingDeletionForUser(ctx, sub.userId)) return { email: null, reason: "account_deleting" };
+    const email = await resolveBillingRecipient(
+      ctx,
+      args.dodoEmail?.includes("@") ? { ...sub, rawPayload: { customer: { email: args.dodoEmail } } } : sub,
+    );
+    return email.includes("@") ? { email } : { email: null, reason: "no_address" };
+  },
+});
+
+/**
+ * Sends the notice once Dodo shows the quoted price. Queued before the change,
+ * so it covers a change that applied although the call or its read-back failed.
+ * Each attempt first queues the next one and cancels it when nothing is left to
+ * do, so an attempt that is killed still has a successor. All attempts share
+ * one Idempotency-Key.
+ */
+export const sendAnnualRenewalPriceDropEmail = internalAction({
+  args: {
+    dodoSubscriptionId: v.string(),
+    newAmountMinor: v.number(),
+    currency: v.string(),
+    nextBillingDateIso: v.string(),
+    attempt: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<{ sent: boolean }> => {
+    const id = args.dodoSubscriptionId;
+    const attempt = args.attempt ?? 1;
+    const label = `[billing] annual renewal reprice notice for ${id} (attempt ${attempt} of ${RENEWAL_EMAIL_RETRY_DELAYS_MS.length + 1})`;
+    const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+    const retryDelayMs = RENEWAL_EMAIL_RETRY_DELAYS_MS[attempt - 1];
+    let next: Id<"_scheduled_functions"> | null = null;
+    if (retryDelayMs !== undefined) {
+      try {
+        next = await ctx.scheduler.runAfter(
+          retryDelayMs,
+          internal.payments.annualRenewalPrice.sendAnnualRenewalPriceDropEmail,
+          { ...args, attempt: attempt + 1 },
+        );
+      } catch (err) {
+        console.error(`${label}: could not queue a retry: ${errorText(err)}`);
+      }
+    }
+    const finish = async () => {
+      if (!next) return;
+      try {
+        await ctx.scheduler.cancel(next);
+      } catch (err) {
+        // Harmless: Resend drops the repeat by its Idempotency-Key.
+        console.error(`${label}: could not cancel the retry: ${errorText(err)}`);
+      }
+    };
+
+    try {
+      const apiKey = process.env.RESEND_API_KEY;
+      if (!apiKey) {
+        console.error(`${label}: not sent, RESEND_API_KEY is not set`);
+        return { sent: false };
+      }
+      const client = getDodoClient({ timeout: DODO_TIMEOUT_MS, maxRetries: 0 });
+      const readDodo = async () => toRenewalSubscription(await client.subscriptions.retrieve(id));
+      const renewsAsQuoted = (sub: RenewalSubscription) =>
+        matchesQuote(sub, args) && sub.cancel_at_next_billing_date !== true;
+      const live = await readDodo();
+      if (!renewsAsQuoted(live)) {
+        console.log(`${label}: not sent, Dodo does not show a renewal at the quoted price`);
+        return { sent: false };
+      }
+      const resolveRecipient = (sub: RenewalSubscription) =>
+        ctx.runQuery(internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient, {
+          dodoSubscriptionId: id,
+          dodoEmail: sub.customer?.email ?? undefined,
+        });
+      const recipient = await resolveRecipient(live);
+      if (recipient.email === null) {
+        const report = recipient.reason === "account_deleting" ? console.log : console.error;
+        report(`${label}: not sent, ${recipient.reason}`);
+        await finish();
+        return { sent: false };
+      }
+      const to = recipient.email;
+      const result = await sendResendEmail(ctx, {
+        apiKey,
+        from: RENEWAL_EMAIL_FROM,
+        to,
+        ...buildAnnualRenewalPriceDropEmail(args),
+        purpose: "transactional",
+        idempotencyKey: `annual-renewal-reprice-${id}-${args.nextBillingDateIso.slice(0, 10)}`,
+        stillWanted: async () => {
+          const now = await readDodo();
+          return renewsAsQuoted(now) && (await resolveRecipient(now)).email === to;
+        },
+      });
+      if (!result.sent) {
+        console.log(`${label}: not sent, ${result.reason}`);
+        // "withdrawn" leaves the next attempt queued: it checks everything again,
+        // so a corrected address or a withdrawn cancellation still gets the
+        // notice. A suppressed address is final unless it was corrected meanwhile.
+        if (result.reason === "suppressed") {
+          const latest = await resolveRecipient(await readDodo());
+          if (latest.email === null || latest.email === to) await finish();
+        }
+        return { sent: false };
+      }
+      await finish();
+      return { sent: true };
+    } catch (err) {
+      console.error(`${label} failed: ${errorText(err)}`);
+      if (!isRetryableResendError(err)) await finish();
+      return { sent: false };
+    }
+  },
+});
 
 const DAY_MS = 86_400_000;
 /** When the product's price changed at Dodo. Subscriptions made later were sold at the new price. */
@@ -74,6 +260,7 @@ export interface RenewalSubscription {
   cancel_at_next_billing_date?: boolean | null;
   addons?: readonly unknown[] | null;
   scheduled_change?: unknown;
+  customer?: { email?: string | null } | null;
 }
 
 export interface RenewalPreview {
@@ -121,6 +308,28 @@ function toRenewalSubscription(raw: object): RenewalSubscription {
 /** Narrows an SDK preview response to RenewalPreview (SDK types omit live `future_payments`). */
 function toRenewalPreview(raw: object): RenewalPreview {
   return raw as RenewalPreview;
+}
+
+/** What a move must leave behind. Also the arguments of the customer's notice. */
+interface QuotedRenewal {
+  newAmountMinor: number;
+  currency: string;
+  nextBillingDateIso: string;
+}
+
+/**
+ * True when Dodo shows the subscription renewing as quoted. previous_billing_date
+ * is not compared: Dodo resets it to the move timestamp on do_not_bill plan
+ * changes (verified live 2027-01-01) while keeping next_billing_date and
+ * prorating future upgrades against the annual cycle length.
+ */
+function matchesQuote(sub: RenewalSubscription, quoted: QuotedRenewal): boolean {
+  return sub.product_id === PRODUCT_CATALOG.pro_annual!.dodoProductId &&
+    sub.recurring_pre_tax_amount === quoted.newAmountMinor &&
+    sub.currency === quoted.currency &&
+    sub.status === "active" &&
+    !hasActiveDiscount(sub) &&
+    Math.abs(Date.parse(sub.next_billing_date) - Date.parse(quoted.nextBillingDateIso)) < 60_000;
 }
 
 /** Why a subscription is not in this run at all, or null when it is. */
@@ -197,6 +406,8 @@ export interface RepriceSummary {
   applied: boolean;
   due: number;
   moved: string[];
+  /** Notices queued. Each is sent only if Dodo then shows the new price, and logs why when it is not. */
+  emailsScheduled: string[];
   /** Would move, in a run that only reports. */
   wouldMove: string[];
   kept: string[];
@@ -254,7 +465,7 @@ export const repriceAnnualRenewals = internalAction({
       .sort((a, b) => Date.parse(a.next_billing_date) - Date.parse(b.next_billing_date));
 
     const summary: RepriceSummary = {
-      applied: apply, due: due.length, moved: [], wouldMove: [], kept: [], busy: [], failed: [],
+      applied: apply, due: due.length, moved: [], emailsScheduled: [], wouldMove: [], kept: [], busy: [], failed: [],
     };
     const params = (sub: RenewalSubscription) => ({
       product_id: productId,
@@ -292,24 +503,32 @@ export const repriceAnnualRenewals = internalAction({
         } else if (!apply) {
           summary.wouldMove.push(id);
         } else {
+          const quoted: QuotedRenewal = {
+            newAmountMinor: decision.newAmount, currency: sub.currency, nextBillingDateIso: sub.next_billing_date,
+          };
+          // Queued first: once the price has moved, later runs leave this
+          // subscription alone and nothing else would tell the customer. If
+          // queueing fails, nothing was changed and the next run tries again.
+          const noticeId = await ctx.scheduler.runAfter(
+            RENEWAL_EMAIL_DELAY_MS,
+            internal.payments.annualRenewalPrice.sendAnnualRenewalPriceDropEmail,
+            { dodoSubscriptionId: id, ...quoted },
+          );
+          summary.emailsScheduled.push(id);
           unsettled = true;
           try {
             await client.subscriptions.changePlan(id, params(sub));
           } catch (err) {
-            if (isTerminalProviderRefusal(err)) unsettled = false;
+            if (isTerminalProviderRefusal(err)) {
+              unsettled = false;
+              summary.emailsScheduled.pop();
+              // If this fails, the notice finds the old price and sends nothing.
+              await ctx.scheduler.cancel(noticeId).catch(() => {});
+            }
             throw err;
           }
           const after = toRenewalSubscription(await client.subscriptions.retrieve(id));
-          if (
-            after.product_id !== productId ||
-            after.recurring_pre_tax_amount !== decision.newAmount ||
-            after.status !== "active" ||
-            hasActiveDiscount(after) ||
-            // Dodo resets previous_billing_date to the move timestamp on do_not_bill
-            // plan changes (verified live 2027-01-01) while keeping next_billing_date
-            // and prorating future upgrades against the annual cycle length.
-            !(Math.abs(Date.parse(after.next_billing_date) - Date.parse(sub.next_billing_date)) < 60_000)
-          ) {
+          if (!matchesQuote(after, quoted)) {
             throw new Error("the subscription does not read back as quoted after the change");
           }
           unsettled = false;
