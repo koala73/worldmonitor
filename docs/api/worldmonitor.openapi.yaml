@@ -6666,7 +6666,7 @@ paths:
                           - "type": "integer"
                             "format": "int32"
                             "minimum": 1951
-                            "maximum": 2026
+                            "maximum": 2027
                   example: 0
                 - name: country_limit
                   in: query
@@ -47824,7 +47824,7 @@ components:
                         - "type": "integer"
                           "format": "int32"
                           "minimum": 1951
-                          "maximum": 2026
+                          "maximum": 2027
                 countryLimit:
                     type: integer
                     minimum: 0
