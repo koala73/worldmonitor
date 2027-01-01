@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { findPeriodPaymentId, planChangeCreditBps } from "../payments/planChangeCredit";
+import { findPeriodPaymentId, periodPriceShare, planChangeCreditBps } from "../payments/planChangeCredit";
 import schema from "../schema";
 
 // The credit for the unused part of a period follows the price that period was
@@ -281,6 +281,17 @@ describe("planChangeCredit helpers", () => {
     const late = { payment_id: "pay_late", created_at: "2026-10-22T12:00:00Z", service_periods: null };
     expect(findPeriodPaymentId([older, late], "sub_credit", START)).toBe("pay_late");
     expect(findPeriodPaymentId([{ status: "succeeded" } as never], "sub_credit", START)).toBeNull();
+  });
+
+  test("a used-up discount counts for the period it paid for, not for the stored price", () => {
+    const usedUp = { discounts: [{ type: "percentage", amount: 6000, cycles_remaining: 0 }] };
+    expect(periodPriceShare(usedUp, usedUp)).toBeCloseTo(0.4);
+  });
+
+  // Live on 2027-01-01: a code past its expiry keeps lowering the price while cycles remain.
+  test("an expired code with cycles left still lowers the stored price", () => {
+    const held = { discounts: [{ type: "percentage", amount: 3000, cycles_remaining: 2, expires_at: "2026-06-29T00:00:00Z" }] };
+    expect(periodPriceShare(held, held)).toBe(1);
   });
 
   test("the credit is the same all day and refuses numbers that make no sense", () => {

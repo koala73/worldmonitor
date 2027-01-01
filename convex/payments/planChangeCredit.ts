@@ -48,7 +48,12 @@ function shareAfterDiscounts(holder: DiscountHolder): number | null {
  */
 export function periodPriceShare(subscription: DiscountHolder, periodPayment: DiscountHolder): number | null {
   const paid = shareAfterDiscounts(periodPayment);
-  const stored = shareAfterDiscounts(subscription);
+  // Dodo drops a used-up discount from the subscription; one still listed no
+  // longer lowers its price. An expired code does while cycles remain. The
+  // payment keeps its discount either way, so this applies to the subscription only.
+  const listed = Array.isArray(subscription.discounts) ? subscription.discounts : [];
+  const active = listed.filter((d: { cycles_remaining?: unknown } | null) => d?.cycles_remaining !== 0);
+  const stored = listed.length > 0 && active.length === 0 ? 1 : shareAfterDiscounts({ ...subscription, discounts: active });
   if (paid === null || stored === null) return null;
   // A stored price of zero earns no credit from Dodo either.
   if (stored < SHARE_EPSILON) return 1;
