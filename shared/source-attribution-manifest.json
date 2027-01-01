@@ -175,9 +175,9 @@
       "provider": "abc17news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit abc17news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -2995,9 +2995,9 @@
       "provider": "capitolnewsillinois.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit capitolnewsillinois.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -3593,9 +3593,9 @@
       "provider": "commonwealthbeacon.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit commonwealthbeacon.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -3774,9 +3774,9 @@
       "provider": "county10.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit county10.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -4619,9 +4619,9 @@
       "provider": "delawarelive.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit delawarelive.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -4991,9 +4991,9 @@
       "provider": "dsp.delaware.gov",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit dsp.delaware.gov and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -6513,9 +6513,9 @@
       "provider": "firststateupdate.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit firststateupdate.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -7735,9 +7735,9 @@
       "provider": "indepthnh.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit indepthnh.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -8337,9 +8337,9 @@
       "provider": "keyt.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit keyt.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -8505,9 +8505,9 @@
       "provider": "krdo.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit krdo.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -8589,9 +8589,9 @@
       "provider": "kvia.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit kvia.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -8617,9 +8617,9 @@
       "provider": "kyma.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit kyma.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -8729,9 +8729,9 @@
       "provider": "laramielive.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit laramielive.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -9304,9 +9304,9 @@
       "provider": "localnews8.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit localnews8.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -9879,9 +9879,9 @@
       "provider": "mississippitoday.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit mississippitoday.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -9977,9 +9977,9 @@
       "provider": "montanafreepress.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit montanafreepress.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -10706,9 +10706,9 @@
       "provider": "nj1015.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit nj1015.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -12382,9 +12382,9 @@
       "provider": "rinewstoday.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit rinewstoday.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -14199,9 +14199,9 @@
       "provider": "svinews.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit svinews.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -14957,9 +14957,9 @@
       "provider": "thelakewoodscoop.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit thelakewoodscoop.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -15027,9 +15027,9 @@
       "provider": "thenevadaindependent.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit thenevadaindependent.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16249,9 +16249,9 @@
       "provider": "warwickpost.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit warwickpost.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16699,9 +16699,9 @@
       "provider": "wvmetronews.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit wvmetronews.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16713,9 +16713,9 @@
       "provider": "www.1011now.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.1011now.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16727,9 +16727,9 @@
       "provider": "www.10news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.10news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16741,9 +16741,9 @@
       "provider": "www.12news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.12news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16755,9 +16755,9 @@
       "provider": "www.12onyourside.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.12onyourside.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16769,9 +16769,9 @@
       "provider": "www.13newsnow.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.13newsnow.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16783,9 +16783,9 @@
       "provider": "www.13wmaz.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.13wmaz.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16797,9 +16797,9 @@
       "provider": "www.14news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.14news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16853,9 +16853,9 @@
       "provider": "www.25newsnow.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.25newsnow.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16867,9 +16867,9 @@
       "provider": "www.4029tv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.4029tv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16895,9 +16895,9 @@
       "provider": "www.9news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.9news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16977,9 +16977,9 @@
       "provider": "www.abc10.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.abc10.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -16991,9 +16991,9 @@
       "provider": "www.abc15.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.abc15.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -17005,9 +17005,9 @@
       "provider": "www.actionnews5.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.actionnews5.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -17126,9 +17126,9 @@
       "provider": "www.alaskasnewssource.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.alaskasnewssource.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -17396,9 +17396,9 @@
       "provider": "www.atlantanewsfirst.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.atlantanewsfirst.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -17514,9 +17514,9 @@
       "provider": "www.azfamily.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.azfamily.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -17731,9 +17731,9 @@
       "provider": "www.boisestatepublicradio.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.boisestatepublicradio.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -18146,9 +18146,9 @@
       "provider": "www.civilbeat.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.civilbeat.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -18174,9 +18174,9 @@
       "provider": "www.cleveland19.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.cleveland19.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -18410,9 +18410,9 @@
       "provider": "www.ctpublic.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ctpublic.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -18578,9 +18578,9 @@
       "provider": "www.dakotanewsnow.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.dakotanewsnow.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -18676,9 +18676,9 @@
       "provider": "www.delawarepublic.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.delawarepublic.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -18704,9 +18704,9 @@
       "provider": "www.denver7.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.denver7.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19530,9 +19530,9 @@
       "provider": "www.firstcoastnews.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.firstcoastnews.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19575,9 +19575,9 @@
       "provider": "www.fox10phoenix.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox10phoenix.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19589,9 +19589,9 @@
       "provider": "www.fox10tv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox10tv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19603,9 +19603,9 @@
       "provider": "www.fox13now.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox13now.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19617,9 +19617,9 @@
       "provider": "www.fox13seattle.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox13seattle.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19631,9 +19631,9 @@
       "provider": "www.fox19.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox19.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19645,9 +19645,9 @@
       "provider": "www.fox26houston.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox26houston.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19659,9 +19659,9 @@
       "provider": "www.fox29.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox29.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19673,9 +19673,9 @@
       "provider": "www.fox2detroit.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox2detroit.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19687,9 +19687,9 @@
       "provider": "www.fox32chicago.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox32chicago.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19701,9 +19701,9 @@
       "provider": "www.fox35orlando.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox35orlando.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19715,9 +19715,9 @@
       "provider": "www.fox43.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox43.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19729,9 +19729,9 @@
       "provider": "www.fox5atlanta.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox5atlanta.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19743,9 +19743,9 @@
       "provider": "www.fox5dc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox5dc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19757,9 +19757,9 @@
       "provider": "www.fox5ny.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox5ny.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19771,9 +19771,9 @@
       "provider": "www.fox5vegas.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox5vegas.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19785,9 +19785,9 @@
       "provider": "www.fox61.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox61.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19799,9 +19799,9 @@
       "provider": "www.fox6now.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox6now.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19813,9 +19813,9 @@
       "provider": "www.fox8live.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox8live.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19827,9 +19827,9 @@
       "provider": "www.fox9.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.fox9.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -19841,9 +19841,9 @@
       "provider": "www.foxcarolina.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.foxcarolina.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -20372,9 +20372,9 @@
       "provider": "www.hawaiinewsnow.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.hawaiinewsnow.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -20686,9 +20686,9 @@
       "provider": "www.insidernj.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.insidernj.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -20972,9 +20972,9 @@
       "provider": "www.kait8.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kait8.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -20986,9 +20986,9 @@
       "provider": "www.kare11.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kare11.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21014,9 +21014,9 @@
       "provider": "www.kbzk.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kbzk.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21028,9 +21028,9 @@
       "provider": "www.kcci.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kcci.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21042,9 +21042,9 @@
       "provider": "www.kcra.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kcra.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21056,9 +21056,9 @@
       "provider": "www.kcrg.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kcrg.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21070,9 +21070,9 @@
       "provider": "www.keloland.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.keloland.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21084,9 +21084,9 @@
       "provider": "www.ketv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ketv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21098,9 +21098,9 @@
       "provider": "www.kfyrtv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kfyrtv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21112,9 +21112,9 @@
       "provider": "www.kgw.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kgw.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21140,9 +21140,9 @@
       "provider": "www.king5.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.king5.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21168,9 +21168,9 @@
       "provider": "www.kivitv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kivitv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21182,9 +21182,9 @@
       "provider": "www.kjrh.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kjrh.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21210,9 +21210,9 @@
       "provider": "www.kmbc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kmbc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21224,9 +21224,9 @@
       "provider": "www.knkx.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.knkx.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21238,9 +21238,9 @@
       "provider": "www.koaa.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.koaa.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21252,9 +21252,9 @@
       "provider": "www.koat.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.koat.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21266,9 +21266,9 @@
       "provider": "www.koco.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.koco.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21280,9 +21280,9 @@
       "provider": "www.kolotv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kolotv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21317,9 +21317,9 @@
       "provider": "www.kosu.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kosu.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21331,9 +21331,9 @@
       "provider": "www.kotatv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kotatv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21345,9 +21345,9 @@
       "provider": "www.kpax.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kpax.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21359,9 +21359,9 @@
       "provider": "www.kplctv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kplctv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21373,9 +21373,9 @@
       "provider": "www.kptv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kptv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21387,9 +21387,9 @@
       "provider": "www.krem.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.krem.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21415,9 +21415,9 @@
       "provider": "www.krtv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.krtv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21429,9 +21429,9 @@
       "provider": "www.ksal.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ksal.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21443,9 +21443,9 @@
       "provider": "www.ksdk.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ksdk.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21457,9 +21457,9 @@
       "provider": "www.kshb.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kshb.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21471,9 +21471,9 @@
       "provider": "www.ksnblocal4.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ksnblocal4.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21485,9 +21485,9 @@
       "provider": "www.kswo.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kswo.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21499,9 +21499,9 @@
       "provider": "www.ktiv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ktiv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21513,9 +21513,9 @@
       "provider": "www.ktnv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ktnv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21527,9 +21527,9 @@
       "provider": "www.ktoo.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ktoo.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21555,9 +21555,9 @@
       "provider": "www.kttc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kttc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21569,9 +21569,9 @@
       "provider": "www.ktvb.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ktvb.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21583,9 +21583,9 @@
       "provider": "www.ktvq.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ktvq.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21597,9 +21597,9 @@
       "provider": "www.ktvu.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ktvu.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21611,9 +21611,9 @@
       "provider": "www.kuer.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kuer.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21625,9 +21625,9 @@
       "provider": "www.kunm.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kunm.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21639,9 +21639,9 @@
       "provider": "www.kvue.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kvue.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21653,9 +21653,9 @@
       "provider": "www.kwch.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kwch.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21667,9 +21667,9 @@
       "provider": "www.kwqc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kwqc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21681,9 +21681,9 @@
       "provider": "www.kxxv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.kxxv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21695,9 +21695,9 @@
       "provider": "www.ky3.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.ky3.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -21953,9 +21953,9 @@
       "provider": "www.lex18.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.lex18.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22080,9 +22080,9 @@
       "provider": "www.live5news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.live5news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22108,9 +22108,9 @@
       "provider": "www.localmemphis.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.localmemphis.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22479,9 +22479,9 @@
       "provider": "www.mynbc5.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.mynbc5.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22493,9 +22493,9 @@
       "provider": "www.mysuncoast.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.mysuncoast.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22611,9 +22611,9 @@
       "provider": "www.nbcboston.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.nbcboston.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22625,9 +22625,9 @@
       "provider": "www.nbcchicago.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.nbcchicago.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22639,9 +22639,9 @@
       "provider": "www.nbcconnecticut.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.nbcconnecticut.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22653,9 +22653,9 @@
       "provider": "www.nbcphiladelphia.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.nbcphiladelphia.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22709,9 +22709,9 @@
       "provider": "www.news.caloes.ca.gov",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.news.caloes.ca.gov and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22737,9 +22737,9 @@
       "provider": "www.news5cleveland.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.news5cleveland.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22751,9 +22751,9 @@
       "provider": "www.newscentermaine.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.newscentermaine.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22765,9 +22765,9 @@
       "provider": "www.newschannel10.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.newschannel10.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22779,9 +22779,9 @@
       "provider": "www.newschannel5.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.newschannel5.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -22898,9 +22898,9 @@
       "provider": "www.northernnewsnow.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.northernnewsnow.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -23364,9 +23364,9 @@
       "provider": "www.popville.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.popville.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25005,9 +25005,9 @@
       "provider": "www.thv11.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.thv11.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25033,9 +25033,9 @@
       "provider": "www.tmj4.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.tmj4.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25238,9 +25238,9 @@
       "provider": "www.uppermichiganssource.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.uppermichiganssource.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25266,9 +25266,9 @@
       "provider": "www.valleynewslive.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.valleynewslive.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25423,9 +25423,9 @@
       "provider": "www.wafb.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wafb.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25437,9 +25437,9 @@
       "provider": "www.waff.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.waff.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25451,9 +25451,9 @@
       "provider": "www.wagmtv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wagmtv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25465,9 +25465,9 @@
       "provider": "www.wapt.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wapt.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25493,9 +25493,9 @@
       "provider": "www.wbaltv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wbaltv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25507,9 +25507,9 @@
       "provider": "www.wbir.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wbir.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25521,9 +25521,9 @@
       "provider": "www.wbko.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wbko.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25535,9 +25535,9 @@
       "provider": "www.wbrc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wbrc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25549,9 +25549,9 @@
       "provider": "www.wbtv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wbtv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25563,9 +25563,9 @@
       "provider": "www.wcax.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wcax.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25577,9 +25577,9 @@
       "provider": "www.wcvb.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wcvb.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25591,9 +25591,9 @@
       "provider": "www.wdam.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wdam.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25605,9 +25605,9 @@
       "provider": "www.wdbj7.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wdbj7.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25619,9 +25619,9 @@
       "provider": "www.wdsu.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wdsu.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25633,9 +25633,9 @@
       "provider": "www.wdtv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wdtv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25647,9 +25647,9 @@
       "provider": "www.weareiowa.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.weareiowa.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25675,9 +25675,9 @@
       "provider": "www.weau.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.weau.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25689,9 +25689,9 @@
       "provider": "www.wect.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wect.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25731,9 +25731,9 @@
       "provider": "www.wesh.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wesh.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25745,9 +25745,9 @@
       "provider": "www.westernmassnews.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.westernmassnews.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25759,9 +25759,9 @@
       "provider": "www.wfmynews2.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wfmynews2.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25773,9 +25773,9 @@
       "provider": "www.wfsb.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wfsb.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25787,9 +25787,9 @@
       "provider": "www.wgal.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wgal.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25801,9 +25801,9 @@
       "provider": "www.wgem.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wgem.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25815,9 +25815,9 @@
       "provider": "www.wgrz.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wgrz.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25829,9 +25829,9 @@
       "provider": "www.whas11.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.whas11.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25877,9 +25877,9 @@
       "provider": "www.whsv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.whsv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25891,9 +25891,9 @@
       "provider": "www.wibw.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wibw.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25956,9 +25956,9 @@
       "provider": "www.wisn.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wisn.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25970,9 +25970,9 @@
       "provider": "www.wistv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wistv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25984,9 +25984,9 @@
       "provider": "www.witn.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.witn.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -25998,9 +25998,9 @@
       "provider": "www.wjcl.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wjcl.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26012,9 +26012,9 @@
       "provider": "www.wkbw.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wkbw.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26026,9 +26026,9 @@
       "provider": "www.wkyc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wkyc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26040,9 +26040,9 @@
       "provider": "www.wkyt.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wkyt.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26054,9 +26054,9 @@
       "provider": "www.wlbt.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wlbt.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26068,9 +26068,9 @@
       "provider": "www.wlky.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wlky.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26082,9 +26082,9 @@
       "provider": "www.wlox.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wlox.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26096,9 +26096,9 @@
       "provider": "www.wltx.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wltx.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26110,9 +26110,9 @@
       "provider": "www.wlwt.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wlwt.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26124,9 +26124,9 @@
       "provider": "www.wmar2news.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wmar2news.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26138,9 +26138,9 @@
       "provider": "www.wmtw.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wmtw.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26152,9 +26152,9 @@
       "provider": "www.wmur.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wmur.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26166,9 +26166,9 @@
       "provider": "www.wndu.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wndu.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26180,9 +26180,9 @@
       "provider": "www.wnem.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wnem.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26467,9 +26467,9 @@
       "provider": "www.wowt.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wowt.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26495,9 +26495,9 @@
       "provider": "www.wpri.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wpri.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26509,9 +26509,9 @@
       "provider": "www.wptv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wptv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26523,9 +26523,9 @@
       "provider": "www.wsaw.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wsaw.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26537,9 +26537,9 @@
       "provider": "www.wsaz.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wsaz.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26551,9 +26551,9 @@
       "provider": "www.wsfa.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wsfa.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26565,9 +26565,9 @@
       "provider": "www.wsmv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wsmv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26579,9 +26579,9 @@
       "provider": "www.wtae.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wtae.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26593,9 +26593,9 @@
       "provider": "www.wtap.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wtap.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26607,9 +26607,9 @@
       "provider": "www.wthr.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wthr.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26621,9 +26621,9 @@
       "provider": "www.wtkr.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wtkr.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26635,9 +26635,9 @@
       "provider": "www.wtoc.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wtoc.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26649,9 +26649,9 @@
       "provider": "www.wunc.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wunc.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26663,9 +26663,9 @@
       "provider": "www.wusa9.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wusa9.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26677,9 +26677,9 @@
       "provider": "www.wvtm13.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wvtm13.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26691,9 +26691,9 @@
       "provider": "www.wwltv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wwltv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26705,9 +26705,9 @@
       "provider": "www.wwnytv.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wwnytv.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26719,9 +26719,9 @@
       "provider": "www.wxyz.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wxyz.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26733,9 +26733,9 @@
       "provider": "www.wyff4.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wyff4.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26747,9 +26747,9 @@
       "provider": "www.wyomingpublicmedia.org",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wyomingpublicmedia.org and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -26761,9 +26761,9 @@
       "provider": "www.wzzm13.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.wzzm13.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"
@@ -27060,9 +27060,9 @@
       "provider": "wyofile.com",
       "kind": "feed",
       "observed": true,
-      "license": "Excluded: candidate incident feed pending individual rights verification",
-      "attribution": "Credit the publisher and link to the article. Excluded from active counts until rollout.",
-      "status": "excluded",
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit wyofile.com and link to the original feed publisher.",
+      "status": "terms-review",
       "references": [
         {
           "path": "scripts/shared/us-local-feeds.js"

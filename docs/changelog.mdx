@@ -10,6 +10,8 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 ### Fixed
 
+- **Net insider selling reads `-$1.2M`, not `$-1.2M`**: the Insider Activity section of a stock report put the minus sign after the dollar sign whenever sales exceeded purchases.
+- **Dates without a time no longer read a day early in the Americas**: a defense patent, the EU CISS reading in the Financial Stress panel and a tech event in search each carry a plain calendar day. The dashboard read it as midnight UTC and formatted it in the viewer's time zone, so west of UTC November 25 read "Nov 24". They now show the day the source states.
 - **Live Event Pulse now prioritizes named locations in news headlines** (#13207). Reports of drone and missile strikes on Kyiv now light up Kyiv on the map. Military terms and publisher credits alone no longer trigger a flash.
 - **Hotspot levels and scores no longer rise on a topic word alone** (#13207). Stories about US airstrikes on Cuba were raising the Pakistan–Afghanistan border, and any oil story raised Houston. Words such as "airstrike", "border", "oil" and "AI" now count only beside a keyword that belongs to the hotspot. The escalation scores in MCP and WM Analyst use the same rule and match whole words, so "Ukraine" no longer counts toward London ("uk").
 - **Desktop and local-dev RSS proxies now send the per-host request headers** (#13133): feeds whose edges refuse the default Chrome User-Agent (BleepingComputer, Telegraph, CoinDesk, EIA, and the other hosts in the shared table) were answering 403 or stalling on the desktop digest-outage fallback and in `npm run dev`. Both proxies now apply `RSS_HOST_EXTRA_HEADERS`, and the desktop sidecar uses the shared Chrome 134 User-Agent.

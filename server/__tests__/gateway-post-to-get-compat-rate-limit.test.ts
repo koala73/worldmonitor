@@ -168,4 +168,28 @@ describe("POST-to-GET compatibility abuse limiting", () => {
     expect(calls.count).toBe(0);
     expect(reserveDirectLlmQuota).not.toHaveBeenCalled();
   });
+
+  test("POST to a GET-only PUBLIC_NO_AUTH_RPC_PATHS route returns 405 without rate-limit or handler work", async () => {
+    const publicGetPath = "/api/news/v1/list-label-changes";
+    const calls = { count: 0 };
+
+    const res = await makeGateway(publicGetPath, calls)(
+      new Request(`https://api.worldmonitor.app${publicGetPath}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": "2",
+        },
+        body: "{}",
+      }),
+      { waitUntil: () => {} },
+    );
+
+    expect(res.status).toBe(405);
+    expect(res.headers.get("Allow")).toBe("GET, HEAD");
+    expect(await res.json()).toEqual({ error: "Method not allowed" });
+    expect(checkEndpointRateLimit).not.toHaveBeenCalled();
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(calls.count).toBe(0);
+  });
 });

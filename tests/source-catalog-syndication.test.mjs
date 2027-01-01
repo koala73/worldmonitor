@@ -90,6 +90,7 @@ test('feed declaration parsing works in the dependency-free docs-stats checkout'
       'scripts/shared/package.json',
       'scripts/shared/publisher-families.js',
       'scripts/shared/publisher-name.js',
+      'scripts/shared/us-local-feeds.js',
       'shared/publisher-families.js',
       'shared/publisher-name.js',
     ]) {

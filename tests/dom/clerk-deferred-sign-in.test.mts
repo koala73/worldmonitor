@@ -23,6 +23,14 @@ type FakeClerk = {
 
 const win = window as unknown as { Clerk?: FakeClerk; __internal_ClerkUICtor?: unknown };
 
+function failClerkUiScript() {
+  const script = document.createElement('script');
+  script.src = 'https://clerk.example.test/npm/@clerk/ui@1.42.4/dist/ui-common.js';
+  document.head.append(script);
+  script.dispatchEvent(new Event('error'));
+  script.remove();
+}
+
 function mountForm() {
   const modal = document.createElement('div');
   modal.className = 'cl-modal';
@@ -167,6 +175,85 @@ describe('Sign In clicked before Clerk loads', () => {
     }
   });
 
+  it('protects only the Clerk modal from automatic translation', async () => {
+    installFakeClerk(null);
+    const clerk = await import('@/services/clerk');
+    await clerk.initClerk();
+    await clerk.openSignIn();
+    await vi.waitFor(() => expect(document.querySelector('.cl-modal')?.getAttribute('translate')).toBe('no'));
+    expect(document.body.getAttribute('translate')).toBeNull();
+  });
+
+  it.each(['delay', 'script', 'hidden return', 'guard expires', 'late form', 'blocked', 'rejected'])(
+    'offers early hosted recovery without ending the form check (%s)', async state => {
+      const original = location.href;
+      history.replaceState(null, '', '/dashboard?private=1');
+      const fake = installFakeClerk(null);
+      fake.openSignIn.mockImplementation(() => {});
+      const clerk = await import('@/services/clerk');
+      await clerk.initClerk();
+      let safe = state !== 'guard expires';
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      const unregister = clerk.registerDashboardReloadGuard(() => safe);
+      const failure = vi.fn();
+      window.addEventListener('wm:auth-unavailable', failure);
+      vi.useFakeTimers();
+      try {
+        await clerk.openSignIn();
+        const button = () => document.querySelector<HTMLButtonElement>('.toast-notification-action');
+        if (state === 'guard expires') {
+          await vi.advanceTimersByTimeAsync(10_000);
+          expect(document.querySelector('.toast-notification')?.textContent).toContain('still loading');
+          expect(button()).toBeNull();
+          safe = true;
+        }
+        if (state === 'script' || state === 'guard expires' || state === 'hidden return') {
+          failClerkUiScript();
+          await vi.advanceTimersByTimeAsync(500);
+          expect(document.querySelectorAll('.toast-notification')).toHaveLength(1);
+        } else {
+          await vi.advanceTimersByTimeAsync(9_999);
+          expect(button()).toBeNull();
+          await vi.advanceTimersByTimeAsync(1);
+        }
+        expect(button()?.textContent).toBe('Open sign-in page');
+        if (state === 'hidden return') {
+          hidden.mockReturnValue(true);
+          document.dispatchEvent(new Event('visibilitychange'));
+          await vi.advanceTimersByTimeAsync(41_000);
+          expect(button()).toBeNull();
+          hidden.mockReturnValue(false);
+          document.dispatchEvent(new Event('visibilitychange'));
+          expect(button()?.textContent).toBe('Open sign-in page');
+          await vi.advanceTimersByTimeAsync(29_000);
+          expect(document.querySelectorAll('.toast-notification-action')).toHaveLength(1);
+        }
+        if (state === 'script') {
+          await vi.advanceTimersByTimeAsync(35_000);
+          expect(document.querySelectorAll('.toast-notification-action')).toHaveLength(1);
+        }
+        expect(fake.redirectToSignIn).not.toHaveBeenCalled();
+        expect(failure).not.toHaveBeenCalled();
+        if (state === 'late form') mountForm();
+        if (state === 'blocked') safe = false;
+        if (state === 'rejected') fake.redirectToSignIn.mockRejectedValueOnce(new Error('offline'));
+        button()!.click();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(fake.redirectToSignIn).toHaveBeenCalledTimes(['late form', 'blocked'].includes(state) ? 0 : 1);
+        if (state === 'rejected') expect(button()?.textContent).toBe('Open sign-in page');
+        await vi.advanceTimersByTimeAsync(40_000);
+        expect(failure).toHaveBeenCalledTimes(['blocked', 'rejected'].includes(state) ? 1 : 0);
+        if (state === 'late form') expect(button()).toBeNull();
+      } finally {
+        hidden.mockRestore();
+        unregister();
+        window.removeEventListener('wm:auth-unavailable', failure);
+        history.replaceState(null, '', original);
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it.each(['sign-in', 'sign-up', 'recovered', 'other page', 'rejected', 'throw', 'destroyed', 'email intent', 'stored', 'blocked', 'replaced'])(
     'offers hosted recovery only for a stalled web dashboard (%s)', async state => {
       const original = location.href;
@@ -257,7 +344,7 @@ describe('Sign In clicked before Clerk loads', () => {
     },
   );
 
-  it('defers restoring hosted recovery toast when redirect rejects while hidden', async () => {
+  it.each(['early', 'final'])('restores one notice when the %s hosted redirect rejects while hidden', async phase => {
     const original = location.href;
     history.replaceState(null, '', '/dashboard');
     const fake = installFakeClerk(null);
@@ -273,12 +360,19 @@ describe('Sign In clicked before Clerk loads', () => {
     try {
       const unregister = clerk.registerDashboardReloadGuard(() => true);
       await clerk.openSignIn();
-      await vi.advanceTimersByTimeAsync(40_100);
+      if (phase === 'early') {
+        failClerkUiScript();
+        await vi.advanceTimersByTimeAsync(500);
+      } else {
+        await vi.advanceTimersByTimeAsync(40_100);
+      }
       const hosted = Array.from(document.querySelectorAll<HTMLButtonElement>('.toast-notification-action'))
         .find(b => b.textContent === 'Open sign-in page');
       expect(hosted).toBeDefined();
       hosted!.click();
       hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (phase === 'early') await vi.advanceTimersByTimeAsync(11_000);
       rejectRedirect!(new Error('offline'));
       await vi.advanceTimersByTimeAsync(40_000);
       expect(document.querySelector('.toast-notification')).toBeNull();
@@ -287,7 +381,7 @@ describe('Sign In clicked before Clerk loads', () => {
       const toasts = document.querySelectorAll('.toast-notification');
       expect(toasts).toHaveLength(1);
       expect(toasts[0]!.classList.contains('toast-notification--raised')).toBe(false);
-      expect(toasts[0]!.textContent).toContain('Try again');
+      expect(toasts[0]!.textContent).toContain(phase === 'early' ? 'still loading' : 'Try again');
       expect(toasts[0]!.textContent).toContain('Open sign-in page');
       await vi.advanceTimersByTimeAsync(20_000);
       expect(document.querySelector('.toast-notification')).not.toBeNull();

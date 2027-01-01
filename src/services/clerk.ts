@@ -741,6 +741,7 @@ export function describeAuthFormState(doc: Document = document): AuthFormDiagnos
 
 const authFormDiagnostics = new WeakMap<object, AuthFormDiagnostics>();
 
+const INITIAL_AUTH_FORM_WAIT_MS = 10_000;
 const LATE_AUTH_FORM_WAIT_MS = 30_000;
 
 let dashboardCanReload: (() => boolean) | undefined;
@@ -803,9 +804,10 @@ function openClerkSurface(
     let uiScriptError = false;
     const uiBase = `https://${clerkFapiHost(PUBLISHABLE_KEY ?? '')}/npm/@clerk/ui@`;
     const onScriptError = (event: Event) => {
-      if (event.target instanceof HTMLScriptElement && event.target.src.startsWith(uiBase)) uiScriptError = true;
+      if (uiScriptError || !(event.target instanceof HTMLScriptElement) || !event.target.src.startsWith(uiBase)) return;
+      uiScriptError = true;
+      if (hostedAvailable && canLeave()) whenVisible(showLoading);
     };
-    window.addEventListener('error', onScriptError, { capture: true, signal });
     const stopObserving = () => window.removeEventListener('error', onScriptError, true);
     document.addEventListener('visibilitychange', () => { wasHidden = true; }, { signal, once: true });
     let failure: { error: unknown } | undefined;
@@ -820,17 +822,13 @@ function openClerkSurface(
       return signal.aborted;
     };
     const readyOrDismissed = () => {
+      // Translators can replace React-owned text nodes before Clerk removes them.
+      const surface = document.querySelector<HTMLElement>(CLERK_AUTH_SURFACE_SELECTOR);
+      if (surface && surface.getAttribute('translate') !== 'no') surface.setAttribute('translate', 'no');
       if (!hasUsableAuthForm()) return dismissed();
       endRetry();
       return true;
     };
-    const visible = await waitForClerkSurfaceOpen(open, 10_000, scheduleClerkSurfaceRetry, {
-      signal,
-      isOpen: readyOrDismissed,
-      onOpenError: error => { failure = { error }; },
-    }).catch(() => false);
-    if (signal.aborted || visible || failure) stopObserving();
-    if (signal.aborted || visible) return;
     const stale = () => signal.aborted || !!clerkInstance?.user;
     const whenVisible = (run: () => void): void => {
       const check = () => {
@@ -893,32 +891,39 @@ function openClerkSurface(
     // dashboard query parameters or fragments, or interrupt native/MCP flows.
     const hostedAvailable = !isDesktopRuntime() && location.pathname === '/dashboard';
     const canLeave = () => dashboardCanReload?.() && canResumeBusinessInviteAfterReload();
-    const showRecovery = (message: string): void => {
-      const buttons: ToastAction[] = [{ label: 'Try again', onClick: retry }];
+    let loading: HTMLElement | undefined;
+    const showRecovery = (message: string, early = false): void => {
+      const buttons: ToastAction[] = early ? [] : [{ label: 'Try again', onClick: retry }];
       if (hostedAvailable && canLeave()) {
         buttons.push({
           label: signingIn ? 'Open sign-in page' : 'Open signup page',
           onClick: async () => {
             if (stale() || document.hidden || readyOrDismissed() || !clerkInstance) return;
-            if (!canLeave()) return showRecovery(message);
+            const restore = () => {
+              // A visibility change may already have replaced the clicked notice.
+              if (early && loading !== notice) return;
+              if (!readyOrDismissed()) showRecovery(message, early);
+            };
+            if (!canLeave()) return restore();
             const options = { redirectUrl: new URL('/dashboard', location.origin).href };
             emitStatus('hosted-click');
             try {
               if (signingIn) await clerkInstance.redirectToSignIn(options);
               else await clerkInstance.redirectToSignUp(options);
+              attempt.abort();
             } catch {
               emitStatus('hosted-rejected');
-              whenVisible(() => {
-                if (!readyOrDismissed()) showRecovery(message);
-              });
+              whenVisible(restore);
             }
           },
         });
       }
-      showNotice(message, buttons);
+      const duration = LATE_AUTH_FORM_WAIT_MS + (early ? INITIAL_AUTH_FORM_WAIT_MS : 0);
+      const notice = showNotice(message, duration, buttons.length ? buttons : undefined);
+      if (early) loading = notice;
     };
-    const showNotice = (message: string, buttons?: ToastAction[]) => {
-      const notice = showToast(message, LATE_AUTH_FORM_WAIT_MS, buttons, /* preserveAction */ true);
+    const showNotice = (message: string, duration: number, buttons?: ToastAction[]) => {
+      const notice = showToast(message, duration, buttons, /* preserveAction */ true);
       // Clerk makes controls outside its dialog inert. Keep our notice in
       // its focus scope without taking focus from the user's current action.
       notice.style.zIndex = String(CLERK_MODAL_Z_INDEX + 1);
@@ -938,6 +943,26 @@ function openClerkSurface(
       placeNotice();
       return notice;
     };
+    const showLoading = () => {
+      if (failure || readyOrDismissed()) return;
+      // A reload guard can expire between the loading notice and a script error.
+      if (loading?.isConnected && (loading.querySelector('button') || !hostedAvailable || !canLeave())) return;
+      loading?.remove();
+      showRecovery(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`, true);
+    };
+    window.addEventListener('error', onScriptError, { capture: true, signal });
+    const visible = await waitForClerkSurfaceOpen(open, INITIAL_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
+      signal,
+      isOpen: readyOrDismissed,
+      onOpenError: error => { failure = { error }; },
+    }).catch(() => false);
+    if (signal.aborted || visible || failure) stopObserving();
+    // The late wait pauses until visible, but the early toast's timer does not.
+    if (signal.aborted || visible || failure || document.hidden) {
+      loading?.remove();
+      loading = undefined;
+    }
+    if (signal.aborted || visible) return;
     whenVisible(() => {
       if (readyOrDismissed()) return stopObserving();
       if (failure) {
@@ -948,13 +973,14 @@ function openClerkSurface(
         });
       }
       emitStatus('delayed');
-      const loading = showNotice(`${signingIn ? 'Sign in' : 'Create account'} is still loading…`);
+      showLoading();
       void waitForClerkSurfaceOpen(() => {}, LATE_AUTH_FORM_WAIT_MS, scheduleClerkSurfaceRetry, {
         signal,
         isOpen: readyOrDismissed,
       }).catch(() => false).then(() => {
         stopObserving();
-        loading.remove();
+        loading?.remove();
+        loading = undefined;
         if (!signal.aborted) whenVisible(finish);
       });
     });

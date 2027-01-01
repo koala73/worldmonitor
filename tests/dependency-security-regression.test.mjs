@@ -110,8 +110,6 @@ const patchedLocks = [
   ['serialize-javascript', '7.0.5', npmLockVersions, '../integrations/zapier/package-lock.json'],
   ['fast-uri', '3.1.9', npmLockVersions, '../package-lock.json'],
   ['fast-uri', '3.1.9', pnpmLockVersions, '../docker/umami/runtime/pnpm-lock.yaml'],
-  ['undici', '7.30.1', npmLockVersions, '../workers/api-cors-preflight/package-lock.json'],
-  ['undici', '7.30.1', npmLockVersions, '../workers/railway-reconcile-control/package-lock.json'],
   // GHSA-f27v-pv5m-c5g6 (CVE-2026-93750): `Vary: *` responses reused across requests.
   ['http-cache-semantics', '4.3.0', npmLockVersions, '../blog-site/package-lock.json'],
 ];
@@ -127,6 +125,9 @@ for (const [name, patched, versionsOf, path] of patchedLocks) {
 // Advisories that span more than one major line, where a single floor cannot
 // express the fix (cross-spawn 6.0.7 and 7.1.0 are both patched releases).
 const vulnerableRanges = [
+  // GHSA-fgj4-8x8v-fqhm: cross-origin redirects must use the destination TLS name.
+  ...['..', '../scripts', '../blog-site', '../workers/api-cors-preflight', '../workers/railway-reconcile-control']
+    .map(dir => ['undici', '<7.30.4 || >=8 <8.14.1', npmLockVersions, `${dir}/package-lock.json`]),
   // GHSA-ghv9-86vm-4v8m and GHSA-w3gc-668g-rf8f: Windows batch-file command injection.
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../package-lock.json'],
   ['cross-spawn', '<6.0.8 || >=7.0.0 <7.1.1', npmLockVersions, '../pro-test/package-lock.json'],

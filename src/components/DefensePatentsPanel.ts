@@ -127,7 +127,7 @@ export class DefensePatentsPanel extends Panel {
   }
 
   private buildRow(p: DefensePatentFiling): HTMLElement {
-    const date = p.date ? new Date(p.date).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const date = p.date ? new Date(p.date).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
     const icon = CPC_ICONS[p.cpcCode] ?? '🔬';
     const safeUrl = sanitizeUrl(p.url || '');
 
