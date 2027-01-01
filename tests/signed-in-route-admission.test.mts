@@ -140,6 +140,41 @@ for (const route of ROUTES) {
   });
 }
 
+describe('api/me/entitlement plan hint', () => {
+  const route = ROUTES.find((r) => r.file === 'me/entitlement')!;
+  const monthly = { planKey: 'pro_monthly', features: { tier: 1 }, validUntil: Date.now() + 60_000 };
+
+  for (const [name, clerkPro, entitlement, expected] of [
+    ['monthly', false, monthly, { isPro: true, planKey: 'pro_monthly' }],
+    ['annual', false, { ...monthly, planKey: 'pro_annual' }, { isPro: true, planKey: 'pro_annual' }],
+    ['free', false, null, { isPro: false }],
+    ['Clerk only', true, null, { isPro: true }],
+    ['expired', true, { ...monthly, validUntil: 1 }, { isPro: true }],
+    ['paused', true, { ...monthly, billingStatus: 'payment_failed' }, { isPro: true }],
+    ['lapsed', true, { ...monthly, billingStatus: 'subscription_lapsed' }, { isPro: true }],
+    ['unverified', true, { ...monthly, verificationUnavailable: true }, { isPro: true }],
+    ['enterprise', false, { ...monthly, planKey: 'enterprise' }, { isPro: true }],
+    ['contract member', false, { ...monthly, account: { id: 'private' } }, { isPro: true }],
+    ['unpaid tier', true, { ...monthly, features: { tier: 0 } }, { isPro: true }],
+  ] as const) {
+    it(name, async () => {
+      const fetchRoute = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        if (String(input) === `https://api.clerk.com/v1/users/${userId}`) {
+          return Response.json({ public_metadata: { plan: clerkPro ? 'pro' : 'free' } });
+        }
+        if (String(input) === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) {
+          return Response.json(JSON.parse(String(init?.body)).userId === userId ? entitlement : null);
+        }
+        return fetchRoute(input, init);
+      };
+      const response = await call(route);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), expected);
+    });
+  }
+});
+
 describe('api/invalidate-user-api-key-cache body validation', () => {
   const route = ROUTES.find((r) => r.file === 'invalidate-user-api-key-cache')!;
 

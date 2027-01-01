@@ -1,7 +1,8 @@
 /**
  * GET /api/me/entitlement
  *
- * Returns { isPro: boolean } for the caller based on the same two-signal
+ * Returns { isPro: boolean, planKey?: 'pro_monthly' | 'pro_annual' }.
+ * The optional plan is a display hint. Premium access uses the same two-signal
  * check used by every premium gate in the codebase (Clerk pro role OR
  * Convex Dodo entitlement tier >= 1).
  *
@@ -26,6 +27,8 @@ export const config = { runtime: 'edge' };
 
 // @ts-expect-error — JS module, no declaration file
 import { getCorsHeaders } from '../_cors.js';
+import { getEntitlements } from '../../server/_shared/entitlement-check';
+import { hasCurrentEntitlementCoverage } from '../../server/_shared/entitlement-coverage';
 import { isCallerPremium } from '../../server/_shared/premium-check';
 import { validateBearerToken } from '../../server/auth-session';
 // @ts-expect-error — JS module, no declaration file
@@ -74,7 +77,13 @@ export default async function handler(req: Request): Promise<Response> {
   // Bearer is valid — delegate to the canonical two-signal check for the
   // actual entitlement verdict (covers Clerk role AND Convex tier).
   const isPro = await isCallerPremium(req);
-  return new Response(JSON.stringify({ isPro }), {
+  const ent = isPro && session.userId ? await getEntitlements(session.userId) : null;
+  const planKey = hasCurrentEntitlementCoverage(ent)
+    && !ent.account
+    && ent.features?.tier >= 1
+    && (ent.planKey === 'pro_monthly' || ent.planKey === 'pro_annual')
+    ? ent.planKey : undefined;
+  return new Response(JSON.stringify({ isPro, planKey }), {
     status: 200, headers: commonJsonHeaders,
   });
 }
