@@ -229,6 +229,10 @@ describe('Treasury year documents', () => {
     serve({ 2026: notFound });
     assert.equal((await fetchTreasuryCurve(new Date('2026-01-02T08:00:00Z'))).curves.at(-1)?.date, '2025-12-31');
     await assert.rejects(fetchTreasuryCurve(new Date('2026-01-03T08:00:00Z')), /2026 HTTP 404/);
+    // January 1, 2034 is a Sunday, so Monday the 2nd is the holiday and the 3rd is the first business day.
+    serve({ 2034: notFound });
+    assert.equal((await fetchTreasuryCurve(new Date('2034-01-03T08:00:00Z'))).curves.at(-1)?.date, '2033-12-31');
+    await assert.rejects(fetchTreasuryCurve(new Date('2034-01-04T08:00:00Z')), /2034 HTTP 404/);
   });
 });
 

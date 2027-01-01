@@ -91,7 +91,8 @@ function validate(data) {
 // been stored, so the year may be missing. From the next day a missing document
 // is a failure: publishing without it would drop January from the history.
 function mayLackCurves(year, now) {
-  const firstBusinessDay = new Date(Date.UTC(year, 0, 2));
+  // When January 1 is a Sunday the holiday is observed on Monday the 2nd.
+  const firstBusinessDay = new Date(Date.UTC(year, 0, new Date(Date.UTC(year, 0, 1)).getUTCDay() === 0 ? 3 : 2));
   while ([0, 6].includes(firstBusinessDay.getUTCDay())) firstBusinessDay.setUTCDate(firstBusinessDay.getUTCDate() + 1);
   return year === now.getUTCFullYear() && now.toISOString().slice(0, 10) <= firstBusinessDay.toISOString().slice(0, 10);
 }
