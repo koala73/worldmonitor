@@ -38,9 +38,112 @@
  */
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
-import { internalAction } from "../_generated/server";
+import { internalAction, internalQuery } from "../_generated/server";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
+import { sendResendEmail } from "../lib/resendEmail";
 import { getDodoClient } from "./billing";
+import { formatAccessEndDate } from "./cancellationEmailCopy";
+import { billingDeletionForUser, resolveBillingRecipient } from "./subscriptionHelpers";
+
+const RENEWAL_EMAIL_FROM = "World Monitor <noreply@worldmonitor.app>";
+const RENEWAL_SUPPORT_EMAIL = "support@worldmonitor.app";
+const CURRENCY_SYMBOL: Record<string, string> = {
+  USD: "$", EUR: "€", GBP: "£", CAD: "$", AUD: "$", JPY: "¥", INR: "₹",
+};
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatMoney(amountMinor: number, currency: string): string {
+  const cur = currency.toUpperCase();
+  const symbol = CURRENCY_SYMBOL[cur] ?? "";
+  const divisor = cur === "JPY" || cur === "KRW" ? 1 : 100;
+  const major = (amountMinor / divisor).toFixed(divisor === 1 ? 0 : 2);
+  return symbol ? `${symbol}${major} ${cur}` : `${major} ${cur}`;
+}
+
+/**
+ * Customer notice sent right after a Pro Yearly renewal price drop (30 days
+ * before renewal) so the subscriber knows why Dodo emailed a plan-change
+ * confirmation and a $0 receipt.
+ */
+export function buildAnnualRenewalPriceDropEmail(args: {
+  newAmountMinor: number;
+  currency: string;
+  nextBillingDateIso: string;
+}): { subject: string; html: string } {
+  const priceLabel = escapeHtml(formatMoney(args.newAmountMinor, args.currency));
+  const nextMs = Date.parse(args.nextBillingDateIso);
+  const renewalDate = Number.isFinite(nextMs) ? formatAccessEndDate(nextMs) : escapeHtml(args.nextBillingDateIso);
+  return {
+    subject: "Your World Monitor Pro Yearly renewal price has been lowered",
+    html: `
+<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 600px; margin: 0 auto; background: #0a0a0a; color: #e0e0e0;">
+  <div style="background: #4ade80; height: 4px;"></div>
+  <div style="padding: 40px 32px 0;">
+    <table cellpadding="0" cellspacing="0" border="0" style="margin: 0 auto 32px;">
+      <tr>
+        <td style="width: 40px; height: 40px; vertical-align: middle;">
+          <img src="https://www.worldmonitor.app/favico/android-chrome-192x192.png" width="40" height="40" alt="WorldMonitor" style="border-radius: 50%; display: block;" />
+        </td>
+        <td style="padding-left: 12px;">
+          <div style="font-size: 16px; font-weight: 800; color: #fff; letter-spacing: -0.5px;">WORLD MONITOR</div>
+        </td>
+      </tr>
+    </table>
+    <div style="background: #111; border: 1px solid #1a1a1a; border-left: 3px solid #4ade80; padding: 20px 24px; margin-bottom: 24px;">
+      <p style="font-size: 18px; font-weight: 600; color: #fff; margin: 0 0 10px;">Your Pro Yearly renewal is now ${priceLabel}.</p>
+      <p style="font-size: 14px; color: #ccc; margin: 0 0 12px; line-height: 1.5;">We lowered World Monitor Pro Yearly to $239/year and automatically updated your subscription ahead of your <strong style="color: #fff;">${renewalDate}</strong> renewal so you get the lower rate.</p>
+      <p style="font-size: 14px; color: #ccc; margin: 0 0 12px; line-height: 1.5;">Your next renewal on <strong style="color: #fff;">${renewalDate}</strong> is now <strong style="color: #fff;">${priceLabel}</strong> (before applicable tax). Nothing else changes &mdash; your access continues uninterrupted.</p>
+      <p style="font-size: 13px; color: #999; margin: 0; line-height: 1.5;">You were not charged today. Dodo Payments automatically sends a plan-change confirmation and a $0 receipt when a renewal price is updated &mdash; no action is needed on your part.</p>
+    </div>
+    <div style="text-align: center; margin-bottom: 28px;">
+      <a href="https://www.worldmonitor.app" style="display: inline-block; background: #4ade80; color: #0a0a0a; padding: 14px 36px; text-decoration: none; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; border-radius: 2px;">Open Dashboard</a>
+    </div>
+    <p style="font-size: 11px; color: #666; text-align: center; margin: 0 0 20px;">Questions? Reply to this email or contact <a href="mailto:${RENEWAL_SUPPORT_EMAIL}" style="color: #4ade80;">${RENEWAL_SUPPORT_EMAIL}</a>.</p>
+  </div>
+  <div style="border-top: 1px solid #1a1a1a; padding: 24px 32px; text-align: center;">
+    <p style="font-size: 11px; color: #444; margin: 0; line-height: 1.6;">
+      You're receiving this because your World Monitor Pro Yearly renewal price was lowered.<br />
+      <a href="https://www.worldmonitor.app" style="color: #4ade80; text-decoration: none;">www.worldmonitor.app</a>
+    </p>
+  </div>
+</div>`,
+  };
+}
+
+/**
+ * Resolves the billing recipient for a repriced subscription, honoring any
+ * user-repaired billing email and suppressing sends for deleting accounts.
+ */
+export const resolveRenewalEmailRecipient = internalQuery({
+  args: {
+    dodoSubscriptionId: v.string(),
+    fallbackEmail: v.optional(v.string()),
+    fallbackUserId: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<string | null> => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    if (sub) {
+      if (await billingDeletionForUser(ctx, sub.userId)) return null;
+      const resolved = await resolveBillingRecipient(ctx, sub);
+      if (resolved && resolved.includes("@")) return resolved;
+    } else if (args.fallbackUserId && (await billingDeletionForUser(ctx, args.fallbackUserId))) {
+      return null;
+    }
+    const fallback = args.fallbackEmail?.trim() ?? "";
+    return fallback.includes("@") ? fallback : null;
+  },
+});
 
 const DAY_MS = 86_400_000;
 /** When the product's price changed at Dodo. Subscriptions made later were sold at the new price. */
@@ -74,6 +177,8 @@ export interface RenewalSubscription {
   cancel_at_next_billing_date?: boolean | null;
   addons?: readonly unknown[] | null;
   scheduled_change?: unknown;
+  customer?: { email?: string | null } | null;
+  metadata?: Record<string, string> | null;
 }
 
 export interface RenewalPreview {
@@ -197,6 +302,8 @@ export interface RepriceSummary {
   applied: boolean;
   due: number;
   moved: string[];
+  /** Moved subscriptions whose customer price-drop notice was sent via Resend. */
+  emailed: string[];
   /** Would move, in a run that only reports. */
   wouldMove: string[];
   kept: string[];
@@ -254,7 +361,7 @@ export const repriceAnnualRenewals = internalAction({
       .sort((a, b) => Date.parse(a.next_billing_date) - Date.parse(b.next_billing_date));
 
     const summary: RepriceSummary = {
-      applied: apply, due: due.length, moved: [], wouldMove: [], kept: [], busy: [], failed: [],
+      applied: apply, due: due.length, moved: [], emailed: [], wouldMove: [], kept: [], busy: [], failed: [],
     };
     const params = (sub: RenewalSubscription) => ({
       product_id: productId,
@@ -314,6 +421,41 @@ export const repriceAnnualRenewals = internalAction({
           }
           unsettled = false;
           summary.moved.push(id);
+          const resendApiKey = process.env.RESEND_API_KEY;
+          if (resendApiKey) {
+            try {
+              const recipient = await ctx.runQuery(
+                internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient,
+                {
+                  dodoSubscriptionId: id,
+                  fallbackEmail: typeof after.customer?.email === "string" ? after.customer.email : undefined,
+                  fallbackUserId: typeof after.metadata?.wm_user_id === "string" ? after.metadata.wm_user_id : undefined,
+                },
+              );
+              if (recipient) {
+                const email = buildAnnualRenewalPriceDropEmail({
+                  newAmountMinor: after.recurring_pre_tax_amount,
+                  currency: after.currency,
+                  nextBillingDateIso: after.next_billing_date,
+                });
+                const emailResult = await sendResendEmail(ctx, {
+                  apiKey: resendApiKey,
+                  from: RENEWAL_EMAIL_FROM,
+                  to: recipient,
+                  subject: email.subject,
+                  html: email.html,
+                  purpose: "transactional",
+                  idempotencyKey: `annual-renewal-reprice-${id}-${after.next_billing_date.slice(0, 10)}`,
+                });
+                if (emailResult.sent) summary.emailed.push(id);
+              }
+            } catch (emailErr) {
+              console.error(
+                `[billing] annual renewal reprice notice email failed for ${id}:`,
+                emailErr instanceof Error ? emailErr.message : String(emailErr),
+              );
+            }
+          }
         }
       } catch (err) {
         summary.failed.push({

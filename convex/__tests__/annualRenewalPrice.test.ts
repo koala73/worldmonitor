@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
 import {
+  buildAnnualRenewalPriceDropEmail,
   decideRenewalMove,
   RUN_BUDGET_MS,
   type RenewalPreview,
@@ -398,5 +399,135 @@ describe("repriceAnnualRenewals", () => {
     });
     expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: ["sub_race"], failed: [] });
     expect(await claims(t)).toMatchObject([{ dodoSubscriptionId: "sub_race", claimedAt: customerClaimedAt }]);
+  });
+
+  test("buildAnnualRenewalPriceDropEmail formats UTC date, currency, and explains Dodo's $0 receipt", () => {
+    const usdEmail = buildAnnualRenewalPriceDropEmail({
+      newAmountMinor: 23900,
+      currency: "USD",
+      nextBillingDateIso: "2027-04-28T08:32:47Z",
+    });
+    expect(usdEmail.subject).toMatch(/lowered/i);
+    expect(usdEmail.html).toContain("$239.00 USD");
+    expect(usdEmail.html).toContain("28 April 2027");
+    expect(usdEmail.html).toContain("not charged today");
+    expect(usdEmail.html).toContain("$0 receipt");
+    expect(usdEmail.html).toContain("https://www.worldmonitor.app");
+
+    const gbpEmail = buildAnnualRenewalPriceDropEmail({
+      newAmountMinor: 18854,
+      currency: "GBP",
+      nextBillingDateIso: "2027-04-27T06:18:26Z",
+    });
+    expect(gbpEmail.html).toContain("£188.54 GBP");
+    expect(gbpEmail.html).toContain("27 April 2027");
+  });
+
+  test("sends one transactional price-drop email after a confirmed move and none on report-only or kept runs", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "em_1" }), { status: 200 }));
+    add(sub("sub_mail", { customer: { email: "buyer@example.com" } }));
+    const t = convexTest(schema, modules);
+
+    // Report-only sends no email.
+    expect(await t.action(reprice, {})).toMatchObject({ applied: false, wouldMove: ["sub_mail"], emailed: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Apply moves and sends one email with an idempotency key.
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: ["sub_mail"], emailed: ["sub_mail"], failed: [] });
+    expect(await claims(t)).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("https://api.resend.com/emails");
+    const headers = (init as RequestInit).headers as Record<string, string>;
+    expect(headers["Idempotency-Key"]).toBe("annual-renewal-reprice-sub_mail-2027-04-30");
+    const body = JSON.parse(String((init as RequestInit).body));
+    expect(body.to).toEqual(["buyer@example.com"]);
+    expect(body.reply_to).toBe("support@worldmonitor.app");
+    expect(body.html).toContain("$239.00 USD");
+
+    // Second run returns kept and sends nothing.
+    expect(await t.action(reprice, { apply: true })).toMatchObject({ moved: [], kept: ["sub_mail"], emailed: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("prefers billingEmailOverride when present and skips deleting accounts or hard-bounced addresses", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "em_2" }), { status: 200 }));
+    add(
+      sub("sub_override", { customer: { email: "old@example.com" } }),
+      sub("sub_deleting", { customer: { email: "deleting@example.com" } }),
+      sub("sub_bounced", { customer: { email: "bounced@example.com" } }),
+    );
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "user_override",
+        dodoSubscriptionId: "sub_override",
+        dodoProductId: PRODUCT,
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: NOW - 300 * DAY_MS,
+        currentPeriodEnd: NOW + 20 * DAY_MS,
+        rawPayload: { customer: { email: "old@example.com" } },
+        billingEmailOverride: { email: "repaired@example.com", observedAt: NOW + 1000 },
+        updatedAt: NOW - 1000,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: "user_deleting",
+        dodoSubscriptionId: "sub_deleting",
+        dodoProductId: PRODUCT,
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: NOW - 300 * DAY_MS,
+        currentPeriodEnd: NOW + 20 * DAY_MS,
+        rawPayload: { customer: { email: "deleting@example.com" } },
+        updatedAt: NOW - 1000,
+      });
+      await ctx.db.insert("accountDeletions", {
+        userId: "user_deleting",
+        userIdHash: "hash_deleting",
+        source: "self",
+        status: "pending",
+        step: "external",
+        startedAt: NOW - 500,
+        updatedAt: NOW - 500,
+        externalAttempts: 0,
+      });
+      await ctx.db.insert("emailSuppressions", {
+        normalizedEmail: "bounced@example.com",
+        reason: "bounce",
+        source: "resend_webhook",
+        suppressedAt: NOW - 1000,
+      });
+    });
+
+    const result = await t.action(reprice, { apply: true });
+    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_override"]);
+    expect(result.emailed).toEqual(["sub_override"]);
+    expect(result.failed).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body));
+    expect(body.to).toEqual(["repaired@example.com"]);
+  });
+
+  test("a Resend failure does not fail the move, hold the claim, or block later subscriptions", async () => {
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("upstream error", { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "em_ok" }), { status: 200 }));
+    add(
+      sub("sub_first", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString(), customer: { email: "first@example.com" } }),
+      sub("sub_second", { next_billing_date: new Date(NOW + 10 * DAY_MS).toISOString(), customer: { email: "second@example.com" } }),
+    );
+    const t = convexTest(schema, modules);
+    expect(await t.action(reprice, { apply: true })).toMatchObject({
+      moved: ["sub_first", "sub_second"],
+      emailed: ["sub_second"],
+      failed: [],
+    });
+    expect(await claims(t)).toEqual([]);
+    expect(errors.mock.calls.flat().join(" ")).toContain("sub_first");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
