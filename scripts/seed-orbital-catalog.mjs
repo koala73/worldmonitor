@@ -11,7 +11,7 @@ import {
   parseGpCsv,
   RING_DAYS,
 } from './_orbital-catalog.mjs';
-import { loadEnvFile, markPreservableFetchFailure, readCanonicalValue, runSeed } from './_seed-utils.mjs';
+import { httpsProxyFetchRaw, loadEnvFile, markPreservableFetchFailure, readCanonicalValue, resolveProxyForConnect, runSeed } from './_seed-utils.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 
 loadEnvFile(import.meta.url);
@@ -19,7 +19,16 @@ loadEnvFile(import.meta.url);
 export { ORBITAL_CATALOG_ACTIVATION_KEY, ORBITAL_CATALOG_KEY };
 
 const USER_AGENT = 'WorldMonitor-Seed/1.0 (https://www.worldmonitor.app)';
+const REQUEST_HEADERS = { 'User-Agent': USER_AGENT, Accept: 'text/csv, text/plain' };
 const FETCH_TIMEOUT_MS = 60_000;
+// After a 10 s direct connect timeout, this still ends inside runSeed's 80 s fetch deadline.
+const PROXY_TIMEOUT_MS = 50_000;
+// The active list is about 2.5 MB of CSV.
+const PROXY_MAX_BYTES = 20_000_000;
+// No connection opened, so CelesTrak never saw a request. Railway's outbound IPs are shared, and
+// CelesTrak firewalls some of them. ECONNRESET and our own timeout are absent on purpose: either
+// can follow a request that was sent.
+const NO_CONNECTION_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
 // The ring outlives a multi-day seeder outage; readers judge freshness by fetchedAt.
 export const CACHE_TTL_SECONDS = RING_DAYS * 86_400;
 // The climate bundle runs every 3 hours; 3x that before health calls the catalog stale.
@@ -38,37 +47,60 @@ function blocked(reason) {
   return { publishBlocked: reason, satellites: [], ring: [] };
 }
 
+/** The element list through PROXY_URL. CelesTrak's own answer is final here too. */
+async function downloadViaProxy({ proxyAuth, proxyFetchImpl, directCode }) {
+  console.warn(`  CelesTrak: no direct connection (${directCode}); downloading once through the proxy`);
+  try {
+    const { buffer } = await proxyFetchImpl(CELESTRAK_ACTIVE_URL, proxyAuth, {
+      accept: REQUEST_HEADERS.Accept,
+      headers: REQUEST_HEADERS,
+      timeoutMs: PROXY_TIMEOUT_MS,
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+      maxResponseBytes: PROXY_MAX_BYTES,
+    });
+    return { body: buffer.toString('utf8') };
+  } catch (err) {
+    if (!err?.proxyConnect && REFUSAL_STATUSES.has(err?.status)) return { refusedStatus: err.status };
+    throw outage(`CelesTrak unreachable directly (${directCode}) and through the proxy`, err);
+  }
+}
+
+async function downloadElements({ fetchImpl, proxyAuth, proxyFetchImpl }) {
+  let response;
+  try {
+    response = await fetchImpl(CELESTRAK_ACTIVE_URL, {
+      headers: REQUEST_HEADERS,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const directCode = err?.cause?.code;
+    if (proxyAuth && NO_CONNECTION_CODES.has(directCode)) return downloadViaProxy({ proxyAuth, proxyFetchImpl, directCode });
+    throw outage(`CelesTrak unreachable: ${err?.message || err}`, err?.cause);
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (REFUSAL_STATUSES.has(response.status)) return { refusedStatus: response.status };
+    throw outage(`CelesTrak HTTP ${response.status}`);
+  }
+  try {
+    return { body: await response.text() };
+  } catch (err) {
+    throw outage(`CelesTrak download broke off: ${err?.message || err}`, err?.cause);
+  }
+}
+
 export async function fetchOrbitalCatalog({
   fetchImpl = (...args) => globalThis.fetch(...args),
   readPrevious = () => readCanonicalValue(ORBITAL_CATALOG_KEY, { strict: true }),
   nowMs = Date.now(),
+  proxyAuth = resolveProxyForConnect(),
+  proxyFetchImpl = httpsProxyFetchRaw,
 } = {}) {
   // Before the download: a failed Redis read retries the run, and a repeat download
   // inside CelesTrak's update interval is refused.
   const previous = await readPrevious();
-  let response;
-  try {
-    response = await fetchImpl(CELESTRAK_ACTIVE_URL, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/csv, text/plain' },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch (err) {
-    throw outage(`CelesTrak unreachable: ${err?.message || err}`, err?.cause);
-  }
-  if (REFUSAL_STATUSES.has(response.status)) {
-    await response.body?.cancel();
-    return blocked(`CelesTrak refused the download (HTTP ${response.status})`);
-  }
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw outage(`CelesTrak HTTP ${response.status}`);
-  }
-  let body;
-  try {
-    body = await response.text();
-  } catch (err) {
-    throw outage(`CelesTrak download broke off: ${err?.message || err}`, err?.cause);
-  }
+  const { body, refusedStatus } = await downloadElements({ fetchImpl, proxyAuth, proxyFetchImpl });
+  if (refusedStatus) return blocked(`CelesTrak refused the download (HTTP ${refusedStatus})`);
   const records = parseGpCsv(body);
   if (!records) return blocked('CelesTrak returned no element table');
   const catalog = buildCatalog({ records, previous, nowMs });

@@ -116,6 +116,62 @@ describe('fetchOrbitalCatalog', () => {
     });
   });
 
+  describe('proxy fallback', () => {
+    const failure = (code) => new TypeError('fetch failed', { cause: Object.assign(new Error(`connect ${code}`), { code }) });
+    const run = async ({ direct, proxied = async () => ({ buffer: Buffer.from(recorded.csv) }), proxyAuth = 'user:pass@proxy.test:1' }) => {
+      const proxyCalls = [];
+      const proxyFetchImpl = async (...args) => { proxyCalls.push(args); return proxied(); };
+      const result = await fetchOrbitalCatalog({ fetchImpl: direct, readPrevious, proxyAuth, proxyFetchImpl })
+        .then((catalog) => ({ catalog }), (error) => ({ error }));
+      return { ...result, proxyCalls };
+    };
+
+    it('downloads once through the proxy when no connection to CelesTrak opens', async () => {
+      for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']) {
+        const { catalog, proxyCalls } = await run({ direct: async () => { throw failure(code); } });
+        assert.ok(catalog?.satellites.length > 0, code);
+        assert.equal(proxyCalls.length, 1, code);
+        const [url, auth, options] = proxyCalls[0];
+        assert.equal(url, CELESTRAK_ACTIVE_URL);
+        assert.equal(auth, 'user:pass@proxy.test:1');
+        assert.match(options.headers['User-Agent'], /^WorldMonitor-Seed/);
+        assert.ok(options.signal instanceof AbortSignal);
+      }
+    });
+
+    it('never asks again once CelesTrak may have seen the request', async () => {
+      const brokenBody = () => new Response(new ReadableStream({ start(c) { c.error(failure('UND_ERR_CONNECT_TIMEOUT')); } }));
+      const cases = {
+        ...Object.fromEntries([403, 429, 500, 503].map((status) => [status, async () => new Response('no', { status })])),
+        slow: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); },
+        reset: async () => { throw failure('ECONNRESET'); },
+        'broken body': async () => brokenBody(),
+      };
+      for (const [name, direct] of Object.entries(cases)) {
+        const { catalog, error, proxyCalls } = await run({ direct });
+        assert.equal(proxyCalls.length, 0, name);
+        assert.ok(catalog?.publishBlocked || error?.nonRetryable, name);
+      }
+    });
+
+    it('treats a refusal through the proxy as final, but not one from the proxy itself', async () => {
+      const direct = async () => { throw failure('UND_ERR_CONNECT_TIMEOUT'); };
+      const refused = await run({ direct, proxied: async () => { throw Object.assign(new Error('HTTP 403'), { status: 403 }); } });
+      assert.match(refused.catalog.publishBlocked, /refused the download \(HTTP 403\)/);
+      const gateway = await run({ direct, proxied: async () => { throw Object.assign(new Error('Proxy CONNECT: HTTP/1.1 403 Forbidden'), { status: 403, proxyConnect: true }); } });
+      assert.match(gateway.error.message, /directly \(UND_ERR_CONNECT_TIMEOUT\) and through the proxy/);
+      assert.equal(gateway.error.nonRetryable, true);
+      assert.equal(gateway.error.preservableFetchFailure, true);
+      assert.match(gateway.error.cause.message, /Proxy CONNECT/);
+    });
+
+    it('keeps the direct failure when no proxy is configured', async () => {
+      const { error, proxyCalls } = await run({ direct: async () => { throw failure('ETIMEDOUT'); }, proxyAuth: null });
+      assert.equal(proxyCalls.length, 0);
+      assert.equal(error.cause.code, 'ETIMEDOUT');
+    });
+  });
+
   it('reads the stored catalog before downloading, so a Redis failure never spends a download', async () => {
     let downloads = 0;
     const fetchImpl = async () => { downloads++; return new Response(toCsv(PROFILED)); };
