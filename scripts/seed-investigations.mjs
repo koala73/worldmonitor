@@ -55,6 +55,9 @@ const SLA_WINDOW_MS = 72 * 3_600_000;
 const BRIER_HISTORY_WINDOW_MS = 180 * 86_400_000;
 const POLL_JITTER_SLACK_MS = 120_000;
 export const INTERNAL_CORRELATION_SENSOR_ID = 'wm-correlation-cards';
+const OPEN_INVESTIGATION_STATUSES = new Set([
+  'shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred',
+]);
 const CORRELATION_DOMAIN_BUCKETS = ['military', 'escalation', 'economic', 'disaster'];
 const CORRELATION_CANDIDATE_MIN_SCORE = 25;
 const CORRELATION_MAX_AGE_MS = 30 * 60_000;
@@ -121,7 +124,23 @@ async function readUpstashEnvelope(creds, key, maxAgeMs = 0, nowMs = Date.now())
   }
 }
 
-async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
+function correlationDomain(investigation) {
+  return String(investigation?.domain ?? '').trim().toLowerCase();
+}
+
+function openCorrelationDomains(investigations) {
+  const domains = new Set();
+  for (const inv of investigations) {
+    if (inv?.sensorId !== INTERNAL_CORRELATION_SENSOR_ID || !OPEN_INVESTIGATION_STATUSES.has(inv.status)) continue;
+    const domain = correlationDomain(inv);
+    // Keep the full check for unknown domains without assigning them a health verdict.
+    if (!CORRELATION_DOMAIN_BUCKETS.includes(domain)) return CORRELATION_DOMAIN_BUCKETS;
+    domains.add(domain);
+  }
+  return CORRELATION_DOMAIN_BUCKETS.filter((domain) => domains.has(domain));
+}
+
+async function assessCorrelationDomainInputsHealth(domains, creds, nowMs, deps = {}) {
   if (deps.domainInputsHealthy !== undefined) {
     if (typeof deps.domainInputsHealthy === 'boolean') {
       return Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, deps.domainInputsHealthy]));
@@ -133,14 +152,8 @@ async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
   const failClosed = Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, false]));
   if (!creds) return failClosed;
 
-  const uniqueKeys = [
-    ...new Set(
-      Object.values(CORRELATION_DOMAIN_INPUT_POLICIES)
-        .flat()
-        .flat()
-        .map(([k]) => k),
-    ),
-  ];
+  const groups = domains.flatMap((domain) => CORRELATION_DOMAIN_INPUT_POLICIES[domain]);
+  const uniqueKeys = [...new Set(groups.flat().map(([key]) => key))];
   try {
     const pipeline = typeof deps.redisPipeline === 'function' ? deps.redisPipeline : defaultRedisPipeline;
     const resp = await pipeline(uniqueKeys.map((k) => ['GET', k]));
@@ -172,9 +185,8 @@ async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
       return true;
     };
     const result = {};
-    for (const domain of CORRELATION_DOMAIN_BUCKETS) {
-      const groups = CORRELATION_DOMAIN_INPUT_POLICIES[domain] ?? [];
-      result[domain] = groups.every((alternatives) =>
+    for (const domain of domains) {
+      result[domain] = CORRELATION_DOMAIN_INPUT_POLICIES[domain].every((alternatives) =>
         alternatives.some(([key, maxAgeMin]) => isInputKeyFresh(key, maxAgeMin)),
       );
     }
@@ -461,7 +473,7 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, domai
     || Array.isArray(correlationPayload.items);
   if (!hasHealthyContainer) return null;
 
-  const invDomain = String(investigation?.domain ?? '').trim().toLowerCase();
+  const invDomain = correlationDomain(investigation);
   const domainHealthy = domainInputsHealthy?.[invDomain] === true;
   const conditionLower = String(investigation?.tripwireCondition ?? '').toLowerCase();
   const metricMatch = conditionLower.match(/\b(corr_[a-z0-9_]+)\b/);
@@ -863,13 +875,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   ]);
 
   const investigations = [...(convexState.investigations ?? [])];
-  const hasOpenCorrelationInvestigation = investigations.some((inv) => (
-    inv
-    && inv.sensorId === INTERNAL_CORRELATION_SENSOR_ID
-    && ['shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred'].includes(inv.status)
-  ));
-  const correlationDomainInputsHealthy = hasOpenCorrelationInvestigation
-    ? await assessCorrelationDomainInputsHealth(creds, nowMs, deps)
+  const domains = openCorrelationDomains(investigations);
+  const correlationDomainInputsHealthy = domains.length
+    ? await assessCorrelationDomainInputsHealth(domains, creds, nowMs, deps)
     : undefined;
   const rawSensors = [...(convexState.sensors ?? [])];
   const brierRecords = [...(convexState.recentBrierRecords ?? [])];
@@ -961,7 +969,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       continue;
     }
 
-    if (!['shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred'].includes(inv.status)) {
+    if (!OPEN_INVESTIGATION_STATUSES.has(inv.status)) {
       continue;
     }
     const sensorId = inv.sensorId;

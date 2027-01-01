@@ -62,6 +62,7 @@ const HOSTED_CLIENT_CALLBACKS = {
   'Glama connectors': 'https://glama.ai/api/app/mcp/oauth/callback',
   'Glama Inspector': 'https://glama.ai/mcp/inspector/oauth/callback',
   'Meta Muse': 'https://agent.meta.ai/api/hatch/oauth/callback',
+  'Viktor': 'https://api.viktor.com/api/mcp/callback',
 };
 
 // Gemini Connected Apps and Gemini custom apps: Google publishes six
@@ -136,6 +137,7 @@ const REJECTED = {
   'Google callback lookalike host': 'https://oauth-redirect.googleusercontent.com.evil.example/r/abc',
   'Google callback prefix host': 'https://oauth-redirect-staging.googleusercontent.com/r/abc',
   'muse.ai (Muse never sends the redirect target)': 'https://muse.ai/api/hatch/oauth/callback',
+  'Viktor web app host (Viktor registers only the api. callback)': 'https://app.viktor.com/api/mcp/callback',
   'extra query': 'https://claude.ai/api/mcp/auth_callback?next=https://evil.example',
   'fragment': 'https://claude.ai/api/mcp/auth_callback#x',
   'sibling path under an allowed callback': 'https://claude.ai/api/mcp/auth_callback/../evil',

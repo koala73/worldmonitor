@@ -17,6 +17,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import agentPolicy from '../shared/agent-request-policy.json' with { type: 'json' };
+import { CORPUS_EDGE_CACHE_CONTROL, DASHBOARD_EDGE_CACHE_CONTROL } from './helpers/edge-cache-control.mjs';
 
 const LIVE = process.env.LIVE_API_CACHE_TESTS === '1';
 const API_BASE = stripTrailingSlash(process.env.WM_LIVE_API_BASE_URL || 'https://api.worldmonitor.app');
@@ -24,8 +25,6 @@ const WEB_BASE = stripTrailingSlash(process.env.WM_LIVE_WEB_BASE_URL || 'https:/
 // The corpus cache rule is scoped to the www document host; apex only 301s here.
 const WWW_BASE = stripTrailingSlash(process.env.WM_LIVE_WWW_BASE_URL || 'https://www.worldmonitor.app');
 const FAKE_WM_KEY = 'wm_0000000000000000000000000000000000000000';
-/** The shared edge TTL vercel.json advertises on every corpus family. */
-const CORPUS_EDGE_CACHE_CONTROL = 'public, s-maxage=600, stale-while-revalidate=60';
 // One always-present corpus document. Any family member would do; a country page
 // is the shape AI crawlers and Googlebot fetch most.
 const CORPUS_DOCUMENT_URL = `${WWW_BASE}/countries/iran/`;
@@ -818,16 +817,16 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     const guardHint = 'the guarded "WWW corpus HTML" rule does not own this URL yet: run'
       + ' `node scripts/cloudflare-cache-rule.mjs --apply` (it retires the unguarded "WWW entry HTML" rule)'
       + ' before this probe may continue';
-    for (const [url, name] of [
-      [`${WWW_BASE}/`, 'homepage'],
-      [`${WWW_BASE}/dashboard`, 'dashboard entry'],
+    for (const [url, name, edgeCacheControl] of [
+      [`${WWW_BASE}/`, 'homepage', CORPUS_EDGE_CACHE_CONTROL],
+      [`${WWW_BASE}/dashboard`, 'dashboard entry', DASHBOARD_EDGE_CACHE_CONTROL],
     ]) {
       const { resp } = await waitForCloudflareHit(url, name);
       assert.match(resp.headers.get('content-type') || '', /text\/html/, `${name}: the stored representation must be the HTML shell`);
       assert.equal(
         resp.headers.get('cdn-cache-control'),
-        CORPUS_EDGE_CACHE_CONTROL,
-        `${name} must advertise the 600s shared TTL the cache rule honours`,
+        edgeCacheControl,
+        `${name} must advertise the shared TTL the cache rule honours`,
       );
 
       const canary = await fetchText(url, { headers: { RSC: '1' } });

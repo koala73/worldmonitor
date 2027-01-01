@@ -68,7 +68,7 @@ function setup(run: Run) {
     }
     if (url.hostname === 'api.telegram.org') {
       sends.push(JSON.parse(String(init?.body)).chat_id);
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
     }
     unmodelled.add(`${init?.method ?? 'GET'} ${url.hostname}${url.pathname}`);
     return new Response(JSON.stringify({ result: null }), { status: 200 });
@@ -108,15 +108,19 @@ function report(result: Awaited<ReturnType<typeof exploreInterleavings>>) {
   return `${result.violation.message}\nafter ${result.runs} runs, in this order:\n  ${result.violation.trace.join('\n  ')}`;
 }
 
-const saved = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, log: console.log, warn: console.warn, error: console.error };
+const saved = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, dateNow: Date.now, log: console.log, warn: console.warn, error: console.error };
 
 describe('notification relay dedup claims against failed requests', () => {
   before(() => {
+    // Time stands still, so replaying an order sends the same timestamps.
+    const startedAt = saved.dateNow();
     globalThis.setTimeout = ((fn: () => void) => saved.setTimeout(fn, 0)) as typeof setTimeout;
+    Date.now = () => startedAt;
     console.log = console.warn = console.error = () => {};
   });
   after(() => {
     Object.assign(globalThis, { fetch: saved.fetch, setTimeout: saved.setTimeout });
+    Date.now = saved.dateNow;
     Object.assign(console, { log: saved.log, warn: saved.warn, error: saved.error });
   });
 

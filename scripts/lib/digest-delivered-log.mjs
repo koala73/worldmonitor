@@ -18,7 +18,7 @@
  * without a key migration.
  *
  * Value shape (minimal):
- *   { sentAt: <epochMs>, sourceCount: <int>, severity: <tier> }
+ *   { sentAt: <epochMs>, sourceCount: <int>, severity: <tier>, headline?: <string> }
  *
  * U5's cooldown evaluator reads sentAt for the floor check and
  * (sourceCount, severity) for the evolution-bypass decisions. Adding
@@ -31,19 +31,10 @@
  * stopped working. See `per-item-cache-cliff-masks-upstream-regression`
  * for the canonical incident pattern (different feed; same mechanism).
  *
- * Idempotency:
- *   We use SET NX EX in JSON-body pipeline form (`feedback_upstash_rest
- *   _set_ex_path_not_query`). The boolean response distinguishes
- *   "wrote new key" (`'OK'`) from "key already existed, NX prevented
- *   overwrite" (`null`). We trust the response and never write-then-
- *   reread (`feedback_upstash_write_reread_race_in_handler`).
- *
- * Tri-state writer return: `{ written, conflicts, errors }` per
- * `skill_caller_narrows_partial_result_type_drops_failure_counters`.
- * The send-loop caller MUST early-return on `errors > 0` BEFORE any
- * subsequent stamp/log — letting the story re-air to that channel on
- * the next tick is preferable to false-suppressing it. `conflicts > 0`
- * is benign idempotent re-write; log INFO not WARN.
+ * Every successful send refreshes the cooldown row and its TTL with SET EX.
+ * SET NX would leave the original timestamp in place after a re-air.
+ * A failed pipeline counts as one error per submitted command. The caller
+ * tracks channel delivery independently from these cooldown writes.
  *
  * Failure-mode trade-off (operator-facing): if Resend returns 200 but
  * THIS writer fails afterwards, the story re-airs to that channel on
@@ -121,12 +112,8 @@ export function computeTtlSecondsWithJitter(randomFn = Math.random) {
 }
 
 /**
- * Write one delivered-log entry. Idempotent via SET NX EX.
- *
- * Returns tri-state counts. Caller MUST inspect `errors > 0` and skip
- * any subsequent "delivered" stamp / log when set — allowing the story
- * to re-air on the next tick. See module docblock for the full failure-
- * mode rationale.
+ * Prepare one SET before batching. Invalid keys or timestamps throw so
+ * the caller can report that cluster and still submit the others.
  *
  * @param {object} args
  * @param {string} args.userId
@@ -134,18 +121,13 @@ export function computeTtlSecondsWithJitter(randomFn = Math.random) {
  * @param {string} args.ruleId
  * @param {string} args.clusterId — BriefStory.clusterId (rep hash)
  * @param {number} args.sentAt — epoch ms (Date.now()) at write time
- * @param {number} args.sourceCount — BriefStory.sources?.length ?? 1
+ * @param {number} args.sourceCount — distinct publisher families
  * @param {string} args.severity — BriefStory.threatLevel tier
- * @param {object} [args.deps]
- * @param {typeof defaultRedisPipeline} [args.deps.redisPipeline]
- * @param {() => number} [args.deps.randomFn]
- * @returns {Promise<{ written: number, conflicts: number, errors: number, key: string }>}
- *   `key` is the canonical key shape — useful to logs and tests; never
- *   used as a side-channel for the tri-state contract.
- * @throws if any key component is empty or `channel` is unknown. Thrown
- *   BEFORE the Upstash call — malformed keys never reach the wire.
+ * @param {string} [args.headline]
+ * @param {() => number} [randomFn]
+ * @returns {string[]}
  */
-export async function writeDeliveredEntry(args) {
+export function buildDeliveredCommand(args, randomFn = Math.random) {
   const {
     userId,
     channel,
@@ -154,27 +136,13 @@ export async function writeDeliveredEntry(args) {
     sentAt,
     sourceCount,
     severity,
-    // Greptile PR #3617 P2 — `headline` (optional) lets U5's cooldown
-    // evaluator drive the EVOLUTION_NEW_FACT bypass via simple string
-    // comparison against the prior delivery. Sprint 1 ships this as
-    // a stub (string-equality on the canonical headline); Sprint 3's
-    // full classifier replaces with an LLM-driven fact-diff. Storing
-    // headline here is forward-compatible — older readers ignore the
-    // field; the contract surface is the JSON shape, not the schema.
     headline,
-    deps = {},
   } = args ?? {};
 
-  // Throws on bad input — caller's responsibility to pre-validate.
-  // Throwing here (vs returning {errors: 1}) is intentional: a bad
-  // userId/clusterId is a programmer error, not a transient upstream
-  // failure, and we want the cron's existing try/catch to surface the
-  // stack trace. Network/Upstash failures DO return `errors: 1` — see
-  // the catch arm below.
   const key = buildDeliveredLogKey({ userId, channel, ruleId, clusterId });
   if (!Number.isFinite(sentAt) || sentAt <= 0) {
     throw new Error(
-      `writeDeliveredEntry: sentAt must be a positive epoch-ms number; got ${JSON.stringify(sentAt)}`,
+      `buildDeliveredCommand: sentAt must be a positive epoch-ms number; got ${JSON.stringify(sentAt)}`,
     );
   }
   // sourceCount + severity are persisted but not key components — bad
@@ -204,58 +172,35 @@ export async function writeDeliveredEntry(args) {
   };
   if (safeHeadline !== null) valueShape.headline = safeHeadline;
   const value = JSON.stringify(valueShape);
-  const ttl = computeTtlSecondsWithJitter(deps.randomFn);
-  const pipeline = deps.redisPipeline ?? defaultRedisPipeline;
+  const ttl = computeTtlSecondsWithJitter(randomFn);
+  return ['SET', key, value, 'EX', String(ttl)];
+}
 
-  let result;
+/**
+ * Submit one successful channel's commands in story order. Match replies
+ * against commands so a truncated response still accounts for every key.
+ *
+ * @param {string[][]} commands
+ * @param {typeof defaultRedisPipeline} [pipeline]
+ */
+export async function writeDeliveredCommands(commands, pipeline = defaultRedisPipeline) {
+  if (commands.length === 0) return [];
+  let replies;
   try {
-    // Codex PR #3617 round-4 P1 — SET (overwrite) semantics, NOT SET NX.
-    //
-    // Pre-fix used NX so the row "stuck" to its first value forever
-    // (within the 30d±jitter TTL). After a high-event re-air was
-    // ALLOWED at 19h post-floor, the Redis row still pointed to T0 —
-    // so the next re-air at 20h read lastDeliveredAt=T0 and saw "20h
-    // beyond 18h floor → allow", instead of "1h since last delivery
-    // → suppress". Production shadow telemetry diverged from U6
-    // replay (which correctly updates synthetic state on allow), and
-    // Sprint 2 enforce-mode would have inherited the divergence as
-    // under-suppression of high-rate clusters.
-    //
-    // Refresh semantics: every successful send overwrites the row
-    // with the new {sentAt, sourceCount, severity}. The same-tick
-    // double-write idempotency that NX provided was a non-concern
-    // (the second write has the same value structurally), so SET is
-    // strictly correct + simpler. The TTL is re-applied on each
-    // write (per-key jitter recomputed) so a cluster that re-airs
-    // every few days never permanently expires.
-    result = await pipeline([['SET', key, value, 'EX', String(ttl)]]);
-  } catch (err) {
-    // defaultRedisPipeline catches its own throws and returns null. If
-    // a custom-injected pipeline DOES throw (test mock, future helper),
-    // surface as `errors: 1` so the caller's gate still fires. The
-    // failure mode is identical to a 5xx — story re-airs next tick.
-    return { written: 0, conflicts: 0, errors: 1, key };
+    replies = await pipeline(commands);
+  } catch {
+    replies = null;
   }
 
-  // pipeline returned null = creds missing OR HTTP non-2xx OR fetch
-  // threw. Treat as error: caller short-circuits stamp/log.
-  if (result == null || !Array.isArray(result) || result.length === 0) {
+  return commands.map(([, key], index) => {
+    const cell = Array.isArray(replies) ? replies[index] : null;
+    // SET EX always returns OK, including overwrites. Keep conflicts at zero
+    // for the existing delivery summary.
+    if (cell && typeof cell === 'object' && !('error' in cell) && cell.result === 'OK') {
+      return { written: 1, conflicts: 0, errors: 0, key };
+    }
     return { written: 0, conflicts: 0, errors: 1, key };
-  }
-  const cell = result[0];
-  if (cell && typeof cell === 'object' && 'error' in cell) {
-    return { written: 0, conflicts: 0, errors: 1, key };
-  }
-  // Upstash pipeline cells: { result: 'OK' } on every successful SET
-  // (whether new or overwrite). Anything else is an upstream surprise —
-  // count as error so the cron does not silently mark the story stamped.
-  // The `conflicts` counter is preserved at 0 in the return shape for
-  // back-compat with the U4 aggregator and existing call sites; under
-  // SET semantics it can never increment (every successful write IS a
-  // write, never an idempotent no-op).
-  const cellResult = cell?.result;
-  if (cellResult === 'OK') return { written: 1, conflicts: 0, errors: 0, key };
-  return { written: 0, conflicts: 0, errors: 1, key };
+  });
 }
 
 /**

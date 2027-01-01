@@ -38,9 +38,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: npm
 
-      - run: npm ci --ignore-scripts
+      # 72 runs a day: the shared node_modules cache restores in about 10 s,
+      # where the uncached `npm ci` took about 20 s of a 78 s job. This job
+      # runs only from main, so it restores only caches main saved.
+      - uses: ./.github/actions/install-root-deps
 
       - name: Record the reference feeds
         env:

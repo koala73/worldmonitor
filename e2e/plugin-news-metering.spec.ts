@@ -1048,7 +1048,16 @@ for (const mobile of [false, true]) {
         await holdGlobeMovementUntilInput(page, gesture === 'wheel' ? 'wheel' : 'pointerdown');
         const pending = action('apply_news_view', { renderer: 'globe', source: 'Unapplied publisher', map_latitude: -20, map_longitude: 50, map_zoom: 8, map_layers: [] });
         await expect.poll(() => frame.locator('body').evaluate(() => Boolean((window as unknown as { __newsCamera?: { viewportTarget?: object } }).__newsCamera?.viewportTarget))).toBe(true);
-        const bounds = await frame.locator('#mapContainer canvas').first().boundingBox();
+        // focus_news_article smooth-scrolls the article row into view, which can scroll the host page and the view document.
+        // Measure the canvas only after its on-screen position settles, or the gesture lands on the news panels.
+        const canvas = frame.locator('#mapContainer canvas').first();
+        await expect.poll(async () => {
+          const first = await canvas.boundingBox();
+          if (!first) return false;
+          await page.waitForTimeout(150);
+          return JSON.stringify(first) === JSON.stringify(await canvas.boundingBox());
+        }).toBe(true);
+        const bounds = await canvas.boundingBox();
         expect(bounds).not.toBeNull();
         await page.mouse.move(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
         if (gesture === 'wheel') await page.mouse.wheel(0, -400);
@@ -1889,10 +1898,15 @@ test('direct news Zoom and Reset publish the settled camera without another view
 });
 
 test('host resize preserves a newer category refusal after a superseded human observation', async ({ page }, info) => {
+  // Focusing the article scrolls it into view. Fit the host's iframe so that
+  // smooth scrolling cannot move the Zoom In button during Playwright's click.
+  await page.setViewportSize({ width: 1280, height: 1200 });
   await useSvgNewsMap(page);
   const host = await installNewsHost(page, false, true, false, true, false, {}, true);
   const frame = page.frameLocator('iframe');
   await expect(frame.locator('#panelsGrid')).toContainText('Controlled earthquake report in Japan');
+  const hostScrollRange = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  expect(hostScrollRange, 'the host must fit the iframe without scrolling the zoom controls').toBe(0);
   expect((await newsAction(page, 'focus_news_article', { link: 'https://example.com/news' })).isError).not.toBe(true);
   const selected = host.contexts.at(-1)?.latestInteraction;
   const callsBefore = host.calls.length;
@@ -1910,7 +1924,9 @@ test('host resize preserves a newer category refusal after a superseded human ob
       finally { finish(); }
     };
   });
-  await frame.locator('[data-action="zoom-in"]').click();
+  // focus_news_article smooth-scrolls the selected row to the centre, which can move the
+  // zoom control between a mouse click's down and up. Enter activates it once, wherever it is.
+  await frame.locator('[data-action="zoom-in"]').press('Enter');
   await expect.poll(() => frame.locator('body').evaluate(() => Boolean((window as unknown as RendererProbeWindow & { __observerEntered?: boolean }).__observerEntered))).toBe(true);
   const refusal = await newsAction(page, 'apply_news_view', { category: 'missing', source: 'Unapplied publisher' });
   const expected = { applied: false, reason: 'unknown_category', requestedCategory: 'missing', latestInteraction: selected };
@@ -1931,7 +1947,7 @@ test('host resize preserves a newer category refusal after a superseded human ob
   const contextBeforeResize = host.contexts.at(-1);
   const beforeResize = host.contexts.length;
   expect(contextBeforeResize).toMatchObject(expected);
-  await page.setViewportSize({ width: 1111, height: 820 });
+  await page.setViewportSize({ width: 1111, height: 1200 });
   const widthAfter = await frame.locator('body').evaluate(async () => {
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     return innerWidth;

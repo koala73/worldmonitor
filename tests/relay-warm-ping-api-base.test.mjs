@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const relaySrc = readFileSync(resolve(root, 'scripts/ais-relay.cjs'), 'utf-8');
 const require = createRequire(import.meta.url);
 const classifyLib = require('../scripts/lib/classify-digest-request.cjs');
-const { resolveClassifyApiBase } = classifyLib;
+const { relayApiLoopSkipReason, resolveClassifyApiBase } = classifyLib;
 
 const WARM_PINGS = [
   ['SERVICE_STATUSES_RPC_URL', '/api/infrastructure/v1/list-service-statuses'],
@@ -44,6 +44,38 @@ describe('relay warm-ping API base', () => {
   it('resolver uses API_BASE_URL and falls back to production', () => {
     assert.equal(resolveClassifyApiBase({ API_BASE_URL: 'http://worldmonitor:8080/' }), 'http://worldmonitor:8080');
     assert.equal(resolveClassifyApiBase({}), 'https://api.worldmonitor.app');
+  });
+});
+
+// A relay copy with neither API_BASE_URL nor WORLDMONITOR_RELAY_KEY sent only
+// 401s to production: 11,782 of them in a 25-minute window on 2026-12-24.
+describe('relay API loops that can only 401', () => {
+  it('are skipped only when the base is production and there is no relay key', () => {
+    assert.match(relayApiLoopSkipReason({}), /WORLDMONITOR_RELAY_KEY is not set/);
+    assert.match(relayApiLoopSkipReason({ WORLDMONITOR_RELAY_KEY: '  ' }), /API_BASE_URL/);
+    assert.equal(relayApiLoopSkipReason({ WORLDMONITOR_RELAY_KEY: 'k' }), null);
+    assert.equal(relayApiLoopSkipReason({ API_BASE_URL: 'http://worldmonitor:8080' }), null);
+    assert.equal(relayApiLoopSkipReason({ API_BASE_URL: 'https://api.worldmonitor.app/' }) === null, false);
+  });
+
+  const functionBody = (fn) => {
+    const start = relaySrc.search(new RegExp(`(?:async )?function ${fn}\\([^)]*\\) \\{`));
+    assert.ok(start >= 0, `${fn} not found`);
+    return relaySrc.slice(start, relaySrc.indexOf('\n}\n', start));
+  };
+
+  for (const fn of ['startDigestWarmLoop', 'startServiceStatusesSeedLoop', 'startCiiWarmPingLoop', 'startChokepointWarmPingLoop', 'startCableHealthWarmPingLoop', 'startDigestBuildWatch']) {
+    it(`${fn} returns before starting when the relay would only 401`, () => {
+      assert.match(functionBody(fn).split('\n').slice(1, 6).join('\n'), /if \(RELAY_API_LOOP_SKIP_REASON\) \{\n[^\n]*\n\s+return;/);
+    });
+  }
+
+  it('keeps the Classify cycle (Saudi Civil Defense alerts need only Redis) and skips its digest reads', () => {
+    assert.doesNotMatch(functionBody('startClassifySeedLoop'), /if \(RELAY_API_LOOP_SKIP_REASON\) \{/);
+    assert.match(functionBody('seedClassify'), /publishSaudiCivilDefenseAlerts/);
+    const perVariant = functionBody('seedClassifyForVariant').split('\n');
+    assert.match(perVariant.slice(1, 4).join('\n'), /if \(RELAY_API_LOOP_SKIP_REASON\) return \{[^}]*fetchFailed: true \};/);
+    assert.ok(perVariant.findIndex((line) => line.includes('RELAY_API_LOOP_SKIP_REASON')) < perVariant.findIndex((line) => line.includes('buildClassifyDigestUrl')));
   });
 });
 

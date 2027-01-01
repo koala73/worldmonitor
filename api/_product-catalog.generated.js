@@ -51,7 +51,7 @@ export const PUBLIC_PRODUCT_FACTS = {
       "tierGroup": "pro",
       "billingPeriod": "annual",
       "billingDuration": "P1Y",
-      "price": 359.99,
+      "price": 239,
       "priceCurrency": "USD",
       "availability": "https://schema.org/InStock",
       "url": "https://www.worldmonitor.app/pro#pricing",
@@ -176,18 +176,18 @@ export const PUBLIC_PRODUCT_FACTS = {
   ],
   "heroProofStats": {
     "mapLayers": 63,
-    "feeds": 989,
-    "providers": 1400,
+    "feeds": 1190,
+    "providers": 1602,
     "alertOrigins": 5
   },
   "depthProofStats": {
     "mapLayers": 63,
-    "feeds": 989,
-    "providers": 1400,
+    "feeds": 1190,
+    "providers": 1602,
     "alertOrigins": 5,
     "chokepoints": 13,
     "instabilityCountries": 31,
-    "resilienceRanked": 170,
+    "resilienceRanked": 167,
     "submarineCables": 98,
     "pipelinesLng": 159,
     "aiDatacenters": 469,
@@ -198,7 +198,7 @@ export const PUBLIC_PRODUCT_FACTS = {
     "languages": 28
   },
   "resilienceCoverage": {
-    "ranked": 170,
+    "ranked": 167,
     "universe": 196
   }
 };
@@ -466,7 +466,7 @@ export const PUBLIC_TIER_GROUPS = [
 
 export const FALLBACK_PRICES = {
   "pdt_0Nbtt71uObulf7fGXhQup": 3999,
-  "pdt_0NbttMIfjLWC10jHQWYgJ": 35999,
+  "pdt_0NbttMIfjLWC10jHQWYgJ": 23900,
   "pdt_0NjyFDbhURh2oROgPIU3G": 4999,
   "pdt_0Nk072fxPUcHWivZRtlQW": 44999,
   "pdt_0NbttVmG1SERrxhygbbUq": 9999,

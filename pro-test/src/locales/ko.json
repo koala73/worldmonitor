@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "월 $39.99",
-    "priceAnnual": "연 $359.99",
-    "annualSavingsNote": "3개월 무료"
+    "priceAnnual": "연 ${{price}}"
   },
   "proShowcase": {
     "proTier": "PRO 티어",
@@ -240,6 +239,16 @@
     "ogDescription": "물어보고, 구독하고, 구축하세요. WM Analyst 채팅(매일, 하루 2회 또는 주간 AI 요약), 커스텀 위젯 빌더, Claude/GPT용 MCP — 하나의 계정으로 모든 라이브 서비스 통합."
   },
   "pricing": {
+    "review": {
+      "title": "요금제 확인",
+      "compare": "요금제 비교",
+      "unavailable": "이 요금제 또는 결제 주기를 이용할 수 없습니다. 계속하려면 요금제를 선택하세요.",
+      "billing": "결제 주기",
+      "included": "포함된 기능",
+      "continue": "결제 진행",
+      "total": "결제 전에 세금, 할인 및 최종 금액을 확인하세요.",
+      "renewal": "자동으로 갱신됩니다."
+    },
     "suffixForever": "영구적으로",
     "suffixTailored": "당신을 위해 맞춤화됨",
     "suffixPerMonth": "/월",
@@ -250,7 +259,9 @@
     "headerSubtitle": "실시간 모니터링부터 완벽한 인텔리전스 인프라까지. 당신의 미션에 맞는 요금제를 선택하세요.",
     "billingMonthly": "월간",
     "billingAnnual": "연간",
-    "saveAnnual": "25% 절약",
+    "copyPlanLink": "요금제 링크 복사",
+    "linkCopied": "링크를 복사했습니다",
+    "saveAnnual": "{{percent}}% 절약",
     "mostPopular": "가장 인기있음",
     "promoCodeNote": "프로모 코드가 있으신가요? 결제 시 입력하세요.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "빌더 & AI 에이전트용",
       "title": "자신의 스택에서 World Monitor를 기반으로 구축하려면 어떻게 하나요?",
-      "sub": "지도의 모든 것은 API로도 사용 가능합니다. MCP를 통해 Claude에 {{mcpTools}}개의 라이브 도구로 연결하거나, 어디서나 REST 엔드포인트를 호출하거나, Python, Ruby, Go, JavaScript용 네이티브 클라이언트를 설치하세요. 코드가 학습 데이터 기억 대신 라이브 데이터로 조사합니다. 무료 계정은 하루 최대 5회의 캐시된 MCP 호출을 받습니다. Pro는 한도를 높이고 라이브 데이터 도구를 열어 주며, ${{proMonthlyPrice}}/월부터 시작합니다.",
+      "sub": "Claude를 MCP 도구 {{mcpTools}}개에 연결하세요. 개인 연구에는 Pro를, 고객이나 회사를 위한 업무에는 Pro Business를 선택하세요. 무료 계정은 하루 최대 5회의 캐시된 MCP 호출을 받습니다. Pro는 한도를 높이고 라이브 데이터 도구를 열어 주며, ${{proMonthlyPrice}}/월부터 시작합니다.",
       "b1": "{{mcpTools}}개 MCP 도구 — 위험 점수, 병목 지점, 분쟁, 시장, 상황 보고",
       "b2": "문서화된 REST API — OpenAPI 3.1 스펙 1개, 키 1개",
       "b3": "npm, PyPI, RubyGems 및 Go의 공식 SDK — 종속성 없음, MCP 우선",
@@ -579,7 +590,7 @@
       "termQuery": "우리의 홍해 노출이 이번 주에 악화되고 있나요?",
       "termAnswer": "주간 통과 수 감소; 전쟁 위험 등급 상향; 지난 48시간 동안 2개의 밀도 이상.",
       "termDocs": "전체 도구 참고 자료 보기 →",
-      "promise": "하나의 키. MCP 도구. 완전한 REST API. 언어별 네이티브 클라이언트.",
+      "promise": "REST 및 SDK 호출용 API 키는 API Starter부터 제공됩니다.",
       "resources": {
         "title": "진입점 선택",
         "briefing": "에이전트 브리핑",
@@ -607,7 +618,6 @@
       "proF4": "Claude, ChatGPT 및 AI 클라이언트용 MCP 액세스(일일 라이브 호출 50회) + 데스크톱 키 2개",
       "proF5": "자신만의 패널을 위한 커스텀 위젯 빌더",
       "cta": "요금제 및 가격 확인",
-      "note": "$39.99/월부터 · 연간 결제 시 3개월 무료",
       "disclaimer": "World Monitor는 정보 제공만을 목적으로 하며 금융, 투자, 법률, 보안 또는 안전에 관한 조언에 해당하지 않습니다. 보시는 내용을 검증하시고, 오류로 인해 손실이나 피해가 발생할 수 있는 결정을 내리기 전에 자격을 갖춘 전문가와 상담하시기 바랍니다."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "모니터링하는 소스"
+  },
+  "heroPreview": {
+    "tablistLabel": "인텔리전스 영역 미리보기",
+    "tabAll": "모든 신호",
+    "tabMarkets": "시장 & 경제",
+    "tabGeo": "지정학",
+    "tabCyber": "사이버 & 인프라",
+    "analystTag": "분석가 채팅",
+    "digestsTag": "브리핑 & 알림",
+    "mapBadge": "세계",
+    "mapAriaLabel": "주식, 거시, 지정학, 사이버 인프라를 아우르는 글로벌 멀티도메인 신호 맵",
+    "legendMacro": "경제",
+    "legendGeo": "지정학",
+    "legendCyber": "사이버보안",
+    "allPrompt": "금리와 아시아 공급망이 반도체에 어떻게 가격을 책정하고 있나?",
+    "allTag": "크로스도메인",
+    "allVerdictLabel": "건설적",
+    "allVerdict": "금리 인하가 반도체 지지; APAC 해운 리스크 안정적",
+    "marketsPrompt": "금리 인하 시 가장 큰 상승여력이 있는 글로벌 주식은?",
+    "marketsTag": "주식 & 금리",
+    "marketsVerdictLabel": "긍정적",
+    "marketsVerdict": "미국 & EU 기술주가 10년물 11bp 하락으로 실적 상향 선도",
+    "geoPrompt": "이번 주 해운 및 국경 리스크가 어디로 이동하고 있나?",
+    "geoTag": "해운 & 리스크",
+    "geoVerdictLabel": "모니터링",
+    "geoVerdict": "홍해 우회 안정적; 남중국해 순찰 12% 증가",
+    "cyberPrompt": "EU 에너지나 클라우드 인프라를 겨냥한 중요 위협이 있나?",
+    "cyberTag": "사이버 & 케이블",
+    "cyberVerdictLabel": "공지",
+    "cyberVerdict": "2건의 활성 ICS 패치 플래그됨; 해저 케이블 경로 정상",
+    "kpiSemis": "반도체",
+    "kpiYield": "10년물 미국채",
+    "kpiCorridor": "공급 경로",
+    "kpiTechUpside": "분석가 상승 전망",
+    "kpiUsCpi": "미국 인플레이션",
+    "kpiMarketBreadth": "시장 폭",
+    "kpiRedSea": "홍해 통항",
+    "kpiIncidents": "경로 사건",
+    "kpiTaiwanRisk": "대만 리스크",
+    "kpiCriticalCves": "중요 CVE",
+    "kpiSubseaCables": "해저 케이블",
+    "kpiCloudUptime": "EU 그리드 상태",
+    "sourced": "출처",
+    "briefBadge": "07:00 브리핑",
+    "briefTitle": "관심 목록 기준 순위",
+    "briefDaily": "일일",
+    "briefMarkets": "반도체가 약한 CPI로 주도; NVDA 목표가 상향",
+    "briefMacro": "ECB 현상유지; 스왑 곡선 6월 인하 반영",
+    "briefCyber": "EU 에너지 그리드 전역의 중요 ICS 공지",
+    "customWidgets": "맞춤 패널",
+    "oneApiKey": "하나의 키"
   }
 }

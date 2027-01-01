@@ -639,8 +639,9 @@ export function updateTrendingConfig(update: Partial<TrendingConfig>): TrendingC
 }
 
 export function suppressTrendingTerm(term: string): TrendingConfig {
-  const config = readConfig();
-  const blocked = new Set(config.blockedTerms);
+  const known = readConfig().blockedTerms;
+  cachedConfig = null; // Another window may have muted a term since this one read the list.
+  const blocked = new Set([...known, ...readConfig().blockedTerms]);
   blocked.add(toTermKey(term));
   return updateTrendingConfig({ blockedTerms: Array.from(blocked) });
 }

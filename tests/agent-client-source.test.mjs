@@ -18,9 +18,11 @@ import {
   classifyAgentClientHints,
   isChatGptRedirectHost,
   loadAgentRef,
+  mcpGrantClientName,
   mcpGrantClientSource,
   mcpGrantName,
   normalizeAgentRef,
+  normalizeMcpClientName,
   sanitizeClientName,
 } from '../shared/agent-client-source.js';
 import { isInternalSourceTag } from '../shared/referral-namespaces.ts';
@@ -72,10 +74,21 @@ describe('classifyAgentClient', () => {
       ['gemini-cli-mcp-client', 'gemini'],
       ['Grok', 'grok-bot'],
       ['grok-bot', 'grok-bot'],
+      ['Perplexity', 'perplexity'],
+      ['perplexity-ai', 'perplexity'],
       ['mcp-remote', 'other'],
       ['node', 'other'],
     ];
     for (const [hint, expected] of cases) assert.equal(classifyAgentClient(hint), expected, hint);
+  });
+
+  it('normalizes raw MCP client names while rejecting the Unknown Client placeholder', () => {
+    assert.equal(normalizeMcpClientName('  Hermes Agent\n\t '), 'Hermes Agent');
+    assert.equal(normalizeMcpClientName(UNKNOWN_CLIENT_NAME), null);
+    assert.equal(normalizeMcpClientName('unknown client'), null);
+    assert.equal(normalizeMcpClientName(''), null);
+    assert.equal(mcpGrantClientName(mcpGrantName('Hermes Agent')), 'Hermes Agent');
+    assert.equal(mcpGrantClientName(mcpGrantName('')), null);
   });
 
   it('returns null for no signal, so absence is never counted as other', () => {

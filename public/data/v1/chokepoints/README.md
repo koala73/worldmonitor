@@ -1,5 +1,7 @@
 # WorldMonitor chokepoint status, daily open dataset
 
+> **Frozen.** This is version 1.0.0. It is no longer updated: the disruption score stopped counting AIS congestion, a changed meaning, so new snapshots are published as version 2 at [`/data/v2/chokepoints/`](https://www.worldmonitor.app/data/v2/chokepoints/README.md). The files here stay online unchanged, and `index.json` lists the last date. The rest of this page describes version 1 as it was published.
+
 License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Use it, redistribute it, build on it, and credit WorldMonitor. See "License" below.
 
 One row per maritime chokepoint per UTC day. Each row holds the disruption score, the traffic-light status, the war-risk tier, and the counts and flags that WorldMonitor computes for that chokepoint. WorldMonitor computes every value in this dataset. Raw values from third-party feeds are withheld (see "Withheld fields").

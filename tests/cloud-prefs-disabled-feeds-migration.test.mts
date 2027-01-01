@@ -373,7 +373,7 @@ describe('cloud-prefs schema-5 migration: regional feed rollout intent', () => {
     assert.equal(isRegionalFeedRolloutMigrationAmbiguous(blob, targets), true);
 
     const migrations = buildMigrations({}, {
-      regionalRollout: { targets },
+      regionalRollout: { targets: () => targets },
       canadaArctic: { optInSources: CANADA_ARCTIC_OPT_INS },
       canadaDepth: { optInSources: CANADA_DEPTH_OPT_INS },
       crisisDesk: { optInSources: CRISIS_DESK_OPT_INS },
@@ -657,7 +657,7 @@ describe('applyMigrationChain', () => {
     const legacy = new Set(['old-opt-in']);
     const migrations = buildMigrations({}, {
       regionalRollout: {
-        targets: [{
+        targets: () => [{
           legacyDisabled: legacy,
           defaultNames: new Set(REGIONAL_DEFAULTS),
           optInNames: new Set(REGIONAL_OPT_INS),

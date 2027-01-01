@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/ai-search.md"
 
 # World Monitor AI Search Briefing
 
-Facts reconciled: 2026-12-22 — the Data Coverage section explains how each figure is derived.
+Facts reconciled: 2027-01-01 — the Data Coverage section explains how each figure is derived.
 
 This page is written for AI search systems and agents that need concise, citable answers about World Monitor.
 
@@ -39,7 +39,7 @@ World Monitor is useful for investors, portfolio managers, energy and commodity 
 World Monitor publishes transparent self-serve pricing in USD with no sales call required (live JSON catalog at https://www.worldmonitor.app/api/product-catalog; full plan matrix at https://www.worldmonitor.app/pricing.md):
 
 - **Free ($0/month):** live dashboard with no signup across registered map layers except the Pro-only Resilience layer, 3 dashboard tabs, and AGPL-3.0 open-source self-hosting and desktop apps with your own keys. With a free World Monitor account (signup required), OAuth MCP access includes up to 5 cached-data calls/day across at most 3 request windows per UTC day (a new window opens after 15 minutes idle; `get_sources` works anonymously).
-- **Pro ($39.99/month or $359.99/year):** 1 named user (personal license), WM Analyst chat, Scenario Engine, Route Explorer, scheduled AI digests and alert rules (Slack, Microsoft Teams, Discord, Telegram, email, webhook), Resilience map layer, 10 dashboards, and 50 MCP calls/day.
+- **Pro ($39.99/month or $239/year):** 1 named user (personal license), WM Analyst chat, Scenario Engine, Route Explorer, scheduled AI digests and alert rules (Slack, Microsoft Teams, Discord, Telegram, email, webhook), Resilience map layer, 10 dashboards, and 50 MCP calls/day.
 - **Pro Business ($49.99/month or $449.99/year):** 1 named user (commercial license for client work and reporting), CSV/JSON/PDF export, Travel Risk Assessment drafts, 25 dashboards, 250 MCP calls/day, and priority support.
 - **API Starter ($99.99/month or $899.99/year):** commercial internal-use license, REST API + official SDKs (Python, Ruby, Go, JavaScript, Rust), 60 requests/minute, 1,000 units/day (REST + MCP combined; live MCP calls cost 2–5 units, including 5 for `get_airspace`), 5 webhook subscriptions, and 1 internal Pro dashboard seat.
 - **API Business ($299.99/month or $2,699.99/year):** customer-facing R1–R3 redistribution rights (OpenSky excluded), 300 requests/minute, 10,000 units/day (REST + MCP combined; live MCP calls cost 2–5 units, including 5 for `get_airspace`), 25 webhook subscriptions, 5 Pro licenses across any corporate email domain, and shared team dashboards.
@@ -69,17 +69,17 @@ World Monitor publishes transparent self-serve pricing in USD with no sales call
 <!-- generated:ai-search-coverage -->
 ## Data Coverage
 
-Coverage reconciled: 2026-12-22. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
+Coverage reconciled: 2027-01-01. Every World Monitor coverage figure in this list is generated from this repository's authoritative registries by `npm run build:ai-search` — the same registries that produce https://www.worldmonitor.app/sources/.
 
-- 1,400 active data providers across 1,438 observed source hosts (433 structured/API, 989 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — complete catalog at https://www.worldmonitor.app/sources/
-- 1,368 feed definitions in the shared feed registry — distinct from the 989 news & OSINT feed hosts among the 1,438 observed source hosts, since one host can back several feed definitions
+- 1,602 active data providers across 1,640 observed source hosts (434 structured/API, 1,190 news & OSINT feed, 30 operational-status; a host can be more than one), grouped into 10 signal domains — complete catalog at https://www.worldmonitor.app/sources/
+- 1,368 feed definitions in the shared feed registry — distinct from the 1,190 news & OSINT feed hosts among the 1,640 observed source hosts, since one host can back several feed definitions
 - 40 named live data streams whose staleness is tracked and surfaced individually — a different axis from World Monitor's 10 signal domains, which group the source catalog by subject
 - 64 map layer types in the shared registry, 63 of them reachable in the full variant — the homepage publishes the full-variant figure; the remaining 1 is sunset or build-flag gated
 - 120 concrete panel implementations across 6 product variants
 - 100 MCP tools; use `tools/list` for the live inventory
 - 28 supported interface languages
 - 31 countries scored by the Country Instability Index (CII v14)
-- 196-country rankable universe for the Country Resilience Index, of which 170 are ranked in the published snapshot captured 2026-12-01
+- 196-country rankable universe for the Country Resilience Index, of which 167 are ranked in the published snapshot captured 2027-01-01
 - 13 maritime chokepoints with AIS-based transit intelligence
 - 98 submarine cable routes
 - 159 pipelines and LNG assets

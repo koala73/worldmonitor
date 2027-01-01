@@ -125,7 +125,7 @@ npm run dev
 | GDELT Doc | 基于主题的情报源（网络、军事、核） | 否 |
 | FAA NASSTATUS | 机场延误状态 | 否 |
 | Cloudflare Radar | 互联网中断数据 | 是（免费） |
-| AISStream | 实时船舶位置 | 是（中继） |
+| AIS 提供商（生产环境为 Pelyr） | 实时船舶位置 | 是（中继） |
 | OpenSky Network | 军用飞机追踪 | 是（免费） |
 | Wingbits | 飞机增强（所有者、运营方） | 是（免费） |
 | PizzINT | 五角大楼区域活动指标 | 否 |
@@ -288,7 +288,7 @@ server/                       # Server-side handlers (bundled into Edge function
 ### 基础设施与交通
 
 - **机场延误**：[FAA 空中交通管制系统指挥中心](https://www.fly.faa.gov/)
-- **船舶追踪**：[AISstream](https://aisstream.io/) 实时 AIS 数据
+- **船舶追踪**：来自中继配置提供商的实时 AIS 数据（生产环境为 [Pelyr](https://pelyr.com)；见[中继参数](/zh/relay-parameters)中的 `AIS_FEED_PROVIDER`）
 - **互联网中断**：[Cloudflare Radar](https://radar.cloudflare.com/)（CC BY-NC 4.0）
 
 ### 其他来源
@@ -319,9 +319,9 @@ server/                       # Server-side handlers (bundled into Edge function
 
 ### AIS 覆盖偏差
 
-船舶图层使用通过 [AISStream.io](https://aisstream.io) 的陆地 AIS 接收器。这造成了**地理偏差**：
+船舶图层使用中继配置提供商的陆地 AIS 接收器。生产环境为 [Pelyr](https://pelyr.com)；自托管中继使用 `AIS_FEED_PROVIDER` 选择的提供商。陆地数据源会造成**地理偏差**。以 Pelyr 为例：
 
-- **覆盖较强**：欧洲水域、大西洋、主要港口
+- **覆盖较强**：北欧和欧洲水域、主要港口
 - **覆盖较弱**：中东、开阔海域、偏远地区
 
 陆地接收器只能检测到距岸约 50km 范围内的船舶。卫星 AIS（商业）提供真正的全球覆盖，但未包含在此免费实现中。

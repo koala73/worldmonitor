@@ -50,7 +50,7 @@ function marketingFirstPartySources(): { rel: string; code: string }[] {
     const from = queue.shift()!;
     for (const m of seen.get(from)!.matchAll(/from '(\.\.?\/[\w./-]+)'/g)) {
       const stem = resolve(root, dirname(from), m[1]!).slice(root.length + 1).replace(/\.js$/, '');
-      if (!stem.startsWith('shared/')) continue;
+      if (!stem.startsWith('shared/') && !stem.startsWith('scripts/shared/')) continue;
       const rel = [`${stem}.ts`, `${stem}.js`].find((candidate) => existsSync(resolve(root, candidate)));
       if (!rel || seen.has(rel)) continue;
       seen.set(rel, readFileSync(resolve(root, rel), 'utf-8'));

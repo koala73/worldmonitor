@@ -180,8 +180,8 @@
       "ccfiSource": "Bolsa de Transporte Marítimo de Shanghái",
       "comtradeSource": "UN Comtrade, declarante 156",
       "sourceUnavailable": "Fuente no disponible",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "No disponible",
+      "policyPartial": "Degradado: {{count}}",
       "status": {
         "loading": "Cargando",
         "available": "Disponible",
@@ -689,7 +689,10 @@
       "searchAllIntel": "Buscar en toda la intel",
       "countryBrief": "Resumen del país",
       "oilEnergy": "Petróleo y energía",
-      "popularSearches": "Búsquedas populares"
+      "popularSearches": "Búsquedas populares",
+      "historyUnavailable": "El historial de titulares no está disponible. Se siguen mostrando los demás resultados.",
+      "historyLimited": "El historial de titulares se limita a las últimas {{hours}} horas.",
+      "noPartialMatches": "Sin coincidencias en los resultados disponibles"
     },
     "signal": {
       "title": "ENCUENTRO DE INTELIGENCIA",
@@ -996,7 +999,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
       "coverageTransits": "tránsitos {{date}}",
       "coverageFlow": "flujo {{date}}",
-      "coverageStatus": "estado {{date}}"
+      "coverageStatus": "estado {{date}}",
+      "noAisCoverage": "Sin cobertura AIS"
     },
     "tradePolicy": {
       "tariffs": "Aranceles",
@@ -2251,7 +2255,10 @@
       "showMap": "Mostrar mapa",
       "hideMap": "Ocultar mapa",
       "clearTrails": "Borrar rastros",
-      "locate": "Mostrar mi ubicación"
+      "locate": "Mostrar mi ubicación",
+      "aisNotice": "Las posiciones de buques pueden estar incompletas o retrasadas. No apto para navegación, seguridad ni cumplimiento normativo.",
+      "aisNoCoverage": "Sin cobertura AIS: {{names}}",
+      "aisCredits": "Datos de buques:"
     },
     "mapLocate": {
       "locating": "Localizando…",
@@ -4756,6 +4763,8 @@
   "common": {
     "loading": "Cargando...",
     "error": "Error",
+    "openFailed": "No se pudo abrir. Comprueba tu conexión e inténtalo de nuevo.",
+    "openFailedOther": "No se pudo abrir.",
     "noData": "No hay datos disponibles",
     "retrying": "Reintentando...",
     "failedToLoad": "Error al cargar los datos",
@@ -4949,6 +4958,11 @@
       "tabbedComparison": "Comparación con pestañas de eventos de conflicto por región"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificaciones de Telegram",
+    "message": "Las notificaciones de Telegram están pausadas. Confirma tu chat en la configuración de notificaciones.",
+    "action": "Volver a conectar Telegram"
+  },
   "connectivity": {
     "offlineCached": "Sin conexión — mostrando datos en caché de {{freshness}}.",
     "offlineUnavailable": "Sin conexión — los datos en vivo no están disponibles.",
@@ -4964,8 +4978,8 @@
     "features": {
       "orefSirens1": "Alertas en tiempo real de misiles y cohetes de Israel",
       "orefSirens2": "Mapeo de zona de sirena con clasificación de amenazas",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Cuentas de noticias de X seleccionadas",
+      "xIntel2": "Publicaciones y enlaces permanentes recientes por API",
       "ukraineSirens1": "Alertas aéreas ucranianas en tiempo real por óblast",
       "ukraineSirens2": "Feed de Kyiv consciente de DST con protecciones ante obsolescencia y congelamiento upstream"
     }
@@ -5027,7 +5041,7 @@
     "newTabOptionsHint": "Las pestañas que ya tienes no cambian.",
     "useThisTabPanels": "Usa los paneles de esta pestaña",
     "useDefaultPanels": "Usa los paneles predeterminados",
-    "newTabPanelsNotSaved": "No se pudo guardar. Este navegador está bloqueando el almacenamiento del sitio.",
+    "newTabPanelsNotSaved": "No se pudo guardar. Permite datos del sitio para este sitio o libera espacio de almacenamiento del navegador e intenta de nuevo.",
     "team": "Equipo",
     "teamDashboards": "Dashboards del equipo"
   },
@@ -5516,7 +5530,7 @@
     "cancel": "Cancelar",
     "saved": "Esta pestaña está enfocada en {{countries}}.",
     "cleared": "Enfoque borrado. Esta pestaña muestra el mundo entero.",
-    "notSaved": "No se pudo guardar. Este navegador está bloqueando el almacenamiento del sitio.",
+    "notSaved": "No se pudo guardar. Permite datos del sitio para este sitio o libera espacio de almacenamiento del navegador e intenta de nuevo.",
     "plusNeighbours_one": "+ {{count}} vecino",
     "plusNeighbours_many": "+ {{count}} vecinos",
     "plusNeighbours_other": "+ {{count}} vecinos",
@@ -6344,5 +6358,10 @@
       "loadFailed": "Error al cargar",
       "saveFailed": "No se pudo guardar. Inténtalo de nuevo."
     }
+  },
+  "emailReconnect": {
+    "label": "Notificaciones por correo",
+    "message": "Las notificaciones por correo están pausadas. Vincula tu correo electrónico de cuenta en la configuración de notificaciones.",
+    "action": "Reconectar correo"
   }
 }

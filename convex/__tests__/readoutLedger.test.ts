@@ -260,6 +260,25 @@ describe("readoutRuns unified ledger", () => {
     expect(boundedNote.payload.html).toContain("</html>");
   });
 
+  test("a delayed digest cannot retire a running period or its replacement final", async () => {
+    const t = convexTest(schema, modules);
+    const spec = { experimentId: "alert-preclassifier-loss", period: "2026-12-24" };
+    for (const [i, phase] of (["final", "running", "final"] as const).entries()) {
+      await t.mutation(internal.readouts.ledger.recordEvaluation, {
+        ...spec, evaluatedAt: BASE_NOW + i, verdict: i === 2 ? "PASS" : "KILL",
+        phase, needsAction: true, evaluation: { ...spec, phase },
+      });
+      if (i > 0) {
+        expect(await t.mutation(internal.readouts.ledger.markSpecsFinalDelivered, {
+          digestDate: spec.period, specs: [{ ...spec, evaluatedAt: BASE_NOW }],
+        })).toBe(0);
+      }
+    }
+    expect(await t.query(internal.readouts.ledger.getFinalDeliveredRow, {
+      experimentId: spec.experimentId,
+    })).toBeNull();
+  });
+
   test("markSpecsFinalDelivered stamps finalDeliveredDate and pruneOldReadoutBlobs strips only >90d raw payloads", async () => {
     const t = convexTest(schema, modules);
 
@@ -276,7 +295,7 @@ describe("readoutRuns unified ledger", () => {
 
     const stamped = await t.mutation(internal.readouts.ledger.markSpecsFinalDelivered, {
       digestDate: "2026-12-14",
-      specs: [{ experimentId: "sign-up-escape", period: "2026-W51" }],
+      specs: [{ experimentId: "sign-up-escape", period: "2026-W51", evaluatedAt: BASE_NOW }],
     });
     expect(stamped).toBe(1);
 

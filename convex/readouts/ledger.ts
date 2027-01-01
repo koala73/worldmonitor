@@ -675,7 +675,7 @@ export const replaceDeliveredDigestAfterForce = internalMutation({
 export const markSpecsFinalDelivered = internalMutation({
   args: {
     digestDate: v.string(),
-    specs: v.array(v.object({ experimentId: v.string(), period: v.string() })),
+    specs: v.array(v.object({ experimentId: v.string(), period: v.string(), evaluatedAt: v.number() })),
   },
   handler: async (ctx, args) => {
     let stamped = 0;
@@ -686,7 +686,9 @@ export const markSpecsFinalDelivered = internalMutation({
           q.eq("experimentId", item.experimentId).eq("period", item.period),
         )
         .first();
-      if (row && !row.finalDeliveredDate) {
+      // A retry delivers its original payload even if this period was
+      // re-evaluated in the meantime. Only retire a still-final evaluation.
+      if (row?.phase === "final" && row.evaluatedAt === item.evaluatedAt && !row.finalDeliveredDate) {
         await ctx.db.patch(row._id, { finalDeliveredDate: args.digestDate });
         stamped++;
       }

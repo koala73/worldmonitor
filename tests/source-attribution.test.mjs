@@ -1145,6 +1145,40 @@ test('a host dropped from EXCLUDED_HOSTS stops being excluded', () => {
   assert.doesNotMatch(entry.license, /Excluded:/);
 });
 
+test('US local incident feeds are counted as active providers and clear legacy pilot exclusions', () => {
+  const legacyPilotRow = {
+    host: 'www.kgw.com',
+    provider: 'www.kgw.com',
+    license: 'Excluded: candidate incident feed pending individual rights verification',
+    attribution: 'Credit the publisher and link to the article. Excluded from active counts until rollout.',
+    observed: true,
+    kind: 'feed',
+    status: 'excluded',
+    references: [{ path: 'scripts/shared/us-local-feeds.js' }],
+  };
+  const rebuilt = buildManifest(
+    [{ host: 'www.kgw.com', kinds: ['feed'], references: [{ path: 'scripts/shared/us-local-feeds.js' }] }],
+    { entries: [legacyPilotRow], logicalEntries: [] },
+  );
+  const rebuiltEntry = rebuilt.entries.find((candidate) => candidate.host === 'www.kgw.com');
+  assert.equal(rebuiltEntry.status, 'terms-review');
+  assert.doesNotMatch(rebuiltEntry.license, /Excluded:/);
+  assert.doesNotMatch(rebuiltEntry.attribution, /Excluded from/);
+
+  const manifest = loadManifest(rootDir);
+  const usLocalRows = manifest.entries.filter(
+    (candidate) => candidate.observed
+      && candidate.references.length > 0
+      && candidate.references.every((ref) => ref.path === 'scripts/shared/us-local-feeds.js'),
+  );
+  assert.ok(usLocalRows.length >= 190, 'US local incident feeds must be present in the manifest');
+  assert.deepEqual(
+    usLocalRows.filter((candidate) => candidate.status === 'excluded').map((candidate) => candidate.host),
+    [],
+    'US local incident feeds must not remain excluded after rollout',
+  );
+});
+
 test('a retired row stops claiming a source path it is no longer found in', () => {
   const rebuilt = buildManifest([], {
     entries: [{

@@ -57,11 +57,21 @@ const SEMA_FIELD_TAGS = Object.freeze({
  * shadow one another and order only decides which wins when a block somehow
  * carries both.
  */
+const XML_TAG_RE_CACHE = new Map();
+function getXmlTagRe(tag) {
+  let re = XML_TAG_RE_CACHE.get(tag);
+  if (!re) {
+    re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i');
+    if (XML_TAG_RE_CACHE.size < 128) XML_TAG_RE_CACHE.set(tag, re);
+  }
+  return re;
+}
+
 function xmlText(block, field) {
   const candidates = SEMA_FIELD_TAGS[field] || [field];
   const text = String(block);
   for (const tag of candidates) {
-    const match = text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'));
+    const match = text.match(getXmlTagRe(tag));
     if (!match) continue;
     const value = decodeHtmlEntities(match[1])
       .replace(/\u00a0/g, ' ')

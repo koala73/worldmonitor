@@ -81,9 +81,8 @@
     "free": "मुफ़्त",
     "pro": "Pro",
     "enterprise": "Enterprise",
-    "priceMonthly": "₹39.99 / माह",
-    "priceAnnual": "₹359.99 / वर्ष",
-    "annualSavingsNote": "3 माह निःशुल्क"
+    "priceMonthly": "USD 39.99 / माह",
+    "priceAnnual": "USD {{price}} / वर्ष"
   },
   "proShowcase": {
     "proTier": "PRO टियर",
@@ -110,7 +109,7 @@
     "title": "APIs और एजेंट World Monitor का कैसे उपयोग करते हैं?",
     "subtitle": "World Monitor data पर build करने वाले developers, analysts और teams के लिए। Pro से अलग — दोनों या कोई एक use करें।",
     "restApi": "सेवा डोमेन के पार REST API — JavaScript, Python, Ruby, Go के लिए आधिकारिक SDKs",
-    "authenticated": "Per-key authenticated, per-tier rate-limited",
+    "authenticated": "हर key के लिए authentication, हर tier के हिसाब से rate limit",
     "structured": "Cache headers और OpenAPI 3.1 docs के साथ structured JSON",
     "starter": "Starter",
     "starterReqs": "1,000 अनुरोध/दिन",
@@ -240,6 +239,16 @@
     "ogDescription": "इसे पूछें, इसकी सदस्यता लें, इसपर निर्माण करें। WM Analyst chat, आपके शेड्यूल पर एक AI डाइजेस्ट (दैनिक, दिन में दो बार, या साप्ताहिक), कस्टम विजेट बिल्डर, और Claude/GPT के लिए MCP — एक ही खाते में लाइव सेवाएं।"
   },
   "pricing": {
+    "review": {
+      "title": "अपना प्लान जाँचें",
+      "compare": "प्लान की तुलना करें",
+      "unavailable": "यह प्लान या बिलिंग अवधि उपलब्ध नहीं है। जारी रखने के लिए कोई प्लान चुनें।",
+      "billing": "बिलिंग अवधि",
+      "included": "क्या शामिल है",
+      "continue": "भुगतान के लिए आगे बढ़ें",
+      "total": "भुगतान से पहले टैक्स, छूट और कुल राशि जाँचें।",
+      "renewal": "प्लान अपने आप नवीनीकृत होता है।"
+    },
     "suffixForever": "हमेशा के लिए",
     "suffixTailored": "आपके लिए tailored",
     "suffixPerMonth": "/माह",
@@ -250,7 +259,9 @@
     "headerSubtitle": "Real-time monitoring से full intelligence infrastructure तक। अपनी mission के लिए सही tier चुनें।",
     "billingMonthly": "मासिक",
     "billingAnnual": "वार्षिक",
-    "saveAnnual": "25% बचाएँ",
+    "copyPlanLink": "प्लान का लिंक कॉपी करें",
+    "linkCopied": "लिंक कॉपी हो गया",
+    "saveAnnual": "{{percent}}% बचाएँ",
     "mostPopular": "सबसे लोकप्रिय",
     "promoCodeNote": "Promo code है? Checkout के दौरान enter करें।",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "बिल्डर्स और AI एजेंट्स के लिए",
       "title": "मैं अपने स्वयं के स्टैक से World Monitor पर कैसे निर्माण करूं?",
-      "sub": "मानचित्र पर सब कुछ एक API भी है। इसे Claude पर {{mcpTools}} लाइव उपकरणों के साथ MCP पर जोड़ें, कहीं से भी REST एंडपॉइंट्स को कॉल करें, या Python, Ruby, Go, या JavaScript के लिए एक नेटिव क्लाइंट इंस्टॉल करें — आपका कोड प्रशिक्षण-डेटा स्मृतियों के बजाय लाइव डेटा के साथ शोध करता है। एक मुफ़्त खाते को रोज़ 5 तक कैश्ड MCP कॉल मिलती हैं। Pro यह सीमा बढ़ाता है और लाइव-डेटा टूल अनलॉक करता है, ${{proMonthlyPrice}}/माह से।",
+      "sub": "Claude को {{mcpTools}} MCP टूल से जोड़ें। निजी शोध के लिए Pro और ग्राहकों या नियोक्ता के काम के लिए Pro Business चुनें। एक मुफ़्त खाते को रोज़ 5 तक कैश्ड MCP कॉल मिलती हैं। Pro यह सीमा बढ़ाता है और लाइव-डेटा टूल अनलॉक करता है, ${{proMonthlyPrice}}/माह से।",
       "b1": "{{mcpTools}} MCP उपकरण — जोखिम स्कोर, अड़चनें, संघर्ष, बाजार, ब्रीफ़िंग",
       "b2": "प्रलेखित REST API — एक OpenAPI 3.1 spec, एक कुंजी",
       "b3": "npm, PyPI, RubyGems, और Go पर आधिकारिक SDK — शून्य-निर्भरता, MCP-पहले",
@@ -579,7 +590,7 @@
       "termQuery": "क्या हमारी रेड सी एक्सपोजर इस हफ्ते बदतर हो रही है?",
       "termAnswer": "ट्रांजिट की संख्या सप्ताह-दर-सप्ताह कम हुई; युद्ध-जोखिम टायर ऊंचा; पिछले 48 घंटों में दो घनत्व विसंगतियां।",
       "termDocs": "पूर्ण टूल संदर्भ देखें →",
-      "promise": "एक कुंजी। MCP उपकरण। एक पूर्ण REST API। भाषा-मूल ग्राहक।",
+      "promise": "REST और SDK कॉल के लिए API कुंजियाँ API Starter से उपलब्ध हैं।",
       "resources": {
         "title": "अपना प्रवेश बिंदु चुनें",
         "briefing": "एजेंट ब्रीफिंग",
@@ -607,7 +618,6 @@
       "proF4": "Claude, ChatGPT और AI क्लाइंट्स के लिए MCP एक्सेस (50 लाइव कॉल/दिन) + 2 डेस्कटॉप कुंजियां",
       "proF5": "अपने स्वयं के पैनल के लिए कस्टम विजेट बिल्डर",
       "cta": "योजनाएं और मूल्य देखें",
-      "note": "$39.99/माह से · वार्षिक बिलिंग पर 3 महीने मुफ़्त",
       "disclaimer": "World Monitor केवल सूचनात्मक उद्देश्यों के लिए है और यह वित्तीय, निवेश, कानूनी, सुरक्षा (security) या संरक्षा (safety) संबंधी सलाह नहीं है। आप जो देखते हैं उसका सत्यापन करें, और ऐसे निर्णय लेने से पहले किसी योग्य पेशेवर से परामर्श लें जिनमें त्रुटि से हानि या नुकसान हो सकता है।"
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "हम जिन स्रोतों की निगरानी करते हैं"
+  },
+  "heroPreview": {
+    "tablistLabel": "बुद्धिमत्ता डोमेन का पूर्वावलोकन",
+    "tabAll": "सभी सिग्नल",
+    "tabMarkets": "बाजार और अर्थव्यवस्था",
+    "tabGeo": "भू-राजनीति",
+    "tabCyber": "साइबर और बुनियादी ढांचा",
+    "analystTag": "विश्लेषक चैट",
+    "digestsTag": "ब्रीफिंग और अलर्ट",
+    "mapBadge": "विश्व",
+    "mapAriaLabel": "इक्विटी, मैक्रो, भू-राजनीति और साइबर बुनियादी ढांचे को शामिल करने वाला वैश्विक बहु-डोमेन सिग्नल मानचित्र",
+    "legendMacro": "अर्थव्यवस्था",
+    "legendGeo": "भू-राजनीति",
+    "legendCyber": "साइबर सुरक्षा",
+    "allPrompt": "दरें और एशिया आपूर्ति श्रृंखलाएं सेमीकंडक्टर में कैसे कीमत निर्धारण कर रही हैं?",
+    "allTag": "क्रॉस-डोमेन",
+    "allVerdictLabel": "सकारात्मक",
+    "allVerdict": "दरें कम करने से सेमीकंडक्टर को समर्थन मिलता है; APAC समुद्री जोखिम स्थिर",
+    "marketsPrompt": "दरें कम होने पर किन वैश्विक इक्विटी के पास सबसे अधिक ऊपर की ओर संभावना है?",
+    "marketsTag": "इक्विटी और दरें",
+    "marketsVerdictLabel": "सकारात्मक",
+    "marketsVerdict": "US और EU तकनीक 10Y के 11 bps कम होने पर आय संशोधन में अग्रणी",
+    "geoPrompt": "इस सप्ताह समुद्री और सीमा जोखिम कहाँ बदल रहे हैं?",
+    "geoTag": "समुद्री और जोखिम",
+    "geoVerdictLabel": "निगरानी",
+    "geoVerdict": "लाल सागर में जहाज़ मार्ग परिवर्तन स्थिर; दक्षिण चीन सागर गश्त 12% ऊपर",
+    "cyberPrompt": "क्या कोई महत्वपूर्ण खतरे EU ऊर्जा या क्लाउड बुनियादी ढांचे को लक्ष्य कर रहे हैं?",
+    "cyberTag": "साइबर और केबल",
+    "cyberVerdictLabel": "सलाह",
+    "cyberVerdict": "2 सक्रिय ICS पैच चिह्नित; पनडुब्बी केबल मार्ग नाममात्र",
+    "kpiSemis": "अर्धचालक",
+    "kpiYield": "10 वर्षीय ट्रेजरी",
+    "kpiCorridor": "आपूर्ति गलियारा",
+    "kpiTechUpside": "विश्लेषक अपसाइड",
+    "kpiUsCpi": "यूएस मुद्रास्फीति",
+    "kpiMarketBreadth": "बाजार व्यापकता",
+    "kpiRedSea": "लाल सागर पारगमन",
+    "kpiIncidents": "गलियारा घटनाएं",
+    "kpiTaiwanRisk": "ताइवान जोखिम",
+    "kpiCriticalCves": "महत्वपूर्ण CVE",
+    "kpiSubseaCables": "पनडुब्बी केबल",
+    "kpiCloudUptime": "EU ग्रिड स्थिति",
+    "sourced": "स्रोत से प्राप्त",
+    "briefBadge": "07:00 ब्रीफिंग",
+    "briefTitle": "आपकी निगरानी सूची के अनुसार रैंक की गई",
+    "briefDaily": "दैनिक",
+    "briefMarkets": "नरम CPI पर सेमीकंडक्टर अग्रणी; NVDA लक्ष्य बढ़ाया गया",
+    "briefMacro": "ECB अपरिवर्तित; स्वैप वक्र जून कटौती में कीमत निर्धारण करता है",
+    "briefCyber": "EU ऊर्जा ग्रिड में महत्वपूर्ण ICS सलाह",
+    "customWidgets": "कस्टम पैनल",
+    "oneApiKey": "एक कुंजी"
   }
 }

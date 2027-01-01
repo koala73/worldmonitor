@@ -1007,6 +1007,18 @@ export const getByEnabled = internalQuery({
   },
 });
 
+/** The relay checks each candidate's local time when it drains the held queues. */
+export const getBatchOnWakeRules = internalQuery({
+  args: pageArgs,
+  handler: async (ctx, args) => {
+    const result = await ctx.db.query("alertRules")
+      .withIndex("by_enabled_quietHoursEnabled_quietHoursOverride", (q) =>
+        q.eq("enabled", true).eq("quietHoursEnabled", true).eq("quietHoursOverride", "batch_on_wake"))
+      .paginate({ cursor: args.cursor, numItems: clampPageItems(args.numItems), maximumBytesRead: RULES_PAGE_MAX_BYTES });
+    return { page: result.page, continueCursor: result.continueCursor, isDone: result.isDone };
+  },
+});
+
 /** One page of enabled rules filtered to a non-realtime digestMode (a page may be empty before isDone). */
 export const getDigestRules = internalQuery({
   args: pageArgs,

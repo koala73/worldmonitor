@@ -77,6 +77,8 @@ export const LAGGARD_WARMUP_BATCH_SIZE = 5;
 // Bounded by LAGGARD_WARMUP_BUDGET_MS so the phase cannot outlive the section
 // timeout; on exhaustion it stops early and the caller still publishes the
 // ranking aggregate and intervals for whatever did warm (#6562 item 3).
+// Also stops when a whole batch gets 401/403: every remaining country sends the
+// same key, so it would be refused too. A mixed batch keeps going.
 export async function warmLaggardCountries(stillMissing, {
   apiKey,
   budgetMs = LAGGARD_WARMUP_BUDGET_MS,
@@ -98,16 +100,22 @@ export async function warmLaggardCountries(stillMissing, {
       break;
     }
     const batch = stillMissing.slice(i, i + batchSize);
+    let denied = 0;
     const results = await Promise.allSettled(batch.map(async (cc) => {
       const scoreUrl = `${apiBase}/api/resilience/v1/get-resilience-score?countryCode=${cc}`;
       const resp = await fetchImpl(scoreUrl, {
         headers: { 'User-Agent': SEED_UA, 'Accept': 'application/json', 'X-WorldMonitor-Key': apiKey },
         signal: AbortSignal.timeout(30_000),
       });
+      if (resp.status === 401 || resp.status === 403) denied++;
       if (!resp.ok) throw new Error(`${cc}: HTTP ${resp.status}`);
       return cc;
     }));
     warmed += results.filter((r) => r.status === 'fulfilled').length;
+    if (denied === batch.length) {
+      console.warn(`[resilience-scores] Laggard warmup stopped: ${apiBase} refused all ${denied} requests in a batch with HTTP 401/403. Set WORLDMONITOR_API_KEY (or the first WORLDMONITOR_VALID_KEYS entry) to a key it accepts, or set API_BASE_URL to this install's own API`);
+      break;
+    }
   }
   console.log(`[resilience-scores] Laggards warmed: ${warmed}/${stillMissing.length}`);
   return warmed;

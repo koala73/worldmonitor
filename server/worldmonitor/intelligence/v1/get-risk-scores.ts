@@ -287,14 +287,16 @@ export const CII_TREND_PRIOR_MIN_AGE_MS =
 export const CII_TREND_PRIOR_MAX_AGE_MS =
   CII_TREND_TARGET_AGE_MS + CII_TREND_BUCKET_LOOKUP_RADIUS * CII_TREND_BUCKET_MS;
 
+type CiiTrendScore = Pick<CiiScore, 'region' | 'combinedScore' | 'computedAt'>;
+
 interface CiiTrendComparisonOptions {
-  priorScores?: CiiScore[] | null;
+  priorScores?: CiiTrendScore[] | null;
   nowMs?: number;
 }
 
 export interface CiiTrendSnapshot {
   capturedAt: number;
-  ciiScores: CiiScore[];
+  ciiScores: CiiTrendScore[];
 }
 
 function finiteNumber(value: unknown): number | null {
@@ -341,8 +343,8 @@ export function deriveCiiTrendDelta(
   return { dynamicScore, trend: trend as TrendDirection };
 }
 
-function buildPriorCiiScoreMap(priorScores: CiiScore[] | null | undefined): Map<string, CiiScore> {
-  const byRegion = new Map<string, CiiScore>();
+function buildPriorCiiScoreMap(priorScores: CiiTrendScore[] | null | undefined): Map<string, CiiTrendScore> {
+  const byRegion = new Map<string, CiiTrendScore>();
   for (const score of priorScores ?? []) {
     const region = String(score.region || '').trim().toUpperCase();
     if (!region) continue;
@@ -1846,7 +1848,7 @@ export interface CiiScoreOptions {
   nowMs: number;
   /** ACLED rows; production has had none since 2026-07 (no ACLED access). */
   acledEvents?: Array<{ country: string; event_type: string; fatalities: number; daysAgo?: number }>;
-  priorScores?: CiiScore[] | null;
+  priorScores?: CiiTrendScore[] | null;
 }
 
 /** Scores already-parsed sources. Pure. */
@@ -2126,13 +2128,16 @@ function ciiTrendSnapshotFromResponse(response: GetRiskScoresResponse): CiiTrend
   }
 
   if (!Number.isFinite(latestComputedAt) || latestComputedAt <= 0 || !response.ciiScores?.length) return null;
-  return { capturedAt: latestComputedAt, ciiScores: response.ciiScores };
+  return {
+    capturedAt: latestComputedAt,
+    ciiScores: response.ciiScores.map(({ region, combinedScore, computedAt }) => ({ region, combinedScore, computedAt })),
+  };
 }
 
 // Not a readRiskInputs input: the prior only sets movement labels, and a
-// missing prior already degrades to "stable". getCachedJson logs an errored
+// missing prior leaves movement unspecified. getCachedJson logs an errored
 // bucket and treats it as absent.
-async function readCiiTrendPriorScores(nowMs: number): Promise<CiiScore[] | null> {
+async function readCiiTrendPriorScores(nowMs: number): Promise<CiiTrendScore[] | null> {
   const snapshots = await Promise.all(
     getCiiTrendPriorCandidateBuckets(nowMs).map(async (bucket) => {
       const value = await getCachedJson(ciiTrendHistoryCacheKey(bucket));

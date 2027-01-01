@@ -11,6 +11,8 @@ import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared
 import { truncateForDisplay } from '../shared/brief-text.js';
 import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
+import { buildDigestDeliveryPlan } from '../scripts/lib/digest-delivery-plan.mjs';
+import { aggregateResults, buildDeliveredCommand, writeDeliveredCommands } from '../scripts/lib/digest-delivered-log.mjs';
 
 // A transient Upstash timeout in one user's send path used to reach
 // main().catch and end the whole cron tick, so every user after it in the
@@ -29,8 +31,13 @@ function timeoutError() {
   return new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 }
 
-function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map() }: {
+function runDigest({ failingUsers, channelResponse, rejectedEmails = new Set(), deliveryClaims = new Map(), rulesResponse, exitError, briefOnlyUserIds = [], synthesizedAt = new Map(), issueSlot = '2026-11-05-0800', localizedLangByUser = new Map(), briefGateTrips = false }: {
+  /** The brief-compose failure gate fires at the end of the run. */
+  briefGateTrips?: boolean;
+  channelResponse?: (user: string, starting: boolean) => Response | undefined;
   failingUsers: Set<string>;
+  /** Users whose email Resend refuses, returning ok: false without throwing. */
+  rejectedEmails?: Set<string>;
   deliveryClaims?: Map<string, number | null>;
   issueSlot?: string;
   /** Users whose compose pass produced a localized brief, and its language. */
@@ -75,8 +82,8 @@ function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, ex
         return rulesResponse ?? Response.json(users.map((userId) => ({ userId, variant: 'full', channels: ['email'] })));
       }
       assert.ok(url.endsWith('/relay/channels'));
-      const { userId } = JSON.parse(String(init.body));
-      return Response.json([{
+      const { userId, deliveryChannels } = JSON.parse(String(init.body));
+      return channelResponse?.(userId, deliveryChannels !== undefined) ?? Response.json([{
         userId, channelType: 'email', email: `${userId}@example.com`, verified: true, emailOwnership: 'verified_account',
       }]);
     },
@@ -114,7 +121,7 @@ function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, ex
       sendingUser = rule.userId;
       return stories;
     },
-    shouldExitOnBriefFailures: () => false,
+    shouldExitOnBriefFailures: () => briefGateTrips,
     flushPendingLlmEvents: async () => { lifecycle.push('flush'); },
     AI_DIGEST_ENABLED: false,
     selectDigestChannelContent,
@@ -130,6 +137,7 @@ function runDigest({ failingUsers, deliveryClaims = new Map(), rulesResponse, ex
     subjectForBrief: () => 'Synthetic digest', issueSlotInTz: () => issueSlot,
     emitCooldownShadowLog: () => {}, upstashRest: async () => 'OK',
     sendResendEmail: async (_client: unknown, message: { to: string; html: string }, options: { idempotencyKey?: string }) => {
+      if (rejectedEmails.has(message.to.split('@')[0]!)) return { ok: false };
       delivered.push(message.to);
       emailMessages.push(message);
       emailHtmlByUser.set(message.to.split('@')[0]!, message.html);
@@ -252,6 +260,136 @@ test('a tick where every send fails still exits non-zero', async () => {
   assert.deepEqual(exits, [1]);
 });
 
+test('channel lookup failures reach both health writes and fail an entirely missed tick', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: (user, starting) => {
+    if (user === 'first') return new Response(null, { status: 503 });
+    if (user === 'second') return Response.json([{ channelType: 'email', verified: true }]);
+    return starting ? Response.json([]) : undefined;
+  } });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.exits, [1]);
+  // The unmasked legacy row for `second` is missing ownership, not a lookup failure.
+  assert.deepEqual(result.metadata.map(m => [m.errorReason, m.ownershipMissingRules]), [['send_failed:2:sent:0', 1], ['send_failed:2:sent:0', 1]]);
+});
+
+test('confirmed empty inventory is a normal skip and a malformed lookup does not block later sends', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: user =>
+    user === 'first' ? Response.json([]) : user === 'second' ? Response.json({}) : undefined });
+  await result.run();
+  assert.deepEqual(result.delivered, ['third@example.com']);
+  assert.deepEqual(result.exits, []);
+  assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:1');
+});
+
+test('reports a downgraded ownership flag but skips unverified and newly linked channels', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: (user, starting) => {
+    if (user === 'first') return Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }]);
+    if (user === 'second') return Response.json([{ channelType: 'email', verified: false }]);
+    return Response.json(starting ? [] : [{ channelType: 'email', verified: true, emailOwnership: 'verified_account', linkedAt: Number.MAX_SAFE_INTEGER }]);
+  } });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  // Missing ownership is stored user data that only the owner can repair by
+  // reconnecting (docs/operations/notification-email-ownership.md). It is
+  // counted on its own, never as a send failure, and never crashes the cron.
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [[undefined, undefined, 1], [undefined, undefined, 1]]);
+  assert.deepEqual(result.exits, []);
+});
+
+test('a tick whose only skipped rule lacks ownership proof stays healthy and counts it', async () => {
+  const result = runDigest({ failingUsers: new Set(), channelResponse: user =>
+    user === 'first'
+      ? Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }])
+      : Response.json([]) });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.exits, []);
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [[undefined, undefined, 1], [undefined, undefined, 1]]);
+});
+
+test('an unproven channel beside an owned one still delivers and does not fail the run', async () => {
+  const result = runDigest({
+    failingUsers: new Set(),
+    rulesResponse: Response.json(['first', 'second'].map(userId => ({ userId, variant: 'full', channels: ['email', 'telegram'] }))),
+    channelResponse: user => user === 'first'
+      ? Response.json([
+        { userId: user, channelType: 'email', email: `${user}@example.com`, verified: true, emailOwnership: 'verified_account' },
+        { userId: user, channelType: 'telegram', chatId: '1', verified: false, ownershipMissing: true },
+      ])
+      : undefined,
+  });
+  await result.run();
+  assert.deepEqual(result.delivered, ['first@example.com', 'second@example.com']);
+  assert.deepEqual(result.exits, []);
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [[undefined, undefined, 1], [undefined, undefined, 1]]);
+});
+
+test('a real send failure beside missing ownership still reports only the real failure', async () => {
+  const result = runDigest({ failingUsers: new Set(['second']), channelResponse: user =>
+    user === 'first'
+      ? Response.json([{ channelType: 'email', verified: false, ownershipMissing: true }])
+      : undefined });
+  await result.run();
+  assert.deepEqual(result.delivered, ['third@example.com']);
+  assert.deepEqual(result.exits, []);
+  assert.deepEqual(result.metadata.map(m => [m.status, m.errorReason, m.ownershipMissingRules]), [['error', 'send_failed:1:sent:1', 1], ['error', 'send_failed:1:sent:1', 1]]);
+});
+
+test('email refused for every user is a channel outage that fails a tick with nothing sent', async () => {
+  const result = runDigest({ failingUsers: new Set(), rejectedEmails: new Set(['first', 'second', 'third']) });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.metadata.map(m => m.status), ['error', 'error']);
+  assert.deepEqual(result.metadata.map(m => m.errorReason), ['channel_outage:email', 'channel_outage:email']);
+  assert.deepEqual(result.exits, [1]);
+});
+
+test('one destination that keeps refusing mail does not mark the run unhealthy', async () => {
+  const result = runDigest({ failingUsers: new Set(), rejectedEmails: new Set(['first']) });
+  await result.run();
+  assert.deepEqual(result.delivered, ['second@example.com', 'third@example.com']);
+  assert.deepEqual(result.metadata.map(m => m.status), [undefined, undefined]);
+  assert.deepEqual(result.exits, []);
+});
+
+test('two refused destinations on a quiet tick stay below the outage threshold', async () => {
+  const result = runDigest({ failingUsers: new Set(), rejectedEmails: new Set(['first', 'second']),
+    channelResponse: (user, starting) => user === 'third' ? Response.json(starting ? [] : []) : undefined });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.metadata.map(m => m.status), [undefined, undefined]);
+  assert.deepEqual(result.exits, []);
+});
+
+test('a channel type that still delivers to someone is not an outage', async () => {
+  const result = runDigest({ failingUsers: new Set(), rejectedEmails: new Set(['first', 'second', 'third']),
+    rulesResponse: Response.json(['first', 'second', 'third', 'fourth'].map(userId => ({ userId, variant: 'full', channels: ['email'] }))) });
+  await result.run();
+  assert.deepEqual(result.delivered, ['fourth@example.com']);
+  assert.deepEqual(result.metadata.map(m => m.status), [undefined, undefined]);
+  assert.deepEqual(result.exits, []);
+});
+
+test('a channel the send loop cannot address is not counted as refused', async () => {
+  // A verified email row without an address takes no send branch.
+  const result = runDigest({ failingUsers: new Set(), channelResponse: (userId) => Response.json([{
+    userId, channelType: 'email', verified: true, emailOwnership: 'verified_account',
+  }]) });
+  await result.run();
+  assert.deepEqual(result.delivered, []);
+  assert.deepEqual(result.metadata.map(m => m.status), [undefined, undefined]);
+  assert.deepEqual(result.exits, []);
+});
+
+test('a channel outage and a thrown send are both reported', async () => {
+  const result = runDigest({ failingUsers: new Set(['first']), rejectedEmails: new Set(['second', 'third', 'fourth']),
+    rulesResponse: Response.json(['first', 'second', 'third', 'fourth'].map(userId => ({ userId, variant: 'full', channels: ['email'] }))) });
+  await result.run();
+  assert.equal(result.metadata[0].errorReason, 'send_failed:1:sent:0;channel_outage:email');
+  assert.deepEqual(result.exits, [1]);
+});
+
 test('a clean tick records a healthy run', async () => {
   const { run, delivered, metadata, exits } = runDigest({ failingUsers: new Set() });
   await run();
@@ -351,10 +489,81 @@ test('the parity block compares briefLead, not channelLead', () => {
   assert.equal(mainSource.slice(parityStart, parityStart + 600).includes('channelLead'), false);
 });
 
-test('the delivered-log loop iterates cooldownIterableStories', () => {
-  const sendIdx = mainSource.indexOf('ok = await sendWebhook(');
-  const loopIdx = mainSource.indexOf('of cooldownIterableStories', sendIdx);
-  assert.ok(sendIdx > 0 && loopIdx > sendIdx);
+test('each successful channel writes the canonical stories in one ordered pipeline', async () => {
+  const start = mainSource.indexOf('await withDeliveryReports(');
+  const end = mainSource.indexOf('emitCooldownShadowLog(', start);
+  assert.ok(start > 0 && end > start);
+  const batches: unknown[][][] = [];
+  const warnings: string[] = [];
+  const nowMs = 1_800_000_000_000;
+  const briefStories = [
+    { clusterId: 'b', headline: 'First', threatLevel: 'high' },
+    { clusterId: '', headline: 'Missing ID' },
+    { clusterId: 'a', headline: 'Second', threatLevel: 'critical' },
+  ];
+  const samples = [0, 0.5, 0.25, 0.75];
+  const channelOutcomes = new Map<string, { delivered: Set<string>; refused: Set<string> }>();
+  await runInNewContext(`(async () => { ${mainSource.slice(start, end)} })()`, {
+    ...buildDigestDeliveryPlan({
+      rawStories: [{ hash: 'b', sources: ['BBC World', 'BBC Africa', 'Reuters'] }],
+      briefStories,
+      localizedBriefStories: briefStories.map(story => ({ ...story, headline: 'Localized' })),
+    }),
+    rule: { userId: 'test' }, ruleIdComposite: 'full:en:high', nowMs,
+    deliverableChannels: [
+      ...['slack', 'discord', 'webhook'].map(channelType => ({ channelType, webhookEnvelope: 'test' })),
+      { channelType: 'notion', tokenEnvelope: 'test', notionTargetId: 'test' },
+    ],
+    withDeliveryReports: (deliver: () => Promise<void>) => deliver(),
+    channelOutcomes,
+    anyDelivered: false, slackText: '', discordText: '', briefLead: null,
+    sendSlack: async () => true, sendDiscord: async () => false, sendWebhook: async () => true,
+    // A Notion send skipped because the connection changed mid-delivery.
+    sendNotion: async () => null,
+    buildNotionDigestDocument: () => ({}), stripSourceSuffix: (title: string) => title, teamsDigestLabels: () => ({}),
+    storyListPlain: 'Synthetic', channelLead: '', magazineUrl: null, channelLang: 'en',
+    deliveredLogResults: [], aggregateDeliveredResults: aggregateResults,
+    buildDeliveredCommand: (args: Parameters<typeof buildDeliveredCommand>[0]) => buildDeliveredCommand(args, () => samples.shift()!),
+    writeDeliveredCommands: (commands: string[][]) => writeDeliveredCommands(commands, async batch => {
+      batches.push(Array.from(batch));
+      return [{ result: 'OK' }, { error: 'ERR', result: null }];
+    }),
+    console: { warn: (line: string) => warnings.push(line) },
+  });
+  const expected = (channel: string, firstTtl: string, secondTtl: string) => [
+    ['SET', `digest:sent:v1:test:${channel}:full:en:high:b`, JSON.stringify({ sentAt: nowMs, sourceCount: 2, severity: 'high', headline: 'First' }), 'EX', firstTtl],
+    ['SET', `digest:sent:v1:test:${channel}:full:en:high:a`, JSON.stringify({ sentAt: nowMs, sourceCount: 0, severity: 'critical', headline: 'Second' }), 'EX', secondTtl],
+  ];
+  assert.deepEqual(batches, [
+    expected('slack', '2592000', '2721600'),
+    expected('webhook', '2656800', '2786400'),
+  ]);
+  assert.match(warnings.at(-1)!, /written=2 conflicts=0 errors=2 total=4/);
+  assert.deepEqual([...channelOutcomes].map(([type, o]) => [type, [...o.delivered], [...o.refused]]), [
+    ['slack', ['test'], []],
+    ['discord', [], ['test']],
+    ['webhook', ['test'], []],
+  ]);
+});
+
+test('delivered-log failures count each submitted key once, including missing replies', async () => {
+  const commands = ['a', 'b', 'c', 'd', 'e', 'f'].map(clusterId => buildDeliveredCommand({
+    userId: 'test', channel: 'email', ruleId: 'full:en:high', clusterId, sentAt: 123,
+    severity: 'high', sourceCount: 1,
+  }));
+  const partial = await writeDeliveredCommands(commands, async () => [
+    { result: 'OK' }, { result: 'OK', error: 'ERR' }, null, { result: null }, { result: 'OK' },
+  ]);
+  assert.deepEqual(partial.map(row => row.key), commands.map(command => command[1]));
+  assert.deepEqual(partial.map(row => row.errors), [0, 1, 1, 1, 0, 1]);
+  assert.deepEqual(aggregateResults(partial), { written: 2, conflicts: 0, errors: 4 });
+  for (const pipeline of [async () => null, async () => ({ result: 'OK' }), async () => { throw new Error('timeout'); }]) {
+    assert.deepEqual(aggregateResults(await writeDeliveredCommands(commands, pipeline)),
+      { written: 0, conflicts: 0, errors: 6 });
+  }
+  let calls = 0;
+  assert.deepEqual(await writeDeliveredCommands([], async () => { calls++; return []; }), []);
+  assert.equal(calls, 0);
 });
 
 test('the l10n call site sits after deriveThreadsFromOrderedStories and before the brief is stored', () => {
@@ -362,4 +571,39 @@ test('the l10n call site sits after deriveThreadsFromOrderedStories and before t
   const l10nIdx = source.indexOf('await localizeBrief(');
   const storeIdx = source.indexOf('await storeBrief(');
   assert.ok(threadsIdx > 0 && l10nIdx > threadsIdx && storeIdx > l10nIdx);
+});
+
+test('a channel outage survives a brief-compose failure in the same tick', async () => {
+  const exitError = new Error('process exited');
+  const { run, metadata, exits } = runDigest({
+    failingUsers: new Set(), rejectedEmails: new Set(['first', 'second', 'third']), briefGateTrips: true, exitError,
+  });
+  await assert.rejects(run, (err) => err === exitError);
+  assert.deepEqual(exits, [1]);
+  assert.equal(metadata.at(-1).status, 'error');
+  assert.equal(metadata.at(-1).errorReason, 'channel_outage:email;brief_compose_failed:0:success:0');
+});
+
+test('a Notion send skipped because the connection changed is neither delivered nor refused', async () => {
+  const start = source.indexOf('async function sendNotion(');
+  const sendNotionSource = source.slice(start, source.indexOf('\n}\n', start) + 2);
+  const recorded: unknown[] = [];
+  for (const [result, expected] of [
+    [{ ok: false, skipped: true }, null],
+    [{ ok: false, errorClass: 'rate_limited' }, false],
+    [{ ok: true }, true],
+  ] as const) {
+    const sendNotion = runInNewContext(`${sendNotionSource}\nsendNotion`, {
+      deliverNotionDocument: async () => result,
+      ...Object.fromEntries(['decrypt', 'encrypt', 'persistNotionState', 'reloadNotionChannel', 'acquireNotionRefreshLock',
+        'releaseNotionRefreshLock', 'loadPendingNotionLatestPage', 'savePendingNotionLatestPage', 'clearPendingNotionLatestPage',
+        'loadPendingNotionTokens', 'savePendingNotionTokens', 'clearPendingNotionTokens', 'deliveryErrorClass'].map(name => [name, () => {}])),
+      recordDelivery: async (_userId: string, _type: string, _channel: unknown, error: string | null) => {
+        recorded.push(error);
+        return error === null;
+      },
+    });
+    assert.equal(await sendNotion('test', {}, { channelType: 'notion' }), expected);
+  }
+  assert.deepEqual(recorded, ['rate_limited', null], 'a skipped send records no delivery result');
 });

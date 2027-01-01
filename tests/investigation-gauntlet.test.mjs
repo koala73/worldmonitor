@@ -1880,6 +1880,101 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
   });
 });
 
+describe('correlation investigation health reads', () => {
+  const flights = ['military:flights:v1', 'military:flights:stale:v1'];
+  const escalation = ['unrest:events:v1', 'infra:outages:v1', 'news:insights:v1', 'news:insights:v1:pool'];
+  const markets = ['market:stocks-bootstrap:v1', 'market:commodities-bootstrap:v1', 'market:crypto:v1'];
+  const earthquakes = 'seismology:earthquakes:v1';
+  const all = [...flights, ...escalation, ...markets, earthquakes];
+  const fresh = { result: JSON.stringify({ fetchedAt: NOW_MS }) };
+  const open = (domain, status = 'active') => ({ domain, status, sensorId: 'wm-correlation-cards' });
+
+  async function tick(records, reply = (commands) => commands.map(() => fresh), overrides = {}) {
+    const { fetchInvestigationsSnapshot, correlationMetricNameForCard } = await import('../scripts/seed-investigations.mjs');
+    const investigations = records.map((record, i) => makeCandidate({
+      investigationId: `inv-${i}`,
+      tripwireCondition: `${correlationMetricNameForCard('test')} stays above 29 for 48 hours`,
+      tripwireDeadline: NOW_MS - 60_000,
+      ...record,
+    }));
+    const batches = [];
+    await fetchInvestigationsSnapshot({}, {
+      nowMs: NOW_MS, env: {}, creds: { url: 'https://redis.test', token: 'test' },
+      convexState: { investigations }, correlationCards: null, newsInsights: null, newsPool: null,
+      enableLiveDiscovery: false,
+      redisPipeline: async (commands) => {
+        batches.push(commands);
+        return reply(commands);
+      },
+      ...overrides,
+    });
+    return batches;
+  }
+
+  it('reads the ordered union once, only for open internal investigations', async () => {
+    const ignored = [open('military', 'resolved_false'), open('disaster', 'retracted'), { ...open('other'), sensorId: 'external' }];
+    const cases = [
+      [[], []],
+      [ignored, []],
+      [[open('economic')], [...markets, 'news:insights:v1', 'news:insights:v1:pool']],
+      [[...ignored, open('economic'), open('escalation'), open('economic')], [...escalation, ...markets]],
+      [[open('disaster'), open('escalation')], [...escalation, earthquakes]],
+      [[open('disaster'), open('economic'), open('escalation'), open('military')], all],
+      [[open('economic'), open('unknown')], all],
+      [[open(undefined)], all],
+    ];
+    for (const [records, keys] of cases) {
+      assert.deepEqual(await tick(records), keys.length ? [keys.map((key) => ['GET', key])] : []);
+    }
+    for (const status of ['shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred']) {
+      assert.deepEqual(await tick([open(' MiLiTaRy ', status)]), [flights.map((key) => ['GET', key])], status);
+    }
+    const addedInvestigations = [makeCandidate(open('military'))];
+    assert.deepEqual(await tick([], undefined, { evaluateCandidates: () => ({ addedInvestigations }) }), []);
+    assert.deepEqual(await tick(addedInvestigations), [flights.map((key) => ['GET', key])]);
+  });
+
+  it('defers low scores without recording Brier until at least one flight input is fresh', async (t) => {
+    const transitions = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      if (String(url).endsWith('/transition')) {
+        const { nextStatus, recordBrier } = JSON.parse(init.body);
+        transitions.push([nextStatus, recordBrier]);
+      }
+      return Response.json({ ok: true });
+    });
+    const deferred = [['resolution_deferred', undefined]];
+    const resolved = [['tripwire_expired', undefined], ['resolved_false', true]];
+    const empty = { result: null };
+    const stale = { result: JSON.stringify({ fetchedAt: NOW_MS - 31 * 60_000 }) };
+    const env = { CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test' };
+    const correlationCards = { computedAt: NOW_MS, military: [{ id: 'test', score: 18 }], domainInputsComplete: { military: true } };
+    for (const [reply, expected, domainInputsHealthy] of [
+      [() => { throw new Error('offline'); }, deferred],
+      [() => null, deferred],
+      [() => [], deferred],
+      [() => [fresh], deferred],
+      [() => [empty, empty], deferred],
+      [() => [stale, { result: 'invalid' }], deferred],
+      [() => [fresh, empty], resolved],
+      [() => [empty, fresh], resolved],
+      [() => [empty, empty], resolved, true],
+      [() => [fresh, fresh], deferred, { military: false }],
+    ]) {
+      transitions.length = 0;
+      const batches = await tick([open(' MILITARY ', 'shadow_only')], reply, {
+        env, correlationCards, domainInputsHealthy,
+      });
+      assert.deepEqual(batches, domainInputsHealthy === undefined ? [flights.map((key) => ['GET', key])] : []);
+      assert.deepEqual(transitions, expected);
+    }
+    // Failed reads explicitly disable known domains. An unknown domain has no verdict.
+    transitions.length = 0;
+    await tick([open('military'), open('unknown')], () => null, { env, correlationCards });
+    assert.deepEqual(transitions, [...deferred, ...resolved]);
+  });
+});
+
 describe('investigation candidate Convex write', () => {
   const card = {
     id: 'escalation:PL',

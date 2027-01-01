@@ -10,7 +10,6 @@ import {
   SEVERITY_SCORE,
   THREAT_LEVEL,
   warningComponent,
-  aisComponent,
 } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
 import {
   resolveChokepointId,
@@ -20,17 +19,15 @@ import {
 } from '../server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts';
 
 describe('Chokepoint scoring', () => {
-  it('computes disruption score as threat + warnings + ais, capped at 100', () => {
-    // threat=0, 3 warnings (15), severity 2 (10) → 25
-    assert.equal(computeDisruptionScore(0, 3, 2), 25);
-    // threat=30 (high), 3 warnings (15), severity 3 (15) → 60
-    assert.equal(computeDisruptionScore(THREAT_LEVEL.high, 3, 3), 60);
-    // war_zone=70, 3 warnings (15), severity 3 (15) → 100
-    assert.equal(computeDisruptionScore(THREAT_LEVEL.war_zone, 3, 3), 100);
-    // overflow clamps to 100
-    assert.equal(computeDisruptionScore(THREAT_LEVEL.war_zone, 10, 3), 100);
+  it('computes disruption score as threat + warnings, capped at 100', () => {
+    // threat=0, 3 warnings (15) → 15
+    assert.equal(computeDisruptionScore(0, 3), 15);
+    // threat=30 (high), 3 warnings (15) → 45
+    assert.equal(computeDisruptionScore(THREAT_LEVEL.high, 3), 45);
+    // war_zone=70, 10 warnings capped at 15 → 85
+    assert.equal(computeDisruptionScore(THREAT_LEVEL.war_zone, 10), 85);
     // all zeros → 0
-    assert.equal(computeDisruptionScore(0, 0, 0), 0);
+    assert.equal(computeDisruptionScore(0, 0), 0);
   });
 
   it('maps score to status correctly', () => {

@@ -79,12 +79,12 @@ async function readRedisKey(key) {
 
 // Like readRedisKey, but a failed read returns undefined so callers that must
 // not mistake an unreadable key for a missing one can tell them apart.
-async function readRedisKeyOrUndefined(key) {
+async function readRedisKeyOrUndefined(key, signal = AbortSignal.timeout(REDIS_READ_TIMEOUT_MS)) {
   if (!REDIS_URL || !REDIS_TOKEN) return undefined;
   try {
     const resp = await fetch(`${REDIS_URL}/get/${encodeURIComponent(key)}`, {
       headers: { Authorization: `Bearer ${REDIS_TOKEN}` },
-      signal: AbortSignal.timeout(REDIS_READ_TIMEOUT_MS),
+      signal,
     });
     if (!resp.ok) return undefined;
     const body = await resp.json();
@@ -92,6 +92,53 @@ async function readRedisKeyOrUndefined(key) {
   } catch {
     return undefined;
   }
+}
+
+// First bytes read from a canonical key. The largest `_seed` header in
+// production was 246 bytes on 2026-12-27; a longer one uses the full GET.
+export const ENVELOPE_HEADER_BYTES = 1024;
+
+/**
+ * Parse the `_seed` header from the start of a stored envelope, or return null
+ * when the prefix does not prove it. buildEnvelope writes `_seed` first and
+ * `data` second, so the text before a real `,"data":` boundary, plus `}`, is an
+ * object holding only `_seed`. The same text inside a string or a nested object
+ * leaves that slice unterminated, and it does not parse.
+ */
+export function parseEnvelopeHeader(prefix) {
+  if (typeof prefix !== 'string' || !prefix.startsWith('{"_seed":{')) return null;
+  const boundary = ',"data":';
+  for (let end = prefix.indexOf(boundary); end !== -1; end = prefix.indexOf(boundary, end + 1)) {
+    try {
+      const header = JSON.parse(`${prefix.slice(0, end)}}`);
+      return Object.keys(header).length === 1 && unwrapEnvelope(header)._seed ? header : null;
+    } catch { /* not the top-level boundary */ }
+  }
+  return null;
+}
+
+// Reads a canonical key for its `_seed` header only: the returned value has no
+// `data`. Anything the header does not prove goes to the full GET. Both
+// requests share one deadline, so this read stays inside the single
+// REDIS_READ_TIMEOUT_MS that ADMISSION_HEADROOM_MS allows for it.
+async function readRedisEnvelopeHeader(key) {
+  if (!REDIS_URL || !REDIS_TOKEN) return null;
+  const signal = AbortSignal.timeout(REDIS_READ_TIMEOUT_MS);
+  try {
+    const resp = await fetch(REDIS_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${REDIS_TOKEN}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'worldmonitor-bundle-runner/1.0',
+      },
+      body: JSON.stringify(['GETRANGE', key, 0, ENVELOPE_HEADER_BYTES - 1]),
+      signal,
+    });
+    const header = resp.ok ? parseEnvelopeHeader((await resp.json()).result) : null;
+    if (header) return header;
+  } catch { /* use the full GET */ }
+  return (await readRedisKeyOrUndefined(key, signal)) ?? null;
 }
 
 export const SOURCE_RETRY_CLAIM_SCRIPT = [
@@ -179,10 +226,11 @@ export function sectionDeferralKey(label, sectionLabel) {
 
 /**
  * TTL for a section's outcome records: outlives the 2x-interval stall
- * threshold with a full interval to spare.
+ * threshold with a full interval to spare, and at least two days so that
+ * repeatedFailurePause still sees yesterday's failure of a sub-daily section.
  */
 export function sectionOutcomeTtlSeconds(section) {
-  return Math.ceil(Math.max(DAY, section.intervalMs * (STALL_AGE_INTERVAL_MULTIPLE + 1)) / 1000);
+  return Math.ceil(Math.max(2 * DAY, section.intervalMs * (STALL_AGE_INTERVAL_MULTIPLE + 1)) / 1000);
 }
 
 /**
@@ -222,7 +270,8 @@ async function writeSectionOutcomes(label, commands) {
     const replies = await resp.json().catch(() => null);
     const rejected = [];
     for (const [i, command] of commands.entries()) {
-      if (Array.isArray(replies) && replies[i]?.result === 'OK') written.add(command[1]);
+      const result = Array.isArray(replies) ? replies[i]?.result : undefined;
+      if (command[0] === 'DEL' ? Number.isInteger(result) : result === 'OK') written.add(command[1]);
       else rejected.push(command[1]);
     }
     if (rejected.length) console.warn(`[Bundle:${label}] section outcome records not written: ${rejected.join(', ')}`);
@@ -230,6 +279,27 @@ async function writeSectionOutcomes(label, commands) {
     console.warn(`[Bundle:${label}] section outcome records not written: ${err instanceof Error ? err.message : err}`);
   }
   return written;
+}
+
+/**
+ * `pauseRepeatedFailures`: how long to leave a failing section alone.
+ *
+ * A source that is down fails on every tick of the day and can use most of the
+ * budget each time. On 2027-01-01 eight to ten of them used 219s to 343s of
+ * seed-bundle-macro's 550s on each tick, and healthy sections that never fit
+ * aged into a stall. After a first failure the section gets one retry. From the
+ * second failure in a row it gets one attempt per UTC day until it succeeds.
+ *
+ * The failure record counts only when it is newer than the last good fetch. A
+ * hard failure (crash or timeout) is never paused, so each tick it breaks stays
+ * red. A new build does not lift the pause: a build lands between most ticks,
+ * which would leave nothing paused.
+ */
+function repeatedFailurePause(failure, fetchedAt) {
+  if (!Number.isFinite(failure?.at) || failure.at <= (fetchedAt ?? 0)) return null;
+  const count = Number.isSafeInteger(failure.consecutiveFailures) ? failure.consecutiveFailures : 1;
+  const pausable = failure.status === 'GRACEFUL_FAIL' || failure.status === 'PUBLISH_BLOCKED';
+  return { count, until: pausable && count >= 2 ? (Math.floor(failure.at / DAY) + 1) * DAY : 0 };
 }
 
 function sectionEligibilityMs(section) {
@@ -273,9 +343,12 @@ export async function readSectionFreshness(section, readKey = readRedisKey, fail
     !section.expectedSourceVersion
     || (!isErrorMarker(meta) && meta?.sourceVersion === section.expectedSourceVersion)
   );
+  // Only a failure backoff looks at the canonical payload; the gate itself
+  // needs just the `_seed` header.
+  const readCanonical = readKey === readRedisKey && !failureBackoff ? readRedisEnvelopeHeader : readKey;
   if (section.freshnessMetaKey) {
     if (section.requireCanonical && section.canonicalKey) {
-      const canonical = await readKey(section.canonicalKey);
+      const canonical = await readCanonical(section.canonicalKey);
       if (!unwrapEnvelope(canonical)._seed?.fetchedAt) return null;
     }
     const raw = await readKey(section.freshnessMetaKey);
@@ -293,7 +366,7 @@ export async function readSectionFreshness(section, readKey = readRedisKey, fail
   // migration, or a legacy payload still present), fall through to the legacy
   // seed-meta read so the bundle doesn't over-run during the transition.
   if (section.canonicalKey) {
-    const raw = await readKey(section.canonicalKey);
+    const raw = await readCanonical(section.canonicalKey);
     const { _seed, data } = unwrapEnvelope(raw);
     if (_seed?.fetchedAt) {
       if (!acceptsVersion(_seed)) return null;
@@ -556,7 +629,7 @@ function spawnSeed(scriptPath, { timeoutMs, label, bundleStartedAtMs, completion
  *   dependsOn?: string[],    // labels that MUST run earlier in the array
  *   requiredEnv?: string[],  // deployment config required before any section runs
  * }>} sections
- * @param {{ maxBundleMs?: number, prefetchFreshness?: boolean, failureBackoff?: Function, onTerminalComplete?: () => Promise<void> | void }} [opts]
+ * @param {{ maxBundleMs?: number, prefetchFreshness?: boolean, failureBackoff?: Function, pauseRepeatedFailures?: boolean, onTerminalComplete?: () => Promise<void> | void }} [opts]
  */
 /**
  * Env var carrying the per-member kill switch for a bundle, e.g.
@@ -575,6 +648,9 @@ export function disabledMembersFromEnv(label, env = process.env) {
 }
 
 export async function runBundle(label, sections, opts = {}) {
+  if (opts.failureBackoff && opts.pauseRepeatedFailures) {
+    throw new Error(`[Bundle:${label}] failureBackoff and pauseRepeatedFailures are alternatives; set one`);
+  }
   if (opts.onTerminalComplete != null && typeof opts.onTerminalComplete !== 'function') {
     throw new Error(`[Bundle:${label}] onTerminalComplete must be a function`);
   }
@@ -740,13 +816,24 @@ export async function runBundle(label, sections, opts = {}) {
     return opts.failureBackoff({ seed, data, failure, build: currentBuild, now: t0 });
   });
 
+  // The failure record is read beside the freshness keys, not after them, so
+  // the gate stays within ADMISSION_HEADROOM_MS and keeps its header-only read.
+  const readGate = async (section) => {
+    if (!opts.pauseRepeatedFailures) return readSectionFreshness(section, readRedisKey, failureBackoff);
+    const [freshness, failure] = await Promise.all([
+      readSectionFreshness(section),
+      readRedisKey(sectionFailureKey(label, section.label)),
+    ]);
+    return { ...freshness, backoff: repeatedFailurePause(failure, freshness?.fetchedAt) };
+  };
+
   // Bundles with a simultaneous-fit invariant can opt into a bounded preflight:
   // all interval clocks start together so member count cannot consume the wall
   // budget before the first child. Keep the default sequential behavior for
   // large bundles, where an unbounded fan-out would create a Redis burst.
   const freshnessByLabel = opts.prefetchFreshness
     ? new Map(await Promise.all(sections.map(async (section) => (
-      [section.label, await readSectionFreshness(section, readRedisKey, failureBackoff)]
+      [section.label, await readGate(section)]
     ))))
     : null;
 
@@ -784,7 +871,7 @@ export async function runBundle(label, sections, opts = {}) {
 
     const freshness = freshnessByLabel
       ? freshnessByLabel.get(section.label) || null
-      : await readSectionFreshness(section, readRedisKey, failureBackoff);
+      : await readGate(section);
     let earlyRetry = false;
     if (freshness?.fetchedAt) {
       const now = Date.now();
@@ -865,6 +952,9 @@ export async function runBundle(label, sections, opts = {}) {
         console.log(`[Bundle:${label}] section=${section.label} status=OK elapsed=${result.elapsed}s`);
       }
       ran++;
+      // The next gate could fail to read this section's freshness, and an old
+      // record would then count as a current failure.
+      if (opts.pauseRepeatedFailures && backoff) outcomeWrites.push(['DEL', sectionFailureKey(label, section.label)]);
     } else {
       if (!result.alreadyLogged) {
         console.error(`  [${section.label}] Failed after ${result.elapsed}s: ${result.reason}`);
@@ -893,8 +983,8 @@ export async function runBundle(label, sections, opts = {}) {
         ...(failureBackoff ? {
           sourceVersion: section.expectedSourceVersion,
           snapshotFetchedAt: freshness?.fetchedAt,
-          consecutiveFailures: (backoff?.count ?? 0) + 1,
         } : {}),
+        ...(failureBackoff || opts.pauseRepeatedFailures ? { consecutiveFailures: (backoff?.count ?? 0) + 1 } : {}),
       });
     }
   }

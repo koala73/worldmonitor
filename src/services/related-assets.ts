@@ -1,5 +1,6 @@
 import type { ClusteredEvent, RelatedAsset, AssetType, RelatedAssetContext, NuclearFacility } from '@/types';
-import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
+import { tokenizeForMatch, matchKeyword, type TokenizedTitle } from '@/utils/keyword-match';
+import { hotspotKeywordCounter } from '../../shared/hotspot-news';
 import {
   INTEL_HOTSPOTS,
   CONFLICT_ZONES,
@@ -171,52 +172,52 @@ interface AssetOrigin {
   label: string;
 }
 
-function detectAssetTypes(titles: string[]): AssetType[] {
-  const tokenized = titles.map(t => tokenizeForMatch(t));
-  const types = Object.entries(ASSET_KEYWORDS)
+function detectAssetTypesFromTokens(tokenized: readonly TokenizedTitle[]): AssetType[] {
+  return Object.entries(ASSET_KEYWORDS)
     .filter(([, keywords]) =>
       tokenized.some(tokens => keywords.some(keyword => matchKeyword(tokens, keyword)))
     )
     .map(([type]) => type as AssetType);
-  return types;
 }
 
-function countKeywordMatches(titles: string[], keywords: string[]): number {
-  const tokenized = titles.map(t => tokenizeForMatch(t));
-  return keywords.reduce((count, keyword) => {
-    return count + tokenized.filter(tokens => matchKeyword(tokens, keyword)).length;
-  }, 0);
+function detectAssetTypes(titles: string[]): AssetType[] {
+  return detectAssetTypesFromTokens(titles.map(tokenizeForMatch));
 }
 
-// Hotspot keywords mix place names with subjects reported worldwide; a subject
-// alone must not place a story at that hotspot.
-const NON_GEOGRAPHIC_KEYWORDS = new Set(['ai', 'artificial intelligence', 'tech layoffs', 'oil', 'energy', 'lng']);
-
-function countPlaceMatches(titles: string[], keywords: string[]): number {
-  return countKeywordMatches(titles, keywords.filter(keyword => !NON_GEOGRAPHIC_KEYWORDS.has(keyword)));
+interface OriginSource {
+  label: string;
+  lat: number;
+  lon: number;
+  countKeywords: ReturnType<typeof hotspotKeywordCounter>;
 }
 
-function inferOrigin(titles: string[]): AssetOrigin | null {
-  const hotspotCandidates = INTEL_HOTSPOTS.map((hotspot) => ({
-    label: hotspot.name,
-    lat: hotspot.lat,
-    lon: hotspot.lon,
-    score: countKeywordMatches(titles, hotspot.keywords),
-    placed: countPlaceMatches(titles, hotspot.keywords) > 0,
-  })).filter(candidate => candidate.placed);
+let originSources: OriginSource[] | null = null;
 
-  const conflictCandidates = CONFLICT_ZONES.map((conflict) => ({
-    label: conflict.name,
-    lat: conflict.center[1],
-    lon: conflict.center[0],
-    score: countKeywordMatches(titles, conflict.keywords ?? []),
-    placed: countPlaceMatches(titles, conflict.keywords ?? []) > 0,
-  })).filter(candidate => candidate.placed);
+function getOriginSources(): OriginSource[] {
+  originSources ??= [...INTEL_HOTSPOTS, ...CONFLICT_ZONES].map((entry) => {
+    const [lon, lat] = 'center' in entry ? entry.center : [entry.lon, entry.lat];
+    return {
+      label: entry.name,
+      lat,
+      lon,
+      countKeywords: hotspotKeywordCounter(entry),
+    };
+  });
+  return originSources;
+}
 
-  const allCandidates = [...hotspotCandidates, ...conflictCandidates];
-  if (allCandidates.length === 0) return null;
-
-  return allCandidates.sort((a, b) => b.score - a.score)[0] ?? null;
+function inferOrigin(tokenized: readonly TokenizedTitle[]): AssetOrigin | null {
+  let best: AssetOrigin | null = null;
+  let bestScore = 0;
+  for (const source of getOriginSources()) {
+    let score = 0;
+    for (const tokens of tokenized) score += source.countKeywords(tokens);
+    if (score > bestScore) {
+      bestScore = score;
+      best = { label: source.label, lat: source.lat, lon: source.lon };
+    }
+  }
+  return best;
 }
 
 function haversineDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -291,11 +292,11 @@ function findNearbyAssets(origin: AssetOrigin, types: AssetType[]): RelatedAsset
 }
 
 export function getClusterAssetContext(cluster: ClusteredEvent): RelatedAssetContext | null {
-  const titles = cluster.allItems.map(item => item.title);
-  const types = detectAssetTypes(titles);
+  const tokenized = cluster.allItems.map(item => tokenizeForMatch(item.title));
+  const types = detectAssetTypesFromTokens(tokenized);
   if (types.length === 0) return null;
 
-  const origin = inferOrigin(titles);
+  const origin = inferOrigin(tokenized);
   if (!origin) return null;
 
   const assets = findNearbyAssets(origin, types);

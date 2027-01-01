@@ -41,7 +41,18 @@ jobs:
           PR_NUMBER: ${{ github.event.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash .github/scripts/lint-code-changes.sh
+        run: &classify-changes |
+          classifier=.github/scripts/lint-code-changes.sh
+          # Compare the exact bytes Bash would read, including line endings.
+          if [ "$EVENT_NAME" = pull_request ] &&
+             git fetch --no-tags --depth=1 origin "$PR_BASE_SHA" &&
+             base_blob=$(git rev-parse --verify "$PR_BASE_SHA:$classifier") &&
+             checkout_blob=$(git hash-object --no-filters "$classifier") &&
+             [ "$base_blob" = "$checkout_blob" ]; then
+            bash "$classifier"
+          else
+            printf '%s\n' code=true markdown=true docs=true >> "$GITHUB_OUTPUT"
+          fi
       - if: steps.diff.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -93,7 +104,7 @@ jobs:
           PR_NUMBER: ${{ github.event.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: bash .github/scripts/lint-code-changes.sh
+        run: *classify-changes
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

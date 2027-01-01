@@ -8,7 +8,7 @@
     <!-- Primary Meta Tags -->
     <title>Live World Map: Conflicts, Flights and Ships | World Monitor</title>
     <meta name="title" content="Live World Map: Conflicts, Flights and Ships | World Monitor" />
-    <meta name="description" content="Real-time global intelligence: conflicts, markets, military, OSINT signals — live in 190+ countries; structural resilience ranked for 170 of 196 countries." />
+    <meta name="description" content="Real-time global intelligence: conflicts, markets, military, OSINT signals — live in 190+ countries; structural resilience ranked for 167 of 196 countries." />
     <meta name="keywords" content="AI intelligence, AI-powered dashboard, global intelligence, geopolitical dashboard, world news, market data, military bases, nuclear facilities, undersea cables, conflict zones, real-time monitoring, situation awareness, OSINT, flight tracking, AIS ships, earthquake monitor, protest tracker, power outages, oil prices, government spending, polymarket predictions" />
     <meta name="author" content="Elie Habib" />
     <meta name="theme-color" content="#0a0f0a" />
@@ -29,7 +29,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://www.worldmonitor.app/dashboard" />
     <meta property="og:title" content="Live World Map: Conflicts, Flights and Ships | World Monitor" />
-    <meta property="og:description" content="Real-time global intelligence: conflicts, markets, military, OSINT signals — live in 190+ countries; structural resilience ranked for 170 of 196 countries." />
+    <meta property="og:description" content="Real-time global intelligence: conflicts, markets, military, OSINT signals — live in 190+ countries; structural resilience ranked for 167 of 196 countries." />
     <meta property="og:image" content="https://www.worldmonitor.app/favico/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -41,7 +41,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:url" content="https://www.worldmonitor.app/dashboard" />
     <meta name="twitter:title" content="Live World Map: Conflicts, Flights and Ships | World Monitor" />
-    <meta name="twitter:description" content="Real-time global intelligence: conflicts, markets, military, OSINT signals — live in 190+ countries; structural resilience ranked for 170 of 196 countries." />
+    <meta name="twitter:description" content="Real-time global intelligence: conflicts, markets, military, OSINT signals — live in 190+ countries; structural resilience ranked for 167 of 196 countries." />
     <meta name="twitter:image" content="https://www.worldmonitor.app/favico/og-image.png" />
     <meta name="twitter:site" content="@worldmonitorai" />
     <meta name="twitter:creator" content="@worldmonitorai" />
@@ -99,14 +99,14 @@
         {
           "@type": "Offer",
           "name": "Pro Annual",
-          "price": "359.99",
+          "price": "239",
           "priceCurrency": "USD",
           "availability": "https://schema.org/InStock",
           "url": "https://www.worldmonitor.app/pro#pricing",
           "description": "Everything in Free — panels, sources & followed countries uncapped, WM Analyst chat + AI stock analysis & backtesting, Cost-shock modelling & supply-chain stress tests, Intel memory — historical search, timelines & similar events, Physical metals divergence, minerals concentration & sovereign debt data, Scheduled AI digest + alert rules engine, Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day), Custom widgets & 10 dashboards (vs 3), Desktop key for the desktop app (2 keys), Personal license, 1 named user",
           "priceSpecification": {
             "@type": "UnitPriceSpecification",
-            "price": "359.99",
+            "price": "239",
             "priceCurrency": "USD",
             "billingDuration": "P1Y"
           }
@@ -131,7 +131,7 @@
         "Earthquake and natural disaster alerts",
         "Civil unrest and protest monitoring",
         "Cyber threat and BGP anomaly detection",
-        "989 news and OSINT feed hosts from 1400 attributed providers across 1438 observed source hosts (ACLED, UCDP, NASA FIRMS, USGS, USPTO, FRED, IMF, BIS, OFAC, ECMWF, IAEA, WHO, OpenSky, ADS-B Exchange, and more)",
+        "1190 news and OSINT feed hosts from 1602 attributed providers across 1640 observed source hosts (ACLED, UCDP, NASA FIRMS, USGS, USPTO, FRED, IMF, BIS, OFAC, ECMWF, IAEA, WHO, OpenSky, ADS-B Exchange, and more)",
         "28 language support with RTL"
       ],
       "screenshot": "https://www.worldmonitor.app/favico/og-image.png",
@@ -464,6 +464,9 @@
         .skeleton-main{display:grid;grid-template-columns:min(max(var(--wm-skeleton-map-col,60%),220px),calc(100% - 306px)) 6px 1fr;grid-template-rows:minmax(0,1fr);margin-bottom:28px;padding-bottom:4px}
         .skeleton-map{grid-column:1;grid-row:1;height:auto;min-height:0}
         .skeleton-grid{grid-column:3;grid-row:1;min-height:0;overflow:hidden;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+        /* These sites open with a one-column panel, the others with the two-column
+           Live News. www has no data-variant; localhost and desktop can store "full". */
+        html:is(:not([data-variant]),[data-variant="full"],[data-variant="happy"]) .skeleton-panel:first-child{grid-column:auto}
         html.wm-map-right .skeleton-main{grid-template-columns:1fr 6px min(max(var(--wm-skeleton-map-col,60%),220px),calc(100% - 306px))}
         html.wm-map-right .skeleton-map{grid-column:3}
         html.wm-map-right .skeleton-grid{grid-column:1}
@@ -578,26 +581,41 @@
       if(!('serviceWorker' in navigator))return;
       var key='wm-sw-nuke';
       var attempted=false;
-      try{if(sessionStorage.getItem(key))return}catch(e){}
+      var waiting=false;
+      var pageLinks=document.querySelectorAll('link');
+      function reload(){location.reload()}
+      function reset(){
+        if(attempted)return;
+        attempted=true;
+        try{sessionStorage.setItem(key,'1')}catch(e){}
+        navigator.serviceWorker.getRegistrations().then(function(regs){
+          var p=regs.map(function(r){return r.unregister()});
+          Promise.all(p).then(function(){
+            if(caches&&caches.keys){
+              caches.keys().then(function(ks){
+                return Promise.all(ks.map(function(k){return caches.delete(k)}));
+              }).then(function(){location.reload()});
+            }else{location.reload()}
+          });
+        });
+      }
+      // One reset per tab. A tab that used it can still reload on reconnect.
+      try{attempted=!!sessionStorage.getItem(key)}catch(e){}
       window.addEventListener('error',function(e){
         var t=e.target;
-        // Vite adds modulepreload links for lazy chunks. Their failures also
-        // reach vite:preloadError, where chunk-reload.ts bounds the reload; a
-        // stale entry graph fails the module script itself.
-        if(t&&t.tagName==="LINK"&&t.rel==="modulepreload")return;
+        // Vite adds modulepreload and stylesheet links for lazy chunks. Their
+        // failures also reach vite:preloadError, where chunk-reload.ts decides
+        // on the reload; a stale entry graph fails the module script itself.
+        if(t&&t.tagName==="LINK"&&(t.rel==="modulepreload"||[].indexOf.call(pageLinks,t)<0))return;
         var u=t&&(t.tagName==="SCRIPT"||t.tagName==="LINK")&&(t.src||t.href)||'';
         if(u&&/\/assets\//.test(u)){
-          try{sessionStorage.setItem(key,'1')}catch(err){if(attempted)return;attempted=true}
-          navigator.serviceWorker.getRegistrations().then(function(regs){
-            var p=regs.map(function(r){return r.unregister()});
-            Promise.all(p).then(function(){
-              if(caches&&caches.keys){
-                caches.keys().then(function(ks){
-                  return Promise.all(ks.map(function(k){return caches.delete(k)}));
-                }).then(function(){location.reload()});
-              }else{location.reload()}
-            });
-          });
+          if(navigator.onLine!==false){reset();return}
+          if(waiting)return;
+          waiting=true;
+          // Offline, keep the caches and wait: nothing else would fetch this file again.
+          // The browser can report offline by mistake, so a server that answers overrules it.
+          window.addEventListener('online',reload);
+          fetch('/build-hash.txt',{method:'HEAD',cache:'no-store'}).then(function(r){if(r.status<500)reset()}).catch(function(){});
         }
       },true);
     })()

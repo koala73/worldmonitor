@@ -11,9 +11,9 @@ export interface ImportResult {
   error?: string;
 }
 
-import { CLOUD_SYNC_KEYS } from './sync-keys';
+import { CLOUD_SYNC_KEYS, LIVE_LAYOUT_TAB_KEY } from './sync-keys';
 import { invalidatePanelStorageCacheForKeys } from './panel-storage';
-import { safeStorageSnapshot } from './safe-storage';
+import { safeStorageRemove, safeStorageSnapshot } from './safe-storage';
 import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference } from '../../shared/pinned-webcams';
 
 const MAX_IMPORT_SIZE_BYTES = 5 * 1024 * 1024;
@@ -291,6 +291,8 @@ export function importSettings(file: File): Promise<ImportResult> {
         for (const [flush, persistedKeys] of exportFlushHooks) {
           if (importedKeys.some(key => persistedKeys.has(key))) exportFlushHooks.delete(flush);
         }
+        // The imported panels are the imported active tab's.
+        if (importedKeys.includes('worldmonitor-panels')) safeStorageRemove(LIVE_LAYOUT_TAB_KEY);
         invalidatePanelStorageCacheForKeys(importedKeys);
         invalidateFrameworkCache();
         const keysImported = entries.length;

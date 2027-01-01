@@ -184,13 +184,13 @@ export function currentActor() {
   return actorContext.getStore() ?? 'unknown';
 }
 
-const READS = new Set(['GET', 'ZRANGE', 'EXISTS', 'TTL', 'PTTL']);
+const READS = new Set(['GET', 'MGET', 'ZRANGE', 'EXISTS', 'TTL', 'PTTL']);
 
 function accessOf(command) {
   const verb = String(command[0]).toUpperCase();
   if (verb === 'SCAN') return { all: true, writes: false };
   if (verb === 'EVAL') return { keys: command.slice(3, 3 + Number(command[2])).map(String), writes: true };
-  const keys = verb === 'DEL' ? command.slice(1).map(String) : [String(command[1])];
+  const keys = verb === 'DEL' || verb === 'MGET' ? command.slice(1).map(String) : [String(command[1])];
   return { keys, writes: !READS.has(verb) };
 }
 
@@ -221,6 +221,7 @@ export function createModelRedis(initial = {}, { scanCount = Infinity } = {}) {
       if (value instanceof Map) throw new Error('WRONGTYPE');
       return value ?? null;
     },
+    MGET: (keys) => keys.map((key) => (typeof data.get(key) === 'string' ? data.get(key) : null)),
     SET: ([key, value, ...flags]) => {
       if (flags.some((f) => f.toUpperCase() === 'NX') && data.has(key)) return null;
       data.set(key, value);

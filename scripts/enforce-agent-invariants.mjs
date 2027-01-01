@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
+import { cleanLintCache } from './lib/clean-lint-cache.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -137,9 +138,15 @@ function lineOf(sourceFile, node) {
   return sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
 }
 
+// A single-file caller supplies text. The repository scan shares one
+// read-only syntax tree across all rules for that file.
+function parseSource(file, code) {
+  return typeof code === 'string' ? ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true) : code;
+}
+
 export function checkFetchBind(file, code) {
   const violations = [];
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, code);
   const isServerOrScript = /^(?:api|server|scripts)\//.test(file);
 
   function visit(node) {
@@ -202,7 +209,7 @@ function isTypeOnlyModuleDecl(node) {
 export function checkEdgeNodeImports(file, code) {
   if (NODE_ONLY_SERVER_FILES.has(file)) return [];
   const violations = [];
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, code);
 
   function visit(node) {
     let spec = null;
@@ -238,7 +245,7 @@ export function checkEdgeNodeImports(file, code) {
 
 export function checkEnvParsersAndAbsHome(file, code) {
   const violations = [];
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, code);
   const isCanonicalEnvReader = CANONICAL_ENV_READER_FILES.has(file);
 
   function visit(node) {
@@ -458,7 +465,7 @@ export function checkPanelRegistration(componentFiles, panelLayoutSource) {
 
 export function checkSeederRunSeed(file, code, allowlist = LEGACY_SEEDER_META_ALLOWLIST) {
   if (allowlist.has(file)) return [];
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, code);
   const helperNames = new Set();
   const namespaceAliases = new Map();
   let hasCanonicalOperation = false;
@@ -619,7 +626,7 @@ export function checkSeedOwnedRedisRawRead(
   allowlist = LEGACY_RAW_READ_ALLOWLIST,
 ) {
   const violations = [];
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, code);
   const scopeStack = [];
 
   function resolveLexicalConst(name) {
@@ -739,7 +746,7 @@ export function checkServerFetchUserAgent(
   allowlist = LEGACY_MISSING_UA_ALLOWLIST,
 ) {
   const violations = [];
-  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+  const sf = parseSource(file, code);
   const scopesByNode = new Map();
 
   function isFunctionContainer(node) {
@@ -991,7 +998,7 @@ export function checkNoStrayBundleFixtures(files) {
   return violations;
 }
 
-export function runAllChecks(root = REPO_ROOT, { includeStrayBundleFixtures = true } = {}) {
+export function runAllChecks(root = REPO_ROOT, { includeStrayBundleFixtures = true, cache = null } = {}) {
   const files = listRepoFiles(root);
   const violations = [];
   if (includeStrayBundleFixtures) {
@@ -1008,6 +1015,8 @@ export function runAllChecks(root = REPO_ROOT, { includeStrayBundleFixtures = tr
     ? readFileSync(panelLayoutPath, 'utf8')
     : '';
   const componentFiles = [];
+  const componentKeys = [];
+  const healthKey = cache?.key('health', JSON.stringify([...seedOwnedKeys]));
 
   for (const rel of files) {
     if (rel.startsWith('proto/worldmonitor/') && rel.endsWith('.proto')) {
@@ -1020,38 +1029,51 @@ export function runAllChecks(root = REPO_ROOT, { includeStrayBundleFixtures = tr
     if (!/^(?:api|server|scripts|src)\//.test(rel)) continue;
 
     const code = readFileSync(path.join(root, rel), 'utf8');
-
-    violations.push(...checkFetchBind(rel, code));
-    violations.push(...checkEnvParsersAndAbsHome(rel, code));
-
-    if (/^(?:api|server)\//.test(rel)) {
-      violations.push(...checkEdgeNodeImports(rel, code));
-    }
-
+    const serverHandler = /^server\/worldmonitor\/.*\.ts$/.test(rel);
+    const key = cache?.key(serverHandler ? healthKey + rel : rel, code);
     if (/^src\/components\/.*\.ts$/.test(rel)) {
       componentFiles.push({ file: rel, code });
+      componentKeys.push(key);
+    }
+    if (cache?.get(key) !== undefined) continue;
+
+    const source = parseSource(rel, code);
+    violations.push(...checkFetchBind(rel, source));
+    violations.push(...checkEnvParsersAndAbsHome(rel, source));
+
+    if (/^(?:api|server)\//.test(rel)) {
+      violations.push(...checkEdgeNodeImports(rel, source));
     }
 
     if (/^scripts\/seed-[^/]+\.mjs$/.test(rel) && !rel.includes('seed-bundle-')) {
-      violations.push(...checkSeederRunSeed(rel, code));
-      violations.push(...checkServerFetchUserAgent(rel, code));
+      violations.push(...checkSeederRunSeed(rel, source));
+      violations.push(...checkServerFetchUserAgent(rel, source));
     }
 
-    if (/^server\/worldmonitor\/.*\.ts$/.test(rel)) {
-      violations.push(...checkSeedOwnedRedisRawRead(rel, code, seedOwnedKeys));
-      violations.push(...checkServerFetchUserAgent(rel, code));
+    if (serverHandler) {
+      violations.push(...checkSeedOwnedRedisRawRead(rel, source, seedOwnedKeys));
+      violations.push(...checkServerFetchUserAgent(rel, source));
     }
+    cache?.remember(key);
   }
 
   if (panelLayoutSource) {
-    violations.push(...checkPanelRegistration(componentFiles, panelLayoutSource));
+    // A new subclass can turn a leaf into a base class. Check the whole
+    // component set together whenever any member or the layout changes.
+    const key = cache?.key('panels:' + componentKeys.join(''), panelLayoutSource);
+    if (cache?.get(key) === undefined) {
+      violations.push(...checkPanelRegistration(componentFiles, panelLayoutSource));
+      cache?.remember(key);
+    }
   }
 
+  if (!violations.length) cache?.save();
   return violations;
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) {
-  const violations = runAllChecks(REPO_ROOT);
+  const cache = process.env.CI ? null : cleanLintCache(REPO_ROOT, new URL(import.meta.url));
+  const violations = runAllChecks(REPO_ROOT, { cache });
   if (violations.length > 0) {
     for (const v of violations) {
       process.stderr.write(`${v.file}:${v.line} [${v.rule}] ${v.message}\n`);

@@ -268,7 +268,10 @@
       "searchAllIntel": "Pesquisar em toda a intel",
       "countryBrief": "Resumo do país",
       "oilEnergy": "Petróleo e energia",
-      "popularSearches": "Pesquisas populares"
+      "popularSearches": "Pesquisas populares",
+      "historyUnavailable": "O histórico de manchetes está indisponível. Os outros resultados continuam visíveis.",
+      "historyLimited": "O histórico de manchetes está limitado às últimas {{hours}} horas.",
+      "noPartialMatches": "Nenhuma correspondência nos resultados disponíveis"
     },
     "signal": {
       "source": "Source",
@@ -876,7 +879,7 @@
         "moderate": "MODERADO",
         "normal": "NORMAL"
       },
-      "infoTooltip": "<strong>Climate Anomaly Monitor</strong> Temperature and precipitation deviations from 30-day baseline. Dados do Open-Meteo (reanálise ERA5).<ul><li><strong>Extremo</strong>: >5°C ou >80mm/dia de desvio</li><li><strong>Moderado</strong>: >3°C ou >40mm/dia de desvio</li></ul>Monitora 15 zonas propensas a conflitos/desastres."
+      "infoTooltip": "<strong>Monitor de Anomalias Climáticas</strong> Anomalias de temperatura e precipitação de 7 dias em relação às normais mensais de 1991-2020. Dados do Open-Meteo (reanálise ERA5).<ul><li><strong>Extremo</strong>: anomalia >5°C ou >12mm/dia</li><li><strong>Moderado</strong>: anomalia >3°C ou >6mm/dia</li></ul>Acompanha zonas sensíveis ao clima em busca de desvios persistentes em relação às linhas de base da OMM."
     },
     "newsPanel": {
       "close": "Fechar",
@@ -1803,7 +1806,8 @@
       "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
       "coverageTransits": "trânsitos {{date}}",
       "coverageFlow": "fluxo {{date}}",
-      "coverageStatus": "status {{date}}"
+      "coverageStatus": "status {{date}}",
+      "noAisCoverage": "Sem cobertura AIS"
     },
     "positiveNewsFeed": {
       "noStories": "Ainda não há histórias nesta categoria"
@@ -1830,7 +1834,10 @@
       "showMap": "Mostrar mapa",
       "hideMap": "Ocultar mapa",
       "clearTrails": "Limpar rastros",
-      "locate": "Mostrar minha localização"
+      "locate": "Mostrar minha localização",
+      "aisNotice": "As posições dos navios podem estar incompletas ou atrasadas. Não é para navegação, segurança ou conformidade.",
+      "aisNoCoverage": "Sem cobertura AIS: {{names}}",
+      "aisCredits": "Dados de navios:"
     },
     "mapLocate": {
       "locating": "Localizando…",
@@ -4335,6 +4342,8 @@
   "common": {
     "loading": "Carregando...",
     "error": "Ocorreu um erro",
+    "openFailed": "Não foi possível abrir. Verifique a ligação e tente novamente.",
+    "openFailedOther": "Não foi possível abrir.",
     "retrying": "Tentando novamente...",
     "failedToLoad": "Falha ao carregar os dados",
     "noDataShort": "Sem dados",
@@ -4653,8 +4662,8 @@
       "ccfiSource": "Bolsa de Navegação de Xangai",
       "comtradeSource": "UN Comtrade, declarante 156",
       "sourceUnavailable": "Fonte indisponível",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "Indisponível",
+      "policyPartial": "Degradado: {{count}}",
       "status": {
         "loading": "Carregando",
         "available": "Disponível",
@@ -4949,6 +4958,11 @@
       "tabbedComparison": "Comparação com abas de eventos de conflito por região"
     }
   },
+  "telegramReconnect": {
+    "label": "Notificações do Telegram",
+    "message": "As notificações do Telegram estão pausadas. Confirme seu chat nas configurações de notificações.",
+    "action": "Reconectar o Telegram"
+  },
   "connectivity": {
     "offlineCached": "Offline — exibindo dados em cache de {{freshness}}.",
     "offlineUnavailable": "Offline — dados ao vivo não estão disponíveis no momento.",
@@ -4964,8 +4978,8 @@
     "features": {
       "orefSirens1": "Alertas em tempo real de mísseis e foguetes de Israel",
       "orefSirens2": "Mapeamento de zona de sirene com classificação de ameaça",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "Contas de notícias selecionadas no X",
+      "xIntel2": "Publicações e links permanentes recentes via API",
       "ukraineSirens1": "Alertas de ataque aéreo em tempo real por oblast da Ucrânia",
       "ukraineSirens2": "Feed de Kyiv com suporte a DST e proteção contra staleness e upstream congelado"
     }
@@ -5027,7 +5041,7 @@
     "newTabOptionsHint": "Os separadores que já tem não mudam.",
     "useThisTabPanels": "Usar os painéis deste separador",
     "useDefaultPanels": "Usar os painéis predefinidos",
-    "newTabPanelsNotSaved": "Não foi possível guardar. Este navegador está a bloquear o armazenamento do site.",
+    "newTabPanelsNotSaved": "Não foi possível salvar. Permita dados do site para este site ou libere espaço de armazenamento do navegador e tente novamente.",
     "team": "Equipa",
     "teamDashboards": "Dashboards da equipa"
   },
@@ -5516,7 +5530,7 @@
     "cancel": "Cancelar",
     "saved": "Este separador está focado em {{countries}}.",
     "cleared": "Foco limpo. Este separador mostra o mundo inteiro.",
-    "notSaved": "Não foi possível guardar. Este navegador está a bloquear o armazenamento do site.",
+    "notSaved": "Não foi possível salvar. Permita dados do site para este site ou libere espaço de armazenamento do navegador e tente novamente.",
     "plusNeighbours_one": "+ {{count}} país vizinho",
     "plusNeighbours_many": "+ {{count}} países vizinhos",
     "plusNeighbours_other": "+ {{count}} vizinhos",
@@ -6344,5 +6358,10 @@
       "loadFailed": "Falha ao carregar",
       "saveFailed": "Não foi possível salvar. Tente novamente."
     }
+  },
+  "emailReconnect": {
+    "label": "Notificações por email",
+    "message": "As notificações por email estão pausadas. Vincule seu email da conta nas configurações de notificações.",
+    "action": "Reconectar email"
   }
 }

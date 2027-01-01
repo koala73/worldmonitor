@@ -81,8 +81,8 @@ export async function readFeedPool(url, token, command = redisCommand, feeds = c
     const { result } = await withRetry(() => command(url, token, ['MGET', ...keys]), SEED_REDIS_RETRY_ATTEMPTS - 1);
     if (!Array.isArray(result) || result.length !== keys.length) throw new Error('country history feed pool read failed');
     batch.forEach((feed, offset) => {
-      const parse = raw => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
-      const rows = feedRows(decodeFeedEntry(parse(result[offset])), parse(result[offset + batch.length]));
+      const parse = raw => { try { return raw ? decodeFeedEntry(JSON.parse(raw)) : null; } catch { return null; } };
+      const rows = feedRows(parse(result[offset]), parse(result[offset + batch.length]));
       if (!rows) return;
       feedsCached++;
       for (const row of rows) {

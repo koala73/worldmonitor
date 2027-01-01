@@ -73,7 +73,7 @@ export function replaceChokepointHubHead(html, { title, description }) {
   return replaceExactlyOnce(next, /<p class="lede">[^<]*<\/p>/, `<p class="lede">${escapeHtml(description)}</p>`);
 }
 
-// The four terms of the published disruption score, in formula order, named
+// The three terms of the published disruption score, in formula order, named
 // once so no surface has to restate them. Every label must say enough for a
 // reader to map it onto a metric we publish: an anomaly bonus named without its
 // source is what left a war-zone score of 70 unreconstructable from the page
@@ -84,15 +84,17 @@ export function replaceChokepointHubHead(html, { title, description }) {
 export const CHOKEPOINT_SCORE_INPUTS = Object.freeze([
   { id: 'threat', label: 'a baseline geopolitical threat weight' },
   { id: 'warnings', label: 'active NGA navigational warnings' },
-  { id: 'ais', label: 'AIS congestion severity' },
   { id: 'anomaly', label: 'a transit anomaly bonus when PortWatch daily transits drop sharply under high-threat conditions' },
 ]);
 
 // Metrics a chokepoint page displays that never move the score, published
 // beside the inputs so a reader cannot infer that a visible number fed the
 // badge. Note the split inside PortWatch: the anomaly bonus reads its daily
-// transit history, while the week-over-week figure is presentation only.
+// transit history, while the week-over-week figure is presentation only. AIS
+// congestion severity left the score until it has a month-on-month baseline
+// from one provider (#13158).
 export const CHOKEPOINT_SCORE_CONTEXT_ONLY = Object.freeze([
+  'AIS congestion severity',
   'AIS event counts',
   'relay transit counts',
   'PortWatch week-over-week movement',

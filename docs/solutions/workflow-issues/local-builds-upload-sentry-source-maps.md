@@ -27,6 +27,8 @@ The release it uploaded to is not the one production uses. `shared/sentry-build-
 
 ## Guidance
 
+Since the COMPUTE WINS change of 2026-12-25, `shouldUploadSourceMapsToSentry` in `shared/source-map-policy.ts` turns the upload on only for a Vercel build (`VERCEL=1`) that has the token. Both `vite.config.ts` and `pro-test/vite.config.ts` use it, so a local build no longer uploads or emits hidden maps, whatever the shell exports. The steps below still apply to an older checkout and to cleaning up a bundle uploaded before the fix.
+
 1. **Build locally with the token removed:** `env -u SENTRY_AUTH_TOKEN npm --prefix pro-test run build`. That stops the upload for every Vite build in the repo.
    - For `pro-test` it also stops `.map` output, because `pro-test/vite.config.ts` emits (hidden) source maps only when uploading.
    - The dashboard build still emits public maps when `WM_EMIT_SOURCEMAPS=1` or `VERCEL_ENV=preview`, except on a production deploy, which never does (`shared/source-map-policy.ts`).

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, it, mock } from 'node:test';
 import { mapErrorToResponse } from '../server/error-mapper';
+import { __resetKeyPrefixCacheForTests, getKeyPrefix } from '../server/_shared/redis';
+import { sidecarCacheSet } from '../server/_shared/sidecar-cache';
 import { listWebcams } from '../server/worldmonitor/webcam/v1/list-webcams';
 import { createWebcamServiceRoutes } from '../src/generated/server/worldmonitor/webcam/v1/service_server';
 
@@ -31,6 +33,7 @@ beforeEach(() => {
       const key = decodeURIComponent(url.pathname.slice(5));
       commands.push(['GET', key]);
       if (key === 'webcam:cameras:active' && failure === 'pointer') return new Response('', { status: 503 });
+      if (key === 'webcam:cameras:active' && failure === 'missing') return Response.json({ result: null });
       if (key === 'webcam:cameras:active') return Response.json({ result: JSON.stringify(version) });
       responseKeys.push(key);
       return Response.json({ result: cache.has(key) ? JSON.stringify(cache.get(key)) : null });
@@ -38,6 +41,7 @@ beforeEach(() => {
     const body = JSON.parse(String(init?.body));
     if (url.pathname === '/pipeline') {
       commands.push(...body);
+      if (failure === 'omitted' && body[0][0] === 'GET') return Response.json([{ result: '[]' }]);
       if (failure === body[0][0]) return Response.json([{ error: 'fixture failure' }]);
       if (body[0][0] === 'EXISTS') {
         assert.deepEqual(body[0], ['EXISTS', `webcam:cameras:geo:${version}`, `webcam:cameras:meta:${version}`]);
@@ -68,6 +72,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   mock.restoreAll();
+  __resetKeyPrefixCacheForTests();
   for (const key of Object.keys(process.env)) if (!(key in originalEnv)) delete process.env[key];
   Object.assign(process.env, originalEnv);
 });
@@ -88,6 +93,123 @@ for (const field of ['zoom', 'bound_w', 'bound_s', 'bound_e', 'bound_n']) {
 }
 const camera = (webcamId: string, lat: number, lng: number) => ({ webcamId, title: webcamId, lat, lng, category: 'city', country: 'XX' });
 const tileSets = () => commands.filter(c => c[0] === 'SET');
+
+let timestamp = 1_800_000_000_000;
+function seedTile() {
+  version = ++timestamp;
+  mock.method(Date, 'now', () => timestamp);
+  const key = `webcam:tile:${version}:6:3`;
+  cache.set(key, [camera('one', 22, 13)]);
+  return key;
+}
+
+it('reuses a complete tile subset but still filters, sorts and clusters each view', async () => {
+  const key = seedTile();
+  cache.set(key, [camera('far', 22, 13.4), camera('near', 22, 13), camera('outside', 22, 17)]);
+  cache.set(`webcam:tile:${version}:7:3`, []);
+  const wide = { bound_e: 35 };
+  const first = await (await request(wide)).json();
+  assert.equal(first.totalInView, 3);
+  assert.deepEqual((await (await request()).json()).clusters.map((c: { count: number }) => c.count), [2]);
+  const detail = await (await request({ zoom: 10 })).json();
+  assert.deepEqual(detail.webcams, [camera('near', 22, 13), camera('far', 22, 13.4)]);
+  assert.deepEqual(await (await request(wide)).json(), first);
+  assert.equal(responseKeys.length, 2);
+  assert.equal(commands.filter(c => c[1] === 'webcam:cameras:active').length, 4);
+});
+
+it('breaks distance ties in the requested tile order after an antimeridian view', async () => {
+  seedTile();
+  for (let col = 0; col < 12; col++) cache.set(`webcam:tile:${version}:${col}:3`, []);
+  const west = camera('west', 23, -2);
+  const east = camera('east', 23, 2);
+  cache.set(`webcam:tile:${version}:5:3`, [west]);
+  cache.set(`webcam:tile:${version}:6:3`, [east]);
+  const crossing = await (await request({ zoom: 10, bound_w: 1, bound_e: -1 })).json();
+  assert.deepEqual(crossing.webcams, [east, west]);
+  const middle = await (await request({ zoom: 10, bound_w: -5, bound_e: 5 })).json();
+  assert.deepEqual(middle.webcams, [west, east]);
+  assert.equal(responseKeys.length, 12);
+});
+
+it('discards the previous batch on version change, pointer loss or read failure', async () => {
+  const key = seedTile();
+  const original = version;
+  await request();
+  version = ++timestamp;
+  cache.set(`webcam:tile:${version}:6:3`, []);
+  assert.deepEqual(await (await request()).json(), empty);
+  version = original;
+  cache.set(key, []);
+  assert.deepEqual(await (await request()).json(), empty);
+  for (const fault of ['missing', 'pointer']) {
+    failure = fault;
+    assert.equal((await request()).status, 503);
+    failure = '';
+    assert.equal((await request()).status, 200);
+  }
+  assert.equal(responseKeys.length, 5);
+});
+
+it('expires from load time without sliding and stops at the 24h seed lifetime', async () => {
+  seedTile();
+  const start = timestamp;
+  for (const [age, reads] of [[0, 1], [59_999, 1], [60_000, 2], [86_399_999, 3], [86_400_000, 4], [86_400_001, 5]] as const) {
+    timestamp = start + age;
+    assert.equal((await request()).status, 200);
+    assert.equal(responseKeys.length, reads, `age ${age}ms`);
+  }
+});
+
+it('bypasses future and non-timestamp versions and isolates deployment prefixes and the sidecar', async () => {
+  const key = seedTile();
+  const original = version;
+  for (version of [timestamp + 1000, `${timestamp}x`, 'seed-v1']) {
+    cache.set(`webcam:tile:${version}:6:3`, []);
+    await request();
+    await request();
+  }
+  assert.equal(responseKeys.length, 6);
+  version = original;
+  await request();
+  process.env.VERCEL_ENV = 'preview';
+  __resetKeyPrefixCacheForTests();
+  cache.set(getKeyPrefix() + key, []);
+  assert.deepEqual(await (await request()).json(), empty);
+  process.env.LOCAL_API_MODE = 'tauri-sidecar';
+  sidecarCacheSet('webcam:cameras:active', version, 60);
+  sidecarCacheSet(key, [camera('local', 22, 13)], 60);
+  assert.equal((await (await request()).json()).webcams[0].webcamId, 'local');
+  sidecarCacheSet(key, [], 60);
+  assert.deepEqual(await (await request()).json(), empty);
+});
+
+it('never retains a batch with an invalid camera', async () => {
+  const key = seedTile();
+  cache.set(key, [camera('one', 22, 13), { ...camera('bad', 22, 14), country: 42 }]);
+  await request();
+  cache.set(key, []);
+  assert.deepEqual(await (await request()).json(), empty);
+  assert.equal(responseKeys.length, 2);
+});
+
+for (const fault of ['GET', 'omitted', 'SET']) {
+  it(`drops the old set and retries Redis after a wider view encounters ${fault}`, async () => {
+    seedTile();
+    await request();
+    failure = fault;
+    cameras = [camera('rebuilt', 22, 13)];
+    const response = await request({ bound_e: 35 });
+    assert.deepEqual((await response.json()).webcams, cameras);
+    assert.equal(searches().length, 1);
+    cache.clear();
+    failure = '';
+    cameras = [camera('retry', 22, 13)];
+    assert.deepEqual((await (await request()).json()).webcams, cameras);
+    assert.equal(searches().length, 2);
+  });
+}
+
 it('reads the catalog once, caches it as fixed tiles and filters each viewport to its outward-rounded box', async () => {
   cameras = [camera('inside', 22, 13), camera('edge', 25.9, 15.9), camera('outside-east', 22, 16.5), camera('outside-north', 26.5, 13)];
   const first = await (await request()).json();

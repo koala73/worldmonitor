@@ -230,6 +230,7 @@ describe("metric adapters", () => {
           `${PRECLASSIFIER_STATUS_PREFIX}2026-11-30`,
           `${PRECLASSIFIER_STATUS_PREFIX}2026-12-01`,
         ]);
+        expect(cmds[2]).toEqual(["MGET", "shadow:alert-preclassifier-audit:v1:2026-11-30", "shadow:alert-preclassifier-audit:v1:2026-12-01"]);
         return new Response(
           JSON.stringify([
             { result: [null, null] },
@@ -246,6 +247,7 @@ describe("metric adapters", () => {
                 null,
               ],
             },
+            { result: [null, null] },
           ]),
           { status: 200 },
         );
@@ -358,7 +360,7 @@ describe("metric adapters", () => {
       redisUrl: "https://redis.test",
       redisToken: "rtok",
       now: pastNow,
-      fetchImpl: async () => new Response(JSON.stringify([{ result: [null] }, { result: [null] }]), { status: 200 }),
+      fetchImpl: async () => new Response(JSON.stringify(Array(3).fill({ result: [null] })), { status: 200 }),
     });
     expect(preclassifier.error).toBeNull();
   });

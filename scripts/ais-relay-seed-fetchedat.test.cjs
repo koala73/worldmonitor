@@ -1,7 +1,6 @@
 /**
  * Regression tests for #6775 / audit R12: the market-stocks and commodities
- * seeders in ais-relay.cjs each issue multiple `envelopeWrite(...)` calls plus
- * a bare `upstashSet('seed-meta:market:*', { fetchedAt: Date.now(), ... })`.
+ * seeders in ais-relay.cjs each write envelopes and a bare seed-meta key.
  * `envelopeWrite` defaults `fetchedAt` to `Date.now()` when the caller's
  * `meta` doesn't supply one — so unless the seeder computes `fetchedAt` once
  * and threads it through every write, each write for a single logical
@@ -115,29 +114,54 @@ test('seedCommodityQuotes: envelope fetchedAt matches seed-meta fetchedAt for on
     restoreClock();
   }
 
-  const commodityKey = `market:commodities:v1:${[...globalThis.COMMODITY_SYMBOLS].sort().join(',')}`;
-  const quotesKey = `market:quotes:v1:${[...globalThis.COMMODITY_SYMBOLS].sort().join(',')}`;
-  const envelopeKeys = [commodityKey, quotesKey, 'market:commodities-bootstrap:v1'];
-  const seedMetaKey = 'seed-meta:market:commodities';
-
-  assert.equal(calls.filter((c) => envelopeKeys.includes(c.key)).length, 3, 'expected three enveloped writes');
-  assert.equal(calls.filter((c) => c.key === seedMetaKey).length, 1, 'expected one seed-meta write');
-
-  for (const { value } of calls.filter(call => envelopeKeys.includes(call.key))) {
-    const [wti, natgas, gold] = value.data.quotes;
-    for (const energy of [wti, natgas]) {
-      assert.equal(energy.priceBasis, 'futures');
-      assert.equal(energy.priceSource, 'Yahoo Finance');
-      assert.equal(energy.priceAt, lastTradeAt * 1000);
-    }
-    assert.equal(gold.priceAt, undefined);
+  assert.deepEqual(calls.map(c => [c.key, c.ttlSeconds]), [
+    ['market:commodities-bootstrap:v1', 7200],
+    ['seed-meta:market:commodities', 604800],
+  ]);
+  const [{ value: { data, _seed } }, { value: meta }] = calls;
+  assert.equal(_seed.sourceVersion, 'market-commodities');
+  assert.equal(_seed.recordCount, 3);
+  assert.ok(Number.isFinite(_seed.fetchedAt));
+  assert.deepEqual(meta, { fetchedAt: _seed.fetchedAt, recordCount: 3 });
+  const { quotes, ...status } = data;
+  assert.deepEqual(status, { finnhubSkipped: false, skipReason: '', rateLimited: false });
+  const [wti, natgas, gold] = quotes;
+  for (const energy of [wti, natgas]) {
+    assert.equal(energy.priceBasis, 'futures');
+    assert.equal(energy.priceSource, 'Yahoo Finance');
+    assert.equal(energy.priceAt, lastTradeAt * 1000);
   }
+  assert.equal(gold.priceAt, undefined);
+});
 
-  const envelopeFetchedAts = fetchedAtValuesFor(calls, envelopeKeys);
-  const seedMetaFetchedAt = fetchedAtValuesFor(calls, [seedMetaKey])[0];
-
-  assert.ok(envelopeFetchedAts.every((ts) => ts === envelopeFetchedAts[0]), `envelope fetchedAt values must agree with each other, saw: ${JSON.stringify(envelopeFetchedAts)}`);
-  assert.equal(seedMetaFetchedAt, envelopeFetchedAts[0], 'seed-meta.fetchedAt must equal the envelopes\' _seed.fetchedAt for one logical publish');
+test('seedCommodityQuotes: either failed write reports PARTIAL, no quotes only extends bootstrap', async (t) => {
+  const { seedCommodityQuotes } = loadFunctions(['seedCommodityQuotes']);
+  const log = t.mock.method(console, 'log', () => {});
+  const keys = ['market:commodities-bootstrap:v1', 'seed-meta:market:commodities'];
+  const expired = [];
+  Object.assign(globalThis, {
+    COMMODITY_SYMBOLS: ['GC=F', 'SI=F'], COMMODITY_META: new Map(), MARKET_SEED_TTL: 7200,
+    energyQuoteProvenance, sleep: async () => {}, _commoditySparkline: async () => ({ sparkline: [] }),
+    fetchYahooChartDirect: async symbol => symbol === 'GC=F' ? { price: 100, change: 1 } : null,
+    upstashExpire: async (...args) => expired.push(args),
+  });
+  for (const failed of keys) {
+    const writes = [];
+    globalThis.upstashSet = async (key, value) => {
+      writes.push([key, (value._seed ?? value).recordCount]);
+      return key !== failed;
+    };
+    assert.equal(await seedCommodityQuotes(), 1);
+    assert.deepEqual(writes, keys.map(key => [key, 1]));
+    assert.match(log.mock.calls.at(-1).arguments[0], /redis: PARTIAL/);
+  }
+  assert.deepEqual(expired, []);
+  const { calls, upstashSet } = captureUpstashSet();
+  globalThis.upstashSet = upstashSet;
+  globalThis.fetchYahooChartDirect = async () => null;
+  assert.equal(await seedCommodityQuotes(), 0);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(expired, [[keys[0], 7200]]);
 });
 
 test('seedMarketQuotes: envelope fetchedAt matches seed-meta fetchedAt for one publish', async () => {

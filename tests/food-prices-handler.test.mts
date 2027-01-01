@@ -150,9 +150,11 @@ test('RPC uses the real Redis batch reader and preserves unavailable source slot
   const result = await getFoodPrices({ request } as never, {});
   assert.equal(calls, 1);
   assert.equal(readKeys.includes('economic:food-prices:tcb:v1'), false, 'parked tcb key must not be read (#12290)');
+  assert.equal(readKeys.includes('economic:food-prices:gastat:v1'), false, 'parked gastat key must not be read (#12913)');
   const activeIds = sources.filter(source => !('parkedIssue' in source && source.parkedIssue)).map(source => source.id);
   assert.deepEqual(result.sources.map(source => source.id), activeIds);
   assert.equal(result.sources.some(source => source.id === 'tcb'), false, 'parked tcb source must be hidden (#12290)');
+  assert.equal(result.sources.some(source => source.id === 'gastat'), false, 'parked gastat source must be hidden (#12913)');
   assert.equal(result.sources.find(source => source.id === 'da')?.prices[0]?.price, 55);
   assert.equal(result.sources.find(source => source.id === 'pihps')?.status, 'unavailable');
   assert.equal(result.unavailable, false);

@@ -2301,6 +2301,7 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       if (raw.includes('/get/')) {
         const key = parseRedisKey(raw, 'get');
         (counters.readKeys ??= []).push(key);
+        if (counters.beforeRead) await counters.beforeRead(key);
         return jsonResponse({ result: store.get(key) });
       }
       if (isSetRequest(raw, init)) {
@@ -2402,6 +2403,57 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
     }
   });
 
+  for (const [lang, hasSpine] of [['en', true], ['en', false], ['fr', true], ['en-us', false]]) {
+    it(`starts independent ${lang} cache inputs together (spine ${hasSpine ? 'hit' : 'miss'})`, async () => {
+      const { module, cleanup } = await importCountryIntelBrief({ premium: true });
+      const restoreEnv = withEnv(INTEL_TEST_ENV);
+      const originalFetch = globalThis.fetch;
+      const spineKey = 'energy:spine:v1:FR';
+      const mixKey = 'energy:mix:v1:FR';
+      const store = new Map([[mixKey, JSON.stringify({ year: 2024 })]]);
+      if (hasSpine) store.set(spineKey, JSON.stringify({ mix: {}, sources: { mixYear: 2025 } }));
+      const counters = { llmCalls: 0 };
+      const setKeys = [];
+      installIntelFetchMock({ store, setKeys, userPrompts: [], counters });
+      const context = 'Source [1]: ' + JSON.stringify({
+        title: 'France signs border agreement', source: 'Reuters', url: 'https://example.com/fr',
+      });
+      const inputs = [spineKey, 'resilience:static:FR', 'aviation:notam:closures:v2', 'seed-meta:aviation:notam'];
+      if (lang === 'en') inputs.push('orbital:country:v1:FR', 'orbital:sites:v1');
+      try {
+        let first;
+        for (const phase of ['miss', 'hit']) {
+          const spine = Promise.withResolvers();
+          const others = Promise.withResolvers();
+          counters.readKeys = [];
+          counters.beforeRead = key => key === spineKey ? spine.promise : others.promise;
+          const pending = module.getCountryIntelBrief(
+            makeCtx(`https://example.com/brief?lang=${lang}&context=${encodeURIComponent(context)}`), { countryCode: 'FR' },
+          );
+          await new Promise(resolve => setImmediate(resolve));
+          const initial = [...counters.readKeys];
+          spine.resolve();
+          await new Promise(resolve => setImmediate(resolve));
+          const afterSpine = [...counters.readKeys];
+          others.resolve();
+          const result = await pending;
+          assert.deepEqual(initial.sort(), [...inputs].sort(), phase);
+          assert.deepEqual(afterSpine.sort(), (hasSpine ? [...inputs] : [...inputs, mixKey]).sort(), phase);
+          assert.equal(counters.readKeys.filter(key => key === mixKey).length, hasSpine ? 0 : 1);
+          assert.match(setKeys[0], hasSpine ? /:e2025/ : /:e2024/);
+          assert.ok(result.brief);
+          first ??= result;
+          assert.deepEqual(result, first);
+          assert.equal(counters.llmCalls, 1);
+        }
+      } finally {
+        globalThis.fetch = originalFetch;
+        restoreEnv();
+        await cleanup?.();
+      }
+    });
+  }
+
   it('reuses one English default generation for the same sources despite unused caller context', async () => {
     const { module, cleanup } = await importCountryIntelBrief({ premium: true });
     const restoreEnv = withEnv(INTEL_TEST_ENV);
@@ -2434,13 +2486,13 @@ describe('country intel brief caching behavior', { concurrency: 1 }, () => {
       assert.deepEqual(second, first, 'cached text, sources, evidence and original generation time stay together');
       assert.equal(first.evidence[0]?.kind, 'advisory', 'the accepted response retains nonempty server evidence');
       assert.equal(counters.pipelineCalls ?? 0, pipelinesBeforeHit, 'a hit adds no grounding pipelines');
-      assert.deepEqual(counters.readKeys.slice(readsBeforeHit).filter(key => !key.startsWith('ci-sebuf:')), [
+      assert.deepEqual(counters.readKeys.slice(readsBeforeHit).filter(key => !key.startsWith('ci-sebuf:')).sort(), [
         'energy:spine:v1:FI', 'resilience:static:FI', 'energy:mix:v1:FI',
         // NOTAM airport status keys the cache like the energy years do.
         'aviation:notam:closures:v2', 'seed-meta:aviation:notam',
         // So does the country's watched-site rollup and the index naming its revision, for confirmed imagery changes.
         'orbital:country:v1:FI', 'orbital:sites:v1',
-      ], 'a hit keeps only the cache-key reads, with no new grounding or evidence reads');
+      ].sort(), 'a hit keeps only the cache-key reads, with no new grounding or evidence reads');
       assert.doesNotMatch(userPrompts[0], /invented port|protests=3/);
       const irrelevant = 'Source [2]: ' + JSON.stringify({ title: 'Finland wins football final', source: 'Sports', url: 'https://example.com/sport' });
       assert.deepEqual(await read(`${source}\n${irrelevant}\nSource [3]: {malformed`), first,

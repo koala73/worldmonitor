@@ -86,14 +86,35 @@ function validate(data) {
   return typeof latest?.tenYear === 'number' || typeof latest?.twoYear === 'number';
 }
 
-async function fetchYear(year) {
+// Treasury has no document for a new year until it publishes the first business
+// day (January 2 to 4) after the 15:30 New York close, 20:30 UTC. Before 20:00
+// UTC that day no January curve can have been stored, so the year may be
+// missing. Later a missing document is a failure: publishing without it would
+// drop January from the history.
+function mayLackCurves(year, now) {
+  // When January 1 is a Sunday the holiday is observed on Monday the 2nd.
+  const cutoff = new Date(Date.UTC(year, 0, new Date(Date.UTC(year, 0, 1)).getUTCDay() === 0 ? 3 : 2, 20));
+  while ([0, 6].includes(cutoff.getUTCDay())) cutoff.setUTCDate(cutoff.getUTCDate() + 1);
+  return year === now.getUTCFullYear() && now < cutoff;
+}
+
+async function fetchYear(year, now) {
   const response = await fetch(`${TREASURY_XML}${year}`, {
     headers: { Accept: 'application/atom+xml, application/xml, text/xml', 'User-Agent': CHROME_UA },
     signal: AbortSignal.timeout(20_000),
   });
+  const notPublished = () => {
+    console.log(`  Treasury ${year}: no business day published yet`);
+    return [];
+  };
+  if (response.status === 404 && mayLackCurves(year, now)) {
+    await response.body?.cancel();
+    return notPublished();
+  }
   if (!response.ok) throw new Error(`Treasury yield curve ${year} HTTP ${response.status}`);
   const xml = await response.text();
   const curves = parseTreasuryYieldXml(xml);
+  if (curves.length === 0 && mayLackCurves(year, now)) return notPublished();
   if (curves.length === 0) throw new Error(`Treasury yield curve ${year} parsed no business days`);
   console.log(`  Treasury ${year}: ${curves.length} business days`);
   return curves;
@@ -113,11 +134,11 @@ async function mapPool(items, limit, fn) {
   return results;
 }
 
-async function fetchTreasuryCurve() {
-  const endYear = new Date().getUTCFullYear();
+export async function fetchTreasuryCurve(now = new Date()) {
+  const endYear = now.getUTCFullYear();
   const years = [];
   for (let year = TREASURY_START_YEAR; year <= endYear; year += 1) years.push(year);
-  const batches = await mapPool(years, 4, fetchYear);
+  const batches = await mapPool(years, 4, (year) => fetchYear(year, now));
   const byDate = new Map();
   for (const curves of batches) {
     for (const curve of curves) byDate.set(curve.date, curve);
@@ -161,7 +182,7 @@ if (process.argv[1]?.endsWith('seed-us-treasury-par-yield.mjs')) {
     });
   }
 
-  runSeed('economic', 'us-treasury-par-yield', TREASURY_CANONICAL_KEY, fetchTreasuryCurve, {
+  runSeed('economic', 'us-treasury-par-yield', TREASURY_CANONICAL_KEY, () => fetchTreasuryCurve(), {
     validateFn: validate,
     ttlSeconds: CACHE_TTL_SECONDS,
     lockTtlMs: 180_000,

@@ -738,6 +738,7 @@ class SseSession {
       signal: AbortSignal.timeout(SSE_CONNECT_TIMEOUT_MS),
     });
     if (!resp.ok) throw new McpProxyUpstreamError(`SSE connect HTTP ${resp.status}`, { upstreamStatus: resp.status });
+    if (!resp.body) throw new McpProxyUpstreamError('SSE connect response had no body');
     this._reader = resp.body.getReader();
     this._startReadLoop();
     await this._endpointDeferred.promise;
@@ -789,7 +790,7 @@ class SseSession {
                 // to prevent SSRF: a malicious server could emit an RFC1918 address.
                 let resolved;
                 try {
-                  resolved = new URL(data.startsWith('http') ? data : data, this._sseUrl);
+                  resolved = new URL(data, this._sseUrl);
                 } catch {
                   this._endpointDeferred.reject(new McpProxyUpstreamError('SSE endpoint event contains invalid URL'));
                   return;
@@ -858,6 +859,9 @@ class SseSession {
         throw new McpProxyUpstreamError(`${method} POST HTTP ${postResp.status}`, { upstreamStatus: postResp.status });
       }
       return await deferred.promise;
+    } catch (err) {
+      this._pending.delete(id);
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -964,6 +968,9 @@ async function handleCallTool(req: Request, cors: Record<string, string>, meta: 
     if (err instanceof McpProxyJsonDepthError) {
       return jsonResponse({ error: err.message }, 400, cors);
     }
+    return jsonResponse({ error: 'Invalid JSON' }, 400, cors);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return jsonResponse({ error: 'Invalid JSON' }, 400, cors);
   }
   const { serverUrl: rawServer, toolName, toolArgs, customHeaders, action } = body;

@@ -3,9 +3,9 @@
 
 > Real-time global intelligence dashboard — AI-powered news aggregation, geopolitical monitoring, and infrastructure tracking in a unified situational awareness interface.
 
-> Version: 2.11.11 · Last updated: 2026-12-07
+> Version: 2.11.12 · Last updated: 2026-12-27
 
-World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux. It is live in 190+ countries, with structural resilience ranked for 170 of 196 countries.
+World Monitor is an open-source (AGPL-3.0) intelligence platform that aggregates curated news feeds, a shared map-layer catalog, concrete panel implementations, and multiple AI models into a single dashboard. It runs as a web app, installable PWA, and native desktop application (Tauri) for macOS, Windows, and Linux. It is live in 190+ countries, with structural resilience ranked for 167 of 196 countries.
 
 A single codebase produces specialized variants — geopolitical, technology, finance, commodity, happy, and energy — each with distinct feeds, panels, map layers, and branding. The multi-variant architecture uses build-time selection via the VITE_VARIANT environment variable, with runtime switching available via the header bar. Each variant tree-shakes unused data files so audience-specific builds can omit unrelated panels, feeds, and map registries.
 
@@ -299,7 +299,7 @@ Unique layers: stock exchanges, financial centers, and central-bank and supranat
 <a id="corpus-data-sources"></a>
 ## Data Sources
 
-The live inventory currently covers 1400 attributed providers across 1438 observed source hosts. The [data-source catalog](https://www.worldmonitor.app/docs/data-sources) maps coverage by domain, and the [source attribution page](https://www.worldmonitor.app/docs/source-attribution) lists hosts and observed surfaces. The [committed attribution manifest](https://github.com/koala73/worldmonitor/blob/main/shared/source-attribution-manifest.json) records license posture, required attribution, and review status, including terms-review entries.
+The live inventory currently covers 1602 attributed providers across 1640 observed source hosts. The [data-source catalog](https://www.worldmonitor.app/docs/data-sources) maps coverage by domain, and the [source attribution page](https://www.worldmonitor.app/docs/source-attribution) lists hosts and observed surfaces. The [committed attribution manifest](https://github.com/koala73/worldmonitor/blob/main/shared/source-attribution-manifest.json) records license posture, required attribution, and review status, including terms-review entries.
 
 - ACLED (Armed Conflict Location & Event Data), self-hosted deployments with ACLED credentials only: Protests, riots, conflicts — 30-day window, tokenized API
 - GDELT (Global Database of Events, Language, and Tone): Geo-events, protest keywords, topic feeds
@@ -430,9 +430,9 @@ The sections below are produced by `npm run build:llms-full` from the source cat
 <a id="corpus-source-provider-directory"></a>
 ## Source provider directory
 
-World Monitor publishes 1400 named providers across 27 source catalog pages. Each linked page contains provider names, source hosts, origins and coverage in static HTML; no search or JavaScript is required.
+World Monitor publishes 1602 named providers across 30 source catalog pages. Each linked page contains provider names, source hosts, origins and coverage in static HTML; no search or JavaScript is required.
 
-- [Geopolitics & Conflict](https://www.worldmonitor.app/sources/geopolitics/): 55 providers.
+- [Geopolitics & Conflict](https://www.worldmonitor.app/sources/geopolitics/): 56 providers.
 - [Military & Strategic](https://www.worldmonitor.app/sources/military/): 23 providers.
 - [News & OSINT](https://www.worldmonitor.app/sources/news/): 60 providers.
 - [News & OSINT — page 2](https://www.worldmonitor.app/sources/news/page/2/): 60 providers.
@@ -450,7 +450,10 @@ World Monitor publishes 1400 named providers across 27 source catalog pages. Eac
 - [News & OSINT — page 14](https://www.worldmonitor.app/sources/news/page/14/): 60 providers.
 - [News & OSINT — page 15](https://www.worldmonitor.app/sources/news/page/15/): 60 providers.
 - [News & OSINT — page 16](https://www.worldmonitor.app/sources/news/page/16/): 60 providers.
-- [News & OSINT — page 17](https://www.worldmonitor.app/sources/news/page/17/): 22 providers.
+- [News & OSINT — page 17](https://www.worldmonitor.app/sources/news/page/17/): 60 providers.
+- [News & OSINT — page 18](https://www.worldmonitor.app/sources/news/page/18/): 60 providers.
+- [News & OSINT — page 19](https://www.worldmonitor.app/sources/news/page/19/): 60 providers.
+- [News & OSINT — page 20](https://www.worldmonitor.app/sources/news/page/20/): 43 providers.
 - [Finance & Economics](https://www.worldmonitor.app/sources/finance/): 60 providers.
 - [Finance & Economics — page 2](https://www.worldmonitor.app/sources/finance/page/2/): 46 providers.
 - [Energy & Commodities](https://www.worldmonitor.app/sources/energy/): 59 providers.
@@ -503,7 +506,7 @@ Tier-1 membership is curated rather than algorithmic: a country is included when
 <a id="corpus-country-resilience-index-cri"></a>
 ### Country Resilience Index (CRI)
 
-The Country Resilience Index (CRI) is a 0–100 score from 72 indicators across 21 active dimensions, refreshed every six hours, ranking 170 of 196 countries.
+The Country Resilience Index (CRI) is a 0–100 score from 72 indicators across 21 active dimensions, refreshed every six hours, ranking 167 of 196 countries.
 
 The Country Resilience Index (CRI) is a composite 0–100 score of a country’s structural ability to absorb and recover from shocks. Where the CII measures short-term instability, the CRI measures durable capacity — economic, infrastructure, energy, social-governance, health-and-food, and recovery strength — refreshed every six hours from official sources with full coverage and imputation provenance.
 
@@ -750,9 +753,11 @@ The Lombok Strait, between Bali and Lombok, is a deep-water alternative to the M
 
 The standing forecast-resolution record is published at https://www.worldmonitor.app/accuracy/.
 
-Under audit since 2026-10-07. An audit found three errors in how forecasts were scored. Some outcomes were recorded as "did not happen" without reading the data that decides them. Some forecasts were counted more than once. Some were scored at a probability other than the one published. The scores previously shown on that page were not reliable and are withdrawn while corrections are made. Forecasts are still being published and logged, and their outcomes will be rescored once the fixes land.
+Over the current 180-day window, it is not yet clear whether World Monitor's headline forecasts beat always forecasting how often these events actually happened: a skill score of -0.08, 95% interval -0.73 to +0.25, where 0 means the same error as that rate, 1 means perfect, and below 0 means a larger error, over 67 scored forecasts from at least 30 forecast families. Their Brier score was 0.220 (95% interval 0.169 to 0.259), against 0.203 for always forecasting the actual rate, 71.6% of 67 forecasts, 95% interval 59.9% to 81.0%.
 
-The audit's findings and fixes are tracked at https://github.com/koala73/worldmonitor/issues/8990.
+Captured 2026-12-28.
+
+This page does not publish confidence intervals for the log scores or the per-domain skill scores yet. Brier scores and the headline skill score carry a 95% interval, resampled by forecast family, when the scorecard includes one, and each score is published with the number of forecasts behind it and whether they come from enough forecast families to judge. Void rates, calibration-bucket rates, the scored share of the ledger and the actual rates carry a 95% Wilson interval. World Monitor no longer publishes its 24-hour, 7-day and 30-day projections (since 2026-10-07), and removing them changed none of the scores here. The page grades the projections it made at each horizon, beside the curve version that produced them, and shows a grade only once that horizon has enough forecast families; a projection comes from a fixed, hand-set curve and is not a probability. Individual forecasts appear only as receipts for the most recently resolved published forecasts; judge reasoning, the full news archive and internal data locations are not published.
 
 <a id="corpus-chokepoint-methodology"></a>
 ## Chokepoint methodology
@@ -945,7 +950,7 @@ The score is:
 ```text
 disruptionScore = min(
   100,
-  threatLevelWeight + warningComponent + aisComponent + anomalyBonus
+  threatLevelWeight + warningComponent + anomalyBonus
 )
 ```
 
@@ -953,15 +958,17 @@ Where:
 
 - `threatLevelWeight` is the geopolitical baseline weight in the taxonomy below.
 - `warningComponent = min(15, activeWarnings * 5)`.
-- `aisComponent = min(15, maxCongestionSeverity * 5)`, where low/elevated/high
-  AIS congestion severity maps to 1/2/3.
 - `anomalyBonus = 10` only when PortWatch daily transit history shows a 50% or
   larger traffic drop against the prior 30-day transit-count baseline and the
   threat level is `war_zone` or `critical`.
 
-Those four terms are the whole formula. AIS event counts, relay transit counts,
-and PortWatch week-over-week movement are published as context and never enter
-the score. PortWatch feeds both sides: `anomalyBonus` reads its daily transit
+Those three terms are the whole formula. AIS congestion severity, AIS event
+counts, relay transit counts, and PortWatch week-over-week movement are
+published as context and never enter the score. AIS congestion severity
+compares a strait's ship count with a fixed figure, so it moves with the AIS
+provider and the relay's vessel cap rather than with traffic. It returns to the
+score once it is measured against each strait's month-on-month baseline from one
+provider. PortWatch feeds both sides: `anomalyBonus` reads its daily transit
 history through `supply_chain:portwatch:v1`, while the week-over-week figure is
 presentation only.
 
@@ -1079,17 +1086,21 @@ The daily status of every tracked chokepoint is published as an open dataset und
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It needs no key or
 signup.
 
-- [Latest snapshot, JSON](https://www.worldmonitor.app/data/v1/chokepoints/latest.json)
-- [Latest snapshot, CSV](https://www.worldmonitor.app/data/v1/chokepoints/latest.csv)
-- [Available dates](https://www.worldmonitor.app/data/v1/chokepoints/index.json)
-- [Datasheet](https://www.worldmonitor.app/data/v1/chokepoints/README.md): columns, withheld fields, licence and limits
-- [JSON Schema](https://www.worldmonitor.app/data/v1/chokepoints/schema.json)
+- [Latest snapshot, JSON](https://www.worldmonitor.app/data/v2/chokepoints/latest.json)
+- [Latest snapshot, CSV](https://www.worldmonitor.app/data/v2/chokepoints/latest.csv)
+- [Available dates](https://www.worldmonitor.app/data/v2/chokepoints/index.json)
+- [Datasheet](https://www.worldmonitor.app/data/v2/chokepoints/README.md): columns, withheld fields, licence and limits
+- [JSON Schema](https://www.worldmonitor.app/data/v2/chokepoints/schema.json)
 
 One snapshot is published a day, at about 06:23 UTC, from the public
 `GetChokepointStatus` response this page describes. Each day also keeps a dated
 file (`YYYY-MM-DD.json` and `.csv`), and an earlier day is never rewritten.
 Third-party figures such as the EIA baselines and raw PortWatch counts are not
 in the dataset. The datasheet lists every withheld field and the reason.
+
+This is version 2 of the dataset. It started when the disruption score stopped
+counting AIS congestion. The version 1 files under `/data/v1/chokepoints/` still
+include that input. They are no longer updated and stay online unchanged.
 
 <a id="corpus-known-limits"></a>
 ## Known Limits
@@ -1178,10 +1189,9 @@ The disruption score combines:
 
 - a baseline geopolitical threat weight
 - active NGA navigational warnings
-- AIS congestion severity
 - a transit anomaly bonus when PortWatch daily transits drop sharply under high-threat conditions
 
-Nothing else moves the number. AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs. PortWatch supplies both: the anomaly bonus compares its daily transit history, seven days against the prior thirty, while the week-over-week figure on the page is presentation only.
+Nothing else moves the number. AIS congestion severity, AIS event counts, relay transit counts, and PortWatch week-over-week movement are published as context rather than score inputs. PortWatch supplies both: the anomaly bonus compares its daily transit history, seven days against the prior thirty, while the week-over-week figure on the page is presentation only.
 
 The score is capped at 100. Green is below 20, yellow is 20 to 49, and red is 50 or higher.
 
@@ -1210,7 +1220,7 @@ Disruptions force ships onto longer bypasses such as the Cape of Good Hope (+10�
 
 **Is a red chokepoint badge on World Monitor always a full closure?**
 
-No. Red (score 50–100) indicates high combined disruption pressure across threat weight, navigational warnings, AIS disruption, and transit anomalies — not necessarily a literal zero-traffic blockade.
+No. Red (score 50–100) indicates high combined disruption pressure across threat weight, navigational warnings, and transit anomalies — not necessarily a literal zero-traffic blockade.
 
 **Why do only some waterways publish live oil/gas flow estimates?**
 
@@ -2720,6 +2730,7 @@ return empty arrays. Reader error reports for news labels are live; see
 
 | Effective date | Product | Revision | Published effect |
 | --- | --- | --- | --- |
+| 2026-12-30 | Chokepoint status and alerts | **AIS congestion removed from the disruption score.** Congestion severity compared each strait's ship count with a fixed figure, and after the switch to the Pelyr AIS feed nearly every strait read high. It no longer adds up to 15 points and is published as context only, until it can be measured against each strait's month-on-month baseline from one provider. | Disruption scores fall by up to 15 points where congestion was reported, so some straits move from red to yellow or from yellow to green. In-app chokepoint alerts fire only on navigational warnings and transit drops above the standing threat level. A webhook's `minLiveSignal` floor counts the same two signals, and a floor above the 25 points they can add acts as 25. A webhook with no floor still fires on the score alone. `congestionLevel` is still published. The open dataset moved to `/data/v2/chokepoints/` (schema 2.0.0) because the score's meaning changed. The `/data/v1/chokepoints/` files keep the old score, are no longer updated and stay online. |
 | 2026-09-08 | Country pages / country brief | **Unsupported brief citations withheld.** The September 7 audit reported 20 of 50 sampled "What this means" bullets naming assets absent from their grounding headlines, including Cerrejón, Caño Limón-Coveñas, Tamar, Leviathan and El Guri. A citation index alone did not prove that its source named the entities in the claim. The freeze and page build now check each paragraph or bullet against every source it cites and withhold the whole brief when the check fails. Uncited lines must also ground their names in the retained source set. | A local replay of the 2026-09-04 snapshot with this rule withholds all 22 briefs that survived the earlier publisher floor, leaving 0 published briefs from that capture. These are precautionary withdrawals, not a claim that all their statements are false. Dated headlines and timelines remain. The same rule applies to the downloadable datasets and future freezes; the historical snapshot is preserved. Only source titles are retained, so the check cannot rely on article bodies and can reject legitimate paraphrases or mixed-source paragraphs. This checks named-entity presence, not factual entailment. See [issue #7865](https://github.com/koala73/worldmonitor/issues/7865). |
 | 2026-09-05 | Country pages / country brief | **Single-publisher briefs withheld; brief text and grounding corrected.** A generated country brief is now published only when its grounding headlines come from at least two distinct publishers; a 24/48/72h outlook synthesised from one outlet is withheld and the page keeps its dated headlines. The country matcher that selected grounding headlines matched bare ISO codes as words, so a few briefs were grounded on another country's news (an "African Union (AU)" story on the Australia page); one shared matcher now grounds the pages, the dashboard and the MCP tool. Briefs also rendered raw markdown markers and, for countries outside the tier-1 table, the ISO code in place of the country name in the "What this means for" heading. | Applies to every indexed country page, its dataset download and the weekly frozen snapshot. On the 2026-09-04 snapshot 18 of 40 published briefs are withdrawn (including the wrong-country ones and one grounded on three articles from a single newsroom) and the remaining 22 render as structured text with the country name in the heading. New briefs are grounded and named correctly from the first refresh after this change. See [PR #7762](https://github.com/koala73/worldmonitor/pull/7762) for [issue #7748](https://github.com/koala73/worldmonitor/issues/7748) and [issue #7738](https://github.com/koala73/worldmonitor/issues/7738). |
 | 2026-09-02 | Chokepoint status | **Source availability separated.** NGA navigational warnings, the AIS snapshot, relay transit counts and PortWatch movement are now four independent availability domains, so one missing source no longer hides another's valid values and an unavailable reading is never shown as a measured zero or a calm level. The combined warnings row was split into navigational warnings and AIS disruptions, and congestion is labelled AIS congestion. | Applies to all 13 chokepoint pages, dashboard panels, frozen snapshots, OpenAPI clients and the public agent skill. Cached payloads and frozen snapshots predating the new source flags fail closed, so warnings, AIS disruptions and AIS congestion stay withheld until a fresh capture replaces them. See [PR #7535](https://github.com/koala73/worldmonitor/pull/7535) for [issue #7529](https://github.com/koala73/worldmonitor/issues/7529). |
@@ -2916,185 +2927,183 @@ callout with the last update time.
 <a id="corpus-published-country-resilience-ranking"></a>
 ## Published country resilience ranking
 
-Snapshot `docs/snapshots/resilience-ranking-2026-12-01.json` captured 2026-12-01. This 2026-12-01 snapshot applies domain design weights inside pillar aggregation. Earlier published CRI numbers used coverage-only member aggregation and are not directly comparable.
+Snapshot `docs/snapshots/resilience-ranking-2027-01-01.json` captured 2027-01-01. This 2027-01-01 snapshot applies domain design weights inside pillar aggregation. Earlier published CRI numbers used coverage-only member aggregation and are not directly comparable.
 
 | Rank | Country | Code | Score | Coverage |
 | ---: | --- | --- | ---: | ---: |
-| 1 | Switzerland | CH | 76.8 | 79% |
-| 2 | Norway | NO | 75.4 | 75% |
-| 3 | Iceland | IS | 74.5 | 77% |
-| 4 | Denmark | DK | 74.1 | 78% |
-| 5 | Japan | JP | 71.9 | 79% |
-| 6 | New Zealand | NZ | 68.3 | 76% |
-| 7 | Czechia | CZ | 68.1 | 78% |
-| 8 | Samoa | WS | 67.6 | 78% |
-| 9 | Finland | FI | 67.3 | 78% |
-| 10 | Luxembourg | LU | 66.8 | 77% |
-| 11 | Sweden | SE | 66.2 | 78% |
-| 12 | Portugal | PT | 65.7 | 78% |
-| 13 | Slovenia | SI | 65.6 | 78% |
-| 14 | Italy | IT | 65.4 | 78% |
-| 15 | Spain | ES | 65.0 | 81% |
-| 16 | Germany | DE | 64.7 | 78% |
-| 17 | United Arab Emirates | AE | 64.6 | 77% |
-| 18 | Uruguay | UY | 64.6 | 77% |
-| 19 | Netherlands | NL | 64.1 | 78% |
-| 20 | Austria | AT | 64.0 | 78% |
-| 21 | Lithuania | LT | 63.8 | 78% |
-| 22 | Ireland | IE | 63.7 | 77% |
-| 23 | Bulgaria | BG | 63.5 | 83% |
-| 24 | Albania | AL | 63.4 | 82% |
-| 25 | Latvia | LV | 63.3 | 78% |
-| 26 | Cyprus | CY | 63.2 | 77% |
-| 27 | France | FR | 62.5 | 80% |
-| 28 | United Kingdom | GB | 62.3 | 79% |
-| 29 | Kuwait | KW | 62.2 | 74% |
-| 30 | Peru | PE | 61.9 | 82% |
-| 31 | Estonia | EE | 61.8 | 79% |
-| 32 | Greece | GR | 61.7 | 78% |
-| 33 | Slovakia | SK | 61.5 | 78% |
-| 34 | Qatar | QA | 61.5 | 75% |
-| 35 | Barbados | BB | 61.5 | 66% |
-| 36 | Serbia | RS | 61.1 | 80% |
-| 37 | Poland | PL | 61.0 | 78% |
-| 38 | Montenegro | ME | 61.0 | 79% |
-| 39 | Uzbekistan | UZ | 60.8 | 84% |
-| 40 | Belgium | BE | 60.8 | 78% |
-| 41 | Croatia | HR | 60.5 | 78% |
-| 42 | Australia | AU | 60.1 | 80% |
-| 43 | South Korea | KR | 60.1 | 80% |
-| 44 | Tajikistan | TJ | 59.7 | 80% |
-| 45 | Chile | CL | 59.3 | 79% |
-| 46 | Azerbaijan | AZ | 59.3 | 82% |
-| 47 | Bhutan | BT | 59.2 | 79% |
-| 48 | Romania | RO | 59.1 | 79% |
-| 49 | Canada | CA | 59.1 | 80% |
-| 50 | Kazakhstan | KZ | 59.0 | 79% |
-| 51 | Hungary | HU | 59.0 | 80% |
-| 52 | Brunei | BN | 58.7 | 76% |
-| 53 | United States | US | 58.3 | 79% |
-| 54 | Georgia | GE | 57.8 | 82% |
-| 55 | Solomon Islands | SB | 57.8 | 71% |
-| 56 | Singapore | SG | 57.7 | 76% |
-| 57 | Israel | IL | 57.7 | 78% |
-| 58 | Vanuatu | VU | 57.5 | 73% |
-| 59 | Malta | MT | 57.5 | 77% |
-| 60 | Malaysia | MY | 57.4 | 77% |
-| 61 | Oman | OM | 57.1 | 79% |
-| 62 | Brazil | BR | 57.0 | 84% |
-| 63 | Belize | BZ | 56.6 | 77% |
-| 64 | Mongolia | MN | 56.3 | 80% |
-| 65 | Suriname | SR | 55.8 | 80% |
-| 66 | Moldova | MD | 55.5 | 82% |
-| 67 | Nicaragua | NI | 55.5 | 80% |
-| 68 | Bosnia & Herzegovina | BA | 55.4 | 82% |
-| 69 | Jamaica | JM | 55.4 | 82% |
-| 70 | Kyrgyzstan | KG | 55.1 | 77% |
-| 71 | Paraguay | PY | 55.0 | 82% |
-| 72 | Fiji | FJ | 55.0 | 79% |
-| 73 | China | CN | 55.0 | 84% |
-| 74 | Timor-Leste | TL | 54.9 | 82% |
-| 75 | Hong Kong | HK | 54.8 | 72% |
-| 76 | Mauritius | MU | 54.8 | 86% |
-| 77 | Belarus | BY | 54.5 | 79% |
-| 78 | Philippines | PH | 54.5 | 82% |
-| 79 | Maldives | MV | 54.0 | 78% |
-| 80 | Argentina | AR | 53.9 | 82% |
-| 81 | Laos | LA | 53.8 | 81% |
-| 82 | Panama | PA | 53.7 | 77% |
-| 83 | Saudi Arabia | SA | 53.7 | 78% |
-| 84 | Dominican Republic | DO | 53.6 | 83% |
-| 85 | Algeria | DZ | 53.6 | 84% |
-| 86 | Cape Verde | CV | 53.5 | 86% |
-| 87 | North Macedonia | MK | 53.5 | 79% |
-| 88 | Guyana | GY | 53.4 | 78% |
-| 89 | Trinidad & Tobago | TT | 53.3 | 77% |
-| 90 | Armenia | AM | 53.0 | 83% |
-| 91 | Vietnam | VN | 52.7 | 82% |
-| 92 | São Tomé & Príncipe | ST | 52.6 | 75% |
-| 93 | El Salvador | SV | 52.5 | 83% |
-| 94 | Thailand | TH | 52.5 | 83% |
-| 95 | Jordan | JO | 52.2 | 82% |
-| 96 | Indonesia | ID | 52.1 | 83% |
-| 97 | Cambodia | KH | 51.4 | 81% |
-| 98 | Papua New Guinea | PG | 51.4 | 80% |
-| 99 | Costa Rica | CR | 51.2 | 77% |
-| 100 | Nepal | NP | 50.8 | 81% |
-| 101 | India | IN | 50.7 | 84% |
-| 102 | Russia | RU | 50.6 | 81% |
-| 103 | Morocco | MA | 50.5 | 85% |
-| 104 | Colombia | CO | 50.4 | 82% |
-| 105 | Guatemala | GT | 50.3 | 82% |
-| 106 | Sri Lanka | LK | 49.8 | 82% |
-| 107 | Turkmenistan | TM | 49.5 | 68% |
-| 108 | Ghana | GH | 49.1 | 86% |
-| 109 | Namibia | NA | 48.9 | 81% |
-| 110 | Bahamas | BS | 48.7 | 73% |
-| 111 | Egypt | EG | 48.6 | 87% |
-| 112 | Liberia | LR | 48.3 | 84% |
-| 113 | South Africa | ZA | 47.7 | 87% |
-| 114 | Comoros | KM | 47.6 | 79% |
-| 115 | Gabon | GA | 47.6 | 78% |
-| 116 | Ecuador | EC | 47.3 | 83% |
-| 117 | Zambia | ZM | 46.9 | 86% |
-| 118 | Ukraine | UA | 46.7 | 85% |
-| 119 | Gambia | GM | 46.7 | 84% |
-| 120 | Botswana | BW | 46.5 | 85% |
-| 121 | Lebanon | LB | 46.4 | 80% |
-| 122 | Mexico | MX | 46.3 | 85% |
-| 123 | Honduras | HN | 46.2 | 83% |
-| 124 | Mauritania | MR | 46.0 | 84% |
-| 125 | Bahrain | BH | 45.7 | 79% |
-| 126 | Lesotho | LS | 45.4 | 82% |
-| 127 | Bolivia | BO | 45.3 | 80% |
-| 128 | Congo - Brazzaville | CG | 45.1 | 85% |
-| 129 | Libya | LY | 44.5 | 71% |
-| 130 | Senegal | SN | 44.0 | 80% |
-| 131 | Turkey | TR | 43.9 | 82% |
-| 132 | Rwanda | RW | 43.8 | 84% |
-| 133 | Angola | AO | 43.3 | 85% |
-| 134 | Togo | TG | 43.2 | 79% |
-| 135 | Madagascar | MG | 42.9 | 86% |
-| 136 | Malawi | MW | 42.8 | 74% |
-| 137 | Tanzania | TZ | 42.6 | 79% |
-| 138 | Sierra Leone | SL | 42.2 | 79% |
-| 139 | Djibouti | DJ | 42.1 | 84% |
-| 140 | Côte d’Ivoire | CI | 41.9 | 80% |
-| 141 | Myanmar | MM | 41.8 | 75% |
-| 142 | Tunisia | TN | 41.7 | 86% |
-| 143 | Mozambique | MZ | 41.4 | 86% |
-| 144 | Bangladesh | BD | 41.4 | 79% |
-| 145 | Kenya | KE | 41.1 | 86% |
-| 146 | Uganda | UG | 41.0 | 86% |
-| 147 | Eswatini | SZ | 40.7 | 86% |
-| 148 | Haiti | HT | 40.4 | 74% |
-| 149 | Burundi | BI | 40.2 | 83% |
-| 150 | Nigeria | NG | 40.2 | 86% |
-| 151 | Guinea-Bissau | GW | 40.1 | 75% |
-| 152 | Guinea | GN | 40.1 | 81% |
-| 153 | Pakistan | PK | 39.9 | 82% |
-| 154 | Benin | BJ | 39.6 | 79% |
-| 155 | Zimbabwe | ZW | 39.4 | 84% |
-| 156 | Cameroon | CM | 39.1 | 85% |
-| 157 | Congo - Kinshasa | CD | 38.7 | 87% |
-| 158 | Central African Republic | CF | 37.2 | 80% |
-| 159 | Burkina Faso | BF | 36.7 | 79% |
-| 160 | Ethiopia | ET | 35.1 | 83% |
-| 161 | Afghanistan | AF | 34.3 | 73% |
-| 162 | Chad | TD | 33.8 | 77% |
-| 163 | Iran | IR | 33.6 | 75% |
-| 164 | Niger | NE | 33.1 | 78% |
-| 165 | Mali | ML | 32.5 | 79% |
-| 166 | Venezuela | VE | 32.0 | 66% |
-| 167 | Yemen | YE | 31.7 | 73% |
-| 168 | South Sudan | SS | 27.4 | 72% |
-| 169 | Somalia | SO | 21.5 | 71% |
-| 170 | Sudan | SD | 18.6 | 73% |
+| 1 | Switzerland | CH | 76.4 | 71% |
+| 2 | Norway | NO | 75.4 | 69% |
+| 3 | Iceland | IS | 74.4 | 71% |
+| 4 | Denmark | DK | 74.0 | 72% |
+| 5 | Japan | JP | 71.7 | 72% |
+| 6 | New Zealand | NZ | 68.9 | 70% |
+| 7 | Sweden | SE | 67.7 | 72% |
+| 8 | Czechia | CZ | 67.6 | 72% |
+| 9 | Finland | FI | 67.3 | 71% |
+| 10 | Samoa | WS | 67.3 | 72% |
+| 11 | Portugal | PT | 65.6 | 72% |
+| 12 | Slovenia | SI | 65.5 | 71% |
+| 13 | Italy | IT | 65.1 | 72% |
+| 14 | Uruguay | UY | 64.6 | 71% |
+| 15 | Spain | ES | 64.4 | 72% |
+| 16 | Germany | DE | 64.4 | 72% |
+| 17 | Lithuania | LT | 64.4 | 71% |
+| 18 | United Arab Emirates | AE | 64.2 | 71% |
+| 19 | Luxembourg | LU | 64.2 | 68% |
+| 20 | Austria | AT | 63.8 | 71% |
+| 21 | Netherlands | NL | 63.8 | 72% |
+| 22 | Albania | AL | 63.2 | 76% |
+| 23 | Bulgaria | BG | 63.2 | 76% |
+| 24 | Ireland | IE | 63.2 | 71% |
+| 25 | Latvia | LV | 63.0 | 72% |
+| 26 | Cyprus | CY | 63.0 | 71% |
+| 27 | France | FR | 61.9 | 73% |
+| 28 | Peru | PE | 61.8 | 76% |
+| 29 | Estonia | EE | 61.5 | 71% |
+| 30 | Slovakia | SK | 61.5 | 72% |
+| 31 | Greece | GR | 61.5 | 71% |
+| 32 | Serbia | RS | 61.5 | 74% |
+| 33 | Qatar | QA | 61.4 | 69% |
+| 34 | United Kingdom | GB | 61.3 | 71% |
+| 35 | Poland | PL | 60.9 | 71% |
+| 36 | Montenegro | ME | 60.8 | 73% |
+| 37 | Kuwait | KW | 60.7 | 68% |
+| 38 | Belgium | BE | 60.4 | 72% |
+| 39 | Uzbekistan | UZ | 60.0 | 76% |
+| 40 | South Korea | KR | 59.9 | 74% |
+| 41 | Tajikistan | TJ | 59.6 | 76% |
+| 42 | Croatia | HR | 59.6 | 70% |
+| 43 | Australia | AU | 59.5 | 73% |
+| 44 | Bhutan | BT | 59.2 | 73% |
+| 45 | Chile | CL | 59.2 | 71% |
+| 46 | Azerbaijan | AZ | 58.9 | 75% |
+| 47 | Canada | CA | 58.8 | 73% |
+| 48 | Romania | RO | 58.5 | 71% |
+| 49 | Israel | IL | 58.4 | 72% |
+| 50 | Hungary | HU | 58.4 | 72% |
+| 51 | Kazakhstan | KZ | 58.2 | 73% |
+| 52 | United States | US | 58.1 | 73% |
+| 53 | Brunei | BN | 58.0 | 69% |
+| 54 | Georgia | GE | 57.7 | 76% |
+| 55 | Solomon Islands | SB | 57.6 | 66% |
+| 56 | Singapore | SG | 57.4 | 69% |
+| 57 | Vanuatu | VU | 57.3 | 68% |
+| 58 | Malta | MT | 57.1 | 70% |
+| 59 | Malaysia | MY | 56.9 | 71% |
+| 60 | Brazil | BR | 56.6 | 76% |
+| 61 | Belize | BZ | 56.5 | 72% |
+| 62 | Mongolia | MN | 56.3 | 73% |
+| 63 | Oman | OM | 56.3 | 72% |
+| 64 | Suriname | SR | 55.7 | 74% |
+| 65 | Nicaragua | NI | 55.3 | 74% |
+| 66 | Bosnia & Herzegovina | BA | 55.3 | 76% |
+| 67 | Jamaica | JM | 55.2 | 75% |
+| 68 | Fiji | FJ | 55.1 | 74% |
+| 69 | Kyrgyzstan | KG | 55.0 | 71% |
+| 70 | Moldova | MD | 55.0 | 76% |
+| 71 | Philippines | PH | 54.9 | 77% |
+| 72 | Mauritius | MU | 54.8 | 80% |
+| 73 | Hong Kong | HK | 54.6 | 65% |
+| 74 | Paraguay | PY | 54.6 | 76% |
+| 75 | China | CN | 54.5 | 78% |
+| 76 | Timor-Leste | TL | 54.4 | 77% |
+| 77 | Saudi Arabia | SA | 54.2 | 70% |
+| 78 | Belarus | BY | 54.1 | 71% |
+| 79 | Laos | LA | 53.9 | 75% |
+| 80 | Maldives | MV | 53.8 | 73% |
+| 81 | Panama | PA | 53.8 | 71% |
+| 82 | Indonesia | ID | 53.6 | 76% |
+| 83 | Dominican Republic | DO | 53.5 | 77% |
+| 84 | Algeria | DZ | 53.4 | 79% |
+| 85 | Argentina | AR | 53.4 | 75% |
+| 86 | Guyana | GY | 53.2 | 72% |
+| 87 | Cape Verde | CV | 53.0 | 79% |
+| 88 | North Macedonia | MK | 53.0 | 73% |
+| 89 | Armenia | AM | 53.0 | 76% |
+| 90 | Trinidad & Tobago | TT | 52.9 | 70% |
+| 91 | Jordan | JO | 52.6 | 76% |
+| 92 | Thailand | TH | 52.6 | 75% |
+| 93 | Vietnam | VN | 52.6 | 76% |
+| 94 | El Salvador | SV | 52.5 | 77% |
+| 95 | São Tomé & Príncipe | ST | 52.2 | 70% |
+| 96 | Nepal | NP | 51.8 | 74% |
+| 97 | Costa Rica | CR | 51.0 | 70% |
+| 98 | Cambodia | KH | 50.8 | 76% |
+| 99 | Papua New Guinea | PG | 50.8 | 75% |
+| 100 | Guatemala | GT | 50.4 | 76% |
+| 101 | Morocco | MA | 50.3 | 79% |
+| 102 | Ghana | GH | 50.3 | 82% |
+| 103 | Russia | RU | 50.3 | 73% |
+| 104 | Colombia | CO | 50.1 | 75% |
+| 105 | India | IN | 49.6 | 76% |
+| 106 | Sri Lanka | LK | 49.6 | 76% |
+| 107 | Bahamas | BS | 48.7 | 68% |
+| 108 | Egypt | EG | 48.4 | 79% |
+| 109 | Liberia | LR | 48.3 | 79% |
+| 110 | Namibia | NA | 48.1 | 75% |
+| 111 | Ecuador | EC | 47.9 | 77% |
+| 112 | Botswana | BW | 47.4 | 80% |
+| 113 | Comoros | KM | 47.3 | 72% |
+| 114 | South Africa | ZA | 46.9 | 80% |
+| 115 | Zambia | ZM | 46.7 | 81% |
+| 116 | Ukraine | UA | 46.5 | 73% |
+| 117 | Gambia | GM | 46.4 | 78% |
+| 118 | Mexico | MX | 46.3 | 76% |
+| 119 | Lebanon | LB | 46.2 | 73% |
+| 120 | Gabon | GA | 46.0 | 76% |
+| 121 | Mauritania | MR | 45.6 | 78% |
+| 122 | Lesotho | LS | 45.4 | 76% |
+| 123 | Honduras | HN | 45.3 | 77% |
+| 124 | Bolivia | BO | 44.8 | 74% |
+| 125 | Congo - Brazzaville | CG | 44.7 | 79% |
+| 126 | Rwanda | RW | 44.1 | 79% |
+| 127 | Bahrain | BH | 43.9 | 72% |
+| 128 | Libya | LY | 43.9 | 66% |
+| 129 | Senegal | SN | 43.5 | 74% |
+| 130 | Angola | AO | 43.3 | 79% |
+| 131 | Togo | TG | 43.1 | 74% |
+| 132 | Madagascar | MG | 42.7 | 80% |
+| 133 | Malawi | MW | 42.5 | 70% |
+| 134 | Turkey | TR | 42.5 | 75% |
+| 135 | Côte d’Ivoire | CI | 42.4 | 73% |
+| 136 | Tanzania | TZ | 42.3 | 74% |
+| 137 | Sierra Leone | SL | 42.2 | 74% |
+| 138 | Djibouti | DJ | 41.8 | 80% |
+| 139 | Myanmar | MM | 41.4 | 68% |
+| 140 | Uganda | UG | 41.4 | 81% |
+| 141 | Bangladesh | BD | 41.1 | 72% |
+| 142 | Kenya | KE | 40.9 | 81% |
+| 143 | Mozambique | MZ | 40.9 | 80% |
+| 144 | Burundi | BI | 40.8 | 77% |
+| 145 | Tunisia | TN | 40.7 | 79% |
+| 146 | Eswatini | SZ | 40.7 | 81% |
+| 147 | Pakistan | PK | 40.3 | 78% |
+| 148 | Guinea | GN | 39.9 | 75% |
+| 149 | Guinea-Bissau | GW | 39.8 | 69% |
+| 150 | Haiti | HT | 39.6 | 68% |
+| 151 | Nigeria | NG | 39.5 | 80% |
+| 152 | Cameroon | CM | 39.2 | 80% |
+| 153 | Benin | BJ | 39.0 | 74% |
+| 154 | Zimbabwe | ZW | 38.8 | 79% |
+| 155 | Congo - Kinshasa | CD | 38.1 | 81% |
+| 156 | Central African Republic | CF | 37.2 | 74% |
+| 157 | Ethiopia | ET | 36.0 | 77% |
+| 158 | Burkina Faso | BF | 34.9 | 73% |
+| 159 | Afghanistan | AF | 34.6 | 65% |
+| 160 | Chad | TD | 34.3 | 72% |
+| 161 | Iran | IR | 33.0 | 68% |
+| 162 | Niger | NE | 32.2 | 71% |
+| 163 | Mali | ML | 31.3 | 70% |
+| 164 | Yemen | YE | 31.1 | 67% |
+| 165 | South Sudan | SS | 26.9 | 66% |
+| 166 | Somalia | SO | 21.0 | 66% |
+| 167 | Sudan | SD | 18.7 | 68% |
 
 Unranked (greyed-out) countries in the same capture:
 
 - Andorra (AD)
 - Antigua & Barbuda (AG)
+- Barbados (BB)
 - Cuba (CU)
 - Dominica (DM)
 - Eritrea (ER)
@@ -3115,7 +3124,9 @@ Unranked (greyed-out) countries in the same capture:
 - Seychelles (SC)
 - San Marino (SM)
 - Syria (SY)
+- Turkmenistan (TM)
 - Tonga (TO)
 - Tuvalu (TV)
 - Taiwan (TW)
 - St. Vincent & Grenadines (VC)
+- Venezuela (VE)

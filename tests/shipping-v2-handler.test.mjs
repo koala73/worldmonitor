@@ -637,7 +637,7 @@ describe('ShippingV2Service handlers', () => {
       score: 74,
       alertThreshold: 60,
       triggeredAt: '2026-04-19T12:03:00Z',
-      reason: 'ais_congestion_spike',
+      reason: 'navigational_warning',
       details: { source: 'test' },
     };
 

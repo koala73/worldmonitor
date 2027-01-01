@@ -1,33 +1,49 @@
 'use strict';
 
-// The relay's digest warm cycle. A feed's rows are fetched only while a digest
+// The relay's digest warm loop. A feed's rows are fetched only while a digest
 // that includes it builds, and a digest builds only when someone requests that
-// (edition, language) pair. Without this cycle a feed in a language no reader
+// (edition, language) pair. Without this loop a feed in a language no reader
 // requests is never fetched, so whole-catalog readers (get_media_perspective,
-// country headlines) miss it. Each cycle requests every pair in
+// country headlines) miss it. The loop requests every pair in
 // scripts/shared/news-digest-warm-cells.json through the normal digest path,
 // so it reuses that path's fetch, row keys, guards and last-good gate.
+//
+// Each cell is requested just after its own cached body expires. A request
+// before that is a cache hit and rebuilds nothing; every second after it is a
+// second in which a reader finds no body and waits for a full rebuild. The
+// response's generatedAt says when the body expires, whoever built it, so a
+// restarted relay or a body a reader built needs no special case.
 //
 // Lives in scripts/lib so tests can run it without booting the relay.
 
 const { buildClassifyDigestHeaders, resolveClassifyApiBase } = require('./classify-digest-request.cjs');
 
-// Longer than the digest's 900 s cache TTL plus a build: at exactly 15
-// minutes a cell's request could land just before the entry its previous build
-// cached had expired, get a cache hit, and rebuild only every other cycle.
-const DIGEST_WARM_INTERVAL_MS = 17 * 60 * 1000;
-// Requests start evenly across this window and run without waiting for the
-// previous one, so the cycle ends about one request after it whatever the cell
-// count, inside the interval.
+// How long the digest handler caches a body (DIGEST_CACHE_TTL_S in
+// server/worldmonitor/news/v1/_lastgood-store.ts; a test pins the two).
+const DIGEST_WARM_BODY_TTL_MS = 900_000;
+// generatedAt is stamped as the build ends, just before Redis starts the TTL.
+// This covers that write, normally under a second, and small clock differences.
+const DIGEST_WARM_EXPIRY_MARGIN_MS = 3_000;
+// The write may take up to its 5 s Redis timeout, so a body this little past
+// its TTL is about to expire: ask again after one more margin.
+const DIGEST_WARM_LATE_EXPIRY_MS = 10_000;
+// A body served later than that means the clocks disagree or something in
+// between caches the response. Ask again soon, but never in a tight loop.
+const DIGEST_WARM_OVERDUE_RETRY_MS = 30_000;
+// First requests start evenly across this window, so a relay that boots with
+// every body expired does not start every build at once.
 const DIGEST_WARM_SPREAD_MS = 12 * 60 * 1000;
 // The digest answers within its own 25 s response deadline.
 const DIGEST_WARM_REQUEST_TIMEOUT_MS = 35_000;
 const DIGEST_WARM_HEARTBEAT_KEY = 'relay:heartbeat:news-digest-warm';
-// Health keeps the probe soft until the first healthy cycle writes this.
+// Health keeps the probe soft until the first healthy heartbeat writes this.
 const DIGEST_WARM_ACTIVATION_KEY = 'seed-activated:news:digest-warm:v1';
-// Four cycles. Health alarms after three missed cycles plus one cycle (64 min); the key must
-// outlive that boundary so a late cycle reads as STALE_SEED, not EMPTY.
-const DIGEST_WARM_HEARTBEAT_TTL_SECONDS = (4 * DIGEST_WARM_INTERVAL_MS) / 1000;
+const DIGEST_WARM_HEARTBEAT_INTERVAL_MS = 15 * 60 * 1000;
+// A cell answers at least once in this long, or the heartbeat counts it failed.
+const DIGEST_WARM_RESULT_MAX_AGE_MS = 17 * 60 * 1000;
+// Health alarms after 64 min (api/health.js); the key must outlive that
+// boundary so a late heartbeat reads as STALE_SEED, not EMPTY.
+const DIGEST_WARM_HEARTBEAT_TTL_SECONDS = 68 * 60;
 
 function buildDigestWarmUrl(cell, env = process.env) {
   const variant = encodeURIComponent(cell.edition);
@@ -54,7 +70,7 @@ function classifyDigestWarmResponse(status, body) {
   if (coverage.servedStale) {
     return { outcome: 'stale', reason: coverage.staleReason || 'stale', ...feeds };
   }
-  return { outcome: 'fresh', reason: '', ...feeds };
+  return { outcome: 'fresh', reason: '', generatedAt: Date.parse(body.generatedAt), ...feeds };
 }
 
 async function fetchDigestWarmCell(cell, {
@@ -80,34 +96,69 @@ async function fetchDigestWarmCell(cell, {
   }
 }
 
-/** Starts request i at i/(n-1) of the spread and settles every request. */
-async function runDigestWarmCycle(cells, {
+/**
+ * How long to wait before asking for a cell again: until the body it just
+ * served has expired. A replay or a failure left no new body, so it waits a
+ * whole TTL, as if the request had built one.
+ */
+function digestWarmDelayMs(result, now) {
+  const ageMs = result.outcome === 'fresh' ? now - result.generatedAt : 0;
+  if (!(ageMs > 0)) return DIGEST_WARM_BODY_TTL_MS + DIGEST_WARM_EXPIRY_MARGIN_MS;
+  if (ageMs >= DIGEST_WARM_BODY_TTL_MS + DIGEST_WARM_LATE_EXPIRY_MS) return DIGEST_WARM_OVERDUE_RETRY_MS;
+  return Math.max(0, DIGEST_WARM_BODY_TTL_MS - ageMs) + DIGEST_WARM_EXPIRY_MARGIN_MS;
+}
+
+/**
+ * Runs one endless loop per cell, plus one that hands a summary of every
+ * cell's last answer to onHeartbeat once the first requests have settled and
+ * then at each heartbeat interval. No cell waits for another. Never settles.
+ */
+function runDigestWarmLoop(cells, {
   fetchCell,
+  onHeartbeat = async () => {},
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
   spreadMs = DIGEST_WARM_SPREAD_MS,
 } = {}) {
-  const startedAt = now();
   const gapMs = cells.length > 1 ? spreadMs / (cells.length - 1) : 0;
-  const pending = [];
-  for (let i = 0; i < cells.length; i++) {
-    const waitMs = startedAt + Math.round(i * gapMs) - now();
-    if (waitMs > 0) await sleep(waitMs);
-    const cell = cells[i];
-    let request;
-    try {
-      request = Promise.resolve(fetchCell(cell));
-    } catch (error) {
-      request = Promise.reject(error);
+  const latest = new Map();
+
+  const warmCell = async (cell, index) => {
+    await sleep(Math.round(index * gapMs));
+    for (;;) {
+      let result;
+      try {
+        result = await fetchCell(cell);
+      } catch {
+        result = { outcome: 'failed', reason: 'error' };
+      }
+      latest.set(cell, { result, at: now() });
+      await sleep(digestWarmDelayMs(result, now()));
     }
-    pending.push(request
-      .catch(() => ({ outcome: 'failed', reason: 'error' }))
-      .then((result) => ({ ...cell, ...result })));
-  }
-  return Promise.all(pending);
+  };
+
+  const heartbeat = async () => {
+    await sleep(spreadMs + DIGEST_WARM_REQUEST_TIMEOUT_MS);
+    for (;;) {
+      const at = now();
+      const results = cells.map((cell) => {
+        const last = latest.get(cell);
+        const current = last && at - last.at <= DIGEST_WARM_RESULT_MAX_AGE_MS;
+        return { ...cell, ...(current ? last.result : { outcome: 'failed', reason: 'overdue' }) };
+      });
+      try {
+        await onHeartbeat(summarizeDigestWarm(results, at));
+      } catch (error) {
+        console.warn('[DigestWarm] Heartbeat error:', error?.message || error);
+      }
+      await sleep(DIGEST_WARM_HEARTBEAT_INTERVAL_MS);
+    }
+  };
+
+  return Promise.all([...cells.map(warmCell), heartbeat()]);
 }
 
-function summarizeDigestWarmCycle(results, { fetchedAt, durMs }) {
+function summarizeDigestWarm(results, fetchedAt) {
   const totals = { fresh: 0, stale: 0, failed: 0 };
   const languages = {};
   const failures = [];
@@ -122,19 +173,18 @@ function summarizeDigestWarmCycle(results, { fetchedAt, durMs }) {
   }
   return {
     fetchedAt,
-    // Health's record count: cells that served news this cycle.
+    // Health's record count: cells whose last answer served news.
     recordCount: totals.fresh + totals.stale,
     cells: results.length,
     ...totals,
-    durMs,
     languages,
     failures,
   };
 }
 
 /**
- * The heartbeat vouches for the cycle only when at least half its cells served
- * news. Below that, the heartbeat ages and health reports the cycle stale.
+ * The heartbeat vouches for the loop only when at least half its cells served
+ * news. Below that, the heartbeat ages and health reports the loop stale.
  */
 function shouldPublishDigestWarmHeartbeat(summary) {
   return summary.cells > 0 && summary.recordCount * 2 >= summary.cells;
@@ -142,15 +192,20 @@ function shouldPublishDigestWarmHeartbeat(summary) {
 
 module.exports = {
   DIGEST_WARM_ACTIVATION_KEY,
+  DIGEST_WARM_BODY_TTL_MS,
+  DIGEST_WARM_EXPIRY_MARGIN_MS,
+  DIGEST_WARM_HEARTBEAT_INTERVAL_MS,
   DIGEST_WARM_HEARTBEAT_KEY,
   DIGEST_WARM_HEARTBEAT_TTL_SECONDS,
-  DIGEST_WARM_INTERVAL_MS,
+  DIGEST_WARM_OVERDUE_RETRY_MS,
   DIGEST_WARM_REQUEST_TIMEOUT_MS,
+  DIGEST_WARM_RESULT_MAX_AGE_MS,
   DIGEST_WARM_SPREAD_MS,
   buildDigestWarmUrl,
   classifyDigestWarmResponse,
+  digestWarmDelayMs,
   fetchDigestWarmCell,
-  runDigestWarmCycle,
+  runDigestWarmLoop,
   shouldPublishDigestWarmHeartbeat,
-  summarizeDigestWarmCycle,
+  summarizeDigestWarm,
 };

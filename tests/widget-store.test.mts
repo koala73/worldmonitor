@@ -74,6 +74,7 @@ async function loadWidgetStore(): Promise<WidgetStore> {
       }
       export function saveToStorage(key, value) {
         localStorage.setItem(key, JSON.stringify(value));
+        return true;
       }
     `],
     ['panel-storage-stub', `

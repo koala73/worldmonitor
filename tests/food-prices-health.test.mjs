@@ -12,7 +12,7 @@ const healthName = id => `foodPrices${id[0].toUpperCase()}${id.slice(1)}`;
 test('food-price health probes the cache GetFoodPrices reads, with metadata only for freshness', () => {
   const { classifyKey, SEED_META, STANDALONE_KEYS, ACTIVATION_MARKERS } = __testing__;
   const now = Date.parse('2026-11-01T12:00:00Z');
-  assert.deepEqual(parkedSources.map(source => [source.id, source.parkedIssue]), [['tcb', 12290]]);
+  assert.deepEqual(parkedSources.map(source => [source.id, source.parkedIssue]), [['tcb', 12290], ['gastat', 12913]]);
   for (const { id } of parkedSources) {
     const name = healthName(id);
     assert.equal(STANDALONE_KEYS[name], undefined, `${name} is parked and must not alarm`);

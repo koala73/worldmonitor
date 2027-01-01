@@ -176,8 +176,8 @@
       "ccfiSource": "上海航運取引所",
       "comtradeSource": "国連Comtrade（報告国156）",
       "sourceUnavailable": "出典不明",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "利用できません",
+      "policyPartial": "低下: {{count}}",
       "status": {
         "loading": "読み込み中",
         "available": "利用可能",
@@ -683,7 +683,10 @@
       "searchAllIntel": "すべての情報を検索",
       "countryBrief": "国の概要",
       "oilEnergy": "石油・エネルギー",
-      "popularSearches": "人気の検索"
+      "popularSearches": "人気の検索",
+      "historyUnavailable": "見出しの履歴を取得できません。他の検索結果は引き続き表示されます。",
+      "historyLimited": "見出しの履歴は過去{{hours}}時間に限られます。",
+      "noPartialMatches": "取得できた結果に一致するものはありません"
     },
     "signal": {
       "title": "インテリジェンス所見",
@@ -783,7 +786,7 @@
         "OTX_API_KEY": "サイバー脅威レイヤーのオプション追加ソース。",
         "ABUSEIPDB_API_KEY": "悪意あるIPレピュテーションのオプション追加ソース。",
         "FINNHUB_API_KEY": "遅延またはシード済みの株価・市場データ。キーがあってもライブ配信ではありません。",
-        "NASA_FIRMS_API_KEY": "Fire Information for Resource Management System。",
+        "NASA_FIRMS_API_KEY": "資源管理向け火災情報システム（Fire Information for Resource Management System）。",
         "OLLAMA_API_URL": "e.g. http://127.0.0.1:11434 (Ollama) or http://127.0.0.1:1234/v1 (LM Studio) — OpenAI-compatible endpoint.",
         "OLLAMA_MODEL": "例: llama3.1:8b — 要約に使用するモデルタグ。"
       },
@@ -1000,7 +1003,8 @@
       "flowVsNormal": "~{{current}} 百万バレル/日（平常時 {{baseline}} 百万バレル/日の {{pct}}%）",
       "coverageTransits": "通過 {{date}}",
       "coverageFlow": "フロー {{date}}",
-      "coverageStatus": "ステータス {{date}}"
+      "coverageStatus": "ステータス {{date}}",
+      "noAisCoverage": "AIS信号カバレッジなし"
     },
     "tradePolicy": {
       "tariffs": "関税",
@@ -2219,7 +2223,10 @@
       "showMap": "地図を表示",
       "hideMap": "地図を非表示",
       "clearTrails": "トレイルをクリア",
-      "locate": "現在地を表示"
+      "locate": "現在地を表示",
+      "aisNotice": "船舶位置情報が不完全または遅延している場合があります。航海、安全、またはコンプライアンス用途には使用できません。",
+      "aisNoCoverage": "AIS信号カバレッジなし: {{names}}",
+      "aisCredits": "船舶データ:"
     },
     "mapLocate": {
       "locating": "現在地を取得中…",
@@ -4690,6 +4697,8 @@
   "common": {
     "loading": "読み込み中...",
     "error": "エラー",
+    "openFailed": "開けませんでした。接続を確認して、もう一度お試しください。",
+    "openFailedOther": "開けませんでした。",
     "noData": "データなし",
     "noDataAvailable": "データなし",
     "retrying": "再試行中...",
@@ -4883,6 +4892,11 @@
       "tabbedComparison": "地域別紛争イベントのタブ付き比較"
     }
   },
+  "telegramReconnect": {
+    "label": "Telegramの通知",
+    "message": "Telegram通知が一時停止中です。通知設定でチャットを確認してください。",
+    "action": "Telegramを再接続"
+  },
   "connectivity": {
     "offlineCached": "オフライン — {{freshness}}からのキャッシュデータを表示しています。",
     "offlineUnavailable": "オフライン — ライブデータは現在利用できません。",
@@ -4898,8 +4912,8 @@
     "features": {
       "orefSirens1": "イスラエルのミサイル・ロケット警報をリアルタイム配信",
       "orefSirens2": "サイレンゾーンマッピングと脅威分類",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "厳選されたXのニュースアカウント",
+      "xIntel2": "APIで取得する最新の投稿とパーマリンク",
       "ukraineSirens1": "リアルタイム州別ウクライナ防空警報",
       "ukraineSirens2": "DST対応キーウ向けフィード（鮮度確認・アップストリーム凍結対策付き）"
     }
@@ -4961,7 +4975,7 @@
     "newTabOptionsHint": "既に作成したタブは変わりません。",
     "useThisTabPanels": "このタブのパネルを使用",
     "useDefaultPanels": "デフォルトパネルを使用",
-    "newTabPanelsNotSaved": "保存できませんでした。このブラウザはサイトストレージをブロックしています。",
+    "newTabPanelsNotSaved": "保存できません。このサイトのサイトデータを許可するか、ブラウザストレージを解放してからもう一度お試しください。",
     "team": "チーム",
     "teamDashboards": "チームダッシュボード"
   },
@@ -5450,7 +5464,7 @@
     "cancel": "キャンセル",
     "saved": "このタブは{{countries}}にフォーカスされています。",
     "cleared": "フォーカスがクリアされました。このタブは世界全体を表示します。",
-    "notSaved": "保存できませんでした。このブラウザはサイトストレージをブロックしています。",
+    "notSaved": "保存できません。このサイトのサイトデータを許可するか、ブラウザストレージを解放してからもう一度お試しください。",
     "plusNeighbours_other": "+ {{count}}個の隣国",
     "filter": {
       "showing": "{{countries}}を表示中",
@@ -6250,5 +6264,10 @@
       "loadFailed": "読み込みに失敗しました",
       "saveFailed": "保存できませんでした。もう一度試してください。"
     }
+  },
+  "emailReconnect": {
+    "label": "メール通知",
+    "message": "メール通知が一時停止中です。通知設定でアカウントメールをリンクしてください。",
+    "action": "メールを再接続"
   }
 }

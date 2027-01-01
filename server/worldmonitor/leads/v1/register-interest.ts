@@ -69,6 +69,7 @@ async function sendConfirmationEmail(email: string, referralCode: string): Promi
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${resendKey}`,
+        'User-Agent': 'worldmonitor-server/1.0',
       },
       body: JSON.stringify({
         from: 'World Monitor <noreply@worldmonitor.app>',

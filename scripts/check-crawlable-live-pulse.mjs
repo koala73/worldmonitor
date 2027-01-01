@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isMainModule } from './lib/main-module.mjs';
@@ -18,7 +18,26 @@ export function livePulseSnapshotAgeDays(capturedAt, now = Date.now()) {
     : Number.POSITIVE_INFINITY;
 }
 
+// The frozen capture every test reads in place of the committed one.
+export const TEST_LIVE_PULSE_SNAPSHOT_PATH = 'tests/fixtures/crawlable-live-pulse-fixture.json';
+
+/**
+ * The capture this repository's generators and pages read.
+ *
+ * Inside node:test, this repository's capture is the frozen fixture. The
+ * committed one is replaced every Monday, so a test that reads it can pass
+ * review and then fail on a bot PR whose data is correct: that was the cause of
+ * every failed weekly verification from 2026-10-12 to 2026-12-28. A test about
+ * the committed files themselves calls resolveCommittedLivePulseSnapshotPath.
+ */
 export function resolveLatestLivePulseSnapshotPath(rootDir = DEFAULT_ROOT) {
+  if (process.env.NODE_TEST_CONTEXT && resolve(rootDir) === resolve(DEFAULT_ROOT)) {
+    return TEST_LIVE_PULSE_SNAPSHOT_PATH;
+  }
+  return resolveCommittedLivePulseSnapshotPath(rootDir);
+}
+
+export function resolveCommittedLivePulseSnapshotPath(rootDir = DEFAULT_ROOT) {
   const snapshotDir = join(rootDir, LIVE_PULSE_SNAPSHOT_DIR);
   const candidates = readdirSync(snapshotDir)
     .map((filename) => ({ filename, match: filename.match(LIVE_PULSE_SNAPSHOT_RE) }))
@@ -58,7 +77,7 @@ export function snapshotFreshnessAsOf(value = process.env.SNAPSHOT_FRESHNESS_AS_
 
 if (isMainModule(import.meta.url, process.argv[1])) {
   const asOf = snapshotFreshnessAsOf();
-  const relativePath = resolveLatestLivePulseSnapshotPath(process.cwd());
+  const relativePath = resolveCommittedLivePulseSnapshotPath(process.cwd());
   // The resolver checked that the filename agrees with the capture date.
   const [, capturedAt] = basename(relativePath).match(LIVE_PULSE_SNAPSHOT_RE);
   const ageDays = livePulseSnapshotAgeDays(capturedAt, asOf.ms);

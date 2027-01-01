@@ -6,6 +6,7 @@ import { select, type Selection } from 'd3-selection';
 import { curveCardinal, line as d3Line } from 'd3-shape';
 import { UKMTO_SOURCE_URL, ukmtoIncidentLabel, type UkmtoMapIncident } from '../../shared/ukmto-incidents';
 import { iso2ToUnCode } from '../../shared/country-numeric-codes';
+import { hotspotKeywordCounter } from '../../shared/hotspot-news';
 import { FOCUS_CENTRES, type FocusFitBounds } from '@/utils/focus-map';
 import type { ReservoirLevel } from '@/services/climate';
 import { continuousTrack, pointNear, sweptSwath, type OrbitalTarget, type PassTrack, type TrackPoint } from '@/services/orbital/track-geometry';
@@ -57,7 +58,7 @@ import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
-import { matchPreparedKeyword, prepareKeyword, tokenizeForMatch } from '@/utils/keyword-match';
+import { tokenizeForMatch } from '@/utils/keyword-match';
 import { matchConflictNews, matchRelatedNews } from '@/utils/related-news-match';
 import { MapPopup, weatherPopupContent } from './MapPopup';
 import { fireDetectionPopupData } from './map-popup-fire';
@@ -77,7 +78,7 @@ import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
 import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes } from '@/services/pipeline-routes';
-import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
+import { installLongPressContextMenu, isMapControlTarget, MAP_OVERLAY_SELECTOR } from '@/utils/long-press';
 import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
 import type { CountryClickPayload } from './DeckGLMap';
@@ -620,7 +621,10 @@ export class MapComponent {
     this.state.pan = { x: this.state.pan.x * ratio, y: this.state.pan.y * ratio };
   }
 
+  private closeLayerHelp: (() => void) | null = null;
+
   public destroy(): void {
+    this.closeLayerHelp?.();
     this.unsubscribePipelineRoutes?.();
     this.unsubscribePipelineRoutes = null;
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
@@ -937,7 +941,7 @@ export class MapComponent {
       return;
     }
     existing?.remove();
-    this.container.querySelector('.layer-help-popup')?.remove();
+    this.closeLayerHelp?.();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
 
     const popup = document.createElement('div');
@@ -974,11 +978,11 @@ export class MapComponent {
   }
 
   private showLayerHelp(): void {
-    const existing = this.container.querySelector('.layer-help-popup');
-    if (existing) {
-      existing.remove();
+    if (this.closeLayerHelp) {
+      this.closeLayerHelp();
       return;
     }
+    document.querySelector('.layer-help-popup')?.remove();
     this.container.querySelector('.layer-explanation-popup')?.remove();
     this.clearLayerExplanationOutsideClickHandler();
     this.container.querySelectorAll('.layer-explain-btn.active').forEach(btn => btn.classList.remove('active'));
@@ -1112,7 +1116,30 @@ export class MapComponent {
         ? financeHelpContent
         : fullHelpContent, "legacy direct innerHTML migration"));
 
-    popup.querySelector('.layer-help-close')?.addEventListener('click', () => popup.remove());
+    let closeOutsideHandler: ((e: MouseEvent) => void) | null = null;
+    let outsideTimer: ReturnType<typeof setTimeout> | null = null;
+    const closeKeyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closePopup();
+    };
+    const closePopup = () => {
+      if (outsideTimer !== null) {
+        clearTimeout(outsideTimer);
+        outsideTimer = null;
+      }
+      popup.remove();
+      document.removeEventListener('keydown', closeKeyHandler);
+      if (closeOutsideHandler) {
+        document.removeEventListener('click', closeOutsideHandler);
+        closeOutsideHandler = null;
+      }
+      if (this.closeLayerHelp === closePopup) {
+        this.closeLayerHelp = null;
+      }
+    };
+    this.closeLayerHelp = closePopup;
+
+    popup.querySelector('.layer-help-close')?.addEventListener('click', closePopup);
+    document.addEventListener('keydown', closeKeyHandler);
 
     // Prevent scroll events from propagating to map
     const content = popup.querySelector('.layer-help-content');
@@ -1122,17 +1149,17 @@ export class MapComponent {
     }
 
     // Close on click outside
-    setTimeout(() => {
-      const closeHandler = (e: MouseEvent) => {
-        if (!popup.contains(e.target as Node)) {
-          popup.remove();
-          document.removeEventListener('click', closeHandler);
-        }
+    outsideTimer = setTimeout(() => {
+      outsideTimer = null;
+      if (!popup.isConnected) return;
+      closeOutsideHandler = (e: MouseEvent) => {
+        if (!popup.contains(e.target as Node)) closePopup();
       };
-      document.addEventListener('click', closeHandler);
+      document.addEventListener('click', closeOutsideHandler);
     }, 100);
 
-    this.container.appendChild(popup);
+    const host = window.matchMedia('(max-width: 768px)').matches ? document.body : this.container;
+    host.appendChild(popup);
   }
 
   private syncLayerButtons(): void {
@@ -1302,7 +1329,7 @@ export class MapComponent {
       'wheel',
       (e) => {
         // Let open overlays such as the layer list scroll instead of zooming the map.
-        if (e.target instanceof Element && e.target.closest('.layer-toggles, .map-legend, .layer-help-popup, .layer-explanation-popup, .map-popup')) return;
+        if (e.target instanceof Element && e.target.closest(MAP_OVERLAY_SELECTOR)) return;
         e.preventDefault();
 
         // Check if this is a pinch gesture (ctrlKey is set for trackpad pinch)
@@ -1403,6 +1430,8 @@ export class MapComponent {
       const touch2 = e.touches[1];
 
       if (e.touches.length === 2 && touch1 && touch2) {
+        // No pinch start was recorded, e.g. it began on map chrome; leave it alone.
+        if (lastTouchDist <= 0) return;
         e.preventDefault();
 
         const dist = Math.hypot(
@@ -1528,7 +1557,10 @@ export class MapComponent {
       // 110m topology (105 KB vs 739 KB, ~86% fewer SVG arc vertices). Desktop
       // seamlessly upgrades to 50m on zoom >= 2 via maybeUpgradeWorldTopology().
       const worldResponse = await fetch(worldTopologyUrl(true), { signal: createTimeoutSignal(15_000) });
-      this.worldData = await worldResponse.json();
+      if (!worldResponse.ok) throw new Error(`World topology HTTP ${worldResponse.status}`);
+      const worldData = await worldResponse.json();
+      if (this.destroyed) return;
+      this.worldData = worldData;
       if (this.worldData) {
         const countries = topojson.feature(
           this.worldData,
@@ -4596,7 +4628,7 @@ export class MapComponent {
           }));
           tooltip.appendChild(pinBtn);
         });
-      });
+      }).catch(() => { previewDiv.textContent = t('components.deckgl.webcam.previewUnavailable'); });
     } else {
       previewDiv.remove();
     }
@@ -4615,7 +4647,7 @@ export class MapComponent {
     const currentZoom = this.state.zoom ?? 3;
     import('@/services/webcams').then(({ fetchWebcams, getClusterCellSize }) => {
       const margin = Math.max(0.5, getClusterCellSize(currentZoom));
-      fetchWebcams(10, {
+      return fetchWebcams(10, {
         w: cam.lng - margin, s: cam.lat - margin,
         e: cam.lng + margin, n: cam.lat + margin,
       }).then(result => {
@@ -4646,10 +4678,10 @@ export class MapComponent {
           list.appendChild(item);
         }
         tooltip.appendChild(list);
-      }).catch(() => {
-        if (!tooltip.isConnected) return;
-        header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
       });
+    }).catch(() => {
+      if (!tooltip.isConnected) return;
+      header.textContent = `\u{1F4F7} ${t('components.deckgl.webcam.listFailed')}`;
     });
   }
 
@@ -4783,10 +4815,15 @@ export class MapComponent {
   }
 
   private async loadAptGroups(): Promise<void> {
-    const { APT_GROUPS } = await import('@/config/apt-groups');
-    this.aptGroups = APT_GROUPS;
-    this.aptGroupsLoaded = true;
-    this.render();
+    try {
+      const { APT_GROUPS } = await import('@/config/apt-groups');
+      if (this.destroyed) return;
+      this.aptGroups = APT_GROUPS;
+      this.aptGroupsLoaded = true;
+      this.render();
+    } catch (err) {
+      console.warn('[Map] Failed to load APT groups', err);
+    }
   }
 
   private renderAPTMarkers(projection: GeoProjection): void {
@@ -4833,15 +4870,15 @@ export class MapComponent {
       let score = 0;
       let hasBreaking = false;
       let matchedCount = 0;
-      const keywords = spot.keywords.map(prepareKeyword);
+      const countKeywords = hotspotKeywordCounter(spot);
 
       headlines.forEach(({ item, tokens }) => {
-        const matches = keywords.filter(keyword => matchPreparedKeyword(tokens, keyword));
+        const matches = countKeywords(tokens);
 
-        if (matches.length > 0) {
+        if (matches > 0) {
           matchedCount++;
           // Base score per match
-          score += matches.length * 2;
+          score += matches * 2;
 
           // Breaking news is critical
           if (item.isAlert) {

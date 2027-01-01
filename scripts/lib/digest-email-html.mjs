@@ -165,6 +165,7 @@ export function formatDigestHtml(stories, nowMs, options = {}) {
       : '';
     const coverageText = digestCoverageText(s, lang);
     const cleanTitle = stripSourceSuffix(s.title);
+    const english = s.lang === 'en' && lang !== 'en';
     const href = safeHttpUrl(s.link);
     const titleEl = href
       ? `<a href="${escapeHtml(href)}" style="color: #e0e0e0; text-decoration: none; font-size: 14px; font-weight: 600; line-height: 1.4;">${escapeHtml(cleanTitle)}</a>`
@@ -173,15 +174,17 @@ export function formatDigestHtml(stories, nowMs, options = {}) {
     // between title and meta when present. Empty → section omitted (R6).
     let snippetEl = '';
     if (typeof s.description === 'string' && s.description.length > 0) {
-      const trimmed = truncateForDisplay(s.description, 200, lang);
+      const trimmed = truncateForDisplay(s.description, 200, english ? 'en' : lang);
       snippetEl = `<div style="margin-top: 6px; font-size: 12px; color: #999; line-height: 1.45;">${escapeHtml(trimmed)}</div>`;
     }
+    // Block level: an inline dir would leave the English line right-aligned.
+    const storyEl = english ? `<div lang="en"${rtl ? ' dir="ltr"' : ''}>${titleEl}${snippetEl}</div>` : `${titleEl}${snippetEl}`;
     const meta = [
       phaseBadge ? `<span style="font-size: 10px; color: ${phaseColor}; text-transform: uppercase; letter-spacing: 1px; font-weight: 700;">${phaseCap}</span>` : '',
       srcText ? `<span style="font-size: 11px; color: #555;">${escapeHtml(srcText)}</span>` : '',
       coverageText ? `<span style="font-size: 11px; color: #888;">${escapeHtml(coverageText)}</span>` : '',
     ].filter(Boolean).join('<span style="color: #333; margin: 0 6px;">&bull;</span>');
-    return `<div style="background: #111; border: 1px solid #1a1a1a; border-${startSide}: 3px solid ${borderColor}; padding: 12px 16px; margin-bottom: 8px;">${titleEl}${snippetEl}${meta ? `<div style="margin-top: 6px;">${meta}</div>` : ''}</div>`;
+    return `<div style="background: #111; border: 1px solid #1a1a1a; border-${startSide}: 3px solid ${borderColor}; padding: 12px 16px; margin-bottom: 8px;">${storyEl}${meta ? `<div style="margin-top: 6px;">${meta}</div>` : ''}</div>`;
   }
 
   const SEVERITY_LIMITS = { ...DEFAULT_SEVERITY_LIMITS, ...(options.limits ?? {}) };

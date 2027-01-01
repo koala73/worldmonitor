@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 $ / měsíc",
-    "priceAnnual": "359,99 $ / rok",
-    "annualSavingsNote": "3 měsíce zdarma"
+    "priceAnnual": "{{price}} $ / rok"
   },
   "proShowcase": {
     "proTier": "PRO ÚROVEŇ",
@@ -240,6 +239,16 @@
     "ogDescription": "Ptejte se, přihlašte se k odběru, stavte na tom. WM Analyst chat, AI souhrn podle vašeho rozvrhu (denně, dvakrát denně nebo týdně), vlastní stavitel widgetů a MCP pro Claude/GPT — napříč živými službami v jednom účtu."
   },
   "pricing": {
+    "review": {
+      "title": "Zkontrolujte svůj tarif",
+      "compare": "Porovnat tarify",
+      "unavailable": "Tento tarif nebo fakturační období není k dispozici. Vyberte tarif a pokračujte.",
+      "billing": "Fakturační období",
+      "included": "Co je zahrnuto",
+      "continue": "Pokračovat k platbě",
+      "total": "Před platbou zkontrolujte daně, slevy a celkovou částku.",
+      "renewal": "Obnovuje se automaticky."
+    },
     "suffixForever": "navždy",
     "suffixTailored": "přizpůsobeno vám",
     "suffixPerMonth": "/měs",
@@ -250,7 +259,9 @@
     "headerSubtitle": "Od monitorování v reálném čase až po kompletní infrastrukturu pro zpravodajství. Zvolte úroveň, která vyhovuje vaší misi.",
     "billingMonthly": "Měsíčně",
     "billingAnnual": "Ročně",
-    "saveAnnual": "Ušetřete 25 %",
+    "copyPlanLink": "Kopírovat odkaz na tarif",
+    "linkCopied": "Odkaz zkopírován",
+    "saveAnnual": "Ušetřete {{percent}} %",
     "mostPopular": "Nejpopulárnější",
     "promoCodeNote": "Máte propagační kód? Zadejte jej během platby.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "Pro tvůrce a AI agenty",
       "title": "Jak vytvářím na World Monitor ze svého vlastního stacku?",
-      "sub": "Všechno na mapě je také API. Propojte to s Claude přes MCP s {{mcpTools}} živými nástroji, volajte REST endpointy odkudkoliv, nebo nainstalujte nativního klienta pro Python, Ruby, Go nebo JavaScript — váš kód provádí výzkum s živými daty místo pamětí z trénovacích dat. Bezplatný účet má až 5 MCP volání z mezipaměti denně. Pro limit zvyšuje a odemyká nástroje s živými daty, za ${{proMonthlyPrice}}/měsíc.",
+      "sub": "Propojte Claude s {{mcpTools}} nástroji MCP. Pro osobní výzkum zvolte Pro, pro práci pro klienty či zaměstnavatele Pro Business. Bezplatný účet má až 5 MCP volání z mezipaměti denně. Pro limit zvyšuje a odemyká nástroje s živými daty, za ${{proMonthlyPrice}}/měsíc.",
       "b1": "{{mcpTools}} nástrojů MCP – skóre rizika, úzká místa, konflikty, trhy, briefingy",
       "b2": "Dokumentované REST API — jedna specifikace OpenAPI 3.1, jeden klíč",
       "b3": "Oficiální SDK na npm, PyPI, RubyGems a Go — bez závislostí, MCP-first",
@@ -579,7 +590,7 @@
       "termQuery": "Zhoršuje se naše expozice Červenému moři tento týden?",
       "termAnswer": "Počty tranzitů se týdně snižují; válečné riziko zvýšeno; dvě anomálie hustoty za posledních 48h.",
       "termDocs": "Podívejte se na úplný odkaz na nástroje →",
-      "promise": "Jeden klíč. MCP nástroje. Kompletní REST API. Klienti pro jednotlivé jazyky.",
+      "promise": "Klíče API pro volání přes REST a SDK jsou dostupné od tarifu API Starter.",
       "resources": {
         "title": "Vyberte svůj vstupní bod",
         "briefing": "Briefing agenta",
@@ -607,7 +618,6 @@
       "proF4": "MCP přístup pro Claude, ChatGPT a AI klienty (50 živých volání/den) + 2 desktopové klíče",
       "proF5": "Vlastní konstruktor widgetů pro vaše vlastní panely",
       "cta": "Zobrazit plány a ceny",
-      "note": "Od $39,99/měs · 3 měsíce zdarma při roční fakturaci",
       "disclaimer": "World Monitor slouží pouze k informačním účelům a nepředstavuje finanční, investiční ani právní poradenství ani poradenství v oblasti zabezpečení nebo bezpečnosti. Ověřujte si to, co vidíte, a před rozhodnutími, při nichž by chyba mohla způsobit ztrátu nebo újmu, se poraďte s kvalifikovaným odborníkem."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Zdroje, které sledujeme"
+  },
+  "heroPreview": {
+    "tablistLabel": "Náhled zpravodajských domén",
+    "tabAll": "Všechny signály",
+    "tabMarkets": "Trhy a ekonomika",
+    "tabGeo": "Geopolitika",
+    "tabCyber": "Kybernetika a infrastruktura",
+    "analystTag": "Chat s analytiky",
+    "digestsTag": "Zprávy a upozornění",
+    "mapBadge": "Svět",
+    "mapAriaLabel": "Globální mapa signálů napříč oblastmi zahrnující akcie, makroekonomiku, geopolitiku a kybernetickou infrastrukturu",
+    "legendMacro": "Ekonomika",
+    "legendGeo": "Geopolitika",
+    "legendCyber": "Kybernetická bezpečnost",
+    "allPrompt": "Jak jsou sazby a asijské supply chainy oceňovány v polovodičích?",
+    "allTag": "Meziodborný",
+    "allVerdictLabel": "Konstruktivní",
+    "allVerdict": "Snižování sazeb podporuje polovodiče; riziko námořní dopravy v APAC stabilní",
+    "marketsPrompt": "Které globální akcie mají největší potenciál růstu při snižování sazeb?",
+    "marketsTag": "Akcie a sazby",
+    "marketsVerdictLabel": "Pozitivní",
+    "marketsVerdict": "US a EU technologické akcie vedou revize zisků s 10Y na poklesu o 11 bps",
+    "geoPrompt": "Kde se tímto týdnem posouvají námořní a hraniční rizika?",
+    "geoTag": "Námořní a rizika",
+    "geoVerdictLabel": "Monitorování",
+    "geoVerdict": "Odvracení v Červeném moři stabilní; hlídky v Jihočínském moři vzrostly o 12 %",
+    "cyberPrompt": "Existují nějaké kritické hrozby zaměřené na energetiku EU nebo cloud infrastrukturu?",
+    "cyberTag": "Cyber a kabely",
+    "cyberVerdictLabel": "Doporučení",
+    "cyberVerdict": "2 aktivní záplaty ICS označeny; subsea kabelové trasy v normě",
+    "kpiSemis": "Polovodiče",
+    "kpiYield": "Výnos amerických vládních dluhopisů na 10 let",
+    "kpiCorridor": "Přepravní koridor",
+    "kpiTechUpside": "Analytický potenciál",
+    "kpiUsCpi": "Americká inflace",
+    "kpiMarketBreadth": "Šíře trhu",
+    "kpiRedSea": "Tranzity Rudého moře",
+    "kpiIncidents": "Incidenty na koridoru",
+    "kpiTaiwanRisk": "Riziko Taiwanu",
+    "kpiCriticalCves": "Kritické CVE",
+    "kpiSubseaCables": "Podvodní kabely",
+    "kpiCloudUptime": "Stav sítě EU",
+    "sourced": "Zdroj",
+    "briefBadge": "07:00 Briefing",
+    "briefTitle": "Seřazeno podle vaší watchlistu",
+    "briefDaily": "Denně",
+    "briefMarkets": "Polovodiče vedou na nižší inflaci; cíl NVDA zvýšen",
+    "briefMacro": "ECB se drží; swapy oceňují červnové snižování",
+    "briefCyber": "Kritické doporučení ICS na energetických sítích EU",
+    "customWidgets": "Vlastní panely",
+    "oneApiKey": "Jeden klíč"
   }
 }

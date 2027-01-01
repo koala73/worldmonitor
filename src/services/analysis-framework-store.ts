@@ -1,4 +1,5 @@
 import { loadFromStorage, saveToStorage } from '@/utils';
+import { t } from './i18n';
 import { hasPremiumAccess } from './panel-gating';
 
 const LIBRARY_KEY = 'wm-analysis-frameworks';
@@ -6,6 +7,8 @@ const PANEL_KEY = 'wm-panel-frameworks';
 const FRAMEWORK_CHANGED_EVENT = 'wm-framework-changed';
 export const MAX_IMPORTED = 20;
 const MAX_INSTRUCTIONS_LEN = 2000;
+const MAX_NAME_LEN = 100;
+const MAX_DESCRIPTION_LEN = 500;
 
 export type AnalysisPanelId =
   | 'insights'
@@ -117,6 +120,11 @@ export function loadFrameworkLibrary(): AnalysisFramework[] {
   return [...BUILT_IN_FRAMEWORKS, ...imported];
 }
 
+/** Throws the sentence to show when the browser refuses the write. */
+function storeOrThrow(key: string, value: unknown): void {
+  if (!saveToStorage(key, value)) throw new Error(t('dashboardTabs.newTabPanelsNotSaved'));
+}
+
 export function saveImportedFramework(fw: Omit<AnalysisFramework, 'isBuiltIn' | 'createdAt'>): void {
   const imported = loadFromStorage<AnalysisFramework[]>(LIBRARY_KEY, []);
   if (imported.length >= MAX_IMPORTED) {
@@ -125,26 +133,27 @@ export function saveImportedFramework(fw: Omit<AnalysisFramework, 'isBuiltIn' | 
   if (fw.systemPromptAppend.length > MAX_INSTRUCTIONS_LEN) {
     throw new Error(`Instructions exceed the ${MAX_INSTRUCTIONS_LEN}-character limit (${fw.systemPromptAppend.length} chars). Trim and retry.`);
   }
+  const name = fw.name.slice(0, MAX_NAME_LEN);
   const existing = loadFrameworkLibrary();
-  if (existing.some(f => f.name === fw.name)) {
-    throw new Error(`A framework named '${fw.name}' already exists. Rename the existing one first.`);
+  if (existing.some(f => f.name === name)) {
+    throw new Error(`A framework named '${name}' already exists. Rename the existing one first.`);
   }
-  const newFw: AnalysisFramework = { ...fw, isBuiltIn: false, createdAt: Date.now() };
-  saveToStorage(LIBRARY_KEY, [...imported, newFw]);
+  const newFw: AnalysisFramework = { ...fw, name, description: fw.description.slice(0, MAX_DESCRIPTION_LEN), isBuiltIn: false, createdAt: Date.now() };
+  storeOrThrow(LIBRARY_KEY, [...imported, newFw]);
   _activeCache.clear();
 }
 
 export function deleteImportedFramework(id: string): void {
   if (BUILT_IN_FRAMEWORKS.some(f => f.id === id)) return;
   const imported = loadFromStorage<AnalysisFramework[]>(LIBRARY_KEY, []);
-  saveToStorage(LIBRARY_KEY, imported.filter(f => f.id !== id));
+  storeOrThrow(LIBRARY_KEY, imported.filter(f => f.id !== id));
   _activeCache.clear();
 }
 
 export function renameImportedFramework(id: string, name: string): void {
   if (BUILT_IN_FRAMEWORKS.some(f => f.id === id)) return;
   const imported = loadFromStorage<AnalysisFramework[]>(LIBRARY_KEY, []);
-  saveToStorage(LIBRARY_KEY, imported.map(f => f.id === id ? { ...f, name } : f));
+  storeOrThrow(LIBRARY_KEY, imported.map(f => f.id === id ? { ...f, name: name.slice(0, MAX_NAME_LEN) } : f));
   _activeCache.clear();
 }
 
@@ -161,7 +170,7 @@ export function getActiveFrameworkForPanel(panelId: AnalysisPanelId): AnalysisFr
 
 export function setActiveFrameworkForPanel(panelId: AnalysisPanelId, frameworkId: string | null): void {
   const selections = loadFromStorage<Record<string, string | null>>(PANEL_KEY, {});
-  saveToStorage(PANEL_KEY, { ...selections, [panelId]: frameworkId });
+  storeOrThrow(PANEL_KEY, { ...selections, [panelId]: frameworkId });
   _activeCache.delete(panelId);
   window.dispatchEvent(new CustomEvent(FRAMEWORK_CHANGED_EVENT, {
     detail: { panelId, frameworkId },

@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39,99 / maand",
-    "priceAnnual": "$359,99 / jaar",
-    "annualSavingsNote": "3 maanden gratis"
+    "priceAnnual": "${{price}} / jaar"
   },
   "proShowcase": {
     "proTier": "PRO-NIVEAU",
@@ -240,6 +239,16 @@
     "ogTitle": "World Monitor Pro | Geopolitieke AI"
   },
   "pricing": {
+    "review": {
+      "title": "Controleer je abonnement",
+      "compare": "Abonnementen vergelijken",
+      "unavailable": "Dit abonnement of deze factureringsperiode is niet beschikbaar. Kies een abonnement om door te gaan.",
+      "billing": "Factureringsperiode",
+      "included": "Wat is inbegrepen",
+      "continue": "Naar afrekenen",
+      "total": "Controleer de belastingen, kortingen en het totaalbedrag voordat je betaalt.",
+      "renewal": "Het abonnement wordt automatisch verlengd."
+    },
     "suffixForever": "altijd",
     "suffixTailored": "op maat voor jou",
     "suffixPerMonth": "/mnd",
@@ -250,7 +259,9 @@
     "headerSubtitle": "Van real-time monitoring tot volledige intelligence-infrastructuur. Kies de laag die bij uw missie past.",
     "billingMonthly": "Maandelijks",
     "billingAnnual": "Jaarlijks",
-    "saveAnnual": "Bespaar 25%",
+    "copyPlanLink": "Abonnementslink kopiëren",
+    "linkCopied": "Link gekopieerd",
+    "saveAnnual": "Bespaar {{percent}}%",
     "mostPopular": "Meest Populair",
     "promoCodeNote": "Hebt u een promotiecode? Voer deze in bij het afrekenen.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "Voor makers & AI-agents",
       "title": "Hoe bouw ik voort op World Monitor vanuit mijn eigen stack?",
-      "sub": "Alles op de kaart is ook een API. Koppel het via MCP aan Claude met {{mcpTools}} live tools, roep de REST-eindpunten vanaf elke plek aan, of installeer een native client voor Python, Ruby, Go of JavaScript — je code doet onderzoek met live data in plaats van herinneringen uit trainingsdata. Een gratis account krijgt tot 5 gecachte MCP-aanroepen per dag. Pro verhoogt die limiet en ontgrendelt live-datatools, vanaf ${{proMonthlyPrice}}/mo.",
+      "sub": "Koppel Claude aan {{mcpTools}} MCP-tools. Kies Pro voor persoonlijk onderzoek of Pro Business voor werk voor klanten of je werkgever. Een gratis account krijgt tot 5 gecachte MCP-aanroepen per dag. Pro verhoogt die limiet en ontgrendelt live-datatools, vanaf ${{proMonthlyPrice}}/mo.",
       "b1": "{{mcpTools}} MCP-tools — risicocijfers, knelpunten, conflicten, markten, briefings",
       "b2": "Gedocumenteerde REST API — één OpenAPI 3.1-spec, één sleutel",
       "b3": "Officiële SDK's op npm, PyPI, RubyGems en Go — nul afhankelijkheden, MCP-first",
@@ -579,7 +590,7 @@
       "termQuery": "Wordt onze blootstelling aan de Rode Zee deze week erger?",
       "termAnswer": "Transittelling omlaag week-over-week; oorlogsrisico-niveau verhoogd; twee dichtheidsafwijkingen in de laatste 48 uur.",
       "termDocs": "Zie de volledige toolreferentie →",
-      "promise": "Één sleutel. MCP-tools. Een volledige REST API. Taalspecifieke clients.",
+      "promise": "API-sleutels voor REST- en SDK-aanroepen zijn beschikbaar vanaf API Starter.",
       "resources": {
         "title": "Kies je ingang",
         "briefing": "Agent-briefing",
@@ -607,7 +618,6 @@
       "proF4": "MCP-toegang voor Claude, ChatGPT & AI-clients (50 live-aanroepen/dag) + 2 desktopsleutels",
       "proF5": "Custom widget builder voor je eigen panelen",
       "cta": "Zie plannen & prijzen",
-      "note": "Vanaf $39,99/mnd · 3 maanden gratis bij jaarlijkse betaling",
       "disclaimer": "World Monitor is uitsluitend bedoeld voor informatieve doeleinden en vormt geen financieel advies, beleggingsadvies, juridisch advies, beveiligingsadvies of veiligheidsadvies. Verifieer wat u ziet en raadpleeg een gekwalificeerde professional voordat u beslissingen neemt waarbij een fout tot verlies of schade zou kunnen leiden."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Bronnen die we monitoren"
+  },
+  "heroPreview": {
+    "tablistLabel": "Voorbeeldintelligentiegebieden",
+    "tabAll": "Alle signalen",
+    "tabMarkets": "Markten & Economie",
+    "tabGeo": "Geopolitiek",
+    "tabCyber": "Cyber & Infrastructuur",
+    "analystTag": "Analistenpraat",
+    "digestsTag": "Briefings & Waarschuwingen",
+    "mapBadge": "Wereld",
+    "mapAriaLabel": "Wereldwijde multi-domeinkaart voor signalen in aandelen, macro, geopolitiek en cyberinfrastructuur",
+    "legendMacro": "Economie",
+    "legendGeo": "Geopolitiek",
+    "legendCyber": "Cyberbeveiliging",
+    "allPrompt": "Hoe prijzen rentetarieven en Aziatische aanvoerketens zich in halfgeleiders in?",
+    "allTag": "Domeinoverschrijdend",
+    "allVerdictLabel": "Constructief",
+    "allVerdict": "Rentedalingen steunen halfgeleiders; risico's in APAC-maritiem stabiel",
+    "marketsPrompt": "Welke wereldwijde aandelen hebben het meeste opwaartse potentieel als rentetarieven dalen?",
+    "marketsTag": "Aandelen & rentetarieven",
+    "marketsVerdictLabel": "Positief",
+    "marketsVerdict": "VS & EU-tech leiden winstrevisieherstel in waarde van 10Y-daling van 11 bps",
+    "geoPrompt": "Waar verschuiven maritieme en grensrisico's deze week?",
+    "geoTag": "Maritiem & risico",
+    "geoVerdictLabel": "Monitoren",
+    "geoVerdict": "Diversies in Rode Zee stabiel; patrouilles Zuid-Chinese Zee +12%",
+    "cyberPrompt": "Zijn er kritieke dreigingen gericht op EU-energie of cloudinfra?",
+    "cyberTag": "Cyber & kabels",
+    "cyberVerdictLabel": "Advies",
+    "cyberVerdict": "2 actieve ICS-patches gevlagd; onderzeesekaabelroutes normaal",
+    "kpiSemis": "Halfgeleiders",
+    "kpiYield": "10-jarige Treasury",
+    "kpiCorridor": "Aanvoercorridor",
+    "kpiTechUpside": "Analisten-potentieel",
+    "kpiUsCpi": "Amerikaanse inflatie",
+    "kpiMarketBreadth": "Marktbreedte",
+    "kpiRedSea": "Rode Zee-passages",
+    "kpiIncidents": "Corridorincidenten",
+    "kpiTaiwanRisk": "Taiwan-risico",
+    "kpiCriticalCves": "Kritieke CVE's",
+    "kpiSubseaCables": "Onderzeesekaabels",
+    "kpiCloudUptime": "EU-netstatus",
+    "sourced": "Bron",
+    "briefBadge": "07:00 Briefing",
+    "briefTitle": "Gerangschikt naar uw watchlist",
+    "briefDaily": "Dagelijks",
+    "briefMarkets": "Halfgeleiders voeren aan op mildere CPI; NVDA-doel verhoogd",
+    "briefMacro": "ECB handhaaft; swapkromme prijst juni-verlaging in",
+    "briefCyber": "Kritiek ICS-advies voor EU-energierasters",
+    "customWidgets": "Aangepaste panelen",
+    "oneApiKey": "Één sleutel"
   }
 }

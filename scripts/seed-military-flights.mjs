@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, renewLockIfHeld, isSeedLockLostError, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, extendExistingTtl, getResponseHeader, parseRetryAfterMs } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, getRedisCredentials, parseRedisCommandResponse, redisCommand, acquireLockSafely, releaseLock, renewLockIfHeld, isSeedLockLostError, withRetry, writeFreshnessMetadata, logSeedResult, verifySeedKey, SEED_VERIFY_COMMAND_TIMEOUT_MS, extendExistingTtl, getResponseHeader, parseRetryAfterMs } from './_seed-utils.mjs';
 import { summarizeMilitaryTheaters, buildMilitarySurges, appendMilitaryHistory } from './_military-surges.mjs';
 import { buildEnvelope, unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { lookupPlaneAlertAircraft } from './_plane-alert-registry.mjs';
@@ -1869,6 +1869,29 @@ function filterMilitaryFlights(allStates) {
 }
 
 // ── Redis Write ────────────────────────────────────────────
+function flightForSnapshot(flight) {
+  // Gap-fill rows need sourceHints to retain the military bit from dbFlags.
+  const source = flight.sourceMeta?.source;
+  if (source !== 'adsb.lol' && source !== 'wingbits') return flight;
+
+  // Keep the classifier's full rows for downstream work and the audit samples.
+  const {
+    sourceHints, hexMatch, callsignMatch, admissionReason, classificationReason,
+    operatorInferenceReason, aircraftTypeInferenceReason, ...row
+  } = flight;
+  return row;
+}
+
+export function buildFlightSnapshot(flights, byType, classificationAudit, fetchedAt, globalCoverage) {
+  return {
+    flights: flights.map(flightForSnapshot),
+    fetchedAt,
+    coverage: globalCoverage ? 'global' : 'regional',
+    stats: { total: flights.length, byType },
+    classificationAudit,
+  };
+}
+
 export async function redisSet(url, token, key, value, ttl) {
   const payload = JSON.stringify(value);
   const cmd = ttl ? ['SET', key, payload, 'EX', ttl] : ['SET', key, payload];
@@ -1876,6 +1899,17 @@ export async function redisSet(url, token, key, value, ttl) {
     label: `Redis SET ${key}`,
     timeoutMs: 10_000,
   }), 2, 1000);
+  if (key === LIVE_KEY) return Buffer.byteLength(payload, 'utf8');
+}
+
+export async function verifyLiveFlights(url, token, expectedBytes) {
+  // Like runSeed, check presence by length for this plain JSON object. Probe
+  // only once under the publish lease, then let the original GET decide.
+  const reply = await redisCommand(url, token, ['STRLEN', LIVE_KEY], {
+    timeoutMs: SEED_VERIFY_COMMAND_TIMEOUT_MS,
+  }).catch(() => null);
+  if (reply && reply.result === expectedBytes) return true;
+  return verifySeedKey(LIVE_KEY);
 }
 
 export async function redisDel(url, token, key) {
@@ -2065,15 +2099,9 @@ async function main() {
     // adsb.lol /v2/mil is global. Wingbits and point-query gap-fill remain
     // regional, so never overstate their coverage.
     const globalCoverage = fetchSources.adsbLolUsed;
-    const payload = {
-      flights,
-      fetchedAt: assessedAt,
-      coverage: globalCoverage ? 'global' : 'regional',
-      stats: { total: flights.length, byType },
-      classificationAudit,
-    };
+    const payload = buildFlightSnapshot(flights, byType, classificationAudit, assessedAt, globalCoverage);
 
-    await redisSet(url, token, LIVE_KEY, payload, LIVE_TTL);
+    const liveBytes = await redisSet(url, token, LIVE_KEY, payload, LIVE_TTL);
     const staleResult = await publishStaleFlightSnapshot(url, token, payload);
     await redisSet(url, token, MILITARY_CLASSIFICATION_AUDIT_LIVE_KEY, { fetchedAt: assessedAt, sourceVersion: source || '', ...classificationAudit }, MILITARY_CLASSIFICATION_AUDIT_LIVE_TTL);
     await redisSet(url, token, MILITARY_CLASSIFICATION_AUDIT_STALE_KEY, { fetchedAt: assessedAt, sourceVersion: source || '', ...classificationAudit }, MILITARY_CLASSIFICATION_AUDIT_STALE_TTL);
@@ -2083,7 +2111,7 @@ async function main() {
 
     await writeFreshnessMetadata('military', 'flights', flights.length, source);
 
-    const verified = await verifySeedKey(LIVE_KEY);
+    const verified = await verifyLiveFlights(url, token, liveBytes);
     console.log(`  Verified: ${verified ? 'yes' : 'NO'}`);
 
     const theaterFlights = flights.map((f) => ({

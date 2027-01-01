@@ -35,6 +35,7 @@ type RuntimeGlobals = typeof globalThis & {
   __maritimeQueue?: Array<SnapshotResponse | Promise<SnapshotResponse>>;
   __maritimeRequests?: boolean[];
   __maritimePersistent?: Map<string, { data: unknown; updatedAt: number }>;
+  __maritimeFreshnessUpdates?: number[];
 };
 
 const runtime = globalThis as RuntimeGlobals;
@@ -103,7 +104,7 @@ function maritimeStubs() {
           ` };
         }
         if (args.path === 'stub:freshness') {
-          return { loader: 'js', contents: `export const dataFreshness = { recordUpdate() {} };` };
+          return { loader: 'js', contents: `export const dataFreshness = { recordUpdate(_source, count) { globalThis.__maritimeFreshnessUpdates?.push(count); } };` };
         }
         if (args.path === 'stub:runtime-config') {
           return { loader: 'js', contents: `export function isFeatureAvailable() { return true; }` };
@@ -124,6 +125,7 @@ type Harness = {
   registerAisCallback(callback: (data: { mmsi: string }) => void): Promise<void>;
   initAisStream(): void;
   getAisStatus(): { connected: boolean; vessels: number; messages: number };
+  fetchAisSignals(): Promise<{ disruptions: unknown[]; density: unknown[] }>;
   unregisterAisCallback(callback: (data: { mmsi: string }) => void): void;
   disconnectAisStream(): void;
 };
@@ -131,7 +133,7 @@ type Harness = {
 before(async () => {
   const result = await build({
     stdin: {
-      contents: `export { fetchSnapshotPayload, pollSnapshot, registerAisCallback, unregisterAisCallback, initAisStream, getAisStatus, getAisCandidateDataState, disconnectAisStream, testBreaker } from './src/services/maritime/index.ts';`,
+      contents: `export { fetchSnapshotPayload, pollSnapshot, registerAisCallback, unregisterAisCallback, initAisStream, getAisStatus, fetchAisSignals, getAisCandidateDataState, disconnectAisStream, testBreaker } from './src/services/maritime/index.ts';`,
       loader: 'ts',
       resolveDir: root,
       sourcefile: 'maritime-cache-runtime-entry.ts',
@@ -156,12 +158,14 @@ afterEach(() => {
   delete runtime.__maritimeQueue;
   delete runtime.__maritimeRequests;
   delete runtime.__maritimePersistent;
+  delete runtime.__maritimeFreshnessUpdates;
 });
 
 function setup(queue: Array<SnapshotResponse | Promise<SnapshotResponse>>): void {
   runtime.__maritimeQueue = [...queue];
   runtime.__maritimeRequests = [];
   runtime.__maritimePersistent = new Map();
+  runtime.__maritimeFreshnessUpdates = [];
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
 }
 
@@ -180,8 +184,9 @@ test('maritime snapshots keep explicit cache policy contracts', () => {
   const end = source.indexOf('// ---- Callback Emission ----', start);
   const fn = source.slice(start, end);
   assert.match(fn, /cacheKey: includeCandidates \? 'candidates' : 'density'/);
-  assert.match(fn, /shouldCache: \(result\) => result\.dataAvailable && result\.snapshot !== undefined/);
+  assert.match(fn, /shouldCache: \(result\) => result\.dataAvailable && result\.snapshot !== undefined && \(!includeCandidates \|\| !result\.positionsWithheld\)/);
   assert.match(fn, /evictOnRefreshFailure: includeCandidates/);
+  assert.match(fn, /persist: !includeCandidates/);
 });
 
 test('a density sequence does not suppress the first candidate snapshot', async () => {
@@ -372,3 +377,187 @@ for (const sequence of [0, null, undefined, Number.NaN, Number.POSITIVE_INFINITY
     assert.equal(h.getAisCandidateDataState().mode, 'unavailable');
   });
 }
+
+function responseWithSignals(): SnapshotResponse {
+  const withSignals = response(7);
+  Object.assign(withSignals.snapshot!, {
+    densityZones: [{ id: 'z', name: 'Zone', location: { latitude: 1, longitude: 1 }, intensity: 1, deltaPct: 0, shipsPerDay: 5, note: '' }],
+  });
+  return withSignals;
+}
+
+test('density and disruptions from before an AIS outage are not handed out as current (#11665)', async () => {
+  setup([responseWithSignals(), { dataAvailable: false, fetchedAt: 0 }, { dataAvailable: false, fetchedAt: 0 }]);
+  const harness = await loadHarness();
+  await harness.pollSnapshot(true);
+  assert.equal((await harness.fetchAisSignals()).density.length, 1);
+
+  await settleBackgroundWork();
+  const later = originalNow() + 16 * 60_000;
+  Date.now = () => later;
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
+  assert.equal(harness.getAisStatus().connected, false);
+  harness.disconnectAisStream();
+});
+
+test('copied arrays expire with the snapshot, not with the last cached poll', async () => {
+  const unavailable = { dataAvailable: false, fetchedAt: 0 };
+  setup([responseWithSignals(), unavailable, unavailable, unavailable, unavailable, unavailable, unavailable]);
+  const harness = await loadHarness();
+  await harness.pollSnapshot(true);
+  for (const minutes of [5, 10]) {
+    Date.now = () => originalNow() + minutes * 60_000;
+    await harness.pollSnapshot(true);
+    await settleBackgroundWork();
+  }
+  assert.equal((await harness.fetchAisSignals()).density.length, 1, 'still inside the serve limit');
+  Date.now = () => originalNow() + 15.2 * 60_000;
+  await harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
+  harness.disconnectAisStream();
+});
+
+test('a cancelled poll leaves the connection status and candidate state alone', async () => {
+  const pending = deferredSnapshot();
+  setup([response(7, true), pending.promise]);
+  const h = await loadHarness() as any;
+  const callback = () => {};
+  await h.registerAisCallback(callback);
+  assert.equal(h.getAisStatus().connected, true);
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+
+  h.testBreaker.clearCache();
+  const controller = new AbortController();
+  const poll = h.pollSnapshot(true, controller.signal);
+  await settleBackgroundWork();
+  controller.abort();
+  pending.reject(new DOMException('aborted', 'AbortError'));
+  await poll;
+
+  assert.equal(h.getAisStatus().connected, true, 'cancelling says nothing about the feed');
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+  h.unregisterAisCallback(callback);
+  h.disconnectAisStream();
+});
+
+test('an older in-flight poll resolving after a newer failed poll cannot revive cleared status', async () => {
+  const older = deferredSnapshot();
+  const newer = deferredSnapshot();
+  setup([older.promise, newer.promise]);
+  const h = await loadHarness() as any;
+  const first = h.pollSnapshot(true);
+  await settleBackgroundWork();
+  const second = h.pollSnapshot(true);
+  await settleBackgroundWork();
+  newer.reject(new Error('outage'));
+  await second;
+  assert.equal(h.getAisStatus().connected, false);
+  older.resolve(responseWithSignals());
+  await first;
+  assert.equal(h.getAisStatus().connected, false, 'stale pre-outage poll must not overwrite newer failure');
+  assert.deepEqual(await h.fetchAisSignals(), { disruptions: [], density: [] });
+  h.disconnectAisStream();
+});
+
+test('a server-aged snapshot expires against its upstream snapshotAt instead of compounding client TTL', async () => {
+  const baseNow = originalNow();
+  let now = baseNow;
+  Date.now = () => now;
+  const aged = responseWithSignals();
+  aged.fetchedAt = baseNow - 9 * 60_000;
+  setup([aged, { dataAvailable: false, fetchedAt: 0 }, { dataAvailable: false, fetchedAt: 0 }]);
+  const h = await loadHarness();
+  await h.pollSnapshot(true);
+  assert.equal((await h.fetchAisSignals()).density.length, 1);
+  // 7 minutes later -> 16 minutes past upstream fetchedAt (exceeds 15m serve limit)
+  now = baseNow + 7 * 60_000;
+  await h.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.deepEqual(await h.fetchAisSignals(), { disruptions: [], density: [] });
+  h.disconnectAisStream();
+});
+
+// A desktop app with an API-scope key, or a browser with a tester cookie,
+// gets a connected snapshot with positions withheld. Its empty report list is
+// not evidence that no ships are present, and it must not be cached for the
+// next caller that can receive positions.
+test('a withheld candidate snapshot is not cached and cannot suppress later recovery', async () => {
+  const withheld = { ...response(5), positionsWithheld: true } as SnapshotResponse;
+  setup([withheld, response(5, true)]);
+  const h = await loadHarness() as any;
+  const delivered: string[] = [];
+  const callback = (p: { mmsi: string }) => delivered.push(p.mmsi);
+  await h.registerAisCallback(callback);
+  assert.deepEqual(h.getAisCandidateDataState(), { mode: 'unavailable', timestamp: null, offline: false });
+  assert.equal(h.getAisStatus().connected, true, 'aggregate status still refreshes');
+  await settleBackgroundWork();
+  // No manual clearCache(): the withheld reply must not have been cached.
+  await h.pollSnapshot(true);
+  assert.deepEqual(delivered, ['123456789'], 'the same sequence delivered later is not suppressed by the withheld one');
+  assert.equal(h.getAisCandidateDataState().mode, 'live');
+  assert.deepEqual(runtime.__maritimeRequests, [true, true]);
+  assert.equal(runtime.__maritimePersistent?.size, 0, 'position-bearing candidate snapshots are never written to persistent storage');
+  h.unregisterAisCallback(callback);
+  h.disconnectAisStream();
+});
+
+test('density snapshots still persist to IndexedDB while candidate snapshots stay memory-only', async () => {
+  setup([response(1, false), response(2, true)]);
+  const h = await loadHarness();
+  await h.fetchSnapshotPayload(false);
+  await h.fetchSnapshotPayload(true);
+  await settleBackgroundWork();
+  const keys = [...(runtime.__maritimePersistent?.keys() ?? [])];
+  assert.ok(keys.some((k) => k.endsWith(':density')), `expected density key in persistent cache, got ${JSON.stringify(keys)}`);
+  assert.equal(keys.some((k) => k.endsWith(':candidates')), false, `candidate positions must never persist, got ${JSON.stringify(keys)}`);
+});
+
+test('cached fallback polls do not stamp dataFreshness or extend signals past SNAPSHOT_MAX_SERVE_AGE_MS', async () => {
+  const baseNow = originalNow();
+  let now = baseNow;
+  Date.now = () => now;
+  const unavailable = { dataAvailable: false, fetchedAt: 0 };
+  setup([responseWithSignals(), unavailable, unavailable, unavailable]);
+  const harness = await loadHarness();
+
+  await harness.pollSnapshot(true);
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1, 'live snapshot records freshness once');
+
+  // At 10m the breaker serves cached density; must not record a live freshness update.
+  now = baseNow + 10 * 60_000;
+  await harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1, 'cached fallback must not stamp dataFreshness');
+
+  // At 15.5m (only 5.5m after lastPollAt, still inside 6m SNAPSHOT_STALE_MS), upstream serve limit has expired.
+  now = baseNow + 15.5 * 60_000;
+  assert.equal(harness.getAisStatus().connected, false, 'expired cached snapshot must not read connected');
+  assert.deepEqual(await harness.fetchAisSignals(), { disruptions: [], density: [] });
+  harness.disconnectAisStream();
+});
+
+test('overlapping forced poll finishing early does not let a non-forced poll bypass an earlier in-flight poll', async () => {
+  const first = deferredSnapshot();
+  const second = deferredSnapshot();
+  setup([first.promise, second.promise, response(3)]);
+  const harness = await loadHarness();
+
+  const p1 = harness.pollSnapshot(false);
+  await settleBackgroundWork();
+  const p2 = harness.pollSnapshot(true);
+  await settleBackgroundWork();
+  second.resolve(response(2, true));
+  await p2;
+
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1, 'newer live nonempty poll records one freshness update');
+  // p1 is still in flight; a non-forced poll must be skipped instead of starting a 3rd RPC.
+  await harness.pollSnapshot(false);
+  assert.equal(runtime.__maritimeRequests?.length, 2);
+
+  // Resolving older p1 must not call dataFreshness.recordUpdate out of order.
+  first.resolve(responseWithSignals());
+  await p1;
+  assert.equal(runtime.__maritimeFreshnessUpdates?.length, 1);
+  harness.disconnectAisStream();
+});

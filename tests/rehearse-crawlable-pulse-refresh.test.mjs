@@ -7,6 +7,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { answerFact } from '../scripts/answer-facts.mjs';
 import { MAX_REFERENCE_MONTH_AGE_DAYS } from '../scripts/active-wars.mjs';
+import { accuracyStateAudit, classifyAccuracyState } from '../scripts/build-accuracy-page.mjs';
 import {
   LIVE_MONITOR_CHOKEPOINT_IDS,
   OPTIONAL_PULSE_READINGS,
@@ -188,6 +189,64 @@ describe('crawlable pulse refresh rehearsal', () => {
     }
   });
 
+  it('flips the forecast cohort between measurable and too small, which holds or lifts the accuracy audit', () => {
+    const withForecast = (insufficientSample) => {
+      const base = capture();
+      base.forecastScorecard.generatedAt = base.forecastScorecard.attemptedAtMs - 3_600_000;
+      base.forecastScorecard.scorecard = {
+        generatedAt: base.forecastScorecard.generatedAt,
+        skill: { count: 67, brier: 0.22 },
+        ...(insufficientSample ? { underAudit: { since: '2026-10-07', issue: 8990, reason: 'Fixture notice.' } } : {}),
+        uncertainty: {
+          method: 'family-level bootstrap',
+          skillBrier: { count: 67, mean: 0.22, ci95: [0.17, 0.27], insufficientSample },
+        },
+      };
+      return base;
+    };
+    // Read as the page reads it: the underAudit notice and a stale scorecard
+    // each hold the audit on their own.
+    const audited = (pulse) => {
+      const state = classifyAccuracyState(driftLivePulseCapture(pulse, { targetDate: '2026-10-26' }).forecastScorecard);
+      assert.equal(state.freshness, 'current', 'the scorecard keeps its age when the capture is re-dated');
+      return accuracyStateAudit(state) !== null;
+    };
+    assert.equal(audited(withForecast(false)), true, 'a measurable cohort is rehearsed under audit');
+    assert.equal(audited(withForecast(true)), false, 'a short cohort is rehearsed with the audit lifted');
+  });
+
+  it('puts feed tracking parameters on publisher links, as some feeds do every week', () => {
+    const base = { ...capture(), headlines: [{ title: 'Strip', url: 'https://publisher.example/strip' }] };
+    base.countries.AE.developments = {
+      headlines: [{ title: 'A', url: 'https://publisher.example/a' }],
+      brief: { sources: [{ url: 'https://publisher.example/a?id=1' }] },
+      timeline: [{ sourceUrl: 'https://publisher.example/b', domain: 'publisher.example' }],
+    };
+    const drifted = driftLivePulseCapture(base, { targetDate: '2026-10-26' });
+    assert.equal(drifted.headlines[0].url, 'https://publisher.example/strip?utm_source=rss&ref=rss', 'the welcome strip links');
+    const { headlines, brief, timeline } = drifted.countries.AE.developments;
+    assert.equal(headlines[0].url, 'https://publisher.example/a?utm_source=rss&ref=rss');
+    assert.equal(brief.sources[0].url, 'https://publisher.example/a?id=1&utm_source=rss&ref=rss');
+    assert.equal(timeline[0].sourceUrl, 'https://publisher.example/b?utm_source=rss&ref=rss');
+    assert.equal(timeline[0].domain, 'publisher.example');
+  });
+
+  it('moves every epoch clock with the capture, so no section reads as stale or from another run', () => {
+    const base = capture();
+    const at = base.capturedAtMs - 3_600_000;
+    base.forecastScorecard.generatedAt = at;
+    base.forecastScorecard.horizonGrades = { generatedAt: at, grades: [] };
+    base.forecastScorecard.scorecard = { generatedAt: at, receipts: [{ forecastAt: at, resolvedAt: at }], skill: { count: 67 } };
+    base.liveTopics = { quakes: [{ occurredAtMs: at, magnitude: 5.1 }] };
+    const drifted = driftLivePulseCapture(base, { targetDate: '2026-10-26' });
+    const moved = at + 7 * 86_400_000;
+    assert.equal(drifted.forecastScorecard.generatedAt, moved);
+    assert.equal(drifted.forecastScorecard.horizonGrades.generatedAt, moved, 'horizon grades stay from the scorecard run');
+    assert.deepEqual(drifted.forecastScorecard.scorecard.receipts, [{ forecastAt: moved, resolvedAt: moved }]);
+    assert.deepEqual(drifted.liveTopics.quakes, [{ occurredAtMs: moved, magnitude: 5.1 }]);
+    assert.equal(drifted.forecastScorecard.scorecard.skill.count, 67);
+  });
+
   it('drifts values but not dates when the capture is already today', () => {
     const drifted = driftLivePulseCapture(capture(), { targetDate: '2026-10-19' });
     assert.equal(drifted.capturedAt, '2026-10-19');
@@ -198,7 +257,7 @@ describe('crawlable pulse refresh rehearsal', () => {
     const steps = readRehearsedSteps(readFileSync(resolve(repoRoot, REFRESH_WORKFLOW_PATH), 'utf8'));
     assert.deepEqual(steps.map(({ name }) => name), ['Rebuild published artifacts', 'Verify published artifacts']);
     assert.match(steps[0].run, /npm run build:crawlable-corpus/);
-    assert.match(steps[1].run, /node scripts\/run-data-tests\.mjs/);
+    assert.match(steps[1].run, /npm run build:pro\n[\s\S]*node scripts\/run-data-tests\.mjs/, 'the /pro tests skip without a build');
     assert.ok(steps[1].env.PULSE_CONSUMERS, 'Verify published artifacts carries the pattern that selects its consumer suites');
     assert.equal(steps[0].env.CRAWLABLE_DEVELOPMENTS_COVERAGE_RATIO, '', 'a workflow expression resolves to empty, as on the schedule');
     // Dynamic consumer discovery must select suites that previously escaped the
@@ -206,6 +265,8 @@ describe('crawlable pulse refresh rehearsal', () => {
     const consumers = new RegExp(steps[1].env.PULSE_CONSUMERS);
     for (const suite of [
       'tests/crawlable-corpus.test.mjs',
+      'tests/deploy-config.test.mjs',
+      'tests/pro-welcome-a11y-built.test.mjs',
       'tests/llms-txt-mcp-tools.test.mjs',
       'tests/middleware-live-chokepoint-hub.test.mts',
       'tests/seo-geo-residue.test.mjs',
@@ -239,6 +300,7 @@ describe('crawlable pulse refresh rehearsal', () => {
     assert.equal(needsRehearsal(['docs/snapshots/crawlable-live-pulse-2026-12-07.json'], { consumers, readSource }), true);
     assert.equal(needsRehearsal(['scripts/crawlable-chokepoint-live.mjs'], { consumers, readSource }), true);
     assert.equal(needsRehearsal(['tests/helpers/crawlable-live-pulse-shape.mjs'], { consumers, readSource }), true);
+    assert.equal(needsRehearsal(['pro-test/prerender.mjs'], { consumers, readSource }), true, 'the verify step builds /pro');
     assert.equal(
       needsRehearsal(['scripts/generate-inventory-facts.mjs'], { consumers, readSource, entryScripts: ['scripts/generate-inventory-facts.mjs'] }),
       true,
@@ -256,6 +318,7 @@ describe('crawlable pulse refresh rehearsal', () => {
       'tests/*.test.mts',
       'tests/helpers/crawlable-live-pulse-shape.mjs',
       'docs/snapshots/crawlable-live-pulse-*.json',
+      'pro-test/**',
       REFRESH_WORKFLOW_PATH,
       REHEARSAL_WORKFLOW_PATH,
     ]) {

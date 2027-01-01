@@ -82,8 +82,8 @@ Monitor availability via UptimeRobot / Better Stack with `?compact=1` and alert 
   "dataStatus": "OK",
   "checkedAt": "2026-08-07T12:00:00Z",
   "summary": {
-    "total": 460,
-    "ok": 458,
+    "total": 459,
+    "ok": 457,
     "warn": 0,
     "containedWarn": 0,
     "onDemandWarn": 2,
@@ -169,7 +169,7 @@ These anonymous internal-operations surfaces are not part of the public API cont
 
 ### `POST /api/security/report`
 
-Anonymous browser Reporting API sink for COOP/COEP violation reports (wired via the site-wide `Reporting-Endpoints: wm-coop-coep="/api/security/report"` header). It intentionally uses wildcard CORS (`Access-Control-Allow-Origin: *`) rather than the operational origin guard. It accepts `application/reports+json` / `application/report+json` / `application/json` (else `415`), bodies up to 32 KiB (else `413`), applies the shared per-IP limiter, and answers successful reports with `204` and no body. Report URLs are reduced to origins before logging — no query strings or tokens are retained.
+Anonymous browser Reporting API sink for COOP/COEP violation reports. No site header points browsers at it since the report-only rollout ended; it stays for clients that still post. It intentionally uses wildcard CORS (`Access-Control-Allow-Origin: *`) rather than the operational origin guard. It accepts `application/reports+json` / `application/report+json` / `application/json` (else `415`), bodies up to 32 KiB (else `413`), applies the shared per-IP limiter, and answers successful reports with `204` and no body. Report URLs are reduced to origins before logging — no query strings or tokens are retained.
 
 ### `POST /api/analytics-health`
 

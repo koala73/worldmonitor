@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 USD / månad",
-    "priceAnnual": "359,99 USD / år",
-    "annualSavingsNote": "3 månader gratis"
+    "priceAnnual": "{{price}} USD / år"
   },
   "proShowcase": {
     "proTier": "PRO-NIVÅ",
@@ -240,6 +239,16 @@
     "ogDescription": "Fråga den, prenumerera på den, bygg på den. WM Analyst chat, en AI-sammandrag enligt ditt schema (dagligen, två gånger dagligen eller veckovis), anpassad widgetbyggare och MCP för Claude/GPT — över live-tjänster i ett enda konto."
   },
   "pricing": {
+    "review": {
+      "title": "Granska ditt abonnemang",
+      "compare": "Jämför abonnemang",
+      "unavailable": "Det här abonnemanget eller faktureringsintervallet är inte tillgängligt. Välj ett abonnemang för att fortsätta.",
+      "billing": "Faktureringsintervall",
+      "included": "Det här ingår",
+      "continue": "Gå till betalning",
+      "total": "Kontrollera skatter, rabatter och totalbelopp innan du betalar.",
+      "renewal": "Abonnemanget förnyas automatiskt."
+    },
     "suffixForever": "för alltid",
     "suffixTailored": "anpassad för dig",
     "suffixPerMonth": "/mån",
@@ -250,7 +259,9 @@
     "headerSubtitle": "Från realtidsövervakning till fullständig underrättelseinfrastruktur. Välj den nivå som passar din uppdrag.",
     "billingMonthly": "Månadsvis",
     "billingAnnual": "Årligen",
-    "saveAnnual": "Spara 25%",
+    "copyPlanLink": "Kopiera länk till planen",
+    "linkCopied": "Länk kopierad",
+    "saveAnnual": "Spara {{percent}}%",
     "mostPopular": "Mest populär",
     "promoCodeNote": "Har du en kampanjkod? Ange den vid kassan.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "För utvecklare och AI-agenter",
       "title": "Hur bygger jag på World Monitor från min egen stack?",
-      "sub": "Allt på kartan är också ett API. Anslut det till Claude via MCP med {{mcpTools}} live-verktyg, anropa REST-slutpunkterna från var som helst, eller installera en inbyggd klient för Python, Ruby, Go eller JavaScript — din kod forskar med live-data istället för träningsdata-minnen. Ett gratiskonto får upp till 5 cachade MCP-anrop per dag. Pro höjer gränsen och låser upp verktyg med livedata, från ${{proMonthlyPrice}}/mån.",
+      "sub": "Anslut Claude till {{mcpTools}} MCP-verktyg. Välj Pro för egna undersökningar eller Pro Business för arbete åt kunder eller arbetsgivare. Ett gratiskonto får upp till 5 cachade MCP-anrop per dag. Pro höjer gränsen och låser upp verktyg med livedata, från ${{proMonthlyPrice}}/mån.",
       "b1": "{{mcpTools}} MCP-verktyg — riskpoäng, flaskhalsar, konflikter, marknader, rapporter",
       "b2": "Dokumenterad REST API — en OpenAPI 3.1-specifikation, en nyckel",
       "b3": "Officiella SDK:er på npm, PyPI, RubyGems och Go — nollberoenden, MCP-först",
@@ -579,7 +590,7 @@
       "termQuery": "Blir vår Red Sea-exponering värre den här veckan?",
       "termAnswer": "Transitantal ned vecka för vecka; krigsriskskikt höjt; två täthetskaviteter de senaste 48 timmarna.",
       "termDocs": "Se den fullständiga verktygslistan →",
-      "promise": "En nyckel. MCP-verktyg. Ett fullständigt REST API. Språkspecifika klienter.",
+      "promise": "API-nycklar för REST- och SDK-anrop ingår från och med API Starter.",
       "resources": {
         "title": "Välj ditt startläge",
         "briefing": "Agentöversikt",
@@ -607,7 +618,6 @@
       "proF4": "MCP-åtkomst för Claude, ChatGPT och AI-klienter (50 live-anrop/dag) + 2 skrivbordsnycklar",
       "proF5": "Anpassad widgetbyggare för dina egna paneler",
       "cta": "Se planer och prissättning",
-      "note": "Från 39,99 USD/mån · 3 månader gratis vid årlig fakturering",
       "disclaimer": "World Monitor är endast avsett för informationsändamål och utgör inte finansiell rådgivning, investeringsrådgivning, juridisk rådgivning eller säkerhetsrådgivning. Kontrollera det ni ser och rådfråga en kvalificerad yrkesperson innan ni fattar beslut där ett fel skulle kunna orsaka förlust eller skada."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Källor vi övervakar"
+  },
+  "heroPreview": {
+    "tablistLabel": "Förhandsgranska intelligensdomäner",
+    "tabAll": "Alla signaler",
+    "tabMarkets": "Marknader & Ekonomi",
+    "tabGeo": "Geopolitik",
+    "tabCyber": "Cyber & Infrastruktur",
+    "analystTag": "Analyst-chatt",
+    "digestsTag": "Briefingar & Varningar",
+    "mapBadge": "Världen",
+    "mapAriaLabel": "Global flerdomenssignalkarta för aktier, makro, geopolitik och cyberinfrastruktur",
+    "legendMacro": "Ekonomi",
+    "legendGeo": "Geopolitik",
+    "legendCyber": "Cybersäkerhet",
+    "allPrompt": "Hur prissätter räntor och Asiens leveranskedjor in semis?",
+    "allTag": "Tvärdomän",
+    "allVerdictLabel": "Konstruktiv",
+    "allVerdict": "Räntesänkningar stöder semis; APAC-sjöfartrisker stabila",
+    "marketsPrompt": "Vilka globala aktier har mest uppåtpotential när räntorna sjunker?",
+    "marketsTag": "Aktier & räntor",
+    "marketsVerdictLabel": "Positivt",
+    "marketsVerdict": "US & EU-teknik leder resultatrevisioner när 10Y sjunker 11 bps",
+    "geoPrompt": "Var förskjuts sjöfarts- och gränsrisker denna vecka?",
+    "geoTag": "Sjöfart & risk",
+    "geoVerdictLabel": "Monitorering",
+    "geoVerdict": "Röda havet-omdirigeringar stabila; Sydkinesiska sjön-patrulleringar upp 12%",
+    "cyberPrompt": "Några kritiska hot mot EU-energi eller molninfrastruktur?",
+    "cyberTag": "Cyber & kablar",
+    "cyberVerdictLabel": "Varning",
+    "cyberVerdict": "2 aktiva ICS-patchar flaggade; undersjöiska kabelrutter normala",
+    "kpiSemis": "Halvledare",
+    "kpiYield": "10-årigt amerikanskt statsobligationslån",
+    "kpiCorridor": "Leveranskorridor",
+    "kpiTechUpside": "Analytikeruppside",
+    "kpiUsCpi": "amerikansk inflation",
+    "kpiMarketBreadth": "Marknadsbredd",
+    "kpiRedSea": "Röda havet-transiter",
+    "kpiIncidents": "Korridorhändelser",
+    "kpiTaiwanRisk": "Taiwanrisk",
+    "kpiCriticalCves": "Kritiska CVE:er",
+    "kpiSubseaCables": "Undersjöiska kablar",
+    "kpiCloudUptime": "EU-nätsstatus",
+    "sourced": "Källhänvisad",
+    "briefBadge": "07:00 Briefing",
+    "briefTitle": "Rankad efter din bevakningslista",
+    "briefDaily": "Daglig",
+    "briefMarkets": "Semis leder på mjukare KPI; NVDA-målpris höjt",
+    "briefMacro": "ECB håller räntan oförändrad; swapkurvan prisar in räntesänkning i juni",
+    "briefCyber": "Kritisk ICS-varning över EU-energinät",
+    "customWidgets": "Anpassade paneler",
+    "oneApiKey": "En nyckel"
   }
 }

@@ -25,6 +25,24 @@ REST calls go to `https://api.worldmonitor.app` with a server-side `X-WorldMonit
 
 The unified incident API deduplicates multi-source public safety reports into versioned incident records with explicit location precision, source attribution, and coverage telemetry.
 
+### Checking US pilot availability
+
+Call `GET /api/incidents/v1/get-incident-coverage?countries=US` first (omitting
+`countries` returns EU-27 coverage by default). Where enabled, the US pilot
+includes USGS earthquakes and may include selected local news, state agency
+notices and National Weather Service warnings. Local headlines need an explicit
+place. City coordinates are approximate. County warnings have no pinpoint
+location. The weather pilot accepts only active severe or extreme warnings for a
+single whole county. Expired National Weather Service warnings are omitted
+immediately at read time across `list-incidents` (including historical
+`from`/`to` and `statuses=unknown` queries), `list-incident-changes` (emitted as
+`removed`), and webhooks rather than retained as `unknown`. It is not an
+emergency notification service. Coverage is partial even when the sources are
+healthy. An empty list does not establish that an area is safe. Use
+`countries=US` on the list and changes endpoints with the same filters
+throughout a sync, omitting `eu_only` (pass `eu_only=true` to exclude US events
+from unfiltered list or change queries).
+
 ### Reading the France pilot
 
 Start with `countries=FR` and no severity or confidence threshold. Inspect `sources`, location precision and status before narrowing the query. Add `categories=security_threat` on both the list and coverage routes to check security reports. A successful fetch can contain only unrelated news. For continuous publishers, class freshness uses the publication time of eligible, located incidents in that class and country. Official notice feeds may be quiet between alerts. An empty result cannot establish that an area is safe.
@@ -89,7 +107,7 @@ curl -sS -G "https://api.worldmonitor.app/api/incidents/v1/list-incidents" \
 | `categories`, `min_severity`, `statuses`, `min_confidence` | Filter by incident class, minimum severity (`low`, `medium`, `high`, `critical`), lifecycle (`new`, `developing`, `resolved`, `withdrawn`, `unknown`), and minimum confidence (`low_unverified`, `single_source`, `corroborated`, `confirmed`). |
 | Pagination & cursor TTL | `page_size` defaults to `50` (maximum `200`). Snapshot `nextCursor` values expire after **1 hour** and are bound to the normalized filter and access scope. |
 | Incremental sync & checkpoint TTL | Pass the snapshot’s `syncCheckpoint` as `GET /api/incidents/v1/list-incident-changes?checkpoint=<syncCheckpoint>` with the exact same filters. Checkpoints expire after **24 hours**; on HTTP `400` (`CURSOR_EXPIRED` / `CURSOR_FILTER_MISMATCH` / `CURSOR_ACCESS_MISMATCH`), re-run `list-incidents` from page 1. |
-| Retention & latency | Reports remain available for up to **seven days**. An incident can leave the active set earlier. Expiry without evidence of resolution changes its status to `unknown`. Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
+| Retention & latency | Reports remain available for up to **seven days**. An incident can leave the active set earlier. Expiry without evidence of resolution changes its status to `unknown`, except National Weather Service warnings, which are active-only and omitted at read time once expired (including historical `from`/`to` and `statuses=unknown` queries; incremental sync and webhooks emit removals). Production latency is unverified. Always inspect `coverage.state` (`healthy`, `partial`, `stale`, `outage`, `unsupported`) and `upstreamUnavailable` on every response. |
 
 ### Source methodology and permitted reuse
 

@@ -292,13 +292,14 @@ type Envelope = {
     digest: {
       greeting: string;
       lead: string;
-      threads: Array<{ tag: string; teaser: string }>;
+      threads: Array<{ tag: string; teaser: string; lang?: 'en' }>;
     };
     stories: Array<{
       category: string;
       country: string;
       threatLevel: string;
       headline: string;
+      lang?: 'en';
       source: string;
     }>;
   };
@@ -413,6 +414,11 @@ function openFullLabel(lang: string): any {
   };
 }
 
+/** `lang: 'en'` for the node of a story or thread a localized brief left in English. */
+function englishProps(item: { lang?: 'en' }, lang: string): { lang?: 'en' } {
+  return item.lang === 'en' && lang !== 'en' ? { lang: 'en' } : {};
+}
+
 function buildThreads(env: Envelope): any {
   const { data } = env;
   const lang = carouselLang(env);
@@ -461,6 +467,7 @@ function buildThreads(env: Envelope): any {
                   children: threads.map((t) => ({
                     type: 'div',
                     props: {
+                      ...englishProps(t, lang),
                       style: { display: 'flex', alignItems: 'baseline', gap: 16, fontSize: 26, lineHeight: 1.3 },
                       children: [
                         {
@@ -492,6 +499,8 @@ function buildStory(env: Envelope): any {
   const lang = carouselLang(env);
   const story = data.stories[0];
   if (!story) return buildCover(env);
+  const english = englishProps(story, lang);
+  const storyLang = english.lang ?? lang;
   return {
     type: 'div',
     props: {
@@ -516,6 +525,7 @@ function buildStory(env: Envelope): any {
                     {
                       type: 'div',
                       props: {
+                        ...english,
                         style: { border: `1px solid ${COLORS.paperInk}`, padding: '8px 16px', fontSize: 16, letterSpacing: '0.22em', textTransform: 'uppercase', fontWeight: 600 },
                         children: story.category,
                       },
@@ -540,8 +550,9 @@ function buildStory(env: Envelope): any {
               {
                 type: 'div',
                 props: {
+                  ...english,
                   style: { fontSize: 64, lineHeight: 1.02, fontWeight: 900, letterSpacing: '-0.02em', marginBottom: 36, maxWidth: 900 },
-                  children: truncateForDisplay(story.headline, scriptClassFor(lang) === 'cjk' ? CJK_HEADLINE_MAX : HEADLINE_MAX, lang),
+                  children: truncateForDisplay(story.headline, scriptClassFor(storyLang) === 'cjk' ? CJK_HEADLINE_MAX : HEADLINE_MAX, storyLang),
                 },
               },
               {
@@ -574,7 +585,7 @@ export function buildCarouselTree(envelope: Envelope, page: CarouselPage): any {
   const lang = carouselLang(envelope);
   if (!SPACED_SCRIPTS.has(scriptClassFor(lang))) stripLatinTypography(tree);
   mapText(tree, dropUndrawableEmoji);
-  if (scriptClassFor(lang) === 'thai') mapText(tree, (t) => markWordBreaks(t, lang));
+  if (scriptClassFor(lang) === 'thai') mapText(tree, (t) => markWordBreaks(t, lang), true);
   // Last: it turns right-to-left strings into element trees.
   if (isRtlLanguage(lang)) layoutRtl(tree);
   return tree;
@@ -592,18 +603,32 @@ function dropUndrawableEmoji(text: string): string {
   return text.replace(EMOJI_RE, (seq) => (baseCovers(seq) && seq.length === 1 ? seq : '')).replace(/ {2,}/g, ' ').trim();
 }
 
+const WORD_SEGMENTER_CACHE = new Map<string, Intl.Segmenter>();
+
 // Satori breaks lines only at spaces and CJK characters; Thai has neither
 // between words, so mark word boundaries with U+200B.
 function markWordBreaks(text: string, lang: string): string {
   if (typeof Intl === 'undefined' || typeof Intl.Segmenter !== 'function') return text;
-  return Array.from(new Intl.Segmenter(lang, { granularity: 'word' }).segment(text), (s) => s.segment).join('\u200B');
+  let segmenter = WORD_SEGMENTER_CACHE.get(lang);
+  if (!segmenter) {
+    segmenter = new Intl.Segmenter(lang, { granularity: 'word' });
+    if (WORD_SEGMENTER_CACHE.size < 32) WORD_SEGMENTER_CACHE.set(lang, segmenter);
+  }
+  return Array.from(segmenter.segment(text), (s) => s.segment).join('\u200B');
 }
 
-function mapText(node: any, fn: (text: string) => string): void {
+function mapText(node: any, fn: (text: string) => string, skipEnglish = false): void {
+  if (skipEnglish && node?.props?.lang === 'en') return;
   const children = node?.props?.children;
   if (typeof children === 'string') node.props.children = fn(children);
-  else if (Array.isArray(children)) node.props.children = children.map((c: any) => (typeof c === 'string' ? fn(c) : (mapText(c, fn), c)));
-  else if (children && typeof children === 'object') mapText(children, fn);
+  else if (Array.isArray(children)) {
+    node.props.children = children.map((c: any) => {
+      if (typeof c === 'string') return fn(c);
+      mapText(c, fn, skipEnglish);
+      return c;
+    });
+  }
+  else if (children && typeof children === 'object') mapText(children, fn, skipEnglish);
 }
 
 const SPACED_SCRIPTS = new Set(['latin', 'cyrillic', 'greek']);

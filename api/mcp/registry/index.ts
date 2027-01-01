@@ -323,7 +323,7 @@ export function informOnlyPublicTool(tool: PublicToolShape): PublicToolShape {
   return copy;
 }
 
-const INFORM_ONLY_TOOLS = TOOL_LIST_RESPONSE.map(informOnlyPublicTool);
+export const INFORM_ONLY_TOOLS = TOOL_LIST_RESPONSE.map(informOnlyPublicTool);
 export const CLAUDE_DIRECTORY_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CLAUDE_HIDDEN_TOOLS.has(tool.name));
 export const CHATGPT_TOOL_LIST_RESPONSE = INFORM_ONLY_TOOLS.filter((tool) => !CHATGPT_HIDDEN_TOOLS.has(tool.name));
 

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
@@ -57,25 +56,7 @@ describe('promoPriceCents matches what Dodo charged', () => {
   });
 });
 
-describe('the configured promotion', () => {
-  it('targets the catalog Pro Yearly product and plan', () => {
-    assert.ok(ACTIVE_PROMO, 'a promotion is configured');
-    const catalog = readFileSync(new URL('../convex/config/productCatalog.ts', import.meta.url), 'utf8');
-    const block = catalog.match(/pro_annual:\s*\{[\s\S]*?dodoProductId:\s*"([^"]+)"/);
-    assert.equal(block?.[1], ACTIVE_PROMO.productId);
-    assert.equal(ACTIVE_PROMO.planKey, 'pro_annual');
-  });
-
-  it('keeps the percentage a separate field from the code text', () => {
-    assert.ok(ACTIVE_PROMO);
-    assert.equal(ACTIVE_PROMO.percentOff, 60);
-    assert.ok(ACTIVE_PROMO.discountCode.length >= 3);
-  });
-
-  it('ends at 23:45 UTC on 6 December 2026, before the Dodo code expires', () => {
-    assert.ok(ACTIVE_PROMO);
-    assert.equal(ACTIVE_PROMO.discountCode, 'BLACKFRIDAY');
-    assert.equal(new Date(ACTIVE_PROMO.endsAtMs).toISOString(), '2026-12-06T23:45:00.000Z');
-    assert.ok(ACTIVE_PROMO.endsAtMs < Date.parse('2026-12-06T23:59:59.999Z'));
-  });
+it('does not apply the retired offer, even on the former campaign dates', () => {
+  assert.equal(ACTIVE_PROMO, null);
+  assert.equal(activePromo(PROMO.startsAtMs), null);
 });

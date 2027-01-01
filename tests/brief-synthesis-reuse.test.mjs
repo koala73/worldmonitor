@@ -6,8 +6,11 @@
 // `winner.due`; this module only judges the envelope).
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import {
+  isSynthesisStale,
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
 } from '../scripts/lib/brief-synthesis-reuse.mjs';
@@ -154,16 +157,51 @@ describe('resolveNonDueSynthesisReuse (#4917)', () => {
   });
 });
 
+const cron = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
+function loadCronFunction(name, context) {
+  const start = cron.indexOf(`async function ${name}(`);
+  assert.notEqual(start, -1);
+  const src = cron.slice(start, cron.indexOf('\n}\n', start) + 2);
+  return runInNewContext(`${src}\n${name}`, context);
+}
+
+describe('non-due synthesis reads', () => {
+  const issueSlot = '2025-07-05-0620';
+  const opts = { nowMs: NOW, maxAgeMs: MAX_AGE, currentStories: CURRENT_STORIES };
+  for (const [label, synthesizedAt, stale] of [
+    ['expired', NOW - MAX_AGE - 1, true],
+    ['future', NOW + 1, true],
+    ['exact-boundary', NOW - MAX_AGE, false],
+    ['eligible', NOW - 60_000, false],
+    ['legacy', undefined, false],
+    ['non-numeric', '0', false],
+  ]) {
+    it(`${label} pointer reads ${stale ? 'only the pointer' : 'the envelope'} and preserves the decision`, async () => {
+      const reads = [];
+      const prior = envelope();
+      const fetchReuse = loadCronFunction('fetchNonDueSynthesisReuse', {
+        isSynthesisStale, resolveNonDueSynthesisReuse,
+        upstashRest: async (command, key) => {
+          reads.push([command, key]);
+          return JSON.stringify(key === 'brief:latest:u1' ? { issueSlot, synthesizedAt } : prior);
+        },
+      });
+      const result = await fetchReuse('u1', opts);
+      const expectedReads = [['GET', 'brief:latest:u1']];
+      if (!stale) expectedReads.push(['GET', `brief:u1:${issueSlot}`]);
+      assert.deepEqual(reads, expectedReads);
+      assert.deepEqual(structuredClone(result), resolveNonDueSynthesisReuse(prior, {
+        ...opts, priorSynthesizedAt: synthesizedAt,
+      }));
+    });
+  }
+});
+
 // l10n PR 3 (#10884): the brief-language lookup result is reused for the
 // synthesis profile, so l10n adds no second relay call.
-describe('buildSynthesisCtx preference reuse', async () => {
-  const { readFileSync } = await import('node:fs');
-  const { runInNewContext } = await import('node:vm');
-  const cron = readFileSync(new URL('../scripts/seed-digest-notifications.mjs', import.meta.url), 'utf8');
-  const start = cron.indexOf('async function buildSynthesisCtx(');
-  const src = cron.slice(start, cron.indexOf('\n}\n', start) + 2);
+describe('buildSynthesisCtx preference reuse', () => {
   function load(fetchCalls) {
-    return runInNewContext(`${src}\nbuildSynthesisCtx`, {
+    return loadCronFunction('buildSynthesisCtx', {
       fetchUserPreferences: async (...args) => { fetchCalls.push(args); return { data: { fetched: true }, error: false }; },
       extractUserContext: (prefs) => prefs,
       formatUserProfile: (ctx) => (ctx.fetched ? 'fetched-profile' : 'reused-profile'),

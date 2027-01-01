@@ -223,6 +223,7 @@ describe('conflict zone related news matching', () => {
       keep: [
         'Russia blocks UN resolution on Sudan ceasefire',
         'Sudan war pushes thousands into South Sudan',
+        'U.S. Sudan sanctions target military leaders',
         'Fighting spreads south \u2014 Sudan orders evacuations',
         'Fighting spreads south \u2013 Sudan orders evacuations',
         'Fighting spreads south. Sudan orders evacuations',

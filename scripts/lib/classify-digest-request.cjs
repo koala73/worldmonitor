@@ -16,6 +16,17 @@ function resolveClassifyApiBase(env = process.env) {
   return (raw || DEFAULT_CLASSIFY_API_BASE).replace(/\/+$/, '');
 }
 
+// A relay with no API_BASE_URL targets production, where every warm-ping and
+// Classify digest read without WORLDMONITOR_RELAY_KEY is a 401. Copies of the
+// relay run that way: on 2026-12-24 a 25-minute Vercel sample held 11,782 such
+// 401s carrying the relay's user agent (about 20% of function CPU). Those loops
+// cannot succeed, so the relay does not start them. Returns null when they can.
+function relayApiLoopSkipReason(env = process.env) {
+  const relayKey = typeof env.WORLDMONITOR_RELAY_KEY === 'string' ? env.WORLDMONITOR_RELAY_KEY.trim() : '';
+  if (relayKey || resolveClassifyApiBase(env) !== DEFAULT_CLASSIFY_API_BASE) return null;
+  return `WORLDMONITOR_RELAY_KEY is not set and API_BASE_URL is unset, so ${DEFAULT_CLASSIFY_API_HOST} would answer 401; set API_BASE_URL to this install's API`;
+}
+
 function buildClassifyDigestUrl(variant, env = process.env) {
   const encodedVariant = encodeURIComponent(String(variant ?? ''));
   return `${resolveClassifyApiBase(env)}/api/news/v1/list-feed-digest?variant=${encodedVariant}&lang=en`;
@@ -299,6 +310,7 @@ module.exports = {
   DEFAULT_CLASSIFY_API_BASE,
   CLASSIFY_DIGEST_RETRY_DELAYS_MS,
   resolveClassifyApiBase,
+  relayApiLoopSkipReason,
   buildClassifyDigestUrl,
   classifyDigestTransport,
   buildClassifyDigestHeaders,

@@ -9,10 +9,12 @@
  * for facilitating commerce in digital services, so ChatGPT also gets no plans
  * page link (`upgradeUrl`), no API-plan billing wording in tool copy and no
  * call-weight metadata. The Claude directory URL is inform-only too.
- * Custom connections, Codex included, keep the plan hint and pricing link.
+ * OpenAI plugin refusals can link the static access guide. Standalone
+ * connections such as the Codex CLI keep the plan hint and pricing link.
  */
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mcpHandler } from '../api/mcp/handler.ts';
 import { getMcpBillingVerificationDenial, mcpStructuredDenialResponse } from '../api/mcp/auth.ts';
 import {
@@ -29,6 +31,8 @@ import { stripBillingCopy } from '../api/mcp/chatgpt-copy.ts';
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
 
 const CHATGPT_UA = 'openai-mcp/1.0.0';
+const CODEX_UA = 'openai-mcp/1.0.0 (Codex)';
+const ACCESS_URL = 'https://www.worldmonitor.app/mcp-access.html';
 // Words that sell rather than inform. `upgradeUrl` is a field name, so the
 // check runs on copy, never on keys.
 const SELLING = /subscribe|upgrade (?:to|at)|upgrade:|checkout|start_upgrade|recommendedPlan|checkoutTool|purchase|\bbuy\b/i;
@@ -162,6 +166,7 @@ describe('Claude directory connector', () => {
     const gated = await directory(deps, callBody(SUBSCRIPTION_TOOL.name));
     assert.equal(gated.error.data.reason, 'upgrade-required');
     assertInformsOnly(gated.error, 'Claude directory');
+    assert.ok(!gated.error.data.nextStep.includes(ACCESS_URL));
   });
 });
 
@@ -199,6 +204,11 @@ describe('what ChatGPT is offered', () => {
 
     const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1.0.0' } } };
     assert.equal((await invoke(fixture().deps, init, CHATGPT_UA)).body.result.instructions, CHATGPT_SERVER_INSTRUCTIONS);
+    const codex = await invoke(fixture().deps, init, CODEX_UA);
+    assert.doesNotMatch(codex.body.result.instructions, /mcp-upgrade|upgradeUrl/);
+    const list = await invoke(fixture().deps, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, CODEX_UA);
+    assert.deepEqual(list.body.result.tools.map(t => t.name), TOOL_LIST_RESPONSE.map(t => t.name));
+    assert.doesNotMatch(JSON.stringify(list.body.result.tools), BILLING);
     assert.equal((await invoke(fixture().deps, init, 'Claude-User')).body.result.instructions, SERVER_INSTRUCTIONS);
   });
 
@@ -259,10 +269,33 @@ describe('what ChatGPT is offered', () => {
 });
 
 describe('denials sent to ChatGPT inform without selling', () => {
+  it('serves a static plan comparison without transaction controls or redirects', () => {
+    const page = readFileSync(new URL('../public' + new URL(ACCESS_URL).pathname, import.meta.url), 'utf8');
+    assert.match(page, /MCP access by plan/);
+    assert.doesNotMatch(page, /<(?:a|button|form|script|iframe)\b|http-equiv|checkout|mcp-upgrade|subscribe/i);
+  });
+
+  it('links only the access guide for OpenAI plugins and preserves standalone Codex', async () => {
+    for (const host of [CHATGPT_UA, CODEX_UA]) {
+      const { deps } = fixture();
+      let marked = false;
+      deps.markMcpEligibleUser = async () => { marked = true; };
+      const { body } = await invoke(deps, callBody('open_news_dashboard', {}), host);
+      assertInformsOnly(body.error, host);
+      assert.ok(body.error.data.nextStep.includes(ACCESS_URL));
+      const allowance = await invoke(deps, callBody('get_mcp_allowance', {}), host);
+      assert.doesNotMatch(JSON.stringify(allowance.body), /upgradeOffer|mcp-upgrade/);
+      assert.equal(marked, false);
+    }
+    const cli = await invoke(fixture().deps, callBody(SUBSCRIPTION_TOOL.name, {}), 'codex-mcp-client/1.0');
+    assert.match(cli.body.error.data.upgradeUrl, /mcp-upgrade/);
+  });
+
   it('allowance-exhausted and upgrade-required for a free account', async () => {
     const exhausted = await invoke(fixture({ pipelineOpts: { initialCount: 5 } }).deps, callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), CHATGPT_UA);
     assert.equal(exhausted.body.error.data.reason, 'allowance-exhausted', JSON.stringify(exhausted.body.error));
     assertInformsOnly(exhausted.body.error, 'allowance-exhausted');
+    assert.ok(exhausted.body.error.data.nextStep.includes(ACCESS_URL));
 
     const gated = await invoke(fixture().deps, callBody(SUBSCRIPTION_TOOL.name, {}), CHATGPT_UA);
     assert.equal(gated.body.error.data.reason, 'upgrade-required');
@@ -323,7 +356,26 @@ describe('denials sent to ChatGPT inform without selling', () => {
     assert.equal(await out.text(), await ok.text());
   });
 
-  it('2025-11-25 and 2026-07-28 HTTP 200 isError refusals (JSON and SSE) leak zero commerce to ChatGPT', async () => {
+  for (const host of [CHATGPT_UA, CODEX_UA]) it(`keeps exhausted payment-paused accounts off the guide for ${host}`, async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly', features: { tier: 0, mcpAccess: false },
+        validUntil: 0, billingStatus: 'payment_failed',
+      }),
+      pipelineOpts: { initialCount: 5 },
+    });
+    const response = await mcpHandler(proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
+      'User-Agent': host, 'MCP-Protocol-Version': '2025-11-25', Accept: 'application/json',
+    }), deps);
+    const { result } = await response.json();
+    const refusal = result._meta['worldmonitor/refusal'];
+    assert.equal(refusal.reason, 'allowance-exhausted');
+    assert.ok(!JSON.stringify(result).includes(ACCESS_URL));
+    assert.equal(refusal.paymentFailed, true);
+    assert.ok(result.content[0].text.includes(refusal.nextStep));
+  });
+
+  for (const host of [CHATGPT_UA, CODEX_UA]) it(`JSON and SSE refusals link the guide without commerce for ${host}`, async () => {
     process.env.MCP_PROTOCOL_2026_07_28 = 'on';
     const ZERO_COMMERCE = /\$\d|pro_monthly_mcp|mcp-upgrade|start_upgrade|upgradeOffer|upgradeUrl|recommendedPlan|checkoutTool/i;
 
@@ -331,7 +383,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
       // 2025-11-25 upgrade-required & allowance-exhausted
       const gatedRes = await mcpHandler(
         proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
-          'User-Agent': CHATGPT_UA,
+          'User-Agent': host,
           'MCP-Protocol-Version': '2025-11-25',
           Accept: accept,
         }),
@@ -339,12 +391,13 @@ describe('denials sent to ChatGPT inform without selling', () => {
       );
       assert.equal(gatedRes.status, 200, `2025-11-25 ${accept} upgrade-required must be HTTP 200`);
       const gatedRaw = await gatedRes.text();
+      assert.ok(gatedRaw.includes(ACCESS_URL));
       assert.doesNotMatch(gatedRaw, ZERO_COMMERCE, `2025-11-25 ${accept} upgrade-required`);
       assert.doesNotMatch(gatedRaw, SELLING, `2025-11-25 ${accept} upgrade-required selling`);
 
       const exhaustedRes = await mcpHandler(
         proReq('POST', callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}), {
-          'User-Agent': CHATGPT_UA,
+          'User-Agent': host,
           'MCP-Protocol-Version': '2025-11-25',
           Accept: accept,
         }),
@@ -371,7 +424,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
       };
       const modernRes = await mcpHandler(
         proReq('POST', modernBody, {
-          'User-Agent': CHATGPT_UA,
+          'User-Agent': host,
           'MCP-Protocol-Version': '2026-07-28',
           'Mcp-Method': 'tools/call',
           'Mcp-Name': SUBSCRIPTION_TOOL.name,
@@ -381,6 +434,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
       );
       assert.equal(modernRes.status, 200, `2026-07-28 ${accept} upgrade-required must be HTTP 200`);
       const modernRaw = await modernRes.text();
+      assert.ok(modernRaw.includes(ACCESS_URL));
       assert.doesNotMatch(modernRaw, ZERO_COMMERCE, `2026-07-28 ${accept} upgrade-required`);
       assert.doesNotMatch(modernRaw, SELLING, `2026-07-28 ${accept} upgrade-required selling`);
     }

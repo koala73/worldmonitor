@@ -541,6 +541,7 @@
     "maxFetchAgeDays": 45,
     "maxContentAgeDays": 100,
     "fetchBudgetMs": 45000,
+    "parkedIssue": 12913,
     "attribution": "General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, monthly average prices of goods and services, food and beverages. Official source credited under the GASTAT Use Policy; WorldMonitor tidies item labels and units. Kingdom-wide averages in SAR; some items are named brands."
   },
   {

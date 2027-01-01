@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -230,7 +230,6 @@ describe('unit-shard nested dependency cache', () => {
       'scripts/package-lock.json',
       'scripts/.npmrc',
       '.npmrc',
-      'vendor/http-cache-semantics/**',
     ]) {
       assert.ok(key.includes(`'${input}'`), `nested-deps key must hash ${input}`);
     }
@@ -493,6 +492,7 @@ const REQUIRED_CI_SMOKE_SPECS = [
   'e2e/verify-physical.spec.ts',
   'e2e/zoom-hidden-marker-hits.spec.ts',
   'e2e/economic-calendar.spec.ts',
+  'e2e/mobile-touch-controls.spec.ts',
 ] as const;
 
 const REQUIRED_TEST_JOBS = [
@@ -1675,7 +1675,40 @@ describe('CI workflow coverage', () => {
   // fail loudly, and it must not wait on the Ubuntu mirror: a slow mirror put
   // 24-58s on the slowest unit shard in 9 of 12 runs (run 39922207309: 29s for
   // 1.5 MB at 51 kB/s).
-  it('installs Redis in every unit shard from a package cache with dpkg, and fails without the binaries', () => {
+  // A blobless fetch-depth 0 checkout spent 11.8s fetching the checked-out
+  // blobs lazily (run 51690160751). These jobs check out at depth 1 and
+  // complete the history beside the dependency restore, which reads none.
+  it('completes the history of every history-reading Test job before any step reads it', () => {
+    const jobs = YAML.parse(testWorkflow).jobs;
+    for (const name of ['docs-stats', 'unit-shards', 'unit-built-output']) {
+      const top = jobs[name].steps;
+      const checkout = top.find((step: { uses?: string }) => step.uses?.startsWith('actions/checkout@'));
+      assert.equal(checkout.with?.['fetch-depth'], undefined, `${name}: fetch-full-history must unshallow a depth-1 checkout`);
+      const group = top.findIndex((step: { parallel?: { uses?: string }[] }) =>
+        step.parallel?.some((s) => s.uses === './.github/actions/fetch-full-history'));
+      assert.ok(group > top.indexOf(checkout), `${name}: the history fetch must run in a parallel group after checkout`);
+      const siblings = top[group].parallel.map((s: { uses?: string; run?: string }) => s.uses ?? s.run);
+      assert.deepEqual(siblings, ['./.github/actions/fetch-full-history', './.github/actions/install-root-deps'],
+        `${name}: only the dependency restore, which reads no history, may run beside the fetch`);
+      const fetch = top[group].parallel[0];
+      assert.equal(fetch.if, undefined, `${name}: the history fetch must not be conditional`);
+      assert.equal(fetch['continue-on-error'], undefined, `${name}: a failed history fetch must fail the job`);
+      const before = top.slice(0, group);
+      assert.deepEqual(before.filter((step: { run?: string }) => step.run), [], `${name}: no run step may precede the history fetch`);
+      for (const step of before.filter((s: { uses?: string }) => s.uses?.startsWith('./'))) {
+        const scripts = YAML.parse(read(resolve(root, step.uses, 'action.yml'))).runs.steps
+          .map((s: { run?: string }) => s.run ?? '').join('\n');
+        assert.doesNotMatch(scripts, /\bgit\b/, `${name}: ${step.uses} runs before the history fetch, so it must not call git`);
+      }
+    }
+    const action = YAML.parse(read(resolve(root, '.github/actions/fetch-full-history/action.yml'))).runs.steps;
+    assert.equal(action.length, 1);
+    assert.equal(action[0].uses, undefined, 'a nested action here would be downloaded twice beside install-root-deps (run 39936254975)');
+    assert.match(action[0].run, /--filter=blob:none --unshallow origin \\\n\s+'\+refs\/heads\/\*:refs\/remotes\/origin\/\*' '\+refs\/tags\/\*:refs\/tags\/\*'/);
+    assert.match(action[0].run, /--is-shallow-repository\)" != "false" \]; then[\s\S]*exit 1/);
+  });
+
+  it('installs Redis in every unit shard from a package cache, and fails without the binaries', () => {
     const unitSteps = YAML.parse(testWorkflow).jobs['unit-shards'].steps
       .flatMap((step: { parallel?: unknown[] }) => step.parallel ?? [step]);
     const redis = unitSteps.find((step: { uses?: string }) => step.uses === './.github/actions/install-redis');
@@ -1696,13 +1729,89 @@ describe('CI workflow coverage', () => {
     // ...and a failed download refreshes the stale index, then retries once.
     assert.match(download.run, /\ndownload \|\| \{ sudo apt-get update -qq && download; \}\n/);
     const install = steps.find((step: { name?: string }) => step.name === 'Install Redis packages');
+    // The fast path unpacks the cached packages and puts exec wrappers on
+    // PATH only after both binaries start; dpkg stays as the fallback.
+    assert.match(install.run, /for deb in "\$\{debs\[@\]\}"; do dpkg-deb -x "\$deb" "\$root"; done/);
+    assert.match(install.run, /exec "%s" "\$@"/, 'the wrappers must exec so a spawned server PID is Redis itself');
+    assert.match(install.run, /if "\$bin\/redis-server" --version && "\$bin\/redis-cli" --version; then\n\s+echo "\$bin" >> "\$GITHUB_PATH"\n\s+exit 0\n\s*fi\n/);
     assert.match(install.run, /sudo dpkg -i "\$\{debs\[@\]\}"/);
     assert.doesNotMatch(install.run, /apt-get install[^\n]*\.deb/, 'apt-get must not install the cached .deb paths');
-    assert.match(install.run, /redis-server --version/);
-    assert.match(install.run, /redis-cli --version/);
+    assert.match(install.run, /\n\s*redis-server --version\n\s*redis-cli --version\s*$/, 'the dpkg fallback must still fail the job without the binaries');
     assert.equal(install['continue-on-error'], undefined);
     const save = steps.find((step: { uses?: string }) => step.uses?.startsWith('actions/cache/save@'));
     assert.equal(save.if, download.if);
+  });
+
+  // Runs the step's own script against fake dpkg-deb, sudo, dpkg and apt-get
+  // on a PATH holding nothing else but the coreutils it calls (GNU find's
+  // -printf, so Linux only: CI's unit shards run there).
+  it('falls back to dpkg only when the unpacked Redis cannot start, and fails if dpkg leaves no Redis', { skip: process.platform !== 'linux' }, () => {
+    const steps = YAML.parse(read(resolve(root, '.github/actions/install-redis/action.yml'))).runs.steps;
+    const script: string = steps.find((step: { name?: string }) => step.name === 'Install Redis packages').run;
+    const run = (unpackedStarts: boolean, dpkgInstalls: boolean) => {
+      const dir = mkdtempSync(resolve(tmpdir(), 'wm-redis-step-'));
+      try {
+        const fakes = resolve(dir, 'fakes');
+        const tools = resolve(dir, 'tools');
+        mkdirSync(resolve(dir, 'home/.cache/wm-redis-debs'), { recursive: true });
+        mkdirSync(fakes);
+        mkdirSync(tools);
+        for (const deb of ['redis-server.deb', 'redis-tools.deb', 'liblzf1.deb']) {
+          writeFileSync(resolve(dir, 'home/.cache/wm-redis-debs', deb), '');
+        }
+        for (const tool of ['find', 'sort', 'paste', 'mkdir', 'chmod', 'cat']) {
+          execFileSync('ln', ['-s', execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim(), resolve(tools, tool)]);
+        }
+        const fake = (name: string, body: string) => {
+          writeFileSync(resolve(fakes, name), `#!/bin/sh\necho "${name} $*" >> "$CALLS"\n${body}\n`);
+          chmodSync(resolve(fakes, name), 0o755);
+        };
+        fake('dpkg-deb', [
+          'mkdir -p "$3/usr/bin" "$3/usr/lib/x86_64-linux-gnu"',
+          ': > "$3/usr/lib/x86_64-linux-gnu/liblzf.so.1"',
+          `for t in redis-server redis-cli; do printf '#!/bin/sh\\nexit ${unpackedStarts ? 0 : 1}\\n' > "$3/usr/bin/$t"; chmod +x "$3/usr/bin/$t"; done`,
+        ].join('\n'));
+        fake('sudo', '"$@"');
+        fake('dpkg', dpkgInstalls
+          ? `for t in redis-server redis-cli; do printf '#!/bin/sh\\nexit 0\\n' > "${fakes}/$t"; chmod +x "${fakes}/$t"; done`
+          : 'exit 1');
+        fake('apt-get', 'exit 0');
+        const env = {
+          HOME: resolve(dir, 'home'),
+          RUNNER_TEMP: resolve(dir, 'runner-temp'),
+          GITHUB_PATH: resolve(dir, 'github-path'),
+          CALLS: resolve(dir, 'calls'),
+          PATH: `${fakes}:${tools}`,
+        };
+        writeFileSync(env.GITHUB_PATH, '');
+        writeFileSync(env.CALLS, '');
+        const result = spawnSync('/bin/bash', ['-e', '-c', script], { env, encoding: 'utf8' });
+        return {
+          status: result.status,
+          githubPath: readFileSync(env.GITHUB_PATH, 'utf8'),
+          calls: readFileSync(env.CALLS, 'utf8').split('\n').filter(Boolean),
+          bin: resolve(env.RUNNER_TEMP, 'wm-redis/bin'),
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    const fast = run(true, true);
+    assert.equal(fast.status, 0);
+    assert.equal(fast.githubPath, `${fast.bin}\n`, 'the wrappers go on PATH when the unpacked binaries start');
+    assert.deepEqual(fast.calls.filter((c) => !c.startsWith('dpkg-deb ')), [], 'the fast path must not run dpkg or apt-get');
+    assert.equal(fast.calls.length, 3, 'every cached package is unpacked');
+
+    const fallback = run(false, true);
+    assert.equal(fallback.status, 0);
+    assert.equal(fallback.githubPath, '', 'wrappers that cannot start must stay off PATH');
+    assert.ok(fallback.calls.some((c) => /^dpkg -i .*redis-server\.deb/.test(c)), 'the fallback installs the cached packages with dpkg');
+
+    const broken = run(false, false);
+    assert.notEqual(broken.status, 0, 'the step must fail when neither path leaves a working Redis');
+    assert.equal(broken.githubPath, '');
+    assert.ok(broken.calls.includes('apt-get install -y -f --no-install-recommends'), 'a failed dpkg -i asks apt for the missing dependencies');
   });
 
   it('requires real Redis before the consumer-prices publisher regressions', () => {
@@ -1713,6 +1822,16 @@ describe('CI workflow coverage', () => {
     assert.equal(steps[installIndex].if, undefined, 'Redis must be installed on every consumer-prices run');
     assert.equal(steps[installIndex]['continue-on-error'], undefined, 'Redis installation failure must fail CI');
     assert.equal(steps[testIndex]['continue-on-error'], undefined, 'publisher regression failure must fail CI');
+  });
+
+  it('compiles the production consumer-prices package before running its tests', () => {
+    const steps = YAML.parse(testWorkflow).jobs['consumer-prices'].steps;
+    const installIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm ci --prefix consumer-prices-core');
+    const buildIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm run build --prefix consumer-prices-core');
+    const testIndex = steps.findIndex((step: { run?: string }) => step.run === 'npm test --prefix consumer-prices-core');
+    assert.ok(installIndex >= 0 && installIndex < buildIndex && buildIndex < testIndex);
+    assert.equal(steps[buildIndex].if, undefined, 'compile on every consumer-prices job run');
+    assert.equal(steps[buildIndex]['continue-on-error'], undefined, 'compile errors must fail the job');
   });
 
   it('gives the consumer-prices tests a real Postgres for the chained-index proof', () => {
@@ -2404,6 +2523,13 @@ describe('CI workflow coverage', () => {
     );
   });
 
+  it('runs unit but no browser job for an OSS Scanner Dockerfile bump', () => {
+    const scannerBump = ['.oss-scanner/Dockerfile'];
+    assert.equal(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), scannerBump), 0, 'browser jobs cannot build or load the scanner image');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('CODE'), scannerBump) > 0, 'unit still checks the Dockerfile digest pins');
+    assert.ok(evaluateAwkAssignmentBlock(shellAwkAssignmentBlock('BROWSER'), ['.oss-scanner/Dockerfile', 'src/main.ts']) > 0);
+  });
+
   it('does not rebuild Umami images for an unrelated Test workflow edit', () => {
     const umamiFilter = shellAwkAssignmentBlock('UMAMI');
     assert.equal(
@@ -2642,6 +2768,15 @@ describe('CI workflow coverage', () => {
       desktopCanarySmoke,
       /^\s+if grep -q "SIDECAR_FINAL_STATUS=alive" \/tmp\/display-server\.log 2>\/dev\/null; then\s*$/m,
       'desktop canary must gate success on final sidecar liveness',
+    );
+  });
+
+  it('counts Linux canary screenshot colors even for rich renders (#10008)', () => {
+    const smoke = workflowStepBlock(desktopCanaryWorkflow, 'Smoke-test AppImage');
+    assert.match(
+      smoke,
+      /^\s*COLORS=\$\(identify\s+-format\s+['"]%k['"]\s+['"]?screenshot\.png['"]?\s/m,
+      'the verbose output omits the color count for high-color screenshots',
     );
   });
 

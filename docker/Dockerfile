@@ -4,7 +4,7 @@
 
 # Stage 1: Build the frontend with TypeScript + Vite.
 # Only static assets reach nginx. Keep Node native to avoid QEMU crashes during npm ci.
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS builder
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS builder
 ARG BUILDKIT_SBOM_SCAN_STAGE=true
 
 WORKDIR /app
@@ -69,10 +69,10 @@ ARG VITE_COUNTRY_OVERRIDES_URL
 ARG VITE_PMTILES_URL
 RUN npm run build:pro
 
-# tsc + vite build directly like the sidecar image's builder. `npm run build`
+# Type-check and build directly like the sidecar image's builder. `npm run build`
 # would chain build:blog (blog-site has its own lockfile, not installed here)
 # and the prebuild openapi/agent-skills generators.
-RUN npx tsc && npx vite build
+RUN npm run typecheck:frontend && npx vite build
 RUN test -s dist/product-facts.json
 # The SPA entry point. vite.config.ts's dashboardHtmlOutputPlugin renames
 # index.html -> dashboard.html, and docker/nginx.conf.template both indexes it

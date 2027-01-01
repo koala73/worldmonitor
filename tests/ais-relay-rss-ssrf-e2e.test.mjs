@@ -215,6 +215,7 @@ test('relay /rss: a blocked DNS answer is a terminal 403 for every caller and no
 
   const seed = await get(port, feed('/good'));
   assert.equal(seed.status, 200);
+  assert.equal(seed.headers['content-type'], 'text/plain');
   assert.equal(seed.headers['x-cache'], 'MISS');
   const hitsAfterSeed = upstreamHits;
   await sleep(120);
@@ -405,9 +406,40 @@ test('relay /rss: keeps the feed charset on a miss and a cache hit', async (t) =
     const res = await get(port, pathname);
     assert.equal(res.status, 200);
     assert.equal(res.headers['x-cache'], cache);
-    assert.equal(res.headers['content-type'], 'application/xml; charset=utf-16');
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(res.headers['content-security-policy'], "sandbox; default-src 'none'");
+    assert.equal(res.headers['content-type'], 'text/plain; charset=utf-16');
   }
   assert.equal(requests, 1);
+});
+
+test('relay /rss: upstream errors and stale feeds retain plain-text response headers', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-stale-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctl = path.join(dir, 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  let healthy = true;
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(healthy ? 200 : 503, { 'Content-Type': 'text/html' });
+    res.end(healthy ? '<rss/>' : 'unavailable');
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => upstream.close());
+  const { port } = await startRelay(t, upstreamPort, ctl);
+  assert.equal((await get(port, feed('/cached'))).status, 200);
+  healthy = false;
+  await sleep(120);
+  const stale = await get(port, feed('/cached'));
+  const error = await get(port, feed('/uncached'));
+  assert.equal(stale.headers['x-relay-stale'], '1');
+  assert.equal(stale.body, '<rss/>');
+  assert.equal(error.status, 503);
+  assert.equal(error.body, 'unavailable');
+  for (const { headers } of [stale, error]) {
+    assert.equal(headers['content-type'], 'text/plain');
+    assert.equal(headers['x-content-type-options'], 'nosniff');
+    assert.equal(headers['content-security-policy'], "sandbox; default-src 'none'");
+  }
 });
 
 test('relay /rss: a 304 can correct the charset without replacing the feed body', async (t) => {
@@ -429,11 +461,11 @@ test('relay /rss: a 304 can correct the charset without replacing the feed body'
   const { port } = await startRelay(t, upstreamPort, ctl);
   const pathname = `/rss?url=${encodeURIComponent(`http://${TARGET}/revalidate.xml`)}`;
   const first = await get(port, pathname);
-  assert.equal(first.headers['content-type'], 'application/xml; charset=utf-16');
+  assert.equal(first.headers['content-type'], 'text/plain; charset=utf-16');
   await new Promise(resolve => setTimeout(resolve, 100));
   const refreshed = await get(port, pathname);
   assert.equal(refreshed.headers['x-cache'], 'REVALIDATED');
-  assert.equal(refreshed.headers['content-type'], 'application/xml; charset=utf-8');
+  assert.equal(refreshed.headers['content-type'], 'text/plain; charset=utf-8');
   assert.equal(refreshed.body, body);
 });
 

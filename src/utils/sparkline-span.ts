@@ -17,6 +17,42 @@ const DAY_MS = 86_400_000;
 // The rest is slack for a quote a few minutes old. A weekend is far longer.
 const FULL_DAY_SLACK_MS = 3 * 3_600_000;
 
+const SPARKLINE_DAY_FMT = new Map<string, Intl.DateTimeFormat>();
+const SPARKLINE_HOURS_FMT = new Map<string, Intl.NumberFormat>();
+const SPARKLINE_TIME_FMT = new Map<string, Intl.DateTimeFormat>();
+
+function getSparklineDayFmt(locale: string | undefined): Intl.DateTimeFormat {
+  const key = locale ?? '';
+  let fmt = SPARKLINE_DAY_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    if (SPARKLINE_DAY_FMT.size < 32) SPARKLINE_DAY_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
+function getSparklineHoursFmt(locale: string | undefined): Intl.NumberFormat {
+  const key = locale ?? '';
+  let fmt = SPARKLINE_HOURS_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'narrow' });
+    if (SPARKLINE_HOURS_FMT.size < 32) SPARKLINE_HOURS_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
+function getSparklineTimeFmt(locale: string | undefined): Intl.DateTimeFormat {
+  const key = locale ?? '';
+  let fmt = SPARKLINE_TIME_FMT.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, {
+      weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+    });
+    if (SPARKLINE_TIME_FMT.size < 32) SPARKLINE_TIME_FMT.set(key, fmt);
+  }
+  return fmt;
+}
+
 /**
  * Describe the time a sparkline covers. Every sparkline is drawn at the same
  * width, so without this a chart of the 30 minutes since a reopen looks like a
@@ -33,13 +69,11 @@ export function sparklineSpanLabel(quote: SparklineSpan, options: SparklineSpanO
   const start = new Date(startAt);
 
   if (interval >= DAY_MS / 1000) {
-    return since(new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(start));
+    return since(getSparklineDayFmt(locale).format(start));
   }
   if (sparkline.length * interval * 1000 >= DAY_MS && now - startAt <= DAY_MS + FULL_DAY_SLACK_MS) {
-    return new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'narrow' }).format(24);
+    return getSparklineHoursFmt(locale).format(24);
   }
-  const when = new Intl.DateTimeFormat(locale, {
-    weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
-  }).format(start);
+  const when = getSparklineTimeFmt(locale).format(start);
   return since(`${when} UTC`);
 }

@@ -8,6 +8,7 @@ import { PanelGateReason } from '../services/panel-gating';
 import type { Panel } from './Panel';
 import { t } from '../services/i18n';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
+import { showToast } from '@/utils/toast';
 
 
 interface FrameworkSelectorOptions {
@@ -42,7 +43,12 @@ export class FrameworkSelector {
       this.populateOptions(select);
       select.value = getActiveFrameworkForPanel(opts.panelId)?.id ?? '';
       select.addEventListener('change', () => {
-        setActiveFrameworkForPanel(opts.panelId, select.value || null);
+        try {
+          setActiveFrameworkForPanel(opts.panelId, select.value || null);
+        } catch (error) {
+          showToast((error as Error).message);
+          select.value = getActiveFrameworkForPanel(opts.panelId)?.id ?? '';
+        }
         this.updateBtnTitle();
         this.closePopup();
       });

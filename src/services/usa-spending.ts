@@ -56,13 +56,13 @@ export async function fetchRecentAwards(): Promise<SpendingSummary> {
 }
 
 export function formatAwardAmount(amount: number): string {
-  if (amount >= 1_000_000_000) {
+  if (amount >= 1_000_000_000 || Number((amount / 1_000_000).toFixed(1)) >= 1000) {
     return `$${(amount / 1_000_000_000).toFixed(1)}B`;
   }
-  if (amount >= 1_000_000) {
+  if (amount >= 1_000_000 || Number((amount / 1_000).toFixed(0)) >= 1000) {
     return `$${(amount / 1_000_000).toFixed(1)}M`;
   }
-  if (amount >= 1_000) {
+  if (amount >= 1_000 || Number(amount.toFixed(0)) >= 1000) {
     return `$${(amount / 1_000).toFixed(0)}K`;
   }
   return `$${amount.toFixed(0)}`;

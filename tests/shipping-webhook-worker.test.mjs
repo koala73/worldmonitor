@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import { THREAT_LEVEL, aisComponent, warningComponent } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
+import { THREAT_LEVEL, warningComponent } from '../server/worldmonitor/supply-chain/v1/_scoring.mjs';
 
 import { fakeRedis } from './_lib/fake-webhook-redis.mjs';
 import {
@@ -138,6 +138,19 @@ describe('planTick state machine', () => {
     assert.equal(ended.nextStates.get(SUB_ID).suez.armed, true, 'a real drop with every source present re-arms');
   });
 
+  it('re-arms in an AIS outage, since AIS is not a score input (#13158)', () => {
+    const delivered = { armed: false, lastScore: 75, sources: { navigationalWarnings: true, ais: true, transit: true } };
+    for (const aisCoverageGap of [true, false]) {
+      const { nextStates } = planTick({
+        chokepoints: [chokepoint('suez', 50, { aisSnapshotAvailable: false, aisCoverageGap })],
+        records: [record()],
+        states: new Map([[SUB_ID, { suez: delivered }]]),
+        now: NOW,
+      });
+      assert.equal(nextStates.get(SUB_ID).suez.armed, true);
+    }
+  });
+
   it('re-arms when the score is below threshold even with every missing source at its maximum', () => {
     const delivered = { armed: false, lastScore: 60, sources: { navigationalWarnings: true, ais: true, transit: true } };
     const ended = planTick({
@@ -158,7 +171,7 @@ describe('planTick state machine', () => {
 
   it('caps each score source at the points the scoring code gives it', () => {
     assert.equal(SCORE_SOURCE_MAX_POINTS.navigationalWarnings, warningComponent(1000));
-    assert.equal(SCORE_SOURCE_MAX_POINTS.ais, aisComponent(3));
+    assert.deepEqual(Object.keys(SCORE_SOURCE_MAX_POINTS), ['navigationalWarnings', 'transit']);
     const status = readFileSync(new URL('../server/worldmonitor/supply-chain/v1/get-chokepoint-status.ts', import.meta.url), 'utf8');
     assert.match(status, new RegExp(`anomaly\\.signal \\? ${SCORE_SOURCE_MAX_POINTS.transit} : 0`));
   });
@@ -280,6 +293,15 @@ describe('live-signal floor (minLiveSignal)', () => {
     assert.equal(state.armed, false, 'warnings feed missing: 15 points could return, do not re-arm');
     const { state: rearmed } = nextChokepointState(delivered, 70, 50, { navigationalWarnings: true, ais: true, transit: true }, { live: 0, minLive: 15, nowMs: NOW });
     assert.equal(rearmed.armed, true);
+  });
+
+  it('a floor above the live points the score can reach acts as that maximum (#13158)', () => {
+    const reachable = Object.values(SCORE_SOURCE_MAX_POINTS).reduce((sum, points) => sum + points, 0);
+    assert.equal(reachable, 25);
+    for (const minLiveSignal of [30, 40]) {
+      assert.equal(planHormuz(70 + reachable, undefined, minLiveSignal).deliveries.length, 1, `floor ${minLiveSignal} fires at the maximum live signal`);
+      assert.equal(planHormuz(70 + reachable - 1, undefined, minLiveSignal).deliveries.length, 0, `floor ${minLiveSignal} stays quiet below it`);
+    }
   });
 
   it('minLiveSignal 0 keeps the legacy score-only behaviour', () => {
@@ -460,7 +482,9 @@ describe('country.risk_surge state machine', () => {
 
 describe('reason precedence', () => {
   const cases = [
-    [{ aisDisruptions: 2, activeWarnings: 3, transitSummary: { todayCountsAvailable: true, wowChangePct: -40 } }, 'ais_congestion_spike'],
+    // AIS congestion is not a score input (#13158), so it never names the reason.
+    [{ aisDisruptions: 2, activeWarnings: 3, transitSummary: { todayCountsAvailable: true, wowChangePct: -40 } }, 'navigational_warning'],
+    [{ aisDisruptions: 2 }, 'score_threshold'],
     [{ activeWarnings: 3, transitSummary: { todayCountsAvailable: true, wowChangePct: -40 } }, 'navigational_warning'],
     [{ transitSummary: { todayCountsAvailable: true, wowChangePct: -25 } }, 'transit_drop'],
     [{ transitSummary: { todayCountsAvailable: false, wowChangePct: -60 } }, 'score_threshold'],
@@ -598,7 +622,7 @@ describe('runTick', () => {
       armed: false,
       lastScore: 75,
       lastDeliveredAt: '2026-10-17T12:00:00.000Z',
-      sources: { navigationalWarnings: true, ais: true, transit: true },
+      sources: { navigationalWarnings: true, transit: true },
     });
     assert.equal(fake.ttl.get(stateKey(SUB)), 30 * 86400);
     assert.deepEqual(JSON.parse(fake.store.get(RECORD_KEY)), {

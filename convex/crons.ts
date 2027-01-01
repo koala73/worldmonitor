@@ -336,6 +336,16 @@ crons.daily(
   {},
 );
 
+// Pro Yearly subscriptions sold before the price change renew at the current
+// price. Only reports until ANNUAL_RENEWAL_REPRICING_ENABLED is "true". 09:10
+// UTC keeps a failure inside the working day. See annualRenewalPrice.ts.
+crons.daily(
+  "annual-renewal-price",
+  { hourUTC: 9, minuteUTC: 10 },
+  internal.payments.annualRenewalPrice.repriceAnnualRenewals,
+  {},
+);
+
 // Locked-hold recovery: a failed renewal loses access 7 days after the hold
 // while Dodo keeps retrying. If a retry succeeds and its webhook is lost, this
 // sweep finds the row through Dodo and restores access. Each row is checked at

@@ -148,7 +148,7 @@ describe('reuse of a green pull request Test verdict on a main push', () => {
 
   it('never reuses a push that changes a cache key input or a workflow, and asks GitHub nothing', async () => {
     for (const file of ['package.json', 'package-lock.json', 'scripts/package-lock.json', 'blog-site/package.json', '.npmrc',
-      'scripts/.npmrc', 'vendor/http-cache-semantics/index.js', '.github/workflows/test.yml', '.github/actions/install-root-deps/action.yml',
+      'scripts/.npmrc', 'vendor/braces/index.js', '.github/workflows/test.yml', '.github/actions/install-root-deps/action.yml',
       'scripts/bundle-node-runtime.mjs', 'scripts/bundled-node-version', 'e2e/fetch-embeddings-model.ts']) {
       assert.match(file, REUSE_BLOCKER, file);
       const d = await decide({}, { files: ['src/app/App.ts', file] });

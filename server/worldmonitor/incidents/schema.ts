@@ -357,6 +357,8 @@ export interface RawIncidentReport {
   readonly countryHint?: string;
   readonly regionHint?: string;
   readonly placeHints?: readonly string[];
+  /** Verified site text to exclude from keyword classification, e.g. Storm Lake. */
+  readonly incidentSiteLabel?: string;
   readonly reportKindHint?: ReportKind;
   readonly lifecycleHint?: 'active' | 'resolved' | 'reopened' | 'withdrawn';
   readonly targetIncidentId?: string;

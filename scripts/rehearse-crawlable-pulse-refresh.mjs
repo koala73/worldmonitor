@@ -14,18 +14,21 @@
 // methodology version bumped, CII scores rotated across the scored countries,
 // chokepoint readings rotated across chokepoints, PortWatch days all published
 // or all withheld, chokepoint liveMonitor flipped on Hormuz and Bab el-Mandeb,
-// and every optional top-level reading in OPTIONAL_PULSE_READINGS flipped:
+// the forecast cohort flipped between measurable and too small to measure,
+// feed tracking parameters on every publisher link, and every optional top-level reading in OPTIONAL_PULSE_READINGS flipped:
 // stated when the capture states none, absent when it states one.
 // Every record keeps its shape, so the build accepts it the way it accepts a
 // real capture. It then runs the refresh workflow's own "Rebuild published
 // artifacts" and "Verify published artifacts" steps, read from the workflow
-// file so the two cannot drift apart. A test that reads the pulse it is given
-// passes; a test that pinned last week's values fails here, on the PR that
-// added the pin.
+// file so the two cannot drift apart. Unit tests read the frozen fixture, not
+// the capture (resolveLatestLivePulseSnapshotPath), so what this exercises is
+// the build and the tests that read committed derived files. One that pinned
+// last week's values fails here, on the PR that added the pin.
 //
 // Usage: node scripts/rehearse-crawlable-pulse-refresh.mjs [--keep] [--base <ref>]
 // It needs a clean tree and runs in a temporary checkout of HEAD; --keep runs
-// in place and leaves the drifted capture and rebuilt artifacts for debugging.
+// in place and leaves the drifted capture and rebuilt artifacts for debugging,
+// public/pro included: after restoring the tree, run npm run build:pro.
 // --base exits early when no file changed since <ref> can affect the refresh.
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -37,6 +40,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { CRISIS_MAP_SOURCE, CRISIS_MAP_WINDOW_DAYS, VIOLENCE_KINDS } from './crisis-map.mjs';
 import { PIZZINT_LEVEL_LABELS } from './crawlable-live-tools.mjs';
+import { STANDING_ACCURACY_AUDIT } from '../shared/forecast-accuracy-audit.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SNAPSHOT_DIR = 'docs/snapshots';
@@ -73,11 +77,15 @@ export const REHEARSAL_TRIGGERS = [
   /^docs\/snapshots\/crawlable-live-pulse-[^/]+\.json$/,
   /^scripts\/(crawlable-[\w-]+|chokepoint-[\w-]+|answer-facts|crisis-map|freeze-crawlable-live-pulse|rehearse-crawlable-pulse-refresh)\.mjs$/,
   /^tests\/helpers\/crawlable-live-pulse-shape\.mjs$/,
+  // The verify step builds /pro, whose welcome page prerenders the teaser strip.
+  /^pro-test\//,
   /^\.github\/workflows\/(crawlable-pulse-refresh|crawlable-pulse-rehearsal)\.yml$/,
 ];
 
 const DAY_MS = 86_400_000;
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+const EPOCH_MS_KEY_RE = /At(?:Ms)?$/;
+const MIN_EPOCH_MS = Date.UTC(2020, 0, 1);
 const METHODOLOGY_VERSION_RE = /^v(\d+)$/;
 // The reading half of a CII record. Advisory, sanctions and developments name
 // the country itself, so moving them would publish one country's text under
@@ -90,6 +98,9 @@ const CHOKEPOINT_ROTATION_EXCLUDED_FIELDS = new Set(['description', 'liveMonitor
 // The IMF PortWatch day a chokepoint page publishes or, when absent, withholds.
 const PORTWATCH_DAY_FIELDS = ['officialLatestDate', 'officialLatestTotal', 'officialAvg7d'];
 
+// The link fields of a headline, a brief source and a timeline event.
+const PUBLISHER_URL_FIELDS = new Set(['url', 'sourceUrl']);
+
 const REHEARSAL_LIVE_MONITORS = Object.freeze({
   hormuz_strait: Object.freeze({ in24h: 13, out24h: 11, oil7d: 0.5, bypass7d: 4.66, darkOut: 10 }),
   bab_el_mandeb: Object.freeze({ in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 }),
@@ -99,16 +110,22 @@ function rotate(values) {
   return values.length < 2 ? values : [...values.slice(1), values[0]];
 }
 
-function shiftTimestamps(value, deltaMs, capturedAt, targetDate) {
+// Dates come as ISO strings and as epoch milliseconds under *At and *AtMs keys.
+// Every one moves together: a clock left behind reads as stale, or as another
+// run's, and hides the branch a current capture renders.
+function shiftTimestamps(value, deltaMs, capturedAt, targetDate, key = '') {
+  if (typeof value === 'number') {
+    return EPOCH_MS_KEY_RE.test(key) && value > MIN_EPOCH_MS ? value + deltaMs : value;
+  }
   if (typeof value === 'string') {
     if (value === capturedAt) return targetDate;
     if (ISO_TIMESTAMP_RE.test(value)) return new Date(Date.parse(value) + deltaMs).toISOString();
     return value;
   }
-  if (Array.isArray(value)) return value.map((item) => shiftTimestamps(item, deltaMs, capturedAt, targetDate));
+  if (Array.isArray(value)) return value.map((item) => shiftTimestamps(item, deltaMs, capturedAt, targetDate, key));
   if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, shiftTimestamps(item, deltaMs, capturedAt, targetDate)]),
+      Object.entries(value).map(([name, item]) => [name, shiftTimestamps(item, deltaMs, capturedAt, targetDate, name)]),
     );
   }
   return value;
@@ -149,6 +166,18 @@ function rehearsalCrisisMaps(crisisMapViews, targetDate, candidateVersion) {
   }));
 }
 
+// Feeds hand over links carrying utm_* and ref, and which ones do changes every
+// week. The pages publish them as given, so a test that bans those parameters
+// on our own links must not match a publisher's.
+function addFeedTrackingParams(value, key) {
+  if (Array.isArray(value)) return value.map((item) => addFeedTrackingParams(item, key));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, addFeedTrackingParams(item, name)]));
+  }
+  if (!PUBLISHER_URL_FIELDS.has(key) || typeof value !== 'string' || !/^https?:\/\/[^\s#]+$/.test(value)) return value;
+  return `${value}${value.includes('?') ? '&' : '?'}utm_source=rss&ref=rss`;
+}
+
 /** The pilot crisis map views ({ slug: { bbox } }) the editorial declares. */
 export function readCrisisMapViews(root = REPO_ROOT) {
   const editorial = JSON.parse(readFileSync(join(root, CRISIS_EDITORIAL_PATH), 'utf8'));
@@ -164,9 +193,11 @@ export function readCrisisMapViews(root = REPO_ROOT) {
 export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {} }) {
   const deltaMs = Date.parse(`${targetDate}T00:00:00Z`) - Date.parse(`${capture.capturedAt}T00:00:00Z`);
   const drifted = bumpMethodologyVersions(shiftTimestamps(capture, deltaMs, capture.capturedAt, targetDate));
-  if (typeof drifted.capturedAtMs === 'number') drifted.capturedAtMs += deltaMs;
-  if (typeof drifted.forecastScorecard?.attemptedAtMs === 'number') {
-    drifted.forecastScorecard.attemptedAtMs += deltaMs;
+
+  // The top-level headlines feed the welcome strip, the rest the country pages.
+  if (drifted.headlines) drifted.headlines = addFeedTrackingParams(drifted.headlines);
+  for (const country of Object.values(drifted.countries)) {
+    if (country.developments) country.developments = addFeedTrackingParams(country.developments);
   }
 
   const scored = Object.keys(drifted.countries).sort().filter((code) => drifted.countries[code].partial === false);
@@ -217,6 +248,21 @@ export function driftLivePulseCapture(capture, { targetDate, crisisMapViews = {}
   } else {
     for (const reading of published) {
       for (const field of PORTWATCH_DAY_FIELDS) reading[field] = null;
+    }
+  }
+  // The accuracy audit lifts and returns with this flag (headlineFamilyGate)
+  // and the underAudit notice the API serves beside it, which alone holds the
+  // audit, so both move together. With them moves the wording of the llms-full accuracy section. The first
+  // capture with a measurable cohort failed a test of the other wording.
+  const scorecard = drifted.forecastScorecard?.scorecard;
+  const skillBrier = scorecard?.uncertainty?.skillBrier;
+  if (typeof skillBrier?.insufficientSample === 'boolean') {
+    skillBrier.insufficientSample = !skillBrier.insufficientSample;
+    if (skillBrier.insufficientSample) {
+      const { since, issue, reason } = STANDING_ACCURACY_AUDIT;
+      scorecard.underAudit = { since, reason, issue };
+    } else {
+      delete scorecard.underAudit;
     }
   }
   // The freeze writes pizzaIndex only when it has a current or carried
@@ -378,7 +424,7 @@ function main() {
     for (const filename of snapshots) rmSync(join(workDir, SNAPSHOT_DIR, filename));
     writeFileSync(join(workDir, SNAPSHOT_DIR, driftedName), `${JSON.stringify(drifted, null, 2)}\n`);
     const hasLiveMonitor = Object.values(drifted.chokepoints).some((record) => Boolean(record?.liveMonitor));
-    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, liveMonitor ${hasLiveMonitor ? 'added' : 'dropped'}, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
+    console.log(`[rehearse-pulse] ${committed} -> ${driftedName} (methodology bumped, CII and chokepoint readings rotated, PortWatch days moved to one side, forecast cohort ${drifted.forecastScorecard?.scorecard?.uncertainty?.skillBrier?.insufficientSample ? 'too small' : 'measurable'}, tracking parameters on publisher links, liveMonitor ${hasLiveMonitor ? 'added' : 'dropped'}, Pizza Index ${drifted.pizzaIndex ? 'added' : 'dropped'}, military air ${drifted.militaryAir.total ? 'stated' : 'failed'}, crisis maps ${OPTIONAL_PULSE_READINGS.crisisMaps(drifted) ? 'drawn' : 'dropped'})`);
     for (const step of steps) {
       console.log(`[rehearse-pulse] ${step.name}`);
       const result = spawnSync('bash', ['-eo', 'pipefail', '-c', step.run], {
@@ -398,9 +444,9 @@ function main() {
   if (failed) {
     console.error(
       `[rehearse-pulse] "${failed}" failed against a drifted capture. A test or generator is pinned to a value `
-      + 'the committed capture happens to hold, and the next weekly refresh will fail the same way. Read the value '
-      + 'from the capture the build used (clock.livePulse, resolveLatestLivePulseSnapshotPath) or inject '
-      + 'tests/fixtures/crawlable-live-pulse-fixture.json through livePulseSnapshotPath. See '
+      + 'the committed capture happens to hold, and the next weekly refresh will fail the same way. Assert content '
+      + 'on output built from the test fixture (resolveLatestLivePulseSnapshotPath returns it inside node:test), '
+      + 'and read the committed files only to check they are in sync. See '
       + 'docs/solutions/test-failures/tests-pinned-to-the-rolling-pulse-capture-fail-the-weekly-refresh.md.',
     );
     process.exit(1);

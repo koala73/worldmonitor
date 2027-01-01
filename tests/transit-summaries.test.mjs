@@ -1087,7 +1087,7 @@ describe('Upstash Redis client selection (insecure-http opt-in)', () => {
   // Slice the init block (UPSTASH_REDIS_REST_URL ... end of upstashGet)
   // straight out of the relay source and eval it in a sandbox instead.
   const initStart = relaySrc.indexOf("const UPSTASH_REDIS_REST_URL = process.env.UPSTASH_REDIS_REST_URL || '';");
-  const initEnd = relaySrc.indexOf('function upstashSet(key, value, ttlSeconds) {');
+  const initEnd = relaySrc.indexOf('function upstashSet(');
   assert.ok(initStart > 0 && initEnd > initStart, 'Upstash init block (through upstashGet) not found');
   const initAndGetSrc = relaySrc.slice(initStart, initEnd);
 

@@ -110,8 +110,10 @@ export type SignupWindowMetrics = Record<SignupWindowMetric, number>;
 
 function emptyFirstDay() {
   return {
-    signupUnknown: 0, mature: 0, enrolledAfterDayOne: 0, checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
+    signupUnknown: 0, mature: 0, enrolledAfterDayOne: 0, initiated: 0, attempted: 0,
+    checkout: 0, shownBeforeCheckout: 0, checkoutExpired: 0,
     paid: 0, monthly: 0, timingUnknown: 0, planUnknown: 0, amountUnknown: 0,
+    allPlansAmountUnknown: 0, allPlansMinor: {} as Record<string, number>,
     monthlyMinor: {} as Record<string, number>,
   };
 }
@@ -129,6 +131,18 @@ async function collectFirstDay(
   // Keep the signup denominator independent of when the enrollment job ran.
   if (enrollment.enrolledAt >= end) bucket.enrolledAfterDayOne++;
   const { userId, d0ShownAt } = enrollment;
+  // The rate-limit window rotates in place. Only creation dates the first admission.
+  const admission = await ctx.db.query("checkoutAdmissions")
+    .withIndex("by_user", q => q.eq("userId", userId)).first();
+  if (admission && admission._creationTime >= start && admission._creationTime < end) bucket.initiated++;
+  const attempt = await ctx.db.query("paymentEvents")
+    .withIndex("by_userId_occurredAt", q => q.eq("userId", userId).gte("occurredAt", start).lt("occurredAt", end))
+    .filter(q => q.and(q.eq(q.field("type"), "charge"), q.or(
+      q.eq(q.field("status"), "failed"), q.eq(q.field("status"), "processing"),
+      q.eq(q.field("status"), "requires_customer_action"), q.eq(q.field("status"), "cancelled"),
+      q.eq(q.field("status"), "succeeded"),
+    ))).first();
+  if (attempt) bucket.attempted++;
   if (start < asOf - CHECKOUT_SESSION_EVENT_RETENTION_MS) {
     bucket.checkoutExpired++;
   } else {
@@ -145,22 +159,21 @@ async function collectFirstDay(
   if (outcome !== "firstPaid") return;
   bucket.paid++;
   const { charge, net } = await firstChargeNet(ctx, userId, start, end, asOf);
-  if (!charge?.planKey) {
-    bucket.planUnknown++;
-    return;
-  }
-  if (!["pro_monthly", "pro_monthly_mcp", "pro_business_monthly"].includes(charge.planKey)) return;
-  bucket.monthly++;
+  if (!charge?.planKey) bucket.planUnknown++;
+  const monthly = ["pro_monthly", "pro_monthly_mcp", "pro_business_monthly"].includes(charge?.planKey ?? "");
+  if (monthly) bucket.monthly++;
   if (net === 0) return;
   // A partial refund in the buyer's currency cannot establish the tax or FX
   // adjustment to the settlement. Never estimate it or combine currencies.
-  const { settlement_amount: amount, settlement_tax: tax, settlement_currency: currency } = charge.rawPayload ?? {};
-  if (net !== charge.amount || !["USD", "EUR", "GBP"].includes(currency) ||
+  const { settlement_amount: amount, settlement_tax: tax, settlement_currency: currency } = charge?.rawPayload ?? {};
+  if (!charge || net !== charge.amount || !["USD", "EUR", "GBP"].includes(currency) ||
       !Number.isSafeInteger(amount) || !Number.isSafeInteger(tax) || tax < 0 || amount <= tax) {
-    bucket.amountUnknown++;
+    bucket.allPlansAmountUnknown++;
+    if (monthly) bucket.amountUnknown++;
     return;
   }
-  bucket.monthlyMinor[currency] = (bucket.monthlyMinor[currency] ?? 0) + amount - tax;
+  bucket.allPlansMinor[currency] = (bucket.allPlansMinor[currency] ?? 0) + amount - tax;
+  if (monthly) bucket.monthlyMinor[currency] = (bucket.monthlyMinor[currency] ?? 0) + amount - tax;
 }
 
 export interface CohortMetrics {
@@ -377,10 +390,11 @@ function mergeFirstDay(target: FirstDayMetrics[], delta: FirstDayMetrics[]) {
   target.forEach((total, idx) => {
     const page = delta[idx]!;
     for (const key of Object.keys(page) as Array<keyof FirstDayMetrics>) {
-      if (key !== "monthlyMinor") total[key] += page[key];
-    }
-    for (const [currency, amount] of Object.entries(page.monthlyMinor)) {
-      total.monthlyMinor[currency] = (total.monthlyMinor[currency] ?? 0) + amount;
+      if (key === "monthlyMinor" || key === "allPlansMinor") {
+        for (const [currency, amount] of Object.entries(page[key])) {
+          total[key][currency] = (total[key][currency] ?? 0) + amount;
+        }
+      } else total[key] += page[key];
     }
   });
 }

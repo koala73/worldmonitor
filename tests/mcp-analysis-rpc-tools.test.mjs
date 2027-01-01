@@ -1178,6 +1178,16 @@ describe('wave-2 analysis tools: cache-backed orchestration', () => {
     assert.deepEqual(result.data.postures.map((p) => p.theaterId), ['iran-theater']);
   });
 
+  it('says when AIS was down for the published vessel counts', async () => {
+    for (const aisAvailable of [true, false, undefined]) {
+      const payloads = analysisPayloads();
+      payloads['theater-posture:sebuf:v1'].aisAvailable = aisAvailable;
+      installUpstashStub(payloads);
+      const result = await findTool('get_military_surge')._execute({}, '', {}, {});
+      assert.equal(result.data.ais_available, aisAvailable ?? null);
+    }
+  });
+
   it('does not synthesize CII-only military postures when both asset feeds are unavailable', async () => {
     installUpstashStub(analysisPayloads(), {
       misses: ['military:flights:v1', 'theater-posture:sebuf:v1'],

@@ -1,6 +1,7 @@
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import schema from '../schema';
+import { listAllFollowedBeats } from '../followedBeats';
 
 const modules = import.meta.glob('../**/*.ts');
 const credentials = {
@@ -112,6 +113,48 @@ test.each(['synthetic-delivery', 'Basic synthetic-delivery', 'Bearer synthetic-d
     expect((await t.fetch('/relay/enabled-rules', { headers: { Authorization: authorization } })).status).toBe(401);
   },
 );
+
+test('batch_on_wake selects only enabled batch rules, preserving order, scope and merged beats across pages', async () => {
+  const t = convexTest(schema, modules);
+  const path = '/relay/enabled-rules?enabled=true&mode=batch_on_wake';
+  const delivery = request('GET', credentials.delivery);
+  expect((await t.fetch(path, request('GET', credentials.gateway))).status).toBe(401);
+  const rule = {
+    userId: 'first', variant: 'tech', enabled: true, eventTypes: [], sensitivity: 'critical' as const,
+    channels: ['email' as const], countries: ['EG'], updatedAt: 1, quietHoursEnabled: true,
+    quietHoursOverride: 'batch_on_wake' as const, quietHoursTimezone: 'Asia/Dubai',
+  };
+  await t.run(async ({ db }) => {
+    await db.insert('alertRules', { ...rule, userId: 'disabled', enabled: false });
+    await db.insert('alertRules', { ...rule, userId: 'off', quietHoursEnabled: false });
+    await db.insert('alertRules', { ...rule, userId: 'other', quietHoursOverride: 'critical_only' });
+    await db.insert('alertRules', { ...rule, userId: 'legacy', quietHoursOverride: undefined });
+    await db.insert('followedBeats', { userId: 'first', beats: ['energy'], updatedAt: 1 });
+    await db.insert('followedBeats', { userId: 'first', beats: ['shipping', 'energy'], updatedAt: 2 });
+  });
+  const beats = vi.spyOn(listAllFollowedBeats as unknown as { _handler: () => unknown }, '_handler');
+  try {
+    expect(await (await t.fetch(path, delivery)).json()).toEqual([]);
+    expect(beats).toHaveBeenCalledTimes(1);
+    beats.mockClear();
+    await t.run(async ({ db }) => {
+      await db.insert('alertRules', rule);
+      for (let i = 0; i < 256; i++) await db.insert('alertRules', { ...rule, userId: `other-${i}` });
+    });
+    const batch = await (await t.fetch(path, delivery)).json();
+    expect(beats).toHaveBeenCalledTimes(1);
+    expect(batch).toHaveLength(257);
+    expect(batch[0]).toMatchObject({ ...rule, followedBeats: ['energy', 'shipping'] });
+    expect(batch[1].followedBeats).toBeUndefined();
+    const all = await (await t.fetch('/relay/enabled-rules', delivery)).json();
+    expect(all).toHaveLength(260);
+    expect(batch).toEqual(all.slice(3));
+    const disabled = await (await t.fetch('/relay/enabled-rules?enabled=false', delivery)).json();
+    expect(disabled).toMatchObject([{ userId: 'disabled' }]);
+  } finally {
+    beats.mockRestore();
+  }
+});
 
 test('/relay/enabled-rules attaches followedBeats per user and /relay/followed-beats returns user beats (#2)', async () => {
   const t = convexTest(schema, modules);

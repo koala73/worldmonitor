@@ -94,7 +94,7 @@ export interface DimensionIndicatorTrace {
   prePolicyScore: number;
   policyCapName: string;
   policyCapFactor: number;
-  indicators: IndicatorTraceRow[];
+  indicators: Pick<IndicatorTraceRow, 'literalContribution' | 'effectiveContribution'>[];
 }
 
 export interface ResilienceIndicatorTraceSnapshot {
@@ -270,7 +270,7 @@ function allocateFourDecimalContributions(
     const floorUnits = Math.floor(exactUnits);
     return { index, floorUnits, remainder: exactUnits - floorUnits };
   });
-  let remaining = targetUnits - allocations.reduce((sum, item) => sum + item.floorUnits, 0);
+  const remaining = targetUnits - allocations.reduce((sum, item) => sum + item.floorUnits, 0);
   allocations.sort((left, right) => right.remainder - left.remainder || left.index - right.index);
   for (let index = 0; index < remaining; index += 1) {
     const allocation = allocations[index % allocations.length];
@@ -384,7 +384,10 @@ export function materializeIndicatorTrace(
       policyCapFactor: recorded?.policyCapFactor ?? 1,
       indicators: [],
     };
-    dimension.indicators.push(row);
+    dimension.indicators.push({
+      literalContribution: row.literalContribution,
+      effectiveContribution: row.effectiveContribution,
+    });
     dimensions.set(spec.dimension, dimension);
   }
 

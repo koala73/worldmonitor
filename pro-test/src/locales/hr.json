@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 $ / mjesec",
-    "priceAnnual": "359,99 $ / godinu",
-    "annualSavingsNote": "3 mjeseca besplatno"
+    "priceAnnual": "{{price}} $ / godinu"
   },
   "proShowcase": {
     "proTier": "PRO RAZINA",
@@ -240,6 +239,16 @@
     "ogDescription": "Pitaj je, pretplati se na nju, razvija na njoj. WM Analyst chat, AI sažetak po tvojoj shemi (dnevno, dva puta dnevno ili tjedno), prilagođeni widget builder i MCP za Claude/GPT — preko Live Services unutar jednog računa."
   },
   "pricing": {
+    "review": {
+      "title": "Pregledajte svoj plan",
+      "compare": "Usporedi planove",
+      "unavailable": "Ovaj plan ili obračunsko razdoblje nije dostupno. Odaberite plan za nastavak.",
+      "billing": "Obračunsko razdoblje",
+      "included": "Što je uključeno",
+      "continue": "Nastavi na plaćanje",
+      "total": "Prije plaćanja provjerite poreze, popuste i konačni iznos.",
+      "renewal": "Pretplata se automatski obnavlja."
+    },
     "suffixForever": "zauvijek",
     "suffixTailored": "prilagođeno vama",
     "suffixPerMonth": "/mj",
@@ -250,7 +259,9 @@
     "headerSubtitle": "Od monitoringa u stvarnom vremenu do pune obavještajne infrastrukture. Odaberite razinu koja odgovara vašoj misiji.",
     "billingMonthly": "Mjesečno",
     "billingAnnual": "Godišnje",
-    "saveAnnual": "Uštedite 25%",
+    "copyPlanLink": "Kopiraj poveznicu na plan",
+    "linkCopied": "Poveznica je kopirana",
+    "saveAnnual": "Uštedite {{percent}}%",
     "mostPopular": "Najpopularnije",
     "promoCodeNote": "Imate promotivni kod? Unesite ga tijekom plaćanja.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "Za graditelje i AI agente",
       "title": "Kako mogu graditi na World Monitor iz vlastitog stacka?",
-      "sub": "Sve na karti dostupno je i kao API. Povežite ga s Claudeom preko MCP-a s {{mcpTools}} živih alata, pozovite REST krajnje točke s bilo kojeg mjesta ili instalirajte nativni klijent za Python, Ruby, Go ili JavaScript — vaš kod istražuje s živim podacima umjesto sjećanja iz podataka za treniranje. Besplatni račun dobiva do 5 MCP poziva iz predmemorije dnevno. Pro podiže ograničenje i otključava alate s podacima uživo, od ${{proMonthlyPrice}}/mj.",
+      "sub": "Povežite Claude s {{mcpTools}} MCP alata. Odaberite Pro za osobno istraživanje ili Pro Business za rad za klijente ili poslodavca. Besplatni račun dobiva do 5 MCP poziva iz predmemorije dnevno. Pro podiže ograničenje i otključava alate s podacima uživo, od ${{proMonthlyPrice}}/mj.",
       "b1": "{{mcpTools}} MCP alata — ocjene rizika, uska grla, konflikti, tržišta, izvještaji",
       "b2": "Dokumentirani REST API — jedna OpenAPI 3.1 specifikacija, jedan ključ",
       "b3": "Službeni SDK-ovi na npm, PyPI, RubyGems i Go — bez ovisnosti, MCP-prvi",
@@ -579,7 +590,7 @@
       "termQuery": "Je li naša ekspozicija Crvenog mora ova tjedna gore?",
       "termAnswer": "Brojevi tranzita padaju tjedan po tjedan; razina rizika rata je povećana; dvije anomalije gustoće u posljednjih 48h.",
       "termDocs": "Vidi puni referenac alata →",
-      "promise": "Jedan ključ. MCP alati. Potpuni REST API. Klijenti specifični za jezik.",
+      "promise": "API ključevi za REST i SDK pozive dostupni su od paketa API Starter.",
       "resources": {
         "title": "Odaberite vašu početnu točku",
         "briefing": "Brifing agenta",
@@ -607,7 +618,6 @@
       "proF4": "MCP pristup za Claude, ChatGPT i AI klijente (50 live poziva/dan) + 2 desktop ključa",
       "proF5": "Prilagođeni builder widgeta za vlastite panele",
       "cta": "Pogledaj planove i cijene",
-      "note": "Od $39,99/mj · 3 mjeseca besplatno pri godišnjoj naplati",
       "disclaimer": "World Monitor služi isključivo u informativne svrhe i ne predstavlja financijske, investicijske ni pravne savjete, kao ni savjete o sigurnosti. Provjerite ono što vidite i posavjetujte se s kvalificiranim stručnjakom prije donošenja odluka pri kojima bi pogreška mogla prouzročiti gubitak ili štetu."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Izvori koje pratimo"
+  },
+  "heroPreview": {
+    "tablistLabel": "Pregledaj domene obavještavanja",
+    "tabAll": "Svi signali",
+    "tabMarkets": "Tržišta i ekonomija",
+    "tabGeo": "Geopolitika",
+    "tabCyber": "Kibernetika i infrastruktura",
+    "analystTag": "Chat analitičara",
+    "digestsTag": "Izvještaji i upozorenja",
+    "mapBadge": "Svijet",
+    "mapAriaLabel": "Globalna karta signala više domena koja obuhvaća dionice, makro, geopolitiku i cyber infrastrukturu",
+    "legendMacro": "Ekonomija",
+    "legendGeo": "Geopolitika",
+    "legendCyber": "Sigurnost",
+    "allPrompt": "Kako se kamatne stope i azijski lanci opskrbe uračunavaju u cijene poluvodiča?",
+    "allTag": "Više domena",
+    "allVerdictLabel": "Konstruktivno",
+    "allVerdict": "Snižavanje stopa podržava poluvodiče; pomorski rizik u APAC-u stabilan",
+    "marketsPrompt": "Koje globalne dionice imaju najveći potencijal rasta kako se stope smanjuju?",
+    "marketsTag": "Dionice i stope",
+    "marketsVerdictLabel": "Pozitivno",
+    "marketsVerdict": "US i EU tech vodeće u revizijama dobitaka dok se 10Y smanjuje za 11 bps",
+    "geoPrompt": "Gdje se pomorski i granici rizici mijenjaju ovaj tjedan?",
+    "geoTag": "Pomorski i rizik",
+    "geoVerdictLabel": "Nadgledaj",
+    "geoVerdict": "Preusmjeravanja Crvenog mora stabilna; patroliranja Južnog kineskog mora gore 12%",
+    "cyberPrompt": "Postoje li kritične prijetnje usmjerene na EU energiju ili cloud infrastrukturu?",
+    "cyberTag": "Cyber i kablovi",
+    "cyberVerdictLabel": "Savjet",
+    "cyberVerdict": "2 aktivne ICS zakrpe označene; rute podmorskih kablova normalne",
+    "kpiSemis": "Poluvodiči",
+    "kpiYield": "Trezorski vrijednosni papir s rokom od 10 godina",
+    "kpiCorridor": "Koridor opskrbe",
+    "kpiTechUpside": "Uzlazni potencijal analitičara",
+    "kpiUsCpi": "Inflacija u SAD-u",
+    "kpiMarketBreadth": "Širina tržišta",
+    "kpiRedSea": "Tranziti Crvenog mora",
+    "kpiIncidents": "Incidents koridora",
+    "kpiTaiwanRisk": "Rizik Tajvana",
+    "kpiCriticalCves": "Kritični CVE-i",
+    "kpiSubseaCables": "Podmorski kablovi",
+    "kpiCloudUptime": "EU status mreže",
+    "sourced": "Izvučeno",
+    "briefBadge": "07:00 Kratka situacija",
+    "briefTitle": "Rangirano prema tvojoj listi nadgledanja",
+    "briefDaily": "Dnevno",
+    "briefMarkets": "Poluvodiči predvode uz niži CPI; ciljna cijena NVDA povećana",
+    "briefMacro": "ECB zadržava; swap kriva cijeni lipanjski rez",
+    "briefCyber": "Kritično ICS savjet na EU energetskim mrežama",
+    "customWidgets": "Prilagođeni paneli",
+    "oneApiKey": "Jedan ključ"
   }
 }

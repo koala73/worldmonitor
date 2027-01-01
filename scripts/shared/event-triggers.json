@@ -33,7 +33,7 @@
       "kind": "threshold",
       "label": "Chokepoint Disruption",
       "noun": "Chokepoint Alert",
-      "description": "Triggers when a monitored maritime chokepoint's disruption score reaches the alert threshold while live signals (navigational warnings, AIS disruption, transit drop) sit at least minLiveSignal points above its standing threat level.",
+      "description": "Triggers when a monitored maritime chokepoint's disruption score reaches the alert threshold while live signals (navigational warnings, transit drop) sit at least minLiveSignal points above its standing threat level.",
       "source": {
         "redisKey": "supply_chain:chokepoints:v4",
         "rpc": "/api/supply-chain/v1/get-chokepoint-status",
@@ -62,7 +62,7 @@
             "maximum": 40,
             "default": 0,
             "recommended": 15,
-            "description": "Also require disruptionScore minus the standing threat level to be at least this many points, so a chokepoint that sits permanently above the threshold does not fire once and go silent. 15 matches the in-app chokepoint_disruption alert rule; 0 keeps the legacy score-only behaviour."
+            "description": "Also require disruptionScore minus the standing threat level to be at least this many points, so a chokepoint that sits permanently above the threshold does not fire once and go silent. 15 matches the in-app chokepoint_disruption alert rule; 0 keeps the legacy score-only behaviour. Live signals add at most 25 points, so a value above 25 acts as 25."
           }
         }
       },
@@ -99,7 +99,7 @@
           "score": { "type": "number" },
           "alertThreshold": { "type": "number" },
           "triggeredAt": { "type": "string", "format": "date-time" },
-          "reason": { "type": "string", "enum": ["ais_congestion_spike", "navigational_warning", "transit_drop", "score_threshold"] },
+          "reason": { "type": "string", "enum": ["navigational_warning", "transit_drop", "score_threshold"] },
           "details": {
             "type": "object",
             "properties": {

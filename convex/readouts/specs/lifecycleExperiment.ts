@@ -66,18 +66,22 @@ function firstDayRows(t: FirstDayMetrics, h: FirstDayMetrics): string[][] {
   const row = (label: string, cell: (m: FirstDayMetrics) => string) =>
     [label, ...[t, h].map(m => m.mature ? cell(m) : "pending")];
   const rate = (n: number, m: FirstDayMetrics) => `${n}/${m.mature} (${(100 * n / m.mature).toFixed(2)}%)`;
+  const receipts = (totals: Record<string, number>, mature: number) =>
+    Object.entries(totals).sort().map(([currency, minor]) =>
+      `${currency} ${(minor / 100 / mature).toFixed(3)}`).join(" + ") || "0";
   return [
     ["Excluded from 24h · signup time unknown", ...[t, h].map(m => m.signupUnknown.toLocaleString("en-US"))],
     row("Included · enrolled at least 24h after signup", m => rate(m.enrolledAfterDayOne, m)),
+    row("24h checkout initiated · server", m => rate(m.initiated, m)),
     row("24h hosted checkout", m => m.checkoutExpired ? "history expired" : rate(m.checkout, m)),
     row("  ↳ D0 recorded before checkout", m => m.checkoutExpired ? "history expired" : ratioCell(m.shownBeforeCheckout, m.checkout)),
+    row("24h payment attempted", m => rate(m.attempted, m)),
     row("24h first paid · all plans", m => m.timingUnknown ? "timing incomplete" : rate(m.paid, m)),
     row("24h first paid · monthly Pro", m => m.timingUnknown || m.planUnknown ? "incomplete" : rate(m.monthly, m)),
-    row("24h monthly Pro receipts / signup", m => {
-      if (m.timingUnknown || m.planUnknown || m.amountUnknown) return "incomplete";
-      return Object.entries(m.monthlyMinor).sort().map(([currency, minor]) =>
-        `${currency} ${(minor / 100 / m.mature).toFixed(3)}`).join(" + ") || "0";
-    }),
+    row("24h all-plan receipts / signup", m =>
+      m.timingUnknown || m.allPlansAmountUnknown ? "incomplete" : receipts(m.allPlansMinor, m.mature)),
+    row("24h monthly Pro receipts / signup", m =>
+      m.timingUnknown || m.planUnknown || m.amountUnknown ? "incomplete" : receipts(m.monthlyMinor, m.mature)),
   ];
 }
 
@@ -365,6 +369,8 @@ export function evaluateLifecycleReadout(
       lines: r.firstDayUnavailable ? ["First-day data unavailable. The lifecycle and holdout checks ran separately."] : [
         "24h rates exclude accounts with Product analytics off and require a confirmed Clerk signup time and a full day of observation. Incomplete coverage can bias rates.",
         "24h rows use Clerk signup time. Other rows use first contact or enrollment, so accounts can fall in different windows. Late enrollees count toward signup rates even though their first day preceded assignment.",
+        "Checkout initiated counts the first authenticated request the server admitted. Browser clicks that never reached admission are excluded. Hosted checkout counts a recorded session.",
+        "Each step counts an account once and independently. Missing signals can leave gaps between steps. Attempts include failed, pending, cancelled and successful charges.",
         "D0 order uses the first hosted checkout and the recorded prompt time. These comparisons cannot establish the prompt’s effect.",
         "Monthly Pro includes Business and MCP monthly. Receipts use the first successful charge per account, excluding tax, before fees, by settlement currency. Full reversals through this report reduce receipts to zero. Partial refunds or missing data can leave totals incomplete.",
       ],

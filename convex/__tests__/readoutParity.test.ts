@@ -141,9 +141,12 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     };
     Object.assign(treatment.firstDay[0]!, {
       signupUnknown: 7, mature: 900, enrolledAfterDayOne: 9, checkout: 30, shownBeforeCheckout: 6, paid: 18, monthly: 12,
+      initiated: 45, attempted: 27, allPlansMinor: { USD: 54000, EUR: 9000 },
       monthlyMinor: { USD: 36000, EUR: 9000 },
     });
-    Object.assign(holdout.firstDay[0]!, { mature: 240, paid: 1, monthly: 1, amountUnknown: 1 });
+    Object.assign(holdout.firstDay[0]!, {
+      mature: 240, initiated: 3, attempted: 2, paid: 2, monthly: 1, allPlansAmountUnknown: 1, monthlyMinor: { USD: 2400 },
+    });
     const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), { period: "2026-12-17", now });
 
     const tables = ev.detailSlots.flatMap((s) =>
@@ -159,11 +162,14 @@ describe("golden parity across all five ported readouts + extensibility", () => 
       ["Enrolled", "1,000", "250"],
       ["Excluded from 24h · signup time unknown", "7", "0"],
       ["Included · enrolled at least 24h after signup", "9/900 (1.00%)", "0/240 (0.00%)"],
+      ["24h checkout initiated · server", "45/900 (5.00%)", "3/240 (1.25%)"],
       ["24h hosted checkout", "30/900 (3.33%)", "0/240 (0.00%)"],
       ["  ↳ D0 recorded before checkout", "6/30 (20.0%)", "0/0 (n/a)"],
-      ["24h first paid · all plans", "18/900 (2.00%)", "1/240 (0.42%)"],
+      ["24h payment attempted", "27/900 (3.00%)", "2/240 (0.83%)"],
+      ["24h first paid · all plans", "18/900 (2.00%)", "2/240 (0.83%)"],
       ["24h first paid · monthly Pro", "12/900 (1.33%)", "1/240 (0.42%)"],
-      ["24h monthly Pro receipts / signup", "EUR 0.100 + USD 0.400", "incomplete"],
+      ["24h all-plan receipts / signup", "EUR 0.100 + USD 0.600", "incomplete"],
+      ["24h monthly Pro receipts / signup", "EUR 0.100 + USD 0.400", "USD 0.100"],
       ["D0 shown", "740 (74.0%)", "0 (0.0%)"],
       ["Followed country", "140 (14.0%)", "10 (4.0%)"],
       ["Started trial", "80 (8.0%)", "0 (0.0%)"],
@@ -621,9 +627,16 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         env: { UPSTASH_REDIS_REST_URL: "https://redis.test", UPSTASH_REDIS_REST_TOKEN: "rtok" },
         fetchImpl: async (_url, init) => {
           requestBodies.push(String(init?.body));
-          const summaries = days.map((d) => (cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null));
+          const summaries = days.map((d) => cleanDays.includes(d) ? JSON.stringify(makeCleanPreclassifierDay(d)) : null);
+          const legacy = days.map(() => null as string | null);
+          // A legacy rerun cannot replace v2. Still read days predating v2.
+          if (summaries[0]) legacy[0] = JSON.stringify(makeCleanPreclassifierDay(days[0]!, { settled: false }));
+          if (summaries[1]) {
+            legacy[1] = summaries[1];
+            summaries[1] = null;
+          }
           return new Response(
-            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }]),
+            JSON.stringify([{ result: summaries }, { result: days.map(() => null) }, { result: legacy }]),
             { status: 200 },
           );
         },
@@ -651,6 +664,9 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(dayOne.shown.phase).toBe("running");
     expect(dayOne.shown.needsAction).toBe(false);
     expect(dayOne.shown.windowProgress).toBe("day 1 of 7 audited");
+    const dayTwo = await delivered(Date.parse("2026-12-18T14:35:00Z"), "2026-12-18", days.slice(0, 2));
+    expect(dayTwo.raw.verdict).toBe("PASS");
+    expect(dayTwo.shown.windowProgress).toBe("day 2 of 7 audited");
   });
 
   test("#11625 alert-preclassifier-loss parity: gap boundaries, failure sentinel -> BROKEN, Days 1-6 KILL stays running then Day 7 final, 7/7 clean -> close #11492", () => {
@@ -687,6 +703,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
 
     // 1. All 7 days clean -> PASS / final / close #11492
     const allCleanSummaries = Object.fromEntries(days.map((d) => [d, makeCleanPreclassifierDay(d)]));
+    allCleanSummaries["2026-12-06"] = makeCleanPreclassifierDay("2026-12-06", { excludedRetrospectives: 1 });
     const noSentinels = Object.fromEntries(days.map((d) => [d, null]));
     const closeEval = evaluateAlertPreclassifierLoss(
       okAdapterResult("redis-shadow", {
@@ -699,9 +716,11 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(closeEval.verdict).toBe("PASS");
     expect(closeEval.phase).toBe("final");
     expect(closeEval.nextAction).toContain("Close #11492");
+    expect(JSON.stringify(closeEval.detailSlots)).toContain("Excluded retrospective headlines across audited days: 1");
 
     // 2. Day 2 lost critical while Days 3-7 pending -> KILL / phase: "running" (keeps cap sizing alive!)
     const day2Lost = makeCleanPreclassifierDay("2026-12-07", {
+      gates: { feed_cap: 1 },
       lost: { stories: 4, critical: 1, high: 0 },
       lostCritical: [
         {
@@ -709,7 +728,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
           gate: "feed_cap",
           feeds: ["reuters-world"],
           rank: 9,
-          firstSeenAt: Date.parse("2026-12-07T08:00:00Z"),
+          firstSeenAt: Date.parse("2026-12-08T01:50:00Z"),
         },
       ],
       capNeed: [{ feed: "reuters-world", cap: 9, stories: 1, unranked: 0 }],
@@ -730,6 +749,9 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     expect(partialKill.phase).toBe("running");
     expect(partialKill.immediateAlerts[0]?.eventKey).toBe("lost_critical_2026-12-07");
     expect(partialKill.immediateAlerts[0]?.dedupeScope).toBe("event");
+    for (const slots of [partialKill.detailSlots, partialKill.immediateAlerts[0]?.detailSlots]) {
+      expect(JSON.stringify(slots)).toContain("first reference 2026-12-08 01:50 UTC");
+    }
     expect(partialKill.nextAction).toContain("reuters-world >= 9");
 
     // Same lost critical once Day 7 has settled -> phase: "final"
@@ -743,6 +765,28 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(finalKill.verdict).toBe("KILL");
     expect(finalKill.phase).toBe("final");
+
+    // A failed Google lookup keeps the red alert but must not retire the window.
+    const pendingLookup = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: { ...allCleanSummaries, "2026-12-07": { ...day2Lost, pendingRetrospectives: 1 } },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z"), window: FIXTURE_WINDOW },
+    );
+    expect(pendingLookup.verdict).toBe("KILL");
+    expect(pendingLookup.phase).toBe("running");
+    expect(pendingLookup.immediateAlerts[0]?.subjectDetail).toContain("provisional");
+    expect(pendingLookup.immediateAlerts[0]?.eventKey).not.toBe(finalKill.immediateAlerts[0]?.eventKey);
+    expect(pendingLookup.immediateAlerts[0]?.summary).toContain("workflow_dispatch");
+    expect(pendingLookup.immediateAlerts[0]?.summary).toContain("1 critical");
+    expect(pendingLookup.immediateAlerts[0]?.summary).toContain("feed_cap=1");
+    expect(JSON.stringify(pendingLookup.immediateAlerts[0]?.detailSlots)).toContain("first reference 2026-12-08 01:50 UTC");
+    expect(JSON.stringify(pendingLookup.detailSlots)).toContain("Google News verification pending");
+    expect(pendingLookup.nextAction).toContain("2026-12-07");
+    expect(pendingLookup.nextAction).not.toContain("Change per-feed cap");
+    expect(JSON.stringify(pendingLookup.detailSlots)).not.toContain("Per-feed cap sizing");
 
     // Lost critical with Day 7 overdue-missing (no pending left, but redo needed) stays running
     const killWithMissingDay7 = evaluateAlertPreclassifierLoss(
@@ -1004,7 +1048,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
   });
 
   test("registry validation rejects duplicate or __-prefixed IDs, and adding an extra synthetic spec renders with zero cron/schema edits", async () => {
-    expect(READOUT_SPECS).toHaveLength(12);
+    expect(READOUT_SPECS).toHaveLength(14);
 
     const syntheticSpec: ReadoutSpecDefinition = {
       id: "pricing-banner-test",

@@ -20,7 +20,7 @@ import { renderBillingVerificationDenial } from '../../../../server/_shared/enti
 import { validateUserApiKey } from '../../../../server/_shared/user-api-key';
 import { checkFailClosedScopedIpRateLimit } from '../../../../server/_shared/rate-limit';
 import { resolvePremiumCallerIdentity } from '../../../../server/_shared/premium-check';
-import { getCachedJson, runRedisPipeline } from '../../../../server/_shared/redis';
+import { logCacheReadError, readCachedJson, runRedisPipeline } from '../../../../server/_shared/redis';
 import { stripTrailingSlashes } from '../../../../shared/strip-trailing-slashes.js';
 import {
   ALL_INDEX_KEY,
@@ -158,7 +158,12 @@ export default async function handler(req: Request): Promise<Response> {
     return json(409, { error: 'Webhook changed during delete; retry' });
   }
 
-  const record = (await getCachedJson(webhookKey(subscriberId)).catch(() => null)) as WebhookRecord | null;
+  const read = await readCachedJson(webhookKey(subscriberId));
+  if (read.status === 'error') {
+    logCacheReadError(webhookKey(subscriberId), read.error);
+    return json(503, { error: 'Service temporarily unavailable' });
+  }
+  const record = (read.status === 'hit' ? read.value : null) as WebhookRecord | null;
   if (!record) return json(404, { error: 'Webhook not found' });
   if (record.ownerTag !== ownerHash) return json(403, { error: 'Forbidden' });
 

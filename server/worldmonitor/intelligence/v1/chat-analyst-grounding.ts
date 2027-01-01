@@ -714,7 +714,7 @@ export function withPriceGrounding(
   // forwarded byte for byte but still inspected (#9780 review).
   const forwardLine = (line: string, controller: ReadableStreamDefaultController<Uint8Array>, terminated = true) => {
     if (line.startsWith('data: ')) {
-      let event: { delta?: unknown; done?: unknown } | null = null;
+      let event: { delta?: unknown; done?: unknown; deltaCount?: unknown } | null = null;
       try {
         event = JSON.parse(line.slice(6)) as { delta?: unknown; done?: unknown };
       } catch {
@@ -733,6 +733,9 @@ export function withPriceGrounding(
           const caveat = formatPriceCaveat(unsupported);
           controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: caveat })}\n\n`));
           answer += caveat;
+          if (typeof event.deltaCount === 'number' && Number.isSafeInteger(event.deltaCount) && event.deltaCount >= 0) {
+            line = `data: ${JSON.stringify({ ...event, deltaCount: event.deltaCount + 1 })}`;
+          }
         }
         // After the caveat: the reporter reads the answer the panel shows.
         onAnswer?.(answer);

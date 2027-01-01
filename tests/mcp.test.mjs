@@ -3786,6 +3786,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(data.country_code, 'AE');
     assert.ok(innerUrl !== null, 'inner vessel-snapshot fetch must happen');
     assert.ok(!/sw_lat|ne_lat/.test(innerUrl), 'inner fetch must NOT send a bbox (handler caps at 10°/side)');
+    assert.equal(data.available, true);
     assert.equal(data.total_zones, 1, 'North Sea zone must be filtered out of AE results');
     assert.equal(data.total_disruptions, 1, 'Taiwan Strait must be filtered out of AE results');
     assert.equal(data.density_zones[0].name, 'Strait of Hormuz');
@@ -3793,6 +3794,16 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(data.disruptions[0].dark_ships, 3);
     assert.equal(data.snapshot_at, new Date(1711620000000).toISOString(), 'snapshotAt wire field must populate snapshot_at');
     assert.ok(data.bounding_box?.sw_lat !== undefined, 'bounding_box must be present');
+  });
+
+  it('get_maritime_activity says unavailable instead of zero when AIS is down (#11665)', async () => {
+    globalThis.fetch = async () => Response.json({ dataAvailable: false, fetchedAt: 1711620000000 });
+    const res = await handler(makeReq('POST', callBody('get_maritime_activity', { country_code: 'AE' })));
+    const data = JSON.parse((await res.json()).result.content[0].text);
+    assert.equal(data.available, false);
+    for (const field of ['snapshot_at', 'total_zones', 'total_disruptions', 'density_zones', 'disruptions']) {
+      assert.equal(field in data, false, `${field} must be absent, not zero`);
+    }
   });
 
   it('get_maritime_activity keeps dateline-adjacent results when the pad crosses ±180 (FJ)', async () => {
@@ -5055,6 +5066,16 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(envelope.data.entities[0].score, 100);
     assert.equal(envelope.stale, false);
     assert.ok(requests.length >= 4);
+    cache['sanctions:entities:v1'] = buildEnvelope({
+      fetchedAt: Date.now(), recordCount: index.length, sourceVersion: 'fixture', schemaVersion: 1,
+      state: 'OK', groupId: crypto.randomUUID(), data: index,
+    });
+    const wrapped = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', country: 'RU', min_score: 100, limit: 1,
+    }, 103)), deps);
+    const wrappedEnvelope = JSON.parse((await wrapped.json()).result.content[0].text);
+    assert.deepEqual(wrappedEnvelope.data, envelope.data);
+    assert.equal(wrappedEnvelope.stale, false);
     Object.assign(cache['seed-meta:sanctions:entities'], {
       sourceState: 'error', errorCode: 'URP_INGEST_FAILED', failedSources: ['US-FCC'],
     });

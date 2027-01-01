@@ -246,7 +246,7 @@ function relaySlice(from: string, to: string): string {
 const SCORING = relaySlice('const RELAY_SOURCE_TIERS = {', '\nconst CLASSIFY_VALID_LEVELS');
 const COUNTRIES = relaySlice('const THREAT_COUNTRY_NAME_TO_ISO2 = {', '\nfunction classifyCacheKey(');
 const CROSS_WORDING = relaySlice('const CROSS_WORDING_MAX_CHECKS', '\nasync function seedClassifyForVariant(');
-const PUBLISH_ALERT = relaySlice('  const publishAlert = (', '\n  const parsedRows');
+const PUBLISH_ALERT = relaySlice('  const notNewEvent = (', '\n  const parsedRows');
 
 function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWordingFamilies: unknown }) {
   const published: Array<Record<string, any>> = [];

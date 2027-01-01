@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ACTIVE_PROMO } from '../../shared/promo-campaign';
+import { PROMO } from '../fixtures/black-friday-promo';
 
 type Session = import('@/services/auth-state').AuthSession;
 
@@ -19,6 +19,8 @@ const storage: Storage = {
   removeItem: (key) => { storageValues.delete(key); },
   setItem: (key, value) => { storageValues.set(key, value); },
 };
+
+vi.mock('../../shared/promo-campaign', async () => (await import('../fixtures/black-friday-promo')).promoModule());
 
 vi.mock('@/services/analytics', () => ({ trackGateHit: vi.fn(), trackProBannerClick: vi.fn() }));
 // A lapsed subscriber gets the resubscribe strip, never the offer.
@@ -49,7 +51,6 @@ vi.mock('@/services/i18n', () => ({
   getLocale: () => 'en-US',
 }));
 
-const PROMO = ACTIVE_PROMO!;
 const DURING = PROMO.endsAtMs - 2 * 24 * 60 * 60 * 1000;
 const PROMO_DISMISSED_UNTIL_KEY = 'wm-pro-banner-promo-dismissed-until';
 const REGULAR_DISMISS_KEY = 'wm-pro-banner-launched-dismissed';
@@ -105,9 +106,9 @@ describe('dashboard Pro strip during the promotion', () => {
     const banner = container.querySelector<HTMLElement>('.pro-banner')!;
     expect(banner.dataset.promo).toBe(PROMO.id);
     const text = banner.textContent ?? '';
-    expect(text).toContain('components.proBanner.promoHeadline {"savings":70}');
-    // The 70% is against paying monthly: the tagline names that price.
-    expect(text).toContain('"perMonth":"$12.00","monthly":"$39.99"');
+    expect(text).toContain('components.proBanner.promoHeadline {"savings":80}');
+    // The 80% is against paying monthly: the tagline names that price.
+    expect(text).toContain('"perMonth":"$7.97","monthly":"$39.99"');
     expect(text).toContain('components.proBanner.promoTagline');
     expect(banner.querySelector('.pro-banner-cta')?.getAttribute('href')).toBe('/pro#pricing');
   });

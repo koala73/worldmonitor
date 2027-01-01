@@ -42,6 +42,7 @@ import { jsonResponse } from '../_json-response.js';
 import { getOperatorKeys, keyFingerprint, sha256Hex, timingSafeIncludes, verifyPkceS256 } from '../_crypto.js';
 // @ts-expect-error — JS module, no declaration file
 import { isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
+import { oauthRateLimitHeaders } from './_rate-limit-headers.js';
 import { validateProMcpToken } from '../../server/_shared/pro-mcp-token';
 import { exchangeEmaAssertion, resolveEmaWorkspace } from '../../server/_shared/ema-convex';
 import { CLAUDE_MCP_CLIENT_ID, EMA_SETUP_SCOPE, EMA_SETUP_TOKEN_PREFIX } from '../../shared/ema-issuer.js';
@@ -287,7 +288,7 @@ async function rawRedisPipeline(commands: PipelineCommand[]): Promise<PipelineRe
   try {
     const resp = await fetch(`${url}/pipeline`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-edge/1.0' },
       body: JSON.stringify(commands),
       signal: AbortSignal.timeout(3_000),
     });
@@ -308,7 +309,7 @@ async function rawRedisGetDel(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/getdel/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -327,7 +328,7 @@ async function rawRedisGet(key: string): Promise<unknown | null> {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error('Redis not configured');
   const resp = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'worldmonitor-edge/1.0' },
     signal: AbortSignal.timeout(3_000),
   });
   if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
@@ -1445,9 +1446,14 @@ async function applyRateLimit(
     if (!result.success) {
       return {
         kind: 'limited',
-        response: jsonResp(
+        response: jsonResponse(
           { error: 'rate_limit_exceeded', error_description: 'Too many token requests. Try again later.' },
           429,
+          {
+            ...getPublicCorsHeaders('POST, OPTIONS'),
+            ...NO_STORE,
+            ...oauthRateLimitHeaders(result),
+          },
         ),
       };
     }

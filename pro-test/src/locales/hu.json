@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 USD / hó",
-    "priceAnnual": "359,99 USD / év",
-    "annualSavingsNote": "3 hónap ingyenes"
+    "priceAnnual": "{{price}} USD / év"
   },
   "proShowcase": {
     "proTier": "PRO SZINT",
@@ -240,6 +239,16 @@
     "ogDescription": "Kérdezd meg, iratkozz fel, fejlessz tovább. WM Analyst chat, mesterséges intelligencia alapú összefoglaló az ütemezésed szerint (napi, naponta kétszer vagy hetente), egyéni widget builder és MCP Claude/GPT-hez — összes élő szolgáltatás egyetlen fiókban."
   },
   "pricing": {
+    "review": {
+      "title": "Csomag áttekintése",
+      "compare": "Csomagok összehasonlítása",
+      "unavailable": "Ez a csomag vagy számlázási időszak nem érhető el. A folytatáshoz válasszon csomagot.",
+      "billing": "Számlázási időszak",
+      "included": "A csomag tartalma",
+      "continue": "Tovább a fizetéshez",
+      "total": "Fizetés előtt ellenőrizze az adókat, a kedvezményeket és a végösszeget.",
+      "renewal": "Az előfizetés automatikusan megújul."
+    },
     "suffixForever": "örökre",
     "suffixTailored": "Önre szabva",
     "suffixPerMonth": "/hó",
@@ -250,7 +259,9 @@
     "headerSubtitle": "A valós idejű monitoringtól a teljes hírszerzési infrastruktúráig. Válassza ki a küldetéséhez illő szintet.",
     "billingMonthly": "Havi",
     "billingAnnual": "Éves",
-    "saveAnnual": "25% megtakarítás",
+    "copyPlanLink": "Csomaglink másolása",
+    "linkCopied": "Link másolva",
+    "saveAnnual": "{{percent}}% megtakarítás",
     "mostPopular": "Legnépszerűbb",
     "promoCodeNote": "Van promóciós kódja? Adja meg fizetéskor.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "Építőknek és AI ágenseknek",
       "title": "Hogyan építhetek rá a World Monitor-ra a saját stack-ből?",
-      "sub": "A térképen minden elem API is. Csatornázza az MCP-n keresztül Claude-ba {{mcpTools}} élő eszközzel, hívja meg a REST-végpontokat bárhonnan, vagy telepítsen natív klienst Python, Ruby, Go vagy JavaScript számára — a kód élő adatokkal kutat a képzési adatok memóriái helyett. Egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott MCP-hívást kap. A Pro megemeli a korlátot és feloldja az élő adatos eszközöket, ${{proMonthlyPrice}}/hó-tól.",
+      "sub": "A Claude {{mcpTools}} MCP-eszközhöz kapcsolódhat. Saját kutatáshoz a Pro, ügyfeleknek vagy munkáltatónak végzett munkához a Pro Business csomagot válaszd. Egy ingyenes fiók naponta legfeljebb 5 gyorsítótárazott MCP-hívást kap. A Pro megemeli a korlátot és feloldja az élő adatos eszközöket, ${{proMonthlyPrice}}/hó-tól.",
       "b1": "{{mcpTools}} MCP-eszköz — kockázati pontszámok, szűk keresztmetszetek, konfliktusok, piacok, rövid helyzet­jelentések",
       "b2": "Dokumentált REST API — egy OpenAPI 3.1 specifikáció, egy kulcs",
       "b3": "Hivatalos SDK-k az npm-en, PyPI-n, RubyGemsen és Go-n — zéró függőség, MCP-első",
@@ -579,7 +590,7 @@
       "termQuery": "Romlanak-e a vörös-tengeri kitettségünk ezekben a héten?",
       "termAnswer": "Az átmeneti számok csökkennek heti összehasonlítással; háborús kockázati szint megemelkedett; két sűrűség-anomália az utolsó 48 órában.",
       "termDocs": "Lásd a teljes eszközreferenciát →",
-      "promise": "Egy kulcs. MCP eszközök. Egy teljes REST API. Nyelvspecifikus kliensek.",
+      "promise": "A REST- és SDK-hívásokhoz szükséges API-kulcsok az API Starter csomagtól érhetők el.",
       "resources": {
         "title": "Válassza ki a belépési pontot",
         "briefing": "Ágens briefing",
@@ -607,7 +618,6 @@
       "proF4": "MCP-hozzáférés Claude, ChatGPT és AI-kliensekhez (50 élő hívás/nap) + 2 asztali kulcs",
       "proF5": "Egyéni widgetépítő saját panelek készítéséhez",
       "cta": "Tekintsd meg a csomagokat és árakat",
-      "note": "Már $39,99/hó · 3 hónap ingyenes éves számlázás esetén",
       "disclaimer": "A World Monitor kizárólag tájékoztatási célokat szolgál, és nem minősül pénzügyi, befektetési, jogi vagy biztonsági tanácsadásnak. Ellenőrizze a látottakat, és kérje megfelelő képesítéssel rendelkező szakember tanácsát, mielőtt olyan döntést hoz, amelynél egy hiba veszteséget vagy kárt okozhat."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Figyelt források"
+  },
+  "heroPreview": {
+    "tablistLabel": "Megfigyelési intelligencia doménjeinek előnézete",
+    "tabAll": "Összes jel",
+    "tabMarkets": "Piacok & Gazdaság",
+    "tabGeo": "Geopolitika",
+    "tabCyber": "Kibernetika & Infrastruktúra",
+    "analystTag": "Elemzői csevegés",
+    "digestsTag": "Rövid jelentések & Figyelmeztetések",
+    "mapBadge": "Világ",
+    "mapAriaLabel": "Globális, több domént érintő jeltérkép, amely részvényeket, makroadatokat, geopolitikát és kibervédelmi infrastruktúrát ölel fel",
+    "legendMacro": "Gazdaság",
+    "legendGeo": "Geopolitika",
+    "legendCyber": "Kiberbiztonság",
+    "allPrompt": "Hogyan árazódnak be a kamatlábak és az ázsiai ellátási láncok a félvezetőkbe?",
+    "allTag": "Domaineken átívelő",
+    "allVerdictLabel": "Konstruktív",
+    "allVerdict": "A kamatcsökkentés támogatja a félvezetőket; az APAC tengeri kockázat stabil",
+    "marketsPrompt": "Mely globális részvények ígérik a legnagyobb emelkedési potenciált a kamatok csökkentésekor?",
+    "marketsTag": "Részvények és kamatlábak",
+    "marketsVerdictLabel": "Pozitív",
+    "marketsVerdict": "Az amerikai és EU tech előrejelzésreviziókat vezet a 10Y 11 bps-sel csökkenésének közepette",
+    "geoPrompt": "Hol tolódnak el a tengeri és határkockázatok ezen a héten?",
+    "geoTag": "Tengeri és kockázatok",
+    "geoVerdictLabel": "Figyelés",
+    "geoVerdict": "Vörös-tengeri eltérítések stabilak; Dél-kínai-tengeri járőrzések 12%-kal nőttek",
+    "cyberPrompt": "Vannak-e kritikus fenyegetések az EU energiáját vagy felhő infrastruktúráját célzó támadások?",
+    "cyberTag": "Kibervédelem és kábelek",
+    "cyberVerdictLabel": "Figyelmeztetés",
+    "cyberVerdict": "2 aktív ICS-javítás jelzett; tengeri kábel útvonalak normális",
+    "kpiSemis": "Félvezetők",
+    "kpiYield": "10 éves államkötvény",
+    "kpiCorridor": "Ellátási folyosó",
+    "kpiTechUpside": "Elemzői felfelé potenciál",
+    "kpiUsCpi": "Amerikai infláció",
+    "kpiMarketBreadth": "Piaci szélességi index",
+    "kpiRedSea": "Vörös-tengeri tranzit",
+    "kpiIncidents": "Folyosó incidensek",
+    "kpiTaiwanRisk": "Taiwani kockázat",
+    "kpiCriticalCves": "Kritikus CVE-k",
+    "kpiSubseaCables": "Tengeri kábelek",
+    "kpiCloudUptime": "EU hálózati állapot",
+    "sourced": "Forrásból",
+    "briefBadge": "07:00 Briefing",
+    "briefTitle": "A figyelési listához rangsorolva",
+    "briefDaily": "Napi",
+    "briefMarkets": "Félvezetők vezet az alacsonyabb CPI-vel; NVDA cél megemelve",
+    "briefMacro": "ECB tartja; swap görbe június csökkentést áraz",
+    "briefCyber": "Kritikus ICS-figyelmeztetés az EU energiahálózatain",
+    "customWidgets": "Egyéni panelek",
+    "oneApiKey": "Egy kulcs"
   }
 }

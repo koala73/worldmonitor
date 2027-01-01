@@ -19,6 +19,7 @@ vi.mock('@/services/team-dashboards-store', async (importOriginal) => ({
 
 beforeAll(initTestI18n);
 afterEach(() => {
+  vi.unstubAllGlobals();
   localStorage.clear();
   __resetTabSyncForTests();
   document.querySelectorAll('.toast-notification').forEach((el) => el.remove());
@@ -54,7 +55,9 @@ describe('PanelLayoutManager tab sync host', () => {
         return method<() => string[]>('panelOrderForSync').call(this);
       },
     };
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    // happy-dom's localStorage does not route through Storage.prototype, so a spy there sees nothing.
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: setItem });
 
     const captured = method<() => TabsState | null>('captureTabsForSync').call(self)!;
 
@@ -195,6 +198,7 @@ describe('PanelLayoutManager tab sync host', () => {
     prepareTabSyncSignIn('user_1', false); // auth settled on user_1, sync off
     const self = {
       tabsState: { activeTabId: 'tab-a1-b1', tabs: [tab('tab-a1-b1', 'Main', false), tab('tab-a2-b2', 'Energy', true)] } as TabsState,
+      adoptStoredTabs: vi.fn(),
       panelTabBar: { refresh: vi.fn() },
       updateTabCapLock: vi.fn(),
     };
@@ -214,6 +218,7 @@ describe('PanelLayoutManager tab sync host', () => {
     }));
     const self = {
       tabsState: { activeTabId: 'tab-a1-b1', tabs: [tab('tab-a1-b1', 'Main', false), tab('tab-a2-b2', 'Energy', true)] } as TabsState,
+      adoptStoredTabs: vi.fn(),
       panelTabBar: { refresh: vi.fn() },
       updateTabCapLock: vi.fn(),
     };
@@ -254,6 +259,7 @@ describe('PanelLayoutManager tab sync host', () => {
       tabsState: { activeTabId: 'tab-a1-b1', tabs: [original] } as TabsState,
       ctx: { map: null, isDestroyed: false },
       panelTabBar: { refresh: vi.fn() },
+      adoptStoredTabs: () => {},
       captureCurrentTabState: () => ({ snapshot: { panelSettings: original.panelSettings, panelOrder: ['markets'], bottomSet: [] }, persisted: true }),
       activeTab(): PanelTab | undefined { return this.tabsState.tabs.find((t) => t.id === this.tabsState.activeTabId); },
     };

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 import { renderDigestEmailHtml, injectBriefCta } from '../scripts/lib/digest-email-html.mjs';
+import { buildDigestDeliveryPlan } from '../scripts/lib/digest-delivery-plan.mjs';
 import { injectEmailSummary } from '../scripts/lib/email-summary-html.mjs';
 import { subjectForBrief } from '../scripts/lib/digest-orchestration-helpers.mjs';
 import { buildDigestWebhookPayload } from '../scripts/lib/digest-corroboration.mjs';
@@ -33,6 +34,25 @@ describe('localized email chrome', () => {
     for (const label of ['Executive Summary', 'Signals to watch:', 'Open Dashboard', 'November 17, 2026', 'Open your WorldMonitor Brief →']) {
       assert.ok(en.includes(label), label);
     }
+  });
+
+  it('marks a story and a thread left in English, and nothing else', () => {
+    const [localizedOne, englishTwo] = buildDigestDeliveryPlan({
+      briefStories: [{}, {}], rawStories: [],
+      localizedBriefStories: [
+        { headline: 'عنوان', threatLevel: 'high', description: 'وصف' },
+        { headline: 'Port shut.', threatLevel: 'high', description: 'U.S. officials said so.', lang: 'en' },
+      ],
+    }).formatterStories;
+    assert.equal('lang' in localizedOne, false);
+    const mixed = { lead: 'ملخص', threads: [{ tag: 'طاقة', teaser: 'نفط' }, { tag: 'Energy', teaser: 'Oil.', lang: 'en' }], signals: [] };
+    const render = (lang) => renderDigestEmailHtml({ stories: [localizedOne, englishTwo], nowMs: NOW, synthesis: mixed, lang }).html;
+    const ar = render('ar');
+    assert.equal(ar.match(/lang="en" dir="ltr"/g).length, 2);
+    assert.match(ar, /<div lang="en" dir="ltr"><span[^>]*>Port shut\.<\/span><div[^>]*>U\.S\. officials said so\.<\/div><\/div>/);
+    assert.match(ar, /<div lang="en" dir="ltr"[^>]*><b[^>]*>Energy<\/b> — Oil\.<\/div>/);
+    assert.equal(render('fr').match(/<div lang="en"[ >]/g).length, 2);
+    assert.equal(render('fr').includes('dir="ltr"'), false);
   });
 
   it('localizes story phase and coverage labels, English unchanged', () => {

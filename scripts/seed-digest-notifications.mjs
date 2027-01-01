@@ -113,15 +113,20 @@ import {
   countPublisherFamilies,
 } from '../shared/publisher-families.js';
 import {
+  createStoryDescriptionMemo,
   enrichBriefEnvelopeWithLLM,
   generateDigestProse,
   generateDigestProsePublic,
   greetingBucket,
   leadGroundsAgainstStory,
+  mapLimit,
+  memoizeSuccessfulCalls,
 } from './lib/brief-llm.mjs';
+import { createKeyedTurns } from './lib/keyed-turns.mjs';
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
 import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
+  isSynthesisStale,
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
 } from './lib/brief-synthesis-reuse.mjs';
@@ -137,14 +142,15 @@ import { writeReplayLog } from './lib/brief-dedup-replay-log.mjs';
 import { readStoryTracksChunked } from './lib/story-track-batch-reader.mjs';
 import {
   aggregateResults as aggregateDeliveredResults,
-  writeDeliveredEntry,
+  buildDeliveredCommand,
+  writeDeliveredCommands,
 } from './lib/digest-delivered-log.mjs';
 import { readCooldownConfig } from './lib/digest-cooldown-config.mjs';
 import { evaluateCooldown } from './lib/digest-cooldown-decision.mjs';
 import { emitCooldownShadowLog } from './lib/digest-cooldown-shadow-log.mjs';
 import { buildDigestDeliveryPlan } from './lib/digest-delivery-plan.mjs';
 import { selectDigestChannelContent } from './lib/digest-channel-content.mjs';
-import { BRIEF_REDIS_TIMEOUT_MS, briefL10nEnvOverrideWarning, briefL10nTarget, fetchBriefL10nConfig, localizeBrief, readBriefL10nConfig, storeBrief } from './lib/brief-l10n.mjs';
+import { BRIEF_REDIS_TIMEOUT_MS, briefL10nEnvOverrideWarning, briefL10nOutcome, briefL10nTarget, fetchBriefL10nConfig, localizeBrief, readBriefL10nConfig, storeBrief } from './lib/brief-l10n.mjs';
 import { isRtlLanguage } from '../shared/ui-languages.js';
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
@@ -168,6 +174,7 @@ import {
   parseLastSentAtRaw,
   prefetchCooldownRowsFailOpen,
   prefetchLastSentAndAccess as prefetchLastSentAndAccessBatch,
+  resolveUncachedAccess,
 } from './lib/digest-redis-batch.mjs';
 
 const EPHEMERAL_LIVE_LOG_TITLE_SAMPLE_LIMIT = 5;
@@ -269,6 +276,9 @@ let briefL10nBudgetSkipped = 0;
 function briefL10nPassBudgetLeft() {
   return briefL10nSpentMs < briefL10nConfig.passBudgetMs;
 }
+// Users translate in turn: they share the pass budget, and readers of one
+// language share cached story text, so only the first pays for a story.
+const briefL10nInTurn = createKeyedTurns();
 // One read of the Convex switch per run (the cron is one process per tick);
 // both compose passes share it.
 let briefL10nConfigLoad = null;
@@ -338,23 +348,10 @@ function normalizeForDescriptionEquality(s) {
   return String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/**
- * POST one story to the analyst whyMatters endpoint. Returns the
- * string on success, null on any failure (auth, non-200, parse error,
- * timeout, missing value). The cron's `generateWhyMatters` is
- * responsible for falling through to the direct-Gemini path on null.
- *
- * Ground-truth signal: logs `source` (cache|analyst|gemini) and
- * `producedBy` (analyst|gemini|null) at the call site so the cron's
- * log stream has a forensic trail of which path actually produced each
- * story's whyMatters — needed for shadow-diff review and for the
- * "stop writing v2" decision once analyst coverage is proven.
- * (See feedback_gate_on_ground_truth_not_configured_state.md.)
- */
-async function callAnalystWhyMatters(story) {
-  if (!ANALYST_RELAY_SECRET) return null;
-  // Forward a trimmed story payload so the endpoint only sees the
-  // fields it validates. `description` is NEW for prompt-v2 — when
+// The trimmed story payload the endpoint validates. It is the whole request
+// body, so it is also the per-run memo key below.
+function analystWhyMattersPayload(story) {
+  // `description` is NEW for prompt-v2 — when
   // upstream has a real one (falls back to headline via
   // shared/brief-filter.js:134), it gives the LLM a grounded sentence
   // beyond the headline. Skip when it equals the headline (no signal).
@@ -377,6 +374,24 @@ async function callAnalystWhyMatters(story) {
   ) {
     payload.description = story.description;
   }
+  return payload;
+}
+
+/**
+ * POST one story to the analyst whyMatters endpoint. Returns the
+ * string on success, null on any failure (auth, non-200, parse error,
+ * timeout, missing value). The cron's `generateWhyMatters` is
+ * responsible for falling through to the direct-Gemini path on null.
+ *
+ * Ground-truth signal: logs `source` (cache|analyst|gemini) and
+ * `producedBy` (analyst|gemini|null) at the call site so the cron's
+ * log stream has a forensic trail of which path actually produced each
+ * story's whyMatters — needed for shadow-diff review and for the
+ * "stop writing v2" decision once analyst coverage is proven.
+ * (See feedback_gate_on_ground_truth_not_configured_state.md.)
+ */
+async function postAnalystWhyMatters(payload) {
+  if (!ANALYST_RELAY_SECRET) return null;
   try {
     const resp = await fetch(BRIEF_WHY_MATTERS_ENDPOINT_URL, {
       method: 'POST',
@@ -417,6 +432,17 @@ async function callAnalystWhyMatters(story) {
   }
 }
 
+// Every recipient whose brief carries a story sends the same payload, so one
+// run shares one endpoint call per distinct payload (see memoizeSuccessfulCalls).
+const postAnalystWhyMattersOncePerPayload = memoizeSuccessfulCalls(
+  postAnalystWhyMatters,
+  (payload) => JSON.stringify(payload),
+);
+
+function callAnalystWhyMatters(story) {
+  return postAnalystWhyMattersOncePerPayload(analystWhyMattersPayload(story));
+}
+
 // Personalised digest prose carries the user's profile and greeting, so it
 // honours that user's AI routing policy (docs/internal/ai-routing-policy.md).
 // Story-level calls (why-matters, descriptions) use shared story content only.
@@ -440,30 +466,27 @@ const briefLlmDeps = {
 
 // ── Redis helpers ──────────────────────────────────────────────────────────────
 
-/**
- * #4917: read the user's most recent stored brief envelope via the
- * latest-pointer, plus the time its prose was synthesized (carried on the
- * pointer; absent on pointers written before #9758). Returns null on any
- * miss/parse failure — callers treat null as "no prior envelope" and pay a
- * fresh synthesis.
- *
- * @returns {Promise<{ envelope: object; synthesizedAt: number|undefined } | null>}
- */
-async function fetchLatestBriefEnvelope(userId) {
+async function fetchNonDueSynthesisReuse(userId, { nowMs, maxAgeMs, currentStories }) {
+  const miss = { reuse: false, reason: 'no_prior_envelope' };
+  let envelope;
+  let priorSynthesizedAt;
   try {
     const rawPtr = await upstashRest('GET', `brief:latest:${userId}`);
-    if (typeof rawPtr !== 'string' || rawPtr.length === 0) return null;
+    if (typeof rawPtr !== 'string' || rawPtr.length === 0) return miss;
     const ptr = JSON.parse(rawPtr);
-    if (!ptr || typeof ptr.issueSlot !== 'string' || ptr.issueSlot.length === 0) return null;
+    if (!ptr || typeof ptr.issueSlot !== 'string' || ptr.issueSlot.length === 0) return miss;
+    // A stale pointer rules out reuse. Legacy pointers still need the envelope's issuedAt.
+    priorSynthesizedAt = ptr.synthesizedAt;
+    if (Number.isFinite(priorSynthesizedAt) && isSynthesisStale(nowMs - priorSynthesizedAt, maxAgeMs)) {
+      return { reuse: false, reason: 'stale' };
+    }
     const rawEnv = await upstashRest('GET', `brief:${userId}:${ptr.issueSlot}`);
-    if (typeof rawEnv !== 'string' || rawEnv.length === 0) return null;
-    return {
-      envelope: JSON.parse(rawEnv),
-      synthesizedAt: Number.isFinite(ptr.synthesizedAt) ? ptr.synthesizedAt : undefined,
-    };
+    if (typeof rawEnv !== 'string' || rawEnv.length === 0) return miss;
+    envelope = JSON.parse(rawEnv);
   } catch {
-    return null;
+    return miss;
   }
+  return resolveNonDueSynthesisReuse(envelope, { nowMs, maxAgeMs, currentStories, priorSynthesizedAt });
 }
 
 async function upstashRest(...args) {
@@ -516,6 +539,7 @@ async function writeDigestLastRunMeta({
   status = 'ok',
   sentCount = 0,
   errorReason = null,
+  ownershipMissingRules = 0,
 }) {
   const run = {
     fetchedAt: finishedAtMs,
@@ -526,6 +550,9 @@ async function writeDigestLastRunMeta({
     durationMs: Math.max(0, finishedAtMs - startedAtMs),
   };
   if (errorReason) run.errorReason = compactDigestLastRunReason(errorReason);
+  // Rules that named a legacy channel without ownership proof. Only the owner
+  // can repair it by reconnecting, so it is reported here and never fails the run.
+  if (ownershipMissingRules > 0) run.ownershipMissingRules = ownershipMissingRules;
 
   try {
     const result = await upstashPipeline([
@@ -629,11 +656,19 @@ async function buildSynthesisCtx(rule, nowMs, prefsResult) {
   return { profile, greeting };
 }
 
-function isDue(rule, lastSentAt) {
-  const nowMs = Date.now();
+/**
+ * The due hour is the hour the run started in. A run can cross into the next
+ * hour; reading the clock per rule skipped every user reached after that, and
+ * no later tick matched their hour. The compose and send passes must use the
+ * same runStartMs, or they disagree on who is due.
+ *
+ * The interval stays on the wall clock. lastSentAt is already a run start, so
+ * start-to-start can fall under 23 h on the day clocks go forward.
+ */
+function isDue(rule, lastSentAt, runStartMs) {
   const tz = rule.digestTimezone ?? 'UTC';
   const primaryHour = rule.digestHour ?? 8;
-  const localHour = toLocalHour(nowMs, tz);
+  const localHour = toLocalHour(runStartMs, tz);
   const hourMatches = rule.digestMode === 'twice_daily'
     ? localHour === primaryHour || localHour === (primaryHour + 12) % 24
     : localHour === primaryHour;
@@ -644,7 +679,7 @@ function isDue(rule, lastSentAt) {
     : rule.digestMode === 'twice_daily' ? 11 * 3600000
     : rule.digestMode === 'weekly'      ? 6.5 * 24 * 3600000
     : 0;
-  return (nowMs - lastSentAt) >= minIntervalMs;
+  return (Date.now() - lastSentAt) >= minIntervalMs;
 }
 
 // ── Story helpers ─────────────────────────────────────────────────────────────
@@ -1179,6 +1214,9 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
 
   // RTL channels: keep the Latin source list's brackets and commas in order (U+2068 FSI … U+2069 PDI).
   const isolate = (text) => (isRtlLanguage(lang) ? `\u2068${text}\u2069` : text);
+  // A story the brief left in English reads left to right (U+2066 LRI … U+2069 PDI).
+  const inEnglish = (item) => item.lang === 'en' && lang !== 'en';
+  const ltr = (item, text) => (inEnglish(item) && isRtlLanguage(lang) ? `\u2066${text}\u2069` : text);
   const lines = [esc(briefT(lang, 'digest.header', { date: dateStr })), ''];
 
   const buckets = { critical: [], high: [], medium: [] };
@@ -1198,13 +1236,13 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
         ? ` ${isolate(`[${item.sources.slice(0, 3).join(', ')}${item.sources.length > 3 ? ` +${item.sources.length - 3}` : ''}]`)}`
         : '';
       const coverage = digestCoverageText(item, lang);
-      lines.push(`  \u2022 ${formatDigestItemTitle(stripSourceSuffix(item.title), item.link, target)}${esc(src)}${coverage ? esc(` \u00b7 ${coverage}`) : ''}`);
+      lines.push(`  \u2022 ${ltr(item, formatDigestItemTitle(stripSourceSuffix(item.title), item.link, target))}${esc(src)}${coverage ? esc(` \u00b7 ${coverage}`) : ''}`);
       // Append the RSS description as a short context line when upstream
       // persisted one. Truncated at a word boundary to ~200 chars to keep
       // the plain-text email terse. Empty \u2192 no context line (R6).
       if (typeof item.description === 'string' && item.description.length > 0) {
-        const trimmed = truncateForDisplay(item.description, 200, lang);
-        lines.push(`    ${esc(trimmed)}`);
+        const trimmed = truncateForDisplay(item.description, 200, inEnglish(item) ? 'en' : lang);
+        lines.push(`    ${ltr(item, esc(trimmed))}`);
       }
     }
     if (items.length > limit) lines.push(esc(`  ${briefT(lang, 'digest.andMore', { n: items.length - limit })}`));
@@ -1235,7 +1273,8 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
 
 // ── Channel deactivation ──────────────────────────────────────────────────────
 
-async function deactivateChannel(userId, channelType) {
+// `channel` is the link the refused send used, so a link made since then stays on.
+async function deactivateChannel(userId, channelType, channel) {
   try {
     const res = await fetch(`${CONVEX_SITE_URL}/relay/deactivate`, {
       method: 'POST',
@@ -1244,7 +1283,7 @@ async function deactivateChannel(userId, channelType) {
         Authorization: `Bearer ${RELAY_SECRET}`,
         'User-Agent': 'worldmonitor-digest/1.0',
       },
-      body: JSON.stringify({ userId, channelType }),
+      body: JSON.stringify({ userId, channelType, channelId: channel?._id, linkedAt: channel?.linkedAt }),
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {
@@ -1261,9 +1300,16 @@ const TELEGRAM_MAX_LEN = 4096;
 
 function sanitizeTelegramHtml(html) {
   let out = html.replace(/<[^>]*$/, '');
-  for (const tag of ['b', 'i', 'u', 's', 'code', 'pre']) {
-    const opens = (out.match(new RegExp(`<${tag}>`, 'g')) || []).length;
-    const closes = (out.match(new RegExp(`</${tag}>`, 'g')) || []).length;
+  for (const [tag, openRe, closeRe] of [
+    ['b', /<b>/g, /<\/b>/g],
+    ['i', /<i>/g, /<\/i>/g],
+    ['u', /<u>/g, /<\/u>/g],
+    ['s', /<s>/g, /<\/s>/g],
+    ['code', /<code>/g, /<\/code>/g],
+    ['pre', /<pre>/g, /<\/pre>/g],
+  ]) {
+    const opens = (out.match(openRe) || []).length;
+    const closes = (out.match(closeRe) || []).length;
     for (let i = closes; i < opens; i++) out += `</${tag}>`;
   }
   // Digest titles are <a href> links (#9214); a cut inside one must close it.
@@ -1325,7 +1371,7 @@ async function sendTelegramBriefCarousel(userId, chatId, caption, magazineUrl) {
   }
 }
 
-async function sendTelegram(userId, chatId, text) {
+async function sendTelegram(userId, chatId, text, channel) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[digest] Telegram: TELEGRAM_BOT_TOKEN not set, skipping');
     return false;
@@ -1348,7 +1394,7 @@ async function sendTelegram(userId, chatId, text) {
     );
     if (res.status === 403) {
       console.warn(`[digest] Telegram 403 for ${userId}, deactivating`);
-      await deactivateChannel(userId, 'telegram');
+      await deactivateChannel(userId, 'telegram', channel);
       return false;
     } else if (!res.ok) {
       const body = await res.text().catch(() => '');
@@ -1578,7 +1624,8 @@ async function sendNotion(userId, document, channel) {
     userAgent: 'worldmonitor-digest/1.0',
     deliveryErrorClass,
   });
-  if (result.skipped) return false;
+  // null: the connection changed mid-delivery, so nothing was attempted.
+  if (result.skipped) return null;
   return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
 }
 
@@ -1670,13 +1717,14 @@ async function cacheRelayValue(key, value, ttlSeconds) {
   }
 }
 
-async function getUserDigestAccessRecord(userId) {
+// `skipCache`: the prefetch MGET already showed Redis cannot answer.
+async function getUserDigestAccessRecord(userId, { skipCache = false } = {}) {
   if (runDigestAccessCache.has(userId)) {
     return runDigestAccessCache.get(userId);
   }
   const tierKey = `relay:entitlement:${userId}`;
   const trialKey = `relay:digest-trial:${userId}`;
-  try {
+  if (!skipCache) try {
     const [tierRes, trialRes] = await Promise.allSettled([
       upstashRest('GET', tierKey),
       upstashRest('GET', trialKey),
@@ -1817,6 +1865,12 @@ function buildChannelBodies(storyLists, aiSummary, magazineUrl, lang = 'en', tri
 
 // ── Brief composition (runs once per cron tick, before digest loop) ─────────
 
+// A user's compose is mostly waiting on Redis, Convex and the LLM. Work shared
+// between users (pool builds, public prose, story prose, translations) still
+// runs one at a time, see createKeyedTurns. Two saves about half the pass while
+// adding little to the providers' peak load.
+const BRIEF_COMPOSE_CONCURRENCY = 2;
+
 function prefetchLastSentAndAccess(groupedRules) {
   return prefetchLastSentAndAccessBatch(groupedRules, {
     mgetStrings: mgetStringsRaw,
@@ -1841,10 +1895,10 @@ function prefetchLastSentAndAccess(groupedRules) {
  *
  * @param {unknown[]} rules
  * @param {number} nowMs
- * @param {{ deadlineMs?: number }} [opts] stop starting new users at this wall-clock time
+ * @param {{ deadlineMs?: number; digestFor?: ReturnType<typeof createDigestMemo>; describeStory?: ReturnType<typeof createStoryDescriptionMemo> }} [opts]
  * @returns {Promise<{ briefByUser: Map<string, object>; composeSuccess: number; composeFailed: number }>}
  */
-async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor } = {}) {
+async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: sharedDigestFor, describeStory } = {}) {
   const briefByUser = new Map();
   // Missing secret without explicit operator-disable = misconfigured
   // rollout. Count it as a compose failure so the end-of-run exit
@@ -1897,12 +1951,19 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
   // chunked MGET before annotating; both compose and send read from the
   // same runLastSentCache / runDigestAccessCache so they stay in sync.
   const groupedRules = [...groupEligibleRulesByUser(rules)];
-  await prefetchLastSentAndAccess(groupedRules);
+  const accessMisses = await prefetchLastSentAndAccess(groupedRules);
+  // The 900 s access cache does not outlive the 30 min cron gap, so most users
+  // need a Convex lookup. Do those a few at a time before the serial loop.
+  const unknownAccess = await resolveUncachedAccess(groupedRules, {
+    accessCache: runDigestAccessCache,
+    accessMisses,
+    lookup: getUserDigestAccessRecord,
+  });
 
   const annotatedByUser = new Map();
   for (const [userId, candidates] of groupedRules) {
     const allBriefOnly = candidates.every((r) => r.briefOnly);
-    if (!allBriefOnly) {
+    if (!allBriefOnly && !unknownAccess.has(userId)) {
       // Skip only a KNOWN ineligible account (free, or an ended trial) so an
       // expired trial's leftover daily rule stops spending LLM compose. An
       // unknown tier (entitlement outage) still composes, as before the
@@ -1916,7 +1977,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
     for (const rule of candidates) {
       // Brief-only rules are never sent, so they have no last-sent record.
       const lastSentAt = rule.briefOnly ? null : await getLastSentAt(rule);
-      annotated.push({ rule, lastSentAt, due: briefCandidateDue(rule, lastSentAt, isDue) });
+      annotated.push({ rule, lastSentAt, due: briefCandidateDue(rule, lastSentAt, (r, last) => isDue(r, last, nowMs)) });
     }
     annotatedByUser.set(userId, annotated);
   }
@@ -1924,15 +1985,15 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
   let composeSuccess = 0;
   let composeFailed = 0;
   let composeDeferred = 0;
-  for (const [userId, annotated] of annotatedByUser) {
+  await mapLimit([...annotatedByUser], BRIEF_COMPOSE_CONCURRENCY, async ([userId, annotated]) => {
     // A bounded pass (the default-brief pass) stops starting new users at its
     // deadline; the rest are composed on a later tick.
     if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
       composeDeferred++;
-      continue;
+      return;
     }
     try {
-      const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs);
+      const hit = await composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory);
       if (hit) {
         briefByUser.set(userId, hit);
         composeSuccess++;
@@ -1945,7 +2006,7 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
         console.warn(`[digest] brief: compose failed for ${userId}:`, err.message);
       }
     }
-  }
+  });
   console.log(
     `[digest] brief: compose_success=${composeSuccess} compose_failed=${composeFailed} ` +
       `deferred=${composeDeferred} total_users=${annotatedByUser.size}`,
@@ -1973,8 +2034,9 @@ async function composeBriefsForRun(rules, nowMs, { deadlineMs, digestFor: shared
  * @param {{ clusters: number; multiSource: number }} insightsNumbers
  * @param {(rule: object) => Promise<unknown[]>} digestFor
  * @param {number} nowMs
+ * @param {(story: object) => Promise<string|null>} [describeStory]
  */
-async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs) {
+async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, digestFor, nowMs, describeStory) {
   // Two-pass walk extracted to a pure helper so it can be unit-tested
   // (A6.l + A6.m). When no candidate has a non-empty pool — OR when
   // every non-empty candidate has its stories filtered out by the
@@ -2077,12 +2139,10 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     // (`winner.due` is preferred by pickWinningCandidateWithPool, so a
     // due candidate with stories is always the winner).
     if (!winner.due && NONDUE_SYNTHESIS_REUSE_MS > 0) {
-      const prior = await fetchLatestBriefEnvelope(userId);
-      const decision = resolveNonDueSynthesisReuse(prior?.envelope ?? null, {
+      const decision = await fetchNonDueSynthesisReuse(userId, {
         nowMs,
         maxAgeMs: NONDUE_SYNTHESIS_REUSE_MS,
         currentStories: synthesisStories,
-        priorSynthesizedAt: prior?.synthesizedAt,
       });
       if (decision.reuse) {
         synthesis = decision.synthesis;
@@ -2307,9 +2367,9 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     }
   }
 
-  // Per-story whyMatters enrichment. The canonical synthesis is
+  // Per-story whyMatters and description enrichment. The canonical synthesis is
   // already spliced into the envelope above; `skipDigestProse: true`
-  // makes this pass fill ONLY per-story rationales and leave
+  // makes this pass fill ONLY per-story fields and leave
   // `envelope.data.digest` untouched. Without the flag,
   // enrichBriefEnvelopeWithLLM re-synthesises the digest prose here
   // (a second, ctx-free generateDigestProse call) and overwrites the
@@ -2320,7 +2380,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   let finalEnvelope = envelope;
   if (BRIEF_LLM_ENABLED) {
     try {
-      const enriched = await enrichBriefEnvelopeWithLLM(envelope, winner.rule, briefLlmDeps, { skipDigestProse: true });
+      const enriched = await enrichBriefEnvelopeWithLLM(envelope, winner.rule, briefLlmDeps, { skipDigestProse: true, describeStory });
       // Defence in depth: re-validate the enriched envelope against
       // the renderer's strict contract before we SETEX it. If
       // enrichment produced a structurally broken shape (bad cache
@@ -2389,7 +2449,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   // failure leaves the user on the English brief.
   let localizedEnvelope = null;
   let localizedSynthesis = null;
-  if (targetLang && BRIEF_LLM_ENABLED) {
+  if (targetLang && BRIEF_LLM_ENABLED) await briefL10nInTurn('translate', async () => {
     if (briefL10nPassBudgetLeft()) {
       const l10nStarted = Date.now();
       // Neither the policy lookup nor the translation may outlive the pass budget.
@@ -2430,8 +2490,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       }
       const st = outcome.stats ?? {};
       console.log(
-        `[digest] brief l10n user=${userId} lang=${targetLang} outcome=${outcome.ok ? 'ok' : 'fallback'}`
-          + ` reason=${outcome.ok ? 'none' : outcome.reason}`
+        `[digest] brief l10n user=${userId} lang=${targetLang} ${briefL10nOutcome(outcome, finalEnvelope.data.stories.length)}`
           + ` shared_ms=${st.sharedMs ?? 0} user_ms=${st.userMs ?? 0}`
           + ` shared_hit=${st.sharedHits ?? 0}/${(st.sharedHits ?? 0) + (st.sharedMisses ?? 0)}`
           + ` user_hit=${st.userHits ?? 0}/${(st.userHits ?? 0) + (st.userMisses ?? 0)}`,
@@ -2439,7 +2498,7 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
     } else {
       briefL10nBudgetSkipped += 1;
     }
-  }
+  });
 
   // Slot (YYYY-MM-DD-HHMM in the user's tz) is what routes the
   // magazine URL + Redis key. Using the same tz the composer used to
@@ -2672,14 +2731,13 @@ async function main() {
   // enter the send loop below (it iterates `rules`), so nothing is delivered;
   // they are composed after deliveries (see the default-brief pass below).
   const briefOnlyRules = buildBriefOnlyRules(briefOnlyUserIds, rules);
-  const runDigestMemo = typeof createDigestMemo === 'function'
-    ? createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS })
-    : null;
-  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(
-    rules,
-    nowMs,
-    runDigestMemo ? { digestFor: runDigestMemo } : undefined,
-  );
+  // Both compose passes share story descriptions, never recipient prose.
+  const composeOptions = typeof createDigestMemo === 'function' ? {
+    digestFor: createDigestMemo(buildDigest, { nowMs, lookbackMs: DIGEST_LOOKBACK_MS }),
+    describeStory: createStoryDescriptionMemo(briefLlmDeps),
+  } : {};
+  const runDigestMemo = composeOptions.digestFor;
+  let { briefByUser, composeSuccess, composeFailed } = await composeBriefsForRun(rules, nowMs, composeOptions);
 
   // Sprint 1 / U2 — option (a) canonical-send mapping. Build a per-user
   // rule index ONCE so each iteration of the send loop can resolve the
@@ -2700,6 +2758,17 @@ async function main() {
 
   let sentCount = 0;
   let sendFailed = 0;
+  // Rules that named a verified channel without ownership proof. That state is
+  // stored user data only the owner can repair, so health records the count
+  // apart from send failures and it never marks or fails a run.
+  let ownershipMissingRules = 0;
+  // Users whose send was delivered or refused this tick, per channel type.
+  // A channel send that returns false is retried on the next tick, so one
+  // destination that keeps refusing (a deleted webhook, a bounced address)
+  // must not mark the run unhealthy. A type that refused several users and
+  // delivered to none is a provider or configuration outage.
+  const channelOutcomes = new Map();
+  const CHANNEL_OUTAGE_MIN_USERS = 3;
   // Sprint 1 / U2 hardening — track which users we've already warned
   // about a compose-miss so each user gets ONE warn per cron tick, not
   // one per rule iteration. See the briefForUser-missing branch below.
@@ -2780,7 +2849,7 @@ async function main() {
       // High #1 — winner-from-due-candidates pre-condition.
       const lastSentAt = await getLastSentAt(rule);
 
-      if (!isDue(rule, lastSentAt)) continue;
+      if (!isDue(rule, lastSentAt, nowMs)) continue;
 
       const deliveryAccess = await getDigestDeliveryAccess(rule.userId, Date.now());
       if (!deliveryAccess.eligible) {
@@ -2797,8 +2866,9 @@ async function main() {
         continue;
       }
 
-      let channels = [];
-      try {
+      const ruleChannelSet = new Set(rule.channels ?? []);
+      if (ruleChannelSet.size === 0) continue;
+      const readChannels = async (startDelivery) => {
         const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
           method: 'POST',
           headers: {
@@ -2806,20 +2876,37 @@ async function main() {
             Authorization: `Bearer ${RELAY_SECRET}`,
             'User-Agent': 'worldmonitor-digest/1.0',
           },
-          body: JSON.stringify({ userId: rule.userId, deliveryChannels: rule.channels ?? [] }),
+          // Omitting deliveryChannels reads the inventory without beginning
+          // another delivery attempt. Both reads enforce suppression.
+          body: JSON.stringify({ userId: rule.userId, deliveryChannels: startDelivery ? rule.channels : undefined }),
           signal: AbortSignal.timeout(10000),
         });
-        if (chRes.ok) channels = await chRes.json();
-      } catch (err) {
-        console.warn(`[digest] Channel fetch failed for ${rule.userId}:`, err.message);
-      }
-
-      const ruleChannelSet = new Set(rule.channels ?? []);
-      const deliverableChannels = channels.filter(ch =>
-        ruleChannelSet.has(ch.channelType) && ch.verified &&
+        if (!chRes.ok) throw new Error(`Channel lookup HTTP ${chRes.status}`);
+        const channels = await chRes.json();
+        if (!Array.isArray(channels)) throw new Error('Invalid channel list');
+        return channels;
+      };
+      const lookupStarted = Date.now();
+      const channels = await readChannels(true);
+      const eligible = ch => ruleChannelSet.has(ch.channelType) && ch.verified;
+      const owned = ch => eligible(ch) &&
         (ch.channelType !== 'email' || ch.emailOwnership === 'verified_account') &&
-        (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback'));
+        (ch.channelType !== 'telegram' || ch.telegramOwnership === 'verified_callback');
+      const deliverableChannels = channels.filter(owned);
+      if (channels.some(ch => ruleChannelSet.has(ch.channelType) && (ch.ownershipMissing || (eligible(ch) && !owned(ch))))) {
+        // Legacy rows from before the 2026-09 ownership rollout. The rollout
+        // forbids backfilling proof, so the owner must reconnect; this is not
+        // a delivery failure. The rule still sends to any owned channel.
+        console.warn('[digest] Verified channel missing ownership proof');
+        ownershipMissingRules++;
+      }
       if (deliverableChannels.length === 0) {
+        // A channel linked after the first read belongs to the next tick.
+        // Never start a second delivery attempt during this comparison.
+        if (channels.length === 0 && (await readChannels(false)).some(ch =>
+          owned(ch) && !(ch.linkedAt >= lookupStarted))) {
+          throw new Error('Channel lookup omitted a verified destination');
+        }
         console.log(`[digest] No deliverable channels for ${rule.userId} — skipping`);
         continue;
       }
@@ -3130,6 +3217,7 @@ async function main() {
       await withDeliveryReports(async () => {
         for (const ch of deliverableChannels) {
           let ok = false;
+          let attempted = true;
           if (ch.channelType === 'telegram' && ch.chatId) {
             // Phase 8: send the 3-image carousel first (best-effort), then
             // the full text. Caption on the carousel is a short teaser —
@@ -3139,7 +3227,7 @@ async function main() {
               const caption = `<b>${escapeDigestText(briefT(channelLang, 'digest.telegramCaption', { date: shortDate }), 'telegram')}</b>\n${escapeDigestText(briefPlural(channelLang, 'digest.threadsOnDesk', formatterStories.length), 'telegram')}`;
               await sendTelegramBriefCarousel(rule.userId, ch.chatId, caption, magazineUrl);
             }
-            ok = await sendTelegram(rule.userId, ch.chatId, telegramText);
+            ok = await sendTelegram(rule.userId, ch.chatId, telegramText, ch);
           } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
             ok = await sendSlack(rule.userId, ch.webhookEnvelope, slackText, ch);
           } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {
@@ -3188,34 +3276,20 @@ async function main() {
             // exactly matches what U4 stamped + U5 evaluated for that
             // (user, rule, tick).
             ok = await sendWebhook(rule.userId, ch.webhookEnvelope, canonicalFormatterStories, briefLead, ch.webhookSecret, ch);
+          } else {
+            attempted = false;
+          }
+          if (attempted && ok !== null) {
+            const outcome = channelOutcomes.get(ch.channelType) ?? { delivered: new Set(), refused: new Set() };
+            (ok ? outcome.delivered : outcome.refused).add(rule.userId);
+            channelOutcomes.set(ch.channelType, outcome);
           }
           if (ok) {
             anyDelivered = true;
-            // Sprint 1 / U4 — record one delivered-log entry per cluster
-            // surfaced in this channel's body. The brief envelope's stories
-            // are the canonical source set (post-cap, post-filter, ⊆ U7
-            // invariant); the formatter shim above maps them into the
-            // raw-shape used by formatDigest, which means the SAME stories
-            // were surfaced to the user.
-            //
-            // Order of operations: send first, write second. If the writer
-            // fails AFTER the channel succeeded, the story is eligible to
-            // re-air on the next tick. We accept that trade-off (extra
-            // edition beats silent suppression of a real delivery
-            // problem) — see digest-delivered-log.mjs's "Failure-mode
-            // trade-off" docblock for the canonical rationale.
-            //
-            // Per-cluster writer is awaited sequentially: under option (a)
-            // we ship ≤12 clusters × ≤5 channels per user, so the
-            // sequential cost is ~bounded at 60 SET commands per user.
-            // Parallelising via Promise.all would add bursty load to the
-            // same Upstash account that's serving the rest of the cron;
-            // sequential is simpler and the latency budget already
-            // tolerates it.
-            // Codex PR #3617 round-4 P2 — iterate cooldownIterableStories
-            // (unified across brief-success + compose-miss). See the
-            // cooldownIterableStories construction above for rationale.
+            // The delivery plan is bounded by the digest pool (DIGEST_MAX_ITEMS).
+            // Flush only this successful channel, including compose-miss stories.
             if (Array.isArray(cooldownIterableStories) && cooldownIterableStories.length > 0) {
+              const commands = [];
               for (const briefStory of cooldownIterableStories) {
                 const clusterId = typeof briefStory?.clusterId === 'string'
                   ? briefStory.clusterId
@@ -3234,64 +3308,37 @@ async function main() {
                   continue;
                 }
                 try {
-                  const writeResult = await writeDeliveredEntry({
+                  commands.push(buildDeliveredCommand({
                     userId: rule.userId,
                     channel: ch.channelType,
-                    ruleId: `${rule.variant ?? 'full'}:${rule.lang ?? 'en'}:${rule.sensitivity ?? 'high'}`,
+                    ruleId: ruleIdComposite,
                     clusterId,
                     sentAt: nowMs,
-                    // Codex PR #3617 P1 — real source count, not the
-                    // 0/1 collapse from BriefStory.source. See the
-                    // sourceCountByClusterId Map construction above the
-                    // U5 cooldown loop for the full rationale.
                     sourceCount: sourceCountByClusterId.get(clusterId) ?? 0,
-                    severity: typeof briefStory?.threatLevel === 'string' ? briefStory.threatLevel : 'unknown',
-                    // Greptile PR #3617 P2 — persist headline so the next
-                    // tick's cooldown evaluator can drive the
-                    // EVOLUTION_NEW_FACT bypass via string-equality
-                    // compare. cooldownIterableStories carries the
-                    // canonical headline in both branches (BriefStory
-                    // shape under brief-success; synthesized from raw
-                    // story.title under compose-miss).
-                    headline: typeof briefStory?.headline === 'string' ? briefStory.headline : '',
-                  });
-                  deliveredLogResults.push(writeResult);
+                    severity: briefStory.threatLevel,
+                    headline: briefStory.headline,
+                  }));
                 } catch (err) {
-                  // writeDeliveredEntry only throws on programmer error
-                  // (empty key components). Network/Upstash failures map
-                  // to {errors: 1} in the tri-state result. A throw here
-                  // means a v4 envelope leaked through with bad fields;
-                  // record as error in the aggregate so it surfaces in
-                  // the summary line below.
                   console.warn(
-                    `[digest] U4 delivered-log: writeDeliveredEntry threw for ` +
+                    `[digest] U4 delivered-log: invalid entry for ` +
                       `user=${rule.userId} channel=${ch.channelType} clusterId=${clusterId}: ${err?.message ?? err}`,
                   );
                   deliveredLogResults.push({ written: 0, conflicts: 0, errors: 1 });
                 }
               }
+              const results = await writeDeliveredCommands(commands);
+              deliveredLogResults.push(...results);
             }
           }
         }
       });
-      // Sprint 1 / U4 summary — one line per user-rule send, not per
-      // (channel, cluster) write. Operators can tail this as a single
-      // line per user. Tri-state counters distinguish:
-      //   - written  = first-time delivered-log entries (cooldown table starts here)
-      //   - conflicts = NX-collide on existing keys (idempotent re-write,
-      //                 happens when the same (channel, rule, cluster)
-      //                 ships twice within the 30d±jitter TTL window —
-      //                 expected for sustained-narrative re-airs)
-      //   - errors   = Upstash transport failure or invariant break —
-      //                next tick re-airs the story to the affected
-      //                channel (see digest-delivered-log.mjs failure-mode
-      //                docblock).
+      // Report all attempted cooldown writes for this user and rule.
       if (deliveredLogResults.length > 0) {
         const aggregate = aggregateDeliveredResults(deliveredLogResults);
         const logFn = aggregate.errors > 0 ? console.warn : console.log;
         logFn(
           `[digest] U4 delivered-log user=${rule.userId} ` +
-            `rule=${rule.variant ?? 'full'}:${rule.lang ?? 'en'}:${rule.sensitivity ?? 'high'} ` +
+            `rule=${ruleIdComposite} ` +
             `written=${aggregate.written} conflicts=${aggregate.conflicts} errors=${aggregate.errors} ` +
             `total=${deliveredLogResults.length}`,
         );
@@ -3453,9 +3500,23 @@ async function main() {
   // for up to BRIEF_ONLY_COMPOSE_BUDGET_MS, and a deploy that stopped the
   // container during it left no heartbeat for a run that had already
   // delivered every digest. The writes at the end of the run replace this one.
-  const sendPhaseRun = sendFailed > 0
-    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: `send_failed:${sendFailed}:sent:${sentCount}` }
-    : { startedAtMs: nowMs, sentCount };
+  const channelOutages = [...channelOutcomes]
+    .filter(([, outcome]) => outcome.delivered.size === 0 && outcome.refused.size >= CHANNEL_OUTAGE_MIN_USERS)
+    .map(([channelType]) => channelType)
+    .sort();
+  if (channelOutages.length > 0) {
+    console.warn(`[digest] channel outage: every attempted send refused for ${channelOutages.join(', ')}`);
+  }
+  const sendErrors = [
+    ...(sendFailed > 0 ? [`send_failed:${sendFailed}:sent:${sentCount}`] : []),
+    ...(channelOutages.length > 0 ? [`channel_outage:${channelOutages.join(',')}`] : []),
+  ];
+  if (ownershipMissingRules > 0) {
+    console.warn(`[digest] ${ownershipMissingRules} rule(s) named a verified channel without ownership proof; the owner must reconnect it`);
+  }
+  const sendPhaseRun = sendErrors.length > 0
+    ? { startedAtMs: nowMs, status: 'error', sentCount, errorReason: sendErrors.join(';'), ownershipMissingRules }
+    : { startedAtMs: nowMs, sentCount, ownershipMissingRules };
   await writeDigestLastRunMeta(sendPhaseRun);
 
   // Default-brief pass: in-app briefs for paid users without a digest rule.
@@ -3469,7 +3530,7 @@ async function main() {
     const composedAtByUser = await fetchBriefComposeTimes(briefOnlyRules.map((r) => r.userId));
     const briefOnly = await composeBriefsForRun(orderBriefOnlyRulesByStaleness(briefOnlyRules, composedAtByUser), nowMs, {
       deadlineMs: Date.now() + BRIEF_ONLY_COMPOSE_BUDGET_MS,
-      ...(runDigestMemo ? { digestFor: runDigestMemo } : {}),
+      ...composeOptions,
     });
     composeSuccess += briefOnly.composeSuccess;
     composeFailed += briefOnly.composeFailed;
@@ -3505,7 +3566,8 @@ async function main() {
       startedAtMs: nowMs,
       status: 'error',
       sentCount,
-      errorReason: `brief_compose_failed:${composeFailed}:success:${composeSuccess}`,
+      errorReason: [...sendErrors, `brief_compose_failed:${composeFailed}:success:${composeSuccess}`].join(';'),
+      ownershipMissingRules,
     });
     // process.exit does not drain in-flight promises — flush fire-and-forget
     // llm_call telemetry first (bounded by the 1.5s fetch timeout).
@@ -3516,18 +3578,18 @@ async function main() {
   // Per-rule send failures. A partial failure is recorded as a SEED_ERROR
   // heartbeat but keeps the run green, since the failed rules are retried
   // on the next tick. A tick where no send succeeded still exits non-zero,
-  // so an Upstash or relay outage keeps Railway red.
-  if (sendFailed > 0) {
+  // so an Upstash, relay or channel-provider outage keeps Railway red.
+  if (sendErrors.length > 0) {
     await writeDigestLastRunMeta(sendPhaseRun);
     if (sentCount === 0) {
-      console.warn(`[digest] send: exiting non-zero — all ${sendFailed} attempted rule(s) failed`);
+      console.warn(`[digest] send: exiting non-zero — nothing sent (${sendPhaseRun.errorReason})`);
       await flushPendingLlmEvents();
       process.exit(1);
     }
     return;
   }
 
-  await writeDigestLastRunMeta({ startedAtMs: nowMs, sentCount });
+  await writeDigestLastRunMeta({ startedAtMs: nowMs, sentCount, ownershipMissingRules });
 }
 
 main().catch(async (err) => {

@@ -1,0 +1,37 @@
+/* Ship-data notice and source credits, bottom-right above the tile attribution,
+   clear of the layer panel on the left. */
+.ais-map-notice {
+  position: absolute;
+  right: 10px;
+  bottom: 30px; /* above the WebGL badge and the tile attribution */
+  z-index: 100;
+  max-width: min(440px, calc(100% - 20px));
+  padding: 4px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.35;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+.ais-map-notice p { margin: 0; }
+.ais-map-notice-gap { color: var(--text); }
+.ais-map-notice-credits summary { cursor: pointer; }
+.ais-map-notice-credits ul { margin: 2px 0 0; padding-left: 14px; }
+.ais-map-notice a { color: var(--text-dim); text-decoration: underline; }
+.ais-map-notice a:hover { color: var(--text); }
+.ais-panel-credits {
+  margin-top: 6px;
+  color: var(--text-dim);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  overflow-wrap: anywhere;
+}
+.ais-panel-credits a { color: var(--text-dim); text-decoration: underline; }
+/* The phone map puts its Layers and Legend buttons along the bottom edge. */
+@media (max-width: 768px) {
+  .ais-map-notice { bottom: 44px; }
+  /* The globe's time slider sits at bottom: 34px and, with its UKMTO status
+     line, is about 67px tall. */
+  .globe-mode > .ais-map-notice { bottom: 112px; }
+}

@@ -295,7 +295,8 @@ export default defineSchema({
     ),
   )
     .index("by_user", ["userId"])
-    .index("by_user_channel", ["userId", "channelType"]),
+    .index("by_user_channel", ["userId", "channelType"])
+    .index("by_endpoint", ["endpoint"]),
 
   alertRules: defineTable({
     userId: v.string(),
@@ -343,7 +344,8 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_variant", ["userId", "variant"])
-    .index("by_enabled", ["enabled"]),
+    .index("by_enabled", ["enabled"])
+    .index("by_enabled_quietHoursEnabled_quietHoursOverride", ["enabled", "quietHoursEnabled", "quietHoursOverride"]),
 
   // ────────────────────────────────────────────────────────────────────────
   // Followed countries (watchlist primitive). See

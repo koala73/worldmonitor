@@ -39,6 +39,16 @@ const NON_EVENTS = [
   ['20th anniversary of the 2005 London bombings', undefined],
   ['10 years after the Paris attacks', undefined],
   ['Ukraine marks 4th anniversary of Russian invasion', undefined],
+  // An index of earlier coverage, sent to 62 subscribers as critical on 2026-12-30.
+  ['Catch up on the AP’s coverage of the US airstrikes on Cuba - AP News', undefined, 'AP News'],
+  ['Catch up on the AP’s coverage of the US airstrikes on Cuba', undefined, 'Winnipeg Free Press'],
+  ['What we know so far about US strikes on Cuba - Reuters', undefined, 'Reuters'],
+  ['Here\'s what to know about the US military strikes on Cuba', undefined],
+  ['Here’s what we know about the strike on Havana', undefined],
+  ['Everything We Know About the US Attack on Cuba', undefined],
+  ['What to Know About the U.S. Military Strike on Cuba', undefined],
+  ['UN Security Council holds emergency meeting after US strikes on Cuba - as it happened - Reuters', undefined, 'Reuters'],
+  ['Trump says ‘no immediate’ Iran plan – as it happened', undefined],
   // A toll update under ten is a follow-up to a strike already reported (#12375).
   ['Death toll in Israel strike on tents sheltering Gaza displaced people rises to two - Middle East Eye', undefined, 'Middle East Eye'],
   ['Death toll from Israeli strike on Gaza apartment rises to four - Middle East Eye', undefined, 'Middle East Eye'],
@@ -58,6 +68,12 @@ const NON_EVENTS = [
 ];
 
 const BREAKING_EVENTS = [
+  // A recap phrase inside a report that names its own event is left to the classifier.
+  ['US launches strike on Cuba: What we know', undefined],
+  ['Iran attacks US base in Kuwait; here\'s what to know about the strike', undefined],
+  ['Russian troops catch up on retreating column, killing 40', undefined],
+  ['Witness describes missile strike on Kyiv as it happened, 12 dead', undefined],
+  ['Trump announces first strike on Cuba, vows more if Havana retaliates', undefined],
   ['Inferno engulfs gas tanker in strait of Hormuz after reported strike – video - The Guardian', 'https://www.theguardian.com/world/video/2026/nov/28/tanker'],
   ['Saudi-led coalition strikes Houthi targets as the Iran-backed group vows to hit key ports', 'https://www.cnbc.com/2026/11/29/saudi-houthi-strikes.html'],
   ['Myanmar military airstrikes on wedding and market kill at least 30', 'https://www.theguardian.com/world/2026/nov/28/myanmar'],

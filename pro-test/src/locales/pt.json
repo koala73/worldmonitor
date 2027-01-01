@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39,99 / mês",
-    "priceAnnual": "$359,99 / ano",
-    "annualSavingsNote": "3 meses grátis"
+    "priceAnnual": "${{price}} / ano"
   },
   "proShowcase": {
     "proTier": "NÍVEL PRO",
@@ -240,6 +239,16 @@
     "ogDescription": "Pergunte, assine, desenvolva. WM Analyst chat, um resumo IA sob sua programação (diário, duas vezes ao dia ou semanal), construtor de widget personalizado e MCP para Claude/GPT — em serviços ao vivo numa só conta."
   },
   "pricing": {
+    "review": {
+      "title": "Revise seu plano",
+      "compare": "Comparar planos",
+      "unavailable": "Este plano ou período de cobrança não está disponível. Escolha um plano para continuar.",
+      "billing": "Período de cobrança",
+      "included": "O que está incluído",
+      "continue": "Continuar para o pagamento",
+      "total": "Confira os impostos, descontos e o total antes de pagar.",
+      "renewal": "A renovação é automática."
+    },
     "suffixForever": "para sempre",
     "suffixTailored": "personalizado para você",
     "suffixPerMonth": "/mês",
@@ -250,7 +259,9 @@
     "headerSubtitle": "Do monitoramento em tempo real à infraestrutura de inteligência completa. Escolha o nível que se adequa à sua missão.",
     "billingMonthly": "Mensal",
     "billingAnnual": "Anual",
-    "saveAnnual": "Economize 25%",
+    "copyPlanLink": "Copiar link do plano",
+    "linkCopied": "Link copiado",
+    "saveAnnual": "Economize {{percent}}%",
     "mostPopular": "Mais Popular",
     "promoCodeNote": "Tem um código promocional? Digite-o durante o checkout.",
     "tiers": {
@@ -569,7 +580,7 @@
     "agents": {
       "eyebrow": "Para construtores & agentes de IA",
       "title": "Como construo sobre World Monitor a partir da minha própria stack?",
-      "sub": "Tudo no mapa também é uma API. Integre-o ao Claude via MCP com {{mcpTools}} ferramentas ao vivo, chame os endpoints REST de qualquer lugar, ou instale um cliente nativo para Python, Ruby, Go ou JavaScript — seu código pesquisa com dados ao vivo em vez de memórias de dados de treinamento. Uma conta gratuita recebe até 5 chamadas MCP em cache por dia. O Pro aumenta o limite e desbloqueia ferramentas de dados ao vivo, a partir de ${{proMonthlyPrice}}/mês.",
+      "sub": "Conecte o Claude a {{mcpTools}} ferramentas MCP. Escolha Pro para pesquisas pessoais ou Pro Business para trabalhar para clientes ou para sua empresa. Uma conta gratuita recebe até 5 chamadas MCP em cache por dia. O Pro aumenta o limite e desbloqueia ferramentas de dados ao vivo, a partir de ${{proMonthlyPrice}}/mês.",
       "b1": "{{mcpTools}} ferramentas MCP — pontuações de risco, gargalos, conflitos, mercados, briefings",
       "b2": "REST API documentada — uma especificação OpenAPI 3.1, uma chave",
       "b3": "SDKs oficiais no npm, PyPI, RubyGems e Go — sem dependências, MCP-first",
@@ -579,7 +590,7 @@
       "termQuery": "Nossa exposição no Mar Vermelho está piorando esta semana?",
       "termAnswer": "Contagens de trânsito em queda semana após semana; nível de risco de guerra elevado; duas anomalias de densidade nas últimas 48h.",
       "termDocs": "Veja a referência completa de ferramentas →",
-      "promise": "Uma chave. Ferramentas MCP. Uma REST API completa. Clientes nativos de linguagem.",
+      "promise": "As chaves de API para chamadas REST e SDK estão disponíveis a partir do plano API Starter.",
       "resources": {
         "title": "Escolha seu ponto de entrada",
         "briefing": "Briefing do agente",
@@ -607,7 +618,6 @@
       "proF4": "Acesso MCP para Claude, ChatGPT e clientes de IA (50 chamadas ao vivo/dia) + 2 chaves desktop",
       "proF5": "Construtor de widgets personalizados para seus próprios painéis",
       "cta": "Ver planos e preços",
-      "note": "A partir de $39,99/mês · 3 meses grátis quando faturado anualmente",
       "disclaimer": "O World Monitor destina-se exclusivamente a fins informativos e não constitui aconselhamento financeiro, de investimento, jurídico ou sobre segurança. Verifique o que vê e consulte um profissional qualificado antes de tomar decisões em que um erro possa causar perdas ou danos."
     },
     "faq": {
@@ -684,5 +694,56 @@
   },
   "sourceMarquee": {
     "label": "Fontes que monitoramos"
+  },
+  "heroPreview": {
+    "tablistLabel": "Visualizar domínios de inteligência",
+    "tabAll": "Todos os Sinais",
+    "tabMarkets": "Mercados e Economia",
+    "tabGeo": "Geopolítica",
+    "tabCyber": "Cyber e Infraestrutura",
+    "analystTag": "Chat com analista",
+    "digestsTag": "Briefings e Alertas",
+    "mapBadge": "Mundo",
+    "mapAriaLabel": "Mapa de sinais multi-domínio global abrangendo ações, macro, geopolítica e infraestrutura cyber",
+    "legendMacro": "Economia",
+    "legendGeo": "Geopolítica",
+    "legendCyber": "Cibersegurança",
+    "allPrompt": "Como taxas e cadeias de suprimento asiáticas estão precificando semis?",
+    "allTag": "Multi-domínio",
+    "allVerdictLabel": "Construtivo",
+    "allVerdict": "Flexibilização de taxas apoia semis; risco marítimo APAC estável",
+    "marketsPrompt": "Quais ações globais têm maior potencial de alta com queda de taxas?",
+    "marketsTag": "Ações & taxas",
+    "marketsVerdictLabel": "Positivo",
+    "marketsVerdict": "Tech dos EUA e UE liderando revisões de lucros com 10Y em queda de 11 bps",
+    "geoPrompt": "Onde riscos marítimos e de fronteira estão mudando esta semana?",
+    "geoTag": "Marítimo & risco",
+    "geoVerdictLabel": "Monitorar",
+    "geoVerdict": "Desvios do Mar Vermelho estáveis; patrulhas do Mar da China Meridional em alta de 12%",
+    "cyberPrompt": "Há ameaças críticas visando energia da UE ou infra de nuvem?",
+    "cyberTag": "Cyber & cabos",
+    "cyberVerdictLabel": "Aviso",
+    "cyberVerdict": "2 patches ICS ativos sinalizados; rotas de cabos submarinos normais",
+    "kpiSemis": "Semicondutores",
+    "kpiYield": "Tesouro de 10 anos",
+    "kpiCorridor": "Corredor de suprimento",
+    "kpiTechUpside": "Potencial de alta dos analistas",
+    "kpiUsCpi": "Inflação nos EUA",
+    "kpiMarketBreadth": "Amplitude de mercado",
+    "kpiRedSea": "Trânsitos Mar Vermelho",
+    "kpiIncidents": "Incidentes do corredor",
+    "kpiTaiwanRisk": "Risco Taiwan",
+    "kpiCriticalCves": "CVEs Críticas",
+    "kpiSubseaCables": "Cabos submarinos",
+    "kpiCloudUptime": "Status da rede UE",
+    "sourced": "Fonte",
+    "briefBadge": "Briefing 07:00",
+    "briefTitle": "Classificado para sua lista de monitoramento",
+    "briefDaily": "Diário",
+    "briefMarkets": "Semis lideram com IPC menor; alvo NVDA elevado",
+    "briefMacro": "BCE mantém; curva de swap precifica corte em junho",
+    "briefCyber": "Aviso ICS crítico em redes de energia da UE",
+    "customWidgets": "Painéis personalizados",
+    "oneApiKey": "Uma chave"
   }
 }

@@ -348,7 +348,12 @@ export async function fetchFeeds(feeds, {
         googleBackoff = true;
         stopAt(queueIndex + 1);
       }
-      const body = res.ok ? await readBoundedText(res) : (await res.body?.cancel?.().catch(() => {}), null);
+      let body = null;
+      if (res.ok) {
+        body = await readBoundedText(res);
+      } else {
+        await res.body?.cancel?.().catch(() => {});
+      }
       return new Response([204, 205, 304].includes(res.status) ? null : body, { status: res.status });
     });
     directGoogleQueue = turn.catch(() => {});

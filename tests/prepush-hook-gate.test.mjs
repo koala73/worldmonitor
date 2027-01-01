@@ -382,6 +382,19 @@ describe('workflow documentation contracts before push', { concurrency: 6 }, () 
 });
 
 describe('a clean push runs the changed tests and attests the tree', { concurrency: 6 }, () => {
+  test('filters DOM tests unless a shared helper changed too', async () => {
+    const branchFiles = { 'tests/dom/example.test.mts': '// example' };
+    for (const shared of [false, true]) {
+      const fixture = makeFixture({ branchFiles: shared
+        ? { ...branchFiles, 'tests/dom/helpers/setup.ts': '// shared' }
+        : branchFiles });
+      const { status, stdout, invocations } = await fixture.run();
+      assert.equal(status, 0, stdout);
+      assert.match(invocations, />test:dom\n/);
+      assert.equal(invocations.includes('>test:dom\n>--\n>tests/dom/example.test.mts\n'), !shared);
+    }
+  });
+
   test('dispatches the changed test and caches HEAD^{tree}', async () => {
     const fixture = makeFixture({ branchFiles: { 'tests/alpha.test.mjs': 'x\n' } });
     const { status, stdout, invocations } = await fixture.run({

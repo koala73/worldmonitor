@@ -17,15 +17,18 @@
   "response": {
     "status": 200,
     "body": {
+      "aisSources": [
+        "example"
+      ],
       "chokepoints": [
         {
           "activeWarnings": 1,
           "affectedRoutes": [
             "example"
           ],
+          "aisCoverageGap": false,
           "aisDisruptions": 1,
-          "aisSnapshotAvailable": true,
-          "congestionLevel": "example"
+          "aisSnapshotAvailable": true
         }
       ],
       "fetchedAt": "2026-01-15T12:00:00Z",

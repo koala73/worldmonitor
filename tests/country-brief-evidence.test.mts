@@ -11,6 +11,7 @@ import {
   chokepointTrackerSlug,
   countryAirportNotamsFrom,
   countryImageryFlagsFrom,
+  readCountryAirportNotams,
   type CountryBriefEvidenceItem,
 } from '../server/worldmonitor/intelligence/v1/_country-brief-evidence.ts';
 import type { ResolvedEnergyImportDependency } from '../server/worldmonitor/intelligence/v1/_energy-import-dependency.ts';
@@ -567,6 +568,31 @@ describe('NOTAM airport evidence', () => {
   const CLOSURES_KEY = 'aviation:notam:closures:v2';
   const CLOSURES_META_KEY = 'seed-meta:aviation:notam';
   const closures = { closedIcaos: ['OIII', 'KJFK'], restrictedIcaos: ['OIIE', 'OIII'], reasons: { OIII: 'AD CLSD (NOTAM)' } };
+
+  it('skips both reads for a country outside the brief catalog even if the producer lists a closure', async (t) => {
+    const reads = mockRedis(t, {
+      [CLOSURES_KEY]: { closedIcaos: ['FBSK'] },
+      [CLOSURES_META_KEY]: { fetchedAt: NOW },
+    });
+    assert.deepEqual(await readCountryAirportNotams('BW', NOW), []);
+    assert.deepEqual(reads, []);
+  });
+
+  it('reads both keys once per covered country and respects airport country aliases', async (t) => {
+    const reads = mockRedis(t, {
+      [CLOSURES_KEY]: { closedIcaos: ['EGLL'], restrictedIcaos: ['EGLL', 'OMDB'] },
+      [CLOSURES_META_KEY]: { fetchedAt: NOW },
+    });
+    for (const [code, expected] of [
+      [' gb ', [['EGLL', 'closed']]],
+      ['AE', [['OMDB', 'restricted']]],
+      ['US', []], // Monitored, but open.
+    ] as const) {
+      const notams = await readCountryAirportNotams(code, NOW);
+      assert.deepEqual(notams.map(({ icao, status }) => [icao, status]), expected);
+      assert.deepEqual(reads.splice(0), [CLOSURES_KEY, CLOSURES_META_KEY]);
+    }
+  });
 
   it('states closures first, then restrictions, for the country only', async (t) => {
     const items = await build(t, { [CLOSURES_KEY]: closures, [CLOSURES_META_KEY]: { fetchedAt: NOW - 20 * 60 * 1000 } });

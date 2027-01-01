@@ -247,8 +247,8 @@
       "ccfiSource": "بورس کشتیرانی شانگهای",
       "comtradeSource": "UN Comtrade گزارش‌دهنده 156",
       "sourceUnavailable": "منبع در دسترس نیست",
-      "policyUnavailable": "Official policy and enforcement events are currently unavailable.",
-      "policyPartial": "{{count}} official agencies are temporarily degraded.",
+      "policyUnavailable": "در دسترس نیست",
+      "policyPartial": "دچار اختلال: {{count}}",
       "status": {
         "loading": "در حال بارگذاری",
         "available": "در دسترس",
@@ -755,7 +755,10 @@
       "searchAllIntel": "جستجو در همه اطلاعات",
       "countryBrief": "گزارش کشور",
       "oilEnergy": "نفت و انرژی",
-      "popularSearches": "جستجوهای پرطرفدار"
+      "popularSearches": "جستجوهای پرطرفدار",
+      "historyUnavailable": "تاریخچهٔ تیترها در دسترس نیست. سایر نتایج همچنان نمایش داده می‌شوند.",
+      "historyLimited": "تاریخچهٔ تیترها به {{hours}} ساعت گذشته محدود است.",
+      "noPartialMatches": "در نتایج موجود موردی یافت نشد"
     },
     "signal": {
       "title": "یافته اطلاعاتی",
@@ -1111,7 +1114,8 @@
       "flowVsNormal": "~{{current}} میلیون بشکه در روز ({{pct}}% از سطح عادی {{baseline}} میلیون بشکه در روز)",
       "coverageTransits": "ترانزیت‌ها {{date}}",
       "coverageFlow": "جریان {{date}}",
-      "coverageStatus": "وضعیت {{date}}"
+      "coverageStatus": "وضعیت {{date}}",
+      "noAisCoverage": "بدون پوشش AIS"
     },
     "tradePolicy": {
       "overview": "نمای کلی",
@@ -2608,7 +2612,10 @@
       "showMap": "نمایش نقشه",
       "hideMap": "پنهان کردن نقشه",
       "clearTrails": "پاک کردن ردها",
-      "locate": "نمایش موقعیت من"
+      "locate": "نمایش موقعیت من",
+      "aisNotice": "موقعیت کشتی‌ها ممکن است ناقص یا تأخیری باشد. برای ناوبری، ایمنی یا انطباق قابل استفاده نیست.",
+      "aisNoCoverage": "بدون پوشش AIS: {{names}}",
+      "aisCredits": "داده‌های کشتی:"
     },
     "mapLocate": {
       "locating": "در حال یافتن موقعیت…",
@@ -4792,6 +4799,8 @@
   "common": {
     "loading": "در حال بارگذاری...",
     "error": "خطا",
+    "openFailed": "باز کردن ممکن نشد. اتصال خود را بررسی کنید و دوباره تلاش کنید.",
+    "openFailedOther": "باز کردن ممکن نشد.",
     "noData": "داده‌ای در دسترس نیست",
     "noDataAvailable": "داده‌ای در دسترس نیست",
     "retrying": "در حال تلاش مجدد...",
@@ -4846,6 +4855,11 @@
     "refresh": "بازخوانی",
     "all": "همه",
     "dismiss": "نادیده گرفتن"
+  },
+  "telegramReconnect": {
+    "label": "اعلان‌های تلگرام",
+    "message": "اطلاع‌رسانی تلگرام متوقف شده است. چت خود را در تنظیمات اطلاع‌رسانی تأیید کنید.",
+    "action": "اتصال دوباره به تلگرام"
   },
   "connectivity": {
     "offlineCached": "آفلاین — نمایش داده‌های ذخیره‌شده از {{freshness}}.",
@@ -4925,8 +4939,8 @@
     "features": {
       "orefSirens1": "هشدارهای لحظه‌ای موشک و راکت اسرائیل",
       "orefSirens2": "نقشه‌برداری مناطق آژیر با طبقه‌بندی تهدید",
-      "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks",
+      "xIntel1": "حساب‌های خبری برگزیده در X",
+      "xIntel2": "پست‌ها و پیوندهای دائمی تازه از API",
       "ukraineSirens1": "هشدارهای هوای بلادرنگ اوکراین به تفکیک استان",
       "ukraineSirens2": "خوراک Kyiv با آگاهی DST و محافظت‌های قدیمی و متوقف‌شدگی"
     }
@@ -4994,7 +5008,7 @@
     "newTabOptionsHint": "برگه‌هایی که قبلاً دارید تغییر نمی‌کنند.",
     "useThisTabPanels": "استفاده از پنل‌های این برگه",
     "useDefaultPanels": "استفاده از پنل‌های پیش‌فرض",
-    "newTabPanelsNotSaved": "نتوانستیم ذخیره کنیم. این مرورگر ذخیره‌سازی سایت را مسدود کرده است.",
+    "newTabPanelsNotSaved": "ذخیره ممکن نشد. داده‌های سایت را برای این سایت مجاز کنید یا فضای ذخیره‌سازی مرورگر را آزاد کنید، سپس دوباره امتحان کنید.",
     "team": "تیم",
     "teamDashboards": "داشبوردهای تیم"
   },
@@ -5071,10 +5085,10 @@
           "1": "رویدادهای کم‌سروصدا ممکن است جا بیفتند وقتی پوشش RSS یا GDELT نازک یا دیر باشد."
         },
         "related": {
-          "0": "پنل Live News",
-          "1": "پنل Strategic Risk Overview",
-          "2": "Intelligence Brief",
-          "3": "پنجره‌های Intel Hotspots"
+          "0": "پنل اخبار زنده",
+          "1": "پنل ریسک راهبردی",
+          "2": "خلاصه کشور",
+          "3": "پنجره‌های کانون‌های بحران"
         }
       },
       "no2Activity": {
@@ -5118,10 +5132,10 @@
           "1": "برخی شواهد درگیری در رویدادهای درگیری، بی‌ثباتی کشور، یا پنل‌های مرتبط دیده می‌شوند، نه به‌صورت چندضلعی منطقه درگیری."
         },
         "related": {
-          "0": "UCDP Armed Conflict Events",
-          "1": "پنل Country Instability",
-          "2": "Strategic Risk Overview",
-          "3": "Intelligence Brief"
+          "0": "رویدادهای UCDP",
+          "1": "پنل شاخص بی‌ثباتی کشور",
+          "2": "ریسک راهبردی",
+          "3": "خلاصه کشور"
         }
       },
       "aircraftEmergencies": {
@@ -5321,10 +5335,10 @@
           "1": "رنگ در سطح کشور می‌تواند تفاوت درون کشور را پنهان کند و پیش از استناد باید با پنل‌ها سنجیده شود."
         },
         "related": {
-          "0": "پنل Country Instability",
-          "1": "پنل Strategic Risk Overview",
+          "0": "پنل شاخص بی‌ثباتی کشور",
+          "1": "پنل ریسک راهبردی",
           "2": "وضعیت تازگی داده‌ها",
-          "3": "Intelligence Brief"
+          "3": "خلاصه کشور"
         }
       },
       "fires": {
@@ -5483,7 +5497,7 @@
     "cancel": "لغو",
     "saved": "این برگه بر روی {{countries}} متمرکز است.",
     "cleared": "تمرکز پاک شد. این برگه کل جهان را نمایش می‌دهد.",
-    "notSaved": "نتوانست ذخیره شود. مرورگر شما ذخیره‌سازی سایت را مسدود کرده است.",
+    "notSaved": "ذخیره ممکن نشد. داده‌های سایت را برای این سایت مجاز کنید یا فضای ذخیره‌سازی مرورگر را آزاد کنید، سپس دوباره امتحان کنید.",
     "plusNeighbours_one": "+ {{count}} همسایه",
     "plusNeighbours_other": "+ {{count}} همسایه",
     "filter": {
@@ -6297,5 +6311,10 @@
       "loadFailed": "بارگذاری ناموفق بود",
       "saveFailed": "نتوانستیم آن را ذخیره کنیم. دوباره تلاش کنید."
     }
+  },
+  "emailReconnect": {
+    "label": "اطلاع‌رسانی ایمیل",
+    "message": "اطلاع‌رسانی ایمیل متوقف شده است. ایمیل حساب خود را در تنظیمات اطلاع‌رسانی پیوند دهید.",
+    "action": "اتصال مجدد ایمیل"
   }
 }

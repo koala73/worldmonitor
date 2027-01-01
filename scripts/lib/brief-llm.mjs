@@ -62,6 +62,12 @@ import { sanitizeForPrompt, sanitizeForPromptLine } from '../../server/_shared/l
 // and hashDigestInput must slice to this value or the LLM prose drifts
 // from the rendered story cards (PR #3389 reviewer P1).
 import { MAX_STORIES_PER_USER } from './brief-compose.mjs';
+import { createKeyedTurns } from './keyed-turns.mjs';
+
+// The digest cron composes several users at once. Generations whose cache row
+// is shared between users take turns per row, so one user pays and the next
+// reads the row.
+const inTurn = createKeyedTurns();
 
 /**
  * Sanitize the story fields that flow into buildWhyMattersUserPrompt and
@@ -189,7 +195,48 @@ function normalizeAnalystWhyMatters(value) {
  *   callAnalystWhyMatters?: (story: object) => Promise<string|null>;
  * }} deps
  */
+/**
+ * One digest run asks for the same story's whyMatters once per recipient:
+ * on 2026-12-24 a single run made 5,001 endpoint calls for 61 distinct story
+ * hashes, 4,992 of them cache hits that still cost a Vercel invocation each.
+ * This wrapper shares one in-flight or settled call per key for the life of
+ * the process (one cron run). A null result or a throw is dropped, so the next
+ * caller with that key calls again, as it did before. A null key opts out.
+ *
+ * @template A, R
+ * @param {(arg: A) => Promise<R | null>} fn
+ * @param {(arg: A) => string | null} keyOf
+ * @returns {(arg: A) => Promise<R | null>}
+ */
+export function memoizeSuccessfulCalls(fn, keyOf) {
+  const memo = new Map();
+  return (arg) => {
+    const key = keyOf(arg);
+    if (key == null) return fn(arg);
+    const known = memo.get(key);
+    if (known) return known;
+    const call = Promise.resolve()
+      .then(() => fn(arg))
+      .then(
+        (value) => {
+          if (value == null) memo.delete(key);
+          return value;
+        },
+        (err) => {
+          memo.delete(key);
+          throw err;
+        },
+      );
+    memo.set(key, call);
+    return call;
+  };
+}
+
 export async function generateWhyMatters(story, deps) {
+  return inTurn(`why:${await hashBriefStory(story)}`, () => resolveWhyMatters(story, deps));
+}
+
+async function resolveWhyMatters(story, deps) {
   // Priority path: analyst endpoint. It owns its own cache and has
   // ALREADY validated the output via parseWhyMatters (gemini path) or
   // parseWhyMattersV2 (analyst path, multi-sentence). We must NOT
@@ -385,6 +432,17 @@ export function parseStoryDescription(text, headline, groundText) {
     }
   }
   return sentence;
+}
+
+// One per cron run. Use the full raw inputs to hashBriefStory, including
+// the text used for validation beyond the prompt's 400-character excerpt.
+export function createStoryDescriptionMemo(deps) {
+  const keyOf = ({ headline, source, threatLevel, category, country, description }) =>
+    JSON.stringify([headline, source, threatLevel, category, country, description]);
+  const describeOnce = memoizeSuccessfulCalls((story) => generateStoryDescription(story, deps), keyOf);
+  // In turn, so a failed generation is retried by the next user instead of
+  // being shared with every user waiting on it.
+  return (story) => inTurn(`desc:${keyOf(story)}`, () => describeOnce(story));
 }
 
 /**
@@ -1133,11 +1191,11 @@ export async function generateDigestProsePublic(stories, sensitivity, deps) {
   // (see hashDigestInput's userSlot logic). Pass an empty string so
   // a typo on a future caller can't accidentally salt the public
   // cache.
-  return generateDigestProse('', stories, sensitivity, deps, {
-    profile: null,
-    greeting: null,
-    isPublic: true,
-  });
+  const ctx = { profile: null, greeting: null, isPublic: true };
+  return inTurn(
+    `public:${hashDigestInput('', stories, sensitivity, ctx)}`,
+    () => generateDigestProse('', stories, sensitivity, deps, ctx),
+  );
 }
 
 // ── Envelope enrichment ────────────────────────────────────────────────────
@@ -1147,7 +1205,7 @@ export async function generateDigestProsePublic(stories, sensitivity, deps) {
  * on individual failures — fn is expected to return a sentinel (null)
  * on error and the caller decides.
  */
-async function mapLimit(items, limit, fn) {
+export async function mapLimit(items, limit, fn) {
   if (!Array.isArray(items) || items.length === 0) return [];
   const n = Math.min(Math.max(1, limit), items.length);
   const out = new Array(items.length);
@@ -1189,7 +1247,7 @@ async function mapLimit(items, limit, fn) {
  * @param {object} envelope
  * @param {{ userId: string; sensitivity?: string }} rule
  * @param {{ callLLM: Function; cacheGet: Function; cacheSet: Function }} deps
- * @param {{ skipDigestProse?: boolean }} [opts]
+ * @param {{ skipDigestProse?: boolean; describeStory?: (story: object) => Promise<string|null> }} [opts]
  */
 export async function enrichBriefEnvelopeWithLLM(envelope, rule, deps, opts = {}) {
   if (!envelope?.data || !Array.isArray(envelope.data.stories)) return envelope;
@@ -1209,7 +1267,7 @@ export async function enrichBriefEnvelopeWithLLM(envelope, rule, deps, opts = {}
   const enrichedStories = await mapLimit(stories, WHY_MATTERS_CONCURRENCY, async (story) => {
     const [why, desc] = await Promise.all([
       generateWhyMatters(story, deps),
-      generateStoryDescription(story, deps),
+      opts?.describeStory ? opts.describeStory(story) : generateStoryDescription(story, deps),
     ]);
     if (!why && !desc) return story;
     return {

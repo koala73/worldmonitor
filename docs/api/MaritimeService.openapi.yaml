@@ -171,22 +171,14 @@ paths:
                     format: double
                 - name: include_candidates
                   in: query
-                  description: |-
-                    When true, populate VesselSnapshot.candidate_reports with per-vessel
-                     position reports. Clients with no position callbacks should leave this
-                     false to keep responses small.
+                  description: Include candidate vessel positions (apps only; see positions_withheld).
                   required: false
                   example: true
                   schema:
                     type: boolean
                 - name: include_tankers
                   in: query
-                  description: |-
-                    When true, populate VesselSnapshot.tanker_reports with per-vessel
-                     position reports for AIS ship-type 80-89 (tanker class). Used by the
-                     Energy Atlas live-tanker map layer. Stored separately from
-                     candidate_reports (which is military-only) so consumers self-select
-                     via this flag rather than the response field changing meaning.
+                  description: Include tanker positions for AIS ship types 80-89 (apps only).
                   required: false
                   example: true
                   schema:
@@ -207,13 +199,10 @@ paths:
                             example:
                                 "dataAvailable": true
                                 "fetchedAt": 1717200000000
+                                "positionsWithheld": true
                                 "snapshot":
                                     "candidateReports":
-                                        - "course": 1
-                                          "heading": 1
-                                          "lat": 40.7128
-                                          "lon": -74.006
-                                          "mmsi": "123456789"
+                                        []
                                     "densityZones":
                                         - "deltaPct": 1.5
                                           "id": "example-id"
@@ -691,18 +680,10 @@ components:
                     description: South-west corner longitude of bounding box.
                 includeCandidates:
                     type: boolean
-                    description: |-
-                        When true, populate VesselSnapshot.candidate_reports with per-vessel
-                         position reports. Clients with no position callbacks should leave this
-                         false to keep responses small.
+                    description: Include candidate vessel positions (apps only; see positions_withheld).
                 includeTankers:
                     type: boolean
-                    description: |-
-                        When true, populate VesselSnapshot.tanker_reports with per-vessel
-                         position reports for AIS ship-type 80-89 (tanker class). Used by the
-                         Energy Atlas live-tanker map layer. Stored separately from
-                         candidate_reports (which is military-only) so consumers self-select
-                         via this flag rather than the response field changing meaning.
+                    description: Include tanker positions for AIS ship types 80-89 (apps only).
             description: GetVesselSnapshotRequest specifies filters for the vessel snapshot.
         GetVesselSnapshotResponse:
             type: object
@@ -718,9 +699,12 @@ components:
                          confirmed absent.. Warning: Values > 2^53 may lose precision in JavaScript
                 dataAvailable:
                     type: boolean
+                    description: True when snapshot is populated; false means degraded (AIS unavailable).
+                positionsWithheld:
+                    type: boolean
                     description: |-
-                        True when snapshot is populated. False means an absent snapshot is
-                         graceful degradation because the relay snapshot is unavailable.
+                        True when requested ship positions were withheld (apps only); counts,
+                         density and disruptions remain.
             description: GetVesselSnapshotResponse contains the vessel traffic snapshot.
         VesselSnapshot:
             type: object
@@ -854,6 +838,11 @@ components:
                     type: integer
                     format: int32
                     description: Total AIS messages processed in the current session.
+                sources:
+                    type: array
+                    items:
+                        type: string
+                        description: AIS providers with positions in the last 2 h, e.g. "aisstream".
             description: AisSnapshotStatus reports relay health at the time of the snapshot.
         SnapshotCandidateReport:
             type: object

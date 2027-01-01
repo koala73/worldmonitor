@@ -51,6 +51,7 @@
 *Could not find public function for 'agentSources:pageSources'*
 *Could not find public function for 'alertRules:deleteInvalidVariantRules'*
 *Could not find public function for 'alertRules:getAlertRulesByUserId'*
+*Could not find public function for 'alertRules:getBatchOnWakeRules'*
 *Could not find public function for 'alertRules:getByEnabled'*
 *Could not find public function for 'alertRules:getDigestRules'*
 *Could not find public function for 'alertRules:listBriefRuleFlags'*
@@ -248,6 +249,7 @@
 *Could not find public function for 'enterpriseSeats:sendEnterpriseInviteEmail'*
 *Could not find public function for 'entitlements:clearAiRoutingPolicy'*
 *Could not find public function for 'entitlements:getAiRoutingPolicyByUserId'*
+*Could not find public function for 'entitlements:getDeliveryEntitlement'*
 *Could not find public function for 'entitlements:getEntitlementsByUserId'*
 *Could not find public function for 'entitlements:setAiRoutingPolicy'*
 *Could not find public function for 'followedBeats:getFollowedBeatsForUser'*
@@ -345,6 +347,7 @@
 *Could not find public function for 'notificationChannels:stagePairingToken'*
 *Could not find public function for 'notificationChannels:updateNotionConfigForUser'*
 *Could not find public function for 'notificationChannels:updateNotionDeliveryStateForUser'*
+*Could not find public function for 'payments/annualRenewalPrice:repriceAnnualRenewals'*
 *Could not find public function for 'payments/backfillCustomerNormalizedEmail:backfill'*
 *Could not find public function for 'payments/backfillCustomerNormalizedEmail:countPending'*
 *Could not find public function for 'payments/billing:admitProBusinessUpgrade'*

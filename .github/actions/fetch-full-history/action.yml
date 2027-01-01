@@ -1,0 +1,27 @@
+name: Fetch full history
+description: Complete a depth-1 actions/checkout to the full blobless history that `fetch-depth 0` with `filter blob:none` would have fetched.
+# Suites such as crawlable-corpus and docs-page-dates read commit history
+# (last-modified dates, base drift). A blobless `fetch-depth: 0` checkout took
+# 16.1s in unit-shard (1) of run 51690160751: 4.3s to fetch commits and trees,
+# then 11.8s in "Checking out the ref", fetching the checked-out blobs lazily.
+# A depth-1 checkout takes ~8s. This action then fetches the same refs and the
+# rest of the commit graph without blobs (about 4s), and the jobs run it beside
+# install-root-deps, which reads no git history. The result is the repository
+# the old checkout produced: complete history, every remote branch and tag,
+# and a blob:none promisor remote, so historical file contents still arrive on
+# demand. Run it after actions/checkout (which leaves the credentials it uses)
+# and before any step that reads history.
+runs:
+  using: composite
+  steps:
+    - name: Fetch the rest of the history without blobs
+      shell: bash
+      run: |
+        set -euo pipefail
+        git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules \
+          --filter=blob:none --unshallow origin \
+          '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+        if [ "$(git rev-parse --is-shallow-repository)" != "false" ]; then
+          echo "::error title=Git history::The checkout is still shallow after the history fetch."
+          exit 1
+        fi

@@ -34,7 +34,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # The checker needs two files and git objects, not the 242 MB tree: the
+      # full depth-1 checkout took 10.5s of a 15s job, ~2 runs per PR push.
+      # Blobless with a two-file sparse checkout, the tree comes down as commits
+      # and trees only. The checker's own fetches inherit the blob:none filter,
+      # and any blob a `git diff` needs arrives on demand.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          filter: blob:none
+          sparse-checkout: |
+            scripts/check-stacked-merge.mjs
+            scripts/lib/main-module.mjs
+          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

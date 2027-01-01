@@ -62,11 +62,13 @@ export class DeductionPanel extends Panel {
             className: 'deduction-input panel-input',
             placeholder: 'E.g., What will possibly happen in the next 24 hours in Middle East?',
             required: true,
+            maxLength: 500, // deduct-situation reads this much; the rest was cut silently
             rows: 3,
         }) as HTMLTextAreaElement;
 
         this.geoInputEl = h('textarea', {
             className: 'deduction-geo-input panel-input',
+            maxLength: 2000,
             rows: 2,
             placeholder: 'Geographic or situation context (optional)...',
         }) as HTMLTextAreaElement;

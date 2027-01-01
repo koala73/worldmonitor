@@ -2,6 +2,7 @@ import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import type { UnhcrSummary, CountryDisplacement, CrossBorderData, CrossBorderSituation, DisplacementEventCountrySummary, DisplacementEventsData, InternalDisplacementData, InternalDisplacementOperation } from '@/services/displacement';
 import { formatPopulation } from '@/services/displacement';
+import { DTM_REGION_POINTS_CREDIT_HTML } from '@/services/displacement/internal';
 import { getLocale, t } from '@/services/i18n';
 import { renderFollowedOnlyChip, type FollowedOnlyChipHandle } from '@/utils/followed-only-chip';
 import { isFollowed, subscribe as subscribeFollowed } from '@/services/followed-countries';
@@ -459,7 +460,7 @@ export class DisplacementPanel extends Panel {
           </thead>
           <tbody>${rows}</tbody>
         </table>
-        <div class="disp-source-note">${escapeHtml(t('components.displacement.internalNote'))}</div>`;
+        <div class="disp-source-note">${escapeHtml(t('components.displacement.internalNote'))} ${DTM_REGION_POINTS_CREDIT_HTML}</div>`;
   }
 
   public override destroy(): void {

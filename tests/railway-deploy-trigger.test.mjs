@@ -7,7 +7,12 @@
 // pinned below.
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { resolveServiceClosure } from '../scripts/railway-deploy-closure.mjs';
 import { ControlPlaneError } from '../scripts/railway-reconcile-control-client.mjs';
@@ -1031,5 +1036,131 @@ describe('protected leased mutation orchestration', () => {
       { service: 'a', serviceId: 'svc-a', action: 'DEPLOY', reason: 'CLOSURE_CHANGED' },
       { service: 'b', serviceId: 'svc-b', action: 'SKIP', reason: 'HISTORY_UNAVAILABLE' },
     ]);
+  });
+});
+
+// Runs the real script in --dry-run mode against a fake Railway CLI that, like
+// Railway since 2026-12-30, returns at most 100 rows per request.
+function fakeTriggerRailwayCli({ headSha, previousSha, mode, queryLog, clockFlag }) {
+  const { appendFileSync, writeFileSync: write } = process.getBuiltinModule('node:fs');
+  const args = process.argv.slice(2);
+  const writeJson = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+  // A cron tick records a SUCCESS row for the old commit, so 150 ticks push the
+  // failed head build to row 151.
+  const row = (index) => ({
+    id: `row-${index}`,
+    serviceId: 'service-1',
+    status: index === 150 ? 'FAILED' : 'SUCCESS',
+    createdAt: new Date(Date.parse('2030-01-02T00:00:00Z') - index * 60_000).toISOString(),
+    meta: { commitHash: index === 150 ? headSha : previousSha },
+  });
+  const rows = (start) => Array.from({ length: 100 }, (_, index) => row(start + index));
+
+  if (args[0] === 'service') {
+    writeJson([{ id: 'service-1', name: 'probe-service', source: { repo: 'koala73/worldmonitor', image: null } }]);
+  } else if (args[0] === 'environment') {
+    writeJson({ services: { 'service-1': { source: { repo: 'koala73/worldmonitor' } } } });
+  } else if (args[0] === 'status') {
+    writeJson({ environments: { edges: [{ node: { id: 'environment-1', name: 'production' } }] } });
+  } else if (args[0] === 'deployment') {
+    writeJson(rows(0));
+  } else {
+    const { input, after: cursor } = JSON.parse(args[args.indexOf('--variables') + 1]);
+    appendFileSync(queryLog, input.serviceId ? 'service page\n' : 'fleet page\n');
+    // Nine minutes pass during the first page.
+    if (mode === 'slow') write(clockFlag, '');
+    const start = Number(cursor ?? 0);
+    writeJson({
+      data: {
+        deployments: {
+          edges: rows(start).map((node) => ({ node })),
+          pageInfo: { hasNextPage: true, endCursor: String(start + 100) },
+        },
+      },
+    });
+  }
+}
+
+describe('deploy trigger history reads', () => {
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const revision = (ref) => execFileSync('git', ['rev-parse', ref], { cwd: repoRoot, encoding: 'utf8' }).trim();
+  const directories = [];
+  after(() => directories.forEach((directory) => rmSync(directory, { recursive: true, force: true })));
+
+  const runTrigger = (mode, argsFor) => {
+    const directory = mkdtempSync(join(tmpdir(), 'railway-trigger-probe-'));
+    directories.push(directory);
+    const headSha = revision('HEAD');
+    const fixture = {
+      headSha,
+      previousSha: revision('HEAD^'),
+      mode,
+      queryLog: join(directory, 'query-log'),
+      clockFlag: join(directory, 'clock-flag'),
+    };
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const executables = {
+      railway: `#!/usr/bin/env node\n(${fakeTriggerRailwayCli.toString()})(${JSON.stringify(fixture)});\n`,
+      // A real fetch would use the network and move the shared origin/main ref.
+      git: `#!/bin/sh\nif [ "$1" = 'fetch' ]; then exit 0; fi\nexec '${realGit}' "$@"\n`,
+    };
+    for (const [name, source] of Object.entries(executables)) {
+      writeFileSync(join(directory, name), source);
+      chmodSync(join(directory, name), 0o755);
+    }
+    const clock = join(directory, 'clock.mjs');
+    writeFileSync(clock, `import { existsSync } from 'node:fs';
+const real = performance.now.bind(performance);
+performance.now = () => real() + (existsSync(${JSON.stringify(fixture.clockFlag)}) ? 9 * 60_000 : 0);
+`);
+    const result = spawnSync(process.execPath, ['--import', clock, ...argsFor({ directory, headSha })], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: { ...process.env, PATH: `${directory}:${process.env.PATH}`, RAILWAY_PROJECT_ID: 'project-1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return { output: JSON.parse(result.stdout), queryLog: fixture.queryLog };
+  };
+
+  const dryRun = (mode) => {
+    const { output, queryLog } = runTrigger(mode, ({ headSha }) => [
+      'scripts/trigger-railway-deploys.mjs', '--dry-run', '--json', '--head', headSha,
+    ]);
+    return { plan: output.plans[0], queries: readFileSync(queryLog, 'utf8').trim().split('\n') };
+  };
+
+  // Plans and then refreshes one service, as the leased run does before a deploy.
+  const refreshAfter = (elapsedMinutes) => runTrigger('normal', ({ directory, headSha }) => {
+    const driver = join(directory, 'driver.mjs');
+    writeFileSync(driver, `import { buildDeployPlanningContext } from ${JSON.stringify(new URL('../scripts/trigger-railway-deploys.mjs', import.meta.url).href)};
+const context = await buildDeployPlanningContext({
+  environment: 'production', window: 200, concurrency: 1, headSha: ${JSON.stringify(headSha)},
+  runStartedAt: performance.now() - ${elapsedMinutes} * 60_000,
+});
+const refreshed = await context.refreshService(context.plans[0])
+  .then(({ reason }) => ({ reason }), (error) => ({ error: error.message }));
+console.log(JSON.stringify(refreshed));
+`);
+    return [driver];
+  }).output;
+
+  it('finds a failed head build past the first 100 rows', () => {
+    const { plan, queries } = dryRun('normal');
+    assert.equal(plan.action, 'skip', JSON.stringify(plan));
+    assert.equal(plan.reason, HANDLED_BY_RAILWAY);
+    assert.deepEqual(queries, ['service page', 'service page'], 'two pages reach the 200-row window');
+  });
+
+  it('stops reading histories before the 13-minute job ends', () => {
+    const { plan, queries } = dryRun('slow');
+    assert.deepEqual(queries, ['service page']);
+    assert.notEqual(plan.action, 'deploy');
+    assert.match(plan.detail, /deadline expired before page 2/);
+  });
+
+  it('refreshes a planned service only while the job has time to record the result', () => {
+    assert.deepEqual(refreshAfter(9), { reason: HANDLED_BY_RAILWAY });
+    assert.match(refreshAfter(11).error ?? '', /deadline expired before page 1/);
   });
 });

@@ -1,6 +1,6 @@
 name: 'Open Data: Chokepoint Status Snapshot'
 
-# Publishes the public chokepoint status open dataset (/data/v1/chokepoints/)
+# Publishes the public chokepoint status open dataset (/data/v2/chokepoints/)
 # from the public GetChokepointStatus endpoint. The snapshot job saves the API
 # response and a preview build as an artifact. The publish job writes that
 # day's snapshot straight to the Redis archive that api/open-data-chokepoints.js

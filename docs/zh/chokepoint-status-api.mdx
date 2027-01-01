@@ -7,7 +7,7 @@ description: "使用 TypeScript 或 curl 通过 CC BY 4.0 每日开放数据集�
 
 ## 1. 免密钥 TypeScript 工具（CC BY 4.0 每日开放数据集）
 
-通过每日更新的 CC BY 4.0 开放数据集，**无需 API 密钥、无需账号、支持跨域（`CORS: *`）**即可直接接入（详见 [数据集说明与 Schema](https://www.worldmonitor.app/data/v1/chokepoints/README.md)）：
+通过每日更新的 CC BY 4.0 开放数据集，**无需 API 密钥、无需账号、支持跨域（`CORS: *`）**即可直接接入（详见 [数据集说明与 Schema](https://www.worldmonitor.app/data/v2/chokepoints/README.md)）：
 
 ```ts
 export interface ChokepointRow {
@@ -25,7 +25,7 @@ export interface ChokepointRow {
 }
 
 export async function getChokepointStatusOpenData(chokepointId?: string) {
-  const res = await fetch('https://www.worldmonitor.app/data/v1/chokepoints/latest.json', {
+  const res = await fetch('https://www.worldmonitor.app/data/v2/chokepoints/latest.json', {
     headers: { 'User-Agent': 'chokepoint-agent-tool/1.0 (+https://example.com)' },
     signal: AbortSignal.timeout(10_000),
   });
@@ -48,10 +48,10 @@ export async function getChokepointStatusOpenData(chokepointId?: string) {
 
 除 `latest.json` 外，每个 UTC 日还会同步发布：
 
-- 最新 JSON：`https://www.worldmonitor.app/data/v1/chokepoints/latest.json`
-- 最新 CSV：`https://www.worldmonitor.app/data/v1/chokepoints/latest.csv`
-- 日期索引：`https://www.worldmonitor.app/data/v1/chokepoints/index.json`
-- JSON Schema：`https://www.worldmonitor.app/data/v1/chokepoints/schema.json`
+- 最新 JSON：`https://www.worldmonitor.app/data/v2/chokepoints/latest.json`
+- 最新 CSV：`https://www.worldmonitor.app/data/v2/chokepoints/latest.csv`
+- 日期索引：`https://www.worldmonitor.app/data/v2/chokepoints/index.json`
+- JSON Schema：`https://www.worldmonitor.app/data/v2/chokepoints/schema.json`
 
 ## 2. 5 分钟实时 REST API 与沙盒响应
 
@@ -87,4 +87,4 @@ curl -sS https://www.worldmonitor.app/sandbox/get-chokepoint-status.json | jq '.
 ## World Monitor 与直接使用 IMF PortWatch 的对比
 
 - **直接使用 IMF PortWatch**：当你需要覆盖全部 28 条全球咽喉要道（以及 PortWatch 覆盖的数千个全球港口目录）并直接批量下载历史过境序列时（注意：PortWatch 每日统计通常有约 7–9 天的发布滞后）。
-- **使用 World Monitor**：当你的 Agent 需要针对 13 条核心战略航道融合日内 AIS 过境计数（`aisstream.io`）、实时 NGA 航行警告、战争险等级与 0–100 综合中断评分时——可通过每日 CC BY 4.0 开放数据集免密钥获取，或通过 REST / MCP 获取日内实时结果。
+- **使用 World Monitor**：当你的 Agent 需要针对 13 条核心战略航道融合日内 AIS 过境计数（Pelyr）、实时 NGA 航行警告、战争险等级与 0–100 综合中断评分时——可通过每日 CC BY 4.0 开放数据集免密钥获取，或通过 REST / MCP 获取日内实时结果。
