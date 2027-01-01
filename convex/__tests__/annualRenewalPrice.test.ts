@@ -596,6 +596,75 @@ describe("repriceAnnualRenewals", () => {
     }
   });
 
+  test("re-enqueues to the repaired email if billingEmailOverride changes during a 429 backoff", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    vi.stubEnv("RESEND_API_KEY", "re_test");
+    const t = convexTest(schema, modules);
+    let subDocId!: string;
+    await t.run(async (ctx) => {
+      subDocId = await ctx.db.insert("subscriptions", {
+        userId: "user_retry_repair",
+        dodoSubscriptionId: "sub_retry_repair",
+        dodoProductId: PRODUCT,
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: NOW - 300 * DAY_MS,
+        currentPeriodEnd: NOW + 20 * DAY_MS,
+        rawPayload: { customer: { email: "old-repair@example.com" } },
+        updatedAt: NOW - 1000,
+      });
+    });
+    const restoreSleep = setResendRetrySleepForTests(async () => {
+      await t.run(async (ctx) => {
+        await ctx.db.patch(subDocId as never, {
+          billingEmailOverride: { email: "new-repair@example.com", observedAt: NOW + 1000 },
+        });
+      });
+    });
+    try {
+      const fetchMock = vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response("rate limited", { status: 429 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ id: "em_repaired" }), { status: 200 }));
+      const out = await t.action(internal.payments.annualRenewalPrice.sendAnnualRenewalPriceDropEmail, {
+        dodoSubscriptionId: "sub_retry_repair",
+        newAmountMinor: LIST,
+        currency: "USD",
+        nextBillingDateIso: new Date(NOW + 20 * DAY_MS).toISOString(),
+        fallbackEmail: "old-repair@example.com",
+      });
+      expect(out).toEqual({ sent: false });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const retryBody = JSON.parse(String((fetchMock.mock.calls[1]![1] as RequestInit).body));
+      expect(retryBody.to).toEqual(["new-repair@example.com"]);
+      const firstHeaders = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+      const retryHeaders = (fetchMock.mock.calls[1]![1] as RequestInit).headers as Record<string, string>;
+      expect(retryHeaders["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
+    } finally {
+      restoreSleep();
+    }
+  });
+
+  test("fails closed when a subscription row is missing even if customers has a matching dodoCustomerId", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: "user_reused_cust",
+        dodoCustomerId: "cus_reused",
+        email: "live-account@example.com",
+        createdAt: NOW - 300 * DAY_MS,
+        updatedAt: NOW - 300 * DAY_MS,
+      });
+    });
+    const recipient = await t.query(internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient, {
+      dodoSubscriptionId: "sub_missing_row",
+      fallbackEmail: "deleted-buyer@example.com",
+    });
+    expect(recipient).toBeNull();
+  });
+
   test("retries transient Resend 5xx failures under the same idempotency key without failing the move or blocking later subscriptions", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
