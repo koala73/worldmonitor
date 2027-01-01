@@ -31,6 +31,7 @@ import {
   TREASURY_CANONICAL_KEY as SEEDED_TREASURY_KEY,
   TREASURY_LATEST_KEY as SEEDED_TREASURY_LATEST,
   TREASURY_START_YEAR as SEEDED_TREASURY_START,
+  fetchTreasuryCurve,
   parseTreasuryYieldXml,
   treasuryYearShard,
 } from '../scripts/seed-us-treasury-par-yield.mjs';
@@ -185,6 +186,42 @@ describe('Treasury par yield XML', () => {
       Date.parse('2026-09-21T00:00:00Z'),
     ]);
     assert.equal(curves[2]?.tenYear, 4.96);
+  });
+});
+
+describe('Treasury year documents', () => {
+  const yearXml = (year: number) => `<feed><entry><m:properties>
+<d:NEW_DATE m:type="Edm.DateTime">${year}-12-31T00:00:00</d:NEW_DATE>
+<d:BC_10YEAR m:type="Edm.Double">4.10</d:BC_10YEAR>
+</m:properties></entry></feed>`;
+  const serve = (overrides: Record<number, () => Response>) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const year = Number(new URL(String(input)).searchParams.get('field_tdr_date_value'));
+      return overrides[year]?.() ?? new Response(yearXml(year));
+    }) as typeof fetch;
+  };
+  const empty = () => new Response('<feed></feed>');
+  const notFound = () => new Response('Page not found', { status: 404 });
+
+  it('keeps the curve through the new year while Treasury has no document for it', async () => {
+    // 2027-01-01: Treasury answered 404 for 2027 until its first business day was published.
+    for (const response of [notFound, empty]) {
+      serve({ 2027: response });
+      const { curves } = await fetchTreasuryCurve(new Date('2027-01-01T08:09:00Z'));
+      assert.equal(curves.length, 2026 - SEEDED_TREASURY_START + 1);
+      assert.equal(curves.at(-1)?.date, '2026-12-31');
+    }
+  });
+
+  it('still fails on a missing past year, another error, or a current year missing after early January', async () => {
+    serve({ 2026: notFound, 2027: notFound });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2026 HTTP 404/);
+    serve({ 2027: () => new Response('', { status: 503 }) });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2027 HTTP 503/);
+    serve({ 2027: notFound });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-08T08:00:00Z')), /2027 HTTP 404/);
+    serve({ 2027: empty });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-06-01T08:00:00Z')), /2027 parsed no business days/);
   });
 });
 

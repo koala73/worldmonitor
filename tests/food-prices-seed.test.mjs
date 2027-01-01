@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { parseStatkz } from '../scripts/lib/food-prices-adapters/statkz.mjs';
 import { collectFoodSource } from '../scripts/lib/food-prices-fetch.mjs';
 import { mergeFoodSnapshot } from '../scripts/lib/food-prices-seed.mjs';
 
@@ -166,6 +168,18 @@ test('STATKZ goes through the proxy: stat.gov.kz stopped accepting Railway conne
     fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
   }), /statkz has no weekly food price reports/);
   assert.deepEqual(calls.map(call => call.url), ['https://stat.gov.kz/en/industries/economy/prices/spreadsheets/']);
+});
+
+test('STATKZ finds the price sheet by title when the publisher renumbers the workbook', () => {
+  // The 2026-12-29 workbook numbered two index sheets "2.", so the price sheet moved from "5." to "4.".
+  const [date, sheets] = Object.entries(JSON.parse(readFileSync(new URL('./fixtures/food-prices/statkz.json', import.meta.url), 'utf8')))[0];
+  const renumbered = sheets.map(rows => rows.map((row, index) => (index ? row : row.map(value => value?.replace(/^5\./, '4.')))));
+  assert.match(renumbered[0][0][0], /^4\. Average prices/);
+  const index = [['2. Price index for socially important food products from December 30, 2025 to December 29, 2026 (for the year)']];
+  const rows = parseStatkz([index, ...renumbered], date);
+  assert.ok(rows.length > 500);
+  assert.deepEqual(rows, parseStatkz(sheets, date));
+  assert.throws(() => parseStatkz([index], date), /average price sheet missing/);
 });
 
 test('TWMOA routes through a Taiwan-geolocated Decodo proxy exit', async () => {
