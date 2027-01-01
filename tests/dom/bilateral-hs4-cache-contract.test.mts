@@ -24,7 +24,7 @@ vi.mock('../../server/_shared/redis', () => ({
 }));
 vi.mock('../../server/_shared/premium-check', () => ({ isCallerPremium: async () => true }));
 
-import { lazyFetchBilateralHs4, lazyFetchHeading, UPSTREAM_GAP_MS } from '../../server/worldmonitor/supply-chain/v1/_bilateral-hs4-lazy';
+import { bilateralHs4Timing, lazyFetchBilateralHs4, lazyFetchHeading, UPSTREAM_GAP_MS } from '../../server/worldmonitor/supply-chain/v1/_bilateral-hs4-lazy';
 import { getCountryProducts } from '../../server/worldmonitor/supply-chain/v1/get-country-products';
 import { ValidationError } from '../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { installVirtualBilateralClock, type VirtualBilateralClock } from './helpers/bilateral-hs4-clock.mts';
@@ -112,6 +112,17 @@ it('a cold success publishes the canonical key with NX and reports observed', as
   // 4.5 MB ceiling (KTD1). Partner detail belongs to the sibling key only.
   expect(stored.products[0]).not.toHaveProperty('partners');
   expect(stored.products[0]).not.toHaveProperty('worldNetWeightKg');
+});
+
+it('virtual clock shortens active timeout signals by elapsed sleep time', async () => {
+  const signal = bilateralHs4Timing.timeoutSignal(UPSTREAM_GAP_MS + 40);
+  await bilateralHs4Timing.sleep(UPSTREAM_GAP_MS);
+  expect(signal.aborted).toBe(false);
+  const aborted = await new Promise<boolean>(resolve => {
+    const guard = setTimeout(() => resolve(false), 500);
+    signal.addEventListener('abort', () => { clearTimeout(guard); resolve(true); }, { once: true });
+  });
+  expect(aborted).toBe(true);
 });
 
 it('a scheduled write that lands during a cold fetch is not overwritten', async () => {

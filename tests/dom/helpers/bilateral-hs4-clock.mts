@@ -49,12 +49,17 @@ export function installVirtualBilateralClock(): VirtualBilateralClock {
     }
   };
 
-  const abortExpired = () => {
+  const syncActiveSignals = () => {
     const current = monotonicNow();
     for (let i = activeSignals.length - 1; i >= 0; i--) {
       const entry = activeSignals[i]!;
-      if (current >= entry.deadline) {
+      const remaining = entry.deadline - current;
+      if (remaining <= 0) {
         abortEntry(entry);
+      } else {
+        clearTimeout(entry.timer);
+        entry.timer = setTimeout(() => abortEntry(entry), remaining);
+        (entry.timer as { unref?: () => void }).unref?.();
       }
     }
   };
@@ -67,7 +72,7 @@ export function installVirtualBilateralClock(): VirtualBilateralClock {
     waitsMs.push(next.ms);
     const advance = Math.max(0, next.target - monotonicNow());
     virtualOffsetMs += advance;
-    abortExpired();
+    syncActiveSignals();
     next.resolve();
     if (pendingSleeps.length > 0 && !disposed) {
       flushTimer = setTimeout(flushNext, 0);
