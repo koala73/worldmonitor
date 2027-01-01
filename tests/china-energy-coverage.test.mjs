@@ -685,4 +685,77 @@ describe('China energy spine availability', () => {
       assert.equal(hasJodiGasMeasurements(record), true, `API gas field ${path}`);
     }
   });
+
+  it('preserves emberDataMonth from spine.sources.emberMonth without leaking stale months when unavailable', () => {
+    const spine = buildSpineEntry('DE', {
+      mix: null,
+      jodiOil: null,
+      jodiGas: null,
+      ieaStocks: null,
+      ember: {
+        dataMonth: '2026-06',
+        fossilShare: 30.7,
+        renewShare: 69.3,
+        nuclearShare: 0,
+        coalShare: 18.2,
+        gasShare: 12.5,
+        demandTwh: 38.4,
+      },
+    });
+    const fromSpine = buildResponseFromSpine(spine, null, null, null, null);
+    assert.equal(fromSpine.emberAvailable, true);
+    assert.equal(fromSpine.emberDataMonth, '2026-06');
+
+    const blankSpineMonth = buildResponseFromSpine(
+      { coverage: { hasMix: false }, sources: { emberMonth: '2026-06' }, electricity: { fossilShare: 30.7, dataMonth: '   ' } },
+      null,
+      null,
+      null,
+      null,
+    );
+    assert.equal(blankSpineMonth.emberAvailable, true);
+    assert.equal(blankSpineMonth.emberDataMonth, '2026-06');
+
+    const fallback = buildResponseFromSpine(
+      { coverage: { hasMix: false }, sources: { emberMonth: '2025-01' }, electricity: { fossilShare: null } },
+      null,
+      null,
+      { fossilShare: 55, renewShare: 45, dataMonth: '2026-07' },
+      null,
+    );
+    assert.equal(fallback.emberAvailable, true);
+    assert.equal(fallback.emberDataMonth, '2026-07');
+
+    const fallbackMissingMonth = buildResponseFromSpine(
+      { coverage: { hasMix: false }, sources: { emberMonth: '2025-01' }, electricity: null },
+      null,
+      null,
+      { fossilShare: 55, renewShare: 45 },
+      null,
+    );
+    assert.equal(fallbackMissingMonth.emberAvailable, true);
+    assert.equal(fallbackMissingMonth.emberDataMonth, '');
+
+    const partialInvalidDirect = buildResponseFromSpine(
+      { coverage: { hasMix: false }, sources: { emberMonth: '2025-01' }, electricity: null },
+      null,
+      null,
+      { fossilShare: null, renewShare: 45, demandTwh: 120, dataMonth: '2026-07' },
+      null,
+    );
+    assert.equal(partialInvalidDirect.emberAvailable, false);
+    assert.equal(partialInvalidDirect.emberDataMonth, '');
+    assert.equal(partialInvalidDirect.emberRenewShare, 0);
+    assert.equal(partialInvalidDirect.emberDemandTwh, 0);
+
+    const unavailable = buildResponseFromSpine(
+      { coverage: { hasMix: false }, sources: { emberMonth: '2025-01' }, electricity: null },
+      null,
+      null,
+      null,
+      null,
+    );
+    assert.equal(unavailable.emberAvailable, false);
+    assert.equal(unavailable.emberDataMonth, '');
+  });
 });
