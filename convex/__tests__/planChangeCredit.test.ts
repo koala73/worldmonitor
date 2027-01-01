@@ -2,7 +2,13 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { findPeriodPaymentId, periodPriceShare, planChangeCreditBps } from "../payments/planChangeCredit";
+import {
+  findPeriodPaymentId,
+  paidPreTaxAmount,
+  periodPriceShare,
+  planChangeCreditBps,
+  redactPlanChangeCreditCodes,
+} from "../payments/planChangeCredit";
 import schema from "../schema";
 
 // The credit for the unused part of a period follows the price that period was
@@ -312,7 +318,7 @@ describe("credit for the unused period", () => {
     expect(Date.parse(dodo.createDiscount.mock.calls[0]![0].expires_at)).toBeGreaterThan(Date.parse("2027-01-02T01:00:00Z"));
   });
 
-  test("a quote and confirm both taken just after midnight never credit less than shown", async () => {
+  test("a quote and confirm both taken just after midnight reuse today's code without orphaning one", async () => {
     serve({ paid: [percent(6000)] });
     const user = await setup();
     vi.setSystemTime(Date.parse("2027-01-02T00:10:00Z"));
@@ -321,9 +327,99 @@ describe("credit for the unused period", () => {
     vi.setSystemTime(Date.parse("2027-01-02T00:20:00Z"));
     await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
     const sent = dodo.changePlan.mock.calls[0]![1] as { discount_code: string };
-    const extra = codes.get(sent.discount_code)!.amount - codes.get(quotedCode!)!.amount;
-    expect(extra).toBeGreaterThan(0);
-    expect(extra).toBeLessThan(20); // one day of credit
+    expect(sent.discount_code).toBe(quotedCode);
+    expect(codes.size).toBe(1);
+    expect(dodo.createDiscount).toHaveBeenCalledTimes(1);
+  });
+
+  test("confirm after preview reuses the existing code via retrieveByCode without a duplicate create call", async () => {
+    serve({ paid: [percent(6000)] });
+    const user = await setup();
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: false });
+    expect(dodo.createDiscount).toHaveBeenCalledTimes(1);
+    dodo.createDiscount.mockClear();
+    await user.action(api.payments.billing.upgradeToProBusiness, { confirm: true });
+    expect(dodo.createDiscount).not.toHaveBeenCalled();
+    expect(dodo.retrieveByCode).toHaveBeenCalledTimes(1);
+  });
+
+  test("mid-period repricing down to $239 keeps a Black Friday buyer's $144 credit basis instead of double-discounting", async () => {
+    serve({ paid: [percent(6000)], stored: 23900 });
+    const basePayment = await dodo.retrievePayment();
+    dodo.retrievePayment.mockResolvedValue({ ...basePayment, total_amount: 14400, tax: 0, currency: "USD" });
+    const quote = await (await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: false }) as { chargeAmount: number };
+    const expected = fairCharge(BUSINESS.priceCents!, 14400);
+    expect(quote.chargeAmount).toBeLessThanOrEqual(expected);
+    expect(quote.chargeAmount).toBeGreaterThan(expected - 40);
+  });
+
+  test("mid-period repricing below what a 20%-off customer paid ($287.99 -> $239) uses Dodo's own proration with no code", async () => {
+    serve({ paid: [percent(2000)], stored: 23900 });
+    const basePayment = await dodo.retrievePayment();
+    dodo.retrievePayment.mockResolvedValue({ ...basePayment, total_amount: 28799, tax: 0, currency: "USD" });
+    await (await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: false });
+    expect(dodo.createDiscount).not.toHaveBeenCalled();
+  });
+
+  test("a mid-period price change between credit calculation and confirm stops the change", async () => {
+    serve({ paid: [percent(6000)], stored: 35999 });
+    const sub = await dodo.retrieve();
+    dodo.retrieve.mockResolvedValueOnce(sub).mockResolvedValue({ ...sub, recurring_pre_tax_amount: 23900 });
+    await expect((await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+      .rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+  });
+
+  test("a non-credit WMCR-prefixed promo code is not skipped as a credit code", async () => {
+    serve({ paid: [percent(5000, "WMCREATOR50")] });
+    await (await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: false });
+    expect(dodo.createDiscount).toHaveBeenCalledTimes(1);
+  });
+
+  test("a 408 or 429 from changePlan keeps the claim held until TTL", async () => {
+    for (const status of [408, 429]) {
+      serve({ paid: [percent(6000)] });
+      dodo.changePlan.mockRejectedValueOnce(Object.assign(new Error(`${status} transient`), { status }));
+      const user = await setup();
+      await expect(user.action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+        .rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+      // Retry right away is blocked by the held claim.
+      await expect(user.action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+        .rejects.toThrow(/UPGRADE_IN_PROGRESS/);
+    }
+  });
+
+  test("error logs redact live WMCR credit codes", async () => {
+    serve({ paid: [percent(6000)] });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    dodo.changePlan.mockRejectedValueOnce(new Error("discount WMCR0123456789AB failed"));
+    await expect((await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+      .rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+    const logged = errors.mock.calls.flat().join(" ");
+    expect(logged).toContain("WMCR<redacted>");
+    expect(logged).not.toContain("WMCR0123456789AB");
+  });
+
+  test("API Starter switch works across UTC midnight both for yesterday-quoted and after-midnight quotes", async () => {
+    serve({ paid: [percent(6000)] });
+    const user = await setup();
+    vi.setSystemTime(Date.parse("2027-01-01T23:59:30Z"));
+    const quote1 = await user.action(api.payments.billing.switchToApiStarter, { confirm: false }) as { chargeAmount: number; currency: string };
+    vi.setSystemTime(Date.parse("2027-01-02T00:45:00Z"));
+    await expect(user.action(api.payments.billing.switchToApiStarter, {
+      confirm: true, acceptedChargeAmount: quote1.chargeAmount, acceptedChargeCurrency: quote1.currency,
+    })).resolves.toMatchObject({ kind: "upgraded" });
+
+    codes.clear();
+    dodo.changePlan.mockClear();
+    const user2 = await setup();
+    vi.setSystemTime(Date.parse("2027-01-02T00:10:00Z"));
+    const quote2 = await user2.action(api.payments.billing.switchToApiStarter, { confirm: false }) as { chargeAmount: number; currency: string };
+    vi.setSystemTime(Date.parse("2027-01-02T00:20:00Z"));
+    await expect(user2.action(api.payments.billing.switchToApiStarter, {
+      confirm: true, acceptedChargeAmount: quote2.chargeAmount, acceptedChargeCurrency: quote2.currency,
+    })).resolves.toMatchObject({ kind: "upgraded" });
+    expect(codes.size).toBe(1);
   });
 });
 
@@ -332,18 +428,28 @@ describe("planChangeCredit helpers", () => {
     payment_id: id, created_at: createdAt, service_periods: [{ subscription_id: "sub_credit", starts_at: startsAt }],
   });
 
-  test("the period's payment is matched by its start, else the latest one is used", () => {
+  test("the period's payment is matched by its start, else the one closest after period start is used", () => {
     const older = payment("pay_old", "2025-10-20T12:00:00Z");
     const current = payment("pay_now", START);
     expect(findPeriodPaymentId([older, current], "sub_credit", START)).toBe("pay_now");
     expect(findPeriodPaymentId([current, older], "sub_credit", START)).toBe("pay_now");
     const late = { payment_id: "pay_late", created_at: "2026-10-22T12:00:00Z", service_periods: null };
-    expect(findPeriodPaymentId([older, late], "sub_credit", START)).toBe("pay_late");
+    const laterAddon = { payment_id: "pay_mid", created_at: "2026-12-01T12:00:00Z", service_periods: null };
+    expect(findPeriodPaymentId([older, laterAddon, late], "sub_credit", START)).toBe("pay_late");
     expect(findPeriodPaymentId([{ status: "succeeded" } as never], "sub_credit", START)).toBeNull();
     // A renewal between the two reads: the list still ends at the last period's payment.
     expect(findPeriodPaymentId([older], "sub_credit", START)).toBeNull();
     const justBefore = { payment_id: "pay_before", created_at: new Date(Date.parse(START) - 60_000).toISOString(), service_periods: null };
     expect(findPeriodPaymentId([justBefore], "sub_credit", START)).toBeNull();
+  });
+
+  test("paidPreTaxAmount normalizes tax-inclusive payments to pre-tax and skips WMCR-credited payments", () => {
+    expect(paidPreTaxAmount({ currency: "EUR", tax_inclusive: true }, { total_amount: 18000, tax: 3000, currency: "EUR" })).toBe(15000);
+    expect(paidPreTaxAmount({ currency: "EUR", tax_inclusive: true }, { total_amount: 18000, tax: null, currency: "EUR" })).toBeNull();
+    expect(paidPreTaxAmount({ currency: "USD", tax_inclusive: false }, {
+      total_amount: 14400, tax: 0, currency: "USD", discounts: [{ code: "WMCR0123456789AB" }],
+    })).toBeNull();
+    expect(redactPlanChangeCreditCodes("bad code WMCR0123456789AB and WMCREATOR50")).toBe("bad code WMCR<redacted> and WMCREATOR50");
   });
 
   test("a used-up discount counts for the period it paid for, not for the stored price", () => {
