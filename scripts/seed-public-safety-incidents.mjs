@@ -174,12 +174,10 @@ function eligibleReports(latest, sources, revoked, now) {
       : authority === 'local_media'
         ? row.sourcePublishedAt + LOCAL_MEDIA_EXPIRY_MS
         : null;
-    // Long verbatim headlines from the same state and hour are syndicated evidence,
-    // not independent corroboration. Short or paraphrased stories stay separate.
-    const copyKey = local && !local.agency && row.title.split(/\s+/).length >= 9
-      ? 'us-copy-' + createHash('sha256').update(JSON.stringify([
-        local.state, Math.floor(row.sourcePublishedAt / 3600000), row.title,
-      ])).digest('hex') : null;
+    // Keep CBS and state agency reports pinned to their own article/notice key so
+    // official notices never collapse into local-media syndication. Local media
+    // outlets cluster in IncidentTracker with same-city, subject, and reprint guards.
+    const isolatedUsKey = (media && (!local || local.agency)) ? row.reportId : null;
     reports.push({
       reportId: row.reportId, source: row.sourceId, language: row.language,
       authority,
@@ -191,8 +189,7 @@ function eligibleReports(latest, sources, revoked, now) {
         providerGeometry: { ...row.eventLocation, provenance: 'official_notice' },
         externalEventKey: canonicalUrl,
       } : {}),
-      ...(media ? { externalEventKey: copyKey ?? row.reportId } : {}),
-      ...(copyKey ? { syndicationKey: copyKey } : {}),
+      ...(isolatedUsKey ? { externalEventKey: isolatedUsKey } : {}),
       ...(local ? { incidentSiteLabel: site.label } : {}),
       // geographicScope describes the publisher, never the event.
     });

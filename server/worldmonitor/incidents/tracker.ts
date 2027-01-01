@@ -32,6 +32,7 @@ import {
 } from './schema';
 
 const MATCH_TIME_WINDOW_MS = 18 * 60 * 60 * 1000;
+const US_LOCAL_MATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
 const AUTHORITY_RANK: Record<SourceAuthority, number> = {
   official: 5, wire: 4, major_media: 3, local_media: 2, unknown: 1, aggregator_signal: 0,
 };
@@ -365,6 +366,59 @@ function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, locatio
   return mentions(a, b) || mentions(b, a);
 }
 
+const US_FATALITY_RE = /\b(?:dead|died|dies|killed|fatal|fatality|fatalities)\b/;
+const US_GUNFIRE_PHRASE_RE = /\b(?:open(?:s|ed|ing)?|return(?:s|ed|ing)?|exchang(?:e|es|ed|ing)|under|cross|cease|rapid|gun)\s+fire\b/g;
+
+function usEventSubjects(text: string): string[] {
+  const subjects = securitySubjects(text);
+  if (!subjects.includes('shooting') && /\b(?:shot|gunfire|shots fired|open(?:s|ed|ing)? fire)\b/.test(text)) subjects.push('shooting');
+  if (!subjects.includes('robbery') && /\b(?:home invasion|armed robbery|robbery|carjacking)\b/.test(text)) subjects.push('robbery');
+  const withoutGunfire = text.replace(US_GUNFIRE_PHRASE_RE, ' ');
+  if (/\b(?:fire|blaze|flames|inferno|wildfire|brush fire|house fire)\b/.test(withoutGunfire)) subjects.push('fire');
+  if (/\b(?:explosion|blast|gas leak|hazmat|chemical spill|oil tank)\b/.test(text)) subjects.push('hazmat');
+  if (/\b(?:crash|collision|wreck|pileup|derailment|overturned|hit by|struck by)\b/.test(text)) subjects.push('crash');
+  return subjects;
+}
+
+const GENERIC_US_WORDS = new Set(detailWords(`
+  police officer officers deputy deputies sheriff trooper state patrol department fire crews
+  man woman person people victim suspect driver child teen boy girl adult resident
+  dead died dies killed fatal fatality hurt injured injuries wounded critical hospitalized
+  after following during near around outside inside reported reports say says investigating investigation
+  shooting shot stabbing crash collision fire blaze wreck
+  monday tuesday wednesday thursday friday saturday sunday morning afternoon evening night overnight early late today yesterday
+  january february march april june july august september october november december
+  arrested arrest charged custody sought search scene road street avenue highway county city town local news update
+  with from into onto over under about that this their there where when while been were have being
+`));
+
+function usDistinctiveDetails(text: string, location: IncidentLocation): Set<string> {
+  const { admin1 = '', admin2 = '' } = location.precision === 'locality' ? location.adminCodes : {};
+  const place = new Set(detailWords(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
+  return new Set(detailWords(text).filter(word => word.length > 2 && !GENERIC_US_WORDS.has(word) && !place.has(word)));
+}
+
+function matchesUsLocalEvidence(
+  incomingTitle: string,
+  priorTitle: string,
+  location: IncidentLocation,
+): boolean {
+  if (priorTitle === incomingTitle) return true;
+  const incomingSubjects = usEventSubjects(incomingTitle);
+  const priorSubjects = usEventSubjects(priorTitle);
+  const shared = priorSubjects.filter(subject => incomingSubjects.includes(subject));
+  if (shared.some(subject => subject !== 'crash' && subject !== 'assault')) return true;
+  if (shared.includes('crash') && US_FATALITY_RE.test(incomingTitle) && US_FATALITY_RE.test(priorTitle)) return true;
+  if (incomingSubjects.length > 0 && priorSubjects.length > 0 && shared.length === 0) return false;
+  const priorDetails = usDistinctiveDetails(priorTitle, location);
+  let sharedDetails = 0;
+  for (const word of usDistinctiveDetails(incomingTitle, location)) {
+    if (priorDetails.has(word)) sharedDetails++;
+    if (sharedDetails >= 2) return true;
+  }
+  return false;
+}
+
 function locationsCompatible(
   a: IncidentLocation,
   b: IncidentLocation,
@@ -372,9 +426,15 @@ function locationsCompatible(
 ): boolean {
   if (a.precision === 'unknown' || b.precision === 'unknown') return false;
   if (a.precision === 'locality' && b.precision === 'locality') {
-    // Separate towns across the French border can be closer than the matching radius.
+    // Separate towns across borders or within a US metro (e.g. Glendale vs Phoenix)
+    // can be closer than the matching radius.
     if ((a.countryCode === 'FR') !== (b.countryCode === 'FR')) return false;
+    if ((a.countryCode === 'US') !== (b.countryCode === 'US')) return false;
     if (a.adminCodes.inseeCode && b.adminCodes.inseeCode && a.adminCodes.inseeCode !== b.adminCodes.inseeCode) return false;
+    if (a.countryCode === 'US' && b.countryCode === 'US') {
+      if (a.adminCodes.admin1 !== b.adminCodes.admin1 ||
+          normalizeIncidentText(a.label) !== normalizeIncidentText(b.label)) return false;
+    }
   }
   if (isCorrectionOrDenial && canonicalPlaceKey(a) !== canonicalPlaceKey(b)) return false;
 
@@ -820,6 +880,30 @@ export class IncidentTracker {
               }
               return report.occurredAt != null && report.occurredAt === prior.occurredAt &&
                 classified.impact.disruptedServices.some(service => inc.impact.disruptedServices.includes(service));
+            })) continue;
+          }
+        }
+        if (location.precision === 'locality' && location.countryCode === 'US' &&
+            inc.location.precision === 'locality' && classified.authority === 'local_media' &&
+            !classified.isLowConfidenceSignal &&
+            !inc.sources.every(source => source.isLowConfidenceSignal)) {
+          // Never merge US local-media articles into official agency notices or
+          // externalEventKey-pinned stories (such as CBS), regardless of intake order.
+          if (inc.sources.some(source =>
+            source.authority !== 'local_media' ||
+            Boolean(this.reportSnapshots.get(source.reportId)?.externalEventKey))) continue;
+          if (!isCorrectionOrDenial) {
+            if (gap > US_LOCAL_MATCH_WINDOW_MS) continue;
+            // Keep two active stories from the same station separate; distinct stations
+            // sharing a broadcast group still merge and collapse in computeCorroboration.
+            if (classified.lifecycleSignal === 'active' &&
+                inc.sources.some(source => source.source === report.source)) continue;
+            const title = normalizeIncidentText(report.title);
+            if (!inc.sources.some(source => {
+              if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
+              const prior = this.reportSnapshots.get(source.reportId);
+              if (!prior) return false;
+              return matchesUsLocalEvidence(title, normalizeIncidentText(prior.title), location);
             })) continue;
           }
         }

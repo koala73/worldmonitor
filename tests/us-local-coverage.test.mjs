@@ -188,7 +188,7 @@ test('US sources reach incidents with separate rights, warning expiry and state 
   assert.equal((await records(now + 2000)).length, 0);
 });
 
-test('syndicated copy dedup enforces 9-word, hour, state, and non-agency boundaries', async t => {
+test('US local media dedup collapses verbatim reprints as single_source and preserves window, state, and agency boundaries', async t => {
   const deMedia = US_LOCAL_FEEDS.find(f => f.state === 'DE' && !f.agency);
   assert.ok(deMedia, 'expected at least one DE local media feed');
   const env = process.env;
@@ -219,33 +219,50 @@ test('syndicated copy dedup enforces 9-word, hour, state, and non-agency boundar
     retainedFrom: 'scheduled-ingestion',
   });
   const produceFor = async (rows) => {
-    const dayKey = `:us:${new Date(baseHour).toISOString().slice(0, 10)}`;
+    const days = new Set(rows.map(r => `:us:${new Date(r.sourcePublishedAt).toISOString().slice(0, 10)}`));
     const sources = [...new Set(rows.map(r => r.sourceId))].map(sourceId => ({ sourceId, status: 'ok' }));
     const read = async (cmd, key) => {
       if (key.endsWith(':last-run')) return JSON.stringify({ finishedAt: now, sources });
       if (cmd === 'SMEMBERS') return [];
-      if (cmd === 'HSCAN') return ['0', key.endsWith(dayKey) ? rows.flatMap(r => [r.reportId, JSON.stringify(r)]) : []];
+      if (cmd === 'HSCAN') {
+        const matched = [...days].some(suffix => key.endsWith(suffix))
+          ? rows.filter(r => key.endsWith(`:us:${new Date(r.sourcePublishedAt).toISOString().slice(0, 10)}`))
+          : [];
+        return ['0', matched.flatMap(r => [r.reportId, JSON.stringify(r)])];
+      }
       return null;
     };
     return (await produceIncidents(read, now)).store.incidents;
   };
 
-  // Short (<9 word) identical headlines from two OR media feeds stay separate.
+  // Identical short headlines from two OR outlets within 6h merge as one single_source reprint.
   const shortPair = await produceFor([
     makeRow('s1', 'kgw.com', 'www.kgw.com', 'Police investigate shooting in Portland', baseHour + 1000),
     makeRow('s2', 'kptv.com', 'www.kptv.com', 'Police investigate shooting in Portland', baseHour + 2000),
   ]);
-  assert.equal(shortPair.length, 2);
+  assert.equal(shortPair.length, 1);
+  assert.equal(shortPair[0].confidence, 'single_source');
+  assert.equal(shortPair[0].corroboration.independentFamilyCount, 1);
+  assert.equal(shortPair[0].sources.length, 2);
 
-  // Identical >=9-word headlines across UTC hour boundary stay separate.
+  // Identical headlines crossing a UTC hour boundary (2s apart) still collapse as one single_source reprint.
   const longPortland = 'Police investigate a shooting that left three people injured in Portland';
   const crossHour = await produceFor([
     makeRow('h1', 'kgw.com', 'www.kgw.com', longPortland, baseHour - 1000),
     makeRow('h2', 'kptv.com', 'www.kptv.com', longPortland, baseHour + 1000),
   ]);
-  assert.equal(crossHour.length, 2);
+  assert.equal(crossHour.length, 1);
+  assert.equal(crossHour[0].confidence, 'single_source');
+  assert.equal(crossHour[0].corroboration.independentFamilyCount, 1);
 
-  // Identical >=9-word headlines from different states (OR vs ME) stay separate.
+  // Identical headlines >6h apart stay separate.
+  const outsideWindow = await produceFor([
+    makeRow('w1', 'kgw.com', 'www.kgw.com', longPortland, baseHour - 7 * 3600000),
+    makeRow('w2', 'kptv.com', 'www.kptv.com', longPortland, baseHour + 1000),
+  ]);
+  assert.equal(outsideWindow.length, 2);
+
+  // Identical headlines from different states (OR vs ME) stay separate.
   const crossState = await produceFor([
     makeRow('st1', 'kgw.com', 'www.kgw.com', longPortland, baseHour + 1000),
     makeRow('st2', 'wmtw.com', 'www.wmtw.com', longPortland, baseHour + 2000),
@@ -253,7 +270,7 @@ test('syndicated copy dedup enforces 9-word, hour, state, and non-agency boundar
   assert.equal(crossState.length, 2);
   assert.deepEqual(crossState.map(i => i.location.adminCodes.admin1).sort(), ['ME', 'OR']);
 
-  // State agency report keeps official authority and does not receive a syndication copyKey.
+  // State agency report keeps official authority and stays separate from local media syndication.
   const longDover = 'State police investigate a shooting that left two people injured in Dover';
   const agencyVsMedia = await produceFor([
     makeRow('a1', 'dsp.delaware.gov', 'dsp.delaware.gov', longDover, baseHour + 1000),
@@ -261,6 +278,134 @@ test('syndicated copy dedup enforces 9-word, hour, state, and non-agency boundar
   ]);
   assert.equal(agencyVsMedia.length, 2);
   assert.equal(agencyVsMedia.find(i => i.sources.some(s => s.source === 'dsp.delaware.gov')).sources[0].authority, 'official');
+});
+
+test('US local media corroborates same-city multi-outlet reports without merging distinct events or neighboring cities', async t => {
+  const env = process.env;
+  process.env = {
+    ...env,
+    US_INCIDENT_PILOT: '1',
+    US_INCIDENT_CBS_RIGHTS: '0',
+    US_INCIDENT_NWS: '0',
+    US_INCIDENT_LOCAL_RIGHTS: [
+      'www.abc15.com', 'www.12news.com', 'www.fox10phoenix.com', 'www.azfamily.com',
+      'www.wapt.com', 'www.wlbt.com', 'www.waff.com', 'www.wbrc.com',
+    ].join(','),
+  };
+  t.after(() => { process.env = env; });
+
+  const now = Date.UTC(2027, 0, 1, 16, 0, 0);
+  const min = 60_000;
+  const makeRow = (id, sourceId, host, title, publishedAt) => ({
+    reportId: `${sourceId}:${id}`,
+    sourceId,
+    category: 'public_safety',
+    language: 'en',
+    canonicalUrl: `https://${host}/story-${id}`,
+    title,
+    permittedSnippet: '',
+    sourcePublishedAt: publishedAt,
+    ingestedAt: publishedAt + 1000,
+    revision: 1,
+    geographicScope: 'regional',
+    rights: { commercialRedistribution: true, snippetAllowed: false, maxSnippetChars: 0, retentionDays: 7 },
+    retainedFrom: 'scheduled-ingestion',
+  });
+  const produceFor = async (rows, live = undefined) => {
+    const sources = [...new Set(rows.map(r => r.sourceId))].map(sourceId => ({ sourceId, status: 'ok' }));
+    const read = async (cmd, key) => {
+      if (key.endsWith(':last-run')) return JSON.stringify({ finishedAt: now, sources });
+      if (cmd === 'SMEMBERS') return [];
+      if (cmd === 'HSCAN') {
+        const matched = rows.filter(r => key.endsWith(`:us:${new Date(r.sourcePublishedAt).toISOString().slice(0, 10)}`));
+        return ['0', matched.flatMap(r => [r.reportId, JSON.stringify(r)])];
+      }
+      return null;
+    };
+    return (await produceIncidents(read, now, undefined, live)).store.incidents;
+  };
+  const liveUnknown = {
+    us: true,
+    apiKey: 'fixture',
+    now: () => now,
+    fetchFn: async () => Response.json({ answers: { incident: { choice: 'unknown' } } }),
+  };
+
+  // Live Glendale, AZ 3-outlet shooting collapses into 1 corroborated incident.
+  const glendale = await produceFor([
+    makeRow('g1', 'fox10phoenix.com', 'www.fox10phoenix.com', 'Glendale shooting: Armed man killed after boy calls 911', now - 90 * min),
+    makeRow('g2', 'abc15.com', 'www.abc15.com', 'Man dead, following officer involved shooting in Glendale', now - 50 * min),
+    makeRow('g3', '12news.com', 'www.12news.com', '52-year-old man dead after police shooting in Glendale', now - 30 * min),
+  ]);
+  assert.equal(glendale.length, 1);
+  assert.equal(glendale[0].location.label, 'Glendale');
+  assert.equal(glendale[0].confidence, 'corroborated');
+  assert.equal(glendale[0].corroboration.independentFamilyCount, 3);
+  assert.equal(glendale[0].sources.length, 3);
+
+  // Live Mesa, AZ dump-truck crash (admitted via US consensus) corroborates across 2 outlets while a different pedestrian crash in the same city stays separate.
+  const mesa = await produceFor([
+    makeRow('m0', 'abc15.com', 'www.abc15.com', 'Teen girl dies after being hit by car in Mesa early Wednesday morning', now - 90 * min),
+    makeRow('m1', '12news.com', 'www.12news.com', 'Loop 202 sign destroyed after hit by dump truck in Mesa', now - 64 * min),
+    makeRow('m2', 'azfamily.com', 'www.azfamily.com', 'Dump truck bed destroys overhead sign, damages overpass on Loop 202 in Mesa', now - 60 * min),
+  ], liveUnknown);
+  assert.equal(mesa.length, 2);
+  const loop202 = mesa.find(i => i.sources.length === 2);
+  assert.ok(loop202, 'expected Loop 202 dump truck reports to merge');
+  assert.equal(loop202.confidence, 'corroborated');
+  assert.equal(loop202.corroboration.independentFamilyCount, 2);
+
+  // Live Amite County, MS fatal crash corroborates across 2 outlets.
+  const amite = await produceFor([
+    makeRow('am1', 'wapt.com', 'www.wapt.com', 'MHP investigating fatal crash in Amite County', now - 90 * min),
+    makeRow('am2', 'wlbt.com', 'www.wlbt.com', 'One dead after single-vehicle crash in Amite County', now - 45 * min),
+  ], liveUnknown);
+  assert.equal(amite.length, 1);
+  assert.equal(amite[0].confidence, 'corroborated');
+
+  // Live Forestdale, AL 8-word verbatim reprint merges as single_source (not corroborated).
+  const forestdale = await produceFor([
+    makeRow('f1', 'waff.com', 'www.waff.com', 'Man killed during reported home invasion in Forestdale', now - 30 * min),
+    makeRow('f2', 'wbrc.com', 'www.wbrc.com', 'Man killed during reported home invasion in Forestdale', now - 30 * min),
+  ], liveUnknown);
+  assert.equal(forestdale.length, 1);
+  assert.equal(forestdale[0].confidence, 'single_source');
+  assert.equal(forestdale[0].corroboration.independentFamilyCount, 1);
+
+  // Neighboring cities (<25 km apart: Glendale vs Phoenix) must NOT merge.
+  const neighbors = await produceFor([
+    makeRow('n1', 'abc15.com', 'www.abc15.com', 'Man dead, following officer involved shooting in Glendale', now - 40 * min),
+    makeRow('n2', '12news.com', 'www.12news.com', 'Man dead after police shooting in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(neighbors.length, 2);
+  assert.deepEqual(neighbors.map(i => i.location.label).sort(), ['Glendale', 'Phoenix']);
+
+  // Distinct event types in the same city (crash vs fire; shooting vs stabbing) must NOT merge.
+  const crashVsFire = await produceFor([
+    makeRow('cf1', '12news.com', 'www.12news.com', 'Driver seriously injured after hit by steel beams on I-10 in Phoenix', now - 90 * min),
+    makeRow('cf2', 'abc15.com', 'www.abc15.com', 'Man found dead following early-morning house fire in Phoenix Thursday', now - 30 * min),
+  ], liveUnknown);
+  assert.equal(crashVsFire.length, 2);
+
+  const shootingVsStabbing = await produceFor([
+    makeRow('ss1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting in Glendale', now - 60 * min),
+    makeRow('ss2', '12news.com', 'www.12news.com', 'Man hospitalized after stabbing in Glendale', now - 30 * min),
+  ]);
+  assert.equal(shootingVsStabbing.length, 2);
+
+  // Gunfire phrase "opens fire" must classify as shooting, not merge with a house fire.
+  const opensFireVsFire = await produceFor([
+    makeRow('of1', 'abc15.com', 'www.abc15.com', 'Man shot after suspect opens fire on officers in Glendale', now - 60 * min),
+    makeRow('of2', '12news.com', 'www.12news.com', 'Man found dead following early-morning house fire in Glendale', now - 30 * min),
+  ], liveUnknown);
+  assert.equal(opensFireVsFire.length, 2);
+
+  // Same publisher publishing two different articles in the same city must NOT merge.
+  const sameOutlet = await produceFor([
+    makeRow('so1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting in Glendale', now - 60 * min),
+    makeRow('so2', 'abc15.com', 'www.abc15.com', 'Second shooting leaves man injured in Glendale', now - 30 * min),
+  ]);
+  assert.equal(sameOutlet.length, 2);
 });
 
 test('NWS parser enforces pagination, freshness, ends/expires, severity, and revocation guards', async t => {

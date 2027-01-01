@@ -878,7 +878,7 @@ export function computeCorroboration(
 
   const wireAware = wireAwareFamilyFor(syndicationInputs, baseFamilyOf);
   const syndication = detectSyndication(syndicationInputs, wireAware, ({ report }) => {
-    if (report.language !== 'fr' || !report.title.trim()) return undefined;
+    if ((report.language !== 'fr' && report.language !== 'en') || !report.title.trim()) return undefined;
     // Terminal punctuation alone supplies no additional evidence. Keep short
     // copies subject to the same publisher and reprint guards as longer text.
     const headline = normalizeIncidentText(report.title).replace(/[.?!…！？]+$/u, '').trimEnd();
