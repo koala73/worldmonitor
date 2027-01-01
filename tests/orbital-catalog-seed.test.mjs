@@ -3,12 +3,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
 import Papa from 'papaparse';
+
+import { parseProxyConfig } from '../scripts/_proxy-utils.cjs';
 
 import { buildCatalog, CELESTRAK_ACTIVE_URL, mergeRing, parseGpCsv, RING_DAYS, utcDay } from '../scripts/_orbital-catalog.mjs';
 import { fetchOrbitalCatalog, ORBITAL_CATALOG_ACTIVATION_KEY, ORBITAL_CATALOG_KEY } from '../scripts/seed-orbital-catalog.mjs';
@@ -108,11 +111,100 @@ describe('fetchOrbitalCatalog', () => {
   it('keeps the network cause of a failed connection', async () => {
     const cause = Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' });
     const fetchImpl = async () => { throw new TypeError('fetch failed', { cause }); };
-    await assert.rejects(fetchOrbitalCatalog({ fetchImpl, readPrevious }), (err) => {
+    // proxyAuth defaults to PROXY_URL, and a developer's shell may set it.
+    await assert.rejects(fetchOrbitalCatalog({ fetchImpl, readPrevious, proxyAuth: null }), (err) => {
       assert.equal(err.cause, cause);
       assert.equal(err.preservableFetchFailure, true);
       assert.equal(err.nonRetryable, true);
       return true;
+    });
+  });
+
+  describe('proxy fallback', () => {
+    const failure = (code) => new TypeError('fetch failed', { cause: Object.assign(new Error(`connect ${code}`), { code }) });
+    const run = async ({ direct, proxied = async () => ({ buffer: Buffer.from(recorded.csv) }), ...rest }) => {
+      const { proxyAuth } = { proxyAuth: 'user:pass@proxy.test:1', ...rest };
+      const proxyCalls = [];
+      const proxyFetchImpl = async (...args) => { proxyCalls.push(args); return proxied(); };
+      const result = await fetchOrbitalCatalog({ fetchImpl: direct, readPrevious, proxyAuth, proxyFetchImpl })
+        .then((catalog) => ({ catalog }), (error) => ({ error }));
+      return { ...result, proxyCalls };
+    };
+
+    it('downloads once through the proxy when no connection to CelesTrak opens', async () => {
+      for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']) {
+        const { catalog, proxyCalls } = await run({ direct: async () => { throw failure(code); } });
+        assert.ok(catalog?.satellites.length > 0, code);
+        assert.equal(proxyCalls.length, 1, code);
+        const [url, auth, options] = proxyCalls[0];
+        assert.equal(url, CELESTRAK_ACTIVE_URL);
+        assert.equal(auth, 'user:pass@proxy.test:1');
+        assert.match(options.headers['User-Agent'], /^WorldMonitor-Seed/);
+        assert.ok(options.signal instanceof AbortSignal);
+      }
+    });
+
+    it('never asks again once CelesTrak may have seen the request', async () => {
+      const brokenBody = () => new Response(new ReadableStream({ start(c) { c.error(failure('UND_ERR_CONNECT_TIMEOUT')); } }));
+      const cases = {
+        ...Object.fromEntries([403, 429, 500, 503].map((status) => [status, async () => new Response('no', { status })])),
+        slow: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); },
+        reset: async () => { throw failure('ECONNRESET'); },
+        'broken body': async () => brokenBody(),
+      };
+      for (const [name, direct] of Object.entries(cases)) {
+        const { catalog, error, proxyCalls } = await run({ direct });
+        assert.equal(proxyCalls.length, 0, name);
+        assert.ok(catalog?.publishBlocked || error?.nonRetryable, name);
+      }
+    });
+
+    it('treats a refusal through the proxy as final, but not one from the proxy itself', async () => {
+      const direct = async () => { throw failure('UND_ERR_CONNECT_TIMEOUT'); };
+      const refused = await run({ direct, proxied: async () => { throw Object.assign(new Error('HTTP 403'), { status: 403 }); } });
+      assert.match(refused.catalog.publishBlocked, /refused the download \(HTTP 403\)/);
+      const gateway = await run({ direct, proxied: async () => { throw Object.assign(new Error('Proxy CONNECT: HTTP/1.1 403 Forbidden'), { status: 403, proxyConnect: true }); } });
+      assert.match(gateway.error.message, /directly \(UND_ERR_CONNECT_TIMEOUT\) and through the proxy/);
+      assert.equal(gateway.error.nonRetryable, true);
+      assert.equal(gateway.error.preservableFetchFailure, true);
+      assert.match(gateway.error.cause.message, /Proxy CONNECT/);
+    });
+
+    it('counts a redirect as an answer, even when its target cannot be reached', async () => {
+      const listen = (handler) => new Promise((resolve) => {
+        const s = createServer(handler);
+        s.listen(0, '127.0.0.1', () => resolve(s));
+      });
+      const closed = await listen();
+      const closedPort = closed.address().port;
+      await new Promise((resolve) => closed.close(resolve));
+      const server = await listen((_req, res) => res.writeHead(302, { location: `http://127.0.0.1:${closedPort}/`, connection: 'close' }).end());
+      try {
+        const direct = (_url, options) => fetch(`http://127.0.0.1:${server.address().port}/`, options);
+        const { error, proxyCalls } = await run({ direct });
+        assert.equal(proxyCalls.length, 0);
+        assert.match(error.message, /HTTP 302/);
+      } finally {
+        server.close();
+      }
+    });
+
+    it('keeps an encoded proxy password intact', async () => {
+      const before = process.env.PROXY_URL;
+      process.env.PROXY_URL = 'https://user:a%2Fb%23c@proxy.test:1';
+      try {
+        const { proxyCalls } = await run({ direct: async () => { throw failure('ETIMEDOUT'); }, proxyAuth: undefined });
+        assert.equal(parseProxyConfig(proxyCalls[0][1]).auth, 'user:a/b#c');
+      } finally {
+        if (before === undefined) delete process.env.PROXY_URL;
+        else process.env.PROXY_URL = before;
+      }
+    });
+
+    it('keeps the direct failure when no proxy is configured', async () => {
+      const { error, proxyCalls } = await run({ direct: async () => { throw failure('ETIMEDOUT'); }, proxyAuth: null });
+      assert.equal(proxyCalls.length, 0);
+      assert.equal(error.cause.code, 'ETIMEDOUT');
     });
   });
 
