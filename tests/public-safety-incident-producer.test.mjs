@@ -1118,7 +1118,10 @@ test('French contracted articles resolve Le/Les communes without summary destina
     ['at-residence-suspect', 'Un homme résidant à Granville poignardé à son domicile par un suspect', '', 'Granville', '50218'],
     ['at-residence-leading', 'À son domicile, un homme résidant à Granville poignardé', '', 'Granville', '50218'],
     ['at-residence-summary', 'Un homme domicilié à Granville poignardé', 'Il a été attaqué à son domicile.', 'Granville', '50218'],
+    ['at-residence-after-suspect', 'Un homme domicilié à Granville poignardé', 'Le suspect a pris la fuite. La victime a été attaquée à son domicile.', 'Granville', '50218'],
     ['fire-origin-granville', 'Un incendie né à Granville ravage un immeuble', '', 'Granville', '50218'],
+    ['fire-origin-aux-granville', 'Un incendie est né à Granville et ravage un immeuble', '', 'Granville', '50218'],
+    ['fire-origin-adj-granville', 'Un incendie criminel né à Granville ravage un immeuble', '', 'Granville', '50218'],
   ]) {
     const { store } = await produceIncidents(reader([withSnippet(id, title, summary)]), now);
     assert.equal(store.incidents.length, 1, title);
