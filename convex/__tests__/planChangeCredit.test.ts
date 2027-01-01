@@ -271,6 +271,35 @@ describe("credit for the unused period", () => {
     expect(dodo.changePlan).not.toHaveBeenCalled();
   });
 
+  test("a repeated confirm does not wait for a payment list that uses up the read window", async () => {
+    serve({ paid: [percent(6000)] });
+    const sub = await dodo.retrieve();
+    dodo.retrieve.mockResolvedValue({ ...sub, product_id: BUSINESS.dodoProductId });
+    let slowList: Promise<never> | undefined;
+    dodo.listPayments.mockImplementation((query: { created_at_gte?: string }) => {
+      if (query.created_at_gte) return Promise.resolve({ items: [] });
+      return slowList = new Promise((resolve) => setTimeout(resolve, 20)).then(() => {
+        vi.setSystemTime(NOW + 6_001);
+        throw new Error("timed out");
+      });
+    });
+    await expect((await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+      .resolves.toMatchObject({ kind: "upgraded" });
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+    await expect(slowList).rejects.toThrow("timed out"); // Its clock change must not reach the next test.
+  });
+
+  test("a renewal between the credit and the change stops the change", async () => {
+    serve({ paid: [percent(6000)] });
+    const sub = await dodo.retrieve();
+    dodo.retrieve.mockResolvedValueOnce(sub).mockResolvedValue({
+      ...sub, previous_billing_date: END, next_billing_date: new Date(Date.parse(END) + 365 * DAY_MS).toISOString(),
+    });
+    await expect((await setup()).action(api.payments.billing.upgradeToProBusiness, { confirm: true }))
+      .rejects.toThrow(/DODO_PLAN_CHANGE_ERROR/);
+    expect(dodo.changePlan).not.toHaveBeenCalled();
+  });
+
   test("a quote confirmed just after midnight keeps the credit it showed", async () => {
     serve({ paid: [percent(6000)] });
     const user = await setup();

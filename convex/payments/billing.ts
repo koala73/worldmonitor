@@ -4778,20 +4778,18 @@ async function resolvePlanChangeCreditCode(
   candidate: { dodoSubscriptionId: string; fromProductId: string; toProductId: string },
   listPreview: Awaited<ReturnType<DodoPayments["subscriptions"]["previewChangePlan"]>> | null,
   requestOptions: () => { timeout: number },
-): Promise<string | null> {
+): Promise<{ code: string; periodStart: string } | null> {
   const { dodoSubscriptionId, toProductId } = candidate;
   const options = requestOptions();
-  const [subscriptionRead, paymentsRead] = await Promise.allSettled([
-    client.subscriptions.retrieve(dodoSubscriptionId, options),
-    client.payments.list({ subscription_id: dodoSubscriptionId, status: "succeeded", page_size: 20 }, options),
-  ]);
-  if (subscriptionRead.status === "rejected") throw subscriptionRead.reason;
-  const subscription = subscriptionRead.value;
+  const paymentsRead = client.payments.list(
+    { subscription_id: dodoSubscriptionId, status: "succeeded", page_size: 20 }, options,
+  );
+  void paymentsRead.catch(() => {}); // Awaited below, unless the subscription read already settles it.
+  const subscription = await client.subscriptions.retrieve(dodoSubscriptionId, options);
   // Already moved (a repeated confirm, the portal): the caller's own checks
-  // answer, whether or not the payments could be read.
+  // answer, without waiting for the payments.
   if (subscription.product_id !== candidate.fromProductId) return null;
-  if (paymentsRead.status === "rejected") throw paymentsRead.reason;
-  const paymentId = findPeriodPaymentId(paymentsRead.value.items ?? [], dodoSubscriptionId, subscription.previous_billing_date);
+  const paymentId = findPeriodPaymentId((await paymentsRead).items ?? [], dodoSubscriptionId, subscription.previous_billing_date);
   if (!paymentId) throw new Error("no payment found for the running period");
   const payment = await client.payments.retrieve(paymentId, requestOptions());
   const share = periodPriceShare(subscription, payment);
@@ -4818,11 +4816,12 @@ async function resolvePlanChangeCreditCode(
   });
   if (bps === null) throw new Error("credit for the running period does not fit the new plan's first period");
   const amount = Math.max(1, bps); // Dodo's smallest discount.
+  const periodStart = subscription.previous_billing_date;
   for (let attempt = 0; attempt < PLAN_CHANGE_CREDIT_CODE_ATTEMPTS; attempt++) {
     const code = await planChangeCreditCode(process.env.DODO_API_KEY!, {
       subscriptionId: dodoSubscriptionId,
       toProductId,
-      periodStart: subscription.previous_billing_date,
+      periodStart,
       bps: amount,
       now,
       attempt,
@@ -4839,7 +4838,7 @@ async function resolvePlanChangeCreditCode(
         usage_limit: 1,
         expires_at: creditCodeExpiry(now),
       }, requestOptions());
-      return code;
+      return { code, periodStart };
     } catch (err) {
       // An earlier quote today made it, or Dodo refused and there is no such code.
       const status = (err as { status?: unknown } | null)?.status;
@@ -4854,7 +4853,7 @@ async function resolvePlanChangeCreditCode(
       }
       if (existing.amount !== amount) throw err;
       // A declined card may have spent it. The plan did not change, so the credit is still due.
-      if ((existing.times_used ?? 0) + (existing.times_reserved ?? 0) === 0) return code;
+      if ((existing.times_used ?? 0) + (existing.times_reserved ?? 0) === 0) return { code, periodStart };
     }
   }
   throw new Error("today's credit codes for this change are all used");
@@ -4967,11 +4966,11 @@ export async function runPlanChange(
       let summary = preview.immediate_charge.summary;
       if (creditsYearlyPeriod(candidate)) {
         // The renewal still comes from the uncoded preview; only the charge changes.
-        const creditCode = await resolvePlanChangeCreditCode(client, candidate, preview, previewOptions);
-        if (creditCode) {
+        const credit = await resolvePlanChangeCreditCode(client, candidate, preview, previewOptions);
+        if (credit) {
           const credited = await client.subscriptions.previewChangePlan(
             candidate.dodoSubscriptionId,
-            creditedPlanChangeParams(candidate.toProductId, creditCode),
+            creditedPlanChangeParams(candidate.toProductId, credit.code),
             previewOptions(),
           );
           summary = credited.immediate_charge.summary;
@@ -5059,11 +5058,12 @@ export async function runPlanChange(
     // one 15 s window the retrieve alone used. changePlan keeps its own
     // timeout: a change in flight is never cut short.
     const readDeadline = Date.now() + PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS;
+    let credit: Awaited<ReturnType<typeof resolvePlanChangeCreditCode>> = null;
     if (creditsYearlyPeriod(candidate)) {
       // These reads come out of the same window, so the worst case is unchanged.
       const creditOptions = () => remainingConfirmReadOptions(readDeadline);
-      const creditCode = await resolvePlanChangeCreditCode(client, candidate, null, creditOptions);
-      if (creditCode) params = creditedPlanChangeParams(candidate.toProductId, creditCode);
+      credit = await resolvePlanChangeCreditCode(client, candidate, null, creditOptions);
+      if (credit) params = creditedPlanChangeParams(candidate.toProductId, credit.code);
     }
     const readOptions = remainingConfirmReadOptions(readDeadline);
     // The outcome window opens a little before the send, for clock skew; the
@@ -5088,6 +5088,11 @@ export async function runPlanChange(
     // since then (portal, support) means the previewed charge no longer holds.
     if (remote.product_id !== candidate.fromProductId) {
       throw new Error(`subscription product changed since preview: ${remote.product_id}`);
+    }
+    // A renewal since the credit was worked out: it covers the period that just
+    // ended, not the one just paid for.
+    if (credit && remote.previous_billing_date !== credit.periodStart) {
+      throw new Error("subscription renewed while its credit was being worked out");
     }
     // A cancellation scheduled after the quote, before its webhook landed: the
     // cached row still qualified, but the changed plan would end at period end.
