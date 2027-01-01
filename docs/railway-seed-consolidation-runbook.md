@@ -1737,9 +1737,14 @@ successful fetches, explicitly located candidate stories, storage omissions
 and resulting local records. An item can repeat on successive runs. A fetch
 does not guarantee freshness or a usable report. Check source timestamps and
 gaps in coverage separately. A candidate's state disambiguates an explicit
-site. Syndicated or out-of-area stories can still be misplaced. Long identical
-headlines in one state and UTC hour share an evidence key. Paraphrases can
-still duplicate an incident. Validate these cases before public rollout.
+site. Syndicated or out-of-area stories can still be misplaced. Reports
+from different local stations join one incident when they name the same city or
+county within six hours and their headlines support the same event. Conflicting
+sites, event types, victims or ages keep them separate. Two fatal events of one
+type in one city can still merge when neither headline states a difference.
+Copies that differ only in end punctuation, attribution or day count as one
+source. CBS and state agency reports never join a local story. Other paraphrases
+can still duplicate an incident. Validate these cases before public rollout.
 
 To refresh the geographic index, download the 2024 national place and county
 files from the [Census Gazetteer](https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2024.html).
