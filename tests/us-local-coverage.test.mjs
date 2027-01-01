@@ -437,6 +437,21 @@ test('US local media corroborates same-city multi-outlet reports without merging
   ]);
   assert.equal(timeBeforeVenue.length, 2);
 
+  // A shared street ("on Main Street") must not override conflicting venue names ("Central Mall" vs "Desert Mall").
+  const sharedStreetConflictingVenues = await produceFor([
+    makeRow('ssv1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall on Main Street in Phoenix', now - 60 * min),
+    makeRow('ssv2', '12news.com', 'www.12news.com', 'Man killed after shooting at Desert Mall on Main Street in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(sharedStreetConflictingVenues.length, 2);
+
+  // A generic sublocation ("at a parking lot") does not create a conflicting named site against a venue.
+  const venueAndGenericParkingLot = await produceFor([
+    makeRow('vg1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 60 * min),
+    makeRow('vg2', '12news.com', 'www.12news.com', 'Man killed after shooting at a parking lot in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(venueAndGenericParkingLot.length, 1);
+  assert.equal(venueAndGenericParkingLot[0].confidence, 'corroborated');
+
   const interveningGeneric = await produceFor([
     makeRow('ig1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 90 * min),
     makeRow('ig2', '12news.com', 'www.12news.com', 'Man killed after shooting in Phoenix', now - 60 * min),

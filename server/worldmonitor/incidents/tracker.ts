@@ -417,6 +417,14 @@ const US_SUBLOCATION_WORDS = new Set(usTokens(`
   parking lot garage entrance exit lobby patio courtyard hallway roof rooftop basement floor wing sidewalk driveway ramp gate terminal concourse
 `));
 
+const US_GENERIC_SUBLOCATION_WORDS = new Set(usTokens(`
+  parking lot garage entrance exit lobby patio hallway roof rooftop basement floor wing sidewalk driveway ramp concourse
+`));
+
+const US_STREET_SUFFIX_WORDS = new Set(usTokens(`
+  road street avenue highway boulevard drive lane way parkway freeway expressway interstate
+`));
+
 const US_SEPARATE_EVENT_RE = /\b(second|2nd|third|3rd|fourth|4th|another|separate|additional|new)\s+(?:fatal\s+|deadly\s+)?(?:shooting|stabbing|fire|blaze|crash|collision|wreck|robbery|attack|incident|explosion|homicide|murder|one|case|scene)\b(?!\s+(?:victim|suspect|person|man|woman|teen|child|boy|girl|driver|passenger|officer|deputy|patient|arrest|death|fatality|body)\b)/;
 
 function usSeparateEventMarker(text: string): string {
@@ -438,29 +446,54 @@ function usLocationTokens(location: IncidentLocation): Set<string> {
   return new Set(usTokens(normalizeIncidentText(`${location.label} ${admin1} ${admin2}`)));
 }
 
-function usNamedSites(text: string, location: IncidentLocation): Set<string> {
+interface UsNamedSiteSet {
+  readonly venues: Set<string>;
+  readonly corridors: Set<string>;
+}
+
+function usSitesConflict(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
+  if (a.venues.size > 0 && b.venues.size > 0 && ![...a.venues].some(v => b.venues.has(v))) return true;
+  if (a.corridors.size > 0 && b.corridors.size > 0 && ![...a.corridors].some(c => b.corridors.has(c))) return true;
+  return false;
+}
+
+function usSitesShare(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
+  return [...a.venues].some(v => b.venues.has(v)) || [...a.corridors].some(c => b.corridors.has(c));
+}
+
+function usNamedSites(text: string, location: IncidentLocation): UsNamedSiteSet {
   const place = usLocationTokens(location);
-  const sites = new Set<string>();
+  const venues = new Set<string>();
+  const corridors = new Set<string>();
   for (const match of text.matchAll(US_CORRIDOR_RE)) {
-    if (match[1]) sites.add(`i${match[1]}`);
-    else if (match[2]) sites.add(`loop${match[2]}`);
-    else if (match[3]) sites.add(`hwy${match[3]}`);
-    else if (match[4]) sites.add(`sr${match[4]}`);
-    else if (match[5]) sites.add(`us${match[5]}`);
-    else if (match[6]) sites.add(`route${match[6]}`);
+    if (match[1]) corridors.add(`i${match[1]}`);
+    else if (match[2]) corridors.add(`loop${match[2]}`);
+    else if (match[3]) corridors.add(`hwy${match[3]}`);
+    else if (match[4]) corridors.add(`sr${match[4]}`);
+    else if (match[5]) corridors.add(`us${match[5]}`);
+    else if (match[6]) corridors.add(`route${match[6]}`);
   }
   const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ');
   for (const match of withoutCorridors.matchAll(US_SITE_PREP_RE)) {
     const rest = withoutCorridors.slice(match.index + match[0].length);
     const words = (rest.match(/^[a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4}/)?.[0] ?? '').split(/\s+/);
     const phraseTokens: string[] = [];
+    let hasStreetSuffix = false;
     for (const raw of words) {
       if (!raw || US_SITE_STOP_RE.test(raw)) break;
       for (const word of usTokens(raw)) {
+        if (US_STREET_SUFFIX_WORDS.has(word)) {
+          hasStreetSuffix = true;
+          continue;
+        }
         if (/^\d+$/.test(word) || US_NON_SITE_WORDS.has(word) || place.has(word)) continue;
         if (GENERIC_US_WORDS.has(word) && !US_VENUE_TYPE_WORDS.has(word)) continue;
         phraseTokens.push(word);
       }
+    }
+    // Generic sublocations alone (e.g. "at a parking lot") do not identify a named venue.
+    if (!phraseTokens.some(token => !US_VENUE_TYPE_WORDS.has(token) && !US_GENERIC_SUBLOCATION_WORDS.has(token))) {
+      continue;
     }
     // Strip trailing sublocation descriptors (e.g. "Central Mall parking lot" -> "central mall")
     // only after a named venue, so standalone venue names like "Courtyard" are preserved.
@@ -469,12 +502,11 @@ function usNamedSites(text: string, location: IncidentLocation): Set<string> {
            phraseTokens.slice(0, -1).some(token => !US_VENUE_TYPE_WORDS.has(token))) {
       phraseTokens.pop();
     }
-    // Keep complete venue identities (e.g. "central mall" vs "desert mall"), ignoring a bare venue noun alone.
-    if (phraseTokens.some(token => !US_VENUE_TYPE_WORDS.has(token))) {
-      sites.add(phraseTokens.join(' '));
-    }
+    const identity = phraseTokens.join(' ');
+    if (hasStreetSuffix) corridors.add(identity);
+    else venues.add(identity);
   }
-  return sites;
+  return { venues, corridors };
 }
 
 function usDistinctiveDetails(text: string, location: IncidentLocation): Set<string> {
@@ -494,9 +526,9 @@ function matchesUsLocalEvidence(
 
   const incomingSites = usNamedSites(incomingTitle, location);
   const priorSites = usNamedSites(priorTitle, location);
-  const sharesSite = [...incomingSites].some(site => priorSites.has(site));
   // Conflicting named venues or corridors within one city/county indicate separate events.
-  if (incomingSites.size > 0 && priorSites.size > 0 && !sharesSite) return false;
+  if (usSitesConflict(incomingSites, priorSites)) return false;
+  const sharesSite = usSitesShare(incomingSites, priorSites);
 
   const incomingSubjects = usEventSubjects(incomingTitle);
   const priorSubjects = usEventSubjects(priorTitle);
@@ -1007,17 +1039,17 @@ export class IncidentTracker {
                 inc.sources.some(source => source.source === report.source)) continue;
             const title = normalizeIncidentText(report.title);
             const incomingSites = usNamedSites(title, location);
-            if (incomingSites.size > 0) {
-              const existingSites = new Set<string>();
+            if (incomingSites.venues.size > 0 || incomingSites.corridors.size > 0) {
+              const existingSites: UsNamedSiteSet = { venues: new Set(), corridors: new Set() };
               for (const source of inc.sources) {
                 if (source.isLowConfidenceSignal || source.reportKind === 'denial') continue;
                 const prior = this.reportSnapshots.get(source.reportId);
                 if (!prior) continue;
-                for (const site of usNamedSites(normalizeIncidentText(prior.title), location)) {
-                  existingSites.add(site);
-                }
+                const priorSites = usNamedSites(normalizeIncidentText(prior.title), location);
+                for (const venue of priorSites.venues) existingSites.venues.add(venue);
+                for (const corridor of priorSites.corridors) existingSites.corridors.add(corridor);
               }
-              if (existingSites.size > 0 && ![...incomingSites].some(site => existingSites.has(site))) continue;
+              if (usSitesConflict(incomingSites, existingSites)) continue;
             }
             if (!inc.sources.some(source => {
               if (source.isLowConfidenceSignal || source.reportKind === 'denial') return false;
