@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 USD / hó",
-    "priceAnnual": "359,99 USD / év",
-    "annualSavingsNote": "3 hónap ingyenes"
+    "priceAnnual": "{{price}} USD / év"
   },
   "proShowcase": {
     "proTier": "PRO SZINT",
@@ -262,7 +261,7 @@
     "billingAnnual": "Éves",
     "copyPlanLink": "Csomaglink másolása",
     "linkCopied": "Link másolva",
-    "saveAnnual": "25% megtakarítás",
+    "saveAnnual": "{{percent}}% megtakarítás",
     "mostPopular": "Legnépszerűbb",
     "promoCodeNote": "Van promóciós kódja? Adja meg fizetéskor.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "MCP-hozzáférés Claude, ChatGPT és AI-kliensekhez (50 élő hívás/nap) + 2 asztali kulcs",
       "proF5": "Egyéni widgetépítő saját panelek készítéséhez",
       "cta": "Tekintsd meg a csomagokat és árakat",
-      "note": "Már $39,99/hó · 3 hónap ingyenes éves számlázás esetén",
       "disclaimer": "A World Monitor kizárólag tájékoztatási célokat szolgál, és nem minősül pénzügyi, befektetési, jogi vagy biztonsági tanácsadásnak. Ellenőrizze a látottakat, és kérje megfelelő képesítéssel rendelkező szakember tanácsát, mielőtt olyan döntést hoz, amelynél egy hiba veszteséget vagy kárt okozhat."
     },
     "faq": {

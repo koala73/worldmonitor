@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39.99 / 月\t",
-    "priceAnnual": "$359.99 / 年\t",
-    "annualSavingsNote": "节省 3 个月\t"
+    "priceAnnual": "${{price}} / 年\t"
   },
   "proShowcase": {
     "proTier": "PRO 等级",
@@ -262,7 +261,7 @@
     "billingAnnual": "年度",
     "copyPlanLink": "复制套餐链接",
     "linkCopied": "链接已复制",
-    "saveAnnual": "节省 25%",
+    "saveAnnual": "节省 {{percent}}%",
     "mostPopular": "最受欢迎",
     "promoCodeNote": "有促销代码？在结账时输入。",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Claude、ChatGPT 与 AI 客户端 MCP 访问（每日 50 次实时调用）+ 2 个桌面密钥",
       "proF5": "自定义小部件构建器，用于您自己的面板",
       "cta": "查看计划和定价",
-      "note": "起价 $39.99/月 · 按年计费可免费享受 3 个月",
       "disclaimer": "World Monitor 仅供参考，不构成财务、投资、法律、安保或安全建议。请核实您所看到的内容，并在作出错误可能导致损失或伤害的决定之前，咨询具备相应资质的专业人士。"
     },
     "faq": {

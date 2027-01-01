@@ -20,7 +20,7 @@ import {
 } from "../payments/billing";
 import { handleSubscriptionActive, handleSubscriptionPlanChanged } from "../payments/subscriptionHelpers";
 import schema from "../schema";
-import { ACTIVE_PROMO } from "../../shared/promo-campaign";
+import { PROMO } from '../../tests/fixtures/black-friday-promo';
 
 const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() => ({
   listPayments: vi.fn(),
@@ -28,6 +28,8 @@ const { previewChangePlan, changePlan, retrieve, listPayments } = vi.hoisted(() 
   changePlan: vi.fn(),
   retrieve: vi.fn(),
 }));
+vi.mock('../../shared/promo-campaign', async () => (await import('../../tests/fixtures/black-friday-promo')).promoModule());
+
 vi.mock("dodopayments", async (importOriginal) => ({
   ...await importOriginal<typeof import("dodopayments")>(),
   DodoPayments: class {
@@ -44,7 +46,6 @@ beforeEach(() => {
   listPayments.mockResolvedValue({ items: [{ status: "succeeded" }] });
 });
 const USER = { subject: "user_pro_switch", tokenIdentifier: "clerk|user_pro_switch" };
-const PROMO = ACTIVE_PROMO!;
 const DURING = PROMO.endsAtMs - 60 * 60 * 1000;
 const AFTER = PROMO.endsAtMs;
 const DAY_MS = 86_400_000;
@@ -79,14 +80,14 @@ function discountRejection(): Error {
 /** Shape of the live P2 preview: with the code, Dodo reports the discounted figure as the plan's recurring amount. */
 function discountedPreview() {
   return {
-    immediate_charge: { summary: { total_amount: 10496, currency: "USD" } },
-    new_plan: { recurring_pre_tax_amount: 14400, currency: "USD", next_billing_date: "2027-11-26T10:00:00Z" },
+    immediate_charge: { summary: { total_amount: 5656, currency: "USD" } },
+    new_plan: { recurring_pre_tax_amount: 9560, currency: "USD", next_billing_date: "2027-11-26T10:00:00Z" },
   };
 }
 
 function listPreview() {
   return {
-    immediate_charge: { summary: { total_amount: 32096, currency: "USD" } },
+    immediate_charge: { summary: { total_amount: 19997, currency: "USD" } },
     new_plan: { recurring_pre_tax_amount: LIST_CENTS, currency: "USD", next_billing_date: "2027-11-26T10:00:00Z" },
   };
 }
@@ -190,9 +191,9 @@ describe("switch action", () => {
       kind: "preview",
       fromPlanKey: "pro_monthly",
       toPlanKey: "pro_annual",
-      chargeAmount: 10496,
+      chargeAmount: 5656,
       currency: "USD",
-      // Dodo's 14400 is the first year only; the renewal is the catalog price.
+      // Dodo's 9560 is the first year only; the renewal is the catalog price.
       renewalAmount: LIST_CENTS,
       renewalCurrency: "USD",
       renewalDate: "2027-11-26T10:00:00Z",
@@ -215,7 +216,7 @@ describe("switch action", () => {
   // the promotion's price on that catalog figure; otherwise the copy says
   // "the Pro Yearly price" instead of naming a number Dodo may not charge.
   test("a discounted quote names the catalog renewal only when Dodo's first period matches the promotion", async () => {
-    for (const recurring of [{ recurring_pre_tax_amount: 15000, currency: "USD" }, { recurring_pre_tax_amount: 14400, currency: "EUR" }]) {
+    for (const recurring of [{ recurring_pre_tax_amount: 15000, currency: "USD" }, { recurring_pre_tax_amount: 9560, currency: "EUR" }]) {
       const t = await setup(DURING);
       previewChangePlan.mockReset().mockResolvedValue({
         ...discountedPreview(),
@@ -240,7 +241,7 @@ describe("switch action", () => {
     previewChangePlan.mockRejectedValueOnce(discountRejection()).mockResolvedValueOnce(listPreview());
     const result = await run(t, { confirm: false });
     // The offer runs but this quote lost it: the client must say so.
-    expect(result).toMatchObject({ kind: "preview", chargeAmount: 32096, discounted: false, percentOff: null, offerNotApplied: true });
+    expect(result).toMatchObject({ kind: "preview", chargeAmount: 19997, discounted: false, percentOff: null, offerNotApplied: true });
     expect(previewChangePlan).toHaveBeenCalledTimes(2);
     expect(previewChangePlan.mock.calls[1]![1]).not.toHaveProperty("discount_code");
   });
@@ -263,7 +264,7 @@ describe("switch action", () => {
     const result = await t.withIdentity(USER).action(api.payments.billing.switchToProAnnual, {
       confirm: false, listPrice: true,
     });
-    expect(result).toMatchObject({ kind: "preview", discounted: false, percentOff: null, offerNotApplied: true, chargeAmount: 32096 });
+    expect(result).toMatchObject({ kind: "preview", discounted: false, percentOff: null, offerNotApplied: true, chargeAmount: 19997 });
     expect(previewChangePlan).toHaveBeenCalledTimes(1);
     expect(previewChangePlan.mock.calls[0]![1]).not.toHaveProperty("discount_code");
   });
@@ -532,14 +533,14 @@ describe("switch action", () => {
   test("a cancellation Dodo already holds is refused before changePlan, even when the charge re-check passes", async () => {
     const t = await setup(DURING);
     retrieve.mockResolvedValue({ product_id: PRO_MONTHLY, cancel_at_next_billing_date: true });
-    previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 10496));
+    previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 5656));
     await expect(run(t, {
-      confirm: true, discounted: true, acceptedChargeAmount: 10496, acceptedChargeCurrency: "USD",
+      confirm: true, discounted: true, acceptedChargeAmount: 5656, acceptedChargeCurrency: "USD",
     })).rejects.toThrow(/PRO_CANCEL_SCHEDULED/);
     // A charge re-check that fails does not hide the cancellation behind a generic error.
     previewChangePlan.mockRejectedValue(new Error("synthetic re-check failure"));
     await expect(run(t, {
-      confirm: true, discounted: true, acceptedChargeAmount: 10496, acceptedChargeCurrency: "USD",
+      confirm: true, discounted: true, acceptedChargeAmount: 5656, acceptedChargeCurrency: "USD",
     })).rejects.toThrow(/PRO_CANCEL_SCHEDULED/);
     await expect(
       t.withIdentity(USER).action(api.payments.billing.upgradeToProBusiness, { confirm: true }),
@@ -562,13 +563,13 @@ describe("switch action", () => {
   // The quote's charge grows as the unused part of the month shrinks. A confirm
   // that names the charge it accepted re-checks it before changePlan.
   describe("accepted charge", () => {
-    const accepted = { confirm: true, discounted: true, acceptedChargeAmount: 10496, acceptedChargeCurrency: "USD" };
+    const accepted = { confirm: true, discounted: true, acceptedChargeAmount: 5656, acceptedChargeCurrency: "USD" };
 
     test("a higher charge than the one accepted is refused before changePlan, and the claim is released", async () => {
       const t = await setup(DURING);
       vi.spyOn(console, "error").mockImplementation(() => {});
       retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
-      previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 10496 + 6));
+      previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 5656 + 6));
       await expect(run(t, accepted)).rejects.toThrow(/CHARGE_CHANGED/);
       expect(changePlan).not.toHaveBeenCalled();
       expect(await claims(t)).toHaveLength(0);
@@ -578,14 +579,14 @@ describe("switch action", () => {
       const t = await setup(DURING);
       vi.spyOn(console, "error").mockImplementation(() => {});
       retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
-      previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 10496, "EUR"));
+      previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 5656, "EUR"));
       await expect(run(t, accepted)).rejects.toThrow(/CHARGE_CHANGED/);
       expect(changePlan).not.toHaveBeenCalled();
     });
 
     test("an equal, lower or within-tolerance charge proceeds, re-checked with the exact changePlan body", async () => {
       vi.spyOn(console, "log").mockImplementation(() => {});
-      for (const total of [10496, 10300, 10496 + 5]) {
+      for (const total of [5656, 5500, 5656 + 5]) {
         const t = await setup(DURING);
         previewChangePlan.mockReset().mockResolvedValue(withTotal(discountedPreview(), total));
         retrieve.mockReset().mockResolvedValue({ product_id: PRO_MONTHLY });
@@ -673,19 +674,19 @@ describe("switch action", () => {
       });
       const base = { userId: USER.subject, confirm: true, discounted: true };
       for (const bad of [
-        { acceptedChargeAmount: "10496", acceptedChargeCurrency: "USD" },
+        { acceptedChargeAmount: "5656", acceptedChargeCurrency: "USD" },
         { acceptedChargeAmount: -1, acceptedChargeCurrency: "USD" },
         { acceptedChargeAmount: 10.5, acceptedChargeCurrency: "USD" },
-        { acceptedChargeAmount: 10496 },
+        { acceptedChargeAmount: 5656 },
         { acceptedChargeCurrency: "USD" },
-        { acceptedChargeAmount: 10496, acceptedChargeCurrency: "" },
+        { acceptedChargeAmount: 5656, acceptedChargeCurrency: "" },
       ]) {
         expect((await post({ ...base, ...bad })).status).toBe(400);
       }
       expect(previewChangePlan).not.toHaveBeenCalled();
       retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
       previewChangePlan.mockResolvedValue(withTotal(discountedPreview(), 10700));
-      const res = await post({ ...base, acceptedChargeAmount: 10496, acceptedChargeCurrency: "USD" });
+      const res = await post({ ...base, acceptedChargeAmount: 5656, acceptedChargeCurrency: "USD" });
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({ error: "CHARGE_CHANGED" });
       expect(changePlan).not.toHaveBeenCalled();
@@ -909,7 +910,7 @@ describe("switch action", () => {
       previewChangePlan.mockRejectedValueOnce(dodoConflict());
 
       await expect(
-        run(t, { confirm: true, discounted: false, acceptedChargeAmount: 33503, acceptedChargeCurrency: "USD" }),
+        run(t, { confirm: true, discounted: false, acceptedChargeAmount: 21404, acceptedChargeCurrency: "USD" }),
       ).rejects.toThrow(/UPGRADE_IN_PROGRESS/);
       expect(changePlan).not.toHaveBeenCalled();
       expect(await claims(t)).toEqual([]);

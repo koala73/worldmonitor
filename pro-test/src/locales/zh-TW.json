@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39.99 / 月\t",
-    "priceAnnual": "$359.99 / 年\t",
-    "annualSavingsNote": "節省 3 個月\t"
+    "priceAnnual": "${{price}} / 年\t"
   },
   "proShowcase": {
     "proTier": "PRO 等級",
@@ -262,7 +261,7 @@
     "billingAnnual": "年度",
     "copyPlanLink": "複製套餐連結",
     "linkCopied": "連結已複製",
-    "saveAnnual": "節省 25%",
+    "saveAnnual": "節省 {{percent}}%",
     "mostPopular": "最受歡迎",
     "promoCodeNote": "有促銷程式碼？在結賬時輸入。",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Claude、ChatGPT 與 AI 客戶端 MCP 存取（每日 50 次即時呼叫）+ 2 個桌面金鑰",
       "proF5": "自訂小工具構建器，用於您自己的面板",
       "cta": "檢視計劃和定價",
-      "note": "起價 $39.99/月 · 按年計費可免費享受 3 個月",
       "disclaimer": "World Monitor 僅供參考，不構成財務、投資、法律、安保或安全建議。請核實您所看到的內容，並在作出錯誤可能導致損失或傷害的決定之前，諮詢具備相應資質的專業人士。"
     },
     "faq": {

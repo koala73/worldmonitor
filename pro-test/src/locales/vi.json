@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39,99 / tháng",
-    "priceAnnual": "$359,99 / năm",
-    "annualSavingsNote": "tiết kiệm 3 tháng"
+    "priceAnnual": "${{price}} / năm"
   },
   "proShowcase": {
     "proTier": "CẤP ĐỘ PRO",
@@ -262,7 +261,7 @@
     "billingAnnual": "Hàng năm",
     "copyPlanLink": "Sao chép liên kết gói",
     "linkCopied": "Đã sao chép liên kết",
-    "saveAnnual": "Tiết kiệm 25%",
+    "saveAnnual": "Tiết kiệm {{percent}}%",
     "mostPopular": "Phổ biến nhất",
     "promoCodeNote": "Có mã khuyến mãi? Nhập nó khi thanh toán.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Truy cập MCP cho Claude, ChatGPT & ứng dụng AI (50 lệnh gọi trực tiếp/ngày) + 2 khóa máy tính",
       "proF5": "Trình xây dựng tiện ích tùy chỉnh cho bảng điều khiển của bạn",
       "cta": "Xem các gói & giá cả",
-      "note": "Từ $39.99/tháng · Miễn phí 3 tháng khi thanh toán hàng năm",
       "disclaimer": "World Monitor chỉ phục vụ mục đích cung cấp thông tin và không phải là tư vấn về tài chính, đầu tư, pháp lý, an ninh hoặc an toàn. Vui lòng xác minh những gì quý vị thấy và tham khảo ý kiến của chuyên gia có đủ trình độ trước khi đưa ra các quyết định mà sai sót có thể gây tổn thất hoặc tổn hại."
     },
     "faq": {

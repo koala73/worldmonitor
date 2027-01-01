@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 USD / lună",
-    "priceAnnual": "359,99 USD / an",
-    "annualSavingsNote": "3 luni gratuit"
+    "priceAnnual": "{{price}} USD / an"
   },
   "proShowcase": {
     "proTier": "NIVEL PRO",
@@ -262,7 +261,7 @@
     "billingAnnual": "Anual",
     "copyPlanLink": "Copiază linkul planului",
     "linkCopied": "Link copiat",
-    "saveAnnual": "Economisiți 25%",
+    "saveAnnual": "Economisiți {{percent}}%",
     "mostPopular": "Cel Mai Popular",
     "promoCodeNote": "Aveți un cod promo? Introduceți-l la finalizarea comenzii.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Acces MCP pentru Claude, ChatGPT și clienți AI (50 apeluri live/zi) + 2 chei desktop",
       "proF5": "Constructor de widget-uri personalizat pentru panourile tale",
       "cta": "Vezi planuri și prețuri",
-      "note": "De la $39,99/lună · 3 luni gratuite la plată anuală",
       "disclaimer": "World Monitor are exclusiv scop informativ și nu constituie consultanță financiară, de investiții, juridică, de securitate sau de siguranță. Verificați ceea ce vedeți și consultați un profesionist calificat înainte de a lua decizii în care o eroare ar putea cauza pierderi sau prejudicii."
     },
     "faq": {

@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 $ / ay",
-    "priceAnnual": "359,99 $ / yıl",
-    "annualSavingsNote": "3 ay ücretsiz"
+    "priceAnnual": "{{price}} $ / yıl"
   },
   "proShowcase": {
     "proTier": "PRO SEVİYESİ",
@@ -262,7 +261,7 @@
     "billingAnnual": "Yıllık",
     "copyPlanLink": "Plan bağlantısını kopyala",
     "linkCopied": "Bağlantı kopyalandı",
-    "saveAnnual": "%25 Tasarruf Edin",
+    "saveAnnual": "%{{percent}} Tasarruf Edin",
     "mostPopular": "En Popüler",
     "promoCodeNote": "Promosyon kodunuz var mı? Ödeme sırasında girin.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Claude, ChatGPT ve AI istemcileri için MCP erişimi (50 canlı çağrı/gün) + 2 masaüstü anahtarı",
       "proF5": "Kendi panelleriniz için özel widget oluşturucu",
       "cta": "Planları & fiyatlandırmayı görmek",
-      "note": "Başlangıç fiyatı $39,99/ay · Yıllık ödeme ile 3 ay ücretsiz",
       "disclaimer": "World Monitor yalnızca bilgilendirme amaçlıdır ve finans, yatırım, hukuk, güvenlik veya emniyet konularında tavsiye niteliği taşımaz. Gördüklerinizi doğrulayın ve bir hatanın kayba veya zarara yol açabileceği kararları vermeden önce yetkin bir uzmana danışın."
     },
     "faq": {

@@ -22,7 +22,7 @@
     "billingAnnual": "Tahunan",
     "copyPlanLink": "Salin tautan paket",
     "linkCopied": "Tautan disalin",
-    "saveAnnual": "Hemat 25%",
+    "saveAnnual": "Hemat {{percent}}%",
     "mostPopular": "Paling Populer",
     "axisPersonal": "Pribadi",
     "axisPersonalNote": "penggunaan perorangan",
@@ -251,8 +251,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39.99 / bulan",
-    "priceAnnual": "$359.99 / tahun",
-    "annualSavingsNote": "Gratis 3 bulan"
+    "priceAnnual": "${{price}} / tahun"
   },
   "proShowcase": {
     "proTier": "PAKET PRO",
@@ -632,7 +631,6 @@
       "proF4": "Akses MCP untuk Claude, ChatGPT & klien AI (50 panggilan langsung/hari) + 2 kunci desktop",
       "proF5": "Pembuat widget kustom untuk panel Anda sendiri",
       "cta": "Lihat paket & harga",
-      "note": "Mulai $39.99/bln · gratis 3 bulan dengan penagihan tahunan",
       "disclaimer": "World Monitor hanya untuk tujuan informasi dan bukan merupakan nasihat keuangan, investasi, hukum, keamanan, atau keselamatan. Verifikasi apa yang Anda lihat, dan berkonsultasilah dengan profesional yang berkualifikasi sebelum mengambil keputusan yang kesalahannya dapat menimbulkan kerugian atau bahaya."
     },
     "faq": {

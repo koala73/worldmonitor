@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39.99 / 月",
-    "priceAnnual": "$359.99 / 年",
-    "annualSavingsNote": "3 ヶ月分無料"
+    "priceAnnual": "${{price}} / 年"
   },
   "proShowcase": {
     "proTier": "PRO ティア",
@@ -262,7 +261,7 @@
     "billingAnnual": "年額",
     "copyPlanLink": "プランのリンクをコピー",
     "linkCopied": "リンクをコピーしました",
-    "saveAnnual": "25%節約",
+    "saveAnnual": "{{percent}}%節約",
     "mostPopular": "最も人気",
     "promoCodeNote": "プロモコードをお持ちですか？チェックアウト時に入力してください。",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Claude・ChatGPT・AIクライアント向け MCP アクセス（1日50回のライブ呼び出し）+ デスクトップキー2本",
       "proF5": "自分専用のパネルを作れるカスタムウィジェットビルダー",
       "cta": "プランと料金を見る",
-      "note": "月額$39.99から · 年払いなら3か月分無料",
       "disclaimer": "World Monitor は情報提供のみを目的としており、金融、投資、法律、セキュリティ、安全に関する助言ではありません。表示される内容はご自身で検証し、誤りが損失や被害につながりうる判断を下す前に、資格を持つ専門家にご相談ください。"
     },
     "faq": {

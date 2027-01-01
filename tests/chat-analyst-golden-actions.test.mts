@@ -613,7 +613,7 @@ describe('WM Analyst product help — plain pricing questions (#11636)', () => {
     const ground = groundFor('What does Pro Annual cost compared to Pro Monthly?');
     assert.deepEqual(
       findUnsupportedPrices(
-        'Pro Annual costs $359.99/year, while Pro Monthly costs $39.99/month ($479.88/year if paid monthly). The annual plan saves you $119.89 per year, about $30.00/month.',
+        'Pro Annual costs $239/year, while Pro Monthly costs $39.99/month ($479.88/year if paid monthly). The annual plan saves you $240.88 per year, about $19.92/month.',
         ground,
       ),
       [],

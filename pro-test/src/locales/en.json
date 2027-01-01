@@ -22,7 +22,7 @@
     },
     "copyPlanLink": "Copy plan link",
     "linkCopied": "Link copied",
-    "saveAnnual": "Save 25%",
+    "saveAnnual": "Save {{percent}}%",
     "mostPopular": "Most Popular",
     "axisPersonal": "Personal",
     "axisPersonalNote": "individual use",
@@ -302,8 +302,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39.99 / month",
-    "priceAnnual": "$359.99 / year",
-    "annualSavingsNote": "3 months free"
+    "priceAnnual": "${{price}} / year"
   },
   "proShowcase": {
     "proTier": "PRO TIER",
@@ -683,7 +682,6 @@
       "proF4": "MCP access for Claude, ChatGPT & AI clients (50 live calls/day) + 2 desktop keys",
       "proF5": "Custom widget builder for your own panels",
       "cta": "See plans & pricing",
-      "note": "From $39.99/mo · 3 months free when billed annually",
       "disclaimer": "World Monitor is for informational purposes only and is not financial, investment, legal, security or safety advice. Verify what you see, and consult a qualified professional before decisions where an error could cause loss or harm."
     },
     "faq": {

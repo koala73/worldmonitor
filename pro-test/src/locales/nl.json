@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "$39,99 / maand",
-    "priceAnnual": "$359,99 / jaar",
-    "annualSavingsNote": "3 maanden gratis"
+    "priceAnnual": "${{price}} / jaar"
   },
   "proShowcase": {
     "proTier": "PRO-NIVEAU",
@@ -262,7 +261,7 @@
     "billingAnnual": "Jaarlijks",
     "copyPlanLink": "Abonnementslink kopiëren",
     "linkCopied": "Link gekopieerd",
-    "saveAnnual": "Bespaar 25%",
+    "saveAnnual": "Bespaar {{percent}}%",
     "mostPopular": "Meest Populair",
     "promoCodeNote": "Hebt u een promotiecode? Voer deze in bij het afrekenen.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "MCP-toegang voor Claude, ChatGPT & AI-clients (50 live-aanroepen/dag) + 2 desktopsleutels",
       "proF5": "Custom widget builder voor je eigen panelen",
       "cta": "Zie plannen & prijzen",
-      "note": "Vanaf $39,99/mnd · 3 maanden gratis bij jaarlijkse betaling",
       "disclaimer": "World Monitor is uitsluitend bedoeld voor informatieve doeleinden en vormt geen financieel advies, beleggingsadvies, juridisch advies, beveiligingsadvies of veiligheidsadvies. Verifieer wat u ziet en raadpleeg een gekwalificeerde professional voordat u beslissingen neemt waarbij een fout tot verlies of schade zou kunnen leiden."
     },
     "faq": {

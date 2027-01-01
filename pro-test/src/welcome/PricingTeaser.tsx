@@ -1,5 +1,6 @@
 import { ArrowRight, Check } from 'lucide-react';
 import { t } from '../i18n';
+import tiers from '../generated/tiers.json';
 import depthProofStats from '../generated/depth-stats.json';
 import { DASHBOARD_PATH } from '../routes';
 import { SectionHeading } from './SectionHeading';
@@ -37,7 +38,7 @@ export const PricingTeaser = () => (
         <div className="bg-wm-card border border-wm-border rounded-xl p-8 relative overflow-hidden flex flex-col">
           <div className="absolute top-0 left-0 w-full h-0.5 bg-wm-green" aria-hidden="true" />
           <h3 className="font-display font-medium text-2xl mb-1">{t('welcome.pricing.proTitle')}</h3>
-          <div className="font-mono text-xs text-wm-muted mb-4">{t('welcome.pricing.note')}</div>
+          <div className="font-mono text-xs text-wm-muted mb-4">{t('tiers.priceMonthly')} · {t('tiers.priceAnnual', { price: tiers.find(tier => tier.localeKey === 'pro')?.annualPrice })}</div>
           <p className="text-sm text-wm-muted mb-4">{t('welcome.pricing.proDesc')}</p>
           <ul className="space-y-2.5 mb-6 flex-1">
             {[1, 2, 3, 4, 5].map(n => (

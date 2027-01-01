@@ -501,22 +501,17 @@ export function PricingSection({ onCheckout }: {
     window.addEventListener('hashchange', syncReview);
     return () => window.removeEventListener('hashchange', syncReview);
   }, []);
-  const [defaultBilling, setDefaultBilling] = useState<'monthly' | 'annual'>(() => {
+  const [defaultBilling] = useState<'monthly' | 'annual'>(() => {
     const planKey = new URLSearchParams(window.location.search).get('wm_reactivate_plan');
-    return planKey?.endsWith('_annual') ? 'annual' : 'monthly';
+    // API monthly keys have no period suffix. Unknown links use the public default.
+    return planKey && ['pro_monthly', 'pro_monthly_mcp', 'pro_business_monthly', 'api_starter', 'api_business'].includes(planKey)
+      ? 'monthly' : 'annual';
   });
   const { loadingProductId, rateLimited } = useCheckoutStatus();
   const catalog = usePricingData();
   const TIERS = catalog?.length ? catalog : fallbackTiers;
   const billing = selectedBilling ?? resumedBillingMode(TIERS, resumeProduct) ?? defaultBilling;
   const promo = useActivePromo();
-  // The offer is yearly only, so a monthly default would hide it. A
-  // reactivation link naming a plan still decides the starting mode.
-  useEffect(() => {
-    if (!promo) return;
-    if (new URLSearchParams(window.location.search).get('wm_reactivate_plan')) return;
-    setDefaultBilling('annual');
-  }, [promo]);
   const promoTier = promo ? TIERS.find((tier) => tier.annualProductId === promo.productId) : undefined;
   const promoStripPricing = promoTier ? promoPricingForTier(promoTier, promo) : null;
   const promoEnd = promo ? promoEndLabel(promo) : '';
@@ -583,13 +578,6 @@ export function PricingSection({ onCheckout }: {
                   is covered by the backdrop anyway; locking during the
                   modal was unnecessary. */}
               {t('pricing.billingAnnual')}
-              <span className={`font-mono text-xs px-1.5 py-0.5 rounded ${
-                billing === 'annual'
-                  ? 'bg-wm-bg/15 text-wm-bg'
-                  : 'bg-wm-green/10 text-wm-green'
-              }`}>
-                {t('pricing.saveAnnual')}
-              </span>
             </button>
           </div>
 
@@ -742,6 +730,14 @@ export function PricingSection({ onCheckout }: {
                       <>
                         <span data-price-amount="" className="text-3xl sm:text-4xl xl:text-[1.75rem] font-display font-medium tabular-nums break-words hyphens-auto text-wm-text">{price.amount}</span>
                         <span className="text-sm text-wm-muted ml-1 whitespace-nowrap">{price.suffix}</span>
+                        {period === 'annual' && !!tier.annualPrice && !!tier.monthlyPrice && tier.annualPrice < tier.monthlyPrice * 12 && (
+                          <div className="mt-1 text-xs text-wm-muted">
+                            ${(tier.annualPrice / 12).toFixed(2)}{t('pricing.suffixPerMonth')}
+                            <span className="ml-2 rounded bg-wm-green/10 px-1.5 py-0.5 font-mono text-wm-green">
+                              {t('pricing.saveAnnual', { percent: Math.round((1 - tier.annualPrice / (tier.monthlyPrice * 12)) * 100) })}
+                            </span>
+                          </div>
+                        )}
                       </>
                     )}
                     {tierKey(tier) === 'pro' && cta.type === 'checkout' && !cta.billedMonthlyOnly &&

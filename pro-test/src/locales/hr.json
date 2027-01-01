@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 $ / mjesec",
-    "priceAnnual": "359,99 $ / godinu",
-    "annualSavingsNote": "3 mjeseca besplatno"
+    "priceAnnual": "{{price}} $ / godinu"
   },
   "proShowcase": {
     "proTier": "PRO RAZINA",
@@ -262,7 +261,7 @@
     "billingAnnual": "Godišnje",
     "copyPlanLink": "Kopiraj poveznicu na plan",
     "linkCopied": "Poveznica je kopirana",
-    "saveAnnual": "Uštedite 25%",
+    "saveAnnual": "Uštedite {{percent}}%",
     "mostPopular": "Najpopularnije",
     "promoCodeNote": "Imate promotivni kod? Unesite ga tijekom plaćanja.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "MCP pristup za Claude, ChatGPT i AI klijente (50 live poziva/dan) + 2 desktop ključa",
       "proF5": "Prilagođeni builder widgeta za vlastite panele",
       "cta": "Pogledaj planove i cijene",
-      "note": "Od $39,99/mj · 3 mjeseca besplatno pri godišnjoj naplati",
       "disclaimer": "World Monitor služi isključivo u informativne svrhe i ne predstavlja financijske, investicijske ni pravne savjete, kao ni savjete o sigurnosti. Provjerite ono što vidite i posavjetujte se s kvalificiranim stručnjakom prije donošenja odluka pri kojima bi pogreška mogla prouzročiti gubitak ili štetu."
     },
     "faq": {

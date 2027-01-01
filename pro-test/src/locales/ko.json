@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "월 $39.99",
-    "priceAnnual": "연 $359.99",
-    "annualSavingsNote": "3개월 무료"
+    "priceAnnual": "연 ${{price}}"
   },
   "proShowcase": {
     "proTier": "PRO 티어",
@@ -262,7 +261,7 @@
     "billingAnnual": "연간",
     "copyPlanLink": "요금제 링크 복사",
     "linkCopied": "링크를 복사했습니다",
-    "saveAnnual": "25% 절약",
+    "saveAnnual": "{{percent}}% 절약",
     "mostPopular": "가장 인기있음",
     "promoCodeNote": "프로모 코드가 있으신가요? 결제 시 입력하세요.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Claude, ChatGPT 및 AI 클라이언트용 MCP 액세스(일일 라이브 호출 50회) + 데스크톱 키 2개",
       "proF5": "자신만의 패널을 위한 커스텀 위젯 빌더",
       "cta": "요금제 및 가격 확인",
-      "note": "$39.99/월부터 · 연간 결제 시 3개월 무료",
       "disclaimer": "World Monitor는 정보 제공만을 목적으로 하며 금융, 투자, 법률, 보안 또는 안전에 관한 조언에 해당하지 않습니다. 보시는 내용을 검증하시고, 오류로 인해 손실이나 피해가 발생할 수 있는 결정을 내리기 전에 자격을 갖춘 전문가와 상담하시기 바랍니다."
     },
     "faq": {

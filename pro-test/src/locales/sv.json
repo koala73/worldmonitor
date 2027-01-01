@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 USD / månad",
-    "priceAnnual": "359,99 USD / år",
-    "annualSavingsNote": "3 månader gratis"
+    "priceAnnual": "{{price}} USD / år"
   },
   "proShowcase": {
     "proTier": "PRO-NIVÅ",
@@ -262,7 +261,7 @@
     "billingAnnual": "Årligen",
     "copyPlanLink": "Kopiera länk till planen",
     "linkCopied": "Länk kopierad",
-    "saveAnnual": "Spara 25%",
+    "saveAnnual": "Spara {{percent}}%",
     "mostPopular": "Mest populär",
     "promoCodeNote": "Har du en kampanjkod? Ange den vid kassan.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "MCP-åtkomst för Claude, ChatGPT och AI-klienter (50 live-anrop/dag) + 2 skrivbordsnycklar",
       "proF5": "Anpassad widgetbyggare för dina egna paneler",
       "cta": "Se planer och prissättning",
-      "note": "Från 39,99 USD/mån · 3 månader gratis vid årlig fakturering",
       "disclaimer": "World Monitor är endast avsett för informationsändamål och utgör inte finansiell rådgivning, investeringsrådgivning, juridisk rådgivning eller säkerhetsrådgivning. Kontrollera det ni ser och rådfråga en kvalificerad yrkesperson innan ni fattar beslut där ett fel skulle kunna orsaka förlust eller skada."
     },
     "faq": {

@@ -165,10 +165,10 @@ describe('Pro Monthly → Pro Yearly switch copy', () => {
     );
   });
 
-  it('drops only the offer clause from a list-price quote', () => {
+  it('shows the current annual renewal and prorated charge without an offer', () => {
     assert.equal(
-      copy.buildSwitchPreviewBody({ ...DISCOUNTED, chargeAmount: 33503, discounted: false, percentOff: null }, enTranslate),
-      "Your Pro Monthly subscription moves to Pro Yearly now. You pay $335.03 today: less the unused part of this month. Your billing period restarts today. It renews at $359.99 a year plus any tax on November 26, 2027. Cancel anytime before then and you won't be charged again. If the payment fails, you stay on Pro Monthly.",
+      copy.buildSwitchPreviewBody({ ...DISCOUNTED, renewalAmount: 23900, chargeAmount: 21404, discounted: false, percentOff: null }, enTranslate),
+      "Your Pro Monthly subscription moves to Pro Yearly now. You pay $214.04 today: less the unused part of this month. Your billing period restarts today. It renews at $239.00 a year plus any tax on November 26, 2027. Cancel anytime before then and you won't be charged again. If the payment fails, you stay on Pro Monthly.",
     );
   });
 

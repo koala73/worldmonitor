@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 $ / měsíc",
-    "priceAnnual": "359,99 $ / rok",
-    "annualSavingsNote": "3 měsíce zdarma"
+    "priceAnnual": "{{price}} $ / rok"
   },
   "proShowcase": {
     "proTier": "PRO ÚROVEŇ",
@@ -262,7 +261,7 @@
     "billingAnnual": "Ročně",
     "copyPlanLink": "Kopírovat odkaz na tarif",
     "linkCopied": "Odkaz zkopírován",
-    "saveAnnual": "Ušetřete 25 %",
+    "saveAnnual": "Ušetřete {{percent}} %",
     "mostPopular": "Nejpopulárnější",
     "promoCodeNote": "Máte propagační kód? Zadejte jej během platby.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "MCP přístup pro Claude, ChatGPT a AI klienty (50 živých volání/den) + 2 desktopové klíče",
       "proF5": "Vlastní konstruktor widgetů pro vaše vlastní panely",
       "cta": "Zobrazit plány a ceny",
-      "note": "Od $39,99/měs · 3 měsíce zdarma při roční fakturaci",
       "disclaimer": "World Monitor slouží pouze k informačním účelům a nepředstavuje finanční, investiční ani právní poradenství ani poradenství v oblasti zabezpečení nebo bezpečnosti. Ověřujte si to, co vidíte, a před rozhodnutími, při nichž by chyba mohla způsobit ztrátu nebo újmu, se poraďte s kvalifikovaným odborníkem."
     },
     "faq": {

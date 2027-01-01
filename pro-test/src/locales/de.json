@@ -82,8 +82,7 @@
     "pro": "Pro",
     "enterprise": "Enterprise",
     "priceMonthly": "39,99 $ / Monat",
-    "priceAnnual": "359,99 $ / Jahr",
-    "annualSavingsNote": "3 Monate kostenlos"
+    "priceAnnual": "{{price}} $ / Jahr"
   },
   "proShowcase": {
     "proTier": "PRO-STUFE",
@@ -262,7 +261,7 @@
     "billingAnnual": "Jährlich",
     "copyPlanLink": "Link zum Tarif kopieren",
     "linkCopied": "Link kopiert",
-    "saveAnnual": "Sparen Sie 25%",
+    "saveAnnual": "Sparen Sie {{percent}}%",
     "mostPopular": "Am beliebtesten",
     "promoCodeNote": "Haben Sie einen Promo-Code? Geben Sie ihn beim Checkout ein.",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "MCP-Zugang für Claude, ChatGPT & KI-Clients (50 Live-Aufrufe/Tag) + 2 Desktop-Schlüssel",
       "proF5": "Custom-Widget-Builder für Ihre eigenen Panels",
       "cta": "Pläne & Preise ansehen",
-      "note": "Ab 39,99 $/Monat · 3 Monate kostenlos bei jährlicher Abrechnung",
       "disclaimer": "World Monitor dient ausschließlich Informationszwecken und stellt keine Finanz-, Anlage- oder Rechtsberatung und keine Beratung zu Sicherheitsfragen dar. Überprüfen Sie, was Sie sehen, und konsultieren Sie eine qualifizierte Fachperson, bevor Sie Entscheidungen treffen, bei denen ein Fehler zu Verlusten oder Schäden führen könnte."
     },
     "faq": {

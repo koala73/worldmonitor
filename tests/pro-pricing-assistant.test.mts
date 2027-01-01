@@ -204,7 +204,7 @@ test('keeps free, enterprise, unavailable and unrelated requests outside the pur
 });
 
 test('handles buyer questions about discounts, commercial licensing, cancellation and multiple plans', () => {
-  assert.match(answerPricingQuestion('How much do I save on annual Pro?', tiers).text, /25%/);
+  assert.match(answerPricingQuestion('How much do I save on annual Pro?', tiers).text, /50%/);
   assert.equal(answerPricingQuestion('Can I use Pro at work?', tiers).plan, 'proBusiness');
   assert.equal(answerPricingQuestion('What does it cost to subscribe to API Business?', tiers).plan, 'apiBusiness');
   assert.match(answerPricingQuestion('Can I cancel my account?', tiers).text, /end of the period/);

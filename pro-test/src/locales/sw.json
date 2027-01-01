@@ -22,7 +22,7 @@
     "billingAnnual": "Kila Mwaka",
     "copyPlanLink": "Nakili kiungo cha mpango",
     "linkCopied": "Kiungo kimenakiliwa",
-    "saveAnnual": "Okoa 25%",
+    "saveAnnual": "Okoa {{percent}}%",
     "mostPopular": "Maadhimisho Mengi",
     "axisPersonal": "Binafsi",
     "axisPersonalNote": "matumizi ya mtu binafsi",
@@ -251,8 +251,7 @@
     "pro": "Pro",
     "enterprise": "Biashara",
     "priceMonthly": "$39.99 / kila mwezi",
-    "priceAnnual": "$359.99 / kila mwaka",
-    "annualSavingsNote": "miezi 3 bure"
+    "priceAnnual": "${{price}} / kila mwaka"
   },
   "proShowcase": {
     "proTier": "KIWANGO CHA PRO",
@@ -619,7 +618,6 @@
       "proF4": "Ufikiaji wa MCP kwa Claude, ChatGPT na wateja wa AI (miito 50 ya moja kwa moja/siku) + funguo 2 za kompyuta",
       "proF5": "Mjenzi wa widget unaobadilika kwa paneli zako",
       "cta": "Angalia mipango & bei",
-      "note": "Kutoka $39.99/mwezi · miezi 3 bure inapolipwa kila mwaka",
       "disclaimer": "World Monitor ni kwa madhumuni ya kutoa taarifa pekee na si ushauri wa kifedha, uwekezaji, kisheria au usalama. Thibitisha kile unachokiona, na uombe ushauri kwa mtaalamu mwenye sifa zinazofaa kabla ya kufanya maamuzi ambayo kosa linaweza kusababisha hasara au madhara."
     },
     "faq": {

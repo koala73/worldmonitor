@@ -81,9 +81,8 @@
     "free": "मुफ़्त",
     "pro": "Pro",
     "enterprise": "Enterprise",
-    "priceMonthly": "₹39.99 / माह",
-    "priceAnnual": "₹359.99 / वर्ष",
-    "annualSavingsNote": "3 माह निःशुल्क"
+    "priceMonthly": "USD 39.99 / माह",
+    "priceAnnual": "USD {{price}} / वर्ष"
   },
   "proShowcase": {
     "proTier": "PRO टियर",
@@ -262,7 +261,7 @@
     "billingAnnual": "वार्षिक",
     "copyPlanLink": "प्लान का लिंक कॉपी करें",
     "linkCopied": "लिंक कॉपी हो गया",
-    "saveAnnual": "25% बचाएँ",
+    "saveAnnual": "{{percent}}% बचाएँ",
     "mostPopular": "सबसे लोकप्रिय",
     "promoCodeNote": "Promo code है? Checkout के दौरान enter करें।",
     "tiers": {
@@ -619,7 +618,6 @@
       "proF4": "Claude, ChatGPT और AI क्लाइंट्स के लिए MCP एक्सेस (50 लाइव कॉल/दिन) + 2 डेस्कटॉप कुंजियां",
       "proF5": "अपने स्वयं के पैनल के लिए कस्टम विजेट बिल्डर",
       "cta": "योजनाएं और मूल्य देखें",
-      "note": "$39.99/माह से · वार्षिक बिलिंग पर 3 महीने मुफ़्त",
       "disclaimer": "World Monitor केवल सूचनात्मक उद्देश्यों के लिए है और यह वित्तीय, निवेश, कानूनी, सुरक्षा (security) या संरक्षा (safety) संबंधी सलाह नहीं है। आप जो देखते हैं उसका सत्यापन करें, और ऐसे निर्णय लेने से पहले किसी योग्य पेशेवर से परामर्श लें जिनमें त्रुटि से हानि या नुकसान हो सकता है।"
     },
     "faq": {
