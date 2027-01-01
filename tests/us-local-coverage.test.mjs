@@ -588,6 +588,7 @@ test('US local media corroborates same-city multi-outlet reports without merging
     ['Man killed after shooting in Phoenix', 'Woman killed after shooting in Phoenix'],
     ['Man killed after shooting in Phoenix', 'Teen girl dead after shooting in Phoenix'],
     ['19-year-old killed after shooting in Phoenix', '45-year-old dead after shooting in Phoenix'],
+    ['19-year-old man killed after shooting, 30-year-old man arrested in Phoenix', '45-year-old man killed after shooting in Phoenix'],
     ['Motorcyclist killed after crash in Phoenix', 'Pedestrian killed after crash in Phoenix'],
     ['One dead after house fire in Phoenix', 'One killed after warehouse fire in Phoenix'],
     ['Man survives non-fatal shooting in Phoenix', 'Man killed after fatal shooting in Phoenix'],
@@ -620,6 +621,9 @@ test('US local media corroborates same-city multi-outlet reports without merging
     ['Shooting on N Central Avenue in Phoenix', 'Man injured after shooting on North Central Avenue in Phoenix'],
     ['Man killed after shooting in Phoenix', 'Man, woman arrested after fatal shooting in Phoenix'],
     ['Woman killed after shooting in Phoenix', 'Man arrested after fatal shooting in Phoenix'],
+    ['19-year-old man killed after shooting in Phoenix', '30-year-old man arrested after fatal shooting in Phoenix'],
+    ['19-year-old killed after shooting in Phoenix', '30-year-old charged after fatal shooting in Phoenix'],
+    ['Woman killed after shooting in Phoenix', 'Man, 30, arrested after fatal shooting in Phoenix'],
     ['Man injured following officer involved shooting in Phoenix', 'One wounded after police shooting in Phoenix'],
   ]) {
     for (const order of permutations(pair)) {

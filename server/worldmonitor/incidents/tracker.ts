@@ -590,8 +590,9 @@ function usDistinctiveDetails(text: string, location: IncidentLocation): Set<str
   return new Set(usTokens(text).filter(word => !GENERIC_US_WORDS.has(word) && !place.has(word)));
 }
 
-const US_PERSON = '(?:man|men|woman|women|boys?|girls?|teen|teenager|suspect)';
-const US_SUSPECT_RE = new RegExp(`\\b${US_PERSON}(?:, ${US_PERSON})* (?:(?:is|was|are|were) )?(?:arrested|charged|sought|wanted|accused|detained|in custody)\\b`, 'g');
+const US_AGE = '\\d{1,3}[- ]years?[- ]old';
+const US_PERSON = `(?:${US_AGE}(?: (?:man|woman|boy|girl|teen|suspect))?|(?:man|men|woman|women|boys?|girls?|teen|teenager|suspect)(?:, \\d{1,3},?)?)`;
+const US_SUSPECT_RE = new RegExp(`\\b${US_PERSON}(?:(?:, | and )${US_PERSON})*,? (?:(?:is|was|are|were) )?(?:arrested|charged|sought|wanted|accused|detained|in custody)\\b`, 'g');
 const US_STATED_FACTS: readonly (readonly (readonly [string, RegExp])[])[] = [
   [
     ['man', /\b(?:man|men|father|husband|grandfather)\b/],
