@@ -759,6 +759,70 @@ describe('POST-to-GET compatibility hardening', () => {
     assert.deepEqual(await res.json(), { error: 'malformed_request' });
     assert.equal(seenUrl(), null);
   });
+
+  it('rejects POST-to-GET fallback on GET-only PUBLIC_NO_AUTH_RPC_PATHS with 405 before body read or Redis', async () => {
+    let getCalls = 0;
+    let postCalls = 0;
+    const handler = createDomainGateway([
+      {
+        method: 'GET',
+        path: '/api/news/v1/list-label-changes',
+        handler: async () => {
+          getCalls += 1;
+          return new Response(JSON.stringify({ changes: [] }), { status: 200 });
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/feedback/v1/submit-report',
+        handler: async () => {
+          postCalls += 1;
+          return new Response(JSON.stringify({ reportId: 'r1', status: 'received' }), { status: 200 });
+        },
+      },
+    ]);
+
+    const body = '{}';
+    for (const headers of [
+      { 'Content-Type': 'application/json', 'Content-Length': String(body.length) },
+      {
+        Origin: 'https://worldmonitor.app',
+        'X-WorldMonitor-Key': SESSION_TOKEN,
+        'Content-Type': 'application/json',
+        'Content-Length': String(body.length),
+      },
+    ]) {
+      const req = new Request('https://api.worldmonitor.app/api/news/v1/list-label-changes', {
+        method: 'POST',
+        headers,
+        body,
+      });
+      req.clone = () => { throw new Error('GET-only public RPC must not enter POST compatibility body parsing'); };
+
+      const { response: res, redisCalls } = await captureRedisCalls(() => handler(req));
+      assert.equal(res.status, 405);
+      assert.equal(res.headers.get('Allow'), 'GET, HEAD');
+      assert.deepEqual(await res.json(), { error: 'Method not allowed' });
+      assert.equal(redisCalls.length, 0);
+    }
+    assert.equal(getCalls, 0);
+
+    // GET on the same public read-only route still succeeds.
+    const getRes = await handler(new Request('https://api.worldmonitor.app/api/news/v1/list-label-changes', {
+      method: 'GET',
+    }));
+    assert.equal(getRes.status, 200);
+    assert.equal(getCalls, 1);
+
+    // Native POST routes in PUBLIC_NO_AUTH_RPC_PATHS are unaffected.
+    const postRes = await handler(new Request('https://api.worldmonitor.app/api/feedback/v1/submit-report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': String(body.length) },
+      body,
+    }));
+    assert.equal(postRes.status, 200);
+    assert.equal(postCalls, 1);
+  });
 });
 
 // ---------------------------------------------------------------------------

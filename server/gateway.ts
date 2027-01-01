@@ -1816,6 +1816,7 @@ export function createDomainGateway(
     let directLlmPolicyRequest = request;
     if (
       request.method === 'POST'
+      && !PUBLIC_NO_AUTH_RPC_PATHS.has(pathname)
       && GATEWAY_DIRECT_LLM_QUOTA_METHODS[pathname] === 'GET'
       && isPostToGetCompatibleBodySize(request.headers)
       && !router.match(request)
@@ -2447,13 +2448,16 @@ export function createDomainGateway(
     }
 
     // Route matching — if POST doesn't match, convert to GET for stale clients.
+    // Never apply POST-to-GET fallback on PUBLIC_NO_AUTH_RPC_PATHS: CDNs do not
+    // cache POST, so rewriting POST {} to GET on a public read-only route lets
+    // an unauthenticated caller bypass CDN caching and hit origin/Redis directly.
     // Strict compatibility 400s stay pending until the normal endpoint/global
     // limiter path runs so malformed or nested bodies still consume the GET
     // route's abuse budget. The pending response is returned before
     // direct-LLM quota and handler dispatch.
     let matchedHandler = router.match(request);
     let pendingPostToGetCompatError: Response | null = null;
-    if (!matchedHandler && request.method === 'POST') {
+    if (!matchedHandler && request.method === 'POST' && !PUBLIC_NO_AUTH_RPC_PATHS.has(pathname)) {
       if (isPostToGetCompatibleBodySize(request.headers)) {
         const url = new URL(request.url);
         const getProbe = new Request(url.toString(), { method: 'GET', headers: request.headers });
