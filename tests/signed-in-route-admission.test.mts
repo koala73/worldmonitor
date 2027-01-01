@@ -174,6 +174,23 @@ describe('api/me/entitlement plan hint', () => {
     });
   }
 
+  it('verifies Annual despite a cached lapse and a free Clerk role', async () => {
+    const fetchRoute = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === `https://api.clerk.com/v1/users/${userId}`) return Response.json({ public_metadata: { plan: 'free' } });
+      if (url.startsWith(`${REDIS}/get/entitlements`)) {
+        return Response.json({ result: JSON.stringify({
+          ...monthly, validUntil: 0, billingStatus: 'subscription_lapsed', features: { tier: 0, embedAccess: false },
+        }) });
+      }
+      if (url === `${ENV.CONVEX_SITE_URL}/api/internal-entitlements`) return Response.json({ ...monthly, planKey: 'pro_annual' });
+      return fetchRoute(input, init);
+    };
+    const response = await call({ ...route, query: '?verify=annual' });
+    assert.deepEqual(await response.json(), { isPro: true, planKey: 'pro_annual' });
+  });
+
   it('reads Convex directly for annual confirmation even when Clerk already reports Pro', async () => {
     const fetchRoute = globalThis.fetch;
     globalThis.fetch = async (input, init) => {

@@ -203,7 +203,15 @@ export async function callUpgrade(
     signal: createTimeoutSignal(30_000),
   });
   try {
-    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, send);
+    let retried = false;
+    const resp = await fetchWithProFailover(primaryUrl, fallbackUrl, url => {
+      retried = url !== primaryUrl;
+      return send(url);
+    });
+    // A refusal from the second host cannot rule out a charge on the first.
+    if (retried && confirm && route === 'pro-annual-switch' && !resp.ok) {
+      return { ok: false, data: {}, error: 'SWITCH_OUTCOME_UNKNOWN' };
+    }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return { ok: false, data: {}, error: typeof data?.error === 'string' ? data.error : `http_${resp.status}` };
@@ -489,8 +497,13 @@ async function verifyAnnualSwitch(options: AnnualSwitchOptions, userId: string, 
   }
 }
 
+const confirmations = new Map<string, { progress: HTMLElement }>();
+
 export function showAnnualSwitchStatus(options: AnnualSwitchOptions, userId: string): void {
-  void verifyAnnualSwitch(options, userId, showAnnualProgress());
+  const progress = showAnnualProgress();
+  const confirmation = confirmations.get(userId);
+  if (confirmation) confirmation.progress = progress;
+  else void verifyAnnualSwitch(options, userId, progress);
 }
 
 export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Promise<void> {
@@ -578,7 +591,8 @@ export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Prom
       dismissLabel: SWITCH_DISMISS_LABEL,
       onConfirm: () => {
         beginAnnualSwitch(previewUserId);
-        const progress = showAnnualProgress();
+        const confirmation = { progress: showAnnualProgress() };
+        confirmations.set(previewUserId, confirmation);
         void (async () => {
           // Clerk tokens live ~60 s; the user may have read the dialog longer.
           const freshToken = await options.getToken().catch(() => null);
@@ -586,7 +600,8 @@ export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Prom
           // account can change while it waits.
           if (await options.getUserId().catch(() => null) !== previewUserId) {
             endAnnualSwitch(previewUserId);
-            if (progress.isConnected) closeOnly('Account changed', SWITCH_ACCOUNT_CHANGED_BODY);
+            confirmations.delete(previewUserId);
+            if (confirmation.progress.isConnected) closeOnly('Account changed', SWITCH_ACCOUNT_CHANGED_BODY);
             return;
           }
           const applied = freshToken
@@ -598,6 +613,8 @@ export async function runProAnnualSwitchFlow(options: AnnualSwitchOptions): Prom
                 : {}),
             }, 'pro-annual-switch')
             : { ok: false, data: {}, error: 'no_token' };
+          confirmations.delete(previewUserId);
+          const { progress } = confirmation;
           if (applied.ok && applied.data?.kind === 'upgraded' && applied.data.toPlanKey === 'pro_annual') {
             await verifyAnnualSwitch(options, previewUserId, progress);
             return;

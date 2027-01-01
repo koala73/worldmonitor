@@ -50,6 +50,13 @@ export const syncEntitlementCache = internalAction({
     validUntil: v.number(),
   },
   handler: async (ctx, args) => {
+    // A Monthly row alone cannot distinguish a recurring subscription from a pass.
+    if (args.planKey === "pro_monthly" && process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+      const current = await ctx.runQuery(internal.entitlements.getEntitlementsByUserId, { userId: args.userId });
+      await writeEntitlementCacheToRedis(args.userId, current);
+      await dropTrialUserRelayTierCache(ctx, args.userId);
+      return;
+    }
     // The Enterprise `account` block is not part of the caller's snapshot
     // (several callers sync a bare row), so read it when the write happens;
     // without it a member's cached entitlement would lose the block until the

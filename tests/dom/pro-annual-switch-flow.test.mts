@@ -133,6 +133,29 @@ describe('/pro Pro Yearly switch flow', () => {
     expect(bodies).toEqual([{ confirm: false }, { confirm: true, discounted: true }]);
   });
 
+  it('delivers a decline to the reopened dialog before starting verification', async () => {
+    replies = [{ status: 200, body: QUOTE }, { status: 409, body: { error: 'PLAN_CHANGE_PAYMENT_FAILED' } }];
+    await runProAnnualSwitchFlow(options());
+    dialog().confirm();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    showAnnualSwitchStatus(options(), 'user_a');
+    await vi.waitFor(() => expect(dialog().title).toBe('Payment declined'));
+    expect(dialog().confirmLabel).toBe('Open billing portal');
+    expect(annual.checkAnnualSwitch).not.toHaveBeenCalled();
+    expect(bodies).toHaveLength(2);
+  });
+
+  it('keeps a lost confirmation pending when the fallback refuses it', async () => {
+    replies = [{ status: 200, body: QUOTE },
+      { status: 0, body: {} }, { status: 401, body: { error: 'Unauthorized' } }];
+    await runProAnnualSwitchFlow({ ...options(), apiBase: 'https://www.worldmonitor.app/api' });
+    dialog().confirm();
+    await vi.waitFor(() => expect(dialog().confirmLabel).toBe('Check status'));
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).host))
+      .toEqual(['www.worldmonitor.app', 'www.worldmonitor.app', 'api.worldmonitor.app']);
+    expect(annual.endAnnualSwitch).not.toHaveBeenCalled();
+  });
+
   it('respects dismissal during verification and reopens without another charge', async () => {
     let finish!: (value: 'active') => void;
     const result = new Promise<'active'>(resolve => { finish = resolve; });

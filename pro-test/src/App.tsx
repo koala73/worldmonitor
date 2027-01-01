@@ -314,13 +314,15 @@ function ProEntitlementProvider({ children, auth }: { children: ReactNode; auth:
         }
         if (cancelled || clerk.user?.id !== userId) return;
         const apiBase = resolveProApiBase();
-        const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, '/me/entitlement');
+        const path = initialPlan === 'pro_annual' || initialPlan === 'pending'
+          ? '/me/entitlement?verify=annual' : '/me/entitlement';
+        const fallbackUrl = resolveProEndpointFallbackUrl(apiBase, path);
         const fetchEntitlement = (url: string): Promise<Response> => fetch(url, {
           headers: { Authorization: `Bearer ${token}` },
           signal: createTimeoutSignal(8_000),
         });
         const resp = await fetchWithProFailover(
-          `${apiBase}/me/entitlement`,
+          `${apiBase}${path}`,
           fallbackUrl,
           fetchEntitlement,
         );
