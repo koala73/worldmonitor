@@ -429,8 +429,21 @@ describe("repriceAnnualRenewals", () => {
     vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "em_1" }), { status: 200 }));
-    add(sub("sub_mail", { customer: { email: "buyer@example.com" }, metadata: { wm_user_id: "user_mail" } }));
+    add(sub("sub_mail", { customer: { customer_id: "cus_mail", email: "buyer@example.com" } }));
     const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "user_mail",
+        dodoSubscriptionId: "sub_mail",
+        dodoProductId: PRODUCT,
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: NOW - 300 * DAY_MS,
+        currentPeriodEnd: NOW + 20 * DAY_MS,
+        rawPayload: { customer: { email: "buyer@example.com" } },
+        updatedAt: NOW - 1000,
+      });
+    });
 
     // Report-only schedules and sends no email.
     expect(await t.action(reprice, {})).toMatchObject({ applied: false, wouldMove: ["sub_mail"], emailsScheduled: [] });
@@ -461,7 +474,7 @@ describe("repriceAnnualRenewals", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test("prefers billingEmailOverride, fails closed on unknown ownership, and skips deleting accounts or hard-bounced addresses", async () => {
+  test("prefers billingEmailOverride, rejects unsigned metadata ownership, and skips deleting accounts or hard-bounced addresses", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
@@ -469,8 +482,8 @@ describe("repriceAnnualRenewals", () => {
     add(
       sub("sub_override", { customer: { email: "old@example.com" } }),
       sub("sub_deleting", { customer: { email: "deleting@example.com" } }),
-      sub("sub_bounced", { customer: { email: "bounced@example.com" }, metadata: { wm_user_id: "user_bounced" } }),
-      sub("sub_unowned", { customer: { email: "unknown-owner@example.com" } }),
+      sub("sub_bounced", { customer: { email: "bounced@example.com" } }),
+      sub("sub_unsigned", { customer: { email: "unsigned-owner@example.com" }, metadata: { wm_user_id: "spoofed_user" } }),
     );
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
@@ -497,6 +510,17 @@ describe("repriceAnnualRenewals", () => {
         rawPayload: { customer: { email: "deleting@example.com" } },
         updatedAt: NOW - 1000,
       });
+      await ctx.db.insert("subscriptions", {
+        userId: "user_bounced",
+        dodoSubscriptionId: "sub_bounced",
+        dodoProductId: PRODUCT,
+        planKey: "pro_annual",
+        status: "active",
+        currentPeriodStart: NOW - 300 * DAY_MS,
+        currentPeriodEnd: NOW + 20 * DAY_MS,
+        rawPayload: { customer: { email: "bounced@example.com" } },
+        updatedAt: NOW - 1000,
+      });
       await ctx.db.insert("accountDeletions", {
         userId: "user_deleting",
         userIdHash: "hash_deleting",
@@ -516,7 +540,7 @@ describe("repriceAnnualRenewals", () => {
     });
 
     const result = await t.action(reprice, { apply: true });
-    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_override", "sub_unowned"]);
+    expect(result.moved.sort()).toEqual(["sub_bounced", "sub_deleting", "sub_override", "sub_unsigned"]);
     expect(result.failed).toEqual([]);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -564,7 +588,6 @@ describe("repriceAnnualRenewals", () => {
         currency: "USD",
         nextBillingDateIso: new Date(NOW + 20 * DAY_MS).toISOString(),
         fallbackEmail: "retry-del@example.com",
-        fallbackUserId: "user_retry_del",
       });
       expect(out).toEqual({ sent: false });
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -573,18 +596,37 @@ describe("repriceAnnualRenewals", () => {
     }
   });
 
-  test("a Resend failure does not fail the move, hold the claim, or block later subscriptions", async () => {
+  test("retries transient Resend 5xx failures under the same idempotency key without failing the move or blocking later subscriptions", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.stubEnv("RESEND_API_KEY", "re_test");
     const fetchMock = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("upstream error", { status: 500 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "em_ok" }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "em_second" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "em_first_retry" }), { status: 200 }));
     add(
-      sub("sub_first", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString(), customer: { email: "first@example.com" }, metadata: { wm_user_id: "u1" } }),
-      sub("sub_second", { next_billing_date: new Date(NOW + 10 * DAY_MS).toISOString(), customer: { email: "second@example.com" }, metadata: { wm_user_id: "u2" } }),
+      sub("sub_first", { next_billing_date: new Date(NOW + 5 * DAY_MS).toISOString(), customer: { email: "first@example.com" } }),
+      sub("sub_second", { next_billing_date: new Date(NOW + 10 * DAY_MS).toISOString(), customer: { email: "second@example.com" } }),
     );
     const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (const [id, email, userId] of [
+        ["sub_first", "first@example.com", "u1"],
+        ["sub_second", "second@example.com", "u2"],
+      ] as const) {
+        await ctx.db.insert("subscriptions", {
+          userId,
+          dodoSubscriptionId: id,
+          dodoProductId: PRODUCT,
+          planKey: "pro_annual",
+          status: "active",
+          currentPeriodStart: NOW - 300 * DAY_MS,
+          currentPeriodEnd: NOW + 10 * DAY_MS,
+          rawPayload: { customer: { email } },
+          updatedAt: NOW - 1000,
+        });
+      }
+    });
     expect(await t.action(reprice, { apply: true })).toMatchObject({
       moved: ["sub_first", "sub_second"],
       emailsScheduled: ["sub_first", "sub_second"],
@@ -593,6 +635,9 @@ describe("repriceAnnualRenewals", () => {
     expect(await claims(t)).toEqual([]);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(errors.mock.calls.flat().join(" ")).toContain("sub_first");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const firstHeaders = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    const retryHeaders = (fetchMock.mock.calls[2]![1] as RequestInit).headers as Record<string, string>;
+    expect(retryHeaders["Idempotency-Key"]).toBe(firstHeaders["Idempotency-Key"]);
   });
 });

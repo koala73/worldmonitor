@@ -40,7 +40,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction, internalQuery } from "../_generated/server";
 import { PRODUCT_CATALOG } from "../config/productCatalog";
-import { sendResendEmail } from "../lib/resendEmail";
+import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
 import { getDodoClient } from "./billing";
 import { formatAccessEndDate } from "./cancellationEmailCopy";
 import { billingDeletionForUser, resolveBillingRecipient } from "./subscriptionHelpers";
@@ -49,6 +49,8 @@ const RENEWAL_EMAIL_FROM = "World Monitor <noreply@worldmonitor.app>";
 const RENEWAL_SUPPORT_EMAIL = "support@worldmonitor.app";
 /** Staggers scheduled price-drop notices to stay well under Resend's 10 req/s cap. */
 const RENEWAL_EMAIL_SPACING_MS = 250;
+/** Bounded retry delays for transient Resend 5xx/timeout failures (same Idempotency-Key). */
+const RENEWAL_EMAIL_RETRY_DELAYS_MS: readonly number[] = [60_000, 300_000];
 const CURRENCY_SYMBOL: Record<string, string> = {
   USD: "$", EUR: "€", GBP: "£", CAD: "$", AUD: "$", JPY: "¥", INR: "₹",
 };
@@ -123,14 +125,13 @@ export function buildAnnualRenewalPriceDropEmail(args: {
 /**
  * Resolves the billing recipient for a repriced subscription, honoring any
  * user-repaired billing email and failing closed when ownership cannot be
- * verified against accountDeletions.
+ * verified from Convex billing tables against accountDeletions.
  */
 export const resolveRenewalEmailRecipient = internalQuery({
   args: {
     dodoSubscriptionId: v.string(),
     fallbackEmail: v.optional(v.string()),
     fallbackCustomerId: v.optional(v.string()),
-    fallbackUserId: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<string | null> => {
     const sub = await ctx.db
@@ -145,30 +146,36 @@ export const resolveRenewalEmailRecipient = internalQuery({
       return fallback.includes("@") ? fallback : null;
     }
 
-    let ownerUserId: string | null = null;
     if (args.fallbackCustomerId) {
       const customer = await ctx.db
         .query("customers")
         .withIndex("by_dodoCustomerId", (q) => q.eq("dodoCustomerId", args.fallbackCustomerId!))
         .first();
-      if (customer) ownerUserId = customer.userId;
+      if (customer) {
+        if (await billingDeletionForUser(ctx, customer.userId)) return null;
+        const storedEmail = customer.email.trim();
+        if (storedEmail.includes("@")) return storedEmail;
+        const fallback = args.fallbackEmail?.trim() ?? "";
+        return fallback.includes("@") ? fallback : null;
+      }
     }
-    if (!ownerUserId && args.fallbackUserId) {
-      ownerUserId = args.fallbackUserId;
-    }
-    // Fail closed when no owner can be resolved to check against accountDeletions.
-    if (!ownerUserId || (await billingDeletionForUser(ctx, ownerUserId))) {
-      return null;
-    }
-    const fallback = args.fallbackEmail?.trim() ?? "";
-    return fallback.includes("@") ? fallback : null;
+    // Fail closed when no Convex subscription or customer owner can be checked against accountDeletions.
+    return null;
   },
 });
+
+function isTransientResendError(err: unknown): boolean {
+  if (err instanceof ResendSendError) {
+    return err.status >= 500 || err.status === 408 || err.status === 429;
+  }
+  return true;
+}
 
 /**
  * Scheduled delivery for the per-customer renewal price-drop notice. Runs
  * outside the repricing loop so email latency never holds the claim lock or
- * consumes RUN_BUDGET_MS, and re-checks deletion/recipient on 429 retries.
+ * consumes RUN_BUDGET_MS, retries transient failures under the same
+ * Idempotency-Key, and re-checks deletion/recipient on every retry.
  */
 export const sendAnnualRenewalPriceDropEmail = internalAction({
   args: {
@@ -178,17 +185,17 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
     nextBillingDateIso: v.string(),
     fallbackEmail: v.optional(v.string()),
     fallbackCustomerId: v.optional(v.string()),
-    fallbackUserId: v.optional(v.string()),
+    attempt: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<{ sent: boolean }> => {
     const resendApiKey = process.env.RESEND_API_KEY;
     if (!resendApiKey) return { sent: false };
+    const attempt = args.attempt ?? 1;
     const resolveRecipient = () =>
       ctx.runQuery(internal.payments.annualRenewalPrice.resolveRenewalEmailRecipient, {
         dodoSubscriptionId: args.dodoSubscriptionId,
         fallbackEmail: args.fallbackEmail,
         fallbackCustomerId: args.fallbackCustomerId,
-        fallbackUserId: args.fallbackUserId,
       });
     try {
       const recipient = await resolveRecipient();
@@ -210,8 +217,25 @@ export const sendAnnualRenewalPriceDropEmail = internalAction({
       });
       return { sent: result.sent };
     } catch (emailErr) {
+      const retryDelayMs = isTransientResendError(emailErr)
+        ? RENEWAL_EMAIL_RETRY_DELAYS_MS[attempt - 1]
+        : undefined;
+      if (retryDelayMs !== undefined) {
+        try {
+          await ctx.scheduler.runAfter(
+            retryDelayMs,
+            internal.payments.annualRenewalPrice.sendAnnualRenewalPriceDropEmail,
+            { ...args, attempt: attempt + 1 },
+          );
+        } catch (scheduleErr) {
+          console.error(
+            `[billing] annual renewal reprice failed to schedule notice retry for ${args.dodoSubscriptionId}:`,
+            scheduleErr instanceof Error ? scheduleErr.message : String(scheduleErr),
+          );
+        }
+      }
       console.error(
-        `[billing] annual renewal reprice notice email failed for ${args.dodoSubscriptionId}:`,
+        `[billing] annual renewal reprice notice email failed for ${args.dodoSubscriptionId} (attempt ${attempt}):`,
         emailErr instanceof Error ? emailErr.message : String(emailErr),
       );
       return { sent: false };
@@ -467,7 +491,6 @@ export const repriceAnnualRenewals = internalAction({
         nextBillingDateIso: string;
         fallbackEmail?: string;
         fallbackCustomerId?: string;
-        fallbackUserId?: string;
       } | null = null;
       try {
         // Re-read under the claim: it shows add-ons, which the listing leaves
@@ -511,7 +534,6 @@ export const repriceAnnualRenewals = internalAction({
             nextBillingDateIso: after.next_billing_date,
             fallbackEmail: typeof after.customer?.email === "string" ? after.customer.email : undefined,
             fallbackCustomerId: typeof after.customer?.customer_id === "string" ? after.customer.customer_id : undefined,
-            fallbackUserId: typeof after.metadata?.wm_user_id === "string" ? after.metadata.wm_user_id : undefined,
           };
         }
       } catch (err) {
