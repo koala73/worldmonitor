@@ -10,7 +10,7 @@ import { LOCAL_BY_SOURCE } from './shared/us-local-feeds.js';
 import { isUsMedia, isUsSource, NWS, USGS, usIncidentSources } from './shared/us-public-safety-sources.js';
 import { usLocality, nwsLocation } from './shared/us-incident-evidence.mjs';
 import { incidentConsensus, runFranceShadow as runShadow, shadowTrial } from './lib/france-jev-shadow.mjs';
-import { frenchLocality, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
+import { citedSites, frenchLocality, mentionsCommune, qualifySiteDepartment, stripNearbyCities } from './shared/france-localities.mjs';
 
 register();
 const { buildMultiAreaLocation, geolocateReport, redactPersonalAddress, stripWireDateline } = await import('../server/worldmonitor/incidents/geolocate.ts');
@@ -287,12 +287,16 @@ function locateReport(report) {
       if (explicit) return { ...explicit, redactedPersonalAddress: redacted };
     }
   }
-  // Prefer an unambiguous French commune named in the headline before letting a
-  // major city mentioned only in the summary (e.g. a train destination) override it.
+  // Prefer an unambiguous French commune named in the headline to a city the
+  // summary merely mentions (e.g. a train destination), unless the summary puts
+  // something "à/au <city>" elsewhere and never names the headline commune.
   const titleBase = geolocateReport({ ...report, title, summary: '' });
   if (titleBase.precision === 'unknown' && titleBase.provenance !== 'conflicting_evidence') {
     const titleCommune = frenchLocality(redactPersonalAddress(title).sanitized, evidence);
-    if (titleCommune) return { ...titleCommune, redactedPersonalAddress: redacted };
+    const elsewhere = titleCommune && !mentionsCommune(summary, titleCommune.label)
+      && citedSites(redactPersonalAddress(summary).sanitized).some(site =>
+        geolocateReport({ ...report, title: '', summary: site }).precision !== 'unknown' || frenchLocality(site, evidence));
+    if (titleCommune && !elsewhere) return { ...titleCommune, redactedPersonalAddress: redacted };
   }
   const base = geolocateReport({ ...report, title, summary });
   if (base.precision !== 'unknown' || base.provenance === 'conflicting_evidence') return base;

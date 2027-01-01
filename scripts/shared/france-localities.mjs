@@ -40,16 +40,18 @@ for (const { name, region, communes } of departments) {
 
 // Require an event-location construction or a local news heading. Bare dictionary
 // matching would turn common words (Orange, Sens, Tours) into false positives.
-const SITE_CUE = /(?:[Pp]ort|[Tt]unnel|[Cc]ommune|[Vv]ille|[Pp]rison|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville|[Cc]entre commercial) (?:de |d['’]|du |des )/u;
+// Towns also follow "du/des" (port du Havre). Schools, tunnels and malls named with
+// "du/des" usually carry a common noun instead (collège des Pins).
+const SITE_CUE = /(?:(?:[Pp]ort|[Cc]ommune|[Vv]ille|[Pp]rison|[Mm]aison d[’\x27]arrêt|[Cc]entre-ville) (?:de |d['’]|du |des )|(?:[Tt]unnel|[Cc]oll[eè]ge|[Ll]ycée|[Ss]urveillante?(?: pénitentiaire)?|[Cc]entre commercial) (?:de |d['’]))/u;
 const PLACE = new RegExp(
   String.raw`(?:(?:^|[.:!?]\s+|\s)(?:(?:[àÀ]|[Aa]ux?)\s+)?\b${SITE_CUE.source}|\b${SITE_CUE.source}|(?:^|[.:!?]\s+|\s)(?:[àÀ]|[Aa]ux?) |^|[.:!?]\s+)((?:[Ll]es? |[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]{2,})(?=$|[\s.,;:!?()«»])`,
   'gu',
 );
 const ORIGIN_ONLY_PREFIX = /\boriginaires?\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
-const BORN_PREFIX = /\bnee?s?\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const BORN_PREFIX = /\bnee?s?\s+(?:(?:en \d{4}|le \d{1,2}(?:er)? [a-z]+(?: \d{4})?),?\s+)?(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
 const INCIDENT_ORIGIN_SUBJECT = /\b(?:incendie|feu|sinistre|brasier|foyer|orage|tempete|inondation|crue|panne|fuite|explosion|conflit|mouvement|blocage|greve|trouble|emeute|bagarre|rixe|altercation|dispute|rumeur|alerte|crise|accident|drame)s?\b/;
-const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|demeurant|habitant|qui\s+(?:reside(?:nt)?|habite(?:nt)?|vit|vivent))\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
-const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison))\b/;
+const RESIDENCE_PREFIX = /\b(?:residant|domiciliee?s?|demeurant|habitant|vivant|qui\s+(?:reside(?:nt)?|habite(?:nt)?|vit|vivent))\s+(?:(?:dans\s+(?:la|le)\s+|de\s+(?:la|le)\s+)?(?:(?:commune|ville)\s+)?)?(?:(?:a|au|aux|de|du|des|en)\s+|d')$/;
+const INCIDENT_AT_RESIDENCE = /\b(?:a (?:son|leur) domicile|chez (?:lui|elle|eux|elles)|dans (?:son|leur) (?:appartement|logement|maison)|(?:incendie|feu|explosion) de (?:sa|son|leur) (?:appartement|domicile|logement|maison|pavillon))\b/;
 const OTHER_PERSON_HOME_PREFIX = /\b(?:(?:le|la|les|un|une)\s+(?:suspect|auteur|agresseur|tireur)|interpelle|arrete|place en garde|garde a vue)\b/;
 const VICTIM_HOME_CONTEXT = /\b(?:la victime|le resident|la residente|attaque|agresse|poignarde|blesse|tue|frappe)e?s?\b/;
 
@@ -77,6 +79,30 @@ function mentionsIncidentAtOwnHome(segment, scanMultipleClauses = false) {
   }
   return false;
 }
+// A hospital, arrest or court town, or the far end of a route, is not the incident site.
+const NON_SITE_PREFIX = /\b(?:transporte|transfere|hospitalise|conduit|opere|soigne|admis|interpelle|arrete|ecroue|incarcere|juge|condamne)e?s?(?: [^\s,;:.]+){0,4} (?:a|au|aux) $/;
+const ROUTE_START = /(?<!\p{L})(?:du |des |de (?:la )?|d['’])\p{Lu}[\p{L}’'-]* (?:à|aux?) $/u;
+const CITED_PLACE = /(?<!\p{L})(?:[àÀ]|[Aa]ux?) (?=((?:[Ll]a |[Ll]['’])?\p{Lu}[\p{L}’'-]*(?: (?:(?:sur|sous|du|des|de|la|les?) )*\p{Lu}[\p{L}’'-]*)*(?: \([^)]*\))?))/gu;
+
+// "à/au <Place>" mentions that can state where an incident happened.
+export function citedSites(text) {
+  const sites = [];
+  for (const match of text.matchAll(CITED_PLACE)) {
+    const before = text.slice(0, match.index + match[0].length);
+    const normBefore = normalize(before);
+    if (ROUTE_START.test(before) || NON_SITE_PREFIX.test(normBefore)
+      || RESIDENCE_PREFIX.test(normBefore) || isOriginOrBirthplace(normBefore)) continue;
+    sites.push(match[0] + match[1]);
+  }
+  return sites;
+}
+
+// True when the text names the commune in any form ("en plein Cannes", "gare du Mans").
+export function mentionsCommune(text, label) {
+  const name = normalize(label).replace(/^(?:les? |la |l')/, '');
+  return (' ' + normalize(text).replace(/[^a-z0-9-]+/g, ' ') + ' ').includes(' ' + name.replace(/[^a-z0-9-]+/g, ' ') + ' ');
+}
+
 const NEARBY = /(?<!\p{L})(?:[Mm]étropole|[Pp]arquet|[Pp]rès|[Aa]u (?:sud|nord|sud-est|sud-ouest|nord-est|nord-ouest)|[Àà] l['’](?:est|ouest)) de \p{Lu}[\p{L}’'-]*/gu;
 
 // Consume one or both complete endpoints, including names such as Le Havre and

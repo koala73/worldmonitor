@@ -1207,9 +1207,62 @@ test('French contracted articles resolve Le/Les communes without summary destina
     ['initial-aux', 'Aux Sables-d’Olonne, un incendie ravage un immeuble'],
     ['post-period-aux', 'Tempête Éric. Aux Sables-d’Olonne, un incendie ravage un immeuble'],
   ]) {
-    const { store } = await produceIncidents(reader([withSnippet(id, title, 'Un feu est aussi signalé à Paris.')]), now);
+    const { store } = await produceIncidents(reader([withSnippet(id, title, 'Les pompiers de Paris envoient des renforts.')]), now);
     assert.equal(store.incidents.length, 1, title);
     assert.equal(store.incidents[0].location.label, "Les Sables-d'Olonne", title);
     assert.equal(store.incidents[0].location.adminCodes.inseeCode, '85194', title);
   }
+});
+
+test('French headline communes yield to an incident site stated in the summary', async () => {
+  const locate = async (id, title, permittedSnippet = '') => {
+    const { store } = await produceIncidents(reader([{
+      ...report,
+      reportId: 'fr-precedence:' + id,
+      canonicalUrl: report.canonicalUrl + '-' + id,
+      title,
+      permittedSnippet,
+      rights: { ...report.rights, snippetAllowed: Boolean(permittedSnippet), maxSnippetChars: 320 },
+    }]), now);
+    assert.equal(store.incidents.length, 1, title);
+    return store.incidents[0].location;
+  };
+  for (const [id, title, summary, label] of [
+    // The headline town is a hospital, arrest or travel destination, or a biographical mention.
+    ['transfer', 'Incendie dans un immeuble : un blessé transféré au Mans', 'L’incendie a eu lieu à Nantes.', 'Nantes'],
+    ['arrest', 'Un suspect arrêté à Granville après une fusillade', 'La fusillade a eu lieu à Nantes.', 'Nantes'],
+    ['travel', 'Incendie dans un entrepôt sur la route menant au Havre', 'Le feu a pris à Rouen.', 'Rouen'],
+    ['born-rixe', 'L’homme blessé par balle lors de la rixe est né au Mans', 'La fusillade a eu lieu à Paris.', 'Paris'],
+    ['treated-home', 'Un homme domicilié au Mans blessé par balle puis soigné à son domicile', 'L’agression a eu lieu à Paris.', 'Paris'],
+    // Not an alternative site: route endpoint, hospital, arrest, residence, or a mention of the headline town.
+    ['vers', 'Incendie dans un immeuble au Mans', 'Aucun train du Mans vers Paris.', 'Le Mans'],
+    ['route', 'Incendie dans un immeuble au Mans', 'Aucun train ne va de Lille à Paris.', 'Le Mans'],
+    ['hospital', 'Incendie dans un immeuble à Granville', 'Un blessé a été transporté par hélicoptère à Nantes.', 'Granville'],
+    ['suspect-held', 'Un homme tué par balle à Granville', 'Le suspect a été interpellé à Nantes.', 'Granville'],
+    ['summary-resident', 'Un homme tué par balle à Granville', 'La victime, domiciliée à Nantes, avait 30 ans.', 'Granville'],
+    ['summary-living', 'Un homme tué par balle à Granville', 'La victime, vivant à Nantes, avait 30 ans.', 'Granville'],
+    ['repeated', 'Incendie dans un immeuble au Mans', 'Au Mans, un immeuble a brûlé. Un autre feu est signalé à Paris.', 'Le Mans'],
+    // Live reports: any mention of the headline commune in the summary confirms it.
+    ['cannes', 'Un homme tué par balle à Cannes', 'Il a été abattu mardi en plein Cannes. Son passager a été opéré dans la nuit à Nice.', 'Cannes'],
+    ['barr', 'Incendie dans un immeuble à Barr', 'Trois véhicules ont brûlé à Sélestat. A Barr, des policiers ont été pris à partie.', 'Barr'],
+    ['barr-prefix', 'Incendie dans un immeuble à Barr', 'L’incendie a eu lieu à Strasbourg, près du quartier Barrès.', 'Strasbourg'],
+    // "installé à" also describes objects.
+    ['radar', 'Incendie dans un immeuble près de la RN88', 'Le radar est installé à Saint-Ferréol-d’Auroure.', "Saint-Ferréol-d'Auroure"],
+    // A fire in the resident's own home is at the residence.
+    ['own-house-fire', 'Un homme domicilié à Granville meurt dans l’incendie de sa maison', '', 'Granville'],
+    // School, tunnel and mall names after du/des are usually common nouns.
+    ['college-pins-city', 'Incendie au collège des Pins', 'Le feu a pris à Lyon.', 'Lyon'],
+  ]) assert.equal((await locate(id, title, summary)).label, label, title + ' | ' + summary);
+
+  // Conflicting small communes, common-noun venues and biographical mentions stay unpinned.
+  for (const [id, title, summary] of [
+    ['two-communes', 'Incendie dans un immeuble à Granville', 'L’incendie a aussi touché une maison à Donville-les-Bains.'],
+    ['college-pins', 'Incendie au collège des Pins'],
+    ['lycee-tilleul', 'Incendie au lycée du Tilleul'],
+    ['tunnel-chemin', 'Incendie dans le tunnel du Chemin'],
+    ['mall-pontets', 'Incendie au centre commercial des Pontets'],
+    ['vivant', 'Un homme vivant à Granville blessé par balle'],
+    ['born-year', 'Un homme né en 1990 au Mans blessé par balle'],
+    ['born-date', 'Un homme né le 3 mai à Granville blessé par balle'],
+  ]) assert.equal((await locate(id, title, summary)).precision, 'unknown', title);
 });
