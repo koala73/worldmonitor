@@ -356,9 +356,11 @@ test('runtime monitor does not fall back after a healthy PMTiles tile load and c
 test('startup monitor falls back after metadata + tile errors and resets country boundary state before recreate', async () => {
   const { harness, map, activeTimeouts } = createHarness();
   await harness.initMapLibre();
+  map.emit('load');
   harness.countryGeoJsonLoaded = true;
   harness.countryHoverSetup = true;
   harness.cachedPlaceLabelBeforeId = 'place-label';
+  harness.layerCache.set('cables-layer', { id: 'cables-layer' });
   map.emit('data', {
     dataType: 'source',
     sourceId: 'basemap',
@@ -371,6 +373,7 @@ test('startup monitor falls back after metadata + tile errors and resets country
   assert.equal(harness.countryGeoJsonLoaded, false);
   assert.equal(harness.countryHoverSetup, false);
   assert.equal(harness.cachedPlaceLabelBeforeId, undefined);
+  assert.equal(harness.layerCache.size, 0);
   assert.equal(activeTimeouts.size, 0);
 });
 

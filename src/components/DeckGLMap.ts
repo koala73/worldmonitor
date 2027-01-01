@@ -1583,6 +1583,7 @@ export class DeckGLMap {
       this.countryGeoJsonLoaded = false;
       this.countryHoverSetup = false;
       this.cachedPlaceLabelBeforeId = undefined;
+      this.layerCache.clear();
       this.detachMapLibreInteractionHandlers();
       try {
         this.maplibreMap?.remove();
