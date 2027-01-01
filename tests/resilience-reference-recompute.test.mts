@@ -190,12 +190,15 @@ describe('country resilience reference-edition recompute artifact', () => {
     );
   });
 
-  it('reads a year key after the capture year as a miss and still rejects any other uncaptured key', async () => {
+  it('reads any year key after the capture year as the captured year and still rejects any other uncaptured key', async () => {
     const manifest = loadManifest();
     const read = makeManifestSeedReader(manifest);
     const capturedYear = new Date(manifest.capturedAt).getUTCFullYear();
-    assert.equal(await read(`displacement:summary:v1:${capturedYear + 1}`), null);
-    assert.notEqual(await read(`displacement:summary:v1:${capturedYear}`), null);
+    const captured = await read(`displacement:summary:v1:${capturedYear}`);
+    assert.notEqual(captured, null);
+    // One and two years on: the scorer's current and prior-year keys both postdate the capture.
+    assert.deepEqual(await read(`displacement:summary:v1:${capturedYear + 1}`), captured);
+    assert.deepEqual(await read(`displacement:summary:v1:${capturedYear + 2}`), captured);
     await assert.rejects(read(`displacement:summary:v1:${capturedYear - 5}`), /missing Redis key/);
     await assert.rejects(read('not:captured:v1'), /missing Redis key/);
   });
