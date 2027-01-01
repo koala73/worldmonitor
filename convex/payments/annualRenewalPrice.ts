@@ -19,6 +19,9 @@
  *   npx convex run payments/annualRenewalPrice:repriceAnnualRenewals \
  *     '{"subscriptionId":"sub_...","apply":true}'
  *
+ * Compare the whole subscription before and after that first move: a quote
+ * cannot show whether the start of the running period stays.
+ *
  * Without "apply" the same command only reports what it would do. A move cannot
  * be undone, because Dodo no longer sells the old price. So a customer who would
  * not clearly pay less is left alone.
@@ -201,9 +204,11 @@ export const repriceAnnualRenewals = internalAction({
           if (
             after.recurring_pre_tax_amount !== decision.newAmount ||
             after.status !== "active" ||
+            // The plan-change credit measures the running period from here.
+            !(Math.abs(Date.parse(after.previous_billing_date) - Date.parse(sub.previous_billing_date)) < 60_000) ||
             !(Math.abs(Date.parse(after.next_billing_date) - Date.parse(sub.next_billing_date)) < 60_000)
           ) {
-            throw new Error("the subscription does not show the new price after the change");
+            throw new Error("the subscription does not read back as quoted after the change");
           }
           summary.moved.push(id);
         }

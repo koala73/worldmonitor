@@ -248,6 +248,30 @@ describe("admin plan-upgrade email", () => {
     expect(sub?.planKey).toBe("pro_monthly");
   });
 
+  // annualRenewalPrice.ts: same product, lower price, nothing else changes.
+  test("a renewal price move sends no email and leaves plan, period and access alone", async () => {
+    const sends = mockResend();
+    vi.setSystemTime(NOW);
+    const t = convexTest(schema, modules);
+    await seedSubscription(t, "pro_annual", 35999);
+    const read = () => t.run(async (ctx) => ({
+      sub: (await ctx.db.query("subscriptions").collect()).map((s) =>
+        [s.planKey, s.status, s.currentPeriodStart, s.currentPeriodEnd]),
+      access: (await ctx.db.query("entitlements").collect()).map((e) => [e.planKey, e.validUntil]),
+    }));
+    // Settles the entitlement the seeded row had before the move.
+    await deliver(t, "subscription.updated", "pro_annual", 35999, NOW - DAY_MS);
+    const before = await read();
+    expect(before.access).toEqual([["pro_annual", NOW + 20 * DAY_MS]]);
+
+    await deliver(t, "subscription.updated", "pro_annual", 23900);
+    await deliver(t, "subscription.plan_changed", "pro_annual", 23900);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(sends()).toHaveLength(0);
+    expect(await read()).toEqual(before);
+  });
+
   test("a replayed upgrade event sends nothing the second time", async () => {
     const sends = mockResend();
     const t = convexTest(schema, modules);

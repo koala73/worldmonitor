@@ -205,6 +205,16 @@ describe("repriceAnnualRenewals", () => {
     });
   });
 
+  test("a move that restarts the running period is a failure", async () => {
+    add(sub("sub_1"));
+    dodo.changePlan.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, recurring_pre_tax_amount: LIST, previous_billing_date: new Date(NOW).toISOString() });
+    });
+    expect(await convexTest(schema, modules).action(reprice, { apply: true })).toMatchObject({
+      moved: [], failed: [{ subscriptionId: "sub_1" }],
+    });
+  });
+
   test("leaves a subscription alone while the customer's own change is running", async () => {
     add(sub("sub_1"));
     const t = convexTest(schema, modules);
