@@ -372,6 +372,7 @@ function sharesAssaultDetail(a: RawIncidentReport, b: RawIncidentReport, locatio
 }
 
 const US_FATALITY_RE = /(?<!\bnon[- ])\b(?:dead|deadly|died|dies|killed|fatal|fatality|fatalities)\b/;
+const US_NO_FATALITY_RE = /\b(?:(?:no|zero|without)(?: (?:any|reported|known))? (?:fatalities|fatality|deaths)|(?:no one|nobody|none|no (?:people|officers|residents))(?: (?:is|are|was|were|has|have|been|reported))* (?:dead|killed|died)|not (?:fatal|killed|dead))\b/g;
 const US_OFFICER_INVOLVED_RE = /\b(?:officer[- ]involved|police shooting|deputy[- ]involved|trooper[- ]involved|officers? shoot|police shoot|shot by (?:police|officer|officers|deputy|deputies|trooper))\b/;
 const US_NON_FIRE_EVENT_RE = /\b(?:(?:open(?:s|ed|ing)?|return(?:s|ed|ing)?|exchang(?:e|es|ed|ing)|under|cross|cease|rapid|gun)\s+fire|fire\s+(?:crews?|fighters?|dept\.?|department|officials?|chief|marshals?|rescue|ems|paramedics?|stations?|trucks?|engines?|responders?|personnel|units?|district|bureau|captain|spokesperson|battalion|service)|fire\s+and\s+rescue)\b/g;
 
@@ -643,7 +644,7 @@ function usEventEvidence(report: RawIncidentReport, location: IncidentLocation):
     subjects: usEventSubjects(title),
     facts: usStatedFacts(title),
     details: usDistinctiveDetails(title, location),
-    fatal: US_FATALITY_RE.test(title),
+    fatal: US_FATALITY_RE.test(title.replace(US_NO_FATALITY_RE, ' ')),
     officerInvolved: US_OFFICER_INVOLVED_RE.test(title),
   };
 }

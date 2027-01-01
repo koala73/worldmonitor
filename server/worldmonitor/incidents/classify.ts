@@ -243,10 +243,14 @@ const EN_DAY_SUFFIX = / (?:(?:on |early |late )?(?:monday|tuesday|wednesday|thur
  * closing attribution or day, supply no additional evidence.
  */
 export function incidentHeadlineKey(title: string, language: string): string {
-  const headline = normalizeIncidentText(title).replace(/[.?!…！？]+$/u, '').trimEnd();
-  return language === 'en'
-    ? headline.replace(EN_ATTRIBUTION_SUFFIX, '').replace(EN_DAY_SUFFIX, '')
-    : headline;
+  let headline = normalizeIncidentText(title).replace(/[.?!…！？]+$/u, '').trimEnd();
+  if (language !== 'en') return headline;
+  // The two suffixes appear in either order ("Friday, police say", "police say Friday").
+  for (let previous = ''; previous !== headline;) {
+    previous = headline;
+    headline = headline.replace(EN_ATTRIBUTION_SUFFIX, '').replace(EN_DAY_SUFFIX, '');
+  }
+  return headline;
 }
 
 // Ignore only the negated phrase. A separate incident in the same headline

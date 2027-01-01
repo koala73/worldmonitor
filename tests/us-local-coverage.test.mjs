@@ -592,6 +592,9 @@ test('US local media corroborates same-city multi-outlet reports without merging
     ['Motorcyclist killed after crash in Phoenix', 'Pedestrian killed after crash in Phoenix'],
     ['One dead after house fire in Phoenix', 'One killed after warehouse fire in Phoenix'],
     ['Man survives non-fatal shooting in Phoenix', 'Man killed after fatal shooting in Phoenix'],
+    ['No fatalities after shooting in Phoenix', 'Man killed after shooting in Phoenix'],
+    ['No one killed after shooting in Phoenix', 'Man dead after shooting in Phoenix'],
+    ['Nobody was killed after shooting in Phoenix', 'Man dead after shooting in Phoenix'],
     // Stock headline words are not evidence
     ['Shooting leaves man injured in Phoenix', 'Shooting leaves two wounded in Phoenix'],
     ['19-year-old hurt after shooting in Phoenix', 'Shooting leaves 19-year-old injured in Phoenix'],
@@ -636,6 +639,7 @@ test('US local media corroborates same-city multi-outlet reports without merging
     ['Shooting in Phoenix', 'Shooting in Phoenix!'],
     ['Man killed after shooting in Phoenix, police say', 'Man killed after shooting in Phoenix'],
     ['Man killed after shooting in Phoenix on Friday', 'Man killed after shooting in Phoenix'],
+    ['Man killed after shooting in Phoenix, police say Friday', 'Man killed after shooting in Phoenix'],
     ['Man killed after shooting in Phoenix Friday morning, police say', 'Man killed after shooting in Phoenix.'],
   ]) {
     for (const order of permutations(pair)) {
