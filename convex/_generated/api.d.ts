@@ -111,6 +111,7 @@ import type * as payments_checkoutRecoveryEmailCopy from "../payments/checkoutRe
 import type * as payments_checkoutRecoveryEmails from "../payments/checkoutRecoveryEmails.js";
 import type * as payments_checkoutSessionLog from "../payments/checkoutSessionLog.js";
 import type * as payments_passEmails from "../payments/passEmails.js";
+import type * as payments_planChangeCredit from "../payments/planChangeCredit.js";
 import type * as payments_repairStaleOnHoldDerivedState from "../payments/repairStaleOnHoldDerivedState.js";
 import type * as payments_returnUrlOrigin from "../payments/returnUrlOrigin.js";
 import type * as payments_seedProductPlans from "../payments/seedProductPlans.js";
@@ -241,6 +242,7 @@ declare const fullApi: ApiFromModules<{
   "payments/checkoutRecoveryEmails": typeof payments_checkoutRecoveryEmails;
   "payments/checkoutSessionLog": typeof payments_checkoutSessionLog;
   "payments/passEmails": typeof payments_passEmails;
+  "payments/planChangeCredit": typeof payments_planChangeCredit;
   "payments/repairStaleOnHoldDerivedState": typeof payments_repairStaleOnHoldDerivedState;
   "payments/returnUrlOrigin": typeof payments_returnUrlOrigin;
   "payments/seedProductPlans": typeof payments_seedProductPlans;
