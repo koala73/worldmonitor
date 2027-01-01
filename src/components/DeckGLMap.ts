@@ -17,6 +17,7 @@ import type { StyleSpecification } from 'maplibre-gl';
 import type { FocusFitBounds } from '@/utils/focus-map';
 import { FALLBACK_DARK_STYLE, FALLBACK_LIGHT_STYLE, getMapProvider, getMapTheme, isLightMapTheme } from '@/config/basemap';
 import { getStyleForProvider } from '@/config/basemap-styles';
+import { isBasemapTileError, isBasemapTileReady } from './basemap-tile-fallback';
 import Supercluster from 'supercluster';
 import type {
   MapLayers,
@@ -1620,10 +1621,10 @@ export class DeckGLMap {
     let tileLoadOk = false;
     let tileErrorCount = 0;
 
-    this.maplibreMap.on('error', (e: { error?: { message?: string }; message?: string }) => {
+    this.maplibreMap.on('error', (e: { error?: { message?: string }; message?: string; sourceId?: string }) => {
       const msg = e.error?.message ?? e.message ?? '';
       console.warn('[DeckGLMap] map error:', msg);
-      if (msg.includes('Failed to fetch') || msg.includes('AJAXError') || msg.includes('CORS') || msg.includes('NetworkError') || msg.includes('403') || msg.includes('Forbidden')) {
+      if (isBasemapTileError(e)) {
         tileErrorCount++;
         if (!tileLoadOk && tileErrorCount >= 2) {
           recreateWithFallback();
@@ -1631,8 +1632,8 @@ export class DeckGLMap {
       }
     });
 
-    this.maplibreMap.on('data', (e: { dataType?: string }) => {
-      if (e.dataType === 'source') {
+    this.maplibreMap.on('data', (e: { dataType?: string; sourceId?: string; isSourceLoaded?: boolean; tile?: unknown }) => {
+      if (isBasemapTileReady(e)) {
         tileLoadOk = true;
         if (this.styleLoadTimeoutId) {
           clearTimeout(this.styleLoadTimeoutId);
@@ -9812,6 +9813,9 @@ export class DeckGLMap {
       this.updateCountryLayerPaint(paintTheme);
       this.render();
     });
+    if (!isHappyVariant && provider === 'pmtiles') {
+      this.usedFallbackStyle = false; // pragma: allowlist secret
+    }
     if (!isHappyVariant && provider !== 'openfreemap' && !this.usedFallbackStyle) {
       this.monitorTileLoading(mapTheme);
     }
@@ -9831,10 +9835,9 @@ export class DeckGLMap {
       if (timeoutId) { clearTimeout(timeoutId); timeoutId = null; }
     };
 
-    const onError = (e: { error?: { message?: string }; message?: string }) => {
+    const onError = (e: { error?: { message?: string }; message?: string; sourceId?: string }) => {
       if (gen !== this.tileMonitorGeneration) { cleanup(); return; }
-      const msg = e.error?.message ?? e.message ?? '';
-      if (msg.includes('Failed to fetch') || msg.includes('AJAXError') || msg.includes('CORS') || msg.includes('NetworkError') || msg.includes('403') || msg.includes('Forbidden')) {
+      if (isBasemapTileError(e)) {
         errCount++;
         if (!ok && errCount >= 2) {
           cleanup();
@@ -9843,9 +9846,9 @@ export class DeckGLMap {
       }
     };
 
-    const onData = (e: { dataType?: string }) => {
+    const onData = (e: { dataType?: string; sourceId?: string; isSourceLoaded?: boolean; tile?: unknown }) => {
       if (gen !== this.tileMonitorGeneration) { cleanup(); return; }
-      if (e.dataType === 'source') { ok = true; cleanup(); }
+      if (isBasemapTileReady(e)) { ok = true; cleanup(); } // pragma: allowlist secret
     };
 
     map.on('error', onError);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isBasemapTileError, isBasemapTileReady } from '../src/components/basemap-tile-fallback.ts';
 
 const source = ts.createSourceFile(
   'DeckGLMap.ts',
@@ -48,6 +49,9 @@ function createMap() {
     getZoom() {
       return 2;
     },
+    getCenter() {
+      return { lat: 0, lng: 0 };
+    },
     setStyle(style) {
       styles.push(style);
     },
@@ -89,6 +93,8 @@ function createHarness() {
     console: { warn() {}, info() {} },
     localizeMapLabels() {},
     improveBasemapLabels() {},
+    isBasemapTileError,
+    isBasemapTileReady,
   };
   const Harness = new Function(...Object.keys(dependencies), `${javascript}; return Harness;`)(
     ...Object.values(dependencies),
