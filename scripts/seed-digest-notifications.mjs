@@ -1273,7 +1273,8 @@ function formatDigest(stories, nowMs, target = 'plain', lang = 'en') {
 
 // ── Channel deactivation ──────────────────────────────────────────────────────
 
-async function deactivateChannel(userId, channelType) {
+// `channel` is the link the refused send used, so a link made since then stays on.
+async function deactivateChannel(userId, channelType, channel) {
   try {
     const res = await fetch(`${CONVEX_SITE_URL}/relay/deactivate`, {
       method: 'POST',
@@ -1282,7 +1283,7 @@ async function deactivateChannel(userId, channelType) {
         Authorization: `Bearer ${RELAY_SECRET}`,
         'User-Agent': 'worldmonitor-digest/1.0',
       },
-      body: JSON.stringify({ userId, channelType }),
+      body: JSON.stringify({ userId, channelType, channelId: channel?._id, linkedAt: channel?.linkedAt }),
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {
@@ -1370,7 +1371,7 @@ async function sendTelegramBriefCarousel(userId, chatId, caption, magazineUrl) {
   }
 }
 
-async function sendTelegram(userId, chatId, text) {
+async function sendTelegram(userId, chatId, text, channel) {
   if (!TELEGRAM_BOT_TOKEN) {
     console.warn('[digest] Telegram: TELEGRAM_BOT_TOKEN not set, skipping');
     return false;
@@ -1393,7 +1394,7 @@ async function sendTelegram(userId, chatId, text) {
     );
     if (res.status === 403) {
       console.warn(`[digest] Telegram 403 for ${userId}, deactivating`);
-      await deactivateChannel(userId, 'telegram');
+      await deactivateChannel(userId, 'telegram', channel);
       return false;
     } else if (!res.ok) {
       const body = await res.text().catch(() => '');
@@ -3226,7 +3227,7 @@ async function main() {
               const caption = `<b>${escapeDigestText(briefT(channelLang, 'digest.telegramCaption', { date: shortDate }), 'telegram')}</b>\n${escapeDigestText(briefPlural(channelLang, 'digest.threadsOnDesk', formatterStories.length), 'telegram')}`;
               await sendTelegramBriefCarousel(rule.userId, ch.chatId, caption, magazineUrl);
             }
-            ok = await sendTelegram(rule.userId, ch.chatId, telegramText);
+            ok = await sendTelegram(rule.userId, ch.chatId, telegramText, ch);
           } else if (ch.channelType === 'slack' && ch.webhookEnvelope) {
             ok = await sendSlack(rule.userId, ch.webhookEnvelope, slackText, ch);
           } else if (ch.channelType === 'discord' && ch.webhookEnvelope) {

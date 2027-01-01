@@ -26,8 +26,16 @@ function productionFunction(name: string) {
   return fn.getText(parsed);
 }
 
-for (const proof of ['legacy', 'unverified', 'verified'] as const) {
+// 'refused' is a verified link whose chat blocked the bot.
+for (const proof of ['legacy', 'unverified', 'verified', 'refused'] as const) {
+  const trusted = proof === 'verified' || proof === 'refused';
+  const link = { channelId: 'channel-1', linkedAt: 1000 };
+  const refusal = { userId: 'owner', channelType: 'telegram', ...link };
+  const telegramReply = () => (proof === 'refused'
+    ? Response.json({ ok: false, description: 'Forbidden: bot was blocked by the user' }, { status: 403 })
+    : Response.json({ ok: true }));
   const channel = {
+    _id: link.channelId, linkedAt: link.linkedAt,
     channelType: 'telegram', chatId: '12345', verified: proof !== 'unverified',
     ...(proof === 'legacy' ? {} : { telegramOwnership: 'verified_callback' }),
   };
@@ -48,6 +56,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     let relay: any;
     try { relay = require(relayPath); } finally { loader._load = originalLoad; }
     const sends: any[] = [];
+    const deactivated: any[] = [];
     let reads = 0;
     globalThis.fetch = async (input, init) => {
       const url = String(input);
@@ -55,6 +64,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         userId: 'owner', variant: 'full', sensitivity: 'critical', eventTypes: ['market_alert'], channels: ['telegram'],
       }]);
       if (url.endsWith('/relay/channels')) { reads++; return Response.json([channel]); }
+      if (url.endsWith('/relay/deactivate')) { deactivated.push(JSON.parse(String(init?.body))); return Response.json({ ok: true }); }
       if (url.includes('/GET/relay%3Aentitlement')) return Response.json({ result: '1' });
       if (url.includes('/SET/')) return Response.json({ result: 'OK' });
       if (url.includes('/LLEN/')) return Response.json({ result: 1 });
@@ -62,28 +72,30 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
       if (url.includes('/DEL/') || url.includes('/LREM/')) return Response.json({ result: 1 });
       assert.equal(url, 'https://api.telegram.org/botfake/sendMessage');
       sends.push(JSON.parse(String(init?.body)));
-      return Response.json({ ok: true });
+      return telegramReply();
     };
     // A market-wide move is a global event (#10873), so it reaches this unscoped rule.
     await relay.processEvent({ eventType: 'market_alert', severity: 'critical', payload: { title: 'Synthetic alert', assetClass: 'commodity', symbol: 'CL=F' } });
     assert.equal(reads, 1);
-    assert.equal(sends.length, proof === 'verified' ? 1 : 0);
+    assert.equal(sends.length, trusted ? 1 : 0);
     if (sends.length) assert.equal(sends[0].chat_id, '12345');
     await relay.processWelcome({ userId: 'owner', channelType: 'telegram' });
-    assert.equal(sends.length, proof === 'verified' ? 1 : 0, 'Telegram welcome belongs only to the trusted Convex callback');
+    assert.equal(sends.length, trusted ? 1 : 0, 'Telegram welcome belongs only to the trusted Convex callback');
     await relay.processEvent({ eventType: 'flush_quiet_held', userId: 'owner', variant: 'full' });
     assert.equal(reads, 2);
-    assert.equal(sends.length, proof === 'verified' ? 2 : 0, 'held alerts must require the same recipient proof');
+    assert.equal(sends.length, trusted ? 2 : 0, 'held alerts must require the same recipient proof');
+    assert.deepEqual(deactivated, proof === 'refused' ? [refusal, refusal] : [], 'a refusal names the link it was for');
   });
 
   test(`digest Telegram transport requires callback proof: ${proof}`, async () => {
     // Run the real orchestration, selection and Telegram transport. Only
     // unrelated story composition/storage dependencies are fixture providers.
     const sends: any[] = [];
+    const deactivated: any[] = [];
     let reads = 0;
     const metadata: any[] = [];
     const run = runInNewContext([
-      'main', 'sendTelegram', 'sanitizeTelegramHtml', 'truncateTelegramHtml',
+      'main', 'sendTelegram', 'deactivateChannel', 'sanitizeTelegramHtml', 'truncateTelegramHtml',
     ].map(productionFunction).join('\n') + '\nmain', {
       Date, Map, Set, Intl, AbortSignal, process: { env: {}, exit: (code: number) => assert.equal(code, 1) }, console: { log() {}, warn() {} },
       flushPendingLlmEvents: async () => {},
@@ -95,9 +107,10 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
       fetch: async (url: string, init?: RequestInit) => {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['telegram'] }]);
         if (url.endsWith('/relay/channels')) { reads++; return Response.json([channel]); }
+        if (url.endsWith('/relay/deactivate')) { deactivated.push(JSON.parse(String(init?.body))); return Response.json({ ok: true }); }
         assert.equal(url, 'https://api.telegram.org/botfake/sendMessage');
         sends.push(JSON.parse(String(init?.body)));
-        return Response.json({ ok: true });
+        return telegramReply();
       },
       fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
       claimDigestDelivery, redisPipeline: async () => [{ result: 1 }],
@@ -118,7 +131,8 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
     });
     await run();
     assert.equal(reads, 1);
-    assert.equal(sends.length, proof === 'verified' ? 1 : 0);
+    assert.equal(sends.length, trusted ? 1 : 0);
+    assert.deepEqual(deactivated, proof === 'refused' ? [refusal] : [], 'a refusal names the link it was for');
     assert.equal(metadata[0].sentCount, proof === 'verified' ? 1 : 0);
     // A legacy row is skipped and counted, but only its owner can repair it, so the run stays healthy.
     assert.equal(metadata[0].status, undefined);
