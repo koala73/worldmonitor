@@ -423,6 +423,20 @@ test('US local media corroborates same-city multi-outlet reports without merging
   ]);
   assert.equal(sharedVenueType.length, 2);
 
+  // Venue names starting with a sublocation word ("Courtyard") and venues following a leading
+  // time phrase ("at night at Central Mall") must still participate in site-conflict checks.
+  const courtyardVsMall = await produceFor([
+    makeRow('cm1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Courtyard by Marriott in Phoenix', now - 60 * min),
+    makeRow('cm2', '12news.com', 'www.12news.com', 'Man killed after shooting at Central Mall in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(courtyardVsMall.length, 2);
+
+  const timeBeforeVenue = await produceFor([
+    makeRow('tv1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at night at Central Mall in Phoenix', now - 60 * min),
+    makeRow('tv2', '12news.com', 'www.12news.com', 'Man killed after shooting on Monday at Riverside Park in Phoenix', now - 30 * min),
+  ]);
+  assert.equal(timeBeforeVenue.length, 2);
+
   const interveningGeneric = await produceFor([
     makeRow('ig1', 'abc15.com', 'www.abc15.com', 'Man dead after shooting at Central Mall in Phoenix', now - 90 * min),
     makeRow('ig2', '12news.com', 'www.12news.com', 'Man killed after shooting in Phoenix', now - 60 * min),

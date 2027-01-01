@@ -411,6 +411,9 @@ const US_NON_SITE_WORDS = new Set(usTokens(`
   large least risk standby lockdown border work intersection roadway freeway expressway interstate
   boulevard drive lane way northbound southbound eastbound westbound north south east west block area side part
   respond responds responded responding
+`));
+
+const US_SUBLOCATION_WORDS = new Set(usTokens(`
   parking lot garage entrance exit lobby patio courtyard hallway roof rooftop basement floor wing sidewalk driveway ramp gate terminal concourse
 `));
 
@@ -426,7 +429,7 @@ function usSeparateEventMarker(text: string): string {
 }
 
 const US_CORRIDOR_RE = /\b(?:(?:interstate|i)[- ]?(\d+)|loop\s+(\d+)|(?:highway|hwy)\s+(\d+)|(?:state\s+route|sr)[- ]?(\d+)|us[- ]?(\d+)|route\s+(\d+))\b/g;
-const US_SITE_PHRASE_RE = /\b(?:at|near|outside|inside|along|on)\s+(?:the\s+|a\s+|an\s+)?([a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4})/g;
+const US_SITE_PREP_RE = /\b(?:at|near|outside|inside|along|on)\s+(?:the\s+|a\s+|an\s+)?/g;
 const US_SITE_STOP_RE = /^(?:in|after|following|during|before|while|when|where|with|from|into|onto|leaving|leaves|left|kills|killed|injures|injured|sends|sent|prompts|prompted|causes|caused|closes|closed|shuts|blocks|blocked|near|at|on|for|to|by|as|is|was|are|were|has|have|had)$/;
 
 function usLocationTokens(location: IncidentLocation): Set<string> {
@@ -447,16 +450,24 @@ function usNamedSites(text: string, location: IncidentLocation): Set<string> {
     else if (match[6]) sites.add(`route${match[6]}`);
   }
   const withoutCorridors = text.replace(US_CORRIDOR_RE, ' ');
-  for (const match of withoutCorridors.matchAll(US_SITE_PHRASE_RE)) {
-    const words = (match[1] ?? '').split(/\s+/);
+  for (const match of withoutCorridors.matchAll(US_SITE_PREP_RE)) {
+    const rest = withoutCorridors.slice(match.index + match[0].length);
+    const words = (rest.match(/^[a-z0-9'-]+(?:\s+[a-z0-9'-]+){0,4}/)?.[0] ?? '').split(/\s+/);
     const phraseTokens: string[] = [];
     for (const raw of words) {
-      if (US_SITE_STOP_RE.test(raw)) break;
+      if (!raw || US_SITE_STOP_RE.test(raw)) break;
       for (const word of usTokens(raw)) {
         if (/^\d+$/.test(word) || US_NON_SITE_WORDS.has(word) || place.has(word)) continue;
         if (GENERIC_US_WORDS.has(word) && !US_VENUE_TYPE_WORDS.has(word)) continue;
         phraseTokens.push(word);
       }
+    }
+    // Strip trailing sublocation descriptors (e.g. "Central Mall parking lot" -> "central mall")
+    // only after a named venue, so standalone venue names like "Courtyard" are preserved.
+    while (phraseTokens.length > 1 &&
+           US_SUBLOCATION_WORDS.has(phraseTokens[phraseTokens.length - 1]!) &&
+           phraseTokens.slice(0, -1).some(token => !US_VENUE_TYPE_WORDS.has(token))) {
+      phraseTokens.pop();
     }
     // Keep complete venue identities (e.g. "central mall" vs "desert mall"), ignoring a bare venue noun alone.
     if (phraseTokens.some(token => !US_VENUE_TYPE_WORDS.has(token))) {
