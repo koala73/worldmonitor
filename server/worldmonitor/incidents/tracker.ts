@@ -480,8 +480,16 @@ function usCorridorsMatch(a: string, b: string): boolean {
 
 function usSitesConflict(a: UsNamedSiteSet, b: UsNamedSiteSet): boolean {
   if (a.venues.size > 0 && b.venues.size > 0 && ![...a.venues].some(v => b.venues.has(v))) return true;
-  if (a.corridors.size > 0 && b.corridors.size > 0 &&
-      ![...a.corridors].some(c1 => [...b.corridors].some(c2 => usCorridorsMatch(c1, c2)))) return true;
+  if (a.corridors.size > 0 && b.corridors.size > 0) {
+    // An explicit US-vs-SR route-system conflict (e.g. us27 vs sr27) cannot be bridged by a generic hwy27 alias.
+    for (const c1 of a.corridors) {
+      const m1 = c1.match(/^(us|sr)(\d+)$/);
+      if (!m1) continue;
+      const opposite = `${m1[1] === 'us' ? 'sr' : 'us'}${m1[2]}`;
+      if (b.corridors.has(opposite) && !b.corridors.has(c1)) return true;
+    }
+    if (![...a.corridors].some(c1 => [...b.corridors].some(c2 => usCorridorsMatch(c1, c2)))) return true;
+  }
   return false;
 }
 

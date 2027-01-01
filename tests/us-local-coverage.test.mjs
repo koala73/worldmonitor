@@ -475,8 +475,9 @@ test('US local media corroborates same-city multi-outlet reports without merging
   assert.equal(highwayAlias[0].confidence, 'corroborated');
 
   const distinctRouteSystems = await produceFor([
-    makeRow('drs1', 'abc15.com', 'www.abc15.com', 'Fatal crash on US 27 in Phoenix', now - 60 * min),
-    makeRow('drs2', '12news.com', 'www.12news.com', 'One dead after crash on SR 27 in Phoenix', now - 30 * min),
+    makeRow('drs1', 'abc15.com', 'www.abc15.com', 'Fatal crash on US 27 in Phoenix', now - 90 * min),
+    makeRow('drs2', 'fox10phoenix.com', 'www.fox10phoenix.com', 'Fatal crash on Highway 27 in Phoenix', now - 60 * min),
+    makeRow('drs3', '12news.com', 'www.12news.com', 'One dead after crash on SR 27 in Phoenix', now - 30 * min),
   ], liveUnknown);
   assert.equal(distinctRouteSystems.length, 2);
 
