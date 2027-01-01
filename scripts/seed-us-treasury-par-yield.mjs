@@ -86,15 +86,16 @@ function validate(data) {
   return typeof latest?.tenYear === 'number' || typeof latest?.twoYear === 'number';
 }
 
-// Treasury has no document for a new year until the evening of its first
-// business day (January 2 to 4). Until that day ends no January curve can have
-// been stored, so the year may be missing. From the next day a missing document
-// is a failure: publishing without it would drop January from the history.
+// Treasury has no document for a new year until it publishes the first business
+// day (January 2 to 4) after the 15:30 New York close, 20:30 UTC. Before 20:00
+// UTC that day no January curve can have been stored, so the year may be
+// missing. Later a missing document is a failure: publishing without it would
+// drop January from the history.
 function mayLackCurves(year, now) {
   // When January 1 is a Sunday the holiday is observed on Monday the 2nd.
-  const firstBusinessDay = new Date(Date.UTC(year, 0, new Date(Date.UTC(year, 0, 1)).getUTCDay() === 0 ? 3 : 2));
-  while ([0, 6].includes(firstBusinessDay.getUTCDay())) firstBusinessDay.setUTCDate(firstBusinessDay.getUTCDate() + 1);
-  return year === now.getUTCFullYear() && now.toISOString().slice(0, 10) <= firstBusinessDay.toISOString().slice(0, 10);
+  const cutoff = new Date(Date.UTC(year, 0, new Date(Date.UTC(year, 0, 1)).getUTCDay() === 0 ? 3 : 2, 20));
+  while ([0, 6].includes(cutoff.getUTCDay())) cutoff.setUTCDate(cutoff.getUTCDate() + 1);
+  return year === now.getUTCFullYear() && now < cutoff;
 }
 
 async function fetchYear(year, now) {

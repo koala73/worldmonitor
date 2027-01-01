@@ -220,6 +220,9 @@ describe('Treasury year documents', () => {
     await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2026 HTTP 404/);
     serve({ 2027: () => new Response('', { status: 503 }) });
     await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2027 HTTP 503/);
+    // January 4 is published that evening (about 20:30 UTC or later), so the year stops being optional before then.
+    serve({ 2027: notFound });
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-04T20:00:00Z')), /2027 HTTP 404/);
     // Monday January 4 was published, so its curve is already stored: a missing document must not replace it.
     serve({ 2027: notFound });
     await assert.rejects(fetchTreasuryCurve(new Date('2027-01-05T08:00:00Z')), /2027 HTTP 404/);
