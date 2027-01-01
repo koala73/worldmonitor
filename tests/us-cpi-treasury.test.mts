@@ -206,22 +206,29 @@ describe('Treasury year documents', () => {
   it('keeps the curve through the new year while Treasury has no document for it', async () => {
     // 2027-01-01: Treasury answered 404 for 2027 until its first business day was published.
     for (const response of [notFound, empty]) {
-      serve({ 2027: response });
-      const { curves } = await fetchTreasuryCurve(new Date('2027-01-01T08:09:00Z'));
-      assert.equal(curves.length, 2026 - SEEDED_TREASURY_START + 1);
-      assert.equal(curves.at(-1)?.date, '2026-12-31');
+      for (const day of ['01', '04']) {
+        serve({ 2027: response });
+        const { curves } = await fetchTreasuryCurve(new Date(`2027-01-${day}T08:09:00Z`));
+        assert.equal(curves.length, 2026 - SEEDED_TREASURY_START + 1);
+        assert.equal(curves.at(-1)?.date, '2026-12-31');
+      }
     }
   });
 
-  it('still fails on a missing past year, another error, or a current year missing after early January', async () => {
+  it('still fails on a missing past year, another error, or a current year missing after its first business day', async () => {
     serve({ 2026: notFound, 2027: notFound });
     await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2026 HTTP 404/);
     serve({ 2027: () => new Response('', { status: 503 }) });
     await assert.rejects(fetchTreasuryCurve(new Date('2027-01-01T08:00:00Z')), /2027 HTTP 503/);
+    // Monday January 4 was published, so its curve is already stored: a missing document must not replace it.
     serve({ 2027: notFound });
-    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-08T08:00:00Z')), /2027 HTTP 404/);
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-05T08:00:00Z')), /2027 HTTP 404/);
     serve({ 2027: empty });
-    await assert.rejects(fetchTreasuryCurve(new Date('2027-06-01T08:00:00Z')), /2027 parsed no business days/);
+    await assert.rejects(fetchTreasuryCurve(new Date('2027-01-05T08:00:00Z')), /2027 parsed no business days/);
+    // January 2, 2026 was a Friday.
+    serve({ 2026: notFound });
+    assert.equal((await fetchTreasuryCurve(new Date('2026-01-02T08:00:00Z'))).curves.at(-1)?.date, '2025-12-31');
+    await assert.rejects(fetchTreasuryCurve(new Date('2026-01-03T08:00:00Z')), /2026 HTTP 404/);
   });
 });
 

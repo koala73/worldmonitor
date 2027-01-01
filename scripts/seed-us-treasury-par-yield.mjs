@@ -86,13 +86,14 @@ function validate(data) {
   return typeof latest?.tenYear === 'number' || typeof latest?.twoYear === 'number';
 }
 
-// Treasury has no document for a new year until its first business day, January
-// 4 at the latest, is published. After the grace period a missing document is a
-// failure: publishing without it would move the latest curve back to December.
-const NEW_YEAR_GRACE_DAYS = 7;
-
+// Treasury has no document for a new year until the evening of its first
+// business day (January 2 to 4). Until that day ends no January curve can have
+// been stored, so the year may be missing. From the next day a missing document
+// is a failure: publishing without it would drop January from the history.
 function mayLackCurves(year, now) {
-  return year === now.getUTCFullYear() && now.getUTCMonth() === 0 && now.getUTCDate() <= NEW_YEAR_GRACE_DAYS;
+  const firstBusinessDay = new Date(Date.UTC(year, 0, 2));
+  while ([0, 6].includes(firstBusinessDay.getUTCDay())) firstBusinessDay.setUTCDate(firstBusinessDay.getUTCDate() + 1);
+  return year === now.getUTCFullYear() && now.toISOString().slice(0, 10) <= firstBusinessDay.toISOString().slice(0, 10);
 }
 
 async function fetchYear(year, now) {
