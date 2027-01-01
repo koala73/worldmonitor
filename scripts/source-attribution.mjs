@@ -2067,9 +2067,6 @@ function overrideFor(observed) {
     const { identityGroup, ...override } = PROVIDER_OVERRIDES[observed.host];
     return override;
   }
-  if (observed.references.length && observed.references.every(ref => ref.path === 'scripts/shared/us-local-feeds.js')) {
-    return { provider: observed.host, ...LOCAL_PILOT_ONLY };
-  }
   const presentationOnly = observed.references.length > 0
     && observed.references.every((reference) => PRESENTATION_ONLY_FILES.has(reference.path));
   if (presentationOnly) return { provider: observed.host, ...GENERATED_EXCLUSIONS[0] };

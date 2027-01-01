@@ -176,14 +176,14 @@ export const PUBLIC_PRODUCT_FACTS = {
   ],
   "heroProofStats": {
     "mapLayers": 63,
-    "feeds": 989,
-    "providers": 1401,
+    "feeds": 1190,
+    "providers": 1602,
     "alertOrigins": 5
   },
   "depthProofStats": {
     "mapLayers": 63,
-    "feeds": 989,
-    "providers": 1401,
+    "feeds": 1190,
+    "providers": 1602,
     "alertOrigins": 5,
     "chokepoints": 13,
     "instabilityCountries": 31,
